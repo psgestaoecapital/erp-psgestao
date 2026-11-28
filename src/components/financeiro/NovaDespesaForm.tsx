@@ -144,6 +144,10 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
   const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
   const [parcelasEdit, setParcelasEdit] = useState<{ vencimento: string; valor: number }[]>([])
   const [categoriaCodigo, setCategoriaCodigo] = useState('')
+  // SPEC v2 frota 1.3 · veículo da frota (erp_pagar.veiculo_id), só quando a categoria é de frota
+  // (combustível, manutenção de veículos, pneus). Sem veículo, a frota procura a placa na descrição.
+  const [veiculoId, setVeiculoId] = useState('')
+  const [veiculosFrota, setVeiculosFrota] = useState<{ id: string; placa: string; modelo: string | null }[]>([])
   // 01/10 · centro de custo de verdade (erp_pagar.centro_custo_id). Cada obra do Hub tem o seu → liga a despesa à obra.
   const [centros, setCentros] = useState<{ id: string; nome: string }[]>([])
   const [centroCustoId, setCentroCustoId] = useState('')
@@ -436,6 +440,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     setTipoChavePix(v.tipoChavePix); setChavePix(v.chavePix); setContaBancaria(v.contaBancaria)
     setObservacao(v.observacao); setCodigoBarras(v.codigoBarras); setJuros(v.juros); setMulta(v.multa); setDesconto(v.desconto)
     setAnexoPath(String(ed.linha.anexo_path ?? '')); setAnexoNome(String(ed.linha.anexo_nome ?? ''))
+    setVeiculoId(String(ed.linha.veiculo_id ?? ''))
     setVencimentoManual(true)   // código de barras não sobrescreve o vencimento do título
   }, [ed.linha])
 
@@ -457,6 +462,16 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     })()
     return () => { alive = false }
   }, [editarId])
+
+  // veículos da frota da empresa (para o campo "Veículo" das despesas de frota)
+  useEffect(() => {
+    let vivo = true
+    void supabase.from('erp_hub_frota_veiculo').select('id, placa, modelo').eq('company_id', companyId).is('excluido_em', null).order('placa')
+      .then(({ data }) => { if (vivo) setVeiculosFrota((data as { id: string; placa: string; modelo: string | null }[] | null) ?? []) })
+    return () => { vivo = false }
+  }, [companyId])
+  const descCategoria = categorias.find((c) => c.codigo === categoriaCodigo)?.descricao ?? categoriaCodigo
+  const categoriaDeFrota = /combust|diesel|gasolin|etanol|arla|pneu|manuten[cç][aã]o\s+(de\s+)?(ve[ií]cul|frota|caminh|autom|moto)/i.test(descCategoria || '')
 
   async function salvarEdicao() {
     if (!ed.linha || !editarId) return
@@ -494,6 +509,10 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     const r = await ed.salvarEdicao(camposEdicao(valoresDaLinha(ed.linha)), camposEdicao(atual))
     setSalvandoEdicao(false)
     if (!r.ok) { setFeedback({ tipo: 'erro', texto: r.erro }); return }
+    if (veiculoId !== String(ed.linha.veiculo_id ?? '')) {
+      const { error: eVei } = await supabase.from('erp_pagar').update({ veiculo_id: veiculoId || null }).eq('id', editarId)
+      if (eVei) { setFeedback({ tipo: 'erro', texto: `A despesa foi alterada, mas o veículo não foi gravado: ${erroAmigavel(eVei, 'não foi possível gravar o veículo')}.` }); return }
+    }
     // Rateio (RD-98): sincroniza a divisão deste título após a edição confirmada.
     const eRatSync = await sincronizarRateio([editarId])
     if (eRatSync) { setFeedback({ tipo: 'erro', texto: eRatSync }); return }
@@ -714,6 +733,15 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
       }).in('id', ids)
       if (ePix) {
         setFeedback({ tipo: 'erro', texto: `A despesa foi criada, mas os dados de PIX não foram gravados: ${erroAmigavel(ePix, 'não foi possível gravar o PIX')}. Edite a despesa e informe de novo.` })
+        return
+      }
+    }
+
+    // frota 1.3 · veículo da despesa de frota em todas as parcelas
+    if (ids.length > 0 && veiculoId && categoriaDeFrota) {
+      const { error: eVei } = await supabase.from('erp_pagar').update({ veiculo_id: veiculoId }).in('id', ids)
+      if (eVei) {
+        setFeedback({ tipo: 'erro', texto: `A despesa foi criada, mas o veículo não foi gravado: ${erroAmigavel(eVei, 'não foi possível gravar o veículo')}. Edite a despesa e escolha de novo.` })
         return
       }
     }
@@ -988,6 +1016,16 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               onChange={setCategoriaCodigo}
             />
           </Campo>
+
+          {categoriaDeFrota && veiculosFrota.length > 0 && (
+            <Campo ajuda="financeiro.despesa.veiculo" ajudaRota={ROTA_AJUDA} label="Veículo (opcional)">
+              <select data-testid="despesa-veiculo" value={veiculoId} onChange={(e) => setVeiculoId(e.target.value)} style={inputStyle}>
+                <option value="">— sem veículo (procura a placa na descrição) —</option>
+                {veiculosFrota.map((v) => <option key={v.id} value={v.id}>{v.placa}{v.modelo ? ` · ${v.modelo}` : ''}</option>)}
+              </select>
+              <small style={helperStyle}>O custo vai direto para este veículo na tela de Frota.</small>
+            </Campo>
+          )}
 
           <Campo ajuda="financeiro.despesa.centro_custo" ajudaRota={ROTA_AJUDA} label="Centro de custo (opcional)">
             <select

@@ -2,20 +2,29 @@
 // COBRANÇA / FEE (P&M · Financeiro). Mensalidades recorrentes (agency_contratos ativos) a cobrar no mês.
 // A tela LANÇA / AVANÇA (enviada→paga) / ESTORNA a cobrança por contrato e mostra o HISTÓRICO
 // (agency_cobranca_lancamento, RD-98 p2). Estorno é soft e rastreável. O disparo real da cobrança na
-// GE (erp_receber/Asaas) fica wired — post só após régua RD-53. Escopo por company_id (RD-45). Tema Espresso.
+// GE (erp_receber/Asaas) fica wired — post só após régua RD-53. Escopo por company_id (RD-45).
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto), estorno por modal (nada de window.prompt).
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 
 const ROTA = '/dashboard/pm/cobranca'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const AZUL = '#1A4E8A'; const VERMELHO = '#B3261E'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+const DESTAQUE = 'var(--ps-destaque)'
+const VERDE = 'var(--ps-verde)'
+const AMARELO = 'var(--ps-amarelo)'
+const VERMELHO = 'var(--ps-vermelho)'
+
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-// Tinta suave da cor de status (fundo/borda do selo) — leitura rápida sem poluir, no tom do tema espresso.
-const tint = (hex: string, a = 0.12) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})` }
 const competenciaAtual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` }
 const compLabel = (c: string) => { const [y, m] = c.split('-'); return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }) }
 
@@ -23,9 +32,12 @@ type Contrato = { id: string; cliente_id: string | null; fee_mensal: number | nu
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 type Lanc = { id: string; contrato_id: string; cliente_id: string | null; competencia: string; valor: number; status: string; observacao: string | null; lancado_em: string | null; enviado_em: string | null; pago_em: string | null; estornado_em: string | null; motivo_estorno: string | null }
 
-const ST: Record<string, { rot: string; cor: string }> = {
-  lancada: { rot: 'Lançada', cor: DOURADO }, enviada: { rot: 'Enviada', cor: AZUL },
-  paga: { rot: 'Paga', cor: GREEN }, estornada: { rot: 'Estornada', cor: VERMELHO },
+// Selo de etapa por semáforo FIXO (fg = token; fundo = tinta suave rgba). Lançada = dourado (marca), demais = semáforo.
+const ST: Record<string, { rot: string; fg: string; bg: string }> = {
+  lancada: { rot: 'Lançada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
+  enviada: { rot: 'Enviada', fg: AMARELO, bg: 'rgba(200,148,26,0.12)' },
+  paga: { rot: 'Paga', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
+  estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
 }
 
 export default function CobrancaPage() {
@@ -34,6 +46,8 @@ export default function CobrancaPage() {
   const [contratos, setContratos] = useState<Contrato[]>([]); const [clientes, setClientes] = useState<Cli[]>([])
   const [lancs, setLancs] = useState<Lanc[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState<string | null>(null); const [toast, setToast] = useState<string | null>(null)
+  // Estorno por modal (RD-106: sem window.prompt). Guarda o lançamento alvo e o motivo digitado.
+  const [estornoAlvo, setEstornoAlvo] = useState<Lanc | null>(null); const [motivoEstorno, setMotivoEstorno] = useState('')
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -85,133 +99,153 @@ export default function CobrancaPage() {
   }
   const lancar = (c: Contrato) => chamar('fn_agency_cobranca_lancar', { p_company_id: empresa, p_contrato_id: c.id, p_competencia: comp, p_valor: c.fee_mensal ?? 0 }, 'Cobrança lançada.', `lan-${c.id}`)
   const avancar = (l: Lanc, novo: string) => chamar('fn_agency_cobranca_status', { p_id: l.id, p_status: novo }, novo === 'enviada' ? 'Marcada como enviada.' : 'Marcada como paga.', `st-${l.id}`)
-  const estornar = (l: Lanc) => { const motivo = window.prompt('Motivo do estorno (fica no histórico):', ''); if (motivo === null) return; void chamar('fn_agency_cobranca_estornar', { p_id: l.id, p_motivo: motivo || null }, 'Cobrança estornada.', `es-${l.id}`) }
+  const confirmarEstorno = async () => {
+    if (!estornoAlvo) return
+    const alvo = estornoAlvo; const motivo = motivoEstorno.trim()
+    setEstornoAlvo(null); setMotivoEstorno('')
+    await chamar('fn_agency_cobranca_estornar', { p_id: alvo.id, p_motivo: motivo || null }, 'Cobrança estornada.', `es-${alvo.id}`)
+  }
 
   const mrr = useMemo(() => contratos.reduce((s, c) => s + Number(c.fee_mensal ?? 0), 0), [contratos])
   const recebidoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && l.status === 'paga').reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const abertoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && (l.status === 'lancada' || l.status === 'enviada')).reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const mesL = useMemo(() => new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }), [])
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Cobrança / Fee" ajudaChave="pm.cobranca.tela" subtitulo="P&M · Financeiro">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver as mensalidades recorrentes a cobrar." />
+      </PaginaPremium>
+    )
+  }
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>💰 P&amp;M · Financeiro</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Cobrança / Fee<AjudaCampo chave="pm.cobranca.tela" rota={ROTA} /></h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0', textTransform: 'capitalize' }}>Mensalidades recorrentes a cobrar · {mesL}</p>
-        </header>
+    <PaginaPremium
+      titulo="Cobrança / Fee"
+      ajudaChave="pm.cobranca.tela"
+      subtitulo={`Mensalidades recorrentes a cobrar · ${mesL}`}
+    >
+      <div style={{ marginBottom: 'var(--ps-space-4, 16px)' }}>
+        <FaixaKpi itens={[
+          { rotulo: 'Contratos a cobrar', valor: String(contratos.length), ajudaChave: 'pm.cobranca.kpi_contratos' },
+          { rotulo: 'Total do mês (MRR)', valor: brl(mrr), ajudaChave: 'pm.cobranca.kpi_mrr' },
+          { rotulo: 'Recebido no mês', valor: brl(recebidoMes), ajudaChave: 'pm.cobranca.kpi_recebido' },
+          { rotulo: 'Em aberto no mês', valor: brl(abertoMes), ajudaChave: 'pm.cobranca.kpi_aberto' },
+        ]} carregando={loading} />
+      </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Contratos a cobrar" v={String(contratos.length)} chave="pm.cobranca.kpi_contratos" />
-          <Kpi l="Total do mês (MRR)" v={brl(mrr)} cor={DOURADO} chave="pm.cobranca.kpi_mrr" />
-          <Kpi l="Recebido no mês" v={brl(recebidoMes)} cor={GREEN} chave="pm.cobranca.kpi_recebido" />
-          <Kpi l="Em aberto no mês" v={brl(abertoMes)} cor={AZUL} chave="pm.cobranca.kpi_aberto" />
-        </div>
+      {loading ? <div style={{ padding: 'var(--ps-space-6, 32px)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
+        : contratos.length === 0 ? <EstadoVazio titulo="Nenhuma mensalidade recorrente ativa" descricao="Os contratos recorrentes ativos da empresa aparecem aqui para você lançar a cobrança do mês." />
+        : (
+          <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+            {contratos.map((c) => {
+              const l = vivaDoMes.get(c.id); const s = l ? ST[l.status] : null
+              return (
+                <div key={c.id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ flex: 1, minWidth: 160 }}>
+                    {(() => { const nc = nomeCli(c.cliente_id); return (
+                      <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-base, 16px)', color: nc.vinculado ? TEXTO : TEXTM, fontStyle: nc.vinculado ? 'normal' : 'italic' }}
+                        title={nc.vinculado ? undefined : 'Contrato sem cliente vinculado — corrija o vínculo do contrato em P&M · Contratos'}>{nc.texto}</div>
+                    ) })()}
+                    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3 }}>vencimento dia {c.dia_vencimento ?? '—'}</div>
+                  </div>
+                  <div style={{ minWidth: 110, textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-base, 16px)' }}>{brl(Number((l?.valor ?? c.fee_mensal) ?? 0))}</div>
+                    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 1 }}>no mês</div>
+                  </div>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 96 }}>
+                    <span title="Etapa da cobrança deste contrato no mês" style={chipStyle(s)}>
+                      {s ? s.rot : 'A lançar'}
+                    </span>
+                    <AjudaCampo chave="pm.cobranca.status" rota={ROTA} />
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {!l && <>
+                      <button onClick={() => void lancar(c)} disabled={busy === `lan-${c.id}`} style={btn(DESTAQUE)}>Lançar cobrança</button>
+                      <AjudaCampo chave="pm.cobranca.acao_lancar" rota={ROTA} />
+                    </>}
+                    {l?.status === 'lancada' && <>
+                      <button onClick={() => void avancar(l, 'enviada')} disabled={busy === `st-${l.id}`} style={btn(DESTAQUE)}>Marcar enviada</button>
+                      <AjudaCampo chave="pm.cobranca.acao_avancar" rota={ROTA} />
+                    </>}
+                    {l?.status === 'enviada' && <>
+                      <button onClick={() => void avancar(l, 'paga')} disabled={busy === `st-${l.id}`} style={btn('var(--ps-verde)', TEXTO)}>Marcar paga</button>
+                      <AjudaCampo chave="pm.cobranca.acao_avancar" rota={ROTA} />
+                    </>}
+                    {l && l.status !== 'paga' && <>
+                      <button onClick={() => { setEstornoAlvo(l); setMotivoEstorno('') }} disabled={busy === `es-${l.id}`} style={btnGhost(VERMELHO)}>Estornar</button>
+                      <AjudaCampo chave="pm.cobranca.acao_estornar" rota={ROTA} />
+                    </>}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
 
-        {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : contratos.length === 0 ? <Vazio icon="💤" titulo="Nenhuma mensalidade recorrente ativa" sub="Os contratos recorrentes ativos da empresa aparecem aqui para você lançar a cobrança do mês." />
-          : (
-            <div style={{ display: 'grid', gap: 10 }}>
-              {contratos.map((c) => {
-                const l = vivaDoMes.get(c.id); const s = l ? ST[l.status] : null
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 8px', display: 'flex', alignItems: 'center' }}>Histórico de cobranças<AjudaCampo chave="pm.cobranca.historico" rota={ROTA} /></h2>
+        {lancs.length === 0 ? <EstadoVazio titulo="Nenhuma cobrança lançada ainda" descricao="Ao lançar a primeira cobrança do mês, o histórico aparece aqui com status, competência e trilha de auditoria." />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+              {lancs.map((l) => { const s = ST[l.status]
                 return (
-                  <div key={c.id} style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', boxShadow: '0 1px 2px rgba(61,35,20,0.04)' }}>
-                    <div style={{ flex: 1, minWidth: 160 }}>
-                      {(() => { const nc = nomeCli(c.cliente_id); return (
-                        <div style={{ fontWeight: 700, fontSize: 15, color: nc.vinculado ? ESPRESSO : TEXTM, fontStyle: nc.vinculado ? 'normal' : 'italic' }}
-                          title={nc.vinculado ? undefined : 'Contrato sem cliente vinculado — corrija o vínculo do contrato em P&M · Contratos'}>{nc.texto}</div>
-                      ) })()}
-                      <div style={{ fontSize: 12, color: TEXTM, marginTop: 3 }}>vencimento dia {c.dia_vencimento ?? '—'}</div>
-                    </div>
-                    <div style={{ minWidth: 110, textAlign: 'right' }}>
-                      <div style={{ fontWeight: 700, fontSize: 16 }}>{brl(Number((l?.valor ?? c.fee_mensal) ?? 0))}</div>
-                      <div style={{ fontSize: 10.5, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 1 }}>no mês</div>
-                    </div>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 96 }}>
-                      <span title="Etapa da cobrança deste contrato no mês" style={chipStyle(s ? s.cor : TEXTM)}>
-                        {s ? s.rot : 'A lançar'}
-                      </span>
-                      <AjudaCampo chave="pm.cobranca.status" rota={ROTA} />
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      {!l && <>
-                        <button onClick={() => void lancar(c)} disabled={busy === `lan-${c.id}`} style={btn(DOURADO)}>Lançar cobrança</button>
-                        <AjudaCampo chave="pm.cobranca.acao_lancar" rota={ROTA} />
-                      </>}
-                      {l?.status === 'lancada' && <>
-                        <button onClick={() => void avancar(l, 'enviada')} disabled={busy === `st-${l.id}`} style={btn(AZUL)}>Marcar enviada</button>
-                        <AjudaCampo chave="pm.cobranca.acao_avancar" rota={ROTA} />
-                      </>}
-                      {l?.status === 'enviada' && <>
-                        <button onClick={() => void avancar(l, 'paga')} disabled={busy === `st-${l.id}`} style={btn(GREEN)}>Marcar paga</button>
-                        <AjudaCampo chave="pm.cobranca.acao_avancar" rota={ROTA} />
-                      </>}
-                      {l && l.status !== 'paga' && <>
-                        <button onClick={() => estornar(l)} disabled={busy === `es-${l.id}`} style={btnGhost(VERMELHO)}>Estornar</button>
-                        <AjudaCampo chave="pm.cobranca.acao_estornar" rota={ROTA} />
-                      </>}
-                    </span>
+                  <div key={l.id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                    {(() => { const nc = nomeCli(l.cliente_id); return (
+                      <div style={{ flex: 1, minWidth: 150, fontWeight: 600, color: nc.vinculado ? TEXTO : TEXTM, fontStyle: nc.vinculado ? undefined : 'italic' }}
+                        title={nc.vinculado ? undefined : 'Cobrança sem cliente vinculado'}>{nc.texto}</div>
+                    ) })()}
+                    <div style={{ minWidth: 90, color: TEXTM, textTransform: 'capitalize' }}>{compLabel(l.competencia?.slice(0, 10) ?? '')}</div>
+                    <div style={{ minWidth: 100, textAlign: 'right', fontWeight: 700, color: l.status === 'estornada' ? TEXTM : TEXTO, textDecoration: l.status === 'estornada' ? 'line-through' : 'none' }}>{brl(Number(l.valor))}</div>
+                    <div style={{ minWidth: 90 }}><span style={chipStyle(s)}>{s?.rot ?? l.status}</span></div>
+                    {l.status === 'estornada' && l.motivo_estorno && <div style={{ color: VERMELHO, fontSize: 'var(--ps-fs-xs, 12px)', flexBasis: '100%' }}>Motivo do estorno: {l.motivo_estorno}</div>}
                   </div>
                 )
               })}
+            </div>}
+      </section>
+
+      <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'flex-start' }}>
+        <span>Para corrigir o valor ou a competência de uma cobrança já lançada, <b>estorne</b> e <b>lance novamente</b> — o livro é imutável, e o histórico e a trilha de auditoria ficam preservados (não há &ldquo;Editar&rdquo; de propósito).</span>
+        <AjudaCampo chave="pm.cobranca.correcao" rota={ROTA} />
+      </p>
+      <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-2, 8px)', fontStyle: 'italic' }}>
+        A emissão da cobrança na Gestão Empresarial (erp_receber / Asaas) é ligada após a régua de não-regressão financeira (RD-53).
+      </p>
+      <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-2, 8px)' }}>
+        Origem do dado: contratos recorrentes ativos (<code>agency_contratos</code>) e o histórico de lançamentos
+        (<code>agency_cobranca_lancamento</code>), por <code>fn_agency_cobranca_listar/lancar/status/estornar</code>. Escopo por empresa.
+      </p>
+
+      {estornoAlvo && (
+        <div role="dialog" aria-modal="true" aria-label="Estornar cobrança" style={overlay} onClick={() => setEstornoAlvo(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, color: TEXTO }}>Estornar cobrança</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '8px 0 0' }}>
+              O estorno é registrado e some do mês vigente, mas fica no histórico com o motivo. Esta ação não pode ser desfeita.
+            </p>
+            <label style={{ display: 'block', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <span style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: TEXTO }}>Motivo do estorno<AjudaCampo chave="pm.cobranca.acao_estornar" rota={ROTA} /></span>
+              <textarea value={motivoEstorno} onChange={(e) => setMotivoEstorno(e.target.value)} rows={3} autoFocus
+                placeholder="Ex.: valor divergente, cobrança duplicada…"
+                style={{ width: '100%', marginTop: 6, padding: '8px 10px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, background: SUPERF, resize: 'vertical' }} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <button onClick={() => setEstornoAlvo(null)} style={btnGhost(TEXTM)}>Cancelar</button>
+              <button onClick={() => void confirmarEstorno()} style={btn(VERMELHO)}>Confirmar estorno</button>
             </div>
-          )}
-
-        <section style={{ marginTop: 22 }}>
-          <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 8px', display: 'flex', alignItems: 'center' }}>Histórico de cobranças<AjudaCampo chave="pm.cobranca.historico" rota={ROTA} /></h2>
-          {lancs.length === 0 ? <Vazio icon="🧾" titulo="Nenhuma cobrança lançada ainda" sub="Ao lançar a primeira cobrança do mês, o histórico aparece aqui com status, competência e trilha de auditoria." />
-            : <div style={{ display: 'grid', gap: 8 }}>
-                {lancs.map((l) => { const s = ST[l.status]
-                  return (
-                    <div key={l.id} style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
-                      {(() => { const nc = nomeCli(l.cliente_id); return (
-                        <div style={{ flex: 1, minWidth: 150, fontWeight: 600, color: nc.vinculado ? undefined : TEXTM, fontStyle: nc.vinculado ? undefined : 'italic' }}
-                          title={nc.vinculado ? undefined : 'Cobrança sem cliente vinculado'}>{nc.texto}</div>
-                      ) })()}
-                      <div style={{ minWidth: 90, color: TEXTM, textTransform: 'capitalize' }}>{compLabel(l.competencia?.slice(0, 10) ?? '')}</div>
-                      <div style={{ minWidth: 100, textAlign: 'right', fontWeight: 700, color: l.status === 'estornada' ? TEXTM : ESPRESSO, textDecoration: l.status === 'estornada' ? 'line-through' : 'none' }}>{brl(Number(l.valor))}</div>
-                      <div style={{ minWidth: 90 }}><span style={chipStyle(s?.cor ?? TEXTM)}>{s?.rot ?? l.status}</span></div>
-                      {l.status === 'estornada' && l.motivo_estorno && <div style={{ color: VERMELHO, fontSize: 12, flexBasis: '100%' }}>Motivo do estorno: {l.motivo_estorno}</div>}
-                    </div>
-                  )
-                })}
-              </div>}
-        </section>
-
-        <p style={{ fontSize: 11.5, color: TEXTM, marginTop: 14, display: 'flex', alignItems: 'flex-start' }}>
-          <span>Para corrigir o valor ou a competência de uma cobrança já lançada, <b>estorne</b> e <b>lance novamente</b> — o livro é imutável, e o histórico e a trilha de auditoria ficam preservados (não há &ldquo;Editar&rdquo; de propósito).</span>
-          <AjudaCampo chave="pm.cobranca.correcao" rota={ROTA} />
-        </p>
-        <p style={{ fontSize: 11, color: TEXTM, marginTop: 8, fontStyle: 'italic' }}>
-          A emissão da cobrança na Gestão Empresarial (erp_receber / Asaas) é ligada após a régua de não-regressão financeira (RD-53).
-        </p>
-        <p style={{ fontSize: 10.5, color: TEXTM, marginTop: 6 }}>
-          Origem do dado: contratos recorrentes ativos (<code>agency_contratos</code>) e o histórico de lançamentos
-          (<code>agency_cobranca_lancamento</code>), por <code>fn_agency_cobranca_listar/lancar/status/estornar</code>. Escopo por empresa.
-        </p>
-      </div>
+          </div>
+        </div>
+      )}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
-// Selo de status em pílula, com tinta suave da própria cor — leitura rápida mantendo o tom do tema.
-const chipStyle = (cor: string): CSSProperties => ({ display: 'inline-block', fontSize: 11, fontWeight: 700, color: cor, background: tint(cor, 0.12), border: `1px solid ${tint(cor, 0.34)}`, borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
-// Estado vazio premium: ícone + título + orientação do que aparece ali (acabamento espresso/off-white).
-function Vazio({ icon, titulo, sub }: { icon: string; titulo: string; sub: string }) {
-  return <div style={{ background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 14, padding: '34px 24px', textAlign: 'center' }}>
-    <div style={{ fontSize: 30, lineHeight: 1 }} aria-hidden>{icon}</div>
-    <div style={{ fontWeight: 700, fontSize: 15, color: ESPRESSO, marginTop: 10 }}>{titulo}</div>
-    <div style={{ fontSize: 13, color: TEXTM, marginTop: 6, maxWidth: 420, marginLeft: 'auto', marginRight: 'auto', lineHeight: 1.5 }}>{sub}</div>
-  </div>
-}
-function btn(cor: string): CSSProperties { return { background: cor, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' } }
-function btnGhost(cor: string): CSSProperties { return { background: '#fff', color: cor, border: `1px solid ${cor}`, borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' } }
-function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-  </div>
-}
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+
+const card: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: '14px 16px' }
+// Selo de status em pílula — fg = token de semáforo/marca, fundo = tinta suave rgba (nunca hex solto).
+const chipStyle = (s: { fg: string; bg: string } | null): CSSProperties => ({ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s ? s.fg : TEXTM, background: s ? s.bg : 'rgba(107,93,80,0.10)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
+function btn(cor: string, texto = 'white'): CSSProperties { return { background: cor, color: texto, border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
+function btnGhost(cor: string): CSSProperties { return { background: SUPERF, color: cor, border: `1px solid ${cor}`, borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70 }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 'var(--ps-space-5, 24px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)', boxShadow: 'var(--ps-sombra, 0 10px 30px rgba(42,30,22,0.18))' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 80 }
