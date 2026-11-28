@@ -24,6 +24,7 @@
 --        UN → QTDE_UND (cabecas_estimadas até o frigorífico confirmar que UN = animal). kg só da linha em KG.
 --      • Sai o filtro "QTDE_PRI > 10 = ajuste" e sai o ±3 dias como critério de compra (fica só na pendência).
 --        Linha PJ com QTDE_PRI = 0 e VALOR > 0 (ajuste de valor): o valor entra, a cabeça não.
+--   5) Abate do mesmo painel (fn_ind_abate_animal) ganha índice parcial por DATA_ABATE (item 0): 1ª chamada fria 6,3 s.
 --   Esperado nov/26 (até 28/11): compra PJ ≈ 32 cab Três Curvas (16 KG + 16 CB) R$ 145.777 + 16 un Mercado/Rosani
 --   R$ 36.659 + 1 Samiagro R$ 7.000; nenhuma nota série 910 (CPF) contando cabeça.
 --
@@ -188,6 +189,8 @@ AS $function$
     AND m.status = 'C'
     AND m.dia BETWEEN p_de AND p_ate
 $function$;
+REVOKE ALL ON FUNCTION public.fn_ind_compra_gado_cancelada(uuid, date, date) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ind_compra_gado_cancelada(uuid, date, date) TO service_role;
 
 -- 6) Série mensal pré-agregada ---------------------------------------------------------------------------------------
 CREATE MATERIALIZED VIEW IF NOT EXISTS public.bi_compra_gado_mes_mv AS
@@ -481,6 +484,8 @@ BEGIN
   ) INTO v_out;
   RETURN v_out;
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_bi_compra_gado_painel(uuid, date, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_bi_compra_gado_painel(uuid, date, date) TO authenticated, service_role;
 
 -- 10) "?" das novidades da tela (RD-95) -------------------------------------------------------------------------------
 INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
