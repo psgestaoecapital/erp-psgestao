@@ -28,8 +28,11 @@ type Painel = {
   sexo: { sexo: string; cab: number; valor: number; rs_arroba: number | null; carcaca_media: number | null }[]
   transportadores: { transportador: string; cab: number; notas: number; valor: number; participacao: number | null }[]
   prazos: { faixa: string; ordem: number; notas: number; valor: number; participacao: number | null }[]
-  abate: { cabecas: number; proprias: number; terceiros: number; carcaca_kg: number | null; carcaca_media: number | null; compra_abate_cab: number; compra_abate_valor: number; custo_por_cab_abatida: number | null; custo_por_kg_carcaca_abatida: number | null; saldo_cab: number; fechado_ate?: string | null; compra_pj_cab?: number; compra_pj_kg?: number; compra_pj_estimada?: boolean; abate_hoje_proprias?: number; compra_hoje_cab?: number; notas_pendentes_cab?: number; sem_nota_cab?: number }
+  abate: { cabecas: number; proprias: number; terceiros: number; carcaca_kg: number | null; carcaca_media: number | null; compra_abate_cab: number; compra_abate_valor: number; custo_por_cab_abatida: number | null; custo_por_kg_carcaca_abatida: number | null; saldo_cab: number; fechado_ate?: string | null; compra_pj_cab?: number; compra_pj_kg?: number; compra_pj_valor?: number; compra_pj_estimada?: boolean; compra_pj_cab_estimadas?: number; abate_hoje_proprias?: number; compra_hoje_cab?: number; notas_pendentes_cab?: number; sem_nota_cab?: number }
   canceladas: { linhas: number; cabecas: number; valor: number }
+  // Nota do produtor PF (CPF) sem contra-nota em ±3 dias: fora da compra; passou D+3 = pendência (P0 563cc1db)
+  pendencias?: { notas: number; valor: number; cabecas_informadas: number; aguardando_notas: number; aguardando_valor: number; lista: { dia: string; documento: string; cod: string; produtor: string; cidade: string; cabecas_informadas: number; valor: number }[] }
+  atualizado_em?: string | null
 }
 
 const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat('pt-BR', o)
@@ -166,7 +169,7 @@ export default function BiCompraAnimais() {
   const ampliar = useCallback(() => setPer('365'), [])
   const ampliarPainel = per !== '365' ? ampliar : undefined
 
-  const r = p?.resumo; const a = p?.anterior; const ab = p?.abate; const cc = p?.concentracao
+  const r = p?.resumo; const a = p?.anterior; const ab = p?.abate; const cc = p?.concentracao; const pd = p?.pendencias
   const vArroba = varp(r?.rs_arroba, a?.rs_arroba)
   const vArrobas = varp(r?.arrobas, a?.arrobas)
   // Evolução do preço: 15 meses; mês com arroba muito fora da mediana sai da linha e vira aviso (lançamento a conferir).
@@ -209,7 +212,7 @@ export default function BiCompraAnimais() {
               {vArroba != null && <> — {vArroba >= 0 ? 'alta' : 'queda'} de <b style={{ color: C.esp }}>{pct(Math.abs(vArroba))}</b> sobre o período anterior</>}, com pagamento médio em <b style={{ color: C.esp }}>{n1(r.prazo_medio)} dias</b>.
             </p>
           )}
-          {p?.ok && <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}><Lock size={13} strokeWidth={1.5} /> Restrito à direção: mostra preço pago e produtores. Só leitura do ERP de origem.</div>}
+          {p?.ok && <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}><Lock size={13} strokeWidth={1.5} /> Restrito à direção: mostra preço pago e produtores. Só leitura do ERP de origem.{p.atualizado_em ? ` Dados de ${new Date(p.atualizado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : ''}</div>}
         </header>
 
         <div style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: '10px 18px', alignItems: 'end' }}>
@@ -311,7 +314,7 @@ export default function BiCompraAnimais() {
                   <span style={{ fontSize: 12, fontWeight: 600, color: C.m }}>De onde vem a diferença</span>
                   {[
                     { k: 'compra.abate_hoje', rot: 'Notas ainda não emitidas', v: int(ab.notas_pendentes_cab ?? 0), obs: `${int(ab.abate_hoje_proprias ?? 0)} abatidas hoje, ${int(ab.compra_hoje_cab ?? 0)} com nota. Fora da conta até a nota sair.` },
-                    { k: 'compra.abate_pj', rot: 'Compra de pessoa jurídica', v: `+${int(ab.compra_pj_cab ?? 0)}`, obs: `${int(ab.compra_pj_kg ?? 0)} kg, já somados nas compradas${ab.compra_pj_estimada ? ' (cabeças estimadas pelo peso)' : ''}.` },
+                    { k: 'compra.abate_pj', rot: 'Compra de pessoa jurídica', v: `+${int(ab.compra_pj_cab ?? 0)}`, obs: `${brlc(ab.compra_pj_valor ?? 0)} e ${int(ab.compra_pj_kg ?? 0)} kg, já somados nas compradas${(ab.compra_pj_cab_estimadas ?? 0) > 0 ? ` (${int(ab.compra_pj_cab_estimadas)} cabeças estimadas: nota em unidade ou peso sem cabeças)` : ''}.` },
                     { k: 'compra.abate_sem_nota', rot: 'Sem nota de compra', v: int(ab.sem_nota_cab ?? 0), obs: (ab.sem_nota_cab ?? 0) > 0 ? 'Abatidas nos dias fechados sem nota de compra no período.' : ab.saldo_cab > 0 ? `Nenhuma. Foram ${int(ab.saldo_cab)} compradas a mais (gado no curral ou abate no período seguinte).` : 'Nenhuma.' },
                   ].map((x) => (
                     <div key={x.k} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'baseline' }}>
@@ -322,6 +325,25 @@ export default function BiCompraAnimais() {
                   ))}
                 </div>
                 {ab.terceiros > 0 && <div style={{ fontSize: 12, color: C.m }}>{int(ab.terceiros)} cabeças de abate de terceiros ficam fora do custo (o gado não é da planta).</div>}
+                {pd && (pd.notas > 0 || pd.aguardando_notas > 0) && (
+                  <div style={{ display: 'grid', gap: 6, borderTop: `1px solid ${C.bg2}`, paddingTop: 8 }} aria-label="Nota do produtor sem contra-nota" data-testid="bi-compra-pendencia-produtor">
+                    <span style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>Nota do produtor sem contra-nota<AjudaCampo chave="compra.pendencia_produtor" rota={ROTA} /></span>
+                    <span style={{ fontSize: 12, color: C.m }}>
+                      {pd.notas > 0 ? `${int(pd.notas)} ${pd.notas === 1 ? 'nota' : 'notas'} do produtor (${brlc(pd.valor)}) sem contra-nota há mais de 3 dias. Fora da compra até a contra-nota sair.` : 'Nenhuma nota do produtor pendente há mais de 3 dias.'}
+                      {pd.aguardando_notas > 0 ? ` ${int(pd.aguardando_notas)} aguardando (emitidas nos últimos 3 dias, ${brlc(pd.aguardando_valor)}).` : ''}
+                    </span>
+                    {pd.lista.length > 0 && (
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        {pd.lista.map((x) => (
+                          <div key={x.documento + x.dia} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, fontSize: 12 }}>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{dataBR(x.dia)} · {x.produtor} · {x.cidade}</span>
+                            <span style={{ fontVariantNumeric: 'tabular-nums', color: C.m }}>{int(x.cabecas_informadas)} cab · {brlc(x.valor)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div style={card}>
                 <Titulo t="Prazos de pagamento" nota="Valor comprado por faixa de prazo da condição de pagamento." ajuda="compra.prazos" />
