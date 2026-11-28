@@ -11,7 +11,9 @@ import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
-const ESPRESSO = '#3D2314', OFFWHITE = '#FAF7F2', DOURADO = '#C8941A', BORDA = '#E7DED3', TEXTM = '#6b5444', RED = '#7A1F1F'
+// RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
+// ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (vermelho) é FIXO.
+const ESPRESSO = 'var(--ps-estrutura)', OFFWHITE = 'var(--ps-fundo)', DOURADO = 'var(--ps-destaque)', BORDA = 'var(--ps-borda)', TEXTM = 'var(--ps-texto-suave)', RED = 'var(--ps-vermelho)'
 const brl = (n: number | null | undefined) => n == null ? '—' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const TIPOS = [{ v: 'recorrente', l: 'Recorrente' }, { v: 'pontual', l: 'Pontual' }, { v: 'pacote', l: 'Pacote' }]
 const MODELOS = [{ v: 'fixo', l: 'Valor fixo' }, { v: 'hora', l: 'Por hora' }, { v: 'pacote', l: 'Pacote' }, { v: 'fee_mensal', l: 'Fee mensal' }]

@@ -23,7 +23,7 @@ type Veiculo = {
   cadastrado: boolean; modelo: string | null; marca: string | null; custo_30d: number | null; custo_km_30d: number | null
   metodo: 'manual' | 'placa' | 'nome' | 'sem_par' | 'fora_da_frota' | null; km_mes_ant: number | null; custo_rateado_mes_ant: number | null
 }
-type CustoMes = { mes: string; km: number; combustivel: number; manutencao: number; pneus: number; total: number; titulos: number; custo_km: number | null; parcial: boolean }
+type CustoMes = { mes: string; km: number; combustivel: number; manutencao: number; pneus: number; total: number; titulos: number; custo_km: number | null; parcial: boolean; dias_km?: number; dias_mes?: number; km_completo?: boolean }
 type Divergencias = {
   casados: number; fora_da_frota: number
   rastreador_sem_par: { imei: string; nome: string | null; placa_rastreador: string | null; sugestao_veiculo_id: string | null; sugestao_placa: string | null }[]
@@ -322,6 +322,11 @@ function BiLogistica() {
                       <div style={{ color: C.m, fontSize: 12 }}>
                         Combustível {brl(m.combustivel)} · manutenção {brl(m.manutencao)} · pneus {brl(m.pneus)} · {int(m.km)} km
                       </div>
+                      {m.km_completo === false && (
+                        <div style={{ color: C.m, fontSize: 12 }}>
+                          Km de {int(m.dias_km ?? 0)} de {int(m.dias_mes ?? 0)} dias. O custo por km aparece quando o mês estiver completo; os dias que faltam são copiados na madrugada.
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

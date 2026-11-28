@@ -39,6 +39,10 @@ type EtapaAtrasada = { id: string; nome: string; fim: string | null; percentual:
 // Fornecedores envolvidos na obra (§329 prontuário): derivados dos custos lançados (fn_obra_custo_listar, RLS por empresa).
 // Agregado no cliente por nome do fornecedor; mostra os 5 maiores por valor, para ver a concentração de gasto sem sair do cockpit.
 type FornecedorObra = { nome: string; qtd: number; total: number; pago: number }
+// Equipe da obra (§329 prontuário): pessoas com horas apontadas nesta obra. Agregado no cliente por colaborador
+// (projetos_obra_mao_obra_apontamento → nome em projetos_equipe_membro, ambos RLS por empresa). Mostra os 5 maiores
+// por horas; apontamento sem membro_id é ignorado (vai para o estado vazio, com o atalho de "Lançar horas").
+type MembroEquipeObra = { nome: string; horas: number; total: number }
 type Linha = { k: string; ajuda: string; l: string; v: number }
 type Card = { k: string; ajuda: string; l: string; v: string; sub: string; cor?: string; bar?: number | null; linhas?: Linha[] }
 
@@ -88,11 +92,13 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
   const [etapasAtrasadas, setEtapasAtrasadas] = useState<EtapaAtrasada[] | null>(null)
   // Fornecedores da obra (§329): os 5 maiores por valor, derivados dos custos lançados. Falha aqui não trava a tela.
   const [fornecedores, setFornecedores] = useState<FornecedorObra[] | null>(null)
+  // Equipe da obra (§329): as 5 pessoas com mais horas apontadas na obra. Falha aqui não trava a tela.
+  const [equipe, setEquipe] = useState<MembroEquipeObra[] | null>(null)
 
   const consulta = useCallback(async () => await supabase.from('v_obra_resultado_alocado').select('*').eq('obra_id', id).maybeSingle(), [id])
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); setCodigoErro('OBRA-LINK'); return }
-    setLoading(true); setErro(null); setCodigoErro(null); setOrc(null); setAcoes(null); setDiarios(null); setEtapasAtrasadas(null); setFornecedores(null)
+    setLoading(true); setErro(null); setCodigoErro(null); setOrc(null); setAcoes(null); setDiarios(null); setEtapasAtrasadas(null); setFornecedores(null); setEquipe(null)
     let res: Awaited<ReturnType<typeof consulta>>
     try { res = await comPrazo(consulta, { ms: 8000, tentativas: 1, label: 'cockpit-obra' }) } catch { setLoading(false); setErro(MSG_CARREGAMENTO_FALHOU); setCodigoErro('OBRA-REDE'); return }
     const { data, error } = res
@@ -172,6 +178,36 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
       const top = Array.from(mapa.values()).sort((a, b) => b.total - a.total).slice(0, 5)
       setFornecedores(top)
     } catch { /* bloco de fornecedores é opcional no cockpit */ }
+    // Equipe da obra: pessoas com horas apontadas nesta obra. Lê os apontamentos (RLS por empresa) e o nome do
+    // colaborador em projetos_equipe_membro; agrega horas e custo por pessoa. Apontamento sem membro_id é ignorado
+    // (cai no estado vazio). Não trava a tela — o bloco cai no estado vazio em caso de falha.
+    try {
+      const { data: ap } = await supabase
+        .from('projetos_obra_mao_obra_apontamento')
+        .select('membro_id,horas,valor')
+        .eq('obra_id', id)
+        .is('excluido_em', null)
+        .not('membro_id', 'is', null)
+      const linhas = (Array.isArray(ap) ? ap : []) as { membro_id: string | null; horas: number | null; valor: number | null }[]
+      const ids = Array.from(new Set(linhas.map(l => l.membro_id).filter((x): x is string => !!x)))
+      const nomes = new Map<string, string>()
+      if (ids.length) {
+        const { data: mem } = await supabase.from('projetos_equipe_membro').select('id,nome_pessoa').in('id', ids)
+        for (const m of (Array.isArray(mem) ? mem : []) as { id: string; nome_pessoa: string | null }[]) {
+          nomes.set(m.id, (m.nome_pessoa ?? '').trim() || 'Colaborador')
+        }
+      }
+      const mapaE = new Map<string, MembroEquipeObra>()
+      for (const l of linhas) {
+        if (!l.membro_id) continue
+        const nome = nomes.get(l.membro_id) ?? 'Colaborador'
+        const e = mapaE.get(l.membro_id) ?? { nome, horas: 0, total: 0 }
+        e.horas += Number(l.horas ?? 0); e.total += Number(l.valor ?? 0)
+        mapaE.set(l.membro_id, e)
+      }
+      const topE = Array.from(mapaE.values()).sort((a, b) => b.horas - a.horas).slice(0, 5)
+      setEquipe(topE)
+    } catch { /* bloco de equipe é opcional no cockpit */ }
   }, [consulta, id])
   useEffect(() => { void carregar() }, [carregar]) // eslint-disable-line react-hooks/set-state-in-effect
 
@@ -495,6 +531,31 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                               </div>
                             </div>
                             <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{brl(f.total)}</span>
+                          </li>
+                        ))}
+                      </ul>}
+              </div>
+
+              {/* Equipe da obra (§329 prontuário): quem apontou horas na obra — alocação de mão de obra sem sair do cockpit. */}
+              <div data-testid="cockpit-equipe-obra" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Equipe da obra <AjudaCampo chave="projetos.cockpit.equipe_obra" rota={ROTA} /></div>
+                  <Link href={`/dashboard/projetos/obras/${id}/horas?area=hub`} data-testid="link-equipe-horas" style={{ fontSize: 12, color: GOLD, fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap' }}>Lançar horas →</Link>
+                </div>
+                {equipe === null
+                  ? <div style={{ fontSize: 12, color: MUT }}>Carregando equipe…</div>
+                  : equipe.length === 0
+                    ? <div style={{ fontSize: 12, color: MUT }}>Ninguém com horas apontadas nesta obra ainda. Lance as horas e escolha o colaborador em <Link href={`/dashboard/projetos/obras/${id}/horas?area=hub`} style={{ color: GOLD, fontWeight: 700, textDecoration: 'none' }}>Lançar horas</Link>.</div>
+                    : <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {equipe.map((e: MembroEquipeObra) => (
+                          <li key={e.nome} data-testid="cockpit-equipe-item" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, borderTop: `0.5px solid ${LINE}`, paddingTop: 8 }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.nome}</div>
+                              <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+                                {e.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h apontada{e.horas === 1 ? '' : 's'}
+                              </div>
+                            </div>
+                            <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{brl(e.total)}</span>
                           </li>
                         ))}
                       </ul>}
