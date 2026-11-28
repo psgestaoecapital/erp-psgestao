@@ -335,18 +335,61 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
 type ExtCab = { ativo_descr: string; valor_permuta: number; reajuste_acum: number; valor_atualizado: number; quitado: number; saldo: number; status: string }
 type ExtMov = { id: string; tipo: string; num_nota: string | null; valor: number }
 type ExtMes = { competencia: string; total: number; movimentos: ExtMov[] }
+// Fatia 3 — cronograma de parcelas
+type Parcela = { id: string; tipo: string; numero: number | null; descricao: string | null; vencimento: string; valor: number; baixada: boolean; data_baixa: string | null; baixa_obs: string | null; em_atraso: boolean }
+type CronTotais = { total: number; baixado: number; a_vencer: number; em_atraso_valor: number; em_atraso_qtd: number }
+const PARCELA_TIPOS = [{ v: 'entrada', l: 'Entrada' }, { v: 'mensal', l: 'Mensal' }, { v: 'balao', l: 'Balão' }, { v: 'chaves', l: 'Chaves' }, { v: 'outro', l: 'Outro' }]
+const parcelaTipoL = (v: string) => PARCELA_TIPOS.find(t => t.v === v)?.l ?? v
+const diaPt = (iso: string | null) => { if (!iso) return '—'; const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('pt-BR') }
 function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClose: () => void; onMovimento: () => void; onMudou: () => void }) {
   const [cab, setCab] = useState<ExtCab | null>(null)
   const [meses, setMeses] = useState<ExtMes[]>([])
   const [carregando, setCarregando] = useState(true)
   const [excluindo, setExcluindo] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // fatia 3: cronograma de parcelas
+  const [parcelas, setParcelas] = useState<Parcela[]>([])
+  const [cronTot, setCronTot] = useState<CronTotais | null>(null)
+  const [novaP, setNovaP] = useState({ tipo: 'mensal', vencimento: '', valor: '', descricao: '' })
+  const [salvandoP, setSalvandoP] = useState(false)
   const carregar = useCallback(async () => {
     const { data } = await supabase.rpc('fn_permuta_extrato', { p_permuta_id: id })
     const d = data as { ok: boolean; cabecalho?: ExtCab; meses?: ExtMes[] } | null
     setCab(d?.cabecalho ?? null); setMeses(d?.meses ?? []); setCarregando(false)
   }, [id])
+  const carregarCron = useCallback(async () => {
+    const { data } = await supabase.rpc('fn_permuta_cronograma_listar', { p_permuta_id: id })
+    const d = data as { ok: boolean; parcelas?: Parcela[]; totais?: CronTotais } | null
+    setParcelas(d?.ok ? (d.parcelas ?? []) : []); setCronTot(d?.ok ? (d.totais ?? null) : null)
+  }, [id])
   useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => { void carregarCron() }, [carregarCron])
+  const addParcela = async () => {
+    if (!novaP.vencimento) { setErro('Informe o vencimento da parcela.'); return }
+    setSalvandoP(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_parcela_add', {
+      p_permuta_id: id, p_tipo: novaP.tipo, p_vencimento: novaP.vencimento,
+      p_valor: moedaParaNumero(novaP.valor) ?? 0, p_numero: null, p_descricao: novaP.descricao || null,
+    })
+    setSalvandoP(false)
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : (d?.erro ?? 'Não consegui incluir a parcela.')); return }
+    setNovaP({ tipo: novaP.tipo, vencimento: '', valor: '', descricao: '' }); await carregarCron()
+  }
+  const baixarParcela = async (p: Parcela) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_parcela_baixar', { p_id: p.id, p_baixada: !p.baixada, p_data_baixa: null, p_obs: null })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui baixar a parcela.'); return }
+    await carregarCron()
+  }
+  const excluirParcela = async (pid: string) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_parcela_excluir', { p_id: pid, p_motivo: null })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui excluir a parcela.'); return }
+    await carregarCron()
+  }
   // RD-98 p2: excluir movimento lançado errado (soft-delete via fn_permuta_movimento_excluir); recalcula o saldo.
   const excluirMov = async (movId: string) => {
     setExcluindo(movId); setErro(null)
@@ -385,6 +428,62 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `1px solid ${C.bd}`, paddingTop: 10, marginTop: 6 }}>
         <span style={{ fontSize: 13 }}>Quitado <strong style={{ color: C.verde }}>{brl(cab.quitado)}</strong> · Saldo <strong style={{ color: cab.saldo < 0 ? C.verm : C.tx }}>{brl(cab.saldo)}</strong>{cab.saldo < 0 && <span style={{ color: C.verm }}> (pagou a mais)</span>}</span>
         <button type="button" onClick={() => { onMovimento(); }} style={btnGold}>+ Lançar na permuta</button>
+      </div>
+
+      {/* Fatia 3 — Cronograma de parcelas (entrada, mensais, balão, chaves) com vencimento e atraso em destaque */}
+      <div style={{ marginTop: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>Cronograma<AjudaCampo chave="ge.permutas.cronograma.abrir" rota={ROTA} /></span>
+          <span style={{ flex: 1 }} />
+          {cronTot && (
+            <span style={{ fontSize: 11.5, color: C.txm }}>
+              Total <strong style={{ color: C.tx }}>{brl(cronTot.total)}</strong> · Pago <strong style={{ color: C.verde }}>{brl(cronTot.baixado)}</strong> · A vencer <strong>{brl(cronTot.a_vencer)}</strong>
+              {cronTot.em_atraso_qtd > 0 && <span style={{ color: C.verm }}> · <span style={{ display: 'inline-flex', alignItems: 'center' }}>Em atraso<AjudaCampo chave="ge.permutas.cronograma.atraso" rota={ROTA} /></span> <strong>{cronTot.em_atraso_qtd}</strong> ({brl(cronTot.em_atraso_valor)})</span>}
+            </span>
+          )}
+        </div>
+        {parcelas.length > 0 && (
+          <div style={{ overflowX: 'auto', marginBottom: 8 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+              <thead><tr style={{ background: C.bg }}>
+                <th style={thL}>Tipo</th><th style={thL}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Vencimento<AjudaCampo chave="ge.permutas.cronograma.vencimento" rota={ROTA} /></span></th>
+                <th style={thR}>Valor</th><th style={thL}>Situação</th><th style={{ ...thR, width: 120 }}>Ações</th>
+              </tr></thead>
+              <tbody>
+                {parcelas.map(p => (
+                  <tr key={p.id} style={{ borderTop: `0.5px solid ${C.bd}`, background: p.em_atraso ? '#FDF2F2' : undefined }}>
+                    <td style={tdL}><strong style={{ color: C.tx }}>{parcelaTipoL(p.tipo)}</strong>{p.numero != null ? ` ${p.numero}` : ''}{p.descricao ? <div style={{ fontSize: 11, color: C.txm }}>{p.descricao}</div> : null}</td>
+                    <td style={{ ...tdL, color: p.em_atraso ? C.verm : C.tx }}>{diaPt(p.vencimento)}</td>
+                    <td style={tdR}>{brl(p.valor)}</td>
+                    <td style={tdL}>{p.baixada
+                      ? <span style={{ fontSize: 11, fontWeight: 700, color: C.verde, border: `1px solid ${C.verde}`, borderRadius: 999, padding: '2px 10px' }}>Paga{p.data_baixa ? ` · ${diaPt(p.data_baixa)}` : ''}</span>
+                      : p.em_atraso
+                        ? <span style={{ fontSize: 11, fontWeight: 700, color: C.verm, border: `1px solid ${C.verm}`, borderRadius: 999, padding: '2px 10px' }}>Em atraso</span>
+                        : <span style={{ fontSize: 11, fontWeight: 700, color: C.txm, border: `1px solid ${C.bd}`, borderRadius: 999, padding: '2px 10px' }}>A vencer</span>}</td>
+                    <td style={{ ...tdR, whiteSpace: 'nowrap' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        <button type="button" onClick={() => void baixarParcela(p)} style={btnMini(p.baixada ? C.txm : C.verde)}>{p.baixada ? 'Reabrir' : 'Baixar'}</button>
+                        <AjudaCampo chave="ge.permutas.cronograma.baixar" rota={ROTA} />
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        <button type="button" title="Excluir parcela" onClick={() => void excluirParcela(p.id)} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '0 2px' }}>×</button>
+                        <AjudaCampo chave="ge.permutas.cronograma.excluir" rota={ROTA} />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {parcelas.length === 0 && <div style={{ fontSize: 12.5, color: C.txm, padding: '4px 0 8px' }}>Nenhuma parcela no cronograma ainda. Inclua a entrada, as mensais e a parcela das chaves abaixo.</div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(100px,1fr) minmax(130px,1fr) minmax(110px,1fr) minmax(130px,1.4fr) auto', gap: 8, alignItems: 'end' }}>
+          <Campo chave="ge.permutas.cronograma.tipo" rot="Tipo"><select style={inp} value={novaP.tipo} onChange={e => setNovaP(p => ({ ...p, tipo: e.target.value }))}>{PARCELA_TIPOS.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}</select></Campo>
+          <Campo chave="ge.permutas.cronograma.vencimento" rot="Vencimento"><input style={inp} type="date" value={novaP.vencimento} onChange={e => setNovaP(p => ({ ...p, vencimento: e.target.value }))} /></Campo>
+          <Campo chave="ge.permutas.cronograma.valor" rot="Valor (R$)"><CampoMoeda style={inp} value={novaP.valor} onChange={v => setNovaP(p => ({ ...p, valor: v }))} placeholder="0,00" /></Campo>
+          <Campo chave="ge.permutas.cronograma.descricao" rot="Descrição (opcional)"><input style={inp} value={novaP.descricao} onChange={e => setNovaP(p => ({ ...p, descricao: e.target.value }))} placeholder="ex.: 1ª mensal" /></Campo>
+          <button type="button" onClick={() => void addParcela()} disabled={salvandoP} style={btnGhostHdr}>{salvandoP ? '…' : '+ Parcela'}</button>
+        </div>
       </div>
     </>}
   </Modal>
