@@ -91,7 +91,11 @@ AS $function$
   ORDER BY competencia DESC LIMIT 1;
 $function$;
 REVOKE ALL ON FUNCTION public.fn__permuta_indice_num(uuid, text, date) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn__permuta_indice_num(uuid, text, date) TO authenticated, service_role;
+-- Revisão gilberto-revisor (#6525, 28/11): helper interno (fn__) chamado só por
+-- fn_permuta_extrato (SECURITY DEFINER, roda como dono). Sem GRANT a authenticated
+-- para fechar leitura cross-tenant por caminho direto (critério 1). Zero impacto
+-- funcional: as chamadas internas rodam como dono.
+GRANT EXECUTE ON FUNCTION public.fn__permuta_indice_num(uuid, text, date) TO service_role;
 
 -- ── 5) fn_permuta_regra_cotacao_salvar: define a regra da data de cotação do contrato ───────────────────────────────
 CREATE OR REPLACE FUNCTION public.fn_permuta_regra_cotacao_salvar(p_permuta_id uuid, p_regra text)
