@@ -76,6 +76,20 @@ for (const fn of ['fn_hub_frota_indicadores', 'fn_frota_fonte_financeiro', 'fn_f
      /fn__guarda_empresa|fn__guarda/.test(c), `${fn}: SECURITY DEFINER com guarda de empresa`)
   ok(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\([^)]*\\) FROM PUBLIC, anon`).test(sql), `${fn}: REVOKE anon`)
 }
+// ── (6) km rodado e consumo pelos TRECHOS entre abastecimentos (correção pós-carga de 28/11) ──
+// A versão VIGENTE do indicador (a migration mais nova que o redefine) não pode voltar ao "último − primeiro km".
+const vigente = migs.filter((f) => /FUNCTION public\.fn_hub_frota_indicadores\(/.test(readFileSync(`supabase/migrations/${f}`, 'utf8'))).pop() ?? ''
+const sqlVig = vigente ? readFileSync(`supabase/migrations/${vigente}`, 'utf8').replace(/--[^\n]*/g, '') : ''
+const nomeTr = migs.find((f) => /FUNCTION public\.fn__frota_trechos\(/.test(readFileSync(`supabase/migrations/${f}`, 'utf8')))
+const sqlTr = nomeTr ? readFileSync(`supabase/migrations/${nomeTr}`, 'utf8').replace(/--[^\n]*/g, '') : ''
+ok(!!nomeTr && /lag\(c\.hodometro\) OVER w/.test(sqlTr) && /r\.h - r\.h0 >= 0 AND r\.h - r\.h0 <= 1500 \+ 1000 \* \(r\.d - r\.d0\)/.test(sqlTr),
+  'trechos: entre abastecimentos seguidos, só de 0 a 1.500 km + 1.000 km/dia (leitura errada fica de fora)')
+ok(/fn__frota_trechos\(p_company_id\)/.test(sqlVig) && !/max\(h\.hodometro\) - min\(h\.hodometro\)/.test(sqlVig),
+  `indicador vigente (${vigente}) usa os trechos, nunca último − primeiro km`)
+const relVig = migs.filter((f) => /FUNCTION public\.fn_hub_frota_relatorio_consumo\(/.test(readFileSync(`supabase/migrations/${f}`, 'utf8'))).pop() ?? ''
+ok(/fn__frota_trechos\(p_company_id\)/.test(readFileSync(`supabase/migrations/${relVig}`, 'utf8')), `relatório de consumo vigente (${relVig}) usa os trechos`)
+ok(/REVOKE ALL ON FUNCTION public\.fn__frota_trechos\(uuid\) FROM PUBLIC, anon/.test(sqlTr), 'fn__frota_trechos: REVOKE anon')
+
 ok(/ADD COLUMN IF NOT EXISTS/.test(sql) && !/DROP (TABLE|COLUMN)/i.test(sql), 'migration aditiva (sem DROP de tabela/coluna)')
 
 if (falhas) { console.error(`\n${falhas} falha(s) — check-frota-f1`); process.exit(1) }

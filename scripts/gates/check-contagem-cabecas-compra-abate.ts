@@ -1,8 +1,8 @@
 // Gate · Indústria › Compra × abate — contagem de cabeças (RD-38, erp_contexto_projeto 54cda9a1, Eng. Chefe 27/11).
 // Sem rede. Confere na migration:
 //  1) abate: o animal é a chave COD_DOCTO, NUM_DOCTO, SERIE_SEQ, SEQ_ABATE — sem COD_PRODUTO no DISTINCT ON;
-//  2) compra: T255 entra, mas só sem contra-nota T231 do mesmo produtor em ±3 dias e sem linha de ajuste (<= 10 kg);
-//     cabeças estimadas pelo peso ficam marcadas (cabecas_estimadas);
+//  2) compra: T255 entra; cabeças estimadas pelo peso ficam marcadas (cabecas_estimadas). O critério "±3 dias + > 10 kg"
+//     desta migration foi SUBSTITUÍDO pela regra do emitente (563cc1db) — ver check-compra-animais-mv-t255.ts;
 //  3) porta: compara só dias fechados (fuso de Brasília) e devolve as 3 parcelas; tradutores sem EXECUTE para a tela;
 //  4) tela: cada parcela tem "?" com chave cadastrada na migration.
 import { readFileSync, readdirSync } from 'node:fs'
@@ -20,8 +20,6 @@ const don = sql.match(/DISTINCT ON \(([^)]*)\)/)?.[1] ?? ''
 ok(/SEQ_ABATE/.test(don) && !/COD_PRODUTO/.test(don), 'abate: DISTINCT ON sem COD_PRODUTO (um animal = uma linha)')
 ok(/f\.imported_at DESC, f\.raw->>'COD_PRODUTO'/.test(sql), 'abate: desempate determinístico (mais recente, depois menor produto)')
 ok(/IN \('T231', 'T234', 'T255'\)/.test(sql), 'compra: lê T255 (compra de PJ)')
-ok(/b\.qpri > 10/.test(sql), 'compra: linha de ajuste (<= 10 kg) fora')
-ok(/NOT EXISTS \(SELECT 1 FROM cn WHERE cn\.cf = b\.cf AND cn\.dt BETWEEN b\.dt - 3 AND b\.dt \+ 3\)/.test(sql), 'compra: nota do produtor sobre lote com contra-nota T231 não entra de novo')
 ok(/cabecas_estimadas boolean/.test(sql) && /BETWEEN 120 AND 450/.test(sql), 'compra: cabeças estimadas pelo peso ficam marcadas')
 ok(/AND \(p_company_id IN \(SELECT public\.get_user_company_ids\(\)\) OR public\.is_admin\(\)\)/.test(sql), 'compra: guarda de empresa')
 for (const f of ['fn_ind_abate_animal', 'fn_ind_compra_gado_item'])

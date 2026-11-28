@@ -46,6 +46,9 @@ export default function CobrancaPage() {
   const [contratos, setContratos] = useState<Contrato[]>([]); const [clientes, setClientes] = useState<Cli[]>([])
   const [lancs, setLancs] = useState<Lanc[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState<string | null>(null); const [toast, setToast] = useState<string | null>(null)
+  // MRR canônico (Z1 "um só MRR", CEO 28/11): a MESMA fonte única do BI e de Fees (fn_pm_mrr_canonico) —
+  // contratos ativos+recorrentes, com o valor do contrato da GE quando houver (antes esta tela somava só fee_mensal).
+  const [mrrCanonico, setMrrCanonico] = useState(0)
   // Estorno por modal (RD-106: sem window.prompt). Guarda o lançamento alvo e o motivo digitado.
   const [estornoAlvo, setEstornoAlvo] = useState<Lanc | null>(null); const [motivoEstorno, setMotivoEstorno] = useState('')
 
@@ -56,11 +59,16 @@ export default function CobrancaPage() {
     // empresa" estourava o limite padrão de 1000 linhas do PostgREST em empresas com muitos clientes (p.ex. 1370),
     // e os contratos/lançamentos cujo cliente ficava fora da página resolviam o nome como "—". Buscando só os ids
     // usados, o nome real sempre aparece (e o conjunto é pequeno). RD-45: RLS por empresa segue valendo.
-    const [c, lc] = await Promise.all([
+    const [c, lc, mr] = await Promise.all([
       supabase.from('agency_contratos').select('id, cliente_id, fee_mensal, dia_vencimento').eq('company_id', empresa).eq('tipo', 'recorrente').eq('status', 'ativo'),
       supabase.rpc('fn_agency_cobranca_listar', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_mrr_canonico', { p_company_ids: [empresa] }),
     ])
     const contratosData = (c.data ?? []) as Contrato[]
+    // Fonte única quando a RPC existe; se ainda não (deploy da migration pendente), cai no somatório local de
+    // fee_mensal dos recorrentes ativos — mesmo número desta tela hoje, sem regressão para R$ 0.
+    const mrrRpc = !mr.error ? (mr.data as { mrr?: number } | null)?.mrr : undefined
+    setMrrCanonico(mrrRpc != null ? Number(mrrRpc) : contratosData.reduce((s, x) => s + Number(x.fee_mensal ?? 0), 0))
     const r = (lc.data ?? {}) as { ok?: boolean; lancamentos?: Lanc[] }
     const lancsData = r.ok ? (r.lancamentos ?? []) : []
     const ids = Array.from(new Set([...contratosData.map((x) => x.cliente_id), ...lancsData.map((x) => x.cliente_id)].filter((v): v is string => !!v)))
@@ -106,7 +114,7 @@ export default function CobrancaPage() {
     await chamar('fn_agency_cobranca_estornar', { p_id: alvo.id, p_motivo: motivo || null }, 'Cobrança estornada.', `es-${alvo.id}`)
   }
 
-  const mrr = useMemo(() => contratos.reduce((s, c) => s + Number(c.fee_mensal ?? 0), 0), [contratos])
+  const mrr = mrrCanonico // fonte única canônica (fn_pm_mrr_canonico), igual ao BI e a Fees
   const recebidoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && l.status === 'paga').reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const abertoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && (l.status === 'lancada' || l.status === 'enviada')).reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const mesL = useMemo(() => new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }), [])
