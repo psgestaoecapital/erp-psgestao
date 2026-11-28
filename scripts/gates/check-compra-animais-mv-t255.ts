@@ -84,8 +84,9 @@ const conta = (l: L, kgCab = 230) => {
   if (l.un === 'UN') return { entra: false, cab: 0, valor: 0, est: false }
   const kgOk = l.un === 'KG' && l.qaux > 0 && l.qpri / l.qaux >= 120 && l.qpri / l.qaux <= 450
   const kgEst = Math.round(l.qpri / kgCab)
-  const cab = l.un === 'CB' ? l.qpri : l.un === 'KG' ? (kgOk ? l.qaux : Math.max(kgEst, 0)) : l.un === 'UN' ? l.qund : 0
-  const est = (l.un === 'KG' && !kgOk && kgEst > 0) || (l.un === 'UN' && l.qund > 0)
+  // Após o early-return acima, l.un só pode ser 'CB' ou 'KG' (o ramo 'UN' já saiu fora da compra).
+  const cab = l.un === 'CB' ? l.qpri : (kgOk ? l.qaux : Math.max(kgEst, 0))
+  const est = l.un === 'KG' && !kgOk && kgEst > 0
   return { entra: true, cab, valor: l.valor, est }
 }
 const casos: [string, L, { entra: boolean; cab: number; valor: number; est: boolean }][] = [
