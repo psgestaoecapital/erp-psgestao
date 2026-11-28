@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { erroAmigavel } from "@/lib/erroAmigavel";
-import { USOS, TIPOS_VEICULO, COMBUSTIVEIS, decimalBR } from "@/components/frota/frota-comum";
+import { USOS, TIPOS_VEICULO, COMBUSTIVEIS, decimalBR, avisoKmInformado } from "@/components/frota/frota-comum";
 
 const ROTA = "/dashboard/projetos/frota";
 const ESP = "#3D2314", BRANCO = "#FFFFFF", BD = "#E7DED3", TXM = "#6B5D4F", BG = "#F7F3EC";
@@ -86,9 +86,18 @@ export function TabelaFrota({ companyId, veiculos, onSalvo, onAbrir }: {
   const [estado, setEstado] = useState<Record<string, { s: "salvando" | "salvo" | "erro"; msg?: string }>>({});
   useEffect(() => { setDraft(original); }, [original]);
 
-  async function salvarLinha(id: string, linha: Linha) {
+  // km de hoje fora do esperado: não grava até a pessoa confirmar (os outros campos da linha gravam normalmente)
+  const [kmPendente, setKmPendente] = useState<Record<string, { valor: string; msg: string }>>({});
+
+  async function salvarLinha(id: string, linha: Linha, kmConfirmado?: string) {
     const mudou: Record<string, string> = {};
     for (const c of COLUNAS) if ((linha[c.chave] ?? "") !== (original[id]?.[c.chave] ?? "")) mudou[c.chave] = normalizar(c, linha[c.chave] ?? "");
+    if (mudou.km_informado && mudou.km_informado !== kmConfirmado) {
+      const atual = ordenados.find((x) => x.id === id)?.km_atual;
+      const msg = avisoKmInformado(Number(mudou.km_informado), atual);
+      if (msg) { setKmPendente((p) => ({ ...p, [id]: { valor: mudou.km_informado, msg } })); delete mudou.km_informado; }
+    }
+    if (mudou.km_informado) setKmPendente((p) => { const n = { ...p }; delete n[id]; return n; });
     if (Object.keys(mudou).length === 0) return;
     setEstado((e) => ({ ...e, [id]: { s: "salvando" } }));
     const { error } = await supabase.rpc("fn_hub_frota_veiculo_salvar", { p_company_id: companyId, p_id: id, p_dados: mudou });
@@ -177,6 +186,15 @@ export function TabelaFrota({ companyId, veiculos, onSalvo, onAbrir }: {
                       <div className="mt-0.5 text-[10px]" style={{ color: TXM }}>
                         atual {Math.round(v.km_atual).toLocaleString("pt-BR")} · {FONTE[v.km_fonte] ?? v.km_fonte}
                         {v.km_atualizado_em ? ` · ${v.km_atualizado_em.slice(0, 10).split("-").reverse().join("/")}` : ""}
+                      </div>
+                    )}
+                    {c.chave === "km_informado" && kmPendente[v.id] && (
+                      <div className="mt-1 rounded border p-1 text-[10px]" data-testid={`tab-km-confirmar-${idx}`} style={{ borderColor: "#F59E0B", background: "#FFFBEB", color: "#92400E" }}>
+                        {kmPendente[v.id].msg}
+                        <button type="button" className="ml-1 font-semibold underline"
+                          onClick={async () => { if (await salvarLinha(v.id, draft[v.id], kmPendente[v.id].valor)) onSalvo(); }}>
+                          Sim, gravar
+                        </button>
                       </div>
                     )}
                   </td>

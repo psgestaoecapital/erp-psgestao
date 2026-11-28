@@ -17,7 +17,7 @@ import { numeroParaMoeda } from "@/lib/moeda-mascara";
 import { RelatoriosFrota } from "@/components/frota/RelatoriosFrota";
 import { TabelaFrota } from "@/components/frota/TabelaFrota";
 import { SugestoesPlaca } from "@/components/frota/SugestoesPlaca";
-import { USOS } from "@/components/frota/frota-comum";
+import { USOS, avisoKmInformado } from "@/components/frota/frota-comum";
 import { erroAmigavel, ErroUsuario } from "@/lib/erroAmigavel";
 
 const ROTA = "/dashboard/projetos/frota";
@@ -41,7 +41,7 @@ const TIPOS_DOC = [
 ] as const;
 // SPEC v2 1.2: um item por linha do plano (vários por veículo). Texto livre continua aceito.
 const SUGESTOES = [
-  "Revisão", "Óleo do motor", "Óleo da caixa", "Óleo do diferencial", "Filtro de óleo", "Filtro de combustível", "Filtro de ar",
+  "Revisão", "Revisão de garantia", "Óleo do motor", "Óleo da caixa", "Óleo do diferencial", "Filtro de óleo", "Filtro de combustível", "Filtro de ar",
   "Pneus", "Freios", "Correia", "Arrefecimento", "Equipamento de frio",
 ];
 // O "?" da especificação dos 3 óleos usa os textos já semeados no chamado #11433; os demais, o texto geral.
@@ -421,6 +421,8 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
   const [novoPlano, setNovoPlano] = useState<PlanoForm>(PLANO_VAZIO);
   // 1.1: km de hoje (painel do veículo) — para quem não tem rastreador, faz os alertas voltarem a andar
   const [kmInformado, setKmInformado] = useState("");
+  // km de hoje fora do esperado (menor que o atual ou > 5.000 km acima): só grava depois de a pessoa confirmar
+  const [kmAviso, setKmAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [dupId, setDupId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -477,8 +479,14 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
     return data as string;
   }
 
-  async function salvarTudo() {
+  async function salvarTudo(kmConfirmado?: string) {
     setErro(null); setDupId(null); setMsg(null);
+    const kmDig = kmInformado.replace(/\D/g, "");
+    if (veic && kmDig && kmDig !== kmConfirmado) {
+      const aviso = avisoKmInformado(Number(kmDig), veic.km_atual);
+      if (aviso) { setKmAviso(aviso); return; }
+    }
+    setKmAviso(null);
     // Antes de subir anexo e chamar o banco, avisa cedo quando a placa já existe (dá o link para abrir).
     if (!veic) {
       const norm = normalizarPlaca(f.placa);
@@ -559,7 +567,18 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
                 <Campo rotulo={`Km de hoje (atual: ${num(veic.km_atual)} · ${FONTE_KM[veic.km_fonte] ?? veic.km_fonte}${veic.km_atualizado_em ? ` em ${dataBR(veic.km_atualizado_em)}` : ""})`}>
                   <AjudaCampo chave="projetos.frota.km_informado" rota={ROTA} />
                   <input aria-label="Km informado" data-testid="frota-km-informado" inputMode="numeric" className={inp} value={kmInformado}
-                    onChange={(e) => setKmInformado(e.target.value)} placeholder="km do painel do veículo" />
+                    onChange={(e) => { setKmInformado(e.target.value); setKmAviso(null); }} placeholder="km do painel do veículo" />
+                  {kmAviso && (
+                    <div className="mt-1 rounded-lg border p-2 text-xs" data-testid="frota-km-confirmar" style={{ borderColor: "#F59E0B", background: "#FFFBEB", color: "#92400E" }}>
+                      {kmAviso}
+                      <div className="mt-1 flex gap-2">
+                        <button type="button" className="rounded px-2 py-1 font-semibold text-white" style={{ background: "#B45309" }}
+                          onClick={() => void salvarTudo(kmInformado.replace(/\D/g, ""))}>Sim, gravar este km</button>
+                        <button type="button" className="rounded border px-2 py-1" style={{ borderColor: "#F59E0B" }}
+                          onClick={() => { setKmInformado(""); setKmAviso(null); }}>Corrigir</button>
+                      </div>
+                    </div>
+                  )}
                 </Campo>
               )}
               <Campo rotulo="Chassi (opcional)"><AjudaCampo chave="projetos.frota.chassi" rota={ROTA} /><input aria-label="Chassi" className={inp} value={f.chassi} onChange={(e) => setF({ ...f, chassi: e.target.value })} /></Campo>
@@ -640,7 +659,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
             </Secao>
 
             <div className="flex flex-wrap gap-2">
-              <button onClick={salvarTudo} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: ESP }}>Salvar</button>
+              <button onClick={() => void salvarTudo()} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: ESP }}>Salvar</button>
               {veic && <ExcluirVeiculo id={veic.id} onFeito={() => { onSalvo(); onFechar(); }} />}
             </div>
           </div>

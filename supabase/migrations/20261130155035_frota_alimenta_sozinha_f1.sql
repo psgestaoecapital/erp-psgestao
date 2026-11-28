@@ -101,7 +101,7 @@ CREATE INDEX IF NOT EXISTS idx_ind_atak_compra_t130_t132
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 -- Placa como está escrita no texto (normalizada, SEM converter antiga ↔ Mercosul): é ela que mostra a diferença
--- "QHW3455 × QHW3E55" para a pessoa confirmar.
+-- "TPP9C33 × TPT9C33" para a pessoa confirmar.
 CREATE OR REPLACE FUNCTION public.fn__frota_placa_literal(p text)
  RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path TO 'public'
 AS $function$
@@ -233,8 +233,9 @@ GRANT EXECUTE ON FUNCTION public.fn_frota_despesas_fonte(uuid, date, date) TO au
 
 -- Importador: lê SÓ o tradutor. Upsert por (empresa, origem, ref_externa). Veículo, nesta ordem:
 --   1) o do lançamento (erp_pagar.veiculo_id); 2) placa do texto igual à cadastrada; 3) a placa que a pessoa já confirmou
---   antes para esse mesmo texto; 4) "sugerido" (a pessoa confirma): placa igual só pela conversão antiga ↔ Mercosul
---   (QHW3455 × QHW3E55) ou diferente em 1 caractere de EXATAMENTE 1 veículo; 5) sem veículo = custo da frota no mês.
+--   antes para esse mesmo texto; 4) placa igual pela conversão antiga ↔ Mercosul (QHW3455 = QHW3E55) de EXATAMENTE 1
+--   veículo: liga SOZINHO (decisão do CEO 28/11); 5) "sugerido" (a pessoa confirma): diferente em 1 caractere de
+--   EXATAMENTE 1 veículo; 6) sem veículo = custo da frota no mês.
 -- Sem período: carga inicial desde 01/01/2026 na 1ª vez da empresa; depois D-7..hoje. Nada apagado; decisões da pessoa
 -- (veículo confirmado/recusado, custo excluído) nunca são desfeitas por uma nova importação.
 CREATE OR REPLACE FUNCTION public.fn_frota_importar_despesas(p_company_id uuid, p_de date DEFAULT NULL, p_ate date DEFAULT NULL)
@@ -271,8 +272,8 @@ BEGIN
   ), m AS (
     SELECT s.*,
            coalesce(s.veiculo_id, pl.exata, pl.aprendida, pl.conversao, pl.um_caractere) AS vid,
-           (s.veiculo_id IS NULL AND pl.exata IS NULL AND pl.aprendida IS NULL
-              AND coalesce(pl.conversao, pl.um_caractere) IS NOT NULL) AS sug
+           (s.veiculo_id IS NULL AND pl.exata IS NULL AND pl.aprendida IS NULL AND pl.conversao IS NULL
+              AND pl.um_caractere IS NOT NULL) AS sug
       FROM src s LEFT JOIN pl ON pl.placa_texto = s.placa_texto
   ), up AS (
     INSERT INTO public.erp_hub_frota_custo AS c
@@ -1157,9 +1158,9 @@ VALUES
    'Acabou de lançar as notas de combustível de ontem: toque e veja na frota.',
    'Esperar ver lançamentos de outro sistema que a empresa não usa para o financeiro.', 'projetos', 876),
   ('projetos.frota.sugestao_placa', '/dashboard/projetos/frota', 'Custos', 'Placa parecida',
-   'Confirme se o custo é mesmo do veículo sugerido (a placa da nota difere em 1 letra ou está no formato antigo/Mercosul).',
+   'Confirme se o custo é mesmo do veículo sugerido (a placa da nota difere em 1 letra ou número da cadastrada). Placa só no formato antigo × Mercosul já entra sozinha no veículo.',
    'Confirmado, o custo entra no veículo e as próximas notas com essa mesma placa já entram certas. Recusado, fica como custo da frota sem veículo.',
-   'Nota com QHW3455 → veículo QHW3E55: confirme.',
+   'Nota com TPP9C33 → veículo TPT9C33: confirme.',
    'Confirmar sem conferir: uma placa de outro veículo leva o custo para o caminhão errado.', 'projetos', 877),
   ('projetos.frota.custos_sem_veiculo', '/dashboard/projetos/frota', 'Custos', 'Custos sem veículo',
    'Não precisa preencher.',

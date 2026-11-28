@@ -1,6 +1,6 @@
 // Frota · placas parecidas aguardando confirmação (SPEC v2 · PR-F1 · 1.3). O importador de custos marca como "sugerido" o
-// custo cuja placa da nota difere em 1 caractere de exatamente 1 veículo, ou só pela conversão antiga ↔ Mercosul
-// (ex.: QHW3455 × QHW3E55). A pessoa decide UMA vez por placa (fn_frota_custo_sugestao_decidir): confirmado, o custo entra
+// custo cuja placa da nota difere em 1 caractere de exatamente 1 veículo (a conversão antiga ↔ Mercosul já liga sozinha no importador)
+// (ex.: TPP9C33 × TPT9C33). A pessoa decide UMA vez por placa (fn_frota_custo_sugestao_decidir): confirmado, o custo entra
 // no veículo e as próximas notas com o mesmo texto já entram certas; recusado, fica como custo da frota sem veículo.
 "use client";
 
