@@ -25,6 +25,14 @@ ALTER TABLE public.hub_permuta
   ADD COLUMN IF NOT EXISTS regra_cotacao text NOT NULL DEFAULT 'mes_pagamento'
   CHECK (regra_cotacao IN ('mes_pagamento','mes_anterior'));
 
+-- ── 1.1) Base de valor da nota no abatimento (revisão Eng. Chefe, RD-104 item c) ────────────────────────────────────
+-- No fichário da construtora o abatimento é o valor ACORDADO da nota, normalmente o BRUTO (as retenções de ISS/INSS são
+-- recolhidas pelo tomador e não reduzem o que a construtora reconhece). O sistema NÃO escolhe sozinho em silêncio: guarda
+-- a preferência do contrato (padrão 'bruto') e mostra os DOIS valores na escolha da nota, com "?" explicando a diferença.
+ALTER TABLE public.hub_permuta
+  ADD COLUMN IF NOT EXISTS abater_pelo text NOT NULL DEFAULT 'bruto'
+  CHECK (abater_pelo IN ('bruto','liquido'));
+
 -- ── 2) hub_permuta_aditivo: subcontratos ligados (índice próprio ou valor fixo) ─────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.hub_permuta_aditivo (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -45,6 +53,13 @@ CREATE TABLE IF NOT EXISTS public.hub_permuta_aditivo (
 );
 CREATE INDEX IF NOT EXISTS ix_permuta_aditivo_permuta ON public.hub_permuta_aditivo (permuta_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_permuta_aditivo_company ON public.hub_permuta_aditivo (company_id) WHERE deleted_at IS NULL;
+
+-- ── 2.1) Movimento pode abater um ADITIVO específico (revisão Eng. Chefe) ───────────────────────────────────────────
+-- Opcional: o movimento aponta qual aditivo ele abate. Se o aditivo for FIXO, o pagamento é em R$ (não converte em
+-- unidades e não mexe no principal); se for INDEXADO ou nulo, segue abatendo em unidades como hoje.
+ALTER TABLE public.hub_permuta_movimento
+  ADD COLUMN IF NOT EXISTS aditivo_id uuid REFERENCES public.hub_permuta_aditivo(id);
+CREATE INDEX IF NOT EXISTS ix_permuta_mov_aditivo ON public.hub_permuta_movimento (aditivo_id) WHERE aditivo_id IS NOT NULL AND deleted_at IS NULL;
 
 ALTER TABLE public.hub_permuta_aditivo ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.hub_permuta_aditivo FROM PUBLIC, anon, authenticated;
@@ -98,6 +113,25 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_permuta_regra_cotacao_salvar(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_permuta_regra_cotacao_salvar(uuid, text) TO authenticated, service_role;
 
+-- ── 5.1) fn_permuta_abater_pelo_salvar: define se o abatimento usa o BRUTO ou o LÍQUIDO da nota ─────────────────────
+CREATE OR REPLACE FUNCTION public.fn_permuta_abater_pelo_salvar(p_permuta_id uuid, p_modo text)
+ RETURNS jsonb
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+DECLARE v_company uuid; v_modo text;
+BEGIN
+  SELECT company_id INTO v_company FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
+  IF v_company IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'permuta_nao_encontrada'); END IF;
+  PERFORM public.fn__guarda_empresa(v_company);
+  v_modo := lower(btrim(COALESCE(p_modo,'bruto')));
+  IF v_modo NOT IN ('bruto','liquido') THEN RETURN jsonb_build_object('ok', false, 'erro', 'modo_invalido'); END IF;
+  UPDATE public.hub_permuta SET abater_pelo = v_modo, atualizado_em = now()
+   WHERE id = p_permuta_id AND company_id = v_company;
+  RETURN jsonb_build_object('ok', true, 'abater_pelo', v_modo);
+END $function$;
+REVOKE ALL ON FUNCTION public.fn_permuta_abater_pelo_salvar(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_permuta_abater_pelo_salvar(uuid, text) TO authenticated, service_role;
+
 -- ── 6) fn_permuta_aditivo_add / fn_permuta_aditivo_excluir ──────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.fn_permuta_aditivo_add(
   p_permuta_id uuid, p_descricao text, p_tipo text, p_valor numeric,
@@ -144,20 +178,30 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_permuta_aditivo_excluir(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_permuta_aditivo_excluir(uuid, text) TO authenticated, service_role;
 
--- ── 7) fn_permuta_movimento_add (ESTENDIDA, MESMA assinatura): trava amigável de nota repetida ──────────────────────
+-- ── 7) fn_permuta_movimento_add (ESTENDIDA): trava de nota repetida + aditivo_id opcional ───────────────────────────
+-- A assinatura ganha p_aditivo_id (novo parâmetro ao fim). Remove a versão antiga (11 args) para não deixar sobrecarga
+-- ambígua no PostgREST — provado: nenhuma outra função/trigger do banco chama a função (só a tela).
+DROP FUNCTION IF EXISTS public.fn_permuta_movimento_add(uuid, text, date, numeric, date, text, text, uuid, text, uuid, text);
 CREATE OR REPLACE FUNCTION public.fn_permuta_movimento_add(
   p_permuta_id uuid, p_tipo text, p_competencia date, p_valor numeric, p_data date,
   p_num_nota text, p_cnpj_emissor text, p_empresa_emissora_id uuid DEFAULT NULL::uuid,
-  p_ref_tipo text DEFAULT NULL::text, p_ref_id uuid DEFAULT NULL::uuid, p_obs text DEFAULT NULL::text)
+  p_ref_tipo text DEFAULT NULL::text, p_ref_id uuid DEFAULT NULL::uuid, p_obs text DEFAULT NULL::text,
+  p_aditivo_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-DECLARE v_company uuid; v_id uuid;
+DECLARE v_company uuid; v_id uuid; v_adit_ok boolean;
 BEGIN
   SELECT company_id INTO v_company FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
   IF v_company IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'permuta_nao_encontrada'); END IF;
   PERFORM public.fn__guarda_empresa(v_company);
   IF p_tipo NOT IN ('material','servico','dinheiro','imovel') THEN RETURN jsonb_build_object('ok', false, 'erro', 'tipo_invalido'); END IF;
+  -- se indicar aditivo, ele tem de ser deste contrato e estar vivo
+  IF p_aditivo_id IS NOT NULL THEN
+    SELECT true INTO v_adit_ok FROM public.hub_permuta_aditivo
+      WHERE id = p_aditivo_id AND permuta_id = p_permuta_id AND company_id = v_company AND deleted_at IS NULL;
+    IF NOT COALESCE(v_adit_ok,false) THEN RETURN jsonb_build_object('ok', false, 'erro', 'aditivo_invalido'); END IF;
+  END IF;
   -- trava explícita (além do índice único): a mesma NF não abate 2x neste contrato
   IF p_ref_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.hub_permuta_movimento
        WHERE permuta_id = p_permuta_id AND ref_tipo IS NOT DISTINCT FROM p_ref_tipo AND ref_id = p_ref_id AND deleted_at IS NULL) THEN
@@ -167,17 +211,17 @@ BEGIN
          AND COALESCE(lower(btrim(cnpj_emissor)),'') = COALESCE(lower(btrim(p_cnpj_emissor)),'') AND deleted_at IS NULL) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'nota_ja_lancada'); END IF;
   INSERT INTO public.hub_permuta_movimento (permuta_id, company_id, tipo, competencia, valor, data, num_nota,
-    cnpj_emissor, empresa_emissora_id, ref_tipo, ref_id, obs, criado_por)
+    cnpj_emissor, empresa_emissora_id, ref_tipo, ref_id, obs, aditivo_id, criado_por)
   VALUES (p_permuta_id, v_company, p_tipo, p_competencia, COALESCE(p_valor,0), COALESCE(p_data, current_date),
     NULLIF(btrim(p_num_nota),''), NULLIF(btrim(p_cnpj_emissor),''), p_empresa_emissora_id, p_ref_tipo, p_ref_id,
-    NULLIF(btrim(p_obs),''), auth.uid())
+    NULLIF(btrim(p_obs),''), p_aditivo_id, auth.uid())
   RETURNING id INTO v_id;
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 EXCEPTION WHEN unique_violation THEN
   RETURN jsonb_build_object('ok', false, 'erro', 'nota_ja_lancada');
 END $function$;
-REVOKE ALL ON FUNCTION public.fn_permuta_movimento_add(uuid, text, date, numeric, date, text, text, uuid, text, uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_permuta_movimento_add(uuid, text, date, numeric, date, text, text, uuid, text, uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_permuta_movimento_add(uuid, text, date, numeric, date, text, text, uuid, text, uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_permuta_movimento_add(uuid, text, date, numeric, date, text, text, uuid, text, uuid, text, uuid) TO authenticated, service_role;
 
 -- ── 8) fn_permuta_notas_disponiveis: NF-e/NFS-e emitidas da empresa p/ ESCOLHER (sem digitar) ───────────────────────
 -- Exclui notas canceladas e as que já abatem QUALQUER permuta (não abate 2x). Busca opcional por número/tomador.
@@ -185,17 +229,23 @@ CREATE OR REPLACE FUNCTION public.fn_permuta_notas_disponiveis(p_permuta_id uuid
  RETURNS jsonb
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public'
 AS $function$
-DECLARE v_company uuid; v_q text; v_out jsonb;
+DECLARE v_company uuid; v_q text; v_out jsonb; v_abater text;
 BEGIN
-  SELECT company_id INTO v_company FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
+  SELECT company_id, COALESCE(abater_pelo,'bruto') INTO v_company, v_abater
+    FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
   IF v_company IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'permuta_nao_encontrada'); END IF;
   IF NOT (public.is_admin() OR v_company IN (SELECT public.get_user_company_ids())) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'sem_acesso_empresa'); END IF;
   v_q := NULLIF(btrim(lower(COALESCE(p_busca,''))),'');
+  -- Devolve SEMPRE os dois valores (bruto × líquido). O sugerido segue a preferência do contrato (abater_pelo), mas a
+  -- tela mostra os dois lado a lado com "?" — o sistema não escolhe sozinho em silêncio (RD-104 item c).
   SELECT COALESCE(jsonb_agg(n ORDER BY (n->>'data_emissao') DESC), '[]'::jsonb) INTO v_out FROM (
     SELECT jsonb_build_object('ref_tipo','nfse_emitida','ref_id', e.id, 'modelo','NFS-e',
              'numero', e.numero, 'serie', e.serie, 'data_emissao', e.data_emissao::date,
-             'valor', round(COALESCE(e.valor_liquido, e.valor_servicos, 0),2),
+             'valor_bruto', round(COALESCE(e.valor_bruto, e.valor_servicos, 0),2),
+             'valor_liquido', round(COALESCE(e.valor_liquido, e.valor_servicos, 0),2),
+             'valor', round(CASE WHEN v_abater='liquido' THEN COALESCE(e.valor_liquido, e.valor_servicos, 0)
+                                 ELSE COALESCE(e.valor_bruto, e.valor_servicos, 0) END, 2),
              'tomador', COALESCE(e.tomador_razao_social,''),
              'documento', COALESCE(e.tomador_cnpj, e.tomador_cpf, ''),
              'descricao', COALESCE(e.descricao_servico,'')) n
@@ -206,8 +256,11 @@ BEGIN
       AND (v_q IS NULL OR lower(COALESCE(e.numero,'')) LIKE '%'||v_q||'%'
            OR lower(COALESCE(e.tomador_razao_social,'')) LIKE '%'||v_q||'%')
     UNION ALL
+    -- NF-e (produtos) não carrega retenção de serviço: bruto = líquido = valor_total (honesto, sem inventar dedução)
     SELECT jsonb_build_object('ref_tipo','nfe_emitida','ref_id', e.id, 'modelo','NF-e',
              'numero', e.numero, 'serie', e.serie, 'data_emissao', e.data_emissao::date,
+             'valor_bruto', round(COALESCE(e.valor_total,0),2),
+             'valor_liquido', round(COALESCE(e.valor_total,0),2),
              'valor', round(COALESCE(e.valor_total,0),2),
              'tomador', COALESCE(e.destinatario_razao_social,''),
              'documento', COALESCE(e.destinatario_cnpj, e.destinatario_cpf, ''),
@@ -219,7 +272,7 @@ BEGIN
       AND (v_q IS NULL OR lower(COALESCE(e.numero,'')) LIKE '%'||v_q||'%'
            OR lower(COALESCE(e.destinatario_razao_social,'')) LIKE '%'||v_q||'%')
   ) z;
-  RETURN jsonb_build_object('ok', true, 'notas', v_out);
+  RETURN jsonb_build_object('ok', true, 'abater_pelo', v_abater, 'notas', v_out);
 END $function$;
 REVOKE ALL ON FUNCTION public.fn_permuta_notas_disponiveis(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_permuta_notas_disponiveis(uuid, text) TO authenticated, service_role;
@@ -234,6 +287,7 @@ DECLARE
   v_num_base numeric; v_num_vig numeric;
   v_un_principal numeric; v_un_aditivos numeric; v_un_contrato numeric;
   v_reais_fixos numeric; v_un_pagas numeric; v_saldo_un numeric; v_saldo_rs numeric;
+  v_reais_pagos_fixo numeric; v_reais_fixo_saldo numeric;
 BEGIN
   SELECT * INTO h FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
   IF h.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'permuta_nao_encontrada'); END IF;
@@ -262,18 +316,24 @@ BEGIN
 
   v_un_contrato := COALESCE(v_un_principal,0) + COALESCE(v_un_aditivos,0);
 
-  -- unidades pagas: cada movimento convertido pela cotação do índice na data do pagamento (regra do contrato)
-  SELECT COALESCE(sum(
+  -- unidades pagas: cada movimento convertido pela cotação do índice na data do pagamento (regra do contrato).
+  -- EXCEÇÃO (revisão): movimento que abate um aditivo FIXO é pago em R$ — não vira unidades nem mexe no principal.
+  SELECT
+    COALESCE(sum(CASE WHEN ad.tipo = 'fixo' THEN NULL ELSE
            m.valor / NULLIF(public.fn__permuta_indice_num(v_company, h.indice_reajuste,
              CASE WHEN h.regra_cotacao='mes_anterior'
                   THEN (date_trunc('month', m.data) - interval '1 month')::date
-                  ELSE m.data END), 0)), 0)
-    INTO v_un_pagas
-  FROM public.hub_permuta_movimento m WHERE m.permuta_id = p_permuta_id AND m.deleted_at IS NULL;
+                  ELSE m.data END), 0) END), 0),
+    COALESCE(sum(CASE WHEN ad.tipo = 'fixo' THEN m.valor END), 0)
+    INTO v_un_pagas, v_reais_pagos_fixo
+  FROM public.hub_permuta_movimento m
+  LEFT JOIN public.hub_permuta_aditivo ad ON ad.id = m.aditivo_id AND ad.deleted_at IS NULL
+  WHERE m.permuta_id = p_permuta_id AND m.deleted_at IS NULL;
 
+  v_reais_fixo_saldo := COALESCE(v_reais_fixos,0) - COALESCE(v_reais_pagos_fixo,0);
   v_saldo_un := round(v_un_contrato - COALESCE(v_un_pagas,0), 6);
   v_saldo_rs := CASE WHEN COALESCE(v_num_vig,0) > 0
-                     THEN round(v_saldo_un * v_num_vig + COALESCE(v_reais_fixos,0), 2) END;
+                     THEN round(v_saldo_un * v_num_vig + v_reais_fixo_saldo, 2) END;
 
   SELECT jsonb_build_object('ok', true,
     'cabecalho', (SELECT jsonb_build_object('id', pm.id, 'ativo_descr', pm.ativo_descr, 'contratante', pm.contratante,
@@ -286,30 +346,40 @@ BEGIN
         'numero_indice_base', v_num_base, 'numero_indice_vigente', v_num_vig,
         'unidades_principal', v_un_principal, 'unidades_aditivos', round(COALESCE(v_un_aditivos,0),6),
         'unidades_contrato', round(v_un_contrato,6), 'unidades_pagas', round(COALESCE(v_un_pagas,0),6),
-        'saldo_unidades', v_saldo_un, 'saldo_reais_indexado', v_saldo_rs, 'reais_fixos', round(COALESCE(v_reais_fixos,0),2))
+        'saldo_unidades', v_saldo_un, 'saldo_reais_indexado', v_saldo_rs, 'reais_fixos', round(COALESCE(v_reais_fixos,0),2),
+        'reais_fixos_pagos', round(COALESCE(v_reais_pagos_fixo,0),2), 'reais_fixos_saldo', round(v_reais_fixo_saldo,2))
       FROM public.hub_permuta pm LEFT JOIN public.projetos_obras ob ON ob.id = pm.obra_id WHERE pm.id = p_permuta_id),
     'aditivos', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'descricao', a.descricao, 'tipo', a.tipo,
         'indice', a.indice, 'data_base', a.data_base, 'valor', round(a.valor,2),
         'unidades', CASE WHEN a.tipo='indexado'
           THEN round(a.valor / NULLIF(public.fn__permuta_indice_num(v_company, COALESCE(a.indice, h.indice_reajuste), a.data_base),0), 6) END,
+        -- aditivo FIXO: quanto já foi pago em R$ e o saldo que falta (nunca entra em unidades)
+        'pago', CASE WHEN a.tipo='fixo' THEN round(COALESCE((SELECT sum(mm.valor) FROM public.hub_permuta_movimento mm
+                   WHERE mm.aditivo_id = a.id AND mm.deleted_at IS NULL),0),2) END,
+        'saldo', CASE WHEN a.tipo='fixo' THEN round(a.valor - COALESCE((SELECT sum(mm.valor) FROM public.hub_permuta_movimento mm
+                   WHERE mm.aditivo_id = a.id AND mm.deleted_at IS NULL),0),2) END,
         'obs', a.obs) ORDER BY a.criado_em)
       FROM public.hub_permuta_aditivo a WHERE a.permuta_id = p_permuta_id AND a.deleted_at IS NULL), '[]'::jsonb),
     'reajustes', COALESCE((SELECT jsonb_agg(jsonb_build_object('competencia', competencia, 'indice_valor', indice_valor, 'valor_reajuste', round(valor_reajuste,2)) ORDER BY competencia)
         FROM public.hub_permuta_reajuste WHERE permuta_id = p_permuta_id), '[]'::jsonb),
     'meses', COALESCE((SELECT jsonb_agg(m ORDER BY (m->>'competencia')) FROM (
-        SELECT jsonb_build_object('competencia', competencia, 'total', round(sum(valor),2),
-                 'movimentos', jsonb_agg(jsonb_build_object('id', id, 'data', data, 'tipo', tipo, 'num_nota', num_nota,
-                   'cnpj_emissor', cnpj_emissor, 'ref_tipo', ref_tipo, 'ref_id', ref_id, 'valor', round(valor,2), 'obs', obs,
-                   -- cotação usada e unidades abatidas por movimento (regra do contrato)
+        SELECT jsonb_build_object('competencia', mv.competencia, 'total', round(sum(mv.valor),2),
+                 'movimentos', jsonb_agg(jsonb_build_object('id', mv.id, 'data', mv.data, 'tipo', mv.tipo, 'num_nota', mv.num_nota,
+                   'cnpj_emissor', mv.cnpj_emissor, 'ref_tipo', mv.ref_tipo, 'ref_id', mv.ref_id, 'valor', round(mv.valor,2), 'obs', mv.obs,
+                   -- aditivo abatido por este movimento (quando houver); fixo = pago em R$, não vira unidades
+                   'aditivo_id', mv.aditivo_id, 'aditivo_descr', ad.descricao, 'abate_fixo', (ad.tipo = 'fixo'),
+                   -- cotação usada e unidades abatidas por movimento (regra do contrato); nulo quando abate aditivo fixo (R$)
                    'competencia_cotacao', (CASE WHEN h.regra_cotacao='mes_anterior'
-                        THEN (date_trunc('month', data) - interval '1 month')::date ELSE date_trunc('month', data)::date END),
-                   'cotacao_usada', public.fn__permuta_indice_num(v_company, h.indice_reajuste,
-                        CASE WHEN h.regra_cotacao='mes_anterior' THEN (date_trunc('month', data) - interval '1 month')::date ELSE data END),
-                   'unidades_abatidas', round(valor / NULLIF(public.fn__permuta_indice_num(v_company, h.indice_reajuste,
-                        CASE WHEN h.regra_cotacao='mes_anterior' THEN (date_trunc('month', data) - interval '1 month')::date ELSE data END),0), 6)
-                 ) ORDER BY data, criado_em)) m
-        FROM public.hub_permuta_movimento WHERE permuta_id = p_permuta_id AND deleted_at IS NULL
-        GROUP BY competencia) z), '[]'::jsonb)
+                        THEN (date_trunc('month', mv.data) - interval '1 month')::date ELSE date_trunc('month', mv.data)::date END),
+                   'cotacao_usada', CASE WHEN ad.tipo='fixo' THEN NULL ELSE public.fn__permuta_indice_num(v_company, h.indice_reajuste,
+                        CASE WHEN h.regra_cotacao='mes_anterior' THEN (date_trunc('month', mv.data) - interval '1 month')::date ELSE mv.data END) END,
+                   'unidades_abatidas', CASE WHEN ad.tipo='fixo' THEN NULL ELSE round(mv.valor / NULLIF(public.fn__permuta_indice_num(v_company, h.indice_reajuste,
+                        CASE WHEN h.regra_cotacao='mes_anterior' THEN (date_trunc('month', mv.data) - interval '1 month')::date ELSE mv.data END),0), 6) END
+                 ) ORDER BY mv.data, mv.criado_em)) m
+        FROM public.hub_permuta_movimento mv
+        LEFT JOIN public.hub_permuta_aditivo ad ON ad.id = mv.aditivo_id AND ad.deleted_at IS NULL
+        WHERE mv.permuta_id = p_permuta_id AND mv.deleted_at IS NULL
+        GROUP BY mv.competencia) z), '[]'::jsonb)
   ) INTO v_out;
   RETURN v_out;
 END $function$;
@@ -354,4 +424,16 @@ VALUES
    'É o saldo devedor real, igual ao fichário — nunca um total digitado.',
    '342,601608 unidades × 1.301,724 = R$ 445.972,74.',
    'Usar um total digitado do cabeçalho da planilha em vez do saldo calculado.',
-   'gestao_empresarial',250,1,'publicado');
+   'gestao_empresarial',250,1,'publicado'),
+  ('ge.permutas.abater_pelo','/dashboard/gestao-empresarial/permutas','Abatimento','Abater pelo valor',
+   'Escolha se o abatimento usa o valor BRUTO da nota (padrão) ou o LÍQUIDO (após retenções de ISS/INSS).',
+   'No fichário da construtora vale o valor acordado da nota, em geral o BRUTO — as retenções são recolhidas pelo tomador e não reduzem o que a construtora reconhece. A escolha da nota mostra os dois para conferir.',
+   'NFS-e de R$ 10.000 com R$ 500 de ISS retido: bruto R$ 10.000 (padrão), líquido R$ 9.500.',
+   'Deixar no líquido por engano e abater menos do que o contrato combinou.',
+   'gestao_empresarial',205,1,'publicado'),
+  ('ge.permutas.mov_aditivo','/dashboard/gestao-empresarial/permutas','Abatimento','Abater um aditivo',
+   'Opcional: diga qual aditivo este pagamento abate. Se o aditivo for FIXO, o pagamento é em R$ e baixa a parcela do aditivo — não vira unidades nem mexe no principal.',
+   'Permite quitar um aditivo de valor fixo (sem índice) em dinheiro, sem distorcer as unidades do contrato.',
+   'Pagamento de R$ 521,70 no 2º aditivo fixo: baixa a parcela do aditivo e não altera as unidades do principal.',
+   'Apontar um aditivo indexado esperando pagar em R$ — indexado sempre converte em unidades.',
+   'gestao_empresarial',215,1,'publicado');
