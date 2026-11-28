@@ -1,15 +1,18 @@
 'use client'
 // PORTFOLIO (P&M). Jobs publicados (entregas concluídas) por cliente/período. Galeria simples.
-// Escopo por company_id (RD-45). Tema Espresso.
+// Escopo por company_id (RD-45). RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (padrão de tela no banco),
+// sem hex/largura/fonte solta no chrome e sem emoji como ícone. Code: desenvolvedor_4_g.
 // Capa real da entrega: usa a 1ª imagem de agency_jobs.arquivos quando houver (fallback para o ícone por tipo).
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
+import { Palette, Clapperboard, Megaphone, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'
+const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 type Arquivo = { url?: string | null; nome?: string | null }
@@ -17,9 +20,9 @@ type Job = { id: string; titulo: string; tipo: string | null; valor_job: number 
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 
 const IMG_RE = /\.(png|jpe?g|webp|gif|svg|avif)(\?|#|$)/i
-const emojiTipo = (tipo: string | null) => (tipo === 'design' ? '🎨' : tipo === 'video' ? '🎬' : '📣')
+const iconeTipo = (tipo: string | null): ReactNode => (tipo === 'design' ? <Palette size={46} strokeWidth={1.5} aria-hidden /> : tipo === 'video' ? <Clapperboard size={46} strokeWidth={1.5} aria-hidden /> : <Megaphone size={46} strokeWidth={1.5} aria-hidden />)
 const rotuloTipo = (tipo: string | null) => (tipo === 'design' ? 'Design' : tipo === 'video' ? 'Vídeo' : 'Campanha')
-// Paleta da capa gerada por tipo (tema Espresso com acento próprio por tipo — design PS, RD-96).
+// Paleta da capa gerada por tipo (vitrine — gradiente decorativo da miniatura, não faz parte do padrão de cores da tela).
 const capaTema = (tipo: string | null) =>
   tipo === 'design' ? { a: '#4A2E63', b: '#7A4FA0', ac: '#ECDCFB' }
   : tipo === 'video' ? { a: '#16324C', b: '#2E6AA6', ac: '#D4E7FB' }
@@ -54,8 +57,8 @@ function Capa({ job }: { job: Job }) {
     <div style={{ ...wrap, background: `linear-gradient(${anguloJob(job.id)}deg, ${t.a}, ${t.b})` }}
       aria-label={`Entrega sem imagem anexada — capa gerada (${rotuloTipo(job.tipo)})`} title="Capa gerada — anexe a imagem da entrega no job para usá-la aqui">
       <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, rgba(255,255,255,.20), transparent 55%)' }} />
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 46, textShadow: '0 2px 10px rgba(0,0,0,.28)' }}>{emojiTipo(job.tipo)}</div>
-      <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: t.a, background: t.ac, padding: '3px 8px', borderRadius: 999 }}>{rotuloTipo(job.tipo)}</span>
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', filter: 'drop-shadow(0 2px 10px rgba(0,0,0,.28))' }}>{iconeTipo(job.tipo)}</div>
+      <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: t.a, background: t.ac, padding: '3px 8px', borderRadius: 999 }}>{rotuloTipo(job.tipo)}</span>
     </div>
   )
 }
@@ -78,64 +81,66 @@ export default function PortfolioPage() {
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
   const filtrados = useMemo(() => fCli === 'todos' ? jobs : jobs.filter((j) => j.cliente_id === fCli), [jobs, fCli])
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
-
-  return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Portfolio</h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Entregas publicadas por cliente.</p>
-          </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-            <select aria-label="Filtrar por cliente" value={fCli} onChange={(e) => setFCli(e.target.value)} style={inp}>
-              <option value="todos">Todos os clientes</option>
-              {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome_fantasia ?? c.nome}</option>)}
-            </select>
-            <AjudaCampo chave="pm.portfolio.filtro_cliente" />
-          </div>
-        </header>
-
-        {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : filtrados.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
-              <div style={{ marginBottom: 14 }}>Nenhuma entrega publicada ainda. Publique um job na Pauta para ele aparecer aqui.</div>
-              <Link href="/dashboard/pm/pauta" style={{ display: 'inline-block', padding: '10px 20px', borderRadius: 8, background: DOURADO, color: '#fff', fontWeight: 600, fontSize: 14, textDecoration: 'none' }}>
-                Abrir a Pauta
-              </Link>
-            </div>
-          )
-          : (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '0 0 8px', fontSize: 12, color: TEXTM, flexWrap: 'wrap' }}>
-                <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}</span>
-                <AjudaCampo chave="pm.portfolio.contador" />
-                <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  Prévia da entrega
-                  <AjudaCampo chave="pm.portfolio.capa" />
-                </span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px,1fr))', gap: 12 }}>
-                {filtrados.map((j) => (
-                  <Link key={j.id} href={`/dashboard/pm/pauta?job=${j.id}`} title={`Abrir o job: ${j.titulo}`}
-                    aria-label={`Abrir o job ${j.titulo}`}
-                    style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'hidden', display: 'block', color: 'inherit', textDecoration: 'none' }}>
-                    <Capa job={j} />
-                    <div style={{ padding: '10px 12px' }}>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{j.titulo}</div>
-                      <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)}{j.valor_job ? ` · ${brl(Number(j.valor_job))}` : ''}</div>
-                      {(j.data_entrega ?? j.data_prazo) && <div style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>publicado {j.data_entrega ?? j.data_prazo}</div>}
-                      <div style={{ fontSize: 11, color: DOURADO, fontWeight: 600, marginTop: 6 }}>Abrir job →</div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </>
-          )}
-      </div>
+  const filtro = (
+    <div className="inline-flex items-center" style={{ gap: 2 }}>
+      <select aria-label="Filtrar por cliente" value={fCli} onChange={(e) => setFCli(e.target.value)} style={inp}>
+        <option value="todos">Todos os clientes</option>
+        {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome_fantasia ?? c.nome}</option>)}
+      </select>
+      <AjudaCampo chave="pm.portfolio.filtro_cliente" />
     </div>
   )
+
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Portfolio" subtitulo="Entregas publicadas por cliente.">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver as entregas publicadas." />
+      </PaginaPremium>
+    )
+  }
+
+  return (
+    <PaginaPremium titulo="Portfolio" subtitulo="Entregas publicadas por cliente." acaoPrincipal={filtro}>
+      {loading ? (
+        <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM }}>Carregando…</div>
+      ) : filtrados.length === 0 ? (
+        <EstadoVazio
+          titulo="Nenhuma entrega publicada ainda"
+          descricao="Publique um job na Pauta para ele aparecer aqui, com capa e cliente."
+          acao={(
+            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+              Abrir a Pauta
+            </Link>
+          )}
+        />
+      ) : (
+        <>
+          <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-1)', margin: '0 0 var(--ps-space-2)', fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+            <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}</span>
+            <AjudaCampo chave="pm.portfolio.contador" />
+            <span className="inline-flex items-center" style={{ marginLeft: 'auto', gap: 'var(--ps-space-1)' }}>
+              Prévia da entrega
+              <AjudaCampo chave="pm.portfolio.capa" />
+            </span>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px,1fr))', gap: 'var(--ps-space-3)' }}>
+            {filtrados.map((j) => (
+              <Link key={j.id} href={`/dashboard/pm/pauta?job=${j.id}`} title={`Abrir o job: ${j.titulo}`}
+                aria-label={`Abrir o job ${j.titulo}`}
+                style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', overflow: 'hidden', display: 'block', color: 'inherit', textDecoration: 'none' }}>
+                <Capa job={j} />
+                <div style={{ padding: '10px 12px' }}>
+                  <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>{j.titulo}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)}{j.valor_job ? ` · ${brl(Number(j.valor_job))}` : ''}</div>
+                  {(j.data_entrega ?? j.data_prazo) && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>publicado {j.data_entrega ?? j.data_prazo}</div>}
+                  <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-destaque)', fontWeight: 600, marginTop: 6, gap: 'var(--ps-space-1)' }}>Abrir job<ArrowRight size={14} strokeWidth={2} aria-hidden /></div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+    </PaginaPremium>
+  )
 }
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: 'var(--ps-superficie)', color: 'var(--ps-texto)' }
