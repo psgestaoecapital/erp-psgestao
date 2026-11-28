@@ -49,6 +49,7 @@ export default function PermutasPage() {
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [cadastro, setCadastro] = useState<boolean>(false)
+  const [indices, setIndices] = useState<boolean>(false)             // V2 fatia 1: gestão das séries de índice
   const [editarId, setEditarId] = useState<string | null>(null)      // RD-98 p2: editar permuta na UI
   const [excluir, setExcluir] = useState<Permuta | null>(null)        // RD-98 p2: excluir permuta na UI
   const [extratoId, setExtratoId] = useState<string | null>(null)
@@ -84,6 +85,7 @@ export default function PermutasPage() {
         <h1 style={{ fontSize: 20, fontWeight: 800, color: C.tx, margin: 0 }}>Permutas</h1>
         <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, color: C.txm }}>Como funciona<AjudaCampo chave="hub.permutas.como" rota={ROTA} /></span>
         <span style={{ flex: 1 }} />
+        <button type="button" onClick={() => setIndices(true)} style={btnGhostHdr}>Índices<AjudaCampo chave="ge.permutas.indices.abrir" rota={ROTA} /></button>
         <button type="button" onClick={() => setCadastro(true)} style={btnGold}>+ Incluir permuta<AjudaCampo chave="hub.permutas.incluir" rota={ROTA} /></button>
       </div>
 
@@ -161,6 +163,7 @@ export default function PermutasPage() {
         </div>
       </div>
 
+      {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => setIndices(false)} />}
       {cadastro && <CadastroModal empresas={empresasGrupo} onClose={() => setCadastro(false)} onSalvo={() => { setCadastro(false); void carregar() }} />}
       {editarId && <CadastroModal permutaId={editarId} empresas={empresasGrupo} onClose={() => setEditarId(null)} onSalvo={() => { setEditarId(null); void carregar() }} />}
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
@@ -387,6 +390,166 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
   </Modal>
 }
 
+// V2 fatia 1 (CEO 28/11): SÉRIE DE ÍNDICES. Carrega o número-índice de cada mês (INCC-M/CUB-SC/IGP-M/IPCA) que corrige
+// as permutas indexadas. Trava de sanidade no banco bloqueia variação mensal fora da faixa (mata o "19697,482"); o usuário
+// confere e pode lançar mesmo assim. Fonte única: RPCs fn_indice_serie_* (guarda por empresa, fail-closed).
+const INDICES_PRESET = ['INCC-M', 'CUB-SC', 'IGP-M', 'IPCA']
+const num3 = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(v)
+const pct = (v: number | null | undefined) => v == null ? '' : (v >= 0 ? '+' : '') + new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(v * 100) + '%'
+type SerieItem = { id: string; competencia: string; numero_indice: number; fonte: string | null; obs: string | null; variacao: number | null }
+type IndiceResumo = { indice: string; lancamentos: number; ultima_competencia: string | null; ultimo_numero: number | null }
+
+function IndicesModal({ empresas, empresaInicial, onClose }: { empresas: Empresa[]; empresaInicial: string; onClose: () => void }) {
+  const [companyId, setCompanyId] = useState(empresaInicial || empresas[0]?.id || '')
+  const [resumo, setResumo] = useState<IndiceResumo[]>([])
+  const [indice, setIndice] = useState('CUB-SC')
+  const [serie, setSerie] = useState<SerieItem[]>([])
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [f, setF] = useState({ competencia: '', numero: '', fonte: '', obs: '' })
+  const [salvando, setSalvando] = useState(false)
+  const [confirmar, setConfirmar] = useState<string | null>(null) // msg da variação fora da faixa → confirmar lançamento
+  const [excluindo, setExcluindo] = useState<string | null>(null)
+
+  const carregarResumo = useCallback(async () => {
+    if (!companyId) return
+    const { data } = await supabase.rpc('fn_indice_serie_indices', { p_company_id: companyId })
+    const d = data as { ok: boolean; indices?: IndiceResumo[] } | null
+    setResumo(d?.ok ? (d.indices ?? []) : [])
+  }, [companyId])
+  const carregarSerie = useCallback(async () => {
+    if (!companyId || !indice.trim()) { setSerie([]); return }
+    setCarregando(true)
+    const { data, error } = await supabase.rpc('fn_indice_serie_listar', { p_company_id: companyId, p_indice: indice })
+    if (error) setErro(erroAmigavel(error))
+    const d = data as { ok: boolean; serie?: SerieItem[] } | null
+    setSerie(d?.ok ? (d.serie ?? []) : [])
+    setCarregando(false)
+  }, [companyId, indice])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregarResumo() }, [carregarResumo])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregarSerie() }, [carregarSerie])
+
+  const lancar = async (forcar: boolean) => {
+    if (!f.competencia) { setErro('Informe a competência (mês).'); return }
+    const n = parseNumBR(f.numero)
+    if (n == null || n <= 0) { setErro('Informe o número-índice (maior que zero).'); return }
+    setSalvando(true); setErro(null); setConfirmar(null)
+    const { data, error } = await supabase.rpc('fn_indice_serie_add', {
+      p_company_id: companyId, p_indice: indice.trim(), p_competencia: `${f.competencia}-01`,
+      p_numero_indice: n, p_fonte: f.fonte || null, p_obs: f.obs || null, p_forcar: forcar,
+    })
+    setSalvando(false)
+    const d = data as { ok: boolean; erro?: string; msg?: string } | null
+    if (error) { setErro(erroAmigavel(error)); return }
+    if (!d?.ok) {
+      if (d?.erro === 'variacao_fora_da_faixa') { setConfirmar(d.msg ?? 'Variação fora da faixa — confira o número.'); return }
+      setErro(d?.erro === 'competencia_ja_lancada' ? 'Essa competência já tem número lançado. Exclua o lançamento antigo para refazer.'
+        : d?.erro === 'numero_invalido' ? 'O número-índice precisa ser maior que zero.'
+        : d?.erro === 'indice_obrigatorio' ? 'Escolha o índice.' : (d?.erro ?? 'Não consegui lançar.'))
+      return
+    }
+    setF({ competencia: '', numero: '', fonte: f.fonte, obs: '' })
+    await carregarSerie(); await carregarResumo()
+  }
+  const excluir = async (id: string) => {
+    setExcluindo(id); setErro(null)
+    const { data, error } = await supabase.rpc('fn_indice_serie_excluir', { p_id: id, p_motivo: null })
+    setExcluindo(null)
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui excluir o lançamento.'); return }
+    await carregarSerie(); await carregarResumo()
+  }
+
+  return <Modal titulo="Séries de índice" onClose={onClose} larga>
+    <div style={{ fontSize: 12.5, color: C.txm, marginBottom: 12 }}>
+      Carregue o número-índice de cada mês (INCC-M, CUB-SC, IGP-M, IPCA). As permutas indexadas usam esses números para converter o contrato em unidades do índice.
+    </div>
+    <Grid>
+      {empresas.length > 1 && (
+        <Campo chave="hub.permutas.empresa" rot="Empresa">
+          <select style={inp} value={companyId} onChange={e => setCompanyId(e.target.value)}>{empresas.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>
+        </Campo>
+      )}
+      <Campo chave="ge.permutas.indices.indice" rot="Índice">
+        <input style={inp} list="indices-preset" value={indice} onChange={e => setIndice(e.target.value)} placeholder="CUB-SC" />
+        <datalist id="indices-preset">{INDICES_PRESET.map(i => <option key={i} value={i} />)}</datalist>
+      </Campo>
+    </Grid>
+
+    {/* chips dos índices já carregados nesta empresa */}
+    {resumo.length > 0 && (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '10px 0 4px' }}>
+        {resumo.map(r => (
+          <button key={r.indice} type="button" onClick={() => setIndice(r.indice)}
+            style={chip(indice.trim().toUpperCase() === r.indice.toUpperCase())}>
+            {r.indice} · {r.lancamentos}
+          </button>
+        ))}
+      </div>
+    )}
+
+    {/* formulário de lançamento do mês */}
+    <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: 12, margin: '12px 0' }}>
+      <Grid>
+        <Campo chave="ge.permutas.indices.competencia" rot="Competência (mês)"><input style={inp} type="month" value={f.competencia} onChange={e => setF(p => ({ ...p, competencia: e.target.value }))} /></Campo>
+        <Campo chave="ge.permutas.indices.numero" rot="Número-índice"><input style={inp} type="text" inputMode="decimal" value={f.numero} onChange={e => setF(p => ({ ...p, numero: e.target.value }))} placeholder="2.950,34" /></Campo>
+        <Campo chave="ge.permutas.indices.fonte" rot="Fonte"><input style={inp} value={f.fonte} onChange={e => setF(p => ({ ...p, fonte: e.target.value }))} placeholder="Sinduscon-SC" /></Campo>
+        <Campo chave="ge.permutas.indices.obs" rot="Observação"><input style={inp} value={f.obs} onChange={e => setF(p => ({ ...p, obs: e.target.value }))} placeholder="opcional" /></Campo>
+      </Grid>
+      {confirmar && (
+        <div style={{ background: '#FFF7E8', border: `1px solid ${C.gold}`, borderRadius: 10, padding: '8px 10px', fontSize: 12.5, color: C.tx, marginTop: 10 }}>
+          {confirmar}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <button type="button" onClick={() => setConfirmar(null)} style={btnGhost}>Revisar</button>
+            <button type="button" onClick={() => void lancar(true)} disabled={salvando} style={{ ...btnGold, background: C.verm }}>Lançar mesmo assim</button>
+          </div>
+        </div>
+      )}
+      {erro && <div style={{ color: C.verm, fontSize: 12, marginTop: 8 }}>{erro}</div>}
+      {!confirmar && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button type="button" onClick={() => void lancar(false)} disabled={salvando} style={btnGold}>{salvando ? 'Lançando…' : 'Lançar índice do mês'}</button>
+            <AjudaCampo chave="ge.permutas.indices.lancar" rota={ROTA} />
+          </span>
+        </div>
+      )}
+    </div>
+
+    {/* série do índice selecionado */}
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm, marginBottom: 6 }}>Série de {indice || '—'}<AjudaCampo chave="ge.permutas.indices.lista" rota={ROTA} /></div>
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <thead><tr style={{ background: C.bg }}>
+          <th style={thL}>Competência</th><th style={thR}>Número-índice</th>
+          <th style={thR}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Variação<AjudaCampo chave="ge.permutas.indices.variacao" rota={ROTA} /></span></th>
+          <th style={thL}>Fonte</th><th style={{ ...thR, width: 60 }}>Ações</th>
+        </tr></thead>
+        <tbody>
+          {serie.map(s => (
+            <tr key={s.id} style={{ borderTop: `0.5px solid ${C.bd}` }}>
+              <td style={{ ...tdL, textTransform: 'capitalize' }}>{mesPt(s.competencia)}</td>
+              <td style={tdR}>{num3(s.numero_indice)}</td>
+              <td style={{ ...tdR, color: s.variacao == null ? C.txd : s.variacao >= 0 ? C.verde : C.verm }}>{s.variacao == null ? '—' : pct(s.variacao)}</td>
+              <td style={{ ...tdL, color: C.txm }}>{s.fonte ?? '—'}</td>
+              <td style={{ ...tdR }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" title="Excluir lançamento" onClick={() => void excluir(s.id)} disabled={excluindo === s.id} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: excluindo === s.id ? 'wait' : 'pointer', fontSize: 13, fontWeight: 700, padding: '0 2px' }}>{excluindo === s.id ? '…' : '×'}</button>
+                  <AjudaCampo chave="ge.permutas.indices.excluir" rota={ROTA} />
+                </span>
+              </td>
+            </tr>
+          ))}
+          {!carregando && serie.length === 0 && <tr><td colSpan={5} style={{ padding: 18, textAlign: 'center', color: C.txm }}>Nenhum número lançado para {indice || 'este índice'} ainda.</td></tr>}
+          {carregando && <tr><td colSpan={5} style={{ padding: 14, textAlign: 'center', color: C.txm }}>Carregando…</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  </Modal>
+}
+
 function Modal({ titulo, onClose, children, larga }: { titulo: string; onClose: () => void; children: React.ReactNode; larga?: boolean }) {
   return <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 60, overflowY: 'auto' }}>
     <div onClick={e => e.stopPropagation()} style={{ background: C.card, borderRadius: 16, width: larga ? 640 : 560, maxWidth: '100%', padding: 18, boxShadow: '0 12px 40px rgba(0,0,0,0.2)' }}>
@@ -403,6 +566,7 @@ function Campo({ chave, rot, children }: { chave: string; rot: string; children:
 const chip = (on: boolean, cons?: boolean): React.CSSProperties => ({ fontSize: 12, fontWeight: 700, padding: '5px 12px', borderRadius: 999, cursor: 'pointer', border: `0.5px solid ${on ? (cons ? C.gold : C.tx) : C.bd}`, background: on ? (cons ? C.gold : C.tx) : '#fff', color: on ? '#fff' : C.txm })
 const pill = (on: boolean): React.CSSProperties => ({ fontSize: 12, fontWeight: 700, padding: '5px 12px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? C.gold : 'transparent', color: on ? '#fff' : C.txm })
 const btnGold: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 13, fontWeight: 700, padding: '7px 14px', borderRadius: 10, border: 'none', background: C.gold, color: '#fff', cursor: 'pointer' }
+const btnGhostHdr: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', fontSize: 13, fontWeight: 700, padding: '7px 14px', borderRadius: 10, border: `0.5px solid ${C.bd}`, background: '#fff', color: C.tx, cursor: 'pointer' }
 const btnGhost: React.CSSProperties = { fontSize: 13, fontWeight: 600, padding: '7px 14px', borderRadius: 10, border: `0.5px solid ${C.bd}`, background: '#fff', color: C.txm, cursor: 'pointer' }
 const btnMini = (cor: string): React.CSSProperties => ({ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 8, border: `0.5px solid ${cor}`, background: '#fff', color: cor, cursor: 'pointer' })
 const inp: React.CSSProperties = { fontSize: 13, padding: '7px 10px', borderRadius: 8, border: `0.5px solid ${C.bd}`, background: '#fff', color: C.tx, width: '100%', boxSizing: 'border-box' }
