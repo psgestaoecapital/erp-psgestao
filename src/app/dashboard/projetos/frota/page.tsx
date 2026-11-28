@@ -56,6 +56,8 @@ type Form = { placa: string; modelo: string; marca: string; ano: string; tipo: s
 type Extra = {
   versao: string; cor: string; combustivel: string; cambio: string; potencia_cv: string; lugares: string; ncm: string;
   valor_aquisicao: string; data_entrada: string; fornecedor_nome: string; crlv_path: string; tem_manual: boolean; tem_chave_reserva: boolean;
+  // Logística (épico FRIOESTE PR-2): capacidade de carga e base da depreciação, usados no motor de custo da logística.
+  capacidade_kg: string; vida_util_anos: string; valor_residual: string;
 };
 type PlanoForm = { id?: string; tipo: string; intervalo_km: string; ultimo_km: string };
 type CustoForm = { categoria: string; valor: string; data_custo: string; descricao: string; fornecedor_nome: string; documento: string; entra_base_fiscal: boolean };
@@ -65,6 +67,7 @@ const FORM_VAZIO: Form = { placa: "", modelo: "", marca: "", ano: "", tipo: "car
 const EXTRA_VAZIO: Extra = {
   versao: "", cor: "", combustivel: "", cambio: "", potencia_cv: "", lugares: "", ncm: "", valor_aquisicao: "", data_entrada: "",
   fornecedor_nome: "", crlv_path: "", tem_manual: false, tem_chave_reserva: false,
+  capacidade_kg: "", vida_util_anos: "", valor_residual: "",
 };
 const CUSTO_VAZIO: CustoForm = { categoria: "manutencao", valor: "", data_custo: "", descricao: "", fornecedor_nome: "", documento: "", entra_base_fiscal: false };
 const DOC_VAZIO: DocForm = { tipo: "ipva", vencimento: "", valor: "" };
@@ -209,9 +212,9 @@ export default function FrotaPage() {
               </span>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div><span style={{ color: TXM }}>Km atual</span><div className="font-semibold">{num(v.km_atual)}</div></div>
-              <div><span style={{ color: TXM }}>Consumo</span><div className="font-semibold">{kmL(v.consumo_km_l)}</div></div>
-              <div><span style={{ color: TXM }}>Custo/km</span><div className="font-semibold">{v.custo_por_km != null ? moeda(v.custo_por_km) : "—"}</div></div>
+              <div><span style={{ color: TXM }} className="inline-flex items-center">Km atual<AjudaCampo chave="projetos.frota.km_atual" rota={ROTA} /></span><div className="font-semibold">{num(v.km_atual)}</div></div>
+              <div><span style={{ color: TXM }} className="inline-flex items-center">Consumo<AjudaCampo chave="projetos.frota.consumo" rota={ROTA} /></span><div className="font-semibold">{kmL(v.consumo_km_l)}</div></div>
+              <div><span style={{ color: TXM }} className="inline-flex items-center">Custo/km<AjudaCampo chave="projetos.frota.custo_km" rota={ROTA} /></span><div className="font-semibold">{v.custo_por_km != null ? moeda(v.custo_por_km) : "—"}</div></div>
             </div>
             <div className="mt-3 space-y-1">
               {v.planos.length === 0 && <div className="text-xs" style={{ color: TXM }}>Sem plano preventivo</div>}
@@ -313,7 +316,7 @@ function PainelVeiculo({ companyId, veic, veiculos, onAbrir, onFechar, onSalvo }
     if (!vid) return;
     void (async () => {
       const { data } = await supabase.from("erp_hub_frota_veiculo")
-        .select("versao, cor, combustivel, cambio, potencia_cv, lugares, ncm, valor_aquisicao, data_entrada, fornecedor_nome, crlv_path, tem_manual, tem_chave_reserva")
+        .select("versao, cor, combustivel, cambio, potencia_cv, lugares, ncm, valor_aquisicao, data_entrada, fornecedor_nome, crlv_path, tem_manual, tem_chave_reserva, capacidade_kg, vida_util_anos, valor_residual")
         .eq("id", vid).maybeSingle();
       const r = data as Record<string, string | number | boolean | null> | null;
       if (!r) return;
@@ -322,6 +325,7 @@ function PainelVeiculo({ companyId, veic, veiculos, onAbrir, onFechar, onSalvo }
         versao: s("versao"), cor: s("cor"), combustivel: s("combustivel"), cambio: s("cambio"), potencia_cv: s("potencia_cv"),
         lugares: s("lugares"), ncm: s("ncm"), valor_aquisicao: r.valor_aquisicao == null ? "" : numeroParaMoeda(Number(r.valor_aquisicao)), data_entrada: s("data_entrada"),
         fornecedor_nome: s("fornecedor_nome"), crlv_path: s("crlv_path"), tem_manual: r.tem_manual === true, tem_chave_reserva: r.tem_chave_reserva === true,
+        capacidade_kg: s("capacidade_kg"), vida_util_anos: s("vida_util_anos"), valor_residual: r.valor_residual == null ? "" : numeroParaMoeda(Number(r.valor_residual)),
       });
     })();
   }, [vid]);
@@ -334,7 +338,7 @@ function PainelVeiculo({ companyId, veic, veiculos, onAbrir, onFechar, onSalvo }
       p_dados: {
         placa: f.placa, modelo: f.modelo, marca: f.marca, ano: a.ano, tipo: f.tipo, km_inicial: f.km_inicial,
         chassi: f.chassi, renavam: f.renavam, observacao: f.observacao,
-        ...x, valor_aquisicao: decimal(x.valor_aquisicao), crlv_path: crlv ?? x.crlv_path,
+        ...x, valor_aquisicao: decimal(x.valor_aquisicao), valor_residual: decimal(x.valor_residual), crlv_path: crlv ?? x.crlv_path,
       },
     });
     if (error) {
@@ -460,6 +464,11 @@ function PainelVeiculo({ companyId, veic, veiculos, onAbrir, onFechar, onSalvo }
                     <input aria-label="CRLV (arquivo)" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="text-xs" onChange={(e) => setCrlvArquivo(e.target.files?.[0] ?? null)} />
                     {x.crlv_path && !crlvArquivo && <button type="button" onClick={() => abrirAnexo(x.crlv_path)} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
                   </Campo>
+                </Secao>
+                <Secao titulo="Logística e custo">
+                  <Campo rotulo="Capacidade de carga (kg)"><AjudaCampo chave="projetos.frota.capacidade_kg" rota={ROTA} /><input aria-label="Capacidade de carga (kg)" inputMode="numeric" className={inp} value={x.capacidade_kg} onChange={(e) => setX({ ...x, capacidade_kg: e.target.value })} placeholder="ex.: 12000" /></Campo>
+                  <Campo rotulo="Vida útil (anos)"><AjudaCampo chave="projetos.frota.vida_util_anos" rota={ROTA} /><input aria-label="Vida útil (anos)" inputMode="numeric" className={inp} value={x.vida_util_anos} onChange={(e) => setX({ ...x, vida_util_anos: e.target.value })} placeholder="ex.: 10" /></Campo>
+                  <Campo rotulo="Valor residual"><AjudaCampo chave="projetos.frota.valor_residual" rota={ROTA} /><CampoMoeda testId="frota-valor-residual" className={inp} value={x.valor_residual} onChange={(v) => setX({ ...x, valor_residual: v })} placeholder="R$ 0,00" /></Campo>
                 </Secao>
                 <div className="flex flex-wrap gap-4 text-xs">
                   <label className="flex items-center gap-2">
@@ -776,6 +785,9 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
   const [lista, setLista] = useState<Registro[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [r, setR] = useState({ tipo: veiculo.planos[0]?.tipo ?? "", data: "", km: "", valor: "", fornecedor: "", descricao: "" });
+  // Chamado #11433: na troca de óleo o controle precisa ser mais detalhado (motor, câmbio, diferencial + o tipo de cada um).
+  const [oleo, setOleo] = useState({ motor: "", cambio: "", diferencial: "" });
+  const ehTrocaOleo = /óleo|oleo/i.test(r.tipo);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -791,9 +803,19 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
     setErro(null); setEnviando(true);
     try {
       const anexo = arquivo ? await enviarAnexo(companyId, `frota/${veiculo.id}`, arquivo) : null;
-      const { error } = await supabase.rpc("fn_hub_frota_manutencao_registrar", { p_veiculo_id: veiculo.id, p_dados: { ...r, valor: decimal(r.valor), anexo_path: anexo } });
+      // Na troca de óleo, os detalhes guiados entram na própria descrição do registro (sem coluna/RPC nova).
+      const detalhesOleo = ehTrocaOleo
+        ? [
+            oleo.motor.trim() && `Óleo do motor: ${oleo.motor.trim()}`,
+            oleo.cambio.trim() && `Óleo da caixa/câmbio: ${oleo.cambio.trim()}`,
+            oleo.diferencial.trim() && `Óleo do diferencial: ${oleo.diferencial.trim()}`,
+          ].filter(Boolean).join(" · ")
+        : "";
+      const descricaoFinal = [r.descricao.trim(), detalhesOleo].filter(Boolean).join(" · ");
+      const { error } = await supabase.rpc("fn_hub_frota_manutencao_registrar", { p_veiculo_id: veiculo.id, p_dados: { ...r, descricao: descricaoFinal, valor: decimal(r.valor), anexo_path: anexo } });
       if (error) { setErro(erroAmigavel(error)); return; }
       setR({ ...r, data: "", km: "", valor: "", fornecedor: "", descricao: "" });
+      setOleo({ motor: "", cambio: "", diferencial: "" });
       setArquivo(null);
       void carregar();
     } catch (e) {
@@ -826,6 +848,17 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
             <input aria-label="Anexo da manutenção" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="text-xs" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
           </Campo>
         </div>
+        {ehTrocaOleo && (
+          <div className="mt-3 rounded-lg border p-3" style={{ borderColor: BD, background: BG }}>
+            <div className="mb-2 text-xs font-semibold" style={{ color: ESP }}>Detalhes da troca de óleo (opcional)</div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Campo rotulo="Óleo do motor"><AjudaCampo chave="projetos.frota.oleo_motor" rota={ROTA} /><input aria-label="Óleo do motor" className={inp} placeholder="Ex.: 15W40 mineral" value={oleo.motor} onChange={(e) => setOleo({ ...oleo, motor: e.target.value })} /></Campo>
+              <Campo rotulo="Óleo da caixa/câmbio"><AjudaCampo chave="projetos.frota.oleo_cambio" rota={ROTA} /><input aria-label="Óleo da caixa ou câmbio" className={inp} placeholder="Ex.: 75W90" value={oleo.cambio} onChange={(e) => setOleo({ ...oleo, cambio: e.target.value })} /></Campo>
+              <Campo rotulo="Óleo do diferencial"><AjudaCampo chave="projetos.frota.oleo_diferencial" rota={ROTA} /><input aria-label="Óleo do diferencial" className={inp} placeholder="Ex.: 90" value={oleo.diferencial} onChange={(e) => setOleo({ ...oleo, diferencial: e.target.value })} /></Campo>
+            </div>
+            <div className="mt-1 text-[11px]" style={{ color: TXM }}>Os detalhes preenchidos entram na descrição do registro.</div>
+          </div>
+        )}
         {erro && <div role="alert" className="mt-2 text-xs text-red-700">{erro}</div>}
         <button onClick={registrar} disabled={enviando} className="mt-3 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: ESP }}>{enviando ? "Salvando…" : "Registrar"}</button>
       </div>
