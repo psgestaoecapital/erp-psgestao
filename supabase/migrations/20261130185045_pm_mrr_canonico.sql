@@ -105,6 +105,11 @@ BEGIN
   RETURN v;
 END $function$;
 
+-- Gate check-fn-guards (Regra 1): REVOKE/GRANT na MESMA migration para a SECURITY DEFINER recriada
+-- (ACL viva já é authenticated=X, service_role=X; o CREATE OR REPLACE preserva, isto apenas torna explícito no arquivo).
+REVOKE ALL ON FUNCTION public.fn_pm_bi_kpis(uuid[]) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_kpis(uuid[]) TO authenticated, service_role;
+
 -- BI · "Top clientes por MRR": passa a ler a fonte única (antes: agency_clientes.fee_mensal, fonte diferente).
 CREATE OR REPLACE FUNCTION public.fn_pm_bi_series(p_company_ids uuid[])
  RETURNS jsonb
@@ -157,3 +162,8 @@ BEGIN
   RETURN jsonb_build_object('empty_state', false, 'receita_12m', v_12m,
     'margem_clientes', v_margem, 'top_clientes', v_top, 'alertas', v_alertas);
 END $function$;
+
+-- Gate check-fn-guards (Regra 1): REVOKE/GRANT na MESMA migration para a SECURITY DEFINER recriada
+-- (ACL viva já é authenticated=X, service_role=X; o CREATE OR REPLACE preserva, isto apenas torna explícito no arquivo).
+REVOKE ALL ON FUNCTION public.fn_pm_bi_series(uuid[]) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_series(uuid[]) TO authenticated, service_role;
