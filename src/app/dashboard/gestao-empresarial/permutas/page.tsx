@@ -23,6 +23,11 @@ type Permuta = { id: string; empresa: string; obra: string; ativo_descr: string;
 type Kpis = { permuta_a_receber: number; produzido_quitado: number; saldo: number; reajuste_acum: number; quitadas: number; em_aberto: number }
 type Resp = { ok: boolean; erro?: string; kpis?: Kpis; permutas?: Permuta[] }
 type Empresa = { id: string; nome: string }
+type Parte = { id?: string; papel: string; nome: string; documento: string | null }
+const UNIDADE_TIPOS = [{ v: 'apto', l: 'Apartamento' }, { v: 'box', l: 'Box / garagem' }, { v: 'sala', l: 'Sala' }, { v: 'loja', l: 'Loja' }, { v: 'casa', l: 'Casa' }, { v: 'terreno', l: 'Terreno' }, { v: 'outro', l: 'Outro' }]
+const PAPEIS = [{ v: 'proprietario', l: 'Proprietário' }, { v: 'contratante', l: 'Contratante' }, { v: 'interveniente', l: 'Interveniente' }, { v: 'procurador', l: 'Procurador' }, { v: 'outro', l: 'Outro' }]
+const papelL = (v: string) => PAPEIS.find(p => p.v === v)?.l ?? v
+const un6 = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(v)
 
 const statusInfo: Record<string, { l: string; cor: string }> = {
   a_iniciar: { l: 'A iniciar', cor: C.txd }, em_andamento: { l: 'Em andamento', cor: C.azul },
@@ -182,8 +187,12 @@ function Cartao({ rot, chave, valor, cor }: { rot: string; chave: string; valor:
 
 function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Empresa[]; permutaId?: string | null; onClose: () => void; onSalvo: () => void }) {
   const edit = !!permutaId
-  const [f, setF] = useState({ company_id: empresas[0]?.id ?? '', obra_id: '', contratante: '', ativo_descr: '', tipo_contrato: 'misto', pct_permuta: '', valor_permuta: '', valor_dinheiro: '', indice_reajuste: 'CUB-SC', data_base: '', contrato_anexo: '', intragrupo: false })
+  const [f, setF] = useState({ company_id: empresas[0]?.id ?? '', obra_id: '', contratante: '', ativo_descr: '', tipo_contrato: 'misto', pct_permuta: '', valor_permuta: '', valor_dinheiro: '', indice_reajuste: 'CUB-SC', data_base: '', contrato_anexo: '', intragrupo: false, unidade_edificio: '', unidade_tipo: '', unidade_numero: '', data_prevista_chaves: '' })
   const [statusAtual, setStatusAtual] = useState<string | null>(null)
+  // Fatia 2 — contrato indexado: partes (vários nomes) + valor em unidades calculado pelo sistema.
+  const [partes, setPartes] = useState<Parte[]>([])
+  const [novaParte, setNovaParte] = useState<{ papel: string; nome: string; documento: string }>({ papel: 'proprietario', nome: '', documento: '' })
+  const [indexado, setIndexado] = useState<{ numero_indice_base: number | null; competencia_base_usada: string | null; valor_em_unidades: number | null } | null>(null)
   const [carregandoEdit, setCarregandoEdit] = useState<boolean>(edit)
   const [obras, setObras] = useState<{ id: string; nome: string }[]>([])
   const [salvando, setSalvando] = useState(false)
@@ -200,8 +209,10 @@ function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Em
       const p = d.permuta
       const s = (k: string) => p[k] == null ? '' : String(p[k])
       const m = (k: string) => p[k] == null ? '' : numeroParaMoeda(Number(p[k]))
-      setF({ company_id: s('company_id'), obra_id: s('obra_id'), contratante: s('contratante'), ativo_descr: s('ativo_descr'), tipo_contrato: s('tipo_contrato') || 'misto', pct_permuta: s('pct_permuta'), valor_permuta: m('valor_permuta'), valor_dinheiro: m('valor_dinheiro'), indice_reajuste: s('indice_reajuste') || 'CUB-SC', data_base: s('data_base'), contrato_anexo: s('contrato_anexo'), intragrupo: p.intragrupo === true })
+      setF({ company_id: s('company_id'), obra_id: s('obra_id'), contratante: s('contratante'), ativo_descr: s('ativo_descr'), tipo_contrato: s('tipo_contrato') || 'misto', pct_permuta: s('pct_permuta'), valor_permuta: m('valor_permuta'), valor_dinheiro: m('valor_dinheiro'), indice_reajuste: s('indice_reajuste') || 'CUB-SC', data_base: s('data_base'), contrato_anexo: s('contrato_anexo'), intragrupo: p.intragrupo === true, unidade_edificio: s('unidade_edificio'), unidade_tipo: s('unidade_tipo'), unidade_numero: s('unidade_numero'), data_prevista_chaves: s('data_prevista_chaves') })
       setStatusAtual((p.status as string) ?? null)
+      setPartes(Array.isArray(p.partes) ? (p.partes as Parte[]) : [])
+      setIndexado({ numero_indice_base: p.numero_indice_base == null ? null : Number(p.numero_indice_base), competencia_base_usada: (p.competencia_base_usada as string) ?? null, valor_em_unidades: p.valor_em_unidades == null ? null : Number(p.valor_em_unidades) })
       setCarregandoEdit(false)
     })
     return () => { vivo = false }
@@ -211,6 +222,29 @@ function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Em
     supabase.from('projetos_obras').select('id,nome').eq('company_id', f.company_id).is('deleted_at', null).order('nome').then(({ data }) => setObras((data as { id: string; nome: string }[]) ?? []))
   }, [f.company_id])
   const set = (k: string, v: string | boolean) => setF(p => ({ ...p, [k]: v }))
+  // Edição: inclui/exclui a parte na hora (a permuta já existe). Novo cadastro: guarda localmente e grava após salvar.
+  const addParte = async () => {
+    const nome = novaParte.nome.trim()
+    if (!nome) { setErro('Informe o nome da parte.'); return }
+    if (permutaId) {
+      const { data, error } = await supabase.rpc('fn_permuta_parte_add', { p_permuta_id: permutaId, p_papel: novaParte.papel, p_nome: nome, p_documento: novaParte.documento || null, p_obs: null })
+      const d = data as { ok: boolean; id?: string; erro?: string } | null
+      if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : (d?.erro ?? 'Não consegui incluir a parte.')); return }
+      setPartes(ps => [...ps, { id: d!.id!, papel: novaParte.papel, nome, documento: novaParte.documento || null }])
+    } else {
+      setPartes(ps => [...ps, { papel: novaParte.papel, nome, documento: novaParte.documento || null }])
+    }
+    setNovaParte({ papel: novaParte.papel, nome: '', documento: '' }); setErro(null)
+  }
+  const removerParte = async (idx: number) => {
+    const p = partes[idx]
+    if (p.id) {
+      const { data, error } = await supabase.rpc('fn_permuta_parte_excluir', { p_id: p.id, p_motivo: null })
+      const d = data as { ok: boolean; erro?: string } | null
+      if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui excluir a parte.'); return }
+    }
+    setPartes(ps => ps.filter((_, i) => i !== idx))
+  }
   const salvar = async () => {
     if (!f.ativo_descr.trim()) { setErro('Informe o ativo (imóvel).'); return }
     setSalvando(true); setErro(null)
@@ -221,9 +255,23 @@ function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Em
       p_indice_reajuste: f.indice_reajuste || null, p_data_base: f.data_base || null, p_contrato_anexo: f.contrato_anexo || null,
       p_status: statusAtual, p_intragrupo: f.intragrupo,
     })
-    setSalvando(false)
-    const d = data as { ok: boolean; erro?: string } | null
-    if (error) setErro(erroAmigavel(error)); else if (!d?.ok) setErro(d?.erro ?? 'Erro'); else onSalvo()
+    const d = data as { ok: boolean; erro?: string; id?: string } | null
+    if (error) { setSalvando(false); setErro(erroAmigavel(error)); return }
+    if (!d?.ok || !d.id) { setSalvando(false); setErro(d?.erro ?? 'Erro'); return }
+    const pid = d.id
+    // fatia 2: grava a unidade estruturada + data prevista das chaves no mesmo "salvar".
+    const { error: eC } = await supabase.rpc('fn_permuta_contrato_salvar', {
+      p_permuta_id: pid, p_unidade_edificio: f.unidade_edificio || null, p_unidade_tipo: f.unidade_tipo || null,
+      p_unidade_numero: f.unidade_numero || null, p_data_prevista_chaves: f.data_prevista_chaves || null,
+    })
+    if (eC) { setSalvando(false); setErro(erroAmigavel(eC)); return }
+    // novo cadastro: grava as partes acumuladas localmente (as sem id).
+    if (!permutaId) {
+      for (const p of partes.filter(x => !x.id)) {
+        await supabase.rpc('fn_permuta_parte_add', { p_permuta_id: pid, p_papel: p.papel, p_nome: p.nome, p_documento: p.documento || null, p_obs: null })
+      }
+    }
+    setSalvando(false); onSalvo()
   }
   return <Modal titulo={edit ? 'Editar permuta' : 'Incluir permuta'} onClose={onClose}>
     {carregandoEdit && <div style={{ color: C.txm, fontSize: 13, padding: '4px 0 10px' }}>Carregando dados da permuta…</div>}
@@ -241,6 +289,45 @@ function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Em
       <Campo data-ajuda="hub.permutas.anexo" chave="hub.permutas.anexo" rot="Contrato (link)"><input style={inp} value={f.contrato_anexo} onChange={e => set('contrato_anexo', e.target.value)} placeholder="link do PDF (upload na próxima fatia)" /></Campo>
       <Campo data-ajuda="hub.permutas.intragrupo" chave="hub.permutas.intragrupo" rot="Permuta intragrupo"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.tx }}><input type="checkbox" checked={f.intragrupo} onChange={e => set('intragrupo', e.target.checked)} /> Entre empresas do grupo</span></Campo>
     </Grid>
+
+    {/* Fatia 2 — Contrato indexado: unidade, chaves, partes e o valor em unidades calculado pelo sistema */}
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3, margin: '16px 0 8px' }}>Contrato indexado<AjudaCampo chave="ge.permutas.valor_em_unidades" rota={ROTA} /></div>
+    <Grid>
+      <Campo chave="ge.permutas.unidade_edificio" rot="Edifício / empreendimento"><input style={inp} value={f.unidade_edificio} onChange={e => set('unidade_edificio', e.target.value)} placeholder="Residencial Amazon" /></Campo>
+      <Campo chave="ge.permutas.unidade_tipo" rot="Tipo de unidade"><select style={inp} value={f.unidade_tipo} onChange={e => set('unidade_tipo', e.target.value)}><option value="">—</option>{UNIDADE_TIPOS.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}</select></Campo>
+      <Campo chave="ge.permutas.unidade_numero" rot="Número da unidade"><input style={inp} value={f.unidade_numero} onChange={e => set('unidade_numero', e.target.value)} placeholder="1202" /></Campo>
+      <Campo chave="ge.permutas.data_prevista_chaves" rot="Data prevista das chaves"><input style={inp} type="date" value={f.data_prevista_chaves} onChange={e => set('data_prevista_chaves', e.target.value)} /></Campo>
+    </Grid>
+
+    {/* valor em unidades (calculado pelo sistema a partir do índice + data-base) — visível na edição */}
+    {edit && (
+      <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 10, padding: '10px 12px', marginTop: 10, fontSize: 12.5, color: C.tx }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', color: C.txm }}>Valor em unidades do índice<AjudaCampo chave="ge.permutas.valor_em_unidades" rota={ROTA} /></span>{' '}
+        {indexado?.valor_em_unidades != null
+          ? <><strong>{un6(indexado.valor_em_unidades)}</strong> un. de {f.indice_reajuste || '—'} <span style={{ color: C.txm }}>(número-índice da data-base {un6(indexado.numero_indice_base)}{indexado.competencia_base_usada ? ` · ${mesPt(indexado.competencia_base_usada)}` : ''})</span></>
+          : <span style={{ color: C.txm }}>— informe índice + data-base e lance o número-índice daquela competência em <strong>Índices</strong> para o sistema calcular.</span>}
+      </div>
+    )}
+
+    {/* partes do contrato (vários nomes) */}
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.txm, fontWeight: 700, margin: '14px 0 6px' }}>Partes do contrato<AjudaCampo chave="ge.permutas.partes" rota={ROTA} /></div>
+    {partes.length > 0 && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+        {partes.map((p, i) => (
+          <div key={p.id ?? `n${i}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12.5, background: '#fff', border: `0.5px solid ${C.bd}`, borderRadius: 8, padding: '6px 10px' }}>
+            <span><span style={{ fontSize: 11, fontWeight: 700, color: C.azul, border: `1px solid ${C.azul}`, borderRadius: 999, padding: '1px 8px', marginRight: 8 }}>{papelL(p.papel)}</span><strong style={{ color: C.tx }}>{p.nome}</strong>{p.documento ? <span style={{ color: C.txm }}> · {p.documento}</span> : ''}</span>
+            <button type="button" title="Remover parte" onClick={() => void removerParte(i)} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: 'pointer', fontSize: 14, fontWeight: 700 }}>×</button>
+          </div>
+        ))}
+      </div>
+    )}
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1fr) minmax(150px,2fr) minmax(120px,1fr) auto', gap: 8, alignItems: 'end' }}>
+      <Campo chave="ge.permutas.parte_papel" rot="Papel"><select style={inp} value={novaParte.papel} onChange={e => setNovaParte(p => ({ ...p, papel: e.target.value }))}>{PAPEIS.map(p => <option key={p.v} value={p.v}>{p.l}</option>)}</select></Campo>
+      <Campo chave="ge.permutas.parte_nome" rot="Nome"><input style={inp} value={novaParte.nome} onChange={e => setNovaParte(p => ({ ...p, nome: e.target.value }))} placeholder="Nome da parte" /></Campo>
+      <Campo chave="ge.permutas.parte_documento" rot="CPF/CNPJ"><input style={inp} value={novaParte.documento} onChange={e => setNovaParte(p => ({ ...p, documento: e.target.value }))} placeholder="opcional" /></Campo>
+      <button type="button" onClick={() => void addParte()} style={btnGhostHdr}>+ Incluir parte</button>
+    </div>
+
     {erro && <div style={{ color: C.verm, fontSize: 12, marginTop: 8 }}>{erro}</div>}
     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
       <button type="button" onClick={onClose} style={btnGhost}>Cancelar</button>
