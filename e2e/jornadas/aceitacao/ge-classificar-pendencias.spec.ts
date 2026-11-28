@@ -1,4 +1,4 @@
-// GE · Classificar pendências em lote (GO-LIVE piloto, CEO 25/11, item 2). Migration 20261130180035.
+// GE · Classificar pendências em lote (GO-LIVE piloto, CEO 25/11, item 2). Migration: ge_classificar_pendencias.
 // Code: code-desenvolvedor-3. @pos-migration (as portas só existem depois da migration aplicada).
 //
 // Prova, na "Comércio (GE) - DEMO" e pelas RPCs reais (fn_pagar_pendencias_classificar,
