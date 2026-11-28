@@ -19,13 +19,15 @@ import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { Receipt } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'
-const TEXTM = '#6b5444'
-const GREEN = '#1F5A1F'
-const RED = '#7A1F1F'
+// RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
+// ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
+const ESPRESSO = 'var(--ps-estrutura)'
+const OFFWHITE = 'var(--ps-fundo)'
+const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'
+const TEXTM = 'var(--ps-texto-suave)'
+const GREEN = 'var(--ps-verde)'
+const RED = 'var(--ps-vermelho)'
 
 // SPEC Master §3 (Júlia) · obrigatórios do comercial quando a aprovação faz NASCER um contrato de fee (fee>0).
 // Mesma régua da porta manual (fn_contrato_solicitar / SolicitarContratoModal da GE) + CNPJ + contato. Projeto
