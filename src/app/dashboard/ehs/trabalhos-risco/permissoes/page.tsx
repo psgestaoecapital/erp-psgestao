@@ -2,7 +2,9 @@
 // PS EHS · EHS-7 / M11 — Trabalhos de risco: Permissão de Trabalho (PT) · fatia 1
 // Libera serviços de alto risco (altura, confinado, elétrica, a quente...) com responsável, período e
 // medidas de controle conferidas. Backend: ehs_permissao_trabalho + ehs_pt_medida (RLS por empresa via
-// get_user_company_ids). Soft delete (ativo=false). Padrão visual PS EHS (RD-96), "?" em todo campo (RD-95).
+// get_user_company_ids). Toda escrita passa por RPC com guarda (RD-98 p3): fn_ehs_pt_salvar e
+// fn_ehs_pt_desativar; nada é apagado fisicamente (RD-98 p4) — PT e medidas usam soft-delete (ativo=false)
+// com rastro em audit_log_global. Padrão visual PS EHS (RD-96), "?" em todo campo (RD-95).
 
 'use client'
 
@@ -123,7 +125,8 @@ export default function PermissoesTrabalhoPage() {
       if (error) throw error
       setLista((data || []) as PT[])
     } catch (e: any) {
-      setErro(e?.message || 'Falha ao carregar as permissões de trabalho')
+      console.error('carregar PTs', e)
+      setErro('Não foi possível carregar as permissões de trabalho. Tente novamente.')
     } finally {
       setLoading(false)
     }
@@ -145,14 +148,13 @@ export default function PermissoesTrabalhoPage() {
     if (motivo === null) return
     if (!motivo.trim()) { alert('Informe o motivo para desativar.'); return }
     try {
-      const { error } = await supabase
-        .from('ehs_permissao_trabalho')
-        .update({ ativo: false, observacoes: ((p.observacoes ? p.observacoes + ' ' : '') + `[desativada: ${motivo.trim()}]`).slice(0, 2000), atualizado_em: new Date().toISOString() })
-        .eq('id', p.id)
+      const { data, error } = await supabase.rpc('fn_ehs_pt_desativar', { p_pt_id: p.id, p_motivo: motivo.trim() })
       if (error) throw error
+      if (data && data.ok === false) { alert(data.erro || 'Não foi possível desativar a permissão.'); return }
       carregar()
     } catch (e: any) {
-      alert(e?.message || 'Falha ao desativar')
+      console.error('fn_ehs_pt_desativar', e)
+      alert('Não foi possível desativar a permissão. Tente novamente.')
     }
   }
 
@@ -317,6 +319,7 @@ function PTFormModal({ companyId, pt, onClose, onSaved }: { companyId: string; p
     setErro(null)
     try {
       const campos = {
+        company_id: companyId,
         numero: numero.trim() || null,
         tipo,
         titulo: titulo.trim(),
@@ -330,27 +333,16 @@ function PTFormModal({ companyId, pt, onClose, onSaved }: { companyId: string; p
         status,
         observacoes: observacoes.trim() || null,
       }
-      let ptId = pt?.id
-      if (ptId) {
-        const { error } = await supabase.from('ehs_permissao_trabalho')
-          .update({ ...campos, atualizado_em: new Date().toISOString() }).eq('id', ptId)
-        if (error) throw error
-        const { error: delErr } = await supabase.from('ehs_pt_medida').delete().eq('pt_id', ptId)
-        if (delErr) throw delErr
-      } else {
-        const { data, error } = await supabase.from('ehs_permissao_trabalho')
-          .insert({ company_id: companyId, ...campos }).select('id').single()
-        if (error) throw error
-        ptId = data!.id
-      }
-      if (linhas.length > 0) {
-        const payload = linhas.map((m, i) => ({ company_id: companyId, pt_id: ptId, ordem: i + 1, descricao: m.descricao, atendido: m.atendido }))
-        const { error: insErr } = await supabase.from('ehs_pt_medida').insert(payload)
-        if (insErr) throw insErr
-      }
+      // Escrita por RPC com guarda (RD-98 p3): cria/atualiza a PT e troca as medidas sem DELETE físico
+      // (as removidas viram ativo=false, rastro preservado). Nunca escreve direto na tabela pelo cliente.
+      const payloadMedidas = linhas.map((m, i) => ({ ordem: i + 1, descricao: m.descricao, atendido: m.atendido }))
+      const { data, error } = await supabase.rpc('fn_ehs_pt_salvar', { p_pt: campos, p_medidas: payloadMedidas, p_pt_id: pt?.id ?? null })
+      if (error) throw error
+      if (data && data.ok === false) { setErro(data.erro || 'Não foi possível salvar a permissão.'); setSalvando(false); return }
       onSaved()
     } catch (e: any) {
-      setErro(e?.message || 'Falha ao salvar a permissão')
+      console.error('fn_ehs_pt_salvar', e)
+      setErro('Não foi possível salvar a permissão. Confira os dados e tente novamente.')
       setSalvando(false)
     }
   }
