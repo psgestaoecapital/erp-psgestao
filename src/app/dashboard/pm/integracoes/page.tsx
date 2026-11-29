@@ -33,7 +33,7 @@ const VERMELHO = 'var(--ps-vermelho)'
 type ProvCat = { slug: string; nome: string; descricao: string; Icone: LucideIcon; exemplo: string }
 const CATALOGO: ProvCat[] = [
   { slug: 'drive', nome: 'Arquivos na nuvem', Icone: FolderOpen, descricao: 'Os arquivos de cada job acessíveis dentro do sistema.', exemplo: 'arquivos@suaempresa.com' },
-  { slug: 'redes', nome: 'Redes sociais', Icone: Megaphone, descricao: 'Publicar a arte aprovada e puxar as métricas de volta ao Health Score.', exemplo: '@seuperfil' },
+  { slug: 'redes', nome: 'Redes sociais', Icone: Megaphone, descricao: 'Publicação e métricas automáticas das redes: em breve. Hoje, registre no job o link da publicação.', exemplo: '@seuperfil' },
   { slug: 'avisos', nome: 'Avisos da equipe', Icone: Bell, descricao: 'Notificações no canal onde a equipe já conversa.', exemplo: 'canal #producao' },
   { slug: 'agenda', nome: 'Agenda', Icone: Calendar, descricao: 'Prazos e gravações sincronizados com a agenda.', exemplo: 'equipe@suaempresa.com' },
   { slug: 'quadros', nome: 'Quadros de tarefas', Icone: LayoutGrid, descricao: 'Migrar quem já organiza o trabalho em quadros de tarefas.', exemplo: 'espaço da agência' },
@@ -173,9 +173,19 @@ export default function IntegracoesPage() {
                   <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: 0, minHeight: 34 }}>{l.descricao}</p>
                   {l.conexao?.conta_ref && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTO }}>Conta: <strong>{l.conexao.conta_ref}</strong></div>}
                   {l.conexao?.observacoes && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontStyle: 'italic' }}>{l.conexao.observacoes}</div>}
+                  {l.slug === 'redes' && (
+                    <div data-testid="integ-redes-em-breve" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '8px 10px' }}>
+                      <span><strong style={{ color: TEXTO }}>Em breve:</strong> publicar a arte aprovada e puxar as métricas automaticamente.<br />
+                      <strong style={{ color: TEXTO }}>Hoje:</strong> depois de publicar, cole o link da publicação nos comentários do job — fica no histórico da peça.</span>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 6 }}>
                     {l.estado === 'disponivel' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirConectar(l)} style={btnPri} data-testid={`integ-conectar-${l.slug}`}>Conectar</button><AjudaCampo chave="pm.integracoes.conectar" rota={ROTA} /></span>
+                      l.slug === 'redes' ? (
+                        <span data-testid="integ-redes-em-breve-pill" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, background: FUNDO, border: `1px solid ${BORDA}`, padding: '4px 10px', borderRadius: 999 }}>Em breve</span>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirConectar(l)} style={btnPri} data-testid={`integ-conectar-${l.slug}`}>Conectar</button><AjudaCampo chave="pm.integracoes.conectar" rota={ROTA} /></span>
+                      )
                     ) : (
                       <>
                         <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirReconfigurar(l)} style={btnGhost} data-testid={`integ-reconfigurar-${l.slug}`}>Reconfigurar</button><AjudaCampo chave="pm.integracoes.reconfigurar" rota={ROTA} /></span>
