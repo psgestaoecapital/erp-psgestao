@@ -198,21 +198,21 @@ export default function AparenciaPage() {
         <div style={rot}>Cor livre</div>
         <div style={{ marginTop: 'var(--ps-space-3)', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 'var(--ps-space-4)' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={rot}>Cores da tela<AjudaCampo chave="configuracoes.aparencia.cor_fundo" /></span>
+            <span style={rot}>Cores da tela<AjudaCampo chave="configuracoes.aparencia.cores" /></span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <input type="color" value={livre.fundo} onChange={(e) => mudarLivre('fundo', e.target.value)} style={inputCor} aria-label="Cor de fundo da tela" />
               <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.fundo}</span>
             </span>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={rot}>Cor dos ícones<AjudaCampo chave="configuracoes.aparencia.cor_icones" /></span>
+            <span style={rot}>Cor dos ícones<AjudaCampo chave="configuracoes.aparencia.cores" /></span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <input type="color" value={livre.icone} onChange={(e) => mudarLivre('icone', e.target.value)} style={inputCor} aria-label="Cor dos ícones" />
               <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.icone}</span>
             </span>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={rot}>Cor de destaque<AjudaCampo chave="configuracoes.aparencia.cor_destaque" /></span>
+            <span style={rot}>Cor de destaque<AjudaCampo chave="configuracoes.aparencia.tema" /></span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <input type="color" value={livre.destaque} onChange={(e) => mudarLivre('destaque', e.target.value)} style={inputCor} aria-label="Cor de destaque" />
               <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.destaque}</span>
