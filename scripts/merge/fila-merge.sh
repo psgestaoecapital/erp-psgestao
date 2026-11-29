@@ -238,17 +238,32 @@ estado_main() {
 
 # (a2) Deadlock do deploy vermelho (Eng. Chefe 14/10, #2542): o deploy-migrations da main quebrou numa migration; a PR que a
 # CONSERTA também tem migration e esperaria o deploy ficar verde — que só fica verde com ela. Exceção estreita: a main está
-# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que o
-# commit do run vermelho trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que um
+# commit do STREAK VERMELHO trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+#
+# CORREÇÃO DO DEADLOCK (code-desenvolvedor-3, 29/11, incidente #6508/#6545): antes exigíamos que o arquivo estivesse no
+# commit do ÚLTIMO run do deploy. Quando a main AVANÇA (outras PRs entram por cima) enquanto o deploy fica vermelho, o
+# commit do último run já não tem mais a migration que quebrou — ela foi trazida por um commit ANTERIOR do streak. Aí o
+# conserto autorizado+verde nunca entrava (tratado como "migration esperando a main") e TRAVAVA toda a fila de migrations.
+# Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
+# arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
-  local n=$1 r st conc hsha mods quebrados f
+  local n=$1 r st conc hsha mods quebrados f rid
   r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
   mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | "\(.status) \(.filename)"')
   [ -n "$mods" ] || { echo 0; return; }
   grep -qv '^modified ' <<< "$mods" && { echo 0; return; }
-  quebrados=$(api "repos/$REPO/commits/$hsha" --jq '.files[].filename')
+  # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
+  quebrados=$(
+    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
+                   --jq '.workflow_runs[] | select(.status=="completed") | "\(.conclusion) \(.head_sha)"' \
+                 | awk '$1=="success"{exit} $1=="failure"{print $2}'); do
+      api "repos/$REPO/commits/$rid" --jq '.files[].filename'
+    done | sort -u
+  )
+  [ -n "$quebrados" ] || { echo 0; return; }
   while read -r _ f; do
     grep -qxF "$f" <<< "$quebrados" || { echo 0; return; }
   done <<< "$mods"
