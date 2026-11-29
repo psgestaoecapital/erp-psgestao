@@ -18,6 +18,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
+import { BriefingContexto } from '@/components/pm/BriefingContexto'
 
 const STATUS: Record<string, { l: string; cls: string }> = {
   novo: { l: 'Novo', cls: 'bg-[#FFF3D6] text-[#6B4A0E]' },
@@ -317,9 +318,10 @@ export default function BriefingsPage() {
 
       {novo && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-0 sm:p-4" onClick={fechar}>
-          <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
+          <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-5xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
             <h2 className="mb-3 text-[19px] font-medium">{editId ? 'Briefing' : 'Novo briefing'}</h2>
-            <div className="space-y-3">
+            <div className="flex flex-col gap-4 lg:flex-row">
+            <div className="space-y-3 lg:min-w-0 lg:flex-1">
               {form.fee_id && (
                 <div className="flex items-center rounded-xl border border-[#C8941A]/40 bg-[#FFF8E8] px-3 py-2 text-[12.5px] text-[#6B4A0E]" data-testid="briefing-do-fee">
                   Briefing do fee deste cliente — o planejamento do mês usa este briefing.<AjudaCampo chave="pm.briefing.fee" />
@@ -342,6 +344,10 @@ export default function BriefingsPage() {
                 <label className="block"><span className={rot}>Referências<AjudaCampo chave="pm.briefing.referencias" /></span>
                   <input className={inp} value={form.referencias} onChange={(e) => setForm({ ...form, referencias: e.target.value })} placeholder="links, exemplos" data-testid="briefing-referencias" /></label>
               </div>
+            </div>
+            <aside className="lg:w-80 lg:flex-none">
+              <BriefingContexto clienteId={form.cliente_id || null} clienteNome={form.cliente_nome} empresa={empresa} />
+            </aside>
             </div>
             <div className="sticky bottom-0 mt-4 flex justify-end gap-2 bg-white pt-2">
               <button onClick={fechar} className="rounded-xl border border-[#3D2314]/15 px-4 py-2 text-[13px]">Cancelar</button>
