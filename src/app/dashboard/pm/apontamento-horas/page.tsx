@@ -25,6 +25,9 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 type JobOpt = { id: string; titulo: string; numero: string | null }
 type MembroOpt = { id: string; nome: string; custo_hora: number | null }
 type Linha = { id: string; job_id: string | null; data: string; horas: number; descricao: string | null; custo_total: number | null; user_id: string | null; etapa_tipo?: string | null }
+// Relógio automático (fatia A): tempo medido sem clique, origem = 'sistema' (fatia D).
+type AutoLinha = { pessoa_id: string | null; pessoa_nome: string | null; job_id: string | null; numero: string | null; titulo: string | null; horas: number; origem: string }
+type AutoDia = { total: number; linhas: AutoLinha[] }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -42,6 +45,7 @@ export default function ApontamentoHorasPage() {
   // mapa id→job p/ a tabela resolver o nome mesmo quando o job não está na lista do seletor (corte de 1000 do PostgREST)
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
+  const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -76,6 +80,13 @@ export default function ApontamentoHorasPage() {
     }
     setJobMap(mapa)
     setMembros(((e.data ?? []) as { id: string; nome: string }[]).map((m) => ({ ...m, custo_hora: c.custos.get(m.id) ?? null })))
+    // Relógio automático (fatia A): tempo medido pelo sistema HOJE, sem clique. fn_pm_cronometro_auto já limita o
+    // não-admin a si mesmo (auth.uid()) — LGPD: a pessoa vê o próprio dia; o gestor vê a equipe. É só leitura/prévia.
+    const ini = new Date(); ini.setHours(0, 0, 0, 0)
+    const { data: cron } = await supabase.rpc('fn_pm_cronometro_auto', { p_company_id: empresa, p_de: ini.toISOString(), p_ate: new Date().toISOString(), p_user_id: null, p_pausa_min: 30 })
+    const cr = cron as { total_horas?: number | null; linhas?: AutoLinha[] } | null
+    const linhasAuto = (cr?.linhas ?? []).map((l) => ({ ...l, horas: Number(l.horas ?? 0) })).filter((l) => l.horas > 0)
+    setAutoDia(cr ? { total: Number(cr.total_horas ?? 0), linhas: linhasAuto } : null)
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -207,6 +218,39 @@ export default function ApontamentoHorasPage() {
           <Kpi l="Lançamentos" v={String(linhas.length)} sub={ruidoCount > 0 ? `${linhas.length - ruidoCount} reais · ${ruidoCount} de ruído` : undefined} ajuda="pm.apontamento.kpi_lancamentos" />
         </div>
 
+        {/* Relógio automático (fatia A + D): tempo medido pelo sistema hoje, sem clique, com a origem do dado. Só leitura. */}
+        {!loading && (
+          <section data-testid="apont-tempo-automatico" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo automático do dia (prévia pelo sistema)</span>
+                <AjudaCampo chave="pm.apontamento.tempo_automatico" />
+              </span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: ESTRUT }} data-testid="apont-auto-total">
+                {(autoDia?.total ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h hoje
+              </span>
+            </div>
+            {autoDia && autoDia.linhas.length > 0 ? (
+              <div style={{ display: 'grid', gap: 6 }}>
+                {autoDia.linhas.map((l, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                    <span style={{ color: ESTRUT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {l.pessoa_nome ? <span style={{ color: TEXTM }}>{l.pessoa_nome} · </span> : null}
+                      {l.titulo ?? 'Sem job'}{l.numero ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · {l.numero}</span> : null}
+                    </span>
+                    <span style={{ display: 'flex', gap: 10, flexShrink: 0, alignItems: 'center', fontVariantNumeric: 'tabular-nums' }}>
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '1px 8px' }}>{l.origem === 'sistema' ? 'medido pelo sistema' : l.origem}</span>
+                      <b>{l.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
+                    </span>
+                  </div>
+                ))}
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>Medido sem clique pelo tempo em produção e pela sua atividade (pausas acima de 30 min não contam). Vira hora lançada quando você confirmar o dia.</span>
+              </div>
+            ) : (
+              <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nada medido ainda hoje. O relógio liga sozinho quando um job entra em produção e você age nele — sem precisar iniciar o cronômetro.</div>
+            )}
+          </section>
+        )}
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
