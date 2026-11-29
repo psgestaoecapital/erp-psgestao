@@ -497,6 +497,8 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
 }
 
 type ExtCab = { ativo_descr: string; valor_permuta: number; reajuste_acum: number; valor_atualizado: number; quitado: number; saldo: number; status: string
+  // fatia 7 — dados do contrato para o fichário impresso
+  contratante?: string | null; obra?: string | null; tipo_contrato?: string | null; data_base?: string | null
   // fatia 4 — totais em unidades do índice (sempre calculados pelo sistema)
   indice_reajuste?: string | null; regra_cotacao?: string; abater_pelo?: string; numero_indice_base?: number | null; numero_indice_vigente?: number | null
   unidades_principal?: number | null; unidades_aditivos?: number | null; unidades_contrato?: number | null; unidades_pagas?: number | null
@@ -618,8 +620,62 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
     await carregar(); onMudou()
   }
   const tipoL = (t: string) => TIPO_MOV.find(x => x.v === t)?.l ?? t
+  // Fatia 7 — PDF do fichário no layout da construtora: abre uma janela pronta para imprimir/salvar em PDF
+  // (padrão do repo: window.print, sem dependência nova). Fonte única: o que já está na tela (cab/meses/aditivos).
+  const imprimirFichario = () => {
+    if (!cab) return
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
+    const un = (v: number | null | undefined, d = 6) => v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+    const tipoContratoL = cab.tipo_contrato === '100_permuta' ? 'Permuta 100%' : cab.tipo_contrato === 'permuta_dinheiro' ? 'Permuta + dinheiro' : (cab.tipo_contrato ?? '—')
+    const linhasUn = cab.numero_indice_base != null ? `
+      <table class="t"><tbody>
+        <tr><td>Número-índice base (${esc(cab.indice_reajuste)})</td><td class="r">${un(cab.numero_indice_base, 3)}</td><td>Número-índice vigente</td><td class="r">${un(cab.numero_indice_vigente, 3)}</td></tr>
+        <tr><td>Unidades do principal</td><td class="r">${un(cab.unidades_principal)}</td><td>Unidades de aditivos</td><td class="r">${un(cab.unidades_aditivos)}</td></tr>
+        <tr><td>Unidades do contrato</td><td class="r">${un(cab.unidades_contrato)}</td><td>Unidades pagas</td><td class="r">${un(cab.unidades_pagas)}</td></tr>
+        <tr class="b"><td>Saldo em unidades</td><td class="r">${un(cab.saldo_unidades)}</td><td>Saldo indexado (R$)</td><td class="r">${esc(brl(cab.saldo_reais_indexado))}</td></tr>
+        ${cab.reais_fixos_saldo ? `<tr><td>Aditivos fixos — saldo (R$)</td><td class="r">${esc(brl(cab.reais_fixos_saldo))}</td><td></td><td></td></tr>` : ''}
+      </tbody></table>` : ''
+    const linhasAdit = (aditivos.length ? `<h3>Aditivos</h3><table class="t"><thead><tr><th>Descrição</th><th>Tipo</th><th class="r">Valor</th><th class="r">Unidades</th><th class="r">Saldo</th></tr></thead><tbody>${aditivos.map(a => `<tr><td>${esc(a.descricao)}</td><td>${esc(a.tipo)}</td><td class="r">${esc(brl(a.valor))}</td><td class="r">${un(a.unidades)}</td><td class="r">${a.saldo != null ? esc(brl(a.saldo)) : '—'}</td></tr>`).join('')}</tbody></table>` : '')
+    const linhasMov = (meses.length ? `<h3>Abatimentos por competência</h3><table class="t"><thead><tr><th>Competência</th><th>Tipo</th><th>Nota</th><th class="r">Valor</th><th class="r">Unid. abatidas</th></tr></thead><tbody>${meses.flatMap(m => m.movimentos.map(mv => `<tr><td>${esc(diaPt(mv.competencia_cotacao ?? m.competencia))}</td><td>${esc(tipoL(mv.tipo))}</td><td>${esc(mv.num_nota ?? '—')}</td><td class="r">${esc(brl(mv.valor))}</td><td class="r">${mv.unidades_abatidas != null ? un(mv.unidades_abatidas) : '—'}</td></tr>`)).join('')}</tbody></table>` : '')
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Fichário de permuta — ${esc(cab.ativo_descr)}</title>
+      <style>
+        @page { size: A4; margin: 16mm; }
+        * { box-sizing: border-box; }
+        body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #3D2314; font-size: 12px; line-height: 1.45; margin: 0; }
+        h1 { font-size: 18px; margin: 0 0 2px; } h2 { font-size: 13px; color: #6B5D4F; font-weight: 600; margin: 0 0 14px; }
+        h3 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .4px; color: #6B5D4F; margin: 16px 0 6px; border-bottom: 1px solid #E7DED3; padding-bottom: 3px; }
+        .head { border-bottom: 2px solid #C8941A; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+        table.t { width: 100%; border-collapse: collapse; }
+        table.t th, table.t td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #EFE9E0; vertical-align: top; }
+        table.t th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .3px; color: #9C8E80; }
+        .r { text-align: right; } .b td { font-weight: 700; background: #FAF7F2; }
+        .foot { margin-top: 22px; font-size: 10px; color: #9C8E80; border-top: 1px solid #E7DED3; padding-top: 6px; }
+        @media print { .noprint { display: none; } }
+        .noprint { text-align: right; margin-bottom: 10px; }
+        .noprint button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 8px; border: none; background: #C8941A; color: #fff; cursor: pointer; }
+      </style></head><body>
+      <div class="noprint"><button onclick="window.print()">Imprimir / Salvar PDF</button></div>
+      <div class="head"><div><h1>Fichário de permuta</h1><h2>${esc(cab.ativo_descr)}${cab.contratante ? ' · ' + esc(cab.contratante) : ''}</h2></div><div style="text-align:right;font-size:11px;color:#6B5D4F">${esc(tipoContratoL)}<br>${cab.indice_reajuste ? esc(cab.indice_reajuste) + (cab.data_base ? ' · base ' + esc(diaPt(cab.data_base)) : '') : 'sem índice'}</div></div>
+      <h3>Contrato</h3>
+      <table class="t"><tbody>
+        <tr><td>Valor do contrato</td><td class="r">${esc(brl(cab.valor_permuta))}</td><td>Reajuste acumulado</td><td class="r">${esc(brl(cab.reajuste_acum))}</td></tr>
+        <tr><td>Valor atualizado</td><td class="r">${esc(brl(cab.valor_atualizado))}</td><td>Quitado</td><td class="r">${esc(brl(cab.quitado))}</td></tr>
+        <tr class="b"><td>Saldo</td><td class="r">${esc(brl(cab.saldo))}</td><td>Situação</td><td class="r">${esc(cab.status)}</td></tr>
+      </tbody></table>
+      ${cab.numero_indice_base != null ? '<h3>Conta-corrente em unidades do índice</h3>' + linhasUn : ''}
+      ${linhasAdit}
+      ${linhasMov}
+      <div class="foot">Gerado em ${esc(new Date().toLocaleString('pt-BR'))} · PS Gestão · Gestão Empresarial › Permutas. Valores conferidos pela conta-corrente em unidades do índice do contrato.</div>
+      </body></html>`
+    const w = window.open('', '_blank', 'width=900,height=1000')
+    if (!w) { setErro('O navegador bloqueou a janela de impressão. Permita pop-ups para gerar o PDF do fichário.'); return }
+    w.document.open(); w.document.write(html); w.document.close()
+  }
   return <Modal titulo={cab?.ativo_descr ?? 'Extrato'} onClose={onClose} larga>
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm, marginBottom: 8 }}>Extrato<AjudaCampo chave="hub.permutas.extrato" rota={ROTA} /></div>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm }}>Extrato<AjudaCampo chave="hub.permutas.extrato" rota={ROTA} /></span>
+      {cab && <button type="button" onClick={imprimirFichario} style={{ ...btnGhostHdr, fontSize: 12 }}>Imprimir / PDF do fichário<AjudaCampo chave="ge.permutas.fichario.imprimir" rota={ROTA} /></button>}
+    </div>
     {carregando ? <div style={{ color: C.txm, padding: 12 }}>Carregando…</div> : cab && <>
       <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px', marginBottom: 12, fontSize: 13.5 }}>
         <span>Valor do contrato <strong>{brl(cab.valor_permuta)}</strong></span>
