@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -104,6 +104,9 @@ export default function PautaPage() {
   const [aviso, setAviso] = useState<{ texto: string; lote?: string } | null>(null);
   const [massa, setMassa] = useState(false);
   const [aberto, setAberto] = useState<ItemPauta | null>(null);
+  // Alerta amarelo "contratado ultrapassado" ao MOVER o job na Pauta (Eng. Chefe 14:40 · auditor_pdca_2 · Z1):
+  // nunca bloqueia; some ao abrir/fechar/trocar o job (efeito abaixo keyed em aberto?.id).
+  const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
   // briefing do job aberto (descricao montada pelo banco a partir do post): null = carregando; "" = sem briefing
   const [briefingJob, setBriefingJob] = useState<string | null>(null);
   const [frase, setFrase] = useState("");
@@ -212,6 +215,8 @@ export default function PautaPage() {
     } else if (pag === 1) setPrazos({});
   }, [empresa, filtrosAtivos, aba, agrup]);
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
+  // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
+  useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
 
   // /dashboard/pm/pauta?job=<id> ("abrir o job" do Briefing e link do Meu Dia) abre o job direto, sem mexer no filtro da pessoa
   const jobDoLink = useRef(false);
@@ -632,6 +637,14 @@ export default function PautaPage() {
             {userId && empresa && <div className="mt-3"><Cronometro key={`c-${aberto.id}`} empresa={empresa} userId={userId} jobFixo={{ id: aberto.id, codigo: aberto.codigo, titulo: aberto.titulo }} /></div>}
             {sugCron && sugCron.jobId === aberto.id && userId && empresa && <SugestaoCronometroAviso empresa={empresa} userId={userId} jobId={sugCron.jobId} sugestao={sugCron.sugestao} situacao={sugCron.situacao} onFechar={() => setSugCron(null)} />}
             {semHorasJob === aberto.id && <AvisoSemHoras jobId={aberto.id} onFechar={() => setSemHorasJob(null)} />}
+            {avisoContratado && (
+              <div className="mt-3 flex items-start gap-2 rounded-[10px] border border-[#E7C96A] bg-[#FFF7E3] px-3 py-2 text-[12.5px] text-[#8A6D1B]" data-testid="pauta-alerta-contratado">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden className="mt-[1px] shrink-0" />
+                <span className="flex-1">{avisoContratado} <b>O job seguiu mesmo assim.</b></span>
+                <AjudaCampo chave="pm.pauta.alerta_contratado" />
+                <button onClick={() => setAvisoContratado(null)} aria-label="fechar"><X size={14} /></button>
+              </div>
+            )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
                 if (!userId) return;
@@ -640,6 +653,16 @@ export default function PautaPage() {
                 setSugCron(sug ? { jobId: id, sugestao: sug, situacao: situacoes.find((x) => x.valor === status)?.rotulo ?? status } : null);
                 setSemHorasJob(null);
                 if (sug !== 'parar' && status === 'concluida' && exigeApontamentoAoConcluir(status, await totalHorasDoJob(id))) setSemHorasJob(id);
+                // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job na Pauta — Eng. Chefe 14:40 (auditor_pdca_2 · Z1):
+                // o aviso tem de aparecer ao criar E ao mover em Briefings, Pauta e Workspace, não só em Contratado × realizado.
+                // Mesma RPC de leitura de Briefings/Produção (RD-26 reúso, RD-38 provado no dado). Nunca bloqueia: o job já mudou.
+                setAvisoContratado(null);
+                const cliJob = aberto?.cliente_id; const tipoJob = aberto?.tipo;
+                if (empresa && cliJob && tipoJob) {
+                  const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: cliJob, p_tipo: tipoJob, p_servico_id: null });
+                  const rc = pc as { estouraria?: boolean; mensagem?: string } | null;
+                  if (rc?.estouraria) setAvisoContratado(rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.');
+                }
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
             {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
