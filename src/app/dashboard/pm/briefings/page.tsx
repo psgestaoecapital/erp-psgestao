@@ -62,6 +62,42 @@ export default function BriefingsPage() {
   const [editStatus, setEditStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ texto: string; jobId?: string; aviso?: string } | null>(null)
+  // #03/07 · Montar a partir da conversa (IA): a pessoa cola o texto; a IA preenche e lista o que falta perguntar.
+  const [conversaAberta, setConversaAberta] = useState(false)
+  const [conversa, setConversa] = useState('')
+  const [montando, setMontando] = useState(false)
+  const [faltando, setFaltando] = useState<string[]>([])
+
+  async function montarDaConversa() {
+    if (!empresa || conversa.trim().length < 10) { setToast({ texto: 'Cole a conversa com o cliente (algumas linhas).' }); return }
+    setMontando(true); setFaltando([])
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const r = await fetch('/api/pm/briefing/da-conversa', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ companyId: empresa, texto: conversa, clienteNome: form.cliente_nome || undefined }),
+      })
+      const j = await r.json()
+      if (!j.ok) { setToast({ texto: j.aviso || j.erro || 'Não consegui montar o briefing.' }); setMontando(false); return }
+      const b = j.briefing as { titulo_sugerido: string; objetivo: string; publico_alvo: string; pecas: string[]; prazo_desejado: string; referencias: string }
+      const pecasTxt = (b.pecas || []).length ? `Peças:\n${(b.pecas || []).map((p) => `- ${p}`).join('\n')}` : ''
+      setForm((f) => ({
+        ...f,
+        titulo: f.titulo.trim() ? f.titulo : (b.titulo_sugerido || f.titulo),
+        objetivo: b.objetivo || f.objetivo,
+        publico_alvo: b.publico_alvo || f.publico_alvo,
+        prazo_desejado: b.prazo_desejado || f.prazo_desejado,
+        referencias: b.referencias || f.referencias,
+        descricao: pecasTxt ? (f.descricao ? `${f.descricao}\n\n${pecasTxt}` : pecasTxt) : f.descricao,
+      }))
+      setFaltando(Array.isArray(j.faltando) ? j.faltando : [])
+      setConversaAberta(false); setConversa('')
+      setToast({ texto: 'Briefing montado — confira e edite antes de salvar.' })
+    } catch {
+      setToast({ texto: 'Não consegui montar o briefing agora.' })
+    }
+    setMontando(false)
+  }
 
   const carregar = async () => {
     if (!empresa) { setBriefings([]); setLoading(false); return }
@@ -145,7 +181,7 @@ export default function BriefingsPage() {
     })
     setEditId(null); setEditStatus(null); setNovo(true)
   }
-  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO) }
+  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO); setConversaAberta(false); setConversa(''); setFaltando([]) }
 
   async function criar() {
     if (!empresa) return
@@ -320,6 +356,39 @@ export default function BriefingsPage() {
           <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
             <h2 className="mb-3 text-[19px] font-medium">{editId ? 'Briefing' : 'Novo briefing'}</h2>
             <div className="space-y-3">
+              {!editId && (
+                <div className="rounded-xl border border-[#C8941A]/40 bg-[#FFFCF5] p-3" data-ajuda="pm.briefing.da_conversa">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#6B4A0E]">
+                      Montar a partir da conversa<AjudaCampo chave="pm.briefing.da_conversa" />
+                    </span>
+                    {!conversaAberta && (
+                      <button type="button" onClick={() => setConversaAberta(true)} data-testid="briefing-conversa-abrir"
+                        className="rounded-lg border border-[#C8941A]/50 bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#6B4A0E]">Colar conversa</button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11.5px] text-[#3D2314]/60">Cole o WhatsApp, e-mail ou transcrição. A IA preenche o briefing e lista o que falta perguntar — confira e edite antes de salvar. O texto colado não é guardado.</p>
+                  {conversaAberta && (
+                    <div className="mt-2 space-y-2">
+                      <textarea rows={6} className={`${inp} resize-y`} value={conversa} onChange={(e) => setConversa(e.target.value)}
+                        placeholder="Cole aqui a conversa com o cliente…" data-testid="briefing-conversa-texto" />
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => { setConversaAberta(false); setConversa('') }} className="rounded-lg border border-[#3D2314]/15 px-3 py-1.5 text-[12.5px]">Cancelar</button>
+                        <button type="button" disabled={montando} onClick={() => void montarDaConversa()} data-testid="briefing-conversa-montar"
+                          className="rounded-lg bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white disabled:opacity-40">{montando ? 'Montando…' : 'Montar briefing'}</button>
+                      </div>
+                    </div>
+                  )}
+                  {faltando.length > 0 && (
+                    <div className="mt-2 rounded-lg bg-[#FFF8E8] p-2" data-testid="briefing-faltando">
+                      <div className="text-[11.5px] font-semibold text-[#6B4A0E]">O que falta perguntar ao cliente:</div>
+                      <ul className="mt-1 list-disc pl-4 text-[12px] text-[#3D2314]/75">
+                        {faltando.map((q, i) => <li key={i}>{q}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
               {form.fee_id && (
                 <div className="flex items-center rounded-xl border border-[#C8941A]/40 bg-[#FFF8E8] px-3 py-2 text-[12.5px] text-[#6B4A0E]" data-testid="briefing-do-fee">
                   Briefing do fee deste cliente — o planejamento do mês usa este briefing.<AjudaCampo chave="pm.briefing.fee" />
