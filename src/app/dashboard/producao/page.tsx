@@ -225,21 +225,22 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, ct, sv, ac, clAtivos] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, ct, sv, ac, clAtivos, bi] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
-      // Somatório do mês: só a coluna horas, filtrado por data no servidor (fonte do KPI).
+      // Somatório do mês (FALLBACK): só a coluna horas, filtrado por data no servidor.
       supabase.from('agency_timesheet').select('horas').eq('company_id', sel).is('excluido_em', null).gte('data', inicioMes).lt('data', inicioProxMes).limit(20000),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: sel }),
       supabase.from('erp_contratos').select('id,numero,nome,valor_mensal,status').eq('company_id', sel).order('numero', { ascending: false }),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: sel }),
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: sel }),
-      // KPI "Clientes ativos": contagem no servidor (head:true/count exact), não cl.data.length.
-      // O fetch de cl acima usa select('*') sem .limit() e o PostgREST corta em 1000 linhas; com
-      // muitos clientes o KPI travava em 1000 e subcontava (RD-38 DEMO P&M 2026-11: real=1133).
-      // Mesma correção da #5282 (KPIs de títulos somavam só os 1000 primeiros).
+      // KPI "Clientes ativos" (FALLBACK): contagem no servidor (head:true/count exact), não cl.data.length.
       supabase.from('agency_clientes').select('*', { count: 'exact', head: true }).eq('company_id', sel).is('excluido_em', null).eq('status', 'ativo'),
+      // RD-38 (05c, CEO 29/11): os 4 KPIs vêm da MESMA função do BI da Agência (fn_pm_bi_kpis), agregada no
+      // servidor. A soma de horas no navegador subcontava (o fetch da lista bate no teto de linhas do PostgREST,
+      // mesmo com .limit(20000): DEMO P&M mostrava 80,3 h com o banco/BI em 127,6 h). Fonte única = sem divergência.
+      supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
     ])
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
@@ -257,16 +258,18 @@ function ProducaoPageInner() {
     const mrr = ((ac.data ?? []) as ContratoMrr[])
       .filter((c) => c.status === 'ativo' && c.tipo === 'recorrente')
       .reduce((s, c) => s + Number((c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal) ?? 0), 0)
-    // RD-38: agency_timesheet.horas é numeric; o PostgREST o devolve como STRING ("0.01"). Sem Number(),
-    // "s + t.horas" concatena texto em vez de somar e o KPI "Horas no mês" dá falso-zero/valor errado
-    // (DEMO P&M 2026-11: 894 lançamentos = 71,8 h apareciam como 0,0 h). Number() soma de verdade,
-    // igual ao MRR logo acima. Sem lançamento no mês → reduce de [] = 0 → "0.0h" (correto).
-    const horasMes = ((tsMes.data ?? []) as Array<{ horas?: number | string }>).reduce((s, t) => s + Number(t.horas ?? 0), 0)
+    // FALLBACK local (raro: usuário sem acesso à empresa → BI devolve empty_state). A soma no navegador pode
+    // subcontar por teto de linhas; por isso o caminho normal usa o BI (agregado no servidor).
+    const horasMesLocal = ((tsMes.data ?? []) as Array<{ horas?: number | string }>).reduce((s, t) => s + Number(t.horas ?? 0), 0)
+    const jobsAtivosLocal = (jb.data ?? []).filter((j: { status?: string }) => !['concluida', 'publicado', 'cancelado'].includes(j.status ?? '')).length
+    // Fonte única = BI da Agência (fn_pm_bi_kpis). Com empty_state (ou erro) cai no fallback local.
+    const b = (bi.data ?? {}) as { empty_state?: boolean; mrr?: number; clientes_ativos?: number; jobs_andamento?: number; horas_mes?: number }
+    const temBi = b.empty_state === false
     setMetrics({
-      clientes: clAtivos.count ?? 0,
-      jobs_ativos: (jb.data ?? []).filter((j: { status?: string }) => !['concluida', 'publicado', 'cancelado'].includes(j.status ?? '')).length,
-      horas_mes: horasMes,
-      receita_mes: mrr,
+      clientes: temBi ? Number(b.clientes_ativos ?? 0) : (clAtivos.count ?? 0),
+      jobs_ativos: temBi ? Number(b.jobs_andamento ?? 0) : jobsAtivosLocal,
+      horas_mes: temBi ? Number(b.horas_mes ?? 0) : horasMesLocal,
+      receita_mes: temBi ? Number(b.mrr ?? 0) : mrr,
     })
   }
 
@@ -490,7 +493,7 @@ function ProducaoPageInner() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         <Kpi titulo="Clientes ativos" valor={String(metrics.clientes)} ajuda="pm.jobs.kpi_clientes_ativos" />
         <Kpi titulo="Jobs em andamento" valor={String(metrics.jobs_ativos)} ajuda="pm.jobs.kpi_jobs_andamento" />
-        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toFixed(1)}h`} ajuda="pm.jobs.kpi_horas_mes" />
+        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`} ajuda="pm.jobs.kpi_horas_mes" />
         <Kpi titulo="Receita recorrente (fees)" valor={brl(metrics.receita_mes)} destaque ajuda="pm.jobs.kpi_receita_fees" />
       </div>
 
