@@ -12,6 +12,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AnexosCard, { type AnexosCardHandle } from '@/components/crm/AnexosCard'
 import ClientePickerInline from '@/components/ge/ClientePickerInline'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
@@ -19,13 +20,15 @@ import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { Receipt } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'
-const TEXTM = '#6b5444'
-const GREEN = '#1F5A1F'
-const RED = '#7A1F1F'
+// RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
+// ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
+const ESPRESSO = 'var(--ps-estrutura)'
+const OFFWHITE = 'var(--ps-fundo)'
+const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'
+const TEXTM = 'var(--ps-texto-suave)'
+const GREEN = 'var(--ps-verde)'
+const RED = 'var(--ps-vermelho)'
 
 // SPEC Master §3 (Júlia) · obrigatórios do comercial quando a aprovação faz NASCER um contrato de fee (fee>0).
 // Mesma régua da porta manual (fn_contrato_solicitar / SolicitarContratoModal da GE) + CNPJ + contato. Projeto
@@ -120,6 +123,9 @@ export default function PropostasPage() {
   const [editId, setEditId] = useState<string | null>(null)   // PM-QW #15 · id em edição (modal reusada)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL com motivo (sem window.confirm/prompt).
+  const [excluirAlvo, setExcluirAlvo] = useState<Proposta | null>(null)
+  const [motivoExcl, setMotivoExcl] = useState('')
   const prefill = useRef<{ cliente_id?: string; briefing_id?: string; titulo?: string }>({})
   // Hand-off de "Preço sugerido" (ia-preco): abre a proposta já com 1 item do serviço e o valor sugerido (?preco&?servico_id)
   const precoPrefill = useRef<{ preco: number; servico_id?: string } | null>(null)
@@ -287,14 +293,19 @@ export default function PropostasPage() {
     setToast('Proposta ALTERADA.'); void carregar()
   }
 
-  async function excluir(p: Proposta) {
-    if (!window.confirm(`Excluir a proposta "${p.titulo}"? Ela sai da lista (exclusão reversível, nada é apagado de vez).`)) return
-    // RD-98 p4 · exclusão rastreável: o motivo (opcional) fica no histórico de auditoria junto de quem/quando excluiu.
-    const motivo = (window.prompt('Motivo da exclusão (opcional) — fica no histórico de auditoria:', '') ?? '').trim()
-    const { data, error } = await supabase.rpc('fn_agency_proposta_excluir', { p_id: p.id, p_motivo: motivo || null })
-    const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir a proposta.') : codigoAmigavel(j?.erro, 'Não foi possível excluir a proposta.')); return }
-    setToast('Proposta EXCLUÍDA.'); void carregar()
+  // RD-106: abre o MODAL de confirmação (sem window.confirm/prompt); a exclusão real é confirmarExcluir().
+  function excluir(p: Proposta) { setMotivoExcl(''); setExcluirAlvo(p) }
+  async function confirmarExcluir() {
+    const p = excluirAlvo
+    if (!p) return
+    setBusy(true)
+    try {
+      // RD-98 p4 · exclusão rastreável: o motivo (opcional) fica no histórico de auditoria junto de quem/quando excluiu.
+      const { data, error } = await supabase.rpc('fn_agency_proposta_excluir', { p_id: p.id, p_motivo: motivoExcl.trim() || null })
+      const j = data as { ok?: boolean; erro?: string } | null
+      if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir a proposta.') : codigoAmigavel(j?.erro, 'Não foi possível excluir a proposta.')); return }
+      setExcluirAlvo(null); setToast('Proposta EXCLUÍDA.'); void carregar()
+    } finally { setBusy(false) }
   }
 
   // pré-preenchimento vindo de Lead/Briefing (?erp_cliente_id / ?briefing_id / ?titulo) — abre já o modal.
@@ -815,6 +826,24 @@ export default function PropostasPage() {
       )}
 
 
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a proposta "${excluirAlvo?.titulo ?? ''}"?`}
+        subtitle="Ela sai da lista. Exclusão reversível — nada é apagado de vez."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="proposta-excluir-confirmar">Excluir proposta</button>
+        </>}
+      >
+        <label style={lbl}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Motivo da exclusão (opcional)<AjudaCampo chave="pm.propostas.excluir" /></span>
+          <textarea value={motivoExcl} onChange={(e) => setMotivoExcl(e.target.value)} rows={3} autoFocus
+            placeholder="Ex.: cliente desistiu, proposta duplicada…"
+            style={{ ...inp, resize: 'vertical', minHeight: 72 }} data-testid="proposta-excluir-motivo" />
+          <span style={{ fontSize: 11, color: TEXTM, marginTop: 4 }}>Fica no histórico de auditoria (quem, quando e por quê).</span>
+        </label>
+      </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
   )

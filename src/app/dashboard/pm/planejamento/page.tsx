@@ -28,9 +28,9 @@ type Job = { id: string; numero: string | null; data_prazo: string | null; statu
 type Contagem = { posts: number; aprovados: number; emAprovacao: number };
 type FormPlan = { id?: string; cliente_id: string; cliente_nome: string; mes: string; campanha: string; titulo: string; status: StatusPlanejamento; responsavel_id: string; observacoes: string };
 
-const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2.5 text-[14px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
-const btnSec = "inline-flex items-center gap-1.5 rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px] font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40";
+const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
+const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto)]";
+const btnSec = "inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto)] hover:opacity-90 disabled:opacity-40";
 
 function Campo({ texto, ajuda, children }: { texto: string; ajuda: string; children: React.ReactNode }) {
   return (
@@ -273,24 +273,24 @@ export default function PlanejamentoPage() {
   const nomeRede = (v: string) => redes.find((r) => r.valor === v)?.rotulo ?? v;
   const nomePeca = (id: string | null) => pecas.find((p) => p.id === id)?.nome ?? "sem peça";
 
-  if (!empresa) return <div className="min-h-screen bg-[#FAF7F2] p-8 text-[13px] text-[#3D2314]/70">Selecione uma empresa no topo.</div>;
+  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>;
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] px-4 pb-24 pt-4 text-[#3D2314] md:px-6 md:pt-6" data-testid="planejamento-page">
+    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-24 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="planejamento-page">
       <div className="mx-auto max-w-6xl">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><CalendarRange size={13} /> P&amp;M · Social</div>
+            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarRange size={13} /> P&amp;M · Social</div>
             <h1 className="text-[26px] font-medium leading-tight">Planejamento</h1>
-            <p className="max-w-xl text-[13px] text-[#3D2314]/60">O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação.</p>
+            <p className="max-w-xl text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SocialNav ativo="planejamento" />
-            <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D2314] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-sm hover:bg-[#3D2314]/90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
+            <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
           </div>
         </header>
 
-        <div className="mb-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#3D2314]/10 bg-white p-3 sm:flex sm:flex-wrap sm:items-end">
+        <div className="mb-4 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 sm:flex sm:flex-wrap sm:items-end">
           <Campo texto="Mês" ajuda="pm.planejamento.filtro_mes">
             <input type="month" className={`${inp} sm:w-48`} value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} data-testid="planejamento-filtro-mes" />
           </Campo>
@@ -300,13 +300,13 @@ export default function PlanejamentoPage() {
               {STATUS_PLANEJAMENTO.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
             </select>
           </Campo>
-          <div className="col-span-2 self-center text-[12.5px] capitalize text-[#3D2314]/55 sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
+          <div className="col-span-2 self-center text-[length:var(--ps-fs-xs)] capitalize text-[color:var(--ps-texto-suave)] sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
         </div>
 
         <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {([["Planejamentos", kpis.planos, "pm.planejamento.kpi_planejamentos"], ["Posts", kpis.posts, "pm.planejamento.kpi_posts"], ["Em aprovação", kpis.aprov, "pm.planejamento.kpi_em_aprovacao"], ["Viraram job", kpis.jobs, "pm.planejamento.kpi_viraram_job"]] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[#3D2314]/10 bg-white px-4 py-3">
-              <div className="flex items-center text-[10.5px] font-semibold uppercase tracking-wider text-[#3D2314]/55">{l}<AjudaCampo chave={chave} /></div>
+            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
+              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
               <div className="text-[22px] font-medium">{v}</div>
             </div>
           ))}
