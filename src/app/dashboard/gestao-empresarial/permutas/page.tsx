@@ -366,20 +366,56 @@ function ExcluirModal({ permuta, onClose, onExcluido }: { permuta: Permuta; onCl
 
 function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: string; empresas: Empresa[]; onClose: () => void; onSalvo: () => void }) {
   const [aba, setAba] = useState<'mov' | 'cub'>('mov')
-  const [m, setM] = useState({ tipo: 'material', competencia: '', valor: '', data: '', num_nota: '', cnpj_emissor: '', empresa_emissora_id: '', obs: '' })
+  const [m, setM] = useState({ tipo: 'material', competencia: '', valor: '', data: '', num_nota: '', cnpj_emissor: '', empresa_emissora_id: '', obs: '', ref_tipo: '', ref_id: '', aditivo_id: '' })
   const [r, setR] = useState({ competencia: '', indice_valor: '', valor_reajuste: '' })
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // fatia 4: escolher a NF-e/NFS-e emitida na GE (sem digitar; a mesma nota não abate 2x)
+  const [notas, setNotas] = useState<NotaDisp[]>([])
+  const [buscaNota, setBuscaNota] = useState('')
+  const [buscandoNotas, setBuscandoNotas] = useState(false)
+  const [notasAberto, setNotasAberto] = useState(false)
+  const [abaterPelo, setAbaterPelo] = useState<'bruto' | 'liquido'>('bruto')
+  // fatia 4 (revisão): abater um aditivo específico — fixo é pago em R$, não vira unidades
+  const [aditivos, setAditivos] = useState<Aditivo[]>([])
+  useEffect(() => { (async () => {
+    const { data } = await supabase.rpc('fn_permuta_extrato', { p_permuta_id: permutaId })
+    const d = data as { ok: boolean; cabecalho?: ExtCab; aditivos?: Aditivo[] } | null
+    setAditivos(d?.aditivos ?? [])
+    if (d?.cabecalho?.abater_pelo === 'liquido' || d?.cabecalho?.abater_pelo === 'bruto') setAbaterPelo(d.cabecalho.abater_pelo)
+  })() }, [permutaId])
+  const aditivoSel = aditivos.find(a => a.id === m.aditivo_id)
   const compDate = (yyyymm: string) => yyyymm ? `${yyyymm}-01` : null
+  const brNum = (n: number) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
+  const buscarNotas = async () => {
+    setBuscandoNotas(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_notas_disponiveis', { p_permuta_id: permutaId, p_busca: buscaNota.trim() || null })
+    setBuscandoNotas(false)
+    const d = data as { ok: boolean; notas?: NotaDisp[]; abater_pelo?: string; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui buscar as notas.'); return }
+    if (d.abater_pelo === 'liquido' || d.abater_pelo === 'bruto') setAbaterPelo(d.abater_pelo)
+    setNotas(d.notas ?? [])
+  }
+  // pré-preenche pelo valor que o contrato definiu (bruto/líquido); o outro fica visível na lista com "?"
+  const escolherNota = (n: NotaDisp) => {
+    setM(p => ({ ...p, tipo: n.ref_tipo === 'nfse_emitida' ? 'servico' : 'material',
+      valor: brNum(abaterPelo === 'liquido' ? n.valor_liquido : n.valor_bruto), data: n.data_emissao ?? p.data, num_nota: n.numero ?? '',
+      cnpj_emissor: n.documento || '', ref_tipo: n.ref_tipo, ref_id: n.ref_id }))
+    setNotasAberto(false)
+  }
+  const limparNota = () => setM(p => ({ ...p, ref_tipo: '', ref_id: '' }))
   const salvarMov = async () => {
     setSalvando(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_permuta_movimento_add', {
       p_permuta_id: permutaId, p_tipo: m.tipo, p_competencia: compDate(m.competencia), p_valor: moedaParaNumero(m.valor) ?? 0,
       p_data: m.data || null, p_num_nota: m.num_nota || null, p_cnpj_emissor: m.cnpj_emissor || null,
-      p_empresa_emissora_id: m.empresa_emissora_id || null, p_ref_tipo: null, p_ref_id: null, p_obs: m.obs || null,
+      p_empresa_emissora_id: m.empresa_emissora_id || null, p_ref_tipo: m.ref_tipo || null, p_ref_id: m.ref_id || null, p_obs: m.obs || null,
+      p_aditivo_id: m.aditivo_id || null,
     })
     setSalvando(false); const d = data as { ok: boolean; erro?: string } | null
-    if (error) setErro(erroAmigavel(error)); else if (!d?.ok) setErro(d?.erro ?? 'Erro'); else onSalvo()
+    if (error) setErro(erroAmigavel(error))
+    else if (!d?.ok) setErro(d?.erro === 'nota_ja_lancada' ? 'Essa nota já foi lançada neste contrato — a mesma nota não abate duas vezes.' : d?.erro === 'aditivo_invalido' ? 'O aditivo escolhido não é deste contrato.' : (d?.erro ?? 'Erro'))
+    else onSalvo()
   }
   const salvarCub = async () => {
     setSalvando(true); setErro(null)
@@ -395,6 +431,38 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
       <button type="button" onClick={() => setAba('cub')} style={pill(aba === 'cub')}>Reajuste CUB</button>
     </div>
     {aba === 'mov' ? <>
+      <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm, fontWeight: 700 }}>Vincular nota emitida na GE<AjudaCampo chave="ge.permutas.abatimento_nota" rota={ROTA} /></span>
+          <span style={{ flex: 1 }} />
+          {m.ref_id ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+              <span style={{ color: C.verde, fontWeight: 700 }}>Nota vinculada{m.num_nota ? ` · ${m.num_nota}` : ''}</span>
+              <button type="button" onClick={limparNota} style={btnMini(C.txm)}>Desvincular</button>
+            </span>
+          ) : (
+            <button type="button" onClick={() => { setNotasAberto(v => !v); if (!notasAberto && notas.length === 0) void buscarNotas() }} style={btnGhostHdr}>{notasAberto ? 'Fechar' : 'Escolher nota'}</button>
+          )}
+        </div>
+        {notasAberto && !m.ref_id && (
+          <div style={{ marginTop: 10 }}>
+            <div data-ajuda="ge.permutas.abatimento_nota" style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+              <input style={inp} value={buscaNota} onChange={e => setBuscaNota(e.target.value)} placeholder="Buscar por número ou tomador" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void buscarNotas() } }} />
+              <button type="button" onClick={() => void buscarNotas()} disabled={buscandoNotas} style={btnGhostHdr}>{buscandoNotas ? '…' : 'Buscar'}</button>
+            </div>
+            <div style={{ maxHeight: 180, overflowY: 'auto', border: `0.5px solid ${C.bd}`, borderRadius: 8 }}>
+              {notas.length === 0 ? <div style={{ padding: 12, fontSize: 12.5, color: C.txm }}>{buscandoNotas ? 'Buscando…' : 'Nenhuma nota emitida disponível (as já lançadas não aparecem).'}</div>
+                : notas.map(n => (
+                  <button key={n.ref_id} type="button" onClick={() => escolherNota(n)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderTop: `0.5px solid ${C.bd}`, background: '#fff', cursor: 'pointer', fontSize: 12.5 }}>
+                    <strong style={{ color: C.tx }}>{n.modelo} {n.numero ?? ''}</strong> · <strong style={{ color: C.tx }}>{brl(abaterPelo === 'liquido' ? n.valor_liquido : n.valor_bruto)}</strong>
+                    {n.valor_bruto !== n.valor_liquido ? <span style={{ color: C.txm }}> ({abaterPelo === 'liquido' ? `líquido · bruto ${brl(n.valor_bruto)}` : `bruto · líquido ${brl(n.valor_liquido)}`})</span> : null}
+                    <span style={{ color: C.txm }}> · {n.tomador || '—'}{n.data_emissao ? ` · ${diaPt(n.data_emissao)}` : ''}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        )}
+      </div>
       <Grid>
         <Campo data-ajuda="hub.permutas.mov_tipo" chave="hub.permutas.mov_tipo" rot="Tipo"><select style={inp} value={m.tipo} onChange={e => setM(p => ({ ...p, tipo: e.target.value }))}>{TIPO_MOV.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}</select></Campo>
         <Campo data-ajuda="hub.permutas.mov_competencia" chave="hub.permutas.mov_competencia" rot="Competência (mês)"><input style={inp} type="month" value={m.competencia} onChange={e => setM(p => ({ ...p, competencia: e.target.value }))} /></Campo>
@@ -404,7 +472,16 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
         <Campo data-ajuda="hub.permutas.mov_cnpj" chave="hub.permutas.mov_cnpj" rot="CNPJ emissor"><input style={inp} value={m.cnpj_emissor} onChange={e => setM(p => ({ ...p, cnpj_emissor: e.target.value }))} placeholder="00.000.000/0001-00" /></Campo>
         <Campo data-ajuda="hub.permutas.mov_empresa_emissora" chave="hub.permutas.mov_empresa_emissora" rot="Empresa emissora"><select style={inp} value={m.empresa_emissora_id} onChange={e => setM(p => ({ ...p, empresa_emissora_id: e.target.value }))}><option value="">—</option>{empresas.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></Campo>
         <Campo data-ajuda="hub.permutas.mov_obs" chave="hub.permutas.mov_obs" rot="Observação"><textarea style={{ ...inp, minHeight: 36 }} value={m.obs} onChange={e => setM(p => ({ ...p, obs: e.target.value }))} /></Campo>
+        {aditivos.length > 0 && (
+          <Campo data-ajuda="ge.permutas.mov_aditivo" chave="ge.permutas.mov_aditivo" rot="Abater aditivo (opcional)">
+            <select style={inp} value={m.aditivo_id} onChange={e => setM(p => ({ ...p, aditivo_id: e.target.value }))}>
+              <option value="">— Principal (vira unidades)</option>
+              {aditivos.map(a => <option key={a.id} value={a.id}>{a.descricao} · {a.tipo === 'fixo' ? `fixo ${brl(a.valor)}` : 'indexado'}</option>)}
+            </select>
+          </Campo>
+        )}
       </Grid>
+      {aditivoSel?.tipo === 'fixo' && <div style={{ fontSize: 11.5, color: C.txm, marginTop: 6 }}>Este pagamento baixa a parcela do aditivo fixo <strong>{aditivoSel.descricao}</strong> em R$ — não vira unidades do contrato{(aditivoSel.saldo ?? aditivoSel.valor) != null ? ` (saldo atual ${brl(aditivoSel.saldo ?? aditivoSel.valor)})` : ''}.</div>}
       {erro && <div style={{ color: C.verm, fontSize: 12, marginTop: 8 }}>{erro}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}><button type="button" onClick={onClose} style={btnGhost}>Cancelar</button><button type="button" onClick={() => void salvarMov()} disabled={salvando} style={btnGold}>{salvando ? 'Salvando…' : 'Lançar movimento'}</button></div>
     </> : <>
@@ -419,9 +496,21 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
   </Modal>
 }
 
-type ExtCab = { ativo_descr: string; valor_permuta: number; reajuste_acum: number; valor_atualizado: number; quitado: number; saldo: number; status: string }
-type ExtMov = { id: string; tipo: string; num_nota: string | null; valor: number }
+type ExtCab = { ativo_descr: string; valor_permuta: number; reajuste_acum: number; valor_atualizado: number; quitado: number; saldo: number; status: string
+  // fatia 4 — totais em unidades do índice (sempre calculados pelo sistema)
+  indice_reajuste?: string | null; regra_cotacao?: string; abater_pelo?: string; numero_indice_base?: number | null; numero_indice_vigente?: number | null
+  unidades_principal?: number | null; unidades_aditivos?: number | null; unidades_contrato?: number | null; unidades_pagas?: number | null
+  saldo_unidades?: number | null; saldo_reais_indexado?: number | null; reais_fixos?: number | null
+  reais_fixos_pagos?: number | null; reais_fixos_saldo?: number | null }
+type ExtMov = { id: string; tipo: string; num_nota: string | null; valor: number
+  ref_tipo?: string | null; ref_id?: string | null; cotacao_usada?: number | null; unidades_abatidas?: number | null; competencia_cotacao?: string | null
+  aditivo_id?: string | null; aditivo_descr?: string | null; abate_fixo?: boolean | null }
 type ExtMes = { competencia: string; total: number; movimentos: ExtMov[] }
+// fatia 4 — aditivos (subcontratos ligados)
+type Aditivo = { id: string; descricao: string; tipo: string; indice: string | null; data_base: string | null; valor: number; unidades: number | null; obs: string | null
+  pago?: number | null; saldo?: number | null }
+// fatia 4 — nota emitida na GE disponível para escolher no abatimento (bruto × líquido)
+type NotaDisp = { ref_tipo: string; ref_id: string; modelo: string; numero: string | null; serie: string | null; data_emissao: string | null; valor: number; valor_bruto: number; valor_liquido: number; tomador: string; documento: string; descricao: string }
 // Fatia 3 — cronograma de parcelas
 type Parcela = { id: string; tipo: string; numero: number | null; descricao: string | null; vencimento: string; valor: number; baixada: boolean; data_baixa: string | null; baixa_obs: string | null; em_atraso: boolean }
 type CronTotais = { total: number; baixado: number; a_vencer: number; em_atraso_valor: number; em_atraso_qtd: number }
@@ -439,11 +528,53 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
   const [cronTot, setCronTot] = useState<CronTotais | null>(null)
   const [novaP, setNovaP] = useState({ tipo: 'mensal', vencimento: '', valor: '', descricao: '' })
   const [salvandoP, setSalvandoP] = useState(false)
+  // fatia 4: aditivos
+  const [aditivos, setAditivos] = useState<Aditivo[]>([])
+  const [novoA, setNovoA] = useState({ descricao: '', tipo: 'indexado', indice: '', data_base: '', valor: '' })
+  const [salvandoA, setSalvandoA] = useState(false)
   const carregar = useCallback(async () => {
     const { data } = await supabase.rpc('fn_permuta_extrato', { p_permuta_id: id })
-    const d = data as { ok: boolean; cabecalho?: ExtCab; meses?: ExtMes[] } | null
-    setCab(d?.cabecalho ?? null); setMeses(d?.meses ?? []); setCarregando(false)
+    const d = data as { ok: boolean; cabecalho?: ExtCab; meses?: ExtMes[]; aditivos?: Aditivo[] } | null
+    setCab(d?.cabecalho ?? null); setMeses(d?.meses ?? []); setAditivos(d?.aditivos ?? []); setCarregando(false)
   }, [id])
+  // fatia 4 — regra de cotação do abatimento (mês do pagamento × mês anterior)
+  const salvarRegra = async (regra: string) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_regra_cotacao_salvar', { p_permuta_id: id, p_regra: regra })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui salvar a regra de cotação.'); return }
+    await carregar()
+  }
+  // fatia 4 (revisão) — abater pelo valor bruto × líquido da nota
+  const salvarAbaterPelo = async (modo: string) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_abater_pelo_salvar', { p_permuta_id: id, p_modo: modo })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui salvar a base de valor da nota.'); return }
+    await carregar()
+  }
+  const addAditivo = async () => {
+    if (!novoA.descricao.trim()) { setErro('Descreva o aditivo.'); return }
+    if (novoA.tipo === 'indexado' && !novoA.data_base) { setErro('Aditivo indexado precisa da data-base.'); return }
+    setSalvandoA(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_aditivo_add', {
+      p_permuta_id: id, p_descricao: novoA.descricao.trim(), p_tipo: novoA.tipo,
+      p_valor: moedaParaNumero(novoA.valor) ?? 0,
+      p_indice: novoA.tipo === 'indexado' ? (novoA.indice.trim() || null) : null,
+      p_data_base: novoA.tipo === 'indexado' ? (novoA.data_base || null) : null, p_obs: null,
+    })
+    setSalvandoA(false)
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : (d?.erro === 'data_base_obrigatoria_indexado' ? 'Aditivo indexado precisa da data-base.' : (d?.erro ?? 'Não consegui incluir o aditivo.'))); return }
+    setNovoA({ descricao: '', tipo: novoA.tipo, indice: '', data_base: '', valor: '' }); await carregar()
+  }
+  const excluirAditivo = async (aid: string) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_aditivo_excluir', { p_id: aid, p_motivo: null })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui excluir o aditivo.'); return }
+    await carregar()
+  }
   const carregarCron = useCallback(async () => {
     const { data } = await supabase.rpc('fn_permuta_cronograma_listar', { p_permuta_id: id })
     const d = data as { ok: boolean; parcelas?: Parcela[]; totais?: CronTotais } | null
@@ -495,13 +626,40 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
         <span style={{ color: C.gold }}> + Reajuste CUB <strong>{brl(cab.reajuste_acum)}</strong></span>
         <span> = Valor atualizado <strong style={{ color: C.tx }}>{brl(cab.valor_atualizado)}</strong></span>
       </div>
+      {/* Fatia 4 — conta-corrente em UNIDADES do índice (sempre calculada; é como o fichário real fecha centavo a centavo) */}
+      {cab.numero_indice_base != null && (
+        <div style={{ background: '#F6FAF7', border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px', marginBottom: 12 }}>
+          <div data-ajuda="ge.permutas.regra_cotacao" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>Conta-corrente em unidades de {cab.indice_reajuste}<AjudaCampo chave="ge.permutas.saldo_unidades" rota={ROTA} /></span>
+            <span style={{ flex: 1 }} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm }}>Cotação<AjudaCampo chave="ge.permutas.regra_cotacao" rota={ROTA} /></span>
+            <select value={cab.regra_cotacao ?? 'mes_pagamento'} onChange={e => void salvarRegra(e.target.value)} style={{ ...inp, width: 'auto', fontSize: 12, padding: '4px 8px' }}>
+              <option value="mes_pagamento">Mês do pagamento</option>
+              <option value="mes_anterior">Mês anterior</option>
+            </select>
+            <span data-ajuda="ge.permutas.abater_pelo" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm }}>Abater pelo<AjudaCampo chave="ge.permutas.abater_pelo" rota={ROTA} /></span>
+            <select value={cab.abater_pelo ?? 'bruto'} onChange={e => void salvarAbaterPelo(e.target.value)} style={{ ...inp, width: 'auto', fontSize: 12, padding: '4px 8px' }}>
+              <option value="bruto">Valor bruto</option>
+              <option value="liquido">Valor líquido</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 22px', fontSize: 13 }}>
+            <span>Contrato <strong style={{ color: C.tx, fontVariantNumeric: 'tabular-nums' }}>{num3(cab.unidades_contrato)}</strong> un.{(cab.unidades_aditivos ?? 0) > 0 ? <span style={{ color: C.txm }}> (principal {num3(cab.unidades_principal)} + aditivos {num3(cab.unidades_aditivos)})</span> : null}</span>
+            <span>Pagas <strong style={{ color: C.verde, fontVariantNumeric: 'tabular-nums' }}>{num3(cab.unidades_pagas)}</strong> un.</span>
+            <span>Saldo <strong style={{ color: (cab.saldo_unidades ?? 0) < 0 ? C.verm : C.tx, fontVariantNumeric: 'tabular-nums' }}>{num3(cab.saldo_unidades)}</strong> un.{cab.saldo_reais_indexado != null ? <> = <strong style={{ color: C.tx }}>{brl(cab.saldo_reais_indexado)}</strong> <span style={{ color: C.txm, fontSize: 11.5 }}>ao índice {num3(cab.numero_indice_vigente)}</span></> : null}</span>
+            {(cab.reais_fixos ?? 0) > 0 ? <span style={{ color: C.txm }}>+ aditivos fixos {brl(cab.reais_fixos)}{(cab.reais_fixos_pagos ?? 0) > 0 ? <> · pago {brl(cab.reais_fixos_pagos)} · saldo <strong style={{ color: C.tx }}>{brl(cab.reais_fixos_saldo)}</strong></> : null}</span> : null}
+          </div>
+        </div>
+      )}
       {meses.length === 0 && <div style={{ color: C.txm, fontSize: 13, padding: '4px 0 10px' }}>Nenhum movimento ainda.</div>}
       {meses.map(mes => (
         <div key={mes.competencia} style={{ marginBottom: 10 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: C.tx, textTransform: 'capitalize', borderBottom: `0.5px solid ${C.bd}`, paddingBottom: 3, marginBottom: 4 }}>{mesPt(mes.competencia)} · total {brl(mes.total)}</div>
           {mes.movimentos.map((mv, i) => (
             <div key={mv.id ?? i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12.5, padding: '2px 0', color: C.txm }}>
-              <span>{tipoL(mv.tipo)}{mv.num_nota ? ` · ${mv.num_nota}` : ''}</span>
+              <span>{tipoL(mv.tipo)}{mv.num_nota ? ` · ${mv.num_nota}` : ''}{mv.ref_id ? ' · nota da GE' : ''}
+                {mv.abate_fixo ? <span style={{ color: C.txd, fontSize: 11.5 }}> · abate aditivo fixo{mv.aditivo_descr ? ` (${mv.aditivo_descr})` : ''} em R$</span>
+                  : (mv.unidades_abatidas != null && <span style={{ color: C.txd, fontSize: 11.5 }}> · {num3(mv.unidades_abatidas)} un. (cotação {num3(mv.cotacao_usada)})</span>)}</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ color: C.verde, fontVariantNumeric: 'tabular-nums' }}>− {brl(mv.valor)}</span>
                 <button type="button" title="Excluir movimento" onClick={() => void excluirMov(mv.id)} disabled={excluindo === mv.id} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: excluindo === mv.id ? 'wait' : 'pointer', fontSize: 12, fontWeight: 700, padding: '0 2px' }}>{excluindo === mv.id ? '…' : '×'}</button>
@@ -515,6 +673,44 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `1px solid ${C.bd}`, paddingTop: 10, marginTop: 6 }}>
         <span style={{ fontSize: 13 }}>Quitado <strong style={{ color: C.verde }}>{brl(cab.quitado)}</strong> · Saldo <strong style={{ color: cab.saldo < 0 ? C.verm : C.tx }}>{brl(cab.saldo)}</strong>{cab.saldo < 0 && <span style={{ color: C.verm }}> (pagou a mais)</span>}</span>
         <button type="button" onClick={() => { onMovimento(); }} style={btnGold}>+ Lançar na permuta</button>
+      </div>
+
+      {/* Fatia 4 — Aditivos (subcontratos: índice próprio ou valor fixo), somados ao total da unidade */}
+      <div style={{ marginTop: 18 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 8 }}>Aditivos<AjudaCampo chave="ge.permutas.aditivo_tipo" rota={ROTA} /></div>
+        {aditivos.length > 0 ? (
+          <div style={{ overflowX: 'auto', marginBottom: 8 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+              <thead><tr style={{ background: C.bg }}>
+                <th style={thL}>Descrição</th><th style={thL}>Tipo</th><th style={thR}>Valor</th><th style={thR}>Unidades</th><th style={{ ...thR, width: 44 }}>Ações</th>
+              </tr></thead>
+              <tbody>
+                {aditivos.map(a => (
+                  <tr key={a.id} style={{ borderTop: `0.5px solid ${C.bd}` }}>
+                    <td style={tdL}><strong style={{ color: C.tx }}>{a.descricao}</strong>{a.indice ? <div style={{ fontSize: 11, color: C.txm }}>{a.indice}{a.data_base ? ` · base ${diaPt(a.data_base)}` : ''}</div> : null}</td>
+                    <td style={tdL}>{a.tipo === 'indexado' ? 'Indexado' : 'Fixo'}</td>
+                    <td style={tdR}>{brl(a.valor)}</td>
+                    <td style={tdR}>{a.tipo === 'fixo' ? (a.pago != null && a.pago > 0 ? <span>pago {brl(a.pago)} · saldo <strong style={{ color: C.tx }}>{brl(a.saldo)}</strong></span> : 'em R$') : (a.unidades != null ? `${num3(a.unidades)} un.` : '—')}</td>
+                    <td style={tdR}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        <button type="button" title="Excluir aditivo" onClick={() => void excluirAditivo(a.id)} style={{ border: 'none', background: 'transparent', color: C.verm, cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '0 2px' }}>×</button>
+                        <AjudaCampo chave="ge.permutas.aditivo_valor" rota={ROTA} />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div style={{ fontSize: 12.5, color: C.txm, padding: '4px 0 8px' }}>Nenhum aditivo. Inclua abaixo se o contrato teve acréscimos (área, reforço de estrutura, acerto).</div>}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px,1.6fr) minmax(100px,1fr) minmax(110px,1fr) minmax(120px,1fr) minmax(120px,1fr) auto', gap: 8, alignItems: 'end' }}>
+          <Campo chave="ge.permutas.aditivo_tipo" rot="Descrição"><input style={inp} value={novoA.descricao} onChange={e => setNovoA(p => ({ ...p, descricao: e.target.value }))} placeholder="ex.: 3º aditivo" /></Campo>
+          <Campo chave="ge.permutas.aditivo_tipo" rot="Tipo"><select style={inp} value={novoA.tipo} onChange={e => setNovoA(p => ({ ...p, tipo: e.target.value }))}><option value="indexado">Indexado</option><option value="fixo">Fixo</option></select></Campo>
+          <Campo chave="ge.permutas.aditivo_valor" rot="Valor (R$)"><CampoMoeda style={inp} value={novoA.valor} onChange={v => setNovoA(p => ({ ...p, valor: v }))} placeholder="0,00" /></Campo>
+          <Campo chave="ge.permutas.aditivo_tipo" rot="Índice (opcional)"><input style={inp} list="indices-preset-adit" value={novoA.indice} disabled={novoA.tipo !== 'indexado'} onChange={e => setNovoA(p => ({ ...p, indice: e.target.value }))} placeholder={cab.indice_reajuste ?? 'INCC-M'} /><datalist id="indices-preset-adit">{INDICES_PRESET.map(i => <option key={i} value={i} />)}</datalist></Campo>
+          <Campo chave="ge.permutas.aditivo_valor" rot="Data-base"><input style={inp} type="date" value={novoA.data_base} disabled={novoA.tipo !== 'indexado'} onChange={e => setNovoA(p => ({ ...p, data_base: e.target.value }))} /></Campo>
+          <button type="button" onClick={() => void addAditivo()} disabled={salvandoA} style={btnGhostHdr}>{salvandoA ? '…' : '+ Aditivo'}</button>
+        </div>
       </div>
 
       {/* Fatia 3 — Cronograma de parcelas (entrada, mensais, balão, chaves) com vencimento e atraso em destaque */}
