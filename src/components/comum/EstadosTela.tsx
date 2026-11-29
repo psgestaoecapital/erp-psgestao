@@ -41,7 +41,7 @@ export function EstadoVazio({ titulo, descricao, icone, acao }: EstadoVazioProps
       </span>
       <span
         style={{
-          fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+          fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
           fontSize: 'var(--ps-fs-lg, 20px)',
           fontWeight: 600,
           color: 'var(--ps-texto, #2A1E16)',
@@ -107,7 +107,7 @@ export function ErroAmigavel({
       </span>
       <span
         style={{
-          fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+          fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
           fontSize: 'var(--ps-fs-lg, 20px)',
           fontWeight: 600,
           color: 'var(--ps-texto, #2A1E16)',

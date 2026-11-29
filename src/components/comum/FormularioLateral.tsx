@@ -54,7 +54,7 @@ export function FormularioLateral({ aberto, aoFechar, titulo, subtitulo, ajudaCh
           boxShadow: '-8px 0 24px rgba(42,30,22,0.12)',
           display: 'flex',
           flexDirection: 'column',
-          fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans")',
+          fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif',
         }}
       >
         <header
@@ -66,7 +66,7 @@ export function FormularioLateral({ aberto, aoFechar, titulo, subtitulo, ajudaCh
               <h2
                 className="truncate"
                 style={{
-                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
                   fontSize: 'var(--ps-fs-lg, 20px)',
                   fontWeight: 600,
                   margin: 0,
