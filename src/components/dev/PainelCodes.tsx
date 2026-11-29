@@ -23,7 +23,7 @@ import { ConectarClaude, EsperandoOkCeo } from '@/components/dev/CanalPs'
 import {
   AUDITOR_CODE, AUDITOR_LEGENDA, AUDITOR_NOME, estadoAuditor, lerAuditor, type AuditorResumo,
   CODES_LINHA_FINAL, CODES_PRINCIPAIS, CODES_PAINEL, diaMes, diaSP, duracao, emAndamento, emTeste, entregues, estadoSessao, faixa,
-  esteira, fila, hora, intervaloDia, nomeCode, quando, resumoCode, ultimaResposta, type StatusCode,
+  esteira, fila, hora, intervaloDia, nomeCode, quando, resumoCode, semAtividadeRecente, ultimaResposta, type StatusCode,
   type Entrega, type Lease, type Mensagem, type Rotina,
 } from '@/lib/dev/painelCodes'
 
@@ -309,7 +309,7 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
   const entregue = entregues(dados.entregas, code, agora)
   const teste = emTeste(dados.entregas, code)
   const filaCode = fila(dados.msgs, code)
-  const rotina = dados.rotinas.find((r) => r.agente === code)
+  const inativo = semAtividadeRecente(dados.leases.find((l) => l.agente === code), agora)
 
   return (
     <div data-testid={`card-code-${code}`} style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, minWidth: 0 }}>
@@ -318,7 +318,7 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
           <span style={{ fontWeight: 700, fontSize: 15 }}>{nomeCode(code, dados.nomes)}</span>
           {nomeCode(code, dados.nomes) !== code && <span style={{ fontSize: 11, color: TXM, marginLeft: 6 }}>{code}</span>}
         </span>
-        {rotina && !rotina.aciona && <span style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>rotina desligada</span>}
+        {inativo && <span title="Sem sessão ativa agora e nenhuma nas últimas 24 h (lease). Não depende do gatilho automático (que fica desligado na economia de crédito mesmo em Code que roda por sessão)." style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>sem atividade 24 h</span>}
       </div>
 
       {/* (1) TRABALHANDO AGORA */}
