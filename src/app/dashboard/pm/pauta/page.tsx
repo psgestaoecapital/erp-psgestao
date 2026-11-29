@@ -15,6 +15,7 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
+import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
 import { Cronometro } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
@@ -34,14 +35,14 @@ type Visao = { id: string; nome: string; filtros: FiltrosPauta; compartilhada: b
 type Lista = { total: number; pode_ver_margem: boolean; itens: ItemPauta[] };
 const brl = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const hora = (iso: string | null) => (iso && iso.length > 10 ? iso.slice(11, 16) : "");
-const inp = "w-full rounded-md border border-[#3D2314]/15 bg-white px-2 py-1.5 text-[13px] text-[#3D2314]";
-const btn = "rounded-md border border-[#3D2314]/15 bg-white px-2.5 py-1.5 text-[12.5px] text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40 inline-flex items-center gap-1.5";
+const inp = "w-full rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]";
+const btn = "rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2.5 py-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)] hover:opacity-90 disabled:opacity-40 inline-flex items-center gap-1.5";
 
 // Campo com o "?" da ajuda ao lado do rótulo (o gate check-ajuda-campo confere que todo campo da Pauta tem o seu)
 function Campo({ texto, ajuda, children }: { texto: string; ajuda: string; children: React.ReactNode }) {
   return (
     <div>
-      <span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">{texto}<AjudaCampo chave={ajuda} /></span>
+      <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{texto}<AjudaCampo chave={ajuda} /></span>
       {children}
     </div>
   );
@@ -54,14 +55,14 @@ function Multi({ texto, ajuda, itens, valor, onChange, testid, primeiro }: { tex
   return (
     <Campo texto={texto} ajuda={ajuda}><div data-testid={testid}>
       {todos.length > 8 && <input className={`${inp} mb-1`} placeholder="buscar…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="buscar na lista" />}
-      <div className="max-h-36 overflow-y-auto rounded-md border border-[#3D2314]/10 bg-white p-1">
+      <div className="max-h-36 overflow-y-auto rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-1">
         {vis.map((i) => (
           <label key={i.id} data-ajuda={ajuda} className="flex items-center gap-2 px-1 py-0.5 text-[12.5px]">
             <input type="checkbox" checked={valor.includes(i.id)} onChange={(e) => onChange(e.target.checked ? [...valor, i.id] : valor.filter((x) => x !== i.id))} />
             {i.nome}
           </label>
         ))}
-        {!vis.length && <div className="px-1 py-0.5 text-[12px] text-[#3D2314]/50">nada</div>}
+        {!vis.length && <div className="px-1 py-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">nada</div>}
       </div>
     </div></Campo>
   );
@@ -356,11 +357,11 @@ export default function PautaPage() {
   const feesVis = fees.filter((f) => (!r.clientes?.length || r.clientes.includes(f.cliente_id ?? "")));
 
   return (
-    <div className="space-y-3 p-4 text-[#3D2314] md:p-6" data-testid="pauta-page">
+    <div className="space-y-3 p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="pauta-page">
       <header className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-medium"><ListChecks size={22} /> Pauta de Jobs</h1>
-          <p className="text-sm text-[#3D2314]/60">{selInfo.nome} · o que cada pessoa tem para fazer e o que está atrasado, parado ou estourando o escopo.</p>
+          <p className="text-sm text-[color:var(--ps-texto-suave)]">{selInfo.nome} · o que cada pessoa tem para fazer e o que está atrasado, parado ou estourando o escopo.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select className={btn} value={visaoAtual?.id ?? ""} aria-label="Visões salvas" data-testid="pauta-visoes" onChange={(e) => { const v = visoes.find((x) => x.id === e.target.value); if (v) aplicar(v.filtros, v); else aplicar({}); }}>
@@ -368,7 +369,7 @@ export default function PautaPage() {
             {visoes.map((v) => <option key={v.id} value={v.id}>{v.nome}{v.compartilhada ? " (equipe)" : ""}</option>)}
           </select>
           <AjudaCampo chave="pm.pauta.visao" />
-          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#3D2314]/90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
+          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
@@ -641,6 +642,7 @@ export default function PautaPage() {
                 if (sug !== 'parar' && status === 'concluida' && exigeApontamentoAoConcluir(status, await totalHorasDoJob(id))) setSemHorasJob(id);
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
+            {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
             <div className="mt-3 flex gap-2">
               <Link className={btn} href={`/dashboard/producao`}>Abrir em Jobs</Link>
