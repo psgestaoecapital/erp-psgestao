@@ -514,6 +514,8 @@ type NotaDisp = { ref_tipo: string; ref_id: string; modelo: string; numero: stri
 // Fatia 3 — cronograma de parcelas
 type Parcela = { id: string; tipo: string; numero: number | null; descricao: string | null; vencimento: string; valor: number; baixada: boolean; data_baixa: string | null; baixa_obs: string | null; em_atraso: boolean }
 type CronTotais = { total: number; baixado: number; a_vencer: number; em_atraso_valor: number; em_atraso_qtd: number }
+// fatia 8 — saldo das chaves vira título na GE
+type ChavesStatus = { ok: boolean; lado: 'a_receber' | 'a_pagar'; saldo_chaves: number; parcelas_chaves: number; vencimento: string | null; titulo_gerado: boolean; titulo_id: string | null; dias_para_vencer: number | null; alerta: '30' | '15' | '7' | 'vencido' | null }
 const PARCELA_TIPOS = [{ v: 'entrada', l: 'Entrada' }, { v: 'mensal', l: 'Mensal' }, { v: 'balao', l: 'Balão' }, { v: 'chaves', l: 'Chaves' }, { v: 'outro', l: 'Outro' }]
 const parcelaTipoL = (v: string) => PARCELA_TIPOS.find(t => t.v === v)?.l ?? v
 const diaPt = (iso: string | null) => { if (!iso) return '—'; const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('pt-BR') }
@@ -532,6 +534,9 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
   const [aditivos, setAditivos] = useState<Aditivo[]>([])
   const [novoA, setNovoA] = useState({ descricao: '', tipo: 'indexado', indice: '', data_base: '', valor: '' })
   const [salvandoA, setSalvandoA] = useState(false)
+  // fatia 8: saldo das chaves → título na GE (a receber | a pagar), alerta 30/15/7
+  const [chaves, setChaves] = useState<ChavesStatus | null>(null)
+  const [gerandoTit, setGerandoTit] = useState(false)
   const carregar = useCallback(async () => {
     const { data } = await supabase.rpc('fn_permuta_extrato', { p_permuta_id: id })
     const d = data as { ok: boolean; cabecalho?: ExtCab; meses?: ExtMes[]; aditivos?: Aditivo[] } | null
@@ -580,8 +585,35 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
     const d = data as { ok: boolean; parcelas?: Parcela[]; totais?: CronTotais } | null
     setParcelas(d?.ok ? (d.parcelas ?? []) : []); setCronTot(d?.ok ? (d.totais ?? null) : null)
   }, [id])
+  const carregarChaves = useCallback(async () => {
+    const { data } = await supabase.rpc('fn_permuta_chaves_status', { p_permuta_id: id })
+    const d = data as ChavesStatus | null
+    setChaves(d?.ok ? d : null)
+  }, [id])
+  const salvarLadoChaves = async (lado: string) => {
+    setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_chaves_lado_salvar', { p_permuta_id: id, p_lado: lado })
+    const d = data as { ok: boolean; erro?: string } | null
+    if (error || !d?.ok) { setErro(error ? erroAmigavel(error) : 'Não consegui salvar o lado do saldo das chaves.'); return }
+    await carregarChaves()
+  }
+  const gerarTituloChaves = async () => {
+    setGerandoTit(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_permuta_chaves_gerar_titulo', { p_permuta_id: id })
+    setGerandoTit(false)
+    const d = data as { ok: boolean; erro?: string; idempotente?: boolean } | null
+    if (error || (!d?.ok && !d?.idempotente)) {
+      setErro(error ? erroAmigavel(error)
+        : d?.erro === 'sem_saldo_chaves' ? 'Não há saldo das chaves em aberto para gerar o título.'
+        : d?.erro === 'sem_vencimento_chaves' ? 'Defina a data das chaves (ou o vencimento da parcela das chaves) antes de gerar o título.'
+        : 'Não consegui gerar o título das chaves.')
+      return
+    }
+    await carregarChaves(); onMudou()
+  }
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => { void carregarCron() }, [carregarCron])
+  useEffect(() => { void carregarChaves() }, [carregarChaves])
   const addParcela = async () => {
     if (!novaP.vencimento) { setErro('Informe o vencimento da parcela.'); return }
     setSalvandoP(true); setErro(null)
@@ -767,6 +799,38 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
           <Campo chave="ge.permutas.cronograma.descricao" rot="Descrição (opcional)"><input style={inp} value={novaP.descricao} onChange={e => setNovaP(p => ({ ...p, descricao: e.target.value }))} placeholder="ex.: 1ª mensal" /></Campo>
           <button type="button" onClick={() => void addParcela()} disabled={salvandoP} style={btnGhostHdr}>{salvandoP ? '…' : '+ Parcela'}</button>
         </div>
+      </div>
+      {/* Fatia 8 — Saldo das chaves vira título na GE (a receber | a pagar), com alerta 30/15/7 dias antes */}
+      <div style={{ marginTop: 14, padding: 14, border: `0.5px solid ${C.bd}`, borderRadius: 12, background: C.bg }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>Chaves → título na GE<AjudaCampo chave="ge.permutas.chaves.gerar" rota={ROTA} /></span>
+          {chaves?.alerta && (() => {
+            const cor = (chaves.alerta === 'vencido' || chaves.alerta === '7') ? C.verm : chaves.alerta === '15' ? C.gold : C.azul
+            const txt = chaves.alerta === 'vencido' ? 'Chaves vencidas' : `Faltam ${chaves.dias_para_vencer} dias para as chaves`
+            return <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, fontWeight: 700, color: cor, background: '#fff', border: `0.5px solid ${cor}`, borderRadius: 999, padding: '3px 10px' }}>⚠ {txt}<AjudaCampo chave="ge.permutas.chaves.alerta" rota={ROTA} /></span>
+          })()}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-end' }}>
+          <div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: C.txd }}>Saldo das chaves<AjudaCampo chave="ge.permutas.chaves.saldo" rota={ROTA} /></div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: C.tx }}>{brl(chaves?.saldo_chaves ?? 0)}</div>
+            <div style={{ fontSize: 11, color: C.txd }}>{chaves?.parcelas_chaves ? `${chaves.parcelas_chaves} parcela(s) de chaves em aberto · vence ${chaves.vencimento ? new Date(chaves.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}` : 'Sem parcela de chaves em aberto'}</div>
+          </div>
+          <div>
+            <Campo chave="ge.permutas.chaves.lado" rot="Lado do saldo">
+              <select style={inp} value={chaves?.lado ?? 'a_receber'} onChange={e => void salvarLadoChaves(e.target.value)} disabled={!!chaves?.titulo_gerado}>
+                <option value="a_receber">A receber (a empresa recebe)</option>
+                <option value="a_pagar">A pagar (a empresa deve)</option>
+              </select>
+            </Campo>
+          </div>
+          <div style={{ marginLeft: 'auto' }}>
+            {chaves?.titulo_gerado
+              ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: C.verde }}>✓ Título gerado na GE ({chaves.lado === 'a_pagar' ? 'contas a pagar' : 'contas a receber'})</span>
+              : <button type="button" onClick={() => void gerarTituloChaves()} disabled={gerandoTit || !chaves?.saldo_chaves} style={{ ...btnGold, opacity: (gerandoTit || !chaves?.saldo_chaves) ? 0.5 : 1 }}>{gerandoTit ? 'Gerando…' : 'Gerar título na GE'}</button>}
+          </div>
+        </div>
+        {chaves?.titulo_gerado && <div style={{ fontSize: 11.5, color: C.txm, marginTop: 8 }}>O saldo das chaves já está em {chaves.lado === 'a_pagar' ? 'Contas a pagar' : 'Contas a receber'} da GE, com vencimento na data das chaves. O mesmo saldo nunca gera dois títulos.</div>}
       </div>
     </>}
   </Modal>
