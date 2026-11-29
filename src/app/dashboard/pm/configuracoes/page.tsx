@@ -5,26 +5,29 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium' // kit RD-106 — casco estreito (--ps-formulario-max)
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
-const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)'
+const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)'
 const VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 const brl = (n: number) => `R$ ${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 
 type Aba = 'alertas' | 'funil' | 'listas' | 'proposta' | 'comissao' | 'medicao'
-const ABAS: { id: Aba; label: string }[] = [
-  { id: 'alertas', label: '🚦 Alertas e prazos' },
-  { id: 'funil', label: '🔀 Funil' },
-  { id: 'listas', label: '📋 Listas' },
-  { id: 'proposta', label: '📄 Proposta' },
-  { id: 'comissao', label: '💰 Comissões' },
-  { id: 'medicao', label: '⏱️ Medição por etapa' },
+// RD-106: ícones do kit (lucide, traço fino) no lugar dos emoji das abas.
+const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
+  { id: 'alertas', label: 'Alertas e prazos', icone: <Gauge size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'funil', label: 'Funil', icone: <Workflow size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'listas', label: 'Listas', icone: <List size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'proposta', label: 'Proposta', icone: <FileText size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'comissao', label: 'Comissões', icone: <Banknote size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'medicao', label: 'Medição por etapa', icone: <Timer size={15} strokeWidth={1.75} aria-hidden /> },
 ]
 
 export default function PMConfiguracoesPage() {
@@ -33,34 +36,31 @@ export default function PMConfiguracoesPage() {
   const [aba, setAba] = useState<Aba>('alertas')
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px 18px' }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>P&amp;M · Configurações</div>
-        <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 14px' }}>Configurações do Sistema</h1>
-
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-          {ABAS.map((a) => (
-            <button key={a.id} type="button" onClick={() => setAba(a.id)}
-              style={{ fontSize: 12.5, fontWeight: 600, padding: '7px 12px', borderRadius: 9, cursor: 'pointer',
-                border: `1px solid ${aba === a.id ? GOLD : LINE}`, background: aba === a.id ? '#FFF8E7' : '#FFF', color: ESP }}>
-              {a.label}
-            </button>
-          ))}
-        </div>
-
-        {aba === 'alertas' && <AbaAlertas empresa={empresa} />}
-        {aba === 'funil' && <AbaFunil empresa={empresa} />}
-        {aba === 'listas' && <AbaListas empresa={empresa} />}
-        {aba === 'proposta' && <AbaProposta empresa={empresa} />}
-        {aba === 'comissao' && <AbaComissao empresa={empresa} />}
-        {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
+    <PaginaPremium titulo="Configurações do Sistema" subtitulo="P&M · Configurações" estreito>
+      <div style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-4, 16px)' }}>
+        {ABAS.map((a) => (
+          <button key={a.id} type="button" onClick={() => setAba(a.id)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', fontWeight: 600, padding: 'var(--ps-space-2, 8px) var(--ps-space-3, 12px)', borderRadius: 'var(--ps-raio-botao, 8px)', cursor: 'pointer',
+              fontSize: 'var(--ps-fs-sm, 14px)',
+              border: `1px solid ${aba === a.id ? GOLD : LINE}`,
+              background: aba === a.id ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)', color: ESP }}>
+            {a.icone}{a.label}
+          </button>
+        ))}
       </div>
-    </div>
+
+      {aba === 'alertas' && <AbaAlertas empresa={empresa} />}
+      {aba === 'funil' && <AbaFunil empresa={empresa} />}
+      {aba === 'listas' && <AbaListas empresa={empresa} />}
+      {aba === 'proposta' && <AbaProposta empresa={empresa} />}
+      {aba === 'comissao' && <AbaComissao empresa={empresa} />}
+      {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
+    </PaginaPremium>
   )
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-  return <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>{children}</div>
+  return <div style={{ background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>{children}</div>
 }
 function Msg({ m }: { m: string }) {
   if (!m) return null
