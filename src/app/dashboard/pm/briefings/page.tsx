@@ -11,7 +11,7 @@
 // status — não são tocados aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { FileText, Plus, ArrowRight, CheckCircle2, Trash2 } from 'lucide-react'
+import { FileText, Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -61,7 +61,7 @@ export default function BriefingsPage() {
   const [form, setForm] = useState<Form>(VAZIO)
   const [editStatus, setEditStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null)
+  const [toast, setToast] = useState<{ texto: string; jobId?: string; aviso?: string } | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setBriefings([]); setLoading(false); return }
@@ -182,6 +182,14 @@ export default function BriefingsPage() {
     if (!empresa) return
     if (!confirm(`Transformar "${b.titulo}" em job de produção? O briefing inteiro vai junto.`)) return
     setBusy(true)
+    // Alerta amarelo "contratado ultrapassado" (blueprint tela 103; nunca bloqueia): avisa se este job passa do
+    // contratado do item no período. Mesma RPC da Pauta/Workspace e da tela Contratado × realizado (RD-38).
+    let aviso: string | undefined
+    if (b.cliente_id) {
+      const { data: prev } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: b.cliente_id, p_tipo: b.tipo_servico ?? 'social', p_servico_id: null })
+      const pr = prev as { estouraria?: boolean; mensagem?: string } | null
+      if (pr?.estouraria) aviso = (pr.mensagem ?? 'Este job ultrapassa o contratado do item no período.') + ' O job foi criado mesmo assim.'
+    }
     const { data: job, error } = await supabase.from('agency_jobs').insert({
       company_id: empresa, cliente_id: b.cliente_id, briefing_id: b.id,
       titulo: b.titulo, descricao: briefingParaJob(b) || null, tipo: b.tipo_servico ?? 'social',
@@ -189,7 +197,7 @@ export default function BriefingsPage() {
     }).select('id').single()
     if (!error) await supabase.from('agency_briefings').update({ status: 'virou_job', updated_at: new Date().toISOString() }).eq('id', b.id)
     setBusy(false)
-    setToast(error ? { texto: erroAmigavel(error, 'Não foi possível criar o job a partir do briefing.') } : { texto: 'Job criado com o briefing completo.', jobId: (job as { id: string } | null)?.id })
+    setToast(error ? { texto: erroAmigavel(error, 'Não foi possível criar o job a partir do briefing.') } : { texto: 'Job criado com o briefing completo.', jobId: (job as { id: string } | null)?.id, aviso: error ? undefined : aviso })
     void carregar()
   }
 
@@ -347,6 +355,16 @@ export default function BriefingsPage() {
         <div className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[#3D2314] px-4 py-2 text-[13px] text-white shadow-lg" data-testid="briefing-toast">
           {toast.texto}
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="font-semibold text-[#E8C474] underline">abrir o job</Link>}
+        </div>
+      )}
+      {toast?.aviso && (
+        <div
+          role="alert"
+          data-testid="briefing-alerta-contratado"
+          style={{ position: 'fixed', bottom: 72, left: '50%', transform: 'translateX(-50%)', zIndex: 60, display: 'flex', alignItems: 'flex-start', gap: 8, maxWidth: 'min(92vw, 520px)', background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: '1px solid var(--ps-amarelo)', borderRadius: 'var(--ps-raio-cartao)', padding: '10px 12px', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-xs)', boxShadow: 'var(--ps-sombra)' }}>
+          <AlertTriangle size={16} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+          <span style={{ flex: 1 }}>{toast.aviso}</span>
+          <AjudaCampo chave="pm.briefing.alerta_contratado" />
         </div>
       )}
     </div>
