@@ -19,6 +19,12 @@ export const CODES_PRINCIPAIS = ['gilberto-esteira', 'gilberto-revisor', 'dev7cl
 export const CODES_LINHA_FINAL: readonly string[] = []
 export const CODES_PAINEL: readonly string[] = [...CODES_PRINCIPAIS, ...CODES_LINHA_FINAL]
 
+// Nome de exibição dos Codes (CEO 29/11): a aba mostra "Dev 1..6 / Revisor / Esteira" no lugar do identificador técnico.
+// A fonte é o banco (erp_agente_papel.nome_exibicao, pela RPC fn_codes_nomes); sem nome cadastrado, cai no identificador.
+export function nomeCode(code: string, nomes?: Record<string, string> | null): string {
+  return (nomes && nomes[code]) || code
+}
+
 export const LEASE_MIN = 12
 export const STATUS_FILA = ['nova', 'recebida'] as const
 const MIN = 60_000
