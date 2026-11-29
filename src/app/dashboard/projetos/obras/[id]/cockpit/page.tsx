@@ -94,6 +94,10 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
   const [fornecedores, setFornecedores] = useState<FornecedorObra[] | null>(null)
   // Equipe da obra (§329): as 5 pessoas com mais horas apontadas na obra. Falha aqui não trava a tela.
   const [equipe, setEquipe] = useState<MembroEquipeObra[] | null>(null)
+  // Resumo da semana (IA) §329: a IA só COMENTA os números já na tela (RD-26 — mesmo padrão do Painel de Jobs). Custo só ao clicar (RD-42).
+  const [resumoSemana, setResumoSemana] = useState<{ titulo: string; detalhe: string }[] | null>(null)
+  const [gerandoResumo, setGerandoResumo] = useState(false)
+  const [avisoResumo, setAvisoResumo] = useState<string | null>(null)
 
   const consulta = useCallback(async () => await supabase.from('v_obra_resultado_alocado').select('*').eq('obra_id', id).maybeSingle(), [id])
   const carregar = useCallback(async () => {
@@ -316,6 +320,31 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
     }
   }
 
+  // Monta o resumo agregado (só os números já na tela) e pede à IA 3–5 observações. Não grava nada.
+  async function gerarResumoSemana() {
+    if (!r) return
+    setGerandoResumo(true); setAvisoResumo(null); setResumoSemana(null)
+    const resumo = {
+      obra: { numero: r.numero, nome: r.nome, status: r.status, avanco_fisico_pct: info?.pct_conclusao ?? null, inicio: info?.data_inicio ?? null, prazo_fim: info?.data_prevista_fim ?? null },
+      financeiro: { custo_previsto: r.custo_previsto, receita_prevista: r.receita_prevista, margem_alocada: r.margem_alocada, orcado: orc?.orcado ?? null, contratado: orc?.contratado ?? null, pago: orc?.pago ?? null, pendente: orc?.pendente ?? null },
+      curva_s: { fisico_pct: fisicoPct, prazo_decorrido_pct: tempoPct },
+      etapas_atrasadas: (etapasAtrasadas ?? []).map((e) => ({ nome: e.nome, fim: e.fim, pct: e.percentual })).slice(0, 10),
+      acoes_abertas: { total: acoes?.length ?? 0, atrasadas: (acoes ?? []).filter((a) => a.atrasada).length },
+      diarios_recentes: diarios?.length ?? 0,
+      pendencias,
+    }
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const res = await fetch('/api/projetos/obra/resumo-semanal', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
+        body: JSON.stringify({ obraId: id, resumo }),
+      })
+      const j = await res.json()
+      if (j.ok) setResumoSemana(j.observacoes); else setAvisoResumo(j.aviso || j.erro || 'Não foi possível gerar agora.')
+    } catch { setAvisoResumo('Não foi possível gerar agora.') }
+    setGerandoResumo(false)
+  }
+
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '20px 16px' }}>
       <div style={{ maxWidth: 820, margin: '0 auto' }} data-testid="hub-cockpit-obra">
@@ -430,6 +459,30 @@ export default function CockpitObraPage({ params }: { params: Promise<{ id: stri
                 {pendencias.length === 0
                   ? <div style={{ fontSize: 12, color: VERDE }}>Nenhuma pendência. Obra em ordem.</div>
                   : <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: ESP }}>{pendencias.map((p) => <li key={p}>{p}</li>)}</ul>}
+              </div>
+              {/* Resumo da semana (IA) §329: a IA comenta os números já na tela (avanço × prazo, custo, atrasos, pendências). RD-42: custo só ao clicar. */}
+              <div data-testid="cockpit-resumo-semana" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Resumo da semana (IA) <AjudaCampo chave="projetos.cockpit.resumo_semana" rota={ROTA} /></div>
+                  <button type="button" data-testid="cockpit-resumo-semana-gerar" onClick={gerarResumoSemana} disabled={gerandoResumo || !r}
+                    style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: '#fff', background: GOLD, border: 'none', borderRadius: 8, padding: '6px 12px', cursor: gerandoResumo ? 'default' : 'pointer', opacity: gerandoResumo ? 0.6 : 1, whiteSpace: 'nowrap' }}>
+                    {gerandoResumo ? 'Analisando…' : (resumoSemana ? 'Gerar de novo' : 'Gerar resumo')}
+                  </button>
+                </div>
+                {avisoResumo
+                  ? <div style={{ fontSize: 12, color: MUT }}>{avisoResumo}</div>
+                  : resumoSemana === null
+                    ? <div style={{ fontSize: 12, color: MUT }}>A IA lê os números desta obra que já estão na tela (avanço × prazo, custo, etapas atrasadas, pendências) e escreve um resumo com observações e o que fazer. Nada é gravado; o custo só conta quando você clica em <b>Gerar resumo</b>.</div>
+                    : resumoSemana.length === 0
+                      ? <div style={{ fontSize: 12, color: MUT }}>Ainda há poucos dados nesta obra para um resumo útil. Lance orçamento, custos e o avanço das etapas e gere de novo.</div>
+                      : <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {resumoSemana.map((o, i) => (
+                            <li key={i} data-testid="cockpit-resumo-item" style={{ borderTop: i === 0 ? 'none' : `0.5px solid ${LINE}`, paddingTop: i === 0 ? 0 : 8 }}>
+                              <div style={{ fontSize: 12.5, color: ESP, fontWeight: 600 }}>{o.titulo}</div>
+                              {o.detalhe ? <div style={{ fontSize: 11, color: MUT, marginTop: 2, lineHeight: 1.45 }}>{o.detalhe}</div> : null}
+                            </li>
+                          ))}
+                        </ul>}
               </div>
               {/* Ações 5W2H abertas desta obra (§112b6b3a): o que ainda está em aberto, com responsável e prazo, sem sair do cockpit. */}
               <div data-testid="cockpit-acoes-obra" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
