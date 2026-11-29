@@ -30,6 +30,8 @@ type Painel = {
   prazos: { faixa: string; ordem: number; notas: number; valor: number; participacao: number | null }[]
   abate: { cabecas: number; proprias: number; terceiros: number; carcaca_kg: number | null; carcaca_media: number | null; compra_abate_cab: number; compra_abate_valor: number; custo_por_cab_abatida: number | null; custo_por_kg_carcaca_abatida: number | null; saldo_cab: number; fechado_ate?: string | null; compra_pj_cab?: number; compra_pj_kg?: number; compra_pj_valor?: number; compra_pj_estimada?: boolean; compra_pj_cab_estimadas?: number; abate_hoje_proprias?: number; compra_hoje_cab?: number; notas_pendentes_cab?: number; sem_nota_cab?: number }
   canceladas: { linhas: number; cabecas: number; valor: number }
+  // CEO 28/11: linhas PJ em unidade 'UN' (não são animais) — mostradas à parte, fora do custo/pagamento.
+  fora_animais?: { linhas: number; valor: number; emitentes: number; lista: { produtor: string; cidade: string | null; linhas: number; valor: number }[] }
   // Nota do produtor PF (CPF) sem contra-nota em ±3 dias: fora da compra; passou D+3 = pendência (P0 563cc1db)
   pendencias?: { notas: number; valor: number; cabecas_informadas: number; aguardando_notas: number; aguardando_valor: number; lista: { dia: string; documento: string; cod: string; produtor: string; cidade: string; cabecas_informadas: number; valor: number }[] }
   atualizado_em?: string | null
@@ -422,6 +424,22 @@ export default function BiCompraAnimais() {
               <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }} data-testid="bi-compra-canceladas">
                 {int(p.canceladas.linhas)} {p.canceladas.linhas === 1 ? 'item de nota cancelada' : 'itens de notas canceladas'} no ERP de origem ({int(p.canceladas.cabecas)} cabeças, {brlc(p.canceladas.valor)}) ficaram fora de todos os números.
                 <AjudaCampo chave="compra.canceladas" rota={ROTA} />
+              </div>
+            )}
+
+            {(p.fora_animais?.linhas ?? 0) > 0 && (
+              <div style={{ fontSize: 12, color: C.m, display: 'grid', gap: 4, borderTop: `1px solid ${C.bg2}`, paddingTop: 8 }} data-testid="bi-compra-fora-animais">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+                  Fora da compra de animais (unidade UN)<AjudaCampo chave="compra.fora_animais" rota={ROTA} />
+                </span>
+                <span>{int(p.fora_animais!.linhas)} {p.fora_animais!.linhas === 1 ? 'linha' : 'linhas'} de emitente PJ em unidade &ldquo;UN&rdquo; ({brlc(p.fora_animais!.valor)}, {int(p.fora_animais!.emitentes)} {p.fora_animais!.emitentes === 1 ? 'emitente' : 'emitentes'}) — mercado, padaria e serviços. Não são animais: ficam fora do custo por cabeça, do R$/@ e do pagamento ao produtor.</span>
+                {(p.fora_animais!.lista?.length ?? 0) > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: 16 }}>
+                    {p.fora_animais!.lista.map((f, i) => (
+                      <li key={i}>{f.produtor}{f.cidade ? ` · ${f.cidade}` : ''} — {int(f.linhas)} {f.linhas === 1 ? 'linha' : 'linhas'}, {brlc(f.valor)}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </>

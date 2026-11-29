@@ -13,11 +13,18 @@ const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { fal
 
 const arq = readdirSync('supabase/migrations').filter((f) => f.endsWith('_compra_gado_item_mv_t255_emitente.sql'))
 if (arq.length !== 1) { console.error(`✗ esperava 1 migration *_compra_gado_item_mv_t255_emitente.sql, achei ${arq.length}`); process.exit(1) }
-const mig = readFileSync(`supabase/migrations/${arq[0]}`, 'utf8')
+// CEO 28/11 (a435c002): a linha PJ em unidade 'UN' saiu da compra de animais. A regra do calc passou a ser redefinida
+// numa migration posterior (*_compra_animais_un_fora.sql); lemos o corpo VIVO (última definição) ao conferir o texto.
+const un = readdirSync('supabase/migrations').filter((f) => f.endsWith('_compra_animais_un_fora.sql'))
+if (un.length !== 1) { console.error(`✗ esperava 1 migration *_compra_animais_un_fora.sql, achei ${un.length}`); process.exit(1) }
+const migOrig = readFileSync(`supabase/migrations/${arq[0]}`, 'utf8')
+const migNova = readFileSync(`supabase/migrations/${un[0]}`, 'utf8')
+const mig = `${migOrig}\n${migNova}`
 const sql = mig.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 const tela = readFileSync('src/app/dashboard/inteligencia/recepcao/page.tsx', 'utf8')
+// corpo da ÚLTIMA definição da função (lastIndexOf) — pega o calc/painel já com o ajuste do UN.
 const corpo = (fn: string) => {
-  const i = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`)
+  const i = sql.lastIndexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`)
   if (i < 0) return ''
   const j = sql.indexOf('$function$', sql.indexOf('$function$', i) + 10)
   return sql.slice(i, j)
@@ -62,7 +69,8 @@ ok(!/qpri > 10/.test(calc) && !/qpri > 10/.test(sql), 'sem o filtro "QTDE_PRI > 
 ok(!/dia - 3|dt - 3/.test(calc), 'sem ±3 dias como critério de compra')
 ok(/WHEN it\.cod_unidade = 'CB' THEN it\.qpri/.test(calc), 'CB → QTDE_PRI')
 ok(/b\.cod_unidade = 'KG' AND b\.qaux > 0 AND b\.qpri \/ b\.qaux BETWEEN 120 AND 450/.test(calc) && /WHEN it\.cod_unidade = 'KG' AND it\.kg_ok THEN it\.qaux/.test(calc), 'KG → QTDE_AUX quando 120–450 kg/cab')
-ok(/WHEN it\.cod_unidade = 'UN' THEN it\.qund/.test(calc) && /it\.cod_unidade = 'UN' AND it\.qund > 0/.test(calc), 'UN → QTDE_UND, marcado como estimado')
+// CEO 28/11 (a435c002): a linha PJ em 'UN' NÃO é animal — fica fora (não conta cabeça nem valor). Só CB e KG contam.
+ok(/b\.cod_unidade <> 'UN'/.test(calc) && !/WHEN it\.cod_unidade = 'UN' THEN it\.qund/.test(calc), 'PJ em UN fora da compra (não conta cabeça nem valor)')
 const pend = corpo('fn_ind_compra_gado_pendencia')
 ok(/n\.tmv = 'T255'[\s\S]*n\.doc_len <> 14/.test(pend) && /c\.tmv = 'T231' AND c\.cf = n\.cf[\s\S]*c\.dia BETWEEN n\.dia - 3 AND n\.dia \+ 3/.test(pend), 'pendência: nota do produtor sem T231 do mesmo produtor em ±3 dias')
 ok(/dia \+ 3 < v_hoje AS vencida/.test(painel), 'pendência só depois de D+3 (antes: aguardando)')
@@ -72,10 +80,13 @@ type L = { tmv: 'T231' | 'T234' | 'T255'; doc: number; un: 'CB' | 'KG' | 'UN'; q
 const conta = (l: L, kgCab = 230) => {
   if (l.tmv !== 'T255') return { entra: true, cab: l.qaux, valor: l.valor, est: false }
   if (l.doc !== 14) return { entra: false, cab: 0, valor: 0, est: false }
+  // CEO 28/11: PJ em unidade 'UN' (serviço/mercadoria avulsa) não é animal — fica fora do custo e do pagamento.
+  if (l.un === 'UN') return { entra: false, cab: 0, valor: 0, est: false }
   const kgOk = l.un === 'KG' && l.qaux > 0 && l.qpri / l.qaux >= 120 && l.qpri / l.qaux <= 450
   const kgEst = Math.round(l.qpri / kgCab)
-  const cab = l.un === 'CB' ? l.qpri : l.un === 'KG' ? (kgOk ? l.qaux : Math.max(kgEst, 0)) : l.un === 'UN' ? l.qund : 0
-  const est = (l.un === 'KG' && !kgOk && kgEst > 0) || (l.un === 'UN' && l.qund > 0)
+  // Após o early-return acima, l.un só pode ser 'CB' ou 'KG' (o ramo 'UN' já saiu fora da compra).
+  const cab = l.un === 'CB' ? l.qpri : (kgOk ? l.qaux : Math.max(kgEst, 0))
+  const est = l.un === 'KG' && !kgOk && kgEst > 0
   return { entra: true, cab, valor: l.valor, est }
 }
 const casos: [string, L, { entra: boolean; cab: number; valor: number; est: boolean }][] = [
@@ -85,7 +96,7 @@ const casos: [string, L, { entra: boolean; cab: number; valor: number; est: bool
   ['PJ em CB (Três Curvas)', { tmv: 'T255', doc: 14, un: 'CB', qpri: 1, qaux: 1, qund: 1, valor: 3590 }, { entra: true, cab: 1, valor: 3590, est: false }],
   ['PJ em KG com cabeças coerentes (NEE 643)', { tmv: 'T255', doc: 14, un: 'KG', qpri: 878.4, qaux: 4, qund: 878.4, valor: 22981 }, { entra: true, cab: 4, valor: 22981, est: false }],
   ['PJ em KG sem cabeças (estima pela carcaça média)', { tmv: 'T255', doc: 14, un: 'KG', qpri: 690, qaux: 0, qund: 690, valor: 18000 }, { entra: true, cab: 3, valor: 18000, est: true }],
-  ['PJ em UN (Mercado/Rosani, Samiagro)', { tmv: 'T255', doc: 14, un: 'UN', qpri: 0, qaux: 0, qund: 3, valor: 7000 }, { entra: true, cab: 3, valor: 7000, est: true }],
+  ['PJ em UN (Mercado/Rosani, Samiagro) — fora da compra (CEO 28/11)', { tmv: 'T255', doc: 14, un: 'UN', qpri: 0, qaux: 0, qund: 3, valor: 7000 }, { entra: false, cab: 0, valor: 0, est: false }],
   ['PJ ajuste de valor (QTDE_PRI = 0, VALOR > 0): valor entra, cabeça não', { tmv: 'T255', doc: 14, un: 'CB', qpri: 0, qaux: 0, qund: 0, valor: 450 }, { entra: true, cab: 0, valor: 450, est: false }],
   ['contra-nota T231 conta pelo QTDE_AUX', { tmv: 'T231', doc: 11, un: 'KG', qpri: 2300, qaux: 10, qund: 0, valor: 57000 }, { entra: true, cab: 10, valor: 57000, est: false }],
 ]
@@ -93,7 +104,9 @@ for (const [nome, l, esp] of casos) {
   const r = conta(l)
   ok(r.entra === esp.entra && r.cab === esp.cab && r.valor === esp.valor && r.est === esp.est, `regra: ${nome} → ${JSON.stringify(r)}`)
 }
-// Prova de nov/26 (FRIOESTE, dado real 28/11): CB 16 cab R$ 53.850,81; KG 16 cab 3.513,6 kg R$ 91.926; UN 16 R$ 36.659; Samiagro 1 R$ 7.000.
+// Prova de nov/26 (FRIOESTE, dado real 28/11, provado no bi_compra_gado_item_mv em BEGIN/ROLLBACK):
+// CB 16 cab R$ 53.850,81; KG 16 cab 3.513,6 kg R$ 91.926 → compra PJ = 32 cab, R$ 145.777.
+// UN 16 R$ 36.659 + Samiagro 1 R$ 7.000 = 7 linhas / R$ 43.659 → FORA da compra (CEO 28/11).
 const nov = [
   conta({ tmv: 'T255', doc: 14, un: 'CB', qpri: 16, qaux: 16, qund: 16, valor: 53850.81 }),
   conta({ tmv: 'T255', doc: 14, un: 'KG', qpri: 3513.6, qaux: 16, qund: 3513.6, valor: 91926 }),
@@ -102,11 +115,11 @@ const nov = [
   conta({ tmv: 'T255', doc: 11, un: 'CB', qpri: 3636, qaux: 0, qund: 3636, valor: 3382187 }),
 ]
 ok(nov[0].cab + nov[1].cab === 32 && Math.round(nov[0].valor + nov[1].valor) === 145777, 'nov/26: Três Curvas 32 cab, R$ 145.777')
-ok(nov[2].cab === 16 && nov[2].valor === 36659 && nov[3].cab === 1 && nov[3].valor === 7000, 'nov/26: 16 un Mercado/Rosani R$ 36.659 + 1 Samiagro R$ 7.000')
+ok(!nov[2].entra && nov[2].cab === 0 && !nov[3].entra && nov[3].cab === 0 && Math.round(nov[2].valor + 0) === 0, 'nov/26: UN (Mercado/Rosani R$ 36.659 + Samiagro R$ 7.000) FORA da compra')
 ok(!nov[4].entra, 'nov/26: nenhuma nota série 910 (CPF) contando cabeça')
 
 // ---------- 3) tela ----------
-for (const k of ['compra.pendencia_produtor', 'compra.abate_pj']) {
+for (const k of ['compra.pendencia_produtor', 'compra.abate_pj', 'compra.fora_animais']) {
   ok(tela.includes(`"${k}"`) || tela.includes(`'${k}'`), `tela usa o "?" ${k}`)
   ok(mig.includes(`('${k}',`), `chave de ajuda cadastrada: ${k}`)
 }
