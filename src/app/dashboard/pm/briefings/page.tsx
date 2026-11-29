@@ -6,9 +6,12 @@
 //  · "Virar job" leva o briefing COMPLETO (objetivo, público, prazo, referências + texto) para o job, com prazo e cliente.
 //  · (CEO 07/10 · Marciana) o briefing salvo ABRE de novo ("Abrir"): ver o texto formatado e continuar desenvolvendo;
 //    o job ligado (agency_jobs.briefing_id) mostra esse briefing formatado.
+// RD-106 (CEO 28/11) — fatia 1: cabeçalho, KPIs, abas e estados vazios em tokens --ps-* do padrão de tela no banco.
+// A lista (cards + botões de ação coloridos por status), o modal e os badges de STATUS ficam para a fatia de design de
+// status — não são tocados aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { FileText, Plus, ArrowRight, CheckCircle2, Trash2 } from 'lucide-react'
+import { FileText, Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -40,8 +43,8 @@ type Disponivel = {
   escopo: string | null; condicoes: string | null; briefings_feitos: number | null
 }
 const brl = (n: number | null | undefined) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const inp = 'w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[13.5px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none'
-const rot = 'mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]'
+const inp = 'w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none'
+const rot = 'mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto)]'
 const resumo = (t: string | null) => (t ?? '').replace(/[*_#>`[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
 
 export default function BriefingsPage() {
@@ -58,7 +61,7 @@ export default function BriefingsPage() {
   const [form, setForm] = useState<Form>(VAZIO)
   const [editStatus, setEditStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null)
+  const [toast, setToast] = useState<{ texto: string; jobId?: string; aviso?: string } | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setBriefings([]); setLoading(false); return }
@@ -179,6 +182,14 @@ export default function BriefingsPage() {
     if (!empresa) return
     if (!confirm(`Transformar "${b.titulo}" em job de produção? O briefing inteiro vai junto.`)) return
     setBusy(true)
+    // Alerta amarelo "contratado ultrapassado" (blueprint tela 103; nunca bloqueia): avisa se este job passa do
+    // contratado do item no período. Mesma RPC da Pauta/Workspace e da tela Contratado × realizado (RD-38).
+    let aviso: string | undefined
+    if (b.cliente_id) {
+      const { data: prev } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: b.cliente_id, p_tipo: b.tipo_servico ?? 'social', p_servico_id: null })
+      const pr = prev as { estouraria?: boolean; mensagem?: string } | null
+      if (pr?.estouraria) aviso = (pr.mensagem ?? 'Este job ultrapassa o contratado do item no período.') + ' O job foi criado mesmo assim.'
+    }
     const { data: job, error } = await supabase.from('agency_jobs').insert({
       company_id: empresa, cliente_id: b.cliente_id, briefing_id: b.id,
       titulo: b.titulo, descricao: briefingParaJob(b) || null, tipo: b.tipo_servico ?? 'social',
@@ -186,7 +197,7 @@ export default function BriefingsPage() {
     }).select('id').single()
     if (!error) await supabase.from('agency_briefings').update({ status: 'virou_job', updated_at: new Date().toISOString() }).eq('id', b.id)
     setBusy(false)
-    setToast(error ? { texto: erroAmigavel(error, 'Não foi possível criar o job a partir do briefing.') } : { texto: 'Job criado com o briefing completo.', jobId: (job as { id: string } | null)?.id })
+    setToast(error ? { texto: erroAmigavel(error, 'Não foi possível criar o job a partir do briefing.') } : { texto: 'Job criado com o briefing completo.', jobId: (job as { id: string } | null)?.id, aviso: error ? undefined : aviso })
     void carregar()
   }
 
@@ -201,35 +212,35 @@ export default function BriefingsPage() {
     setToast({ texto: 'Briefing excluído.' }); void carregar()
   }
 
-  if (!empresa) return <div className="min-h-screen bg-[#FAF7F2] p-8 text-[13px] text-[#3D2314]/70">Selecione uma empresa no topo.</div>
+  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] p-4 text-[#3D2314] md:p-6" data-testid="briefings-page">
+    <div className="min-h-screen bg-[var(--ps-fundo)] p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="briefings-page">
       <div className="mx-auto max-w-5xl">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><FileText size={13} /> P&amp;M · Atendimento</div>
-            <h1 className="text-[26px] font-medium leading-tight">Briefings</h1>
-            <p className="text-[13px] text-[#3D2314]/60">O pedido do cliente, registrado do jeito certo — e transformado em job com um toque.</p>
+            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><FileText size={13} /> P&amp;M · Atendimento</div>
+            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Briefings</h1>
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">O pedido do cliente, registrado do jeito certo — e transformado em job com um toque.</p>
           </div>
-          <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D2314] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-sm hover:bg-[#3D2314]/90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
+          <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
         </header>
 
         <div className="mb-4 grid grid-cols-3 gap-2">
           {([['Briefings', kpis.total, 'pm.briefing.kpi_total'], ['Pendentes', kpis.pendentes, 'pm.briefing.kpi_pendentes'], ['Viraram job', kpis.viraramJob, 'pm.briefing.kpi_viraram_job']] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[#3D2314]/10 bg-white px-4 py-3">
-              <div className="flex items-center text-[10.5px] font-semibold uppercase tracking-wider text-[#3D2314]/55">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[22px] font-medium">{v}</div>
+            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
+              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
+              <div className="text-[length:var(--ps-fs-lg)] font-medium">{v}</div>
             </div>
           ))}
         </div>
 
         {/* #5461 · abas: o que foi vendido (Disponível) × o que já virou briefing (Realizado). */}
-        <div className="mb-3 flex items-center gap-1 border-b border-[#3D2314]/12">
+        <div className="mb-3 flex items-center gap-1 border-b border-[color:var(--ps-borda)]">
           {([['disponivel', 'Disponível para briefing', disponiveis.length, 'pm.briefing.aba_disponivel'], ['realizado', 'Briefing realizado', briefings.length, 'pm.briefing.aba_realizado']] as [typeof aba, string, number, string][]).map(([k, l, n, chave]) => (
             <span key={k} className="inline-flex items-center">
               <button onClick={() => setAba(k)} data-testid={`aba-${k}`}
-                className={`-mb-px rounded-t-lg px-3.5 py-2 text-[13px] font-medium ${aba === k ? 'border-b-2 border-[#C8941A] text-[#3D2314]' : 'text-[#3D2314]/55 hover:text-[#3D2314]'}`}>
+                className={`-mb-px rounded-t-lg px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium ${aba === k ? 'border-b-2 border-[color:var(--ps-destaque)] text-[color:var(--ps-texto)]' : 'text-[color:var(--ps-texto-suave)] hover:text-[color:var(--ps-texto)]'}`}>
                 {l} <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[11px] ${aba === k ? 'bg-[#FCE9C2] text-[#6B4A0E]' : 'bg-[#3D2314]/8 text-[#3D2314]/60'}`}>{n}</span>
               </button>
               <AjudaCampo chave={chave} />
@@ -237,12 +248,12 @@ export default function BriefingsPage() {
           ))}
         </div>
 
-        {loading ? <div className="p-10 text-center text-[13px] text-[#3D2314]/55">Carregando…</div>
+        {loading ? <div className="p-10 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</div>
           : aba === 'disponivel' ? (
             disponiveis.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-10 text-center">
-                <div className="text-[15px] font-medium">Nada disponível para briefing</div>
-                <p className="mt-1 text-[13px] text-[#3D2314]/60">Quando um contrato recorrente é ativado no financeiro, os serviços vendidos aparecem aqui para iniciar o briefing.</p>
+              <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center">
+                <div className="text-[length:var(--ps-fs-base)] font-medium">Nada disponível para briefing</div>
+                <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Quando um contrato recorrente é ativado no financeiro, os serviços vendidos aparecem aqui para iniciar o briefing.</p>
               </div>
             ) : (
               <div className="grid gap-2" data-testid="disponiveis-lista">
@@ -268,10 +279,10 @@ export default function BriefingsPage() {
             )
           )
           : briefings.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-10 text-center">
-              <div className="text-[15px] font-medium">Nenhum briefing ainda</div>
-              <p className="mt-1 text-[13px] text-[#3D2314]/60">Registre o briefing da reunião com o cliente: objetivo, mensagem, entregáveis, prazos e o que evitar.</p>
-              <button onClick={() => setNovo(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#C8941A] px-4 py-2 text-[13px] font-medium text-white"><Plus size={14} /> Novo briefing</button>
+            <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center">
+              <div className="text-[length:var(--ps-fs-base)] font-medium">Nenhum briefing ainda</div>
+              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Registre o briefing da reunião com o cliente: objetivo, mensagem, entregáveis, prazos e o que evitar.</p>
+              <button onClick={() => setNovo(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-destaque)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo briefing</button>
             </div>
           ) : (
             <div className="grid gap-2">
@@ -344,6 +355,16 @@ export default function BriefingsPage() {
         <div className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[#3D2314] px-4 py-2 text-[13px] text-white shadow-lg" data-testid="briefing-toast">
           {toast.texto}
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="font-semibold text-[#E8C474] underline">abrir o job</Link>}
+        </div>
+      )}
+      {toast?.aviso && (
+        <div
+          role="alert"
+          data-testid="briefing-alerta-contratado"
+          style={{ position: 'fixed', bottom: 72, left: '50%', transform: 'translateX(-50%)', zIndex: 60, display: 'flex', alignItems: 'flex-start', gap: 8, maxWidth: 'min(92vw, 520px)', background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: '1px solid var(--ps-amarelo)', borderRadius: 'var(--ps-raio-cartao)', padding: '10px 12px', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-xs)', boxShadow: 'var(--ps-sombra)' }}>
+          <AlertTriangle size={16} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+          <span style={{ flex: 1 }}>{toast.aviso}</span>
+          <AjudaCampo chave="pm.briefing.alerta_contratado" />
         </div>
       )}
     </div>
