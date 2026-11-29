@@ -302,16 +302,23 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
 
     -- Liga até 8 jobs demo sem campanha, alternando entre as duas campanhas (determinístico por id do job).
-    WITH alvo AS (
-      SELECT id, row_number() OVER (ORDER BY id) AS rn
-      FROM public.agency_jobs
-      WHERE company_id = v_demo AND campanha_id IS NULL AND excluido_em IS NULL
-      LIMIT 8
-    )
-    UPDATE public.agency_jobs j
-       SET campanha_id = CASE WHEN a.rn % 2 = 1 THEN 'b0cafe00-0000-4000-a000-000000000c18'::uuid
-                                                 ELSE 'b0cafe00-0000-4000-a000-000000000c19'::uuid END
-      FROM alvo a
-     WHERE j.id = a.id AND j.company_id = v_demo;
+    -- IDEMPOTENTE: só liga se as campanhas semeadas ainda NÃO têm nenhum job (re-run não liga jobs a mais).
+    IF NOT EXISTS (
+      SELECT 1 FROM public.agency_jobs
+       WHERE company_id = v_demo
+         AND campanha_id IN ('b0cafe00-0000-4000-a000-000000000c18'::uuid, 'b0cafe00-0000-4000-a000-000000000c19'::uuid)
+    ) THEN
+      WITH alvo AS (
+        SELECT id, row_number() OVER (ORDER BY id) AS rn
+        FROM public.agency_jobs
+        WHERE company_id = v_demo AND campanha_id IS NULL AND excluido_em IS NULL
+        LIMIT 8
+      )
+      UPDATE public.agency_jobs j
+         SET campanha_id = CASE WHEN a.rn % 2 = 1 THEN 'b0cafe00-0000-4000-a000-000000000c18'::uuid
+                                                   ELSE 'b0cafe00-0000-4000-a000-000000000c19'::uuid END
+        FROM alvo a
+       WHERE j.id = a.id AND j.company_id = v_demo;
+    END IF;
   END IF;
 END $$;
