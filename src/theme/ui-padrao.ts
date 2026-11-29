@@ -147,9 +147,11 @@ export function aplicarPadraoUi(parcial?: UiPadraoOverride | null): void {
 }
 
 // RD-106 (CEO 28/11) — cores escolhidas pelo usuário (erp_usuario_preferencia.cores), aplicadas POR CIMA do padrão
-// de tela. Fonte não-confiável (jsonb do banco) → whitelist estrita das cores que o usuário pode trocar
-// (fundo/superfície/ícone/destaque/gráficos) e validação de hex, para nunca injetar valor arbitrário numa var CSS.
-// Semáforo e cores da marca (documentos) NUNCA entram aqui — ficam fixos.
+// de tela. Fonte não-confiável (jsonb do banco) → whitelist estrita das cores que o usuário pode trocar e validação
+// de hex, para nunca injetar valor arbitrário numa var CSS. Semáforo e cores da marca (documentos) NUNCA entram aqui.
+// Fatia 3b (RD-106) — o conjunto Escuro precisa trocar também superfície do texto/linha/estrutura: por isso a
+// whitelist aceita fundo/superfície/ícone/destaque/gráficos E texto/texto_suave/borda/estrutura. Mesma validação
+// estrita de hex; sem preferência salva, nada muda (fundo branco do banco).
 const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 const ehHex = (v: unknown): v is string => typeof v === 'string' && HEX.test(v.trim())
 
@@ -157,7 +159,7 @@ export function sanitizarCoresUsuario(raw: unknown): Partial<UiPadraoTokens['cor
   if (!raw || typeof raw !== 'object') return null
   const src = raw as Record<string, unknown>
   const out: Partial<UiPadraoTokens['cores']> = {}
-  for (const k of ['fundo', 'superficie', 'icone', 'destaque'] as const) {
+  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura'] as const) {
     if (ehHex(src[k])) out[k] = (src[k] as string).trim()
   }
   if (Array.isArray(src.graficos)) {
