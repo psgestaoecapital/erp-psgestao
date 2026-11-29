@@ -26,6 +26,9 @@ BEGIN
   IF NOT (auth.role() = 'service_role' OR public.fn_eh_ps_admin()) THEN
     RAISE EXCEPTION 'sem permissão para gravar o padrão de tela' USING ERRCODE = '42501';
   END IF;
+  -- Confere o acesso à empresa do registro (service_role/sistema: auth.uid() NULL → fn__guarda_empresa é no-op;
+  -- PS admin logado: só grava na empresa a que tem acesso). Grava só na matriz interna do auditor, sem dado de cliente.
+  PERFORM public.fn__guarda_empresa(p_company_id);
   IF p_resultados IS NULL OR jsonb_typeof(p_resultados) <> 'array' THEN
     RAISE EXCEPTION 'p_resultados deve ser um array jsonb';
   END IF;
