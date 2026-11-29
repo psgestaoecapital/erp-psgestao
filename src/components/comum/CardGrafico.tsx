@@ -54,7 +54,7 @@ export function CardGrafico({
             <span
               className="truncate"
               style={{
-                fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+                fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
                 fontSize: 'var(--ps-fs-lg, 20px)',
                 fontWeight: 600,
                 color: 'var(--ps-texto, #2A1E16)',
