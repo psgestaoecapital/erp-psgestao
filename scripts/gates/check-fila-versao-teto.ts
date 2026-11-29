@@ -13,7 +13,7 @@
 //       (previous_filename) faz parte do streak vermelho — é o conserto-main que renomeia a versão quebrada.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { foraDeOrdem, sugestaoVersao } from '../check-migration-versions.ts'
+import { foraDeOrdem, sugestaoVersao } from '../check-migration-versions'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
