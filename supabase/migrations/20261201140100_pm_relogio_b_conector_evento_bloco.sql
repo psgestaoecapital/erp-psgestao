@@ -178,6 +178,7 @@ COMMENT ON TABLE public.agency_integracao_evento IS
 -- Chamada pela camada de ingestão (edge function / serviço que fala com o provedor OAuth), NUNCA
 -- pelo cliente. Por isso EXECUTE só para service_role: roda sem auth.uid() e valida à mão o acesso.
 -- p_payload: { provedor, tipo_evento, external_ref, job_id?, user_id, ocorrido_em, duracao_min?, titulo?, dados? }
+-- ci-sem-guarda: fn_agency_conector_evento_registrar — EXECUTE só service_role (REVOKE anon/PUBLIC/authenticated); sem auth.uid() não dá para usar fn__guarda_empresa/fn_agency_assert, então a função confere explicitamente empresa existente, conector status='conectado' da empresa, user_id membro (user_companies) e job_id da própria empresa antes de gravar — guarda equivalente, por registro.
 CREATE OR REPLACE FUNCTION public.fn_agency_conector_evento_registrar(p_company_id uuid, p_payload jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
