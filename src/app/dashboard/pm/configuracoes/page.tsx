@@ -34,7 +34,7 @@ export default function PMConfiguracoesPage() {
 
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px 18px' }}>
-      <div style={{ maxWidth: 780, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>P&amp;M · Configurações</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 14px' }}>Configurações do Sistema</h1>
 
