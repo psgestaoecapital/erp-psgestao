@@ -143,7 +143,7 @@ export default function IntegracoesPage() {
       </div>
 
       <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-3)' }}>
-        <label style={{ ...lbl, flex: '1 1 200px', maxWidth: 260 }}>
+        <label style={{ ...lbl, flex: '1 1 200px' }}>
           <span style={lblSpan}>Estado<AjudaCampo chave="pm.integracoes.filtro_estado" rota={ROTA} /></span>
           <select value={fEstado} onChange={(e) => setFEstado(e.target.value)} style={inp} data-testid="integ-filtro-estado">
             <option value="">Todas as ferramentas</option>
@@ -260,4 +260,4 @@ const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: 
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
 const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
-const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
+const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
