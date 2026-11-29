@@ -1,0 +1,285 @@
+"use client";
+// P&M · Onda A (rentabilidade) · tela 121 "Planejamento de recursos e capacidade" · fatia 3 (disponibilidade).
+// Heatmap de utilização (faturável x não faturável) por pessoa e semana + DISPONIBILIDADE (horas livres =
+// capacidade − horas apontadas) do período e por pessoa — responde "quem tem folga para pegar trabalho novo".
+// Só leitura (RLS por empresa; dado individual gated no backend por fn__mao_obra_pode_ver_individual).
+// Fonte: fn_pm_utilizacao_heatmap (fatia 1). Mostra horas e % — nunca custo/salário.
+// RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-*; a escala do heatmap sai dos tokens por color-mix (sem hex).
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { useCompanyIds } from "@/lib/useCompanyIds";
+import AjudaCampo from "@/components/ajuda/AjudaCampo";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
+
+const ROTA = "/dashboard/pm/produtividade";
+
+type Linha = {
+  user_id: string;
+  pessoa: string | null;
+  cargo: string | null;
+  setor: string | null;
+  semana: string; // date (segunda-feira)
+  horas_faturavel: number;
+  horas_nao_faturavel: number;
+  horas_total: number;
+  jornada_horas_dia: number;
+  dias_uteis: number;
+  capacidade_horas: number;
+  utilizacao_pct: number | null;
+};
+
+const JANELAS = [
+  { s: 8, l: "8 semanas" },
+  { s: 12, l: "12 semanas" },
+  { s: 26, l: "26 semanas" },
+];
+
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
+const num = (n: number) => (n ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+// Segunda-feira da semana de uma data (igual ao date_trunc('week') do Postgres).
+function segundaDaSemana(d: Date): Date {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dow = (x.getUTCDay() + 6) % 7; // 0 = segunda
+  x.setUTCDate(x.getUTCDate() - dow);
+  return x;
+}
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+// Escala de utilização (RD-106): pastéis derivados do semáforo do padrão por color-mix — nunca só cor (o número
+// aparece na célula). Ocioso = superfície; <40% âmbar; 40–100% verde (mais forte perto de 100%); >100% vermelho.
+function tintUtil(pct: number | null, temCapacidade: boolean): { bg: string; fg: string } {
+  if (!temCapacidade) return { bg: "var(--ps-superficie)", fg: "var(--ps-texto-suave)" };
+  const p = pct ?? 0;
+  if (p <= 0) return { bg: "var(--ps-superficie)", fg: "var(--ps-texto-suave)" };
+  if (p < 40) return { bg: "color-mix(in srgb, var(--ps-amarelo) 24%, var(--ps-superficie))", fg: "var(--ps-texto)" };
+  if (p < 70) return { bg: "color-mix(in srgb, var(--ps-verde) 20%, var(--ps-superficie))", fg: "var(--ps-texto)" };
+  if (p <= 100) return { bg: "color-mix(in srgb, var(--ps-verde) 42%, var(--ps-superficie))", fg: "var(--ps-texto)" };
+  return { bg: "color-mix(in srgb, var(--ps-vermelho) 32%, var(--ps-superficie))", fg: "var(--ps-texto)" }; // acima de 100% = estouro
+}
+// Legenda: [rótulo, % representativo, tem capacidade]
+const LEGENDA: [string, number, boolean][] = [["ocioso", 0, false], ["<40%", 20, true], ["40–70%", 55, true], ["70–100%", 85, true], [">100%", 110, true]];
+
+const rotuloSemana = (s: string) => {
+  const d = new Date(s + "T00:00:00Z");
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
+};
+
+export default function ProdutividadePage() {
+  const { companyIds } = useCompanyIds();
+  const empresa = companyIds[0] ?? null;
+  const [linhas, setLinhas] = useState<Linha[]>([]);
+  const [semanasN, setSemanasN] = useState(8);
+  const [ordem, setOrdem] = useState<"nome" | "disponivel">("nome");
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!empresa) { setCarregando(false); return; }
+    let vivo = true;
+    setCarregando(true); setErro(null);
+    const ate = new Date();
+    const de = segundaDaSemana(new Date(ate.getTime()));
+    de.setUTCDate(de.getUTCDate() - (semanasN - 1) * 7);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_utilizacao_heatmap", {
+        p_company_id: empresa,
+        p_de: iso(de),
+        p_ate: iso(ate),
+      });
+      if (!vivo) return;
+      if (error) {
+        console.error("produtividade: falha ao carregar utilização", error);
+        setErro("Não foi possível carregar a utilização. Tente novamente.");
+        setCarregando(false);
+        return;
+      }
+      setLinhas((data ?? []) as Linha[]);
+      setCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa, semanasN]);
+
+  const semanas = useMemo(
+    () => Array.from(new Set(linhas.map((l) => l.semana))).sort(),
+    [linhas],
+  );
+
+  const pessoas = useMemo(() => {
+    const m = new Map<string, { user_id: string; pessoa: string; cargo: string | null }>();
+    const livre = new Map<string, number>(); // horas livres por pessoa, para ordenar por disponibilidade
+    for (const l of linhas) {
+      if (!m.has(l.user_id)) m.set(l.user_id, { user_id: l.user_id, pessoa: l.pessoa ?? "—", cargo: l.cargo });
+      const atual = livre.get(l.user_id) ?? 0;
+      livre.set(l.user_id, atual + ((Number(l.capacidade_horas) || 0) - (Number(l.horas_total) || 0)));
+    }
+    const lista = Array.from(m.values());
+    if (ordem === "disponivel") {
+      // mais disponível primeiro (maior folga = capacidade − apontadas); desempate pelo nome
+      return lista.sort((a, b) => (Math.max(0, livre.get(b.user_id) ?? 0) - Math.max(0, livre.get(a.user_id) ?? 0)) || a.pessoa.localeCompare(b.pessoa, "pt-BR"));
+    }
+    return lista.sort((a, b) => a.pessoa.localeCompare(b.pessoa, "pt-BR"));
+  }, [linhas, ordem]);
+
+  const celula = useMemo(() => {
+    const m = new Map<string, Linha>();
+    for (const l of linhas) m.set(`${l.user_id}|${l.semana}`, l);
+    return m;
+  }, [linhas]);
+
+  const totais = useMemo(() => {
+    let fat = 0, nfat = 0, cap = 0;
+    for (const l of linhas) { fat += Number(l.horas_faturavel) || 0; nfat += Number(l.horas_nao_faturavel) || 0; cap += Number(l.capacidade_horas) || 0; }
+    const tot = fat + nfat;
+    // Disponibilidade = capacidade ainda livre no período (nunca negativa; estouro aparece no heatmap em vermelho).
+    const disp = Math.max(0, cap - tot);
+    return { fat, nfat, tot, cap, disp, utilMedia: cap > 0 ? Math.round((tot / cap) * 1000) / 10 : 0 };
+  }, [linhas]);
+
+  const totalPessoa = (uid: string) => {
+    let fat = 0, nfat = 0, cap = 0;
+    for (const l of linhas) if (l.user_id === uid) { fat += Number(l.horas_faturavel) || 0; nfat += Number(l.horas_nao_faturavel) || 0; cap += Number(l.capacidade_horas) || 0; }
+    const tot = fat + nfat;
+    return { tot, livre: Math.max(0, cap - tot), util: cap > 0 ? Math.round((tot / cap) * 1000) / 10 : 0 };
+  };
+
+  return (
+    <PaginaPremium
+      titulo="Utilização da equipe"
+      subtitulo="Quanto da capacidade de cada pessoa virou hora apontada, semana a semana — separando horas faturáveis (em job de cliente) das não faturáveis (trabalho interno)."
+      ajudaChave="pm.produtividade.tela"
+    >
+      <div className="flex flex-wrap items-center gap-1 mb-4">
+        <span className="mr-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Período:</span>
+        {JANELAS.map((w) => (
+          <button
+            key={w.s}
+            type="button"
+            onClick={() => setSemanasN(w.s)}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${semanasN === w.s ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+          >
+            {w.l}
+          </button>
+        ))}
+        <AjudaCampo chave="pm.produtividade.filtro_periodo" rota={ROTA} />
+        <span className="ml-3 mr-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Ordenar:</span>
+        {([["nome", "Nome"], ["disponivel", "Mais disponível"]] as const).map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setOrdem(k)}
+            className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${ordem === k ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+          >
+            {l}
+          </button>
+        ))}
+        <AjudaCampo chave="pm.produtividade.ordenar" rota={ROTA} />
+      </div>
+
+      {erro && <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</p>}
+
+      {carregando ? (
+        <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+      ) : !empresa ? (
+        <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa para ver a utilização da equipe.</p>
+      ) : pessoas.length === 0 ? (
+        <section className={cartao}>
+          <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+            Ainda não há horas apontadas no período para montar o heatmap. Registre horas em{" "}
+            <a href="/dashboard/pm/apontamento-horas" className="underline">Apontamento de horas</a> para acompanhar a utilização aqui.
+          </p>
+        </section>
+      ) : (
+        <div className="space-y-4">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className={cartao}>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Utilização média<AjudaCampo chave="pm.produtividade.utilizacao" rota={ROTA} /></p>
+              <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num(totais.utilMedia)}%</p>
+            </div>
+            <div className={cartao}>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Disponibilidade<AjudaCampo chave="pm.produtividade.disponibilidade" rota={ROTA} /></p>
+              <p className="text-lg font-bold text-[color:var(--ps-verde)]">{num(totais.disp)} h</p>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">livres de {num(totais.cap)} h de capacidade</p>
+            </div>
+            <div className={cartao}>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Horas faturáveis<AjudaCampo chave="pm.produtividade.faturavel" rota={ROTA} /></p>
+              <p className="text-lg font-bold text-[color:var(--ps-verde)]">{num(totais.fat)} h</p>
+            </div>
+            <div className={cartao}>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Horas não faturáveis<AjudaCampo chave="pm.produtividade.nao_faturavel" rota={ROTA} /></p>
+              <p className="text-lg font-bold text-[color:var(--ps-destaque)]">{num(totais.nfat)} h</p>
+            </div>
+            <div className={cartao}>
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Capacidade do período<AjudaCampo chave="pm.produtividade.capacidade" rota={ROTA} /></p>
+              <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num(totais.cap)} h</p>
+            </div>
+          </section>
+
+          <section className={cartao}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+                Heatmap de utilização · pessoa × semana
+                <AjudaCampo chave="pm.produtividade.heatmap" rota={ROTA} />
+              </h2>
+              <ul className="flex flex-wrap items-center gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {LEGENDA.map(([rot, p, cap]) => (
+                  <li key={rot} className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded border border-[color:var(--ps-borda)]" style={{ background: tintUtil(p, cap).bg }} />{rot}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-separate border-spacing-1 text-[length:var(--ps-fs-xs)]">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-[var(--ps-superficie)] px-2 py-1 text-left font-semibold text-[color:var(--ps-texto)]">Pessoa</th>
+                    {semanas.map((s) => (
+                      <th key={s} className="px-1 py-1 text-center font-medium text-[color:var(--ps-texto-suave)]" title={`Semana de ${rotuloSemana(s)}`}>{rotuloSemana(s)}</th>
+                    ))}
+                    <th className="px-2 py-1 text-right font-semibold text-[color:var(--ps-texto)]">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pessoas.map((p) => {
+                    const tp = totalPessoa(p.user_id);
+                    return (
+                      <tr key={p.user_id}>
+                        <th scope="row" className="sticky left-0 z-10 bg-[var(--ps-superficie)] px-2 py-1 text-left font-normal">
+                          <span className="block text-[color:var(--ps-texto)]">{p.pessoa}</span>
+                          {p.cargo && <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{p.cargo}</span>}
+                        </th>
+                        {semanas.map((s) => {
+                          const c = celula.get(`${p.user_id}|${s}`);
+                          const temCap = !!c && Number(c.capacidade_horas) > 0;
+                          const cor = tintUtil(c?.utilizacao_pct ?? 0, temCap);
+                          const pct = c?.utilizacao_pct ?? 0;
+                          const titulo = c
+                            ? `${p.pessoa} · semana de ${rotuloSemana(s)}: ${num(c.horas_total)} h de ${num(c.capacidade_horas)} h (${num(pct)}%) — faturável ${num(c.horas_faturavel)} h, não faturável ${num(c.horas_nao_faturavel)} h`
+                            : "sem dados";
+                          return (
+                            <td key={s} className="p-0 text-center">
+                              <div className="rounded px-1 py-1" style={{ minWidth: 44, background: cor.bg, color: cor.fg }} title={titulo}>
+                                {temCap && pct > 0 ? `${num(pct)}%` : "—"}
+                              </div>
+                            </td>
+                          );
+                        })}
+                        <td className="px-2 py-1 text-right">
+                          <span className="block font-semibold text-[color:var(--ps-texto)]">{num(tp.tot)} h</span>
+                          <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{num(tp.util)}%</span>
+                          <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-verde)]" title={`Horas livres no período (capacidade − apontadas) de ${p.pessoa}`}>{num(tp.livre)} h livres</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+              Utilização = horas apontadas ÷ capacidade (jornada × dias úteis da semana). Disponibilidade = horas livres (capacidade − apontadas). Passe o mouse (ou toque) numa célula para ver o detalhe de horas.
+            </p>
+          </section>
+        </div>
+      )}
+    </PaginaPremium>
+  );
+}

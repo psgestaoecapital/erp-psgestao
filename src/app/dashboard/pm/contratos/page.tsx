@@ -9,10 +9,16 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { AlertTriangle } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const RED = '#7A1F1F'; const AMBER = '#8A5A08'
+// RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
+// Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
+const ESPRESSO = 'var(--ps-estrutura)'; const OFFWHITE = 'var(--ps-fundo)'; const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'; const AMBER = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Datas em dd/mm/aaaa e "começa em …" quando o início é futuro (CEO 25/11, go-live P&M, item 5).
+const dmy = (iso: string | null | undefined) => { const s = String(iso ?? '').slice(0, 10); const [y, m, d] = s.split('-'); return y && m && d ? `${d}/${m}/${y}` : (s || '') }
+const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
 const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px solid ${BORDA}`, borderRadius: 8, background: '#fff', color: ESPRESSO, outline: 'none' }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
@@ -236,7 +242,7 @@ export default function ContratosPage() {
                         <div style={{ fontWeight: 700 }}>{c.cliente_nome} <span style={{ color: TEXTM, fontWeight: 400 }}>· {c.tipo === 'recorrente' ? 'recorrente' : 'projeto'}</span></div>
                         <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>
                           {c.tipo === 'recorrente' ? `${brl(Number(feeMostrar ?? 0))}/mês` : brl(Number(c.ge_valor_mensal ?? c.fee_mensal ?? 0))}
-                          {c.data_inicio ? ` · desde ${c.data_inicio}` : ''}
+                          {c.data_inicio ? ` · ${c.data_inicio.slice(0, 10) > hojeSP() ? 'começa em' : 'desde'} ${dmy(c.data_inicio)}` : ''}
                         </div>
                         {/* CEO 18/11 (Parte B) · elo contrato → financeiro: recorrente E projeto podem ir ao financeiro,
                             mas SÓ quando os obrigatórios estão completos. Falta algo → botão travado + lista do que falta. */}
@@ -351,8 +357,8 @@ export default function ContratosPage() {
                                 )
                               })}
                               {exp.jobs_sem_servico.length > 0 && (
-                                <div style={{ fontSize: 11, color: AMBER, marginTop: 6, background: '#FFF6E5', border: `1px solid ${AMBER}44`, borderRadius: 8, padding: '6px 8px' }}>
-                                  ⚠️ jobs sem serviço vinculado (não contam no escopo): {exp.jobs_sem_servico.map((n) => `${n.qtd} ${n.tipo}`).join(' · ')}. Vincule o serviço no job para entrar no controle.
+                                <div style={{ fontSize: 'var(--ps-fs-xs)', color: AMBER, marginTop: 6, background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-amarelo) 40%, transparent)', borderRadius: 8, padding: '6px 8px', display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                  <AlertTriangle size={13} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span>jobs sem serviço vinculado (não contam no escopo): {exp.jobs_sem_servico.map((n) => `${n.qtd} ${n.tipo}`).join(' · ')}. Vincule o serviço no job para entrar no controle.</span>
                                 </div>
                               )}
                             </div>
