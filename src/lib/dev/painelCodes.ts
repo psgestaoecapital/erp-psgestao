@@ -58,6 +58,16 @@ export function estadoSessao(lease: Lease | undefined, agora: Date): EstadoSessa
   return { ativa: false, paradoDesde: ren.getTime() < ini.getTime() ? new Date(ren.getTime() + DIA) : ren }
 }
 
+// "Sem atividade recente" (CEO 29/11): o rótulo de Code inativo vem da SESSÃO REAL (lease), não de erp_agente_rotina.aciona.
+// Na economia de crédito o gatilho automático (aciona) fica desligado mesmo em Code que roda por sessão, então aciona=false
+// passou a marcar como "desligado" quem está trabalhando. Verdade = nenhuma sessão ativa agora E nenhuma sessão nas últimas 24 h.
+export function semAtividadeRecente(lease: Lease | undefined, agora: Date): boolean {
+  const s = estadoSessao(lease, agora)
+  if (s.ativa) return false
+  if (!s.paradoDesde) return true
+  return agora.getTime() - s.paradoDesde.getTime() > DIA
+}
+
 const t = (s: string | null | undefined) => (s ? new Date(s).getTime() : 0)
 
 /** Plantão permanente (CEO 15/10): tarefa que nunca é concluída por desenho — não conta como fila, mais antiga nem backlog. */
