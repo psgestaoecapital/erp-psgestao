@@ -125,5 +125,17 @@ ok(/'frota_rastreio_vinculo','frota_rastreio_ponto','frota_km_dia','frota_viagem
 ok(!/(UPDATE|INSERT INTO|DELETE FROM|ALTER TABLE)\s+public\.(atak_conexao_config|erp_credencial|erp_sync_log|ind_fin_titulo_mv)\b/i.test(sqlAj.replace(/--[^\n]*/g, '')), 'ajustes não escrevem na coleta nem nos títulos')
 ok(/fn_frota_rastreio_vincular/.test(tela) && /divergencias/.test(tela) && /custo_mes/.test(tela) && /log\.bi\.subconta/.test(tela), 'tela: divergências com confirmação, custo/km do ERP e dica da subconta')
 
+// ── (6) custo por km honesto + km retroativo (prova 28/11: R$ 159 mil de novembro ÷ 4 dias de km = R$ 19,42/km) ──
+const migKm = readdirSync('supabase/migrations').find((f) => /_frota_km_retroativo_custo_km\.sql$/.test(f))
+const sqlKm = migKm ? readFileSync(`supabase/migrations/${migKm}`, 'utf8') : ''
+ok(!!migKm, 'migration do km retroativo existe')
+ok(/coalesce\(km\.dias_km, 0\) >= dm\.dias_mes\s+THEN round/.test(sqlKm) && /'km_completo'/.test(sqlKm), 'painel: custo por km só com o km do mês completo')
+ok(/k\.dia >= v_mes_ant AND k\.dia < v_mes\) >= \(v_mes - v_mes_ant\)/.test(sqlKm), 'rateio por veículo só com o mês anterior completo')
+ok(/hoje\.d - 8/.test(sqlKm) && /ALTER TABLE public\.frota_km_retroativo ENABLE ROW LEVEL SECURITY/.test(sqlKm) && /REVOKE ALL ON public\.frota_km_retroativo FROM PUBLIC, anon/.test(sqlKm), 'km retroativo: até 8 dias atrás, RLS e REVOKE anon')
+ok(/REVOKE ALL ON FUNCTION public\.fn_frota_rastreio_km_faltando\(integer\) FROM PUBLIC, anon, authenticated/.test(sqlKm), 'km_faltando só pela conexão de serviço')
+const fnK = readFileSync('supabase/functions/frota-rastreio-sync/index.ts', 'utf8')
+ok(/fn_frota_rastreio_km_faltando/.test(fnK) && /imeis: lote\.join\(","\)/.test(fnK) && /frota_km_retroativo/.test(fnK), 'edge: km retroativo em lote (1 chamada por dia), com checkpoint')
+ok(/m\.km_completo === false/.test(tela) && /dias_mes/.test(tela), 'tela: avisa quando o km do mês está incompleto')
+
 if (falhas) { console.error(`\n${falhas} falha(s) — check-frota-rastreio-brasilsat`); process.exit(1) }
 console.log('\ncheck-frota-rastreio-brasilsat OK')
