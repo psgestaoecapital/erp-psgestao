@@ -16,6 +16,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import Modal from '@/components/ui/Modal'
 
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
 const ESTRUT = 'var(--ps-texto)'; const SURF = 'var(--ps-superficie)'; const DOURADO = 'var(--ps-destaque)'
@@ -53,6 +54,8 @@ export default function ApontamentoHorasPage() {
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
   const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
+  const [excluirAlvo, setExcluirAlvo] = useState<Linha | null>(null)
   // mapa id→job p/ a tabela resolver o nome mesmo quando o job não está na lista do seletor (corte de 1000 do PostgREST)
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
@@ -207,15 +210,16 @@ export default function ApontamentoHorasPage() {
   }
 
   // Excluir um lançamento errado (RD-98 p4): soft-delete rastreável no servidor (excluido_em + quem + audit_log).
-  async function excluir(l: Linha) {
-    if (!empresa || busy) return
-    const h = Number(l.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
-    if (!window.confirm(`Excluir o lançamento de ${h}h? A exclusão fica registrada (quem e quando).`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(l: Linha) { if (!busy) setExcluirAlvo(l) }
+  async function confirmarExcluir() {
+    const l = excluirAlvo
+    if (!empresa || !l || busy) return
     setBusy(true)
     const { error } = await supabase.rpc('fn_pm_timesheet_excluir', { p_company_id: empresa, p_id: l.id })
     setBusy(false)
     if (error) { setToast(erroAmigavel(error, 'Não foi possível excluir o lançamento. Tente de novo.')); return }
-    setToast('Lançamento EXCLUÍDO'); void carregar()
+    setExcluirAlvo(null); setToast('Lançamento EXCLUÍDO'); void carregar()
   }
 
   const elapsed = rodando != null ? Math.floor((Date.now() - rodando) / 1000) : 0
@@ -426,6 +430,22 @@ export default function ApontamentoHorasPage() {
               </table>
             </div>
           )}
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir o lançamento de ${Number(excluirAlvo?.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h?`}
+        subtitle="A exclusão fica registrada (quem e quando)."
+        footer={<>
+          <button type="button" disabled={busy} onClick={() => setExcluirAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" disabled={busy} onClick={() => void confirmarExcluir()} data-testid="apont-excluir-confirmar"
+            style={{ border: 'none', background: RED, color: '#fff', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir lançamento</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          O lançamento sai da lista de horas. A ação fica no histórico de auditoria e pode ser recuperada pelo suporte.
+        </p>
+      </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
   )
