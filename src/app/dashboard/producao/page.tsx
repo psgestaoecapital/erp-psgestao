@@ -12,6 +12,7 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AlertTriangle } from 'lucide-react'
 
 // Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
 const ESPRESSO = '#3D2314'
@@ -96,6 +97,12 @@ function dataNoTitulo(titulo: string): string | null {
 }
 // Higiene do job (tela 10 · go-live P&M): job PUBLICADO com prazo no futuro é incoerente — a entrega já saiu,
 // mas o prazo ainda "está por vir". Avisa (nunca erro cru) para o usuário corrigir o prazo ou o estágio.
+// Higiene do job (tela 10 · go-live P&M): job sem prazo é "planejamento sem fim" — não entra na agenda nem nos
+// avisos e tende a arrastar sem nunca fechar. Avisa (nunca erro cru) quando o job ainda está em aberto e sem prazo.
+function planejamentoSemFim(status: string | undefined, dataPrazo: string | undefined): boolean {
+  if (dataPrazo) return false
+  return !['concluida', 'publicado', 'cancelado'].includes(status ?? '')
+}
 function prazoAposPublicacao(status: string | undefined, dataPrazo: string | undefined): boolean {
   if (status !== 'publicado' || !dataPrazo) return false
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
@@ -420,6 +427,15 @@ function ProducaoPageInner() {
     const r = data as { ok?: boolean; erro?: string } | null
     if (r && r.ok === false) { setToast(codigoAmigavel(r.erro, 'Não foi possível mover o job. Tente de novo.')); loadAll(); return }
     setToast(`Job movido para ${estagioCfg(novo).l}.`)
+    // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job (não só ao criar) — auditor_pdca_2 · Z1.
+    // Avisa (nunca bloqueia) se o cliente/tipo do job ultrapassa o contratado do item no período. Mesma RPC
+    // da criação, de Briefings e da tela Contratado × realizado (RD-26 reúso, RD-38 provado no dado).
+    const jobMovido = jobs.find((j) => j.id === jobId)
+    if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
+      const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
+      const rc = pc as { estouraria?: boolean; mensagem?: string } | null
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+    }
     loadAll()
   }
   function onDragStart(e: DragEvent<HTMLDivElement>, jobId: string) {
@@ -607,7 +623,7 @@ function ProducaoPageInner() {
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
             {previaContratado && (
               <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: `1px solid #E7C96A`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
-                <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
                 <AjudaCampo chave="pm.producao.alerta_contratado" />
               </div>
@@ -621,7 +637,7 @@ function ProducaoPageInner() {
             </label>
             {dataNoTitulo((form.titulo as string) ?? '') && (
               <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
-                <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
               </div>
             )}
@@ -634,8 +650,14 @@ function ProducaoPageInner() {
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
-              <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
+            </div>
+          )}
+          {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
+            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+              <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
 

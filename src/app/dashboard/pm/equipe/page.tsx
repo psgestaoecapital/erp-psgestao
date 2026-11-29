@@ -1,9 +1,11 @@
 'use client'
 // EQUIPE (P&M). Sobre agency_equipe — custo/hora por pessoa é a BASE da margem (sem isso, margem=R$0).
-// Escopo por company_id (RD-45). Tema Espresso. Reusa o padrão de Leads/Propostas.
+// Escopo por company_id (RD-45). Reusa o padrão de Leads/Propostas.
 // LGPD (03/10): custo/hora por pessoa só para quem vê salário, via fn_pm_equipe_custos (registra o acesso); a coluna
 // custo_hora não é lida direto. Quem não vê salário vê a equipe sem os valores e não cadastra/edita.
 // Onda 3 da P&M da Pdois: "Carga × capacidade" (horas de cada pessoa na janela × jornada), em src/components/pm/CargaEquipe.
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto); ícones lucide (0 emoji); exclusão por
+// modal (nada de window.confirm). Lógica (LGPD/RBAC/custos) intacta.
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -15,9 +17,19 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { Plus, Trash2, Check } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const RED = '#7A1F1F'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+const FUNDO = 'var(--ps-fundo)'
+const DESTAQUE = 'var(--ps-destaque)'
+const ESTRUT = 'var(--ps-estrutura)'
+const VERMELHO = 'var(--ps-vermelho)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 type Membro = {
@@ -31,7 +43,7 @@ export default function EquipePage() {
   const [membros, setMembros] = useState<Membro[]>([])
   const [loading, setLoading] = useState(true)
   const [edit, setEdit] = useState<Partial<Membro> | null>(null)
-  const [custoHoraTxt, setCustoHoraTxt] = useState('') // #6874 — texto mascarado do Custo/hora (R$) durante a edição
+  const [custoHoraTxt, setCustoHoraTxt] = useState('') // ref 6874 — texto mascarado do Custo/hora (R$) durante a edição
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [podeVer, setPodeVer] = useState(false)
@@ -39,6 +51,12 @@ export default function EquipePage() {
   const [papelSel, setPapelSel] = useState('')
   const [previa, setPrevia] = useState<PapelPrevia | null>(null)
   const [versao, setVersao] = useState(0) // recarrega a carga quando a equipe muda (jornada)
+  const [confirmExcluir, setConfirmExcluir] = useState(false) // exclusão por modal (RD-106: sem window.confirm)
+  // Go-live P&M item 2 (CEO 25/11): "Trazer pessoas da empresa" — puxa os usuários da empresa (nome + e-mail)
+  // para a equipe da agência, em vez de redigitar. Cargo e custo/hora são definidos depois em cada membro.
+  const [trazerOpen, setTrazerOpen] = useState(false)
+  const [disp, setDisp] = useState<{ id: string; full_name: string | null; email: string | null }[] | null>(null)
+  const [sel, setSel] = useState<Set<string>>(new Set())
 
   const carregar = async () => {
     if (!empresa) { setMembros([]); setLoading(false); return }
@@ -106,7 +124,7 @@ export default function EquipePage() {
   // excluido_em/por/motivo + audit_log; a lista filtra excluido_em IS NULL). Reversível pela auditoria.
   async function excluir() {
     if (!edit?.id) return
-    if (!window.confirm(`Excluir ${edit.nome ?? 'este membro'} da equipe? Ele sai da lista e deixa de contar na margem (exclusão rastreável: guarda quem excluiu e quando, reversível pela auditoria). Para afastamento temporário, use "Ativo" em vez de excluir.`)) return
+    setConfirmExcluir(false)
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_equipe_excluir', { p_id: edit.id, p_motivo: null })
     setBusy(false)
@@ -121,67 +139,97 @@ export default function EquipePage() {
     setEdit(null); setToast('Membro EXCLUÍDO.'); void carregar()
   }
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  // Abre a janela e carrega os usuários da empresa que ainda não estão na equipe (reusa fn_usuarios_da_empresa,
+  // que já guarda por company_id). Não traz salário/custo — nome e e-mail só; LGPD mantida.
+  async function abrirTrazer() {
+    if (!empresa) return
+    setTrazerOpen(true); setDisp(null); setSel(new Set())
+    const { data, error } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa })
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível listar os usuários da empresa. Tente de novo.')); setTrazerOpen(false); return }
+    const jaNaEquipe = new Set(membros.map((m) => m.user_id).filter(Boolean) as string[])
+    const rows = ((data ?? []) as { id: string; full_name: string | null; email: string | null; is_active: boolean }[])
+      .filter((u) => u.is_active !== false && !jaNaEquipe.has(u.id))
+      .map((u) => ({ id: u.id, full_name: u.full_name, email: u.email }))
+    setDisp(rows)
+  }
+  function toggleSel(id: string) { setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n }) }
+  async function trazerSelecionados() {
+    if (!empresa || sel.size === 0) return
+    setBusy(true)
+    const escolhidos = (disp ?? []).filter((u) => sel.has(u.id))
+    // upsert por (company_id, user_id): traz quem é novo e reativa quem tinha sido excluído, sem estourar 23505.
+    const payload = escolhidos.map((u) => ({
+      company_id: empresa, user_id: u.id, nome: (u.full_name?.trim() || u.email || 'Sem nome'),
+      cargo: null, setor: null, custo_hora: null, jornada_horas_dia: 8, ativo: true, excluido_em: null,
+    }))
+    const { error } = await supabase.from('agency_equipe').upsert(payload, { onConflict: 'company_id,user_id' })
+    setBusy(false)
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível trazer as pessoas. Tente de novo.')); return }
+    setTrazerOpen(false); setToast(`${payload.length} pessoa(s) trazida(s) para a equipe. Defina cargo e custo/hora.`); void carregar()
+  }
+
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Equipe" ajudaChave="pm.equipe.kpi_membros_ativos" subtitulo="P&M · Produção">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver e cadastrar a equipe (custo/hora é a base da margem)." />
+      </PaginaPremium>
+    )
+  }
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Equipe</h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Custo/hora por pessoa — a base do cálculo de margem.</p>
-          </div>
-          {podeVer && <button onClick={() => { setEdit({ ativo: true, jornada_horas_dia: 8 }); setCustoHoraTxt('') }} style={btnPri}>+ Novo membro</button>}
-        </header>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Membros ativos" v={String(kpis.total)} sub={podeVer && kpis.total ? `${kpis.comCusto} com custo/hora` : undefined} ajuda="pm.equipe.kpi_membros_ativos" />
-          <Kpi l="Custo/hora médio" v={podeVer ? brl(kpis.custoMedio) : 'restrito'} sub={podeVer && kpis.total ? `${kpis.comCusto} de ${kpis.total} com custo/hora` : undefined} ajuda="pm.equipe.kpi_custo_medio" />
-        </div>
-
-        <p style={{ fontSize: 12, color: TEXTM, margin: '-4px 0 14px' }}>
-          &quot;Membros ativos&quot; conta a equipe cadastrada aqui. A &quot;Carga × capacidade&quot; abaixo pode listar
-          pessoas com trabalho atribuído que ainda não estão na equipe — cadastre-as para definir o custo/hora e a margem.
-        </p>
-
-        <CargaEquipe empresa={empresa} versao={versao} />
-
-        {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : membros.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
-              {podeVer ? 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.' : 'Equipe ainda não cadastrada (quem vê salário cadastra).'}
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {membros.map((m) => (
-                <div key={m.id} style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ flex: 1, minWidth: 160 }}>
-                    <div style={{ fontWeight: 700 }}>{m.nome}{!m.ativo && <span style={{ color: RED, fontSize: 11, fontWeight: 400 }}> · inativo</span>}</div>
-                    <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{m.cargo ?? '—'}{m.setor ? ` · ${m.setor}` : ''} · {m.jornada_horas_dia ?? 8}h/dia</div>
-                  </div>
-                  {podeVer && <>
-                    <div style={{ textAlign: 'right', minWidth: 110 }}>
-                      <div style={{ fontWeight: 700, color: m.custo_hora ? ESPRESSO : RED }}>{m.custo_hora ? `${brl(Number(m.custo_hora))}/h` : 'sem custo/h'}</div>
-                    </div>
-                    <button onClick={() => { setEdit(m); setCustoHoraTxt(numeroParaMoeda(m.custo_hora)); setPapelSel(''); setPrevia(null) }} style={btnSec}>Editar</button>
-                  </>}
-                </div>
-              ))}
-            </div>
-          )}
+    <PaginaPremium
+      titulo="Equipe"
+      subtitulo="Custo/hora por pessoa — a base do cálculo de margem."
+      acaoPrincipal={podeVer ? <button onClick={() => { setEdit({ ativo: true, jornada_horas_dia: 8 }); setCustoHoraTxt('') }} style={btnPri}><Plus size={16} strokeWidth={2} aria-hidden /> Novo membro</button> : undefined}
+      acoesSecundarias={podeVer ? [{ rotulo: 'Trazer pessoas da empresa', onClick: () => void abrirTrazer() }] : undefined}
+    >
+      <div style={{ marginBottom: 'var(--ps-space-3)' }}>
+        <FaixaKpi itens={[
+          { rotulo: 'Membros ativos', valor: String(kpis.total), apoio: podeVer && kpis.total ? `${kpis.comCusto} com custo/hora` : undefined, ajudaChave: 'pm.equipe.kpi_membros_ativos' },
+          { rotulo: 'Custo/hora médio', valor: podeVer ? brl(kpis.custoMedio) : 'restrito', apoio: podeVer && kpis.total ? `${kpis.comCusto} de ${kpis.total} com custo/hora` : undefined, ajudaChave: 'pm.equipe.kpi_custo_medio' },
+        ]} carregando={loading} />
       </div>
+
+      <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 14px' }}>
+        &quot;Membros ativos&quot; conta a equipe cadastrada aqui. A &quot;Carga × capacidade&quot; abaixo pode listar
+        pessoas com trabalho atribuído que ainda não estão na equipe — cadastre-as para definir o custo/hora e a margem.
+      </p>
+
+      <CargaEquipe empresa={empresa} versao={versao} />
+
+      {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
+        : membros.length === 0 ? (
+          <EstadoVazio titulo={podeVer ? 'Equipe ainda não cadastrada' : 'Equipe ainda não cadastrada'}
+            descricao={podeVer ? 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.' : 'Quem vê salário cadastra a equipe e o custo/hora.'} />
+        ) : (
+          <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
+            {membros.map((m) => (
+              <div key={m.id} style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', display: 'flex', gap: 'var(--ps-space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 160 }}>
+                  <div style={{ fontWeight: 700, color: TEXTO }}>{m.nome}{!m.ativo && <span style={{ color: VERMELHO, fontSize: 'var(--ps-fs-xs)', fontWeight: 400 }}> · inativo</span>}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{m.cargo ?? '—'}{m.setor ? ` · ${m.setor}` : ''} · {m.jornada_horas_dia ?? 8}h/dia</div>
+                </div>
+                {podeVer && <>
+                  <div style={{ textAlign: 'right', minWidth: 110 }}>
+                    <div style={{ fontWeight: 700, color: m.custo_hora ? TEXTO : VERMELHO }}>{m.custo_hora ? `${brl(Number(m.custo_hora))}/h` : 'sem custo/h'}</div>
+                  </div>
+                  <button onClick={() => { setEdit(m); setCustoHoraTxt(numeroParaMoeda(m.custo_hora)); setPapelSel(''); setPrevia(null) }} style={btnSec}>Editar</button>
+                </>}
+              </div>
+            ))}
+          </div>
+        )}
 
       {edit && (
         <div style={overlay} onClick={() => setEdit(null)}>
           <div style={modal} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 12px' }}>{edit.id ? 'Editar membro' : 'Novo membro'}</h2>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 12px', color: TEXTO }}>{edit.id ? 'Editar membro' : 'Novo membro'}</h2>
             <label style={lbl}><span style={rot}>Nome *<AjudaCampo chave="pm.equipe.nome" /></span><input style={inp} value={edit.nome ?? ''} onChange={(e) => setEdit({ ...edit, nome: e.target.value })} /></label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3)' }}>
               <label style={lbl}><span style={rot}>Cargo<AjudaCampo chave="pm.equipe.cargo" /></span><input style={inp} value={edit.cargo ?? ''} onChange={(e) => setEdit({ ...edit, cargo: e.target.value })} /></label>
               <label style={lbl}><span style={rot}>Setor<AjudaCampo chave="pm.equipe.setor" /></span><input style={inp} value={edit.setor ?? ''} onChange={(e) => setEdit({ ...edit, setor: e.target.value })} /></label>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3)' }}>
               <label style={lbl}><span style={rot}>Custo/hora (R$)<AjudaCampo chave="pm.equipe.custo_hora" /></span><CampoMoeda value={custoHoraTxt} onChange={setCustoHoraTxt} style={inp} placeholder="R$ 0,00" /></label>
               <label style={lbl}><span style={rot}>Jornada (h/dia)<AjudaCampo chave="pm.equipe.jornada" /></span><CampoDecimal value={edit.jornada_horas_dia ?? 8} onChange={(n) => setEdit({ ...edit, jornada_horas_dia: n })} style={inp} placeholder="8" /></label>
             </div>
@@ -197,48 +245,100 @@ export default function EquipePage() {
                   </select>
                 </label>
                 {previa && (
-                  <ul style={{ fontSize: 12, color: TEXTM, margin: '8px 0 0', paddingLeft: 18 }}>
+                  <ul style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '8px 0 0', paddingLeft: 18 }}>
                     {resumirPrevia(previa).map((l, i) => <li key={i}>{l}</li>)}
                   </ul>
                 )}
                 {previa?.ok && <button disabled={busy} onClick={aplicarPapel} style={{ ...btnSec, marginTop: 8 }}>Aplicar papel</button>}
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: edit.id ? 'space-between' : 'flex-end', gap: 8, marginTop: 14, alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: edit.id ? 'space-between' : 'flex-end', gap: 'var(--ps-space-2)', marginTop: 14, alignItems: 'center' }}>
               {edit.id && (
                 <span style={rot}>
-                  <button disabled={busy} onClick={() => void excluir()} data-testid="equipe-excluir" style={{ ...btnGhost, color: RED, borderColor: RED }}>🗑️ Excluir</button>
+                  <button disabled={busy} onClick={() => setConfirmExcluir(true)} data-testid="equipe-excluir" style={btnDel}><Trash2 size={15} strokeWidth={2} aria-hidden /> Excluir</button>
                   <AjudaCampo chave="pm.equipe.excluir" />
                 </span>
               )}
-              <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setEdit(null)} style={btnGhost}>Cancelar</button>
-              <button disabled={busy} onClick={salvar} style={btnPri}>{busy ? 'Salvando…' : (edit.id ? 'SALVAR' : 'CRIAR')}</button>
+              <div style={{ display: 'flex', gap: 'var(--ps-space-2)' }}>
+                <button onClick={() => setEdit(null)} style={btnGhost}>Cancelar</button>
+                <button disabled={busy} onClick={salvar} style={btnPri}>{busy ? 'Salvando…' : (edit.id ? 'SALVAR' : 'CRIAR')}</button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {confirmExcluir && edit && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir membro" style={overlay} onClick={() => setConfirmExcluir(false)}>
+          <div style={{ ...modal, maxWidth: 'var(--ps-formulario-max)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>Excluir {edit.nome ?? 'este membro'} da equipe?</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>
+              Ele sai da lista e deixa de contar na margem. A exclusão é rastreável (guarda quem excluiu e quando, reversível pela auditoria). Para afastamento temporário, use “Ativo” em vez de excluir.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+              <button disabled={busy} onClick={() => setConfirmExcluir(false)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy} onClick={() => void excluir()} style={btnDelSolido} data-testid="equipe-excluir-confirmar">Excluir</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {trazerOpen && (
+        <div style={overlay} onClick={() => setTrazerOpen(false)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 6px', color: TEXTO }}>Trazer pessoas da empresa</h2>
+            <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 12px' }}>
+              Selecione quem já usa o sistema na empresa para entrar na equipe da agência — sem redigitar.
+              Depois, defina o cargo e o custo/hora de cada pessoa (sem custo/hora a margem por job sai R$ 0).
+            </p>
+            {disp === null ? <div style={{ padding: 'var(--ps-space-5)', textAlign: 'center', color: TEXTM }}>Carregando usuários…</div>
+              : disp.length === 0 ? (
+                <div style={{ padding: 'var(--ps-space-5)', textAlign: 'center', color: TEXTM, background: FUNDO, border: `1px dashed ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)' }}>
+                  Todos os usuários da empresa já estão na equipe — ou ainda não há outros usuários. Use &quot;Novo membro&quot; para cadastrar alguém de fora do sistema.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 6, maxHeight: 320, overflow: 'auto' }}>
+                  {disp.map((u) => {
+                    const on = sel.has(u.id)
+                    return (
+                      <div key={u.id} role="button" tabIndex={0} onClick={() => toggleSel(u.id)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSel(u.id) } }}
+                        style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', padding: '10px 12px', cursor: 'pointer',
+                          border: `1px solid ${on ? DESTAQUE : BORDA}`, background: on ? 'rgba(200,148,26,0.10)' : SUPERF, borderRadius: 'var(--ps-raio-campo)' }}>
+                        <span aria-hidden style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? DESTAQUE : BORDA}`,
+                          background: on ? DESTAQUE : SUPERF, color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on ? <Check size={13} strokeWidth={3} /> : null}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, color: TEXTO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.full_name?.trim() || u.email || 'Sem nome'}</div>
+                          {u.email && u.full_name && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{u.email}</div>}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 14 }}>
+              <button onClick={() => setTrazerOpen(false)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy || sel.size === 0} onClick={() => void trazerSelecionados()} style={{ ...btnPri, opacity: busy || sel.size === 0 ? 0.6 : 1 }}>
+                {busy ? 'Trazendo…' : sel.size ? `Trazer ${sel.size} selecionada(s)` : 'Trazer selecionadas'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
-function Kpi({ l, v, sub, ajuda }: { l: string; v: string; sub?: string; ajuda: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}<AjudaCampo chave={ajuda} /></div>
-      <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
-      {sub && <div style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>{sub}</div>}
-    </div>
-  )
-}
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO }
 const rot: CSSProperties = { display: 'inline-flex', alignItems: 'center' }
-const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM, marginTop: 8 }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
-const modal: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 460, marginTop: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: SUPERF, color: TEXTO }
+const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 600, minHeight: 42 }
+const btnSec: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 40 }
+const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 40 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70, overflow: 'auto' }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 460, marginTop: 40, boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
