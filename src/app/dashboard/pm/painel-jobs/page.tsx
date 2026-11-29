@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
@@ -281,15 +282,8 @@ export default function PainelJobsPage() {
 
         {carregando ? <div className="py-16 text-center text-[color:var(--ps-texto-suave)]">Carregando…</div> : (
           <>
-            <section className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
-              {cartoes.map((c) => (
-                <div key={c.r} className={cartao}>
-                  <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60">{c.r}<AjudaCampo chave={c.a} /></div>
-                  <div className="mt-1 text-[24px] font-bold">{c.v}</div>
-                  {c.d && <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{c.d}</div>}
-                </div>
-              ))}
-            </section>
+            {/* RD-106: os 6 indicadores no kit FaixaKpi (tokens --ps-*). Os valores vêm de indicadores() inalterado. */}
+            <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
 
             {(insights || avisoIA) && (
               <section className={cartao + " mb-4 border-[#C8941A]/40"}>
