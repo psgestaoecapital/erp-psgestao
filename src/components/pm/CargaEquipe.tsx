@@ -26,7 +26,11 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
     let vivo = true
     void (async () => {
       const [eq, j, t, u, p, c] = await Promise.all([
-        supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa),
+        // excluido_em IS NULL: membro removido (soft-delete, fn_agency_equipe_excluir) não conta na capacidade
+        // nem aparece como "na equipe" — unifica a fonte com os KPIs e o estado-vazio da tela Equipe, que já
+        // filtram excluido_em. Sem isso, empresa só com membros removidos mostrava carga de "4 pessoas" enquanto
+        // os KPIs diziam 0 e o estado-vazio aparecia junto (divergência vista no PDCA aud8 de /dashboard/pm/equipe).
+        supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa).is('excluido_em', null),
         supabase.from('agency_jobs').select('id, status, responsavel_id, responsavel_nome, data_prazo, horas_estimadas, horas_realizadas, proposta_id, fee_id, contrato_id, created_at, updated_at')
           .eq('company_id', empresa).is('excluido_em', null).not('status', 'in', `(${SITUACOES_FIM.join(',')})`).limit(5000),
         supabase.from('agency_tarefas').select('job_id, status, responsavel_id, data_prazo, horas_estimadas, horas_realizadas')
