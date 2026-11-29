@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
 import { ATALHOS_HORAS, jobDoLink } from '@/lib/pm/apontamentoRapido'
+import { rotuloSituacao } from '@/lib/pm/meusTrabalhos'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
@@ -40,6 +41,12 @@ type AutoDia = { total: number; linhas: AutoLinha[] }
 // apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
 type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
 type Fechamento = { jobs: FechJob[]; total_sugerida: number }
+// Tempo POR ETAPA (relógio automático · fatia A/C · tela 135): tempo de calendário que os jobs passaram
+// em cada situação (entrada→saída de cada etapa), medido sem clique por fn_pm_tempo_etapa_pessoa a partir
+// das transições reais de agency_job_status_hist. Agrupado por etapa — mostra ONDE a hora é gasta. Só leitura;
+// a RPC já limita o não-admin a si mesmo (auth.uid()), LGPD.
+type TempoEtapaRow = { pessoa_id: string | null; pessoa_nome: string | null; status: string; n_intervalos: number; n_jobs: number; total_horas: number }
+type TempoEtapa = { status: string; total_horas: number; n_intervalos: number }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -61,6 +68,7 @@ export default function ApontamentoHorasPage() {
   const [ocultarRuido, setOcultarRuido] = useState(true)
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
+  const [tempoEtapa, setTempoEtapa] = useState<TempoEtapa[]>([])
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -107,6 +115,17 @@ export default function ApontamentoHorasPage() {
     const { data: fech } = await supabase.rpc('fn_pm_dia_fechamento', { p_company_id: empresa, p_user_id: null, p_data: null })
     const f = fech as { jobs?: FechJob[]; total_sugerida?: number } | null
     setFechamento(f ? { jobs: (f.jobs ?? []).map((j) => ({ ...j, horas_sugerida: Number(j.horas_sugerida ?? 0), ja_lancado: !!j.ja_lancado })), total_sugerida: Number(f.total_sugerida ?? 0) } : null)
+    // Tempo por etapa (tela 135, slice A/C): tempo de calendário por situação, medido sem clique. fn_pm_tempo_etapa_pessoa
+    // lê as transições reais (agency_job_status_hist) e já limita o não-admin a si mesmo (auth.uid()) — LGPD. Agrupa por etapa.
+    const { data: te } = await supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: null, p_ate: null, p_user_id: null })
+    const teLinhas = ((te as { linhas?: TempoEtapaRow[] } | null)?.linhas ?? [])
+    const mapaEtapa = new Map<string, TempoEtapa>()
+    for (const r of teLinhas) {
+      const cur = mapaEtapa.get(r.status) ?? { status: r.status, total_horas: 0, n_intervalos: 0 }
+      cur.total_horas += Number(r.total_horas ?? 0); cur.n_intervalos += Number(r.n_intervalos ?? 0)
+      mapaEtapa.set(r.status, cur)
+    }
+    setTempoEtapa(Array.from(mapaEtapa.values()).filter((e) => e.total_horas > 0).sort((a, b) => b.total_horas - a.total_horas))
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -329,6 +348,31 @@ export default function ApontamentoHorasPage() {
               <ShieldCheck size={12} strokeWidth={1.75} />
               <span>Você vê e confirma só o seu próprio dia. O tempo é medido pela sua atividade no sistema — nunca por captura de tela ou teclas.</span>
             </div>
+          </section>
+        )}
+        {/* Tempo POR ETAPA (relógio automático · tela 135 slice A/C): onde a hora é gasta, por situação, sem clique. */}
+        {!loading && (
+          <section data-testid="apont-tempo-etapa" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo por etapa (medido pelo sistema)</span>
+              <AjudaCampo chave="pm.apontamento.tempo_etapa" />
+            </div>
+            {tempoEtapa.length > 0 ? (
+              <div style={{ display: 'grid', gap: 6 }}>
+                {tempoEtapa.map((g) => (
+                  <div key={g.status} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }} data-testid={`apont-etapa-${g.status}`}>
+                    <span style={{ color: ESTRUT }}>{rotuloSituacao(g.status)}</span>
+                    <span style={{ display: 'flex', gap: 12, flexShrink: 0, alignItems: 'baseline', fontVariantNumeric: 'tabular-nums' }}>
+                      <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{g.n_intervalos} trecho(s)</span>
+                      <b>{g.total_horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
+                    </span>
+                  </div>
+                ))}
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>Tempo de calendário que os jobs passaram em cada etapa, pela entrada e saída de cada situação — sem você clicar. Ajuda a ver onde a hora é gasta.</span>
+              </div>
+            ) : (
+              <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nenhum tempo por etapa ainda. Assim que os jobs mudarem de situação (em produção → em aprovação → concluído), o tempo em cada etapa aparece aqui sozinho.</div>
+            )}
           </section>
         )}
         {!loading && linhasVis.length > 0 && (
