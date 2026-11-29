@@ -434,7 +434,7 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px clamp(14px,4vw,36px)' }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
           <span style={{ width: 42, height: 42, borderRadius: 12, background: '#F3E6C9', color: DOURADO, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><PackageOpen size={22} /></span>
           <div>

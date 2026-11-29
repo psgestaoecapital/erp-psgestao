@@ -199,7 +199,7 @@ export default function PainelJobsPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ps-fundo)] px-4 py-6 text-[color:var(--ps-estrutura)] print:bg-white">
-      <div className="mx-auto max-w-[1200px]">
+      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">🏭 P&amp;M · Relatórios</div>
