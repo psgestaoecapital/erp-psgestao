@@ -2,6 +2,9 @@
 // P&M · Social mínimo — Calendário de publicações (CEO 03/10). Semana ou mês, no fuso de São Paulo, com cliente, redes,
 // situação e o job de cada post. Celular primeiro: a semana vira lista por dia; o mês vira grade compacta com pontos e
 // a lista do dia tocado. Tocar num post abre o planejamento dele com o post aberto. "?" em todo campo.
+// RD-106 (CEO 28/11) — fatia 1: cabeçalho, barra de filtros, navegação e estados vazios em tokens --ps-* do padrão de
+// tela no banco. A grade/chips e as CORES DE STATUS do post (azul/verde/dourado: BORDA/PONTO) ficam para a fatia de
+// design de status — não são tocadas aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -18,8 +21,8 @@ import {
 type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null };
 type Visao = "semana" | "mes";
 
-const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[13.5px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const rot = "mb-1 flex items-center text-[11.5px] font-semibold text-[#3D2314]/75";
+const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
+const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]";
 const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[#3D2314]/30", em_producao: "border-l-[#1F4E8C]", em_aprovacao: "border-l-[#C8941A]", concluida: "border-l-[#2F5A1F]", publicado: "border-l-[#3D2314]" };
 const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[#3D2314]/30", em_producao: "bg-[#1F4E8C]", em_aprovacao: "bg-[#C8941A]", concluida: "bg-[#2F5A1F]", publicado: "bg-[#3D2314]" };
 
@@ -117,27 +120,27 @@ export default function CalendarioPage() {
     );
   };
 
-  if (!empresa) return <div className="min-h-screen bg-[#FAF7F2] p-8 text-[13px] text-[#3D2314]/70">Selecione uma empresa no topo.</div>;
+  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>;
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] px-4 pb-20 pt-4 text-[#3D2314] md:px-6 md:pt-6" data-testid="calendario-page">
+    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-20 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="calendario-page">
       <div className="mx-auto max-w-7xl">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><CalendarDays size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[26px] font-medium leading-tight">Calendário</h1>
-            <p className="text-[13px] text-[#3D2314]/60">Tudo o que vai ao ar, de todos os clientes — e o job de cada post.</p>
+            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarDays size={13} /> P&amp;M · Social</div>
+            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Calendário</h1>
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Tudo o que vai ao ar, de todos os clientes — e o job de cada post.</p>
           </div>
           <SocialNav ativo="calendario" />
         </header>
 
-        <div className="mb-3 grid grid-cols-2 gap-3 rounded-2xl border border-[#3D2314]/10 bg-white p-3 md:grid-cols-4">
+        <div className="mb-3 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 md:grid-cols-4">
           <div>
             <span className={rot}>Visão<AjudaCampo chave="pm.calendario.visao" /></span>
-            <div className="inline-flex w-full rounded-xl border border-[#3D2314]/15 bg-[#FAF7F2] p-0.5" role="radiogroup">
+            <div className="inline-flex w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-borda)] p-0.5" role="radiogroup">
               {(["semana", "mes"] as Visao[]).map((v) => (
                 <button key={v} role="radio" aria-checked={visao === v} onClick={() => { setVisao(v); setDiaSel(ref); }} data-testid={`calendario-visao-${v}`}
-                  className={`flex-1 rounded-lg px-3 py-1.5 text-[13px] font-medium ${visao === v ? "bg-[#3D2314] text-[#F5E6C8]" : "text-[#3D2314]/70"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
+                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-white" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
               ))}
             </div>
           </div>
@@ -157,15 +160,15 @@ export default function CalendarioPage() {
 
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <button onClick={() => andar(-1)} className="rounded-full border border-[#3D2314]/15 bg-white p-2 hover:bg-[#3D2314]/5" aria-label="anterior" data-testid="calendario-anterior"><ChevronLeft size={16} /></button>
-            <button onClick={() => andar(1)} className="rounded-full border border-[#3D2314]/15 bg-white p-2 hover:bg-[#3D2314]/5" aria-label="próximo" data-testid="calendario-proximo"><ChevronRight size={16} /></button>
-            <button onClick={() => { setRef(hoje); setDiaSel(hoje); }} className="ml-1 rounded-full border border-[#3D2314]/15 bg-white px-3 py-1.5 text-[12.5px] font-medium">Hoje</button>
+            <button onClick={() => andar(-1)} className="rounded-full border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-2 hover:bg-[var(--ps-borda)]" aria-label="anterior" data-testid="calendario-anterior"><ChevronLeft size={16} /></button>
+            <button onClick={() => andar(1)} className="rounded-full border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-2 hover:bg-[var(--ps-borda)]" aria-label="próximo" data-testid="calendario-proximo"><ChevronRight size={16} /></button>
+            <button onClick={() => { setRef(hoje); setDiaSel(hoje); }} className="ml-1 rounded-full border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium">Hoje</button>
           </div>
-          <div className="text-right text-[14px] font-medium capitalize" data-testid="calendario-titulo">{titulo}</div>
+          <div className="text-right text-[length:var(--ps-fs-sm)] font-medium capitalize" data-testid="calendario-titulo">{titulo}</div>
         </div>
 
-        <div className="mb-3 flex flex-wrap items-center gap-3 text-[11px] text-[#3D2314]/60">
-          <span className="inline-flex items-center font-semibold uppercase tracking-wide text-[#3D2314]/50">Legenda<AjudaCampo chave="pm.calendario.legenda" /></span>
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+          <span className="inline-flex items-center font-semibold uppercase tracking-wide text-[color:var(--ps-texto-suave)]">Legenda<AjudaCampo chave="pm.calendario.legenda" /></span>
           {STATUS_POST.map((s) => <span key={s.v} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-full ${PONTO[s.v]}`} /> {s.l}</span>)}
           <span className="ml-auto inline-flex items-center">{loading ? "carregando…" : `${posts.length} post(s)`}<AjudaCampo chave="pm.calendario.total_posts" /></span>
         </div>
@@ -250,8 +253,8 @@ export default function CalendarioPage() {
         )}
 
         {!loading && !posts.length && (
-          <div className="mt-4 rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-6 text-center text-[13px] text-[#3D2314]/60" data-testid="calendario-vazio">
-            Nenhum post neste período. <Link href="/dashboard/pm/planejamento" className="font-medium text-[#C8941A] underline">Abrir o planejamento</Link>
+          <div className="mt-4 rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]" data-testid="calendario-vazio">
+            Nenhum post neste período. <Link href="/dashboard/pm/planejamento" className="font-medium text-[color:var(--ps-destaque)] underline">Abrir o planejamento</Link>
           </div>
         )}
       </div>
