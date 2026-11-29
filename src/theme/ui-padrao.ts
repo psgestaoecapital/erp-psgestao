@@ -71,6 +71,15 @@ function mesclar(base: UiPadraoTokens, over: Partial<UiPadraoTokens> | null | un
   }
 }
 
+// Monta a cadeia de font-family a partir do nome do token, terminando sempre numa família genérica segura.
+// Cita o nome quando tem espaço/caractere não-identificador (um único family-name válido no CSS).
+function familiaComGenerico(nome: string): string {
+  const limpo = (nome ?? '').trim()
+  if (!limpo) return 'system-ui, sans-serif'
+  const primeiro = /^[a-zA-Z][a-zA-Z0-9-]*$/.test(limpo) ? limpo : `"${limpo.replace(/"/g, '\\"')}"`
+  return `${primeiro}, system-ui, sans-serif`
+}
+
 // Publica os tokens como variáveis CSS --ps-* no <html>. NÃO toca --bg-*/--input-*/--green etc. (namespace isolado).
 export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void {
   if (typeof document === 'undefined') return
@@ -94,9 +103,11 @@ export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void 
   s('--ps-amarelo', t.semaforo.amarelo)
   s('--ps-vermelho', t.semaforo.vermelho)
 
-  // Fontes
-  s('--ps-font-title', t.fontes.titulo)
-  s('--ps-font-body', t.fontes.texto)
+  // Fontes — sempre com família genérica no fim da cadeia: se a fonte nomeada não estiver carregada/instalada
+  // (ex.: Plus Jakarta Sans sem next/font em Windows), o navegador cai em system-ui/sans-serif, nunca no serifado
+  // padrão (Times New Roman). Nome com espaço é citado para ser um único family-name válido. (RD-106, causa raiz nº1)
+  s('--ps-font-title', familiaComGenerico(t.fontes.titulo))
+  s('--ps-font-body', familiaComGenerico(t.fontes.texto))
   Object.entries(t.fontes.tamanhos).forEach(([k, v]) => s(`--ps-fs-${k}`, `${v}px`))
 
   // Espaçamento (escala)
