@@ -246,9 +246,11 @@ export default function EquipePage() {
             </div>
             {/* Z2 item (1): custo/hora REAL vindo da folha (salário + encargos ÷ horas), origem visível. */}
             {edit.id && (() => {
-              const s = sugestoesFolha.get(edit.id)
+              const eid = edit?.id
+              if (!eid) return null
+              const s = sugestoesFolha.get(eid)
               if (!s) return null
-              const jaIgual = Math.abs(moedaParaNumero(custoHoraTxt) - s.custoHora) < 0.005
+              const jaIgual = Math.abs((moedaParaNumero(custoHoraTxt) ?? 0) - s.custoHora) < 0.005
               return (
                 <div data-testid="sugestao-folha" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', flexWrap: 'wrap', background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
                   <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, flex: 1, minWidth: 180 }}>
