@@ -18,6 +18,8 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
+import { BriefingContexto } from '@/components/pm/BriefingContexto'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 
 const STATUS: Record<string, { l: string; cls: string }> = {
   novo: { l: 'Novo', cls: 'bg-[#FFF3D6] text-[#6B4A0E]' },
@@ -153,8 +155,9 @@ export default function BriefingsPage() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
 
   const kpis = useMemo(() => ({
-    total: briefings.length,
-    pendentes: briefings.filter((b) => b.status === 'novo').length,
+    // Abertos = ainda em andamento (novo ou em análise), antes de aprovar ou virar job.
+    abertos: briefings.filter((b) => ['novo', 'em_analise'].includes(b.status)).length,
+    aprovados: briefings.filter((b) => b.status === 'aprovado').length,
     viraramJob: briefings.filter((b) => b.status === 'virou_job').length,
   }), [briefings])
 
@@ -262,14 +265,14 @@ export default function BriefingsPage() {
           <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
         </header>
 
-        <div className="mb-4 grid grid-cols-3 gap-2">
-          {([['Briefings', kpis.total, 'pm.briefing.kpi_total'], ['Pendentes', kpis.pendentes, 'pm.briefing.kpi_pendentes'], ['Viraram job', kpis.viraramJob, 'pm.briefing.kpi_viraram_job']] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
-              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[length:var(--ps-fs-lg)] font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Abertos', valor: String(kpis.abertos), ajudaChave: 'pm.briefing.kpi_abertos' },
+            { rotulo: 'Aprovados', valor: String(kpis.aprovados), ajudaChave: 'pm.briefing.kpi_aprovados' },
+            { rotulo: 'Viraram job', valor: String(kpis.viraramJob), ajudaChave: 'pm.briefing.kpi_viraram_job' },
+          ]}
+        />
 
         {/* #5461 · abas: o que foi vendido (Disponível) × o que já virou briefing (Realizado). */}
         <div className="mb-3 flex items-center gap-1 border-b border-[color:var(--ps-borda)]">
@@ -353,9 +356,10 @@ export default function BriefingsPage() {
 
       {novo && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-0 sm:p-4" onClick={fechar}>
-          <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
+          <div className="min-h-full w-full bg-white p-5 sm:mt-8 sm:min-h-0 sm:max-w-5xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()} data-testid="briefing-modal">
             <h2 className="mb-3 text-[19px] font-medium">{editId ? 'Briefing' : 'Novo briefing'}</h2>
-            <div className="space-y-3">
+            <div className="flex flex-col gap-4 lg:flex-row">
+            <div className="space-y-3 lg:min-w-0 lg:flex-1">
               {!editId && (
                 <div className="rounded-xl border border-[#C8941A]/40 bg-[#FFFCF5] p-3" data-ajuda="pm.briefing.da_conversa">
                   <div className="flex items-center justify-between gap-2">
@@ -411,6 +415,10 @@ export default function BriefingsPage() {
                 <label className="block"><span className={rot}>Referências<AjudaCampo chave="pm.briefing.referencias" /></span>
                   <input className={inp} value={form.referencias} onChange={(e) => setForm({ ...form, referencias: e.target.value })} placeholder="links, exemplos" data-testid="briefing-referencias" /></label>
               </div>
+            </div>
+            <aside className="lg:w-80 lg:flex-none">
+              <BriefingContexto clienteId={form.cliente_id || null} clienteNome={form.cliente_nome} empresa={empresa} />
+            </aside>
             </div>
             <div className="sticky bottom-0 mt-4 flex justify-end gap-2 bg-white pt-2">
               <button onClick={fechar} className="rounded-xl border border-[#3D2314]/15 px-4 py-2 text-[13px]">Cancelar</button>
