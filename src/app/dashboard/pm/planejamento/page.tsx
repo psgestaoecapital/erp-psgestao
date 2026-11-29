@@ -14,6 +14,7 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
+import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
 import {
   STATUS_PLANEJAMENTO, dataBR, hojeSP, inicioDoMes, mensagemErro, quandoBR, rotuloMes, siglaRede, statusPlanejamento, statusPost,
@@ -303,14 +304,15 @@ export default function PlanejamentoPage() {
           <div className="col-span-2 self-center text-[length:var(--ps-fs-xs)] capitalize text-[color:var(--ps-texto-suave)] sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([["Planejamentos", kpis.planos, "pm.planejamento.kpi_planejamentos"], ["Posts", kpis.posts, "pm.planejamento.kpi_posts"], ["Em aprovação", kpis.aprov, "pm.planejamento.kpi_em_aprovacao"], ["Viraram job", kpis.jobs, "pm.planejamento.kpi_viraram_job"]] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
-              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[22px] font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: "Planejamentos", valor: String(kpis.planos), ajudaChave: "pm.planejamento.kpi_planejamentos" },
+            { rotulo: "Posts", valor: String(kpis.posts), ajudaChave: "pm.planejamento.kpi_posts" },
+            { rotulo: "Em aprovação", valor: String(kpis.aprov), ajudaChave: "pm.planejamento.kpi_em_aprovacao" },
+            { rotulo: "Viraram job", valor: String(kpis.jobs), ajudaChave: "pm.planejamento.kpi_viraram_job" },
+          ]}
+        />
 
         {loading ? <div className="p-10 text-center text-[13px] text-[#3D2314]/55">Carregando…</div>
           : planos.length === 0 ? (
