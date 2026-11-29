@@ -40,9 +40,42 @@ type Rateio = {
   nao_classificado: { n: number; valor: number }
   clientes: ClienteRateio[]
 }
+// Z2 item 2 (CEO 28/11 · receita REAL por entrega): fee mensal repartido por serviço/entrega, reconciliado com o MRR.
+type ReceitaLinha = {
+  contrato_id: string
+  cliente_nome: string
+  servico: string
+  tipo_servico: string | null
+  quantidade_contratada: number | null
+  valor_unitario: number | null
+  unidade: string | null
+  base_rateio: 'valor_contratado' | 'quantidade' | 'igual' | 'contrato_sem_itens'
+  participacao_pct: number
+  receita_item: number
+  entregas: number
+  receita_por_entrega: number | null
+  situacao: 'ok' | 'sem_entrega'
+}
+type ReceitaEntrega = {
+  ok: boolean
+  erro?: string
+  periodo_ref: string
+  mrr_total: number
+  receita_total: number
+  n_entregas: number
+  reconcilia: boolean
+  linhas: ReceitaLinha[]
+}
+const BASE_LABEL: Record<ReceitaLinha['base_rateio'], string> = {
+  valor_contratado: 'Por valor contratado',
+  quantidade: 'Por quantidade',
+  igual: 'Por igual',
+  contrato_sem_itens: 'Contrato sem itens',
+}
 
 const hoje = new Date()
 const anoAtual = hoje.getFullYear()
+const mesAtual = `${anoAtual}-${String(hoje.getMonth() + 1).padStart(2, '0')}`
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 
 export default function RentabilidadePage() {
@@ -54,6 +87,12 @@ export default function RentabilidadePage() {
   const [dados, setDados] = useState<Rateio | null>(null)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+
+  // Seção "Receita por entrega" (Z2 item 2): mês de referência próprio (o fee é mensal).
+  const [mes, setMes] = useState(mesAtual)
+  const [rDados, setRDados] = useState<ReceitaEntrega | null>(null)
+  const [rLoading, setRLoading] = useState(false)
+  const [rErro, setRErro] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa || !ini || !fim) return
@@ -76,6 +115,28 @@ export default function RentabilidadePage() {
   }, [empresa, ini, fim])
 
   useEffect(() => { carregar() }, [carregar])
+
+  const carregarReceita = useCallback(async () => {
+    if (!empresa || !mes) return
+    setRLoading(true); setRErro(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_receita_por_entrega', {
+        p_company_id: empresa, p_periodo_ref: `${mes}-01`,
+      })
+      if (error) { console.error('receita-entrega: falha na RPC fn_pm_receita_por_entrega', error); setRErro('Não foi possível calcular a receita por entrega. Tente novamente.'); setRDados(null); return }
+      const r = data as ReceitaEntrega
+      if (!r?.ok) {
+        setRErro(r?.erro === 'sem_acesso'
+          ? 'Você não tem permissão para ver receita/margem nesta empresa.'
+          : 'Não foi possível calcular a receita por entrega.')
+        setRDados(null); return
+      }
+      setRDados(r)
+    } catch (e: any) { console.error('receita-entrega: erro ao calcular', e); setRErro('Não foi possível calcular a receita por entrega. Tente novamente.'); setRDados(null) }
+    finally { setRLoading(false) }
+  }, [empresa, mes])
+
+  useEffect(() => { carregarReceita() }, [carregarReceita])
 
   const unidade = dados?.base_unidade === 'horas' ? 'horas' : 'receita'
   const totalRateado = useMemo(
@@ -198,6 +259,102 @@ export default function RentabilidadePage() {
           )}
         </>
       )}
+
+      {/* ───────── Z2 item 2: RECEITA POR ENTREGA ───────── */}
+      <section style={{ marginTop: 'var(--ps-space-6)', borderTop: '1px solid var(--ps-borda)', paddingTop: 'var(--ps-space-5)' }}>
+        <div style={{ marginBottom: 'var(--ps-space-3)' }}>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', margin: 0 }}>Receita por entrega</h2>
+          <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>
+            O fee mensal de cada contrato recorrente repartido entre os serviços contratados e, dentro de cada serviço,
+            entre as entregas do mês. A soma fecha com o MRR — é o lado receita da margem por entrega.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end" style={{ gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-4)' }}>
+          <label style={{ ...label, flexWrap: 'wrap', gap: 8 }}>
+            <span className="flex items-center" style={{ gap: 4 }}>
+              Mês de referência <AjudaCampo chave="pm.receita_entrega.mes" rota={ROTA} />
+            </span>
+            <input type="month" aria-label="Mês de referência" value={mes} onChange={e => setMes(e.target.value)} style={inputS} />
+          </label>
+        </div>
+
+        {rErro && <div style={{ marginBottom: 'var(--ps-space-4)' }}><ErroAmigavel titulo="Não foi possível calcular a receita por entrega" descricao={rErro} aoTentar={() => void carregarReceita()} /></div>}
+        {rLoading && <div style={{ color: TEXTM, padding: 'var(--ps-space-3)' }}>Calculando…</div>}
+
+        {rDados && !rLoading && (
+          <>
+            <FaixaKpi
+              itens={[
+                { rotulo: 'Receita recorrente (MRR)', valor: brl(rDados.mrr_total), ajudaChave: 'pm.receita_entrega.mrr' },
+                {
+                  rotulo: 'Receita distribuída',
+                  valor: <span style={{ color: rDados.reconcilia ? 'var(--ps-texto)' : VERMELHO }}>{brl(rDados.receita_total)}</span>,
+                  apoio: rDados.reconcilia ? 'Reconciliada com o MRR' : 'Não reconciliou — verifique',
+                  ajudaChave: 'pm.receita_entrega.receita_total',
+                },
+                { rotulo: 'Entregas no mês', valor: num(rDados.n_entregas), ajudaChave: 'pm.receita_entrega.n_entregas' },
+              ]}
+            />
+
+            {rDados.linhas.length === 0 ? (
+              <EstadoVazio
+                titulo="Nenhum contrato recorrente ativo no mês"
+                descricao="A receita por entrega aparece quando a empresa tem contratos recorrentes ativos (com fee mensal) no mês escolhido. Cadastre o contrato e o escopo (serviços) para repartir a receita por serviço e por entrega."
+                acao={(
+                  <Link href="/dashboard/pm/contratos" style={{ background: 'var(--ps-estrutura)', color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
+                    Ir para Contratos
+                  </Link>
+                )}
+              />
+            ) : (
+              <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+                  <thead>
+                    <tr style={{ background: 'var(--ps-fundo)' }}>
+                      <th style={th()}>Cliente <AjudaCampo chave="pm.receita_entrega.cliente" rota={ROTA} /></th>
+                      <th style={th()}>Serviço / Entrega <AjudaCampo chave="pm.receita_entrega.servico" rota={ROTA} /></th>
+                      <th style={th()}>Base do rateio <AjudaCampo chave="pm.receita_entrega.base" rota={ROTA} /></th>
+                      <th style={th('right')}>Receita do serviço <AjudaCampo chave="pm.receita_entrega.receita_item" rota={ROTA} alinhar="fim" /></th>
+                      <th style={th('right')}>Entregas <AjudaCampo chave="pm.receita_entrega.entregas" rota={ROTA} alinhar="fim" /></th>
+                      <th style={th('right')}>Receita por entrega <AjudaCampo chave="pm.receita_entrega.receita_por_entrega" rota={ROTA} alinhar="fim" /></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rDados.linhas.map((l, i) => (
+                      <tr key={`${l.contrato_id}-${l.servico}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                        <td style={td()}>{l.cliente_nome}</td>
+                        <td style={td()}>
+                          {l.servico}
+                          {l.quantidade_contratada != null && (
+                            <span style={{ color: TEXTM }}> · {num(l.quantidade_contratada)}{l.unidade ? ` ${l.unidade}` : ''}/mês</span>
+                          )}
+                        </td>
+                        <td style={td()}><span style={{ color: TEXTM }}>{BASE_LABEL[l.base_rateio]}</span></td>
+                        <td style={td('right')}>{brl(l.receita_item)}</td>
+                        <td style={td('right')}>{num(l.entregas)}</td>
+                        <td style={td('right')}>
+                          {l.receita_por_entrega != null
+                            ? brl(l.receita_por_entrega)
+                            : <span style={{ color: TEXTM }} title="Sem entrega medida no mês (dados insuficientes)">—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                      <td style={td()} colSpan={3}>Total ({rDados.linhas.length} linha(s))</td>
+                      <td style={td('right')}>{brl(rDados.receita_total)}</td>
+                      <td style={td('right')}>{num(rDados.n_entregas)}</td>
+                      <td style={td('right')}>—</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
     </PaginaPremium>
   )
 }
