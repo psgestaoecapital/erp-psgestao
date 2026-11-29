@@ -24,7 +24,14 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 
 type JobOpt = { id: string; titulo: string; numero: string | null }
 type MembroOpt = { id: string; nome: string; custo_hora: number | null }
-type Linha = { id: string; job_id: string | null; data: string; horas: number; descricao: string | null; custo_total: number | null; user_id: string | null; etapa_tipo?: string | null }
+type Linha = { id: string; job_id: string | null; data: string; horas: number; descricao: string | null; custo_total: number | null; user_id: string | null; etapa_tipo?: string | null; origem?: string | null; confianca?: string | null }
+// Relógio automático (fatia D): a procedência da hora lançada vira etiqueta na tabela. O rótulo é em
+// linguagem do usuário; a confiança (alta/media/baixa) vira dica no título da etiqueta. Fonte: colunas
+// agency_timesheet.origem/confianca (migration 20261130223145, já na main).
+const ORIGEM_ROTULO: Record<string, string> = { sistema: 'pelo sistema', conector: 'por conector', confirmada: 'confirmada', manual: 'manual' }
+const CONFIANCA_ROTULO: Record<string, string> = { alta: 'confiança alta', media: 'confiança média', baixa: 'confiança baixa' }
+const origemLabel = (o?: string | null) => ORIGEM_ROTULO[o ?? 'manual'] ?? (o ?? 'manual')
+const confiancaLabel = (c?: string | null) => CONFIANCA_ROTULO[c ?? 'alta'] ?? (c ?? 'alta')
 // Relógio automático (fatia A): tempo medido sem clique, origem = 'sistema' (fatia D).
 type AutoLinha = { pessoa_id: string | null; pessoa_nome: string | null; job_id: string | null; numero: string | null; titulo: string | null; horas: number; origem: string }
 type AutoDia = { total: number; linhas: AutoLinha[] }
@@ -58,7 +65,7 @@ export default function ApontamentoHorasPage() {
     const [j, e, t, c] = await Promise.all([
       supabase.from('agency_jobs').select('id, titulo, numero').eq('company_id', empresa).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_equipe').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
-      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
+      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
       carregarCustosEquipe(supabase, empresa),
     ])
     // LGPD (20261005180000): custo por apontamento é custo por pessoa — só quem vê salário recebe (fn_pm_timesheet_custos)
@@ -347,7 +354,7 @@ export default function ApontamentoHorasPage() {
           ) : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SURF }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 520 }}>
-                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
+                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th><Th><span style={THWRAP}>Origem <AjudaCampo chave="pm.apontamento.col_origem" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
                 <tbody>
                   {linhasVis.map((l) => {
                     const job = l.job_id ? jobMap.get(l.job_id) : undefined
@@ -360,6 +367,7 @@ export default function ApontamentoHorasPage() {
                         : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>
                       <Td>{l.etapa_tipo ?? '—'}</Td>
                       <Td>{Number(l.horas).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h{ruido && <span style={{ marginLeft: 6, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 7px' }}>ruído</span>}</Td>
+                      <Td><span title={confiancaLabel(l.confianca)} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{origemLabel(l.origem)}</span></Td>
                       {podeVerCusto && <Td style={{ color: GREEN, fontWeight: 600 }}>{brl(Number(l.custo_total ?? 0))}</Td>}
                       <Td style={{ color: TEXTM }}>{l.descricao ?? ''}</Td>
                       <Td><button type="button" onClick={() => void excluir(l)} disabled={busy} data-testid={`apont-excluir-${l.id}`} title="Excluir lançamento" style={btnDel}>Excluir</button></Td>
