@@ -440,7 +440,13 @@ Responda a cada rodada com ENTREGUE / EM TESTE / PRÓXIMO até zerar a lista.
   em até 3 toques; (3) a tela aparece no menu do banco e em `system_screens` (entrega só conta se o usuário a enxerga); (4) nomes e
   fluxo próprios, nada decalcado de concorrente; (5) funciona no celular; (6) teste do caminho principal como usuário real.
 
-# Auditor PDCA — nota 95 = o usuário faz o trabalho SOZINHO (CEO 06/11, PERMANENTE) — vale para TODOS os auditores
+# Auditor PDCA — nota 95 = o usuário faz o trabalho SOZINHO (CEO 06/11, PERMANENTE)
+> **SUPERSEDIDA pela decisão do CEO de 29/11/2026:** os três ex-auditores viraram **DESENVOLVEDORES** e esta seção
+> **não vale mais para eles** — `auditor_pdca_1` = **Dev 2**, `auditor_pdca_2` = **Dev 4**, `aud8claudeps` = **Dev 6**.
+> Eles pegam só tarefa da própria caixa (de `eng_chefe` ou `ceo`): **não auditam, não dão nota e não abrem tarefa para
+> outro Code.** A **auditoria profunda (Gold/PDCA, nota, selo `auditada_ok`) passou a ser do Eng. Chefe.** O texto abaixo
+> fica só como histórico da doutrina de auditoria enquanto o Eng. Chefe não publica a versão nova.
+
 Origem: nas visitas aos clientes (Pdois no P&M; Tryo/FC no Hub) o sistema foi achado **confuso e pouco intuitivo**, e
 55 de 58 telas aprovadas tinham nota exatamente 95. A nota tinha virado "não achei gap técnico". A partir de agora ela
 mede **jornada de usuário real**. Vale para `auditor_pdca_1`, `auditor_pdca_2`, `aud8claudeps` e qualquer auditor novo,
