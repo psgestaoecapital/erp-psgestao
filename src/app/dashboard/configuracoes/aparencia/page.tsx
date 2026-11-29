@@ -22,9 +22,23 @@ type CoresTela = {
   texto_suave?: string
   borda?: string
   estrutura?: string
+  graficos?: string[]
 }
 
 type Conjunto = { id: string; nome: string; descricao: string; cores: CoresTela }
+
+// Paletas de gráfico (8 séries). PS = padrão do banco; Sóbria = tons neutros; Viva = cores fortes para dashboards.
+const GRAFICOS_PS = UI_PADRAO_DEFAULT.cores.graficos
+type Paleta = { id: string; nome: string; cores: string[] }
+const PALETAS: Paleta[] = [
+  { id: 'ps', nome: 'PS', cores: GRAFICOS_PS },
+  { id: 'sobria', nome: 'Sóbria', cores: ['#4B5563', '#6B7280', '#9CA3AF', '#8B7D6B', '#A8A29E', '#78716C', '#57534E', '#B0A89E'] },
+  { id: 'viva', nome: 'Viva', cores: ['#2563EB', '#DB2777', '#16A34A', '#D97706', '#7C3AED', '#0891B2', '#DC2626', '#CA8A04'] },
+]
+function mesmaPaleta(a: string[] | undefined, b: string[]): boolean {
+  if (!a || a.length < 8) return false
+  return b.every((c, i) => (a[i] ?? '').toLowerCase() === c.toLowerCase())
+}
 
 const BRANCO: CoresTela = { fundo: '#FFFFFF', superficie: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }
 const TEXTO_PADRAO = UI_PADRAO_DEFAULT.cores.texto // #2A1E16
@@ -74,6 +88,8 @@ function aplicarCoresLocais(c: CoresTela | null) {
     const v = c?.[k] ?? seed
     if (v) root.style.setProperty(VAR[k], v)
   }
+  const graficos = c?.graficos && c.graficos.length > 0 ? c.graficos : GRAFICOS_PS
+  graficos.slice(0, 8).forEach((cor, i) => root.style.setProperty(`--ps-grafico-${i + 1}`, cor))
 }
 
 function mesmoConjunto(a: CoresTela | null, b: CoresTela): boolean {
@@ -85,16 +101,19 @@ export default function AparenciaPage() {
   const { userId } = useUsuario()
   const [selId, setSelId] = useState<string>('branco')
   const [livre, setLivre] = useState<{ fundo: string; icone: string; destaque: string }>({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' })
+  const [graficos, setGraficos] = useState<string[]>([...GRAFICOS_PS])
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [sujo, setSujo] = useState(false)
   const [salvo, setSalvo] = useState(false)
 
-  // cores efetivas: conjunto pronto, ou cor livre (fundo/ícones/destaque sobre superfície branca)
+  // cores efetivas: conjunto pronto, ou cor livre (fundo/ícones/destaque sobre superfície branca); sempre com os gráficos
   const cores: CoresTela = useMemo(() => {
-    if (selId === 'custom') return { fundo: livre.fundo, superficie: '#FFFFFF', icone: livre.icone, destaque: livre.destaque }
-    return (CONJUNTOS.find((c) => c.id === selId) ?? CONJUNTOS[0]).cores
-  }, [selId, livre])
+    const base = selId === 'custom'
+      ? { fundo: livre.fundo, superficie: '#FFFFFF', icone: livre.icone, destaque: livre.destaque }
+      : (CONJUNTOS.find((c) => c.id === selId) ?? CONJUNTOS[0]).cores
+    return { ...base, graficos }
+  }, [selId, livre, graficos])
 
   const textoEf = cores.texto ?? TEXTO_PADRAO
   const razao = razaoContraste(textoEf, cores.fundo)
@@ -110,6 +129,7 @@ export default function AparenciaPage() {
           const achado = CONJUNTOS.find((p) => mesmoConjunto(c, p.cores))
           if (achado) setSelId(achado.id)
           else { setSelId('custom'); setLivre({ fundo: c.fundo ?? '#FFFFFF', icone: c.icone ?? '#C8941A', destaque: c.destaque ?? '#C8941A' }) }
+          if (Array.isArray(c.graficos) && c.graficos.length >= 8) setGraficos(c.graficos.slice(0, 8))
         }
       } catch { /* sem preferência → Branco PS */ } finally { if (vivo) setCarregando(false) }
     })()
@@ -123,6 +143,11 @@ export default function AparenciaPage() {
   const mudarLivre = (campo: 'fundo' | 'icone' | 'destaque', valor: string) => {
     setLivre((p) => ({ ...p, [campo]: valor })); setSelId('custom'); setSujo(true); setSalvo(false)
   }
+  const escolherPaleta = (p: Paleta) => { setGraficos([...p.cores]); setSujo(true); setSalvo(false) }
+  const mudarSerie = (i: number, valor: string) => {
+    setGraficos((g) => { const n = [...g]; n[i] = valor; return n }); setSujo(true); setSalvo(false)
+  }
+  const paletaAtual = PALETAS.find((p) => mesmaPaleta(graficos, p.cores))?.id ?? 'custom'
 
   async function salvar() {
     if (!userId || salvando || !contrasteOk) return
@@ -140,7 +165,7 @@ export default function AparenciaPage() {
     try {
       const { error } = await supabase.from('erp_usuario_preferencia')
         .upsert({ user_id: userId, cores: null, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
-      if (!error) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
+      if (!error) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...GRAFICOS_PS]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
     } finally { setSalvando(false) }
   }
 
@@ -228,6 +253,38 @@ export default function AparenciaPage() {
         ) : null}
       </section>
 
+      {/* Cores dos gráficos */}
+      <section style={{ ...cartao, marginBottom: 'var(--ps-space-5)' }}>
+        <div style={rot}>Cores dos gráficos<AjudaCampo chave="configuracoes.aparencia.cores" /></div>
+        <div style={{ marginTop: 'var(--ps-space-3)', display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+          {PALETAS.map((p) => {
+            const ativo = p.id === paletaAtual
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => escolherPaleta(p)}
+                aria-pressed={ativo}
+                style={{ cursor: 'pointer', border: `1px solid ${ativo ? 'var(--ps-destaque)' : 'var(--ps-borda)'}`, borderRadius: 'var(--ps-raio-botao)', padding: '8px 10px', background: 'var(--ps-superficie)', display: 'flex', alignItems: 'center', gap: 8, outline: ativo ? '2px solid var(--ps-destaque)' : 'none', outlineOffset: 2 }}
+              >
+                <span style={{ display: 'flex', gap: 2 }}>{p.cores.slice(0, 5).map((c, i) => <span key={i} style={{ width: 12, height: 12, borderRadius: 3, background: c }} />)}</span>
+                <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>{p.nome}</span>
+                {ativo ? <Check size={14} style={{ color: 'var(--ps-destaque)' }} /> : null}
+              </button>
+            )
+          })}
+        </div>
+        {/* cor livre por série (até 8) — coberto pelo "?" do cabeçalho via data-ajuda */}
+        <div data-ajuda="configuracoes.aparencia.cores" style={{ marginTop: 'var(--ps-space-4)', display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+          {graficos.slice(0, 8).map((cor, i) => (
+            <span key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <input type="color" value={cor} onChange={(e) => mudarSerie(i, e.target.value)} style={inputCor} aria-label={`Cor da série ${i + 1} dos gráficos`} />
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>Série {i + 1}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
       {/* Prévia ao vivo: mini BI */}
       <section style={{ ...cartao, marginBottom: 'var(--ps-space-5)' }}>
         <div style={{ ...rot, marginBottom: 'var(--ps-space-3)' }}>Prévia</div>
@@ -242,7 +299,7 @@ export default function AparenciaPage() {
           </div>
           <div style={{ marginTop: 'var(--ps-space-4)', display: 'flex', alignItems: 'flex-end', gap: 6, height: 72 }}>
             {[42, 68, 54, 90, 63, 78].map((h, i) => (
-              <span key={i} style={{ flex: 1, height: `${h}%`, borderRadius: '4px 4px 0 0', background: 'var(--ps-destaque)', opacity: 0.5 + i * 0.08 }} />
+              <span key={i} style={{ flex: 1, height: `${h}%`, borderRadius: '4px 4px 0 0', background: `var(--ps-grafico-${i + 1})` }} />
             ))}
           </div>
           <div style={{ marginTop: 'var(--ps-space-4)' }}>
