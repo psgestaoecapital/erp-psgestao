@@ -42,9 +42,7 @@ type Vis = 'dia' | 'semana' | 'mes'
 // Projetos (/dashboard/projetos/agenda, logo abaixo de Oportunidades) e no P&M. O `eyebrow`
 // troca só o rótulo de contexto; o conteúdo da ajuda "?" vem sempre das chaves pm.agenda.*
 // já publicadas (AJUDA_ROTA), então o "?" funciona igual nos dois pontos de montagem.
-// origemModulo (c301e811): a mesma agenda serve P&M e Hub. O dono passa o próprio módulo para que a reunião
-// nasça e seja listada no seu namespace (P&M = 'pm'); o default 'comercial' preserva o Comercial/Hub inalterados.
-export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origemModulo = 'comercial' }: { eyebrow?: string; origemModulo?: string } = {}) {
+export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { eyebrow?: string } = {}) {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
@@ -84,7 +82,7 @@ export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origemModulo
     if (quem === 'minha' && !uid) return
     let q = supabase.from('erp_agendamento')
       .select('id, titulo, data, hora_inicio, hora_fim, status, cliente_nome, responsavel_id, responsavel_nome, observacao, local, link_reuniao, dados')
-      .eq('company_id', empresa).eq('origem_modulo', origemModulo)
+      .eq('company_id', empresa).eq('origem_modulo', 'comercial')
       // defeito (Pdois · 01/10): evento excluído (soft delete) continuava aparecendo na agenda
       .is('excluido_em', null)
       // PDCA aud8 12/11 (critério f / RD-98 p1): a empresa DEMO acumula milhares de
@@ -103,7 +101,7 @@ export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origemModulo
     setLoading(false)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar a agenda. Tente de novo.')); return }
     setAgs((data as Ag[]) ?? [])
-  }, [empresa, range.de, range.ate, quem, uid, origemModulo])
+  }, [empresa, range.de, range.ate, quem, uid])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => {
@@ -216,7 +214,7 @@ export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origemModulo
       </div>
 
       {modal && empresa && (
-        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros} origemModulo={origemModulo}
+        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros}
           onClose={() => setModal(null)} onSaved={() => { setModal(null); void carregar() }} />
       )}
     </div>
@@ -350,8 +348,8 @@ function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]
   )
 }
 
-function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, origemModulo, onClose, onSaved }: {
-  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; origemModulo: string; onClose: () => void; onSaved: () => void
+function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, onClose, onSaved }: {
+  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; onClose: () => void; onSaved: () => void
 }) {
   const [titulo, setTitulo] = useState(ag?.titulo ?? '')
   const [data, setData] = useState(ag?.data ?? dataInicial)
@@ -398,7 +396,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
       onSaved(); return
     }
     const { error } = await supabase.rpc('fn_agendamento_criar', {
-      p_company_id: empresa, p_origem: origemModulo, p_titulo: titulo.trim(),
+      p_company_id: empresa, p_origem: 'comercial', p_titulo: titulo.trim(),
       p_cliente_id: lead?.erp_cliente_id ?? null, p_cliente_nome: lead ? (lead.empresa || lead.nome) : null,
       p_responsavel_id: responsavelId || uid, p_responsavel_nome: respNome ?? nomeUsuario,
       p_data: data, p_hora_inicio: hIni || null, p_hora_fim: hFim || null,
