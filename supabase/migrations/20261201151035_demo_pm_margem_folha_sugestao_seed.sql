@@ -137,3 +137,8 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'jobs_irrigados', v_jobs, 'fees', v_fees,
                             'jobs_ligados_fee', v_lig, 'novo_mes', v_novo, 'folha_membros', v_folha);
 END $function$;
+
+-- Guarda de superfície (check:fn-guards · revoke_anon): seed de DEMO roda só pelo fn_demo_reset
+-- (service_role). Sem rota pública; ACL viva = {postgres, service_role}. Reafirma explicitamente.
+REVOKE ALL ON FUNCTION public.fn_demo_seed_pm_margem(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_demo_seed_pm_margem(uuid) TO service_role;
