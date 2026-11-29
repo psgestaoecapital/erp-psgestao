@@ -12,6 +12,7 @@ import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import Modal from "@/components/ui/Modal";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
@@ -109,6 +110,10 @@ export default function PautaPage() {
   const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
   // briefing do job aberto (descricao montada pelo banco a partir do post): null = carregando; "" = sem briefing
   const [briefingJob, setBriefingJob] = useState<string | null>(null);
+  // RD-106: salvar visão por MODAL (sem window.prompt/confirm).
+  const [salvarVisaoOpen, setSalvarVisaoOpen] = useState(false);
+  const [visaoNome, setVisaoNome] = useState("");
+  const [visaoCompart, setVisaoCompart] = useState(false);
   const [frase, setFrase] = useState("");
   const [sugestaoIA, setSugestaoIA] = useState<{ filtros: FiltrosPauta; explicacao: string } | null>(null);
   const [prefCarregada, setPrefCarregada] = useState(false);
@@ -268,16 +273,19 @@ export default function PautaPage() {
   function trocarAba(a: string) { setAba(a); void salvarPreferencia(filtros, agrup, a); }
   function trocarAgrup(g: Agrupar) { setAgrup(g); void salvarPreferencia(filtros, g, aba); }
 
-  async function salvarVisao() {
+  // RD-106: abre o MODAL de salvar visão (sem window.prompt/confirm); o insert real é confirmarSalvarVisao().
+  function salvarVisao() { setVisaoNome(""); setVisaoCompart(false); setSalvarVisaoOpen(true); }
+  async function confirmarSalvarVisao() {
     if (!empresa) return;
-    const nome = window.prompt("Nome da visão (ex.: Atrasados da equipe):")?.trim();
+    const nome = visaoNome.trim();
     if (!nome) return;
-    const compartilhada = podeGerir && window.confirm("Compartilhar com a equipe? (OK = da equipe · Cancelar = só sua)");
+    const compartilhada = podeGerir && visaoCompart;
     const { data: nova, error } = await supabase.from("agency_visoes_pauta").insert({ company_id: empresa, nome, filtros: limparFiltros(rascunho), compartilhada, ordem: visoes.length })
       .select("id, nome, filtros, compartilhada, dono_id").single();
     if (error) { setErro(erroAmigavel(error, "Não foi possível salvar a visão.")); return; }
     const { data } = await supabase.from("agency_visoes_pauta").select("id, nome, filtros, compartilhada, dono_id").eq("company_id", empresa).is("excluido_em", null).order("ordem");
     setVisoes((data ?? []) as Visao[]);
+    setSalvarVisaoOpen(false);
     aplicar((nova as Visao).filtros, nova as Visao);
     setAviso({ texto: `Visão "${nome}" salva${compartilhada ? " para a equipe" : ""}. Use "Copiar link" para mandar a alguém.` });
   }
@@ -674,6 +682,33 @@ export default function PautaPage() {
           </div>
         </div>
       )}
+
+      <Modal
+        open={salvarVisaoOpen}
+        onClose={() => setSalvarVisaoOpen(false)}
+        title="Salvar como visão"
+        subtitle="Guarda o filtro atual para reabrir depois com um clique."
+        footer={<>
+          <button className={btn} onClick={() => setSalvarVisaoOpen(false)} data-testid="pauta-visao-cancelar">Cancelar</button>
+          <button className={btn} disabled={!visaoNome.trim()} onClick={() => void confirmarSalvarVisao()} data-testid="pauta-visao-salvar"><Star size={13} /> Salvar visão</button>
+        </>}
+      >
+        <div className="space-y-3">
+          <Campo texto="Nome da visão" ajuda="pm.pauta.visao_nome">
+            <input className={inp} value={visaoNome} autoFocus onChange={(e) => setVisaoNome(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && visaoNome.trim()) void confirmarSalvarVisao(); }}
+              placeholder="Ex.: Atrasados da equipe" data-testid="pauta-visao-nome" />
+          </Campo>
+          {podeGerir && (
+            <Campo texto="Compartilhamento" ajuda="pm.pauta.visao_compartilhar">
+              <label className="flex items-center gap-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">
+                <input type="checkbox" checked={visaoCompart} onChange={(e) => setVisaoCompart(e.target.checked)} data-testid="pauta-visao-compartilhar" />
+                Compartilhar com a equipe (quem é da equipe abre a pauta já filtrada)
+              </label>
+            </Campo>
+          )}
+        </div>
+      </Modal>
 
       {/* impressão: pauta por responsável, A4, preto e branco, agrupada por prazo */}
       <div className="hidden print:block" data-testid="pauta-impressao">
