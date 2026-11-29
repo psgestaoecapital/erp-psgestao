@@ -244,7 +244,7 @@ export default function ApontamentoHorasPage() {
                     </span>
                   </div>
                 ))}
-                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>Medido sem clique pelo tempo em produção e pela sua atividade (pausas acima de 30 min não contam). Vira hora lançada quando você confirmar o dia.</span>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>Medido sem clique pelo tempo em produção e pela sua atividade (pausas acima de 30 min não contam). É uma prévia para conferência — o lançamento das horas segue pelos campos abaixo.</span>
               </div>
             ) : (
               <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nada medido ainda hoje. O relógio liga sozinho quando um job entra em produção e você age nele — sem precisar iniciar o cronômetro.</div>
