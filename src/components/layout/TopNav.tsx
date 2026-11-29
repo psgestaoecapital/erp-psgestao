@@ -151,7 +151,7 @@ export default function TopNav() {
     // Celular 390px (auditor 24/10): o cabeçalho tem de caber na tela — antes alargava o shell para 404px e cortava o
     // "Sair". No celular: sem o texto "PS Gestão" (fica o selo PS), botões de 32px com folga de 4px e o logo da empresa
     // é o único item que encolhe (min-w-0). Do sm para cima, igual a antes.
-    <header className="sticky top-0 z-20 bg-[#FAF7F2] border-b border-[#3D2314]/10 h-14 px-3 sm:px-4 flex items-center justify-between gap-2 min-w-0" data-testid="topnav">
+    <header className="sticky top-0 z-20 border-b border-[#3D2314]/10 h-14 px-3 sm:px-4 flex items-center justify-between gap-2 min-w-0" style={{ background: 'var(--ps-fundo, #FFFFFF)' }} data-testid="topnav">
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <div className="md:hidden bg-[#3D2314] rounded-lg">
           <MobileDrawer />

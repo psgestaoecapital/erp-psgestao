@@ -12,6 +12,7 @@ import AvancoVertical from './AvancoVertical'
 import SaudeEsteira from './SaudeEsteira'
 import DiagnosticoEsteira from './DiagnosticoEsteira'
 import BarrasQualidadeVertical from './BarrasQualidadeVertical'
+import ProgressoValidadoVertical from './ProgressoValidadoVertical'
 import ProximasPublicacoes from './ProximasPublicacoes'
 import CronogramaHub from './CronogramaHub'
 import SaudeCodes from './SaudeCodes'
@@ -22,7 +23,7 @@ import { ConectarClaude, EsperandoOkCeo } from '@/components/dev/CanalPs'
 import {
   AUDITOR_CODE, AUDITOR_LEGENDA, AUDITOR_NOME, estadoAuditor, lerAuditor, type AuditorResumo,
   CODES_LINHA_FINAL, CODES_PRINCIPAIS, CODES_PAINEL, diaMes, diaSP, duracao, emAndamento, emTeste, entregues, estadoSessao, faixa,
-  esteira, fila, hora, intervaloDia, quando, resumoCode, ultimaResposta, type StatusCode,
+  esteira, fila, hora, intervaloDia, nomeCode, quando, resumoCode, ultimaResposta, type StatusCode,
   type Entrega, type Lease, type Mensagem, type Rotina,
 } from '@/lib/dev/painelCodes'
 
@@ -35,7 +36,7 @@ const COLS_MSG = 'id,para,assunto,status,pr_numero,resposta,arquivada,criado_em,
 const FILA_VISIVEL = 6
 
 type MainTeste = { verde: boolean | null; desde: string | null; spec_falha: string | null; run_url: string | null }
-type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null }
+type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null; nomes: Record<string, string> }
 
 export default function PainelCodes() {
   const [pode, setPode] = useState<boolean | null>(null)
@@ -59,7 +60,7 @@ export default function PainelCodes() {
   const carregar = useCallback(async () => {
     const desde = new Date(Date.now() - 14 * 864e5).toISOString()
     const { de, ate } = intervaloDia(diaRef.current)
-    const [ent, abertas, resp, leases, rotinas, linha, mt, estat, aud] = await Promise.all([
+    const [ent, abertas, resp, leases, rotinas, linha, mt, estat, aud, nomesR] = await Promise.all([
       supabase.from('erp_dev_entrega').select(COLS_ENTREGA).gte('ocorrido_em', desde).order('ocorrido_em', { ascending: false }).limit(3000),
       supabase.from('erp_agente_mensagem').select(COLS_MSG).in('para', CODES_PAINEL as string[]).not('arquivada', 'is', true)
         .in('status', ['nova', 'recebida', 'em_andamento']).order('criado_em', { ascending: true }).limit(5000),
@@ -72,11 +73,17 @@ export default function PainelCodes() {
       supabase.from('erp_dev_main_teste').select('verde,desde,spec_falha,run_url').eq('id', 1).maybeSingle(),
       supabase.from('erp_dev_esteira_status').select('chave,verde,quantidade'),
       supabase.rpc('fn_dev_auditor_resumo'),
+      supabase.rpc('fn_codes_nomes'),
     ])
     // erp_dev_main_teste pode não existir em ambientes sem a migration: o erro dela não derruba a aba.
     const falha = [ent, abertas, resp, leases, rotinas, linha].find((r) => r.error)?.error
     if (falha) { setErro(falha.message); return }
     setErro(null)
+    // Nome de exibição (CEO 29/11): a RPC pode não existir antes da migration — o erro dela só desliga o apelido.
+    const nomes: Record<string, string> = {}
+    if (!nomesR.error) for (const r of (nomesR.data ?? []) as { agente: string; nome_exibicao: string | null }[]) {
+      if (r.agente && r.nome_exibicao) nomes[r.agente] = r.nome_exibicao
+    }
     setDados({
       auditor: aud.error ? null : lerAuditor(aud.data),
       entregas: (ent.data ?? []) as Entrega[],
@@ -86,6 +93,7 @@ export default function PainelCodes() {
       linhaTempo: (linha.data ?? []) as Entrega[],
       mainTeste: (mt.error ? null : (mt.data as MainTeste | null)),
       filaTestes: (estat.data ?? []).find((x: { chave: string }) => x.chave === 'fila')?.quantidade ?? null,
+      nomes,
     })
     const n = new Date()
     setAtualizado(n); setAgora(n)
@@ -163,14 +171,18 @@ export default function PainelCodes() {
       {est && f && <BlocoSeguro nome="Faixa da esteira"><FaixaEsteira e={est} alerta={f.cor === 'vermelha' ? f.frase : null} agora={agora} /></BlocoSeguro>}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start" data-testid="codes-topo-3col">
         <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Próximas publicações"><ProximasPublicacoes /></BlocoSeguro></div>
-        {dados && <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Publicações do dia"><LinhaDoTempo itens={dados.linhaTempo} dia={dia} setDia={trocarDia} agora={agora} /></BlocoSeguro></div>}
+        {dados && <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Publicações do dia"><LinhaDoTempo itens={dados.linhaTempo} nomes={dados.nomes} dia={dia} setDia={trocarDia} agora={agora} /></BlocoSeguro></div>}
         <div style={{ minWidth: 0 }}><BlocoSeguro nome="Qualidade por vertical"><BarrasQualidadeVertical altura={230} /></BlocoSeguro></div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start mt-3" data-testid="codes-linha-2">
-        <div style={{ minWidth: 0 }}>{resumos.length > 0 && <BlocoSeguro nome="Resumo por Code"><ResumoPorCode itens={resumos} agora={agora} /></BlocoSeguro>}</div>
+        <div style={{ minWidth: 0 }}>{resumos.length > 0 && dados && <BlocoSeguro nome="Resumo por Code"><ResumoPorCode itens={resumos} nomes={dados.nomes} agora={agora} /></BlocoSeguro>}</div>
         <div style={{ minWidth: 0 }}>{dados && <BlocoSeguro nome="Produzidas × publicadas por hora"><ProducaoCompacta entregas={dados.entregas} agora={agora} /></BlocoSeguro>}</div>
         <div style={{ minWidth: 0 }}><BlocoSeguro nome="Saúde da esteira"><SaudeEsteira compacto /></BlocoSeguro></div>
       </div>
+
+      {/* Pronto e validado por vertical ao longo dos dias (CEO 22/11) — LOGO ABAIXO do gráfico de colunas de qualidade,
+          NÃO o substitui: a linha mostra só o que o auditor validou; o de colunas segue sendo a foto do construído. */}
+      <div style={{ marginTop: 12 }}><BlocoSeguro nome="Pronto e validado por vertical"><ProgressoValidadoVertical /></BlocoSeguro></div>
 
       {/* Detalhe e diagnóstico (abaixo da primeira tela) */}
       <div style={{ marginTop: 12 }}><BlocoSeguro nome="Gráficos"><GraficosCodes semProducao /></BlocoSeguro></div>
@@ -189,14 +201,14 @@ export default function PainelCodes() {
       {dados && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {CODES_PRINCIPAIS.map((c) => <BlocoSeguro key={c} nome={c}><CartaoCode code={c} dados={dados} agora={agora} /></BlocoSeguro>)}
+            {CODES_PRINCIPAIS.map((c) => <BlocoSeguro key={c} nome={nomeCode(c, dados.nomes)}><CartaoCode code={c} dados={dados} agora={agora} /></BlocoSeguro>)}
           </div>
           {CODES_LINHA_FINAL.length > 0 && <>
           <div style={{ fontSize: 12, color: TXM, fontWeight: 600, margin: '16px 0 8px', textTransform: 'uppercase', letterSpacing: 0.5 }}>Outros Codes</div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {CODES_LINHA_FINAL.map((c) => c === AUDITOR_CODE
               ? <BlocoSeguro key={c} nome={AUDITOR_NOME}><CartaoAuditor dados={dados} agora={agora} /></BlocoSeguro>
-              : <BlocoSeguro key={c} nome={c}><CartaoCode code={c} dados={dados} agora={agora} compacto /></BlocoSeguro>)}
+              : <BlocoSeguro key={c} nome={nomeCode(c, dados.nomes)}><CartaoCode code={c} dados={dados} agora={agora} compacto /></BlocoSeguro>)}
           </div>
           </>}
           <BlocoSeguro nome="Conectar Claude"><ConectarClaude /></BlocoSeguro>
@@ -238,7 +250,7 @@ function FaixaEsteira({ e, alerta, agora }: { e: ReturnType<typeof esteira>; ale
   )
 }
 
-function ResumoPorCode({ itens, agora }: { itens: ReturnType<typeof resumoCode>[]; agora: Date }) {
+function ResumoPorCode({ itens, nomes, agora }: { itens: ReturnType<typeof resumoCode>[]; nomes: Record<string, string>; agora: Date }) {
   return (
     <section data-testid="codes-resumo" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 12, padding: 12 }}>
       <header style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
@@ -259,10 +271,10 @@ function ResumoPorCode({ itens, agora }: { itens: ReturnType<typeof resumoCode>[
           const sessao = r.status === 'agendado' && r.ultimaSessaoMin === null ? 'roda sozinho a cada hora'
             : `última sessão ${r.status === 'trabalhando' ? 'agora' : r.ultimaSessaoMin === null ? '—' : `há ${duracao(r.ultimaSessaoMin * 60_000)}`}`
           return (
-            <a key={r.code} href={`#card-code-${r.code}`} data-testid={`resumo-${r.code}`} data-status={r.status} title={`${r.fazendo} · ${sessao} · não lidas ${r.naoLidas}`}
+            <a key={r.code} href={`#card-code-${r.code}`} data-testid={`resumo-${r.code}`} data-status={r.status} title={`${nomeCode(r.code, nomes)} (${r.code}) · ${r.fazendo} · ${sessao} · não lidas ${r.naoLidas}`}
               onClick={(ev) => { ev.preventDefault(); document.querySelector(`[data-testid="card-code-${r.code}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
               style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.25fr) auto minmax(0,1fr)', alignItems: 'center', gap: 8, textDecoration: 'none', color: ESP, border: `1px solid ${BD}`, borderRadius: 8, padding: '5px 8px', background: OFF }}>
-              <span style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.code}</span>
+              <span style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nomeCode(r.code, nomes)}</span>
               <span data-testid={`resumo-status-${r.code}`} style={{ fontSize: 10.5, fontWeight: 700, background: s.bg, color: s.fg, border: `1px solid ${s.fg}`, borderRadius: 999, padding: '0 7px', whiteSpace: 'nowrap' }}>
                 {s.ico} {s.nome}{r.desde ? ` ${hora(r.desde)}` : ''}
               </span>
@@ -302,8 +314,11 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
   return (
     <div data-testid={`card-code-${code}`} style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontWeight: 700, fontSize: 15 }}>{code}</span>
-        {rotina && !rotina.aciona && <span style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px' }}>rotina desligada</span>}
+        <span style={{ minWidth: 0, overflow: 'hidden' }}>
+          <span style={{ fontWeight: 700, fontSize: 15 }}>{nomeCode(code, dados.nomes)}</span>
+          {nomeCode(code, dados.nomes) !== code && <span style={{ fontSize: 11, color: TXM, marginLeft: 6 }}>{code}</span>}
+        </span>
+        {rotina && !rotina.aciona && <span style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>rotina desligada</span>}
       </div>
 
       {/* (1) TRABALHANDO AGORA */}
@@ -430,7 +445,7 @@ function CartaoAuditor({ dados, agora }: { dados: Dados; agora: Date }) {
 
 const LINHA_CELULAR = 8
 
-function LinhaDoTempo({ itens, dia, setDia, agora }: { itens: Entrega[]; dia: string; setDia: (d: string) => void; agora: Date }) {
+function LinhaDoTempo({ itens, nomes, dia, setDia, agora }: { itens: Entrega[]; nomes: Record<string, string>; dia: string; setDia: (d: string) => void; agora: Date }) {
   const [todas, setTodas] = useState(false)
   return (
     <div data-testid="codes-linha-tempo" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
@@ -445,7 +460,7 @@ function LinhaDoTempo({ itens, dia, setDia, agora }: { itens: Entrega[]; dia: st
             <li key={e.id} data-testid={`linha-tempo-${e.pr_numero}`} className={!todas && i >= LINHA_CELULAR ? 'hidden md:flex' : 'flex'} style={{ position: 'relative', padding: '4px 0 4px 12px', fontSize: 13, gap: 6, flexWrap: 'wrap' }}>
               <span style={{ position: 'absolute', left: -5, top: 10, width: 8, height: 8, borderRadius: 8, background: DOU }} />
               <span style={{ color: TXM, minWidth: 40 }}>{hora(e.ocorrido_em)}</span>
-              <span style={{ fontWeight: 600 }}>{e.code}</span>
+              <span style={{ fontWeight: 600 }} title={e.code}>{nomeCode(e.code, nomes)}</span>
               <LinkPr n={e.pr_numero} url={e.url} />
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.titulo}</span>
             </li>

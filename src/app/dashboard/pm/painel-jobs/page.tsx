@@ -21,7 +21,7 @@ type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
 const CORES = ["#3D2314", "#C8941A", "#8a6a4f", "#b98b5e", "#5b7a6a", "#a35a4b", "#6b5444", "#d9b36a", "#4f6d8a", "#9aa59b"];
 const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
-const campo = "w-full rounded-lg border border-[#E7DED3] bg-white px-2 py-2 text-[13px] text-[#3D2314] min-h-[40px]";
+const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-white px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
 const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
 // PDF = arquivo gerado (pdf-lib), nunca a impressão do navegador (window.print): o diálogo de impressão é modal e PARA a aba inteira até ser
 // fechado — no mapeamento da P&M (10/10) o clique em "PDF" deixava o navegador congelado. Mesmas colunas do Excel.
@@ -46,8 +46,8 @@ function Multi({ valor, opcoes, onChange }: { valor?: string[]; opcoes: Nome[]; 
 function GraficoBarras({ titulo, dados, cor = "#3D2314", ajuda }: { titulo: string; dados: Barra[]; cor?: string; ajuda?: string }) {
   return (
     <div className={cartao}>
-      <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold text-[#3D2314]">{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</h3>
-      {dados.length === 0 ? <p className="py-8 text-center text-[12px] text-[#6b5444]">Sem dados no filtro.</p> : (
+      <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-estrutura)]">{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</h3>
+      {dados.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
         <div style={{ height: Math.max(160, dados.length * 28 + 30) }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
@@ -198,22 +198,22 @@ export default function PainelJobsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] px-4 py-6 text-[#3D2314] print:bg-white">
-      <div className="mx-auto max-w-[1200px]">
+    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 py-6 text-[color:var(--ps-estrutura)] print:bg-white">
+      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-widest text-[#C8941A]">🏭 P&amp;M · Relatórios</div>
+            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">🏭 P&amp;M · Relatórios</div>
             <h1 className="flex items-center gap-2 text-[26px] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
-            <p className="text-[13px] text-[#6b5444]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E7DED3] bg-white px-3 text-[13px]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E7DED3] bg-white px-3 text-[13px]"><FileSpreadsheet size={14} /> Excel</button>
+            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
             <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E7DED3] bg-white px-3 text-[13px] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#3D2314] px-3 text-[13px] text-white disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_insights" />
           </div>
         </header>
@@ -239,9 +239,9 @@ export default function PainelJobsPage() {
           <section className={cartao + " mb-4 print:hidden"}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <span className={rotulo + " mb-0"}>Minhas opções:</span>
-              {opcoes.length === 0 && <span className="text-[12px] text-[#6b5444]">nenhuma salva ainda</span>}
+              {opcoes.length === 0 && <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">nenhuma salva ainda</span>}
               {opcoes.map((o) => (
-                <span key={o.id} className="inline-flex items-center gap-1 rounded-full border border-[#E7DED3] bg-[#FAF7F2] px-2 py-1 text-[12px]">
+                <span key={o.id} className="inline-flex items-center gap-1 rounded-full border border-[color:var(--ps-borda)] bg-[var(--ps-fundo)] px-2 py-1 text-[length:var(--ps-fs-xs)]">
                   <button onClick={() => { setRascunho(o.filtros); setFiltro(limparFiltroPainel(o.filtros)); setInsights(null); }}>{o.nome}</button>
                   <button aria-label={`Apagar ${o.nome}`} onClick={() => apagarOpcao(o)}><Trash2 size={12} /></button>
                 </span>
@@ -268,25 +268,25 @@ export default function PainelJobsPage() {
                   <option value="">Todos</option><option value="sim">Só atrasados</option><option value="nao">Sem atraso</option>
                 </select></label></div>
             </div>
-            <label className="mt-3 flex items-center gap-2 text-[12px] text-[#6b5444]"><input type="checkbox" checked={!!rascunho.incluir_legado} onChange={(e) => set("incluir_legado", e.target.checked)} /> Incluir encerrados (legado: parados há mais de 180 dias)<AjudaCampo chave="pm.painel_jobs.filtro_incluir_legado" /></label>
+            <label className="mt-3 flex items-center gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><input type="checkbox" checked={!!rascunho.incluir_legado} onChange={(e) => set("incluir_legado", e.target.checked)} /> Incluir encerrados (legado: parados há mais de 180 dias)<AjudaCampo chave="pm.painel_jobs.filtro_incluir_legado" /></label>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[#3D2314] px-4 text-[13px] text-white">Aplicar</button>
-              <button onClick={limpar} className="min-h-[40px] rounded-lg border border-[#E7DED3] px-4 text-[13px]">Limpar</button>
+              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[var(--ps-estrutura)] px-4 text-[length:var(--ps-fs-sm)] text-white">Aplicar</button>
+              <button onClick={limpar} className="min-h-[40px] rounded-lg border border-[color:var(--ps-borda)] px-4 text-[length:var(--ps-fs-sm)]">Limpar</button>
               <input className={campo + " !w-48"} placeholder="Nome da opção" value={nomeOpcao} onChange={(e) => setNomeOpcao(e.target.value)} />
               <AjudaCampo chave="pm.painel_jobs.nova_opcao" />
-              <button onClick={salvarOpcao} disabled={!nomeOpcao.trim()} className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#E7DED3] px-3 text-[13px] disabled:opacity-50"><Save size={14} /> Salvar opção</button>
+              <button onClick={salvarOpcao} disabled={!nomeOpcao.trim()} className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[color:var(--ps-borda)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><Save size={14} /> Salvar opção</button>
             </div>
           </section>
         )}
 
-        {carregando ? <div className="py-16 text-center text-[#6b5444]">Carregando…</div> : (
+        {carregando ? <div className="py-16 text-center text-[color:var(--ps-texto-suave)]">Carregando…</div> : (
           <>
             <section className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
               {cartoes.map((c) => (
                 <div key={c.r} className={cartao}>
                   <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60">{c.r}<AjudaCampo chave={c.a} /></div>
                   <div className="mt-1 text-[24px] font-bold">{c.v}</div>
-                  {c.d && <div className="text-[11px] text-[#6b5444]">{c.d}</div>}
+                  {c.d && <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{c.d}</div>}
                 </div>
               ))}
             </section>
@@ -294,9 +294,9 @@ export default function PainelJobsPage() {
             {(insights || avisoIA) && (
               <section className={cartao + " mb-4 border-[#C8941A]/40"}>
                 <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
-                {avisoIA && <p className="text-[13px] text-[#6b5444]">{avisoIA}</p>}
+                {avisoIA && <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{avisoIA}</p>}
                 <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[13px]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
-                <p className="mt-2 text-[11px] text-[#6b5444]">A IA só comenta os números do painel; confira antes de agir.</p>
+                <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">A IA só comenta os números do painel; confira antes de agir.</p>
               </section>
             )}
 
@@ -304,7 +304,7 @@ export default function PainelJobsPage() {
               <GraficoBarras titulo="Peças (por serviço)" dados={gr.pecas} ajuda="pm.painel_jobs.graf_pecas" />
               <div className={cartao}>
                 <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Classificação (situação dos jobs)<AjudaCampo chave="pm.painel_jobs.graf_classificacao" /></h3>
-                {gr.classificacao.length === 0 ? <p className="py-8 text-center text-[12px] text-[#6b5444]">Sem dados no filtro.</p> : (
+                {gr.classificacao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
                   <div style={{ height: 220 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
@@ -317,7 +317,7 @@ export default function PainelJobsPage() {
               <GraficoBarras titulo="Clientes com mais alterações" dados={gr.clientesAlteracoes} cor="#a35a4b" ajuda="pm.painel_jobs.graf_clientes_alteracoes" />
               <div className={cartao}>
                 <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Jobs × alterações por cliente<AjudaCampo chave="pm.painel_jobs.graf_dispersao" /></h3>
-                {gr.dispersao.length === 0 ? <p className="py-8 text-center text-[12px] text-[#6b5444]">Sem dados no filtro.</p> : (
+                {gr.dispersao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
                   <div style={{ height: 240 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
@@ -339,19 +339,19 @@ export default function PainelJobsPage() {
 
             <section className={cartao + " mt-4 overflow-x-auto"}>
               <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
-              {fluxo.length === 0 ? <p className="py-6 text-center text-[12px] text-[#6b5444]">Nenhum job no filtro.</p> : (
+              {fluxo.length === 0 ? <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhum job no filtro.</p> : (
                 <table className="w-full text-left text-[12px]">
-                  <thead><tr className="text-[#6b5444]">{CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
+                  <thead><tr className="text-[color:var(--ps-texto-suave)]">{CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
                     {fluxo.slice(0, 300).map((l) => (
-                      <tr key={l.codigo + l.titulo} className="border-t border-[#E7DED3]">
+                      <tr key={l.codigo + l.titulo} className="border-t border-[color:var(--ps-borda)]">
                         {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-red-700" : "")}>{c}</td>)}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-              {fluxo.length > 300 && <p className="mt-2 text-[11px] text-[#6b5444]">Mostrando 300 de {fluxo.length}; o Excel leva todos.</p>}
+              {fluxo.length > 300 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Mostrando 300 de {fluxo.length}; o Excel leva todos.</p>}
             </section>
           </>
         )}
