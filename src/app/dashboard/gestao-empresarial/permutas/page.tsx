@@ -497,6 +497,8 @@ function MovimentoModal({ permutaId, empresas, onClose, onSalvo }: { permutaId: 
 }
 
 type ExtCab = { ativo_descr: string; valor_permuta: number; reajuste_acum: number; valor_atualizado: number; quitado: number; saldo: number; status: string
+  // fatia 7 — dados do contrato para o fichário impresso
+  contratante?: string | null; obra?: string | null; tipo_contrato?: string | null; data_base?: string | null
   // fatia 4 — totais em unidades do índice (sempre calculados pelo sistema)
   indice_reajuste?: string | null; regra_cotacao?: string; abater_pelo?: string; numero_indice_base?: number | null; numero_indice_vigente?: number | null
   unidades_principal?: number | null; unidades_aditivos?: number | null; unidades_contrato?: number | null; unidades_pagas?: number | null
@@ -669,8 +671,62 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
     await carregar(); onMudou()
   }
   const tipoL = (t: string) => TIPO_MOV.find(x => x.v === t)?.l ?? t
+  // Fatia 7 — PDF do fichário no layout da construtora: abre uma janela pronta para imprimir/salvar em PDF
+  // (padrão do repo: window.print, sem dependência nova). Fonte única: o que já está na tela (cab/meses/aditivos).
+  const imprimirFichario = () => {
+    if (!cab) return
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
+    const un = (v: number | null | undefined, d = 6) => v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
+    const tipoContratoL = cab.tipo_contrato === '100_permuta' ? 'Permuta 100%' : cab.tipo_contrato === 'permuta_dinheiro' ? 'Permuta + dinheiro' : (cab.tipo_contrato ?? '—')
+    const linhasUn = cab.numero_indice_base != null ? `
+      <table class="t"><tbody>
+        <tr><td>Número-índice base (${esc(cab.indice_reajuste)})</td><td class="r">${un(cab.numero_indice_base, 3)}</td><td>Número-índice vigente</td><td class="r">${un(cab.numero_indice_vigente, 3)}</td></tr>
+        <tr><td>Unidades do principal</td><td class="r">${un(cab.unidades_principal)}</td><td>Unidades de aditivos</td><td class="r">${un(cab.unidades_aditivos)}</td></tr>
+        <tr><td>Unidades do contrato</td><td class="r">${un(cab.unidades_contrato)}</td><td>Unidades pagas</td><td class="r">${un(cab.unidades_pagas)}</td></tr>
+        <tr class="b"><td>Saldo em unidades</td><td class="r">${un(cab.saldo_unidades)}</td><td>Saldo indexado (R$)</td><td class="r">${esc(brl(cab.saldo_reais_indexado))}</td></tr>
+        ${cab.reais_fixos_saldo ? `<tr><td>Aditivos fixos — saldo (R$)</td><td class="r">${esc(brl(cab.reais_fixos_saldo))}</td><td></td><td></td></tr>` : ''}
+      </tbody></table>` : ''
+    const linhasAdit = (aditivos.length ? `<h3>Aditivos</h3><table class="t"><thead><tr><th>Descrição</th><th>Tipo</th><th class="r">Valor</th><th class="r">Unidades</th><th class="r">Saldo</th></tr></thead><tbody>${aditivos.map(a => `<tr><td>${esc(a.descricao)}</td><td>${esc(a.tipo)}</td><td class="r">${esc(brl(a.valor))}</td><td class="r">${un(a.unidades)}</td><td class="r">${a.saldo != null ? esc(brl(a.saldo)) : '—'}</td></tr>`).join('')}</tbody></table>` : '')
+    const linhasMov = (meses.length ? `<h3>Abatimentos por competência</h3><table class="t"><thead><tr><th>Competência</th><th>Tipo</th><th>Nota</th><th class="r">Valor</th><th class="r">Unid. abatidas</th></tr></thead><tbody>${meses.flatMap(m => m.movimentos.map(mv => `<tr><td>${esc(diaPt(mv.competencia_cotacao ?? m.competencia))}</td><td>${esc(tipoL(mv.tipo))}</td><td>${esc(mv.num_nota ?? '—')}</td><td class="r">${esc(brl(mv.valor))}</td><td class="r">${mv.unidades_abatidas != null ? un(mv.unidades_abatidas) : '—'}</td></tr>`)).join('')}</tbody></table>` : '')
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Fichário de permuta — ${esc(cab.ativo_descr)}</title>
+      <style>
+        @page { size: A4; margin: 16mm; }
+        * { box-sizing: border-box; }
+        body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #3D2314; font-size: 12px; line-height: 1.45; margin: 0; }
+        h1 { font-size: 18px; margin: 0 0 2px; } h2 { font-size: 13px; color: #6B5D4F; font-weight: 600; margin: 0 0 14px; }
+        h3 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .4px; color: #6B5D4F; margin: 16px 0 6px; border-bottom: 1px solid #E7DED3; padding-bottom: 3px; }
+        .head { border-bottom: 2px solid #C8941A; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+        table.t { width: 100%; border-collapse: collapse; }
+        table.t th, table.t td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #EFE9E0; vertical-align: top; }
+        table.t th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .3px; color: #9C8E80; }
+        .r { text-align: right; } .b td { font-weight: 700; background: #FAF7F2; }
+        .foot { margin-top: 22px; font-size: 10px; color: #9C8E80; border-top: 1px solid #E7DED3; padding-top: 6px; }
+        @media print { .noprint { display: none; } }
+        .noprint { text-align: right; margin-bottom: 10px; }
+        .noprint button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 8px; border: none; background: #C8941A; color: #fff; cursor: pointer; }
+      </style></head><body>
+      <div class="noprint"><button onclick="window.print()">Imprimir / Salvar PDF</button></div>
+      <div class="head"><div><h1>Fichário de permuta</h1><h2>${esc(cab.ativo_descr)}${cab.contratante ? ' · ' + esc(cab.contratante) : ''}</h2></div><div style="text-align:right;font-size:11px;color:#6B5D4F">${esc(tipoContratoL)}<br>${cab.indice_reajuste ? esc(cab.indice_reajuste) + (cab.data_base ? ' · base ' + esc(diaPt(cab.data_base)) : '') : 'sem índice'}</div></div>
+      <h3>Contrato</h3>
+      <table class="t"><tbody>
+        <tr><td>Valor do contrato</td><td class="r">${esc(brl(cab.valor_permuta))}</td><td>Reajuste acumulado</td><td class="r">${esc(brl(cab.reajuste_acum))}</td></tr>
+        <tr><td>Valor atualizado</td><td class="r">${esc(brl(cab.valor_atualizado))}</td><td>Quitado</td><td class="r">${esc(brl(cab.quitado))}</td></tr>
+        <tr class="b"><td>Saldo</td><td class="r">${esc(brl(cab.saldo))}</td><td>Situação</td><td class="r">${esc(cab.status)}</td></tr>
+      </tbody></table>
+      ${cab.numero_indice_base != null ? '<h3>Conta-corrente em unidades do índice</h3>' + linhasUn : ''}
+      ${linhasAdit}
+      ${linhasMov}
+      <div class="foot">Gerado em ${esc(new Date().toLocaleString('pt-BR'))} · PS Gestão · Gestão Empresarial › Permutas. Valores conferidos pela conta-corrente em unidades do índice do contrato.</div>
+      </body></html>`
+    const w = window.open('', '_blank', 'width=900,height=1000')
+    if (!w) { setErro('O navegador bloqueou a janela de impressão. Permita pop-ups para gerar o PDF do fichário.'); return }
+    w.document.open(); w.document.write(html); w.document.close()
+  }
   return <Modal titulo={cab?.ativo_descr ?? 'Extrato'} onClose={onClose} larga>
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm, marginBottom: 8 }}>Extrato<AjudaCampo chave="hub.permutas.extrato" rota={ROTA} /></div>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm }}>Extrato<AjudaCampo chave="hub.permutas.extrato" rota={ROTA} /></span>
+      {cab && <button type="button" onClick={imprimirFichario} style={{ ...btnGhostHdr, fontSize: 12 }}>Imprimir / PDF do fichário<AjudaCampo chave="ge.permutas.fichario.imprimir" rota={ROTA} /></button>}
+    </div>
     {carregando ? <div style={{ color: C.txm, padding: 12 }}>Carregando…</div> : cab && <>
       <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px', marginBottom: 12, fontSize: 13.5 }}>
         <span>Valor do contrato <strong>{brl(cab.valor_permuta)}</strong></span>
@@ -819,6 +875,9 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
           <button type="button" onClick={() => void addParcela()} disabled={salvandoP} style={btnGhostHdr}>{salvandoP ? '…' : '+ Parcela'}</button>
         </div>
       </div>
+      {/* Fatia 7 (parte 2) — conferir / importar a planilha atual do fichário (prévia + divergências) */}
+      <ConferirPlanilha permutaId={id} cab={cab} onImportado={() => { void carregar(); onMudou() }} />
+
       {/* Fatia 8 — Saldo das chaves vira título na GE (a receber | a pagar), com alerta 30/15/7 dias antes */}
       <div style={{ marginTop: 14, padding: 14, border: `0.5px solid ${C.bd}`, borderRadius: 12, background: C.bg }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
@@ -1027,6 +1086,170 @@ function IndicesModal({ empresas, empresaInicial, onClose }: { empresas: Empresa
       </table>
     </div>
   </Modal>
+}
+
+// Fatia 7 (parte 2) — Conferir / importar a planilha atual do fichário.
+// O usuário cola a planilha da construtora (texto das células do Excel/Sheets). O sistema reconhece
+// as colunas, mostra a prévia e um relatório de divergências (soma das linhas × total declarado ×
+// o que o sistema já tem) e importa os abatimentos reconhecidos pela RPC guardada fn_permuta_movimento_add
+// (o sistema recalcula as unidades pela cotação do índice de cada data — é como o fichário fecha).
+type LinhaImp = { n: number; dataISO: string | null; competenciaISO: string | null; tipo: string; valor: number | null; nota: string | null; unidades: number | null; ok: boolean; erro: string | null }
+const MESES_ABR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+function parseDataBR(raw: string): string | null {
+  const s = raw.trim()
+  if (!s) return null
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/) // yyyy-mm-dd
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/) // dd/mm/yyyy
+  if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` }
+  m = s.match(/^(\d{1,2})[/.-](\d{4})$/) // mm/yyyy
+  if (m) return `${m[2]}-${m[1].padStart(2, '0')}-01`
+  m = s.match(/^([a-zç]{3,})[/.\- ](\d{2,4})$/i) // mmm/yyyy
+  if (m) { const idx = MESES_ABR.indexOf(semAcento(m[1]).slice(0, 3)); if (idx >= 0) { const y = m[2].length === 2 ? '20' + m[2] : m[2]; return `${y}-${String(idx + 1).padStart(2, '0')}-01` } }
+  return null
+}
+const primeiroDoMes = (iso: string) => iso.slice(0, 8) + '01'
+function parseTipoImp(raw: string): string {
+  const s = semAcento(raw)
+  if (!s) return 'dinheiro'
+  if (/(servic|medic)/.test(s)) return 'servico'
+  if (/(material|mercadoria|insumo)/.test(s)) return 'material'
+  if (/(imovel|apto|apartamento|unidade|terreno)/.test(s)) return 'imovel'
+  return 'dinheiro' // dinheiro, pix, ted, especie, deposito, etc.
+}
+function parseNumImp(raw: string): number | null {
+  const s = (raw ?? '').replace(/r\$/i, '').replace(/[^0-9,.-]/g, '').trim()
+  if (!s) return null
+  const v = parseNumBR(s)
+  return v == null || Number.isNaN(v) ? null : v
+}
+function parseLinhasFichario(texto: string): LinhaImp[] {
+  const linhas = texto.split(/\r?\n/).map(l => l.trimEnd()).filter(l => l.trim().length > 0)
+  if (linhas.length === 0) return []
+  const sep = (l: string) => l.includes('\t') ? l.split('\t') : (l.includes(';') ? l.split(';') : l.split('\t'))
+  // detecta cabeçalho e mapeia colunas por palavra-chave; senão usa ordem fixa Data, Tipo, Valor, Nota, Unidades
+  let idx = { data: 0, tipo: 1, valor: 2, nota: 3, unid: 4 }
+  let inicio = 0
+  const primeira = sep(linhas[0]).map(semAcento)
+  const temCab = primeira.some(c => /(data|compet|mes|venc)/.test(c)) && primeira.some(c => /(valor|r\$|pago)/.test(c))
+  if (temCab) {
+    inicio = 1
+    const achar = (re: RegExp, def: number) => { const i = primeira.findIndex(c => re.test(c)); return i >= 0 ? i : def }
+    idx = { data: achar(/(data|compet|mes|venc)/, 0), tipo: achar(/tipo/, 1), valor: achar(/(valor|r\$|pago)/, 2), nota: achar(/(nota|nf|doc)/, 3), unid: achar(/(unidad|un\b|cota)/, 4) }
+  }
+  const out: LinhaImp[] = []
+  for (let i = inicio; i < linhas.length; i++) {
+    const cols = sep(linhas[i]).map(c => c.trim())
+    const n = i + 1
+    const dataISO = parseDataBR(cols[idx.data] ?? '')
+    const valor = parseNumImp(cols[idx.valor] ?? '')
+    const tipo = parseTipoImp(cols[idx.tipo] ?? '')
+    const nota = (cols[idx.nota] ?? '').trim() || null
+    const unidades = idx.unid < cols.length ? parseNumImp(cols[idx.unid] ?? '') : null
+    let erro: string | null = null
+    if (!dataISO) erro = 'data não reconhecida'
+    else if (valor == null || valor <= 0) erro = 'valor não reconhecido'
+    out.push({ n, dataISO, competenciaISO: dataISO ? primeiroDoMes(dataISO) : null, tipo, valor, nota, unidades, ok: erro == null, erro })
+  }
+  return out
+}
+function ConferirPlanilha({ permutaId, cab, onImportado }: { permutaId: string; cab: ExtCab; onImportado: () => void }) {
+  const [aberto, setAberto] = useState(false)
+  const [texto, setTexto] = useState('')
+  const [totalDecl, setTotalDecl] = useState('')
+  const [importando, setImportando] = useState(false)
+  const [resultado, setResultado] = useState<{ criados: number; falhas: { n: number; erro: string }[] } | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const linhas = useMemo(() => parseLinhasFichario(texto), [texto])
+  const reconhecidas = linhas.filter(l => l.ok)
+  const comErro = linhas.filter(l => !l.ok)
+  const somaValor = reconhecidas.reduce((a, l) => a + (l.valor ?? 0), 0)
+  const comUnid = reconhecidas.filter(l => l.unidades != null)
+  const somaUnid = comUnid.reduce((a, l) => a + (l.unidades ?? 0), 0)
+  const totalDeclNum = parseNumImp(totalDecl)
+  const difDecl = totalDeclNum != null && comUnid.length > 0 ? somaUnid - totalDeclNum : null
+  const naoFecha = difDecl != null && Math.abs(difDecl) > 0.000001
+  const importar = async () => {
+    if (reconhecidas.length === 0) return
+    setImportando(true); setErro(null); setResultado(null)
+    const falhas: { n: number; erro: string }[] = []
+    let criados = 0
+    for (const l of reconhecidas) {
+      const { data, error } = await supabase.rpc('fn_permuta_movimento_add', {
+        p_permuta_id: permutaId, p_tipo: l.tipo, p_competencia: l.competenciaISO, p_valor: l.valor,
+        p_data: l.dataISO, p_num_nota: l.nota, p_cnpj_emissor: null,
+      })
+      const d = data as { ok: boolean; erro?: string } | null
+      if (error || !d?.ok) falhas.push({ n: l.n, erro: error ? erroAmigavel(error) : (d?.erro ?? 'não lançou') })
+      else criados++
+    }
+    setImportando(false); setResultado({ criados, falhas })
+    if (criados > 0) onImportado()
+  }
+  return <div style={{ marginTop: 18 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: aberto ? 10 : 0 }}>
+      <button type="button" onClick={() => setAberto(a => !a)} style={{ ...btnGhostHdr, fontSize: 12 }}>
+        {aberto ? '▾' : '▸'} Conferir / importar planilha<AjudaCampo chave="ge.permutas.importar.abrir" rota={ROTA} />
+      </button>
+    </div>
+    {aberto && <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px' }}>
+      <Campo chave="ge.permutas.importar.colar" rot="Planilha (cole do Excel/Sheets)">
+        <textarea value={texto} onChange={e => { setTexto(e.target.value); setResultado(null) }} rows={5}
+          placeholder={'Data\tTipo\tValor\tNota\tUnidades\n15/03/2025\tMaterial\t12.500,00\tNF 1234\t9,604231'}
+          style={{ ...inp, width: '100%', fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'vertical', whiteSpace: 'pre' }} />
+      </Campo>
+      <div style={{ fontSize: 11.5, color: C.txm, margin: '2px 0 10px' }}>Colunas reconhecidas: <strong>Data</strong>, Tipo, <strong>Valor</strong>, Nota e (opcional) Unidades. Separe por tabulação (cópia do Excel) ou ponto-e-vírgula. A 1ª linha pode ser o cabeçalho.</div>
+      {linhas.length > 0 && <>
+        <div style={{ overflowX: 'auto', marginBottom: 8 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead><tr style={{ background: C.card }}>
+              <th style={thL}>#</th><th style={thL}>Data</th><th style={thL}>Tipo</th><th style={thR}>Valor</th><th style={thL}>Nota</th><th style={thR}>Un. (planilha)</th><th style={thL}>Situação</th>
+            </tr></thead>
+            <tbody>
+              {linhas.map(l => (
+                <tr key={l.n} style={{ borderTop: `0.5px solid ${C.bd}`, background: l.ok ? 'transparent' : '#FBF2F2' }}>
+                  <td style={tdL}>{l.n}</td>
+                  <td style={tdL}>{l.dataISO ? diaPt(l.dataISO) : '—'}</td>
+                  <td style={tdL}>{TIPO_MOV.find(t => t.v === l.tipo)?.l ?? l.tipo}</td>
+                  <td style={tdR}>{brl(l.valor)}</td>
+                  <td style={tdL}>{l.nota ?? '—'}</td>
+                  <td style={tdR}>{l.unidades != null ? num3(l.unidades) : '—'}</td>
+                  <td style={tdL}>{l.ok ? <span style={{ color: C.verde }}>reconhecida</span> : <span style={{ color: C.verm }}>{l.erro}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {/* Relatório de divergências */}
+        <div data-ajuda="ge.permutas.importar.divergencia" style={{ background: C.card, border: `0.5px solid ${C.bd}`, borderRadius: 10, padding: '10px 12px', marginBottom: 10 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: C.txm, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 6 }}>Relatório de divergências<AjudaCampo chave="ge.permutas.importar.divergencia" rota={ROTA} /></div>
+          <div style={{ fontSize: 12.5, display: 'flex', flexWrap: 'wrap', gap: '4px 20px' }}>
+            <span>Reconhecidas <strong style={{ color: C.tx }}>{reconhecidas.length}</strong>{comErro.length > 0 ? <span style={{ color: C.verm }}> · com erro {comErro.length}</span> : null}</span>
+            <span>Soma dos valores <strong style={{ color: C.tx }}>{brl(somaValor)}</strong></span>
+            {comUnid.length > 0 ? <span>Soma das unidades <strong style={{ color: C.tx, fontVariantNumeric: 'tabular-nums' }}>{num3(somaUnid)}</strong> un. <span style={{ color: C.txm }}>({comUnid.length} linha{comUnid.length > 1 ? 's' : ''})</span></span> : null}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 4px', flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, color: C.txm }}>Total em unidades declarado na planilha<AjudaCampo chave="ge.permutas.importar.total_declarado" rota={ROTA} /></span>
+            <input value={totalDecl} onChange={e => setTotalDecl(e.target.value)} placeholder="opcional, ex.: 293,785013" style={{ ...inp, width: 180, fontSize: 12 }} />
+          </div>
+          {difDecl != null && (naoFecha
+            ? <div style={{ fontSize: 12.5, color: C.verm }}>A soma das linhas ({num3(somaUnid)} un.) <strong>não fecha</strong> com o total declarado ({num3(totalDeclNum)} un.): diferença <strong>{num3(Math.abs(difDecl))}</strong> un.</div>
+            : <div style={{ fontSize: 12.5, color: C.verde }}>A soma das unidades das linhas fecha com o total declarado.</div>)}
+          {cab.unidades_pagas != null && <div style={{ fontSize: 12, color: C.txm, marginTop: 4 }}>O sistema já tem <strong style={{ color: C.tx }}>{num3(cab.unidades_pagas)}</strong> un. pagas nesta permuta{cab.saldo_unidades != null ? <> · saldo <strong style={{ color: C.tx }}>{num3(cab.saldo_unidades)}</strong> un.</> : null}. Ao importar, as unidades de cada linha são recalculadas pela cotação do índice da data.</div>}
+        </div>
+        {erro && <div style={{ color: C.verm, fontSize: 12, marginBottom: 8 }}>{erro}</div>}
+        {resultado && <div style={{ fontSize: 12.5, marginBottom: 8, color: resultado.falhas.length > 0 ? C.verm : C.verde }}>
+          Importados <strong>{resultado.criados}</strong> abatimento{resultado.criados === 1 ? '' : 's'}.{resultado.falhas.length > 0 ? ` ${resultado.falhas.length} não entraram (linhas ${resultado.falhas.map(f => f.n).join(', ')}).` : ' Confira no extrato acima.'}
+        </div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="button" onClick={() => void importar()} disabled={importando || reconhecidas.length === 0} style={{ ...btnGold, opacity: (importando || reconhecidas.length === 0) ? 0.5 : 1 }}>
+            {importando ? 'Importando…' : `Importar ${reconhecidas.length} abatimento${reconhecidas.length === 1 ? '' : 's'} reconhecido${reconhecidas.length === 1 ? '' : 's'}`}<AjudaCampo chave="ge.permutas.importar.confirmar" rota={ROTA} />
+          </button>
+        </div>
+      </>}
+    </div>}
+  </div>
 }
 
 function Modal({ titulo, onClose, children, larga }: { titulo: string; onClose: () => void; children: React.ReactNode; larga?: boolean }) {
