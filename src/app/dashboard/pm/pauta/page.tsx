@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -15,6 +15,7 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
+import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
 import { Cronometro } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
@@ -34,14 +35,14 @@ type Visao = { id: string; nome: string; filtros: FiltrosPauta; compartilhada: b
 type Lista = { total: number; pode_ver_margem: boolean; itens: ItemPauta[] };
 const brl = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const hora = (iso: string | null) => (iso && iso.length > 10 ? iso.slice(11, 16) : "");
-const inp = "w-full rounded-md border border-[#3D2314]/15 bg-white px-2 py-1.5 text-[13px] text-[#3D2314]";
-const btn = "rounded-md border border-[#3D2314]/15 bg-white px-2.5 py-1.5 text-[12.5px] text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40 inline-flex items-center gap-1.5";
+const inp = "w-full rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]";
+const btn = "rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2.5 py-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)] hover:opacity-90 disabled:opacity-40 inline-flex items-center gap-1.5";
 
 // Campo com o "?" da ajuda ao lado do rótulo (o gate check-ajuda-campo confere que todo campo da Pauta tem o seu)
 function Campo({ texto, ajuda, children }: { texto: string; ajuda: string; children: React.ReactNode }) {
   return (
     <div>
-      <span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">{texto}<AjudaCampo chave={ajuda} /></span>
+      <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{texto}<AjudaCampo chave={ajuda} /></span>
       {children}
     </div>
   );
@@ -54,14 +55,14 @@ function Multi({ texto, ajuda, itens, valor, onChange, testid, primeiro }: { tex
   return (
     <Campo texto={texto} ajuda={ajuda}><div data-testid={testid}>
       {todos.length > 8 && <input className={`${inp} mb-1`} placeholder="buscar…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="buscar na lista" />}
-      <div className="max-h-36 overflow-y-auto rounded-md border border-[#3D2314]/10 bg-white p-1">
+      <div className="max-h-36 overflow-y-auto rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-1">
         {vis.map((i) => (
           <label key={i.id} data-ajuda={ajuda} className="flex items-center gap-2 px-1 py-0.5 text-[12.5px]">
             <input type="checkbox" checked={valor.includes(i.id)} onChange={(e) => onChange(e.target.checked ? [...valor, i.id] : valor.filter((x) => x !== i.id))} />
             {i.nome}
           </label>
         ))}
-        {!vis.length && <div className="px-1 py-0.5 text-[12px] text-[#3D2314]/50">nada</div>}
+        {!vis.length && <div className="px-1 py-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">nada</div>}
       </div>
     </div></Campo>
   );
@@ -103,6 +104,9 @@ export default function PautaPage() {
   const [aviso, setAviso] = useState<{ texto: string; lote?: string } | null>(null);
   const [massa, setMassa] = useState(false);
   const [aberto, setAberto] = useState<ItemPauta | null>(null);
+  // Alerta amarelo "contratado ultrapassado" ao MOVER o job na Pauta (Eng. Chefe 14:40 · auditor_pdca_2 · Z1):
+  // nunca bloqueia; some ao abrir/fechar/trocar o job (efeito abaixo keyed em aberto?.id).
+  const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
   // briefing do job aberto (descricao montada pelo banco a partir do post): null = carregando; "" = sem briefing
   const [briefingJob, setBriefingJob] = useState<string | null>(null);
   const [frase, setFrase] = useState("");
@@ -211,6 +215,8 @@ export default function PautaPage() {
     } else if (pag === 1) setPrazos({});
   }, [empresa, filtrosAtivos, aba, agrup]);
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
+  // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
+  useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
 
   // /dashboard/pm/pauta?job=<id> ("abrir o job" do Briefing e link do Meu Dia) abre o job direto, sem mexer no filtro da pessoa
   const jobDoLink = useRef(false);
@@ -356,11 +362,11 @@ export default function PautaPage() {
   const feesVis = fees.filter((f) => (!r.clientes?.length || r.clientes.includes(f.cliente_id ?? "")));
 
   return (
-    <div className="space-y-3 p-4 text-[#3D2314] md:p-6" data-testid="pauta-page">
+    <div className="space-y-3 p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="pauta-page">
       <header className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-medium"><ListChecks size={22} /> Pauta de Jobs</h1>
-          <p className="text-sm text-[#3D2314]/60">{selInfo.nome} · o que cada pessoa tem para fazer e o que está atrasado, parado ou estourando o escopo.</p>
+          <p className="text-sm text-[color:var(--ps-texto-suave)]">{selInfo.nome} · o que cada pessoa tem para fazer e o que está atrasado, parado ou estourando o escopo.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select className={btn} value={visaoAtual?.id ?? ""} aria-label="Visões salvas" data-testid="pauta-visoes" onChange={(e) => { const v = visoes.find((x) => x.id === e.target.value); if (v) aplicar(v.filtros, v); else aplicar({}); }}>
@@ -368,7 +374,7 @@ export default function PautaPage() {
             {visoes.map((v) => <option key={v.id} value={v.id}>{v.nome}{v.compartilhada ? " (equipe)" : ""}</option>)}
           </select>
           <AjudaCampo chave="pm.pauta.visao" />
-          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-[#3D2314]/90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
+          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
@@ -631,6 +637,14 @@ export default function PautaPage() {
             {userId && empresa && <div className="mt-3"><Cronometro key={`c-${aberto.id}`} empresa={empresa} userId={userId} jobFixo={{ id: aberto.id, codigo: aberto.codigo, titulo: aberto.titulo }} /></div>}
             {sugCron && sugCron.jobId === aberto.id && userId && empresa && <SugestaoCronometroAviso empresa={empresa} userId={userId} jobId={sugCron.jobId} sugestao={sugCron.sugestao} situacao={sugCron.situacao} onFechar={() => setSugCron(null)} />}
             {semHorasJob === aberto.id && <AvisoSemHoras jobId={aberto.id} onFechar={() => setSemHorasJob(null)} />}
+            {avisoContratado && (
+              <div className="mt-3 flex items-start gap-2 rounded-[10px] border border-[#E7C96A] bg-[#FFF7E3] px-3 py-2 text-[12.5px] text-[#8A6D1B]" data-testid="pauta-alerta-contratado">
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden className="mt-[1px] shrink-0" />
+                <span className="flex-1">{avisoContratado} <b>O job seguiu mesmo assim.</b></span>
+                <AjudaCampo chave="pm.pauta.alerta_contratado" />
+                <button onClick={() => setAvisoContratado(null)} aria-label="fechar"><X size={14} /></button>
+              </div>
+            )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
                 if (!userId) return;
@@ -639,8 +653,19 @@ export default function PautaPage() {
                 setSugCron(sug ? { jobId: id, sugestao: sug, situacao: situacoes.find((x) => x.valor === status)?.rotulo ?? status } : null);
                 setSemHorasJob(null);
                 if (sug !== 'parar' && status === 'concluida' && exigeApontamentoAoConcluir(status, await totalHorasDoJob(id))) setSemHorasJob(id);
+                // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job na Pauta — Eng. Chefe 14:40 (auditor_pdca_2 · Z1):
+                // o aviso tem de aparecer ao criar E ao mover em Briefings, Pauta e Workspace, não só em Contratado × realizado.
+                // Mesma RPC de leitura de Briefings/Produção (RD-26 reúso, RD-38 provado no dado). Nunca bloqueia: o job já mudou.
+                setAvisoContratado(null);
+                const cliJob = aberto?.cliente_id; const tipoJob = aberto?.tipo;
+                if (empresa && cliJob && tipoJob) {
+                  const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: cliJob, p_tipo: tipoJob, p_servico_id: null });
+                  const rc = pc as { estouraria?: boolean; mensagem?: string } | null;
+                  if (rc?.estouraria) setAvisoContratado(rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.');
+                }
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
+            {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
             <div className="mt-3 flex gap-2">
               <Link className={btn} href={`/dashboard/producao`}>Abrir em Jobs</Link>
