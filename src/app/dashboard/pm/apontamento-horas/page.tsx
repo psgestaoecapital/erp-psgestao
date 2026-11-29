@@ -130,6 +130,26 @@ export default function ApontamentoHorasPage() {
     return Array.from(m.values()).sort((a, b) => b.horas - a.horas)
   }, [linhasVis, jobMap])
 
+  // Confiança das horas (fatia D · relógio automático): quanto das horas à vista foi MEDIDO/CONFIRMADO pelo
+  // sistema × digitado à mão. Usa a MESMA base dos totais (linhasVis), então o resumo é honesto com o que está
+  // na tela (RD-38). "Firme" = origem sistema/conector/confirmada; manual fica à parte — os painéis de custo e
+  // produtividade usam essa procedência para sinalizar o quanto confiar na margem.
+  const porOrigem = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of linhasVis) {
+      const o = l.origem ?? 'manual'
+      m.set(o, (m.get(o) ?? 0) + Number(l.horas ?? 0))
+    }
+    const ordem = ['sistema', 'conector', 'confirmada', 'manual']
+    const itens = Array.from(m.entries())
+      .map(([origem, horas]) => ({ origem, horas }))
+      .sort((a, b) => ordem.indexOf(a.origem) - ordem.indexOf(b.origem))
+    const total = itens.reduce((s, i) => s + i.horas, 0)
+    const firme = itens.filter((i) => i.origem !== 'manual').reduce((s, i) => s + i.horas, 0)
+    const pctFirme = total > 0 ? (firme / total) * 100 : 0
+    return { itens, total, pctFirme }
+  }, [linhasVis])
+
   // Fechar o dia (fatia C write): só o que o sistema inferiu e a pessoa ainda não lançou entra como confirmado.
   const aConfirmar = useMemo(() => {
     const js = (fechamento?.jobs ?? []).filter((j) => !j.ja_lancado && Number(j.horas_sugerida ?? 0) > 0)
@@ -322,6 +342,34 @@ export default function ApontamentoHorasPage() {
                   <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
                     <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
                     {podeVerCusto && <span style={{ color: GREEN, fontWeight: 600 }}>{brl(g.custo)}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {/* Confiança das horas (fatia D): resumo da procedência das horas à vista, com a parte firme (medida/confirmada
+            pelo sistema) × manual — para saber o quanto confiar no custo/produtividade antes de ler a margem. */}
+        {!loading && porOrigem.total > 0 && (
+          <section data-testid="apont-confianca-horas" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Confiança das horas (nestes lançamentos)</span>
+              <AjudaCampo chave="pm.apontamento.confianca_horas" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span data-testid="apont-confianca-pct" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: porOrigem.pctFirme >= 50 ? GREEN : ESTRUT, fontVariantNumeric: 'tabular-nums' }}>{porOrigem.pctFirme.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%</span>
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>das horas foram medidas ou confirmadas pelo sistema</span>
+            </div>
+            <div aria-hidden style={{ height: 8, borderRadius: 999, background: BORDA, overflow: 'hidden', marginBottom: 10 }}>
+              <div style={{ width: `${Math.min(100, Math.max(0, porOrigem.pctFirme))}%`, height: '100%', background: GREEN }} />
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {porOrigem.itens.map((g) => (
+                <div key={g.origem} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                  <span style={{ color: ESTRUT }}>{origemLabel(g.origem)}</span>
+                  <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
+                    <span style={{ color: TEXTM, width: 48, textAlign: 'right' }}>{porOrigem.total > 0 ? ((g.horas / porOrigem.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '0'}%</span>
                   </span>
                 </div>
               ))}
