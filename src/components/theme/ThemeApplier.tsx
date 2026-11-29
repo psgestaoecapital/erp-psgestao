@@ -24,8 +24,9 @@ export default function ThemeApplier() {
         const { data } = await supabase.from('erp_usuario_preferencia').select('tema, modo, cores').maybeSingle()
         if (vivo && data) {
           aplicarTema(data.tema ?? TEMA_DEFAULT, (data.modo as ModoTema) ?? MODO_DEFAULT)
-          // RD-106: cores do usuário por cima do padrão de tela (fundo/superfície/ícone/destaque/gráficos).
-          // Sem preferência de cores → segue no padrão do banco (fundo branco). Semáforo/marca ficam fixos.
+          // RD-106: cores do usuário por cima do padrão de tela (fundo/superfície/ícone/destaque/gráficos e, no
+          // conjunto Escuro, texto/texto_suave/borda/estrutura — fatia 3b). Sem preferência de cores → segue no
+          // padrão do banco (fundo branco). Semáforo/marca ficam fixos.
           const coresUsuario = sanitizarCoresUsuario(data.cores)
           if (coresUsuario) {
             const base = padrao ?? {}
