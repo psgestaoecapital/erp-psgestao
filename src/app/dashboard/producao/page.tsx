@@ -426,6 +426,15 @@ function ProducaoPageInner() {
     const r = data as { ok?: boolean; erro?: string } | null
     if (r && r.ok === false) { setToast(codigoAmigavel(r.erro, 'Não foi possível mover o job. Tente de novo.')); loadAll(); return }
     setToast(`Job movido para ${estagioCfg(novo).l}.`)
+    // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job (não só ao criar) — auditor_pdca_2 · Z1.
+    // Avisa (nunca bloqueia) se o cliente/tipo do job ultrapassa o contratado do item no período. Mesma RPC
+    // da criação, de Briefings e da tela Contratado × realizado (RD-26 reúso, RD-38 provado no dado).
+    const jobMovido = jobs.find((j) => j.id === jobId)
+    if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
+      const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
+      const rc = pc as { estouraria?: boolean; mensagem?: string } | null
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+    }
     loadAll()
   }
   function onDragStart(e: DragEvent<HTMLDivElement>, jobId: string) {
