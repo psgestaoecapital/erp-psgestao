@@ -1,0 +1,132 @@
+// RD-106 (CEO 28/11) — Padrão de Tela PS NO BANCO. Ponto ÚNICO que lê os tokens do design system (fonte única:
+// public.fn_ui_padrao_vigente()) e publica TUDO como variáveis CSS (--ps-*). O kit premium (PaginaPremium) e o
+// graficoTema só consomem essas variáveis. Fundo branco é o padrão para todo usuário sem preferência.
+//
+// Resiliência (preview/build): a migration ui_padrao_tela só entra na main; antes disso a RPC não existe. Por isso
+// os tokens default abaixo ESPELHAM o seed v1 da migration e são aplicados na hora (sem piscar). Ao ler a RPC com
+// sucesso, reaplica com o que vier do banco. Falha de rede/RPC ausente → segue nos defaults.
+import { supabase } from '@/lib/supabase'
+
+export type UiPadraoTokens = {
+  cores: {
+    fundo: string
+    superficie: string
+    borda: string
+    texto: string
+    texto_suave: string
+    estrutura: string
+    destaque: string
+    icone: string
+    graficos: string[] // 8 séries
+  }
+  semaforo: { verde: string; amarelo: string; vermelho: string }
+  fontes: { titulo: string; texto: string; tamanhos: Record<string, number> }
+  espacamento: number[]
+  larguras: { pagina_max: number; formulario_max: number; margem_lateral: number; margem_lateral_celular: number }
+  raios: { campo: number; botao: number; cartao: number }
+  sombra: string
+  icones: { biblioteca: string; tamanho: number; traco: number }
+  campos: { altura: number; rotulo: string; ajuda: string }
+  botoes: { principal_por_area: number }
+}
+
+// Espelho EXATO do seed v1 (migration 20261130120045_ui_padrao_tela_rd106.sql). Mantenha os dois em sincronia.
+export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
+  cores: {
+    fundo: '#FFFFFF',
+    superficie: '#FFFFFF',
+    borda: '#ECE7E1',
+    texto: '#2A1E16',
+    texto_suave: '#6B5D50',
+    estrutura: '#3D2314',
+    destaque: '#C8941A',
+    icone: '#C8941A',
+    graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
+  },
+  semaforo: { verde: '#34D399', amarelo: '#FBBF24', vermelho: '#F87171' },
+  fontes: { titulo: 'Plus Jakarta Sans', texto: 'Plus Jakarta Sans', tamanhos: { xs: 12, sm: 14, base: 16, lg: 20, xl: 28 } },
+  espacamento: [4, 8, 12, 16, 24, 32],
+  larguras: { pagina_max: 1440, formulario_max: 720, margem_lateral: 32, margem_lateral_celular: 16 },
+  raios: { campo: 8, botao: 8, cartao: 12 },
+  sombra: '0 1px 3px rgba(42,30,22,0.08), 0 1px 2px rgba(42,30,22,0.04)',
+  icones: { biblioteca: 'lucide', tamanho: 18, traco: 1.75 },
+  campos: { altura: 40, rotulo: 'acima', ajuda: 'ao_lado_do_rotulo' },
+  botoes: { principal_por_area: 1 },
+}
+
+// Mescla raso: usa o que veio do banco e completa os buracos com o default (robusto a tokens parciais).
+function mesclar(base: UiPadraoTokens, over: Partial<UiPadraoTokens> | null | undefined): UiPadraoTokens {
+  if (!over || typeof over !== 'object') return base
+  return {
+    cores: { ...base.cores, ...(over.cores ?? {}) },
+    semaforo: { ...base.semaforo, ...(over.semaforo ?? {}) },
+    fontes: { ...base.fontes, ...(over.fontes ?? {}), tamanhos: { ...base.fontes.tamanhos, ...(over.fontes?.tamanhos ?? {}) } },
+    espacamento: over.espacamento ?? base.espacamento,
+    larguras: { ...base.larguras, ...(over.larguras ?? {}) },
+    raios: { ...base.raios, ...(over.raios ?? {}) },
+    sombra: over.sombra ?? base.sombra,
+    icones: { ...base.icones, ...(over.icones ?? {}) },
+    campos: { ...base.campos, ...(over.campos ?? {}) },
+    botoes: { ...base.botoes, ...(over.botoes ?? {}) },
+  }
+}
+
+// Publica os tokens como variáveis CSS --ps-* no <html>. NÃO toca --bg-*/--input-*/--green etc. (namespace isolado).
+export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void {
+  if (typeof document === 'undefined') return
+  const t = mesclar(UI_PADRAO_DEFAULT, parcial)
+  const root = document.documentElement
+  const s = (k: string, v: string | number) => root.style.setProperty(k, String(v))
+
+  // Cores
+  s('--ps-fundo', t.cores.fundo)
+  s('--ps-superficie', t.cores.superficie)
+  s('--ps-borda', t.cores.borda)
+  s('--ps-texto', t.cores.texto)
+  s('--ps-texto-suave', t.cores.texto_suave)
+  s('--ps-estrutura', t.cores.estrutura)
+  s('--ps-destaque', t.cores.destaque)
+  s('--ps-icone', t.cores.icone)
+  t.cores.graficos.forEach((cor, i) => s(`--ps-grafico-${i + 1}`, cor))
+
+  // Semáforo FIXO (RD-106): não muda com a preferência do usuário
+  s('--ps-verde', t.semaforo.verde)
+  s('--ps-amarelo', t.semaforo.amarelo)
+  s('--ps-vermelho', t.semaforo.vermelho)
+
+  // Fontes
+  s('--ps-font-title', t.fontes.titulo)
+  s('--ps-font-body', t.fontes.texto)
+  Object.entries(t.fontes.tamanhos).forEach(([k, v]) => s(`--ps-fs-${k}`, `${v}px`))
+
+  // Espaçamento (escala)
+  t.espacamento.forEach((v, i) => s(`--ps-space-${i + 1}`, `${v}px`))
+
+  // Larguras
+  s('--ps-pagina-max', `${t.larguras.pagina_max}px`)
+  s('--ps-formulario-max', `${t.larguras.formulario_max}px`)
+  s('--ps-margem-lateral', `${t.larguras.margem_lateral}px`)
+  s('--ps-margem-lateral-celular', `${t.larguras.margem_lateral_celular}px`)
+
+  // Raios, sombra
+  s('--ps-raio-campo', `${t.raios.campo}px`)
+  s('--ps-raio-botao', `${t.raios.botao}px`)
+  s('--ps-raio-cartao', `${t.raios.cartao}px`)
+  s('--ps-sombra', t.sombra)
+
+  // Ícones, campos
+  s('--ps-icone-tamanho', `${t.icones.tamanho}px`)
+  s('--ps-icone-traco', t.icones.traco)
+  s('--ps-campo-altura', `${t.campos.altura}px`)
+}
+
+// Lê a RPC vigente (fonte única). Resiliente: RPC ausente/erro → null (o chamador segue nos defaults).
+export async function buscarPadraoUi(): Promise<Partial<UiPadraoTokens> | null> {
+  try {
+    const { data, error } = await supabase.rpc('fn_ui_padrao_vigente')
+    if (error || !data) return null
+    return data as Partial<UiPadraoTokens>
+  } catch {
+    return null
+  }
+}
