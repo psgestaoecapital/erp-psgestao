@@ -248,13 +248,24 @@ estado_main() {
 # Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
 # arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
-  local n=$1 r st conc hsha mods quebrados f rid
+  local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
   r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
-  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | "\(.status) \(.filename)"')
+  # arquivos de migration tocados pela PR, em TSV: status <TAB> filename <TAB> previous_filename <TAB> changes
+  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | [.status, .filename, (.previous_filename // ""), (.changes // 0)] | @tsv')
   [ -n "$mods" ] || { echo 0; return; }
-  grep -qv '^modified ' <<< "$mods" && { echo 0; return; }
+  # Só é conserto do deploy quando a PR SÓ toca migration MODIFICADA (conteúdo) ou RENOMEADA PURA (0 linhas alteradas,
+  # git diff -M sem mudança de conteúdo — Eng. Chefe 29/11, caso #6585/#6592). Add/delete, ou rename COM mudança de
+  # conteúdo, NÃO entram por esta via rápida: seguem a regra normal (esperam a main/@pos).
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    case "$status" in
+      modified) ;;
+      renamed) [ "${changes:-0}" = 0 ] || { echo 0; return; } ;;
+      *) echo 0; return ;;
+    esac
+  done <<< "$mods"
   # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
   quebrados=$(
     for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
@@ -264,8 +275,12 @@ corrige_deploy_vermelho() {
     done | sort -u
   )
   [ -n "$quebrados" ] || { echo 0; return; }
-  while read -r _ f; do
-    grep -qxF "$f" <<< "$quebrados" || { echo 0; return; }
+  # Cada arquivo tocado tem de pertencer ao streak vermelho: a MODIFICADA pelo nome ATUAL; a RENOMEADA PURA pelo nome
+  # ORIGINAL (previous_filename) — é o arquivo que quebrou o deploy, agora só renomeado para uma versão válida.
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    if [ "$status" = renamed ]; then alvo=$prev; else alvo=$filename; fi
+    grep -qxF "$alvo" <<< "$quebrados" || { echo 0; return; }
   done <<< "$mods"
   echo 1
 }
@@ -781,12 +796,21 @@ _resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$F
 fila=$(echo $_hub $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
 
-# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC)
+# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
+# TETO RD-52 (CEO 29/11, consertos #6577/#6595): a versão escolhida NUNCA pode passar do limite do check:migrations
+# (now+2d). Se o piso (última da main) já está perto/acima do teto, não dá para gerar versão válida — devolve vazio
+# (status 1) e quem chama RECUSA com aviso, em vez de gerar versão no futuro que trava o deploy-migrations.
 proxima_versao() {
-  local piso=$1 ss=$2 t cand
-  t=$(date -u +%s)
+  local piso=$1 ss=$2 t cand limite now piso_epoch
+  limite=$(date -u -d '+2 days' +%Y%m%d%H%M%S)
+  now=$(date -u +%s)
+  # começa no MAIOR entre agora e o instante do piso, para não iterar minuto a minuto desde agora quando o piso está no
+  # futuro (o teto abaixo encerra em O(1) nesse caso, em vez de varrer meses de minutos).
+  piso_epoch=$(date -u -d "${piso:0:4}-${piso:4:2}-${piso:6:2} ${piso:8:2}:${piso:10:2}:${piso:12:2}" +%s 2> /dev/null || echo "$now")
+  t=$(( now > piso_epoch ? now : piso_epoch ))
   while :; do
     cand="$(date -u -d "@$t" +%Y%m%d%H%M)$ss"
+    [ "$cand" -gt "$limite" ] && return 1   # passaria do teto now+2d antes de superar o piso: não há versão válida
     [ "$cand" -gt "$piso" ] && break
     t=$((t + 60))
   done
@@ -815,7 +839,8 @@ renumerar_migrations() {
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}; rest=${f:15}
-    novo=$(proxima_versao "$piso" "${v:12:2}"); piso=$novo
+    novo=$(proxima_versao "$piso" "${v:12:2}") || { log "#$n: NÃO renumero — piso $piso perto do teto RD-52 (now+2d); versão válida não cabe. Recuso e aviso em vez de gerar versão no futuro (consertos #6577/#6595)."; return 1; }
+    piso=$novo
     c=$(api "repos/$REPO/contents/supabase/migrations/$f?ref=$head") || return 1
     fsha=$(jq -r .sha <<< "$c")   # sha do BLOB: o conteúdo não muda, só o nome do arquivo
     { [ -n "$fsha" ] && [ "$fsha" != null ]; } || return 1
