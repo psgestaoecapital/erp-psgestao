@@ -167,7 +167,6 @@ export default function HealthScorePage() {
       titulo="Health Score do cliente"
       subtitulo="A nota de saúde de cada cliente (0 a 100) é a média ponderada de quatro componentes. Defina aqui o peso de cada um — a soma precisa fechar em 100% — e veja abaixo o ranking dos clientes por score, com o detalhe de cada componente."
       ajudaChave="pm.health_score.tela"
-      estreito
     >
         <FaixaKpi
           carregando={loadingRank}
