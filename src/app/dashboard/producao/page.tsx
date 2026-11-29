@@ -12,6 +12,7 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AlertTriangle } from 'lucide-react'
 
 // Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
 const ESPRESSO = '#3D2314'
@@ -622,7 +623,7 @@ function ProducaoPageInner() {
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
             {previaContratado && (
               <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: `1px solid #E7C96A`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
-                <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+                <AlertTriangle size={15} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
                 <AjudaCampo chave="pm.producao.alerta_contratado" />
               </div>
@@ -636,7 +637,7 @@ function ProducaoPageInner() {
             </label>
             {dataNoTitulo((form.titulo as string) ?? '') && (
               <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
-                <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+                <AlertTriangle size={15} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
               </div>
             )}
@@ -649,13 +650,13 @@ function ProducaoPageInner() {
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
-              <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+              <AlertTriangle size={15} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
           {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
-              <span style={{ fontSize: 15, lineHeight: 1 }}>⚠️</span>
+              <AlertTriangle size={15} strokeWidth={1.75} color="var(--ps-amarelo)" aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
