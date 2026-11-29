@@ -11,6 +11,8 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
+import { CardGrafico } from "@/components/comum/CardGrafico"; // kit RD-106 — casco de gráfico (título + "?" + altura + vazio)
+import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos tokens --ps-grafico-1..8 (nunca hex solto)
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
@@ -20,7 +22,8 @@ import {
 
 type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
-const CORES = ["#3D2314", "#C8941A", "#8a6a4f", "#b98b5e", "#5b7a6a", "#a35a4b", "#6b5444", "#d9b36a", "#4f6d8a", "#9aa59b"];
+// Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
+const FS_TICK = 11;
 const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
 const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-white px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
 const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
@@ -44,24 +47,20 @@ function Multi({ valor, opcoes, onChange }: { valor?: string[]; opcoes: Nome[]; 
   );
 }
 
-function GraficoBarras({ titulo, dados, cor = "#3D2314", ajuda }: { titulo: string; dados: Barra[]; cor?: string; ajuda?: string }) {
+function GraficoBarras({ titulo, dados, cor, ajuda }: { titulo: string; dados: Barra[]; cor?: string; ajuda?: string }) {
+  // kit RD-106: casco CardGrafico (título + "?" + estado vazio); cor da série pelos tokens --ps-grafico-* (corSerie).
   return (
-    <div className={cartao}>
-      <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-estrutura)]">{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</h3>
-      {dados.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-        <div style={{ height: Math.max(160, dados.length * 28 + 30) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E7DED3" horizontal={false} />
-              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="valor" fill={cor} radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </div>
+    <CardGrafico titulo={titulo} ajudaChave={ajuda} vazio={dados.length === 0} mensagemVazio="Sem dados no filtro." altura={Math.max(160, dados.length * 28 + 30)}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda)" horizontal={false} />
+          <XAxis type="number" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+          <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: FS_TICK }} />
+          <Tooltip />
+          <Bar dataKey="valor" fill={cor ?? corSerie(0)} radius={[0, 4, 4, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </CardGrafico>
   );
 }
 
@@ -203,8 +202,8 @@ export default function PainelJobsPage() {
       <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">🏭 P&amp;M · Relatórios</div>
-            <h1 className="flex items-center gap-2 text-[26px] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
+            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">P&amp;M · Relatórios</div>
+            <h1 className="flex items-center gap-2 text-[length:var(--ps-fs-xl)] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
             <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -296,39 +295,29 @@ export default function PainelJobsPage() {
 
             <section className="grid gap-3 lg:grid-cols-2">
               <GraficoBarras titulo="Peças (por serviço)" dados={gr.pecas} ajuda="pm.painel_jobs.graf_pecas" />
-              <div className={cartao}>
-                <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Classificação (situação dos jobs)<AjudaCampo chave="pm.painel_jobs.graf_classificacao" /></h3>
-                {gr.classificacao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-                  <div style={{ height: 220 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
-                        {gr.classificacao.map((_, n) => <Cell key={n} fill={CORES[n % CORES.length]} />)}</Pie><Tooltip /></PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-              <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor="#C8941A" ajuda="pm.painel_jobs.graf_motivos" />
-              <GraficoBarras titulo="Clientes com mais alterações" dados={gr.clientesAlteracoes} cor="#a35a4b" ajuda="pm.painel_jobs.graf_clientes_alteracoes" />
-              <div className={cartao}>
-                <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Jobs × alterações por cliente<AjudaCampo chave="pm.painel_jobs.graf_dispersao" /></h3>
-                {gr.dispersao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-                  <div style={{ height: 240 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
-                        <CartesianGrid stroke="#E7DED3" />
-                        <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: 11 }} />
-                        <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: 11 }} />
-                        <ZAxis range={[60, 60]} />
-                        <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
-                        <Scatter data={gr.dispersao} fill="#3D2314" />
-                      </ScatterChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
+              <CardGrafico titulo="Classificação (situação dos jobs)" ajudaChave="pm.painel_jobs.graf_classificacao" altura={220} vazio={gr.classificacao.length === 0} mensagemVazio="Sem dados no filtro.">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
+                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip /></PieChart>
+                </ResponsiveContainer>
+              </CardGrafico>
+              <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor={corSerie(1)} ajuda="pm.painel_jobs.graf_motivos" />
+              <GraficoBarras titulo="Clientes com mais alterações" dados={gr.clientesAlteracoes} cor={corSerie(5)} ajuda="pm.painel_jobs.graf_clientes_alteracoes" />
+              <CardGrafico titulo="Jobs × alterações por cliente" ajudaChave="pm.painel_jobs.graf_dispersao" altura={240} vazio={gr.dispersao.length === 0} mensagemVazio="Sem dados no filtro.">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
+                    <CartesianGrid stroke="var(--ps-borda)" />
+                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <ZAxis range={[60, 60]} />
+                    <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
+                    <Scatter data={gr.dispersao} fill={corSerie(0)} />
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </CardGrafico>
               <GraficoBarras titulo="Jobs por responsável" dados={gr.porResponsavel} ajuda="pm.painel_jobs.graf_por_responsavel" />
-              <GraficoBarras titulo="Horas por colaborador" dados={gr.horasColaborador} cor="#5b7a6a" ajuda="pm.painel_jobs.graf_horas_colaborador" />
-              <GraficoBarras titulo="Horas por cliente" dados={gr.horasCliente} cor="#4f6d8a" ajuda="pm.painel_jobs.graf_horas_cliente" />
+              <GraficoBarras titulo="Horas por colaborador" dados={gr.horasColaborador} cor={corSerie(4)} ajuda="pm.painel_jobs.graf_horas_colaborador" />
+              <GraficoBarras titulo="Horas por cliente" dados={gr.horasCliente} cor={corSerie(3)} ajuda="pm.painel_jobs.graf_horas_cliente" />
             </section>
 
             <section className={cartao + " mt-4 overflow-x-auto"}>
