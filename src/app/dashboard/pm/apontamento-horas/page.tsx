@@ -7,7 +7,7 @@
 // escolhido e os atalhos +15 min/+30 min/+1 h/+2 h gravam direto, sem digitar.
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (sem hex/fonte solta e sem emoji; cronômetro com ícone lucide).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Play, Square } from 'lucide-react'
+import { Play, Square, CalendarCheck, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
@@ -28,6 +28,10 @@ type Linha = { id: string; job_id: string | null; data: string; horas: number; d
 // Relógio automático (fatia A): tempo medido sem clique, origem = 'sistema' (fatia D).
 type AutoLinha = { pessoa_id: string | null; pessoa_nome: string | null; job_id: string | null; numero: string | null; titulo: string | null; horas: number; origem: string }
 type AutoDia = { total: number; linhas: AutoLinha[] }
+// Fechamento do dia (fatia C): jobs montados pelo sistema com as horas sugeridas; o que ainda não foi lançado vira
+// apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
+type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
+type Fechamento = { jobs: FechJob[]; total_sugerida: number }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -46,6 +50,7 @@ export default function ApontamentoHorasPage() {
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
+  const [fechamento, setFechamento] = useState<Fechamento | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -87,6 +92,11 @@ export default function ApontamentoHorasPage() {
     const cr = cron as { total_horas?: number | null; linhas?: AutoLinha[] } | null
     const linhasAuto = (cr?.linhas ?? []).map((l) => ({ ...l, horas: Number(l.horas ?? 0) })).filter((l) => l.horas > 0)
     setAutoDia(cr ? { total: Number(cr.total_horas ?? 0), linhas: linhasAuto } : null)
+    // Fechamento do dia (fatia C): o sistema monta o dia (fn_pm_dia_fechamento usa auth.uid() → só o próprio dia, LGPD).
+    // Dá o que CONFIRMAR como lançado com 1 toque (horas sugeridas ainda não lançadas).
+    const { data: fech } = await supabase.rpc('fn_pm_dia_fechamento', { p_company_id: empresa, p_user_id: null, p_data: null })
+    const f = fech as { jobs?: FechJob[]; total_sugerida?: number } | null
+    setFechamento(f ? { jobs: (f.jobs ?? []).map((j) => ({ ...j, horas_sugerida: Number(j.horas_sugerida ?? 0), ja_lancado: !!j.ja_lancado })), total_sugerida: Number(f.total_sugerida ?? 0) } : null)
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,6 +122,26 @@ export default function ApontamentoHorasPage() {
     }
     return Array.from(m.values()).sort((a, b) => b.horas - a.horas)
   }, [linhasVis, jobMap])
+
+  // Fechar o dia (fatia C write): só o que o sistema inferiu e a pessoa ainda não lançou entra como confirmado.
+  const aConfirmar = useMemo(() => {
+    const js = (fechamento?.jobs ?? []).filter((j) => !j.ja_lancado && Number(j.horas_sugerida ?? 0) > 0)
+    return { jobs: js.length, horas: js.reduce((s, j) => s + Number(j.horas_sugerida ?? 0), 0) }
+  }, [fechamento])
+
+  async function confirmarDia() {
+    if (!empresa || busy) return
+    setBusy(true)
+    // fn_pm_dia_confirmar grava as horas sugeridas ainda não lançadas com origem='confirmada'; nunca sobrescreve o
+    // que foi lançado à mão e não duplica se o dia já foi confirmado (idempotente). Só o PRÓPRIO dia (auth.uid()).
+    const { data, error } = await supabase.rpc('fn_pm_dia_confirmar', { p_company_id: empresa, p_data: null })
+    setBusy(false)
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível confirmar o dia. Tente de novo.')); return }
+    const r = data as { jobs_confirmados?: number; horas_confirmadas?: number } | null
+    const n = Number(r?.jobs_confirmados ?? 0)
+    setToast(n > 0 ? `Dia confirmado · ${n} job(s) · ${Number(r?.horas_confirmadas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h lançada(s)` : 'Dia já estava confirmado — nada novo a lançar.')
+    void carregar()
+  }
 
   function iniciar() {
     if (!jobSel) { setToast('Escolha o job.'); return }
@@ -249,6 +279,25 @@ export default function ApontamentoHorasPage() {
             ) : (
               <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nada medido ainda hoje. O relógio liga sozinho quando um job entra em produção e você age nele — sem precisar iniciar o cronômetro.</div>
             )}
+            {/* Fechar o dia (fatia C write): confirmar com 1 toque transforma o que o sistema mediu em horas lançadas. */}
+            <div style={{ borderTop: `1px solid ${BORDA}`, marginTop: 12, paddingTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }} data-testid="apont-fechar-dia">
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span>
+                  {aConfirmar.jobs > 0
+                    ? <>A confirmar como lançado: <b style={{ color: ESTRUT }}>{aConfirmar.jobs} job(s) · {aConfirmar.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b></>
+                    : <>Nada a confirmar: o que o sistema mediu já virou hora lançada.</>}
+                </span>
+                <AjudaCampo chave="pm.apontamento.fechar_dia" />
+              </span>
+              <button type="button" onClick={() => void confirmarDia()} disabled={busy || aConfirmar.jobs === 0}
+                data-testid="apont-confirmar-dia" style={{ ...btnPri, opacity: aConfirmar.jobs === 0 ? 0.5 : 1 }}>
+                <CalendarCheck size={14} strokeWidth={1.75} /> Confirmar o dia
+              </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+              <ShieldCheck size={12} strokeWidth={1.75} />
+              <span>Você vê e confirma só o seu próprio dia. O tempo é medido pela sua atividade no sistema — nunca por captura de tela ou teclas.</span>
+            </div>
           </section>
         )}
         {!loading && linhasVis.length > 0 && (
