@@ -349,8 +349,9 @@ GRANT EXECUTE ON FUNCTION public.fn_plano_contas_definir_grupo(uuid, uuid, text)
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 4) Registro da tela em system_screens (entrega só conta se o usuário enxerga a tela).
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-INSERT INTO public.system_screens (rota, area, titulo, descricao_funcional, modulo, estado_real, rpcs_chamadas)
+INSERT INTO public.system_screens (id, rota, area, titulo, descricao_funcional, modulo, estado_real, rpcs_chamadas)
 VALUES (
+  'ge_classificar_pendencias',
   '/dashboard/gestao-empresarial/classificar-pendencias',
   'gestao_empresarial',
   'Classificar pendências',
