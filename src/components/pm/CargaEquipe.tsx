@@ -3,6 +3,7 @@
 // Só leitura e só horas (nunca custo). Escopo por empresa (RLS + company_id).
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { COLUNAS_EQUIPE } from '@/lib/pm/equipeCustos'
 import { SITUACOES_FIM } from '@/lib/pm/painel'
@@ -26,7 +27,11 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
     let vivo = true
     void (async () => {
       const [eq, j, t, u, p, c] = await Promise.all([
-        supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa),
+        // excluido_em IS NULL: membro removido (soft-delete, fn_agency_equipe_excluir) não conta na capacidade
+        // nem aparece como "na equipe" — unifica a fonte com os KPIs e o estado-vazio da tela Equipe, que já
+        // filtram excluido_em. Sem isso, empresa só com membros removidos mostrava carga de "4 pessoas" enquanto
+        // os KPIs diziam 0 e o estado-vazio aparecia junto (divergência vista no PDCA aud8 de /dashboard/pm/equipe).
+        supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa).is('excluido_em', null),
         supabase.from('agency_jobs').select('id, status, responsavel_id, responsavel_nome, data_prazo, horas_estimadas, horas_realizadas, proposta_id, fee_id, contrato_id, created_at, updated_at')
           .eq('company_id', empresa).is('excluido_em', null).not('status', 'in', `(${SITUACOES_FIM.join(',')})`).limit(5000),
         supabase.from('agency_tarefas').select('job_id, status, responsavel_id, data_prazo, horas_estimadas, horas_realizadas')
@@ -36,8 +41,10 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         supabase.from('agency_contratos').select('id, status, tipo, proposta_id').eq('company_id', empresa).eq('status', 'ativo').limit(2000),
       ])
       if (!vivo) return
+      // RD-74/critério e (PDCA aud8): nunca mostrar o erro cru do banco (ex.: "permission denied for table
+      // agency_equipe"). erroAmigavel traduz para linguagem do usuário (permissão → frase de acesso).
       const falha = eq.error ?? j.error ?? t.error
-      if (falha) { setErro(falha.message); return }
+      if (falha) { setErro(erroAmigavel(falha, 'Não foi possível carregar a carga da equipe. Tente de novo.')); return }
       setErro(null)
       // horas estimadas das propostas (as abertas e as que deram origem a um fee ativo), numa consulta só
       const contratos = (c.data ?? []) as { id: string; status: string; tipo: string | null; proposta_id: string | null }[]

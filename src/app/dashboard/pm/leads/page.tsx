@@ -10,6 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { nomeUsuario } from '@/lib/usuarioLabel'
 import SolicitarContratoModal from '@/components/ge/SolicitarContratoModal'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
@@ -19,13 +20,15 @@ import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
 import { TarefasLeadModal, MinhasTarefasModal, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
 
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'
-const TEXTM = '#6b5444'
-const GREEN = '#1F5A1F'
-const RED = '#7A1F1F'
+// RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
+// ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
+const ESPRESSO = 'var(--ps-estrutura)'
+const OFFWHITE = 'var(--ps-fundo)'
+const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'
+const TEXTM = 'var(--ps-texto-suave)'
+const GREEN = 'var(--ps-verde)'
+const RED = 'var(--ps-vermelho)'
 const TIPO_FUNIL = 'leads'
 
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -122,6 +125,9 @@ export default function LeadsPage() {
   const cliTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // RD-106: exclusão por MODAL com motivo (nada de window.prompt).
+  const [excluirAlvo, setExcluirAlvo] = useState<Lead | null>(null)
+  const [motivoExcl, setMotivoExcl] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
@@ -421,14 +427,18 @@ export default function LeadsPage() {
 
   // Excluir lead = soft-delete (RD-54/55: não some do banco). Gate no servidor
   // (responsável/criador/admin) — mensagem clara se não puder.
-  async function excluirLead(l: Lead) {
-    if (typeof window === 'undefined') return
-    // RD-98 p4: a exclusão fica rastreável (quem/quando/motivo + audit_log). O motivo é opcional, mas registrado.
-    const motivo = window.prompt(`Excluir o lead "${l.empresa || l.nome}"?\nEle sai do Kanban (pode ser recuperado depois).\n\nMotivo da exclusão (opcional, fica registrado na auditoria):`, '')
-    if (motivo === null) return
+  // RD-106: abre o MODAL de confirmação (sem window.prompt); a exclusão real é confirmarExcluir().
+  function excluirLead(l: Lead) {
+    setMotivoExcl('')
+    setExcluirAlvo(l)
+  }
+  async function confirmarExcluir() {
+    const l = excluirAlvo
+    if (!l) return
     setBusy(true)
     try {
-      const { data, error } = await supabase.rpc('fn_crm_lead_excluir', { p_lead_id: l.id, p_motivo: motivo.trim() || null })
+      // RD-98 p4: a exclusão fica rastreável (quem/quando/motivo + audit_log). O motivo é opcional, mas registrado.
+      const { data, error } = await supabase.rpc('fn_crm_lead_excluir', { p_lead_id: l.id, p_motivo: motivoExcl.trim() || null })
       const r = data as { ok?: boolean; erro?: string; orientacao?: string } | null
       if (error || !r?.ok) {
         setToast(r?.orientacao ?? (r?.erro === 'sem_permissao'
@@ -436,6 +446,7 @@ export default function LeadsPage() {
           : erroAmigavel(error, 'Não foi possível excluir o lead. Tente de novo.')))
         return
       }
+      setExcluirAlvo(null)
       setToast('Lead excluído.')
       await carregar()
     } finally { setBusy(false) }
@@ -798,6 +809,32 @@ export default function LeadsPage() {
         />
       )}
 
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir o lead "${excluirAlvo?.empresa || excluirAlvo?.nome || ''}"?`}
+        subtitle="Ele sai do Kanban (pode ser recuperado depois)."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="lead-excluir-confirmar">Excluir lead</button>
+        </>}
+      >
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+            Motivo da exclusão (opcional)<AjudaCampo chave="pm.leads.excluir" />
+          </span>
+          <textarea
+            value={motivoExcl}
+            onChange={(e) => setMotivoExcl(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="Ex.: duplicado, desistiu, virou cliente por outro canal…"
+            style={{ ...inp, resize: 'vertical', minHeight: 72 }}
+            data-testid="lead-excluir-motivo"
+          />
+          <span style={{ fontSize: 11, color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
+        </label>
+      </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
   )
