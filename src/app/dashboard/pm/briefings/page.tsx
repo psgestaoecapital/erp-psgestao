@@ -19,6 +19,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
 import { BriefingContexto } from '@/components/pm/BriefingContexto'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 
 const STATUS: Record<string, { l: string; cls: string }> = {
   novo: { l: 'Novo', cls: 'bg-[#FFF3D6] text-[#6B4A0E]' },
@@ -118,8 +119,9 @@ export default function BriefingsPage() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
 
   const kpis = useMemo(() => ({
-    total: briefings.length,
-    pendentes: briefings.filter((b) => b.status === 'novo').length,
+    // Abertos = ainda em andamento (novo ou em análise), antes de aprovar ou virar job.
+    abertos: briefings.filter((b) => ['novo', 'em_analise'].includes(b.status)).length,
+    aprovados: briefings.filter((b) => b.status === 'aprovado').length,
     viraramJob: briefings.filter((b) => b.status === 'virou_job').length,
   }), [briefings])
 
@@ -227,14 +229,14 @@ export default function BriefingsPage() {
           <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
         </header>
 
-        <div className="mb-4 grid grid-cols-3 gap-2">
-          {([['Briefings', kpis.total, 'pm.briefing.kpi_total'], ['Pendentes', kpis.pendentes, 'pm.briefing.kpi_pendentes'], ['Viraram job', kpis.viraramJob, 'pm.briefing.kpi_viraram_job']] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
-              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[length:var(--ps-fs-lg)] font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Abertos', valor: String(kpis.abertos), ajudaChave: 'pm.briefing.kpi_abertos' },
+            { rotulo: 'Aprovados', valor: String(kpis.aprovados), ajudaChave: 'pm.briefing.kpi_aprovados' },
+            { rotulo: 'Viraram job', valor: String(kpis.viraramJob), ajudaChave: 'pm.briefing.kpi_viraram_job' },
+          ]}
+        />
 
         {/* #5461 · abas: o que foi vendido (Disponível) × o que já virou briefing (Realizado). */}
         <div className="mb-3 flex items-center gap-1 border-b border-[color:var(--ps-borda)]">
