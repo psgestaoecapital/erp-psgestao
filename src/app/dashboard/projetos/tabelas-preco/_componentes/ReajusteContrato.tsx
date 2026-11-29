@@ -101,14 +101,11 @@ export function ReajusteContrato({ tabelaId, companyId, podeGravar, onAplicado }
           </button>
           {abrir && (
             <div data-testid="tp-reajuste-form" style={{ display: 'grid', gap: 12, marginTop: 12, borderTop: `1px solid ${LINE}`, paddingTop: 12 }}>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 14, cursor: 'pointer' }}>
-                  <input type="radio" name="tp-modo" data-testid="tp-reajuste-modo-indice" checked={modo === 'indice'} onChange={() => setModo('indice')} disabled={!indices.length} /> Por índice
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 14, cursor: 'pointer' }}>
-                  <input type="radio" name="tp-modo" data-testid="tp-reajuste-modo-manual" checked={modo === 'manual'} onChange={() => setModo('manual')} /> Percentual à mão
-                </label>
-              </div>
+              <label><span style={rot}>Como reajustar <AjudaCampo chave="hub.tabela_preco.reajuste_modo" /></span>
+                <select data-testid="tp-reajuste-modo" style={campo} value={modo} onChange={e => setModo(e.target.value as 'indice' | 'manual')}>
+                  <option value="indice" disabled={!indices.length}>Por índice econômico</option>
+                  <option value="manual">Percentual à mão</option>
+                </select></label>
               {modo === 'indice' ? (
                 <>
                   <label><span style={rot}>Índice <AjudaCampo chave="hub.tabela_preco.reajuste_indice" /></span>
