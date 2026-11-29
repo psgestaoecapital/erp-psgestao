@@ -8,6 +8,7 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
@@ -593,6 +594,17 @@ function ProducaoPageInner() {
               💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
+          {editId ? (
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#FCFCFB' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
+                <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
+              </summary>
+              <MarcaDoCliente clienteId={editId} />
+            </details>
+          ) : (
+            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
