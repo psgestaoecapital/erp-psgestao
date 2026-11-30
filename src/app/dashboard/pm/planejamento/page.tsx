@@ -459,6 +459,7 @@ export default function PlanejamentoPage() {
 
       {postEdit && (
         <PostForm key={postEdit.id ?? "novo"} inicial={postEdit} redes={redes} pecas={pecas} usuarios={usuarios} busy={busy} erro={postErro}
+          companyId={empresa} clienteId={aberto?.cliente_id ?? null}
           onCancelar={() => setPostEdit(null)} onSalvar={(p) => void salvarPost(p)}
           onGerarJob={() => { const alvo = posts.find((x) => x.id === postEdit.id); if (alvo) void gerarJob(alvo, true); }} />
       )}
