@@ -58,6 +58,7 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   async function conferirPeca() {
     if (!companyId || !clienteId || conferindo || !textoDaPeca) return;
     setConferindo(true); setAvisoConf(null); setApontamentos(null);
+    const inicio = new Date().toISOString(); // sessão de IA da conferência (a9d6ca83): início → fim vira hora do job
     try {
       const { data: sess } = await supabase.auth.getSession();
       const token = sess.session?.access_token;
@@ -75,6 +76,8 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
       if (ort?.ok) lista.push(...(ort.apontamentos ?? []));
       else if (ort?.aviso) setAvisoConf(ort.aviso);
       setApontamentos(lista);
+      // registra o tempo da conferência no job (só quando há job; fire-and-forget, nunca atrapalha)
+      if (companyId && f.job_id) void registrarSessaoIA({ companyId, jobId: f.job_id, tipo: "conferencia", inicioEm: inicio, fimEm: new Date().toISOString() });
     } catch {
       setAvisoConf("Não consegui conferir a peça agora. Tente de novo.");
     } finally {
