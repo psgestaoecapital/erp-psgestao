@@ -3,9 +3,11 @@
 // briefing estruturado (arte, texto da arte, legenda, hashtags). Mostra antes de gravar o prazo que o job vai ter
 // (publicação − antecedência da peça) — a conta que vale é a do banco. Celular: tela cheia; computador: janela central.
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { X, Sparkles, CalendarClock } from "lucide-react";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { supabase } from "@/lib/supabase";
+import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import { STATUS_POST, dataBR, deInputLocal, paraInputLocal, prazoDoPost, redesInvalidas, type StatusPost } from "@/lib/pm/social";
 
 export type Post = {
@@ -23,13 +25,59 @@ const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
 
 export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada" });
 
-export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, onCancelar, onSalvar, onGerarJob }: {
+export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyId, clienteId, onCancelar, onSalvar, onGerarJob }: {
   inicial: PostRascunho; redes: Opcao[]; pecas: Peca[]; usuarios: Usuario[]; busy: boolean; erro: string | null;
+  // empresa + cliente do planejamento: necessários para "Gerar legenda" (kit da marca por cliente). Sem eles, o botão fica oculto.
+  companyId?: string | null; clienteId?: string | null;
   onCancelar: () => void; onSalvar: (p: PostRascunho) => void;
   // Fase 1 (P&M): botão "Gerar job" na própria edição. Só aparece em post já salvo que ainda não tem job.
   onGerarJob?: () => void;
 }) {
   const [f, setF] = useState<PostRascunho>(inicial);
+  // Gerar legenda por rede (PRIORIDADE 04/07): a IA escreve chamada + hashtags no tom de voz do kit da marca, por rede.
+  // Fica em estado próprio (não mexe no post até a pessoa clicar "Usar nesta legenda") e é editável antes da aprovação.
+  type LegendaRede = { texto: string; hashtags: string };
+  const [legGer, setLegGer] = useState<Record<string, LegendaRede>>({});
+  const [gerando, setGerando] = useState(false);
+  const [avisoLeg, setAvisoLeg] = useState<string | null>(null);
+  // Início da sessão de IA na tela (quando as legendas aparecem). Vira hora do job quando a pessoa usa a legenda
+  // (a9d6ca83): registrarSessaoIA é fire-and-forget e só registra quando há job.
+  const legInicio = useRef<string | null>(null);
+  const podeGerarLegenda = !!companyId && !!clienteId && f.redes.length > 0 && f.assunto.trim().length > 0;
+
+  async function gerarLegenda() {
+    if (!companyId || !clienteId || gerando) return;
+    setGerando(true); setAvisoLeg(null);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) { setAvisoLeg("Sessão expirada — entre de novo para gerar a legenda."); return; }
+      const res = await fetch("/api/pm/legenda", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ companyId, clienteId, assunto: f.assunto.trim(), textoArte: (f.texto_arte ?? "").trim(), redes: f.redes }),
+      });
+      const j = await res.json().catch(() => ({ ok: false }));
+      if (!j?.ok) { setAvisoLeg(j?.aviso || j?.erro || "Não consegui gerar as legendas agora. Tente de novo."); return; }
+      setLegGer((j.legendas ?? {}) as Record<string, LegendaRede>);
+      legInicio.current = new Date().toISOString();
+      setAvisoLeg(j.termos_removidos ? "Removi um termo proibido pela marca que apareceu na geração — confira o texto antes de usar." : null);
+    } catch {
+      setAvisoLeg("Não consegui gerar as legendas agora. Tente de novo.");
+    } finally {
+      setGerando(false);
+    }
+  }
+  // Ao usar uma legenda gerada: fecha a sessão de IA (início → agora) e registra como hora do job (só quando o post
+  // já é um job). Fire-and-forget; reinicia o relógio para a próxima geração.
+  function usarLegenda() {
+    const inicio = legInicio.current;
+    if (companyId && f.job_id && inicio) {
+      void registrarSessaoIA({ companyId, jobId: f.job_id, tipo: "legenda", inicioEm: inicio, fimEm: new Date().toISOString() });
+    }
+    legInicio.current = null;
+  }
+  const legendaDaRede = (r: string): LegendaRede | undefined => legGer[r] ?? legGer[r.toLowerCase()];
   const peca = pecas.find((p) => p.id === f.servico_id);
   const prazo = prazoDoPost(f.publicar_em, peca?.antecedencia_dias);
   const ativas = useMemo(() => redes.map((r) => r.valor), [redes]);
@@ -114,6 +162,46 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, onCancel
                 <textarea rows={4} className={`${inp} resize-y`} value={f.legenda ?? ""} onChange={(e) => setF({ ...f, legenda: e.target.value })} placeholder="Texto que acompanha o post" data-testid="post-legenda" /></label>
               <label className="block"><span className={rot}>Hashtags<AjudaCampo chave="pm.post.hashtags" /></span>
                 <input className={inp} value={f.hashtags ?? ""} onChange={(e) => setF({ ...f, hashtags: e.target.value })} placeholder="#marca #campanha" data-testid="post-hashtags" /></label>
+
+              {/* Gerar legenda por rede (PRIORIDADE 04/07): chamada + hashtags no tom do kit da marca; termo proibido nunca aparece; editável antes de aprovar. */}
+              <div className="rounded-xl border border-[#C8941A]/25 bg-[#FFFDF7] p-3" data-testid="post-legenda-por-rede">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[#3D2314]">Gerar legenda por rede</span>
+                  <button type="button" disabled={!podeGerarLegenda || gerando} onClick={() => void gerarLegenda()}
+                    title={!companyId || !clienteId ? "Abra o post por um planejamento com cliente" : !f.redes.length ? "Escolha ao menos uma rede" : !f.assunto.trim() ? "Informe o assunto" : undefined}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8941A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#8A5A00] disabled:opacity-40" data-testid="post-gerar-legenda">
+                    <Sparkles size={13} /> {gerando ? "Gerando…" : "Gerar legenda"}
+                  </button>
+                </div>
+                <p className="mt-1 text-[11.5px] text-[#3D2314]/55">
+                  {!f.redes.length ? "Escolha ao menos uma rede acima para gerar." : "A IA usa o tom de voz e os termos do kit da marca. Edite e clique em “Usar nesta legenda” para levar ao post."}
+                </p>
+                {avisoLeg && <div className="mt-2 rounded-lg border border-[#C8941A]/30 bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-legenda-aviso">{avisoLeg}</div>}
+                {f.redes.some((r) => legendaDaRede(r)) && (
+                  <div className="mt-3 space-y-3">
+                    {f.redes.map((r) => {
+                      const g = legendaDaRede(r);
+                      if (!g) return null;
+                      const rotuloRede = redes.find((x) => x.valor === r)?.rotulo ?? r;
+                      return (
+                        <div key={r} className="rounded-lg border border-[#3D2314]/10 bg-white p-2.5" data-testid={`post-legenda-rede-${r}`}>
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#C8941A]">{rotuloRede}</span>
+                            <button type="button" onClick={() => { setF({ ...f, legenda: g.texto, hashtags: g.hashtags }); usarLegenda(); }}
+                              className="rounded-lg border border-[#3D2314]/15 bg-white px-2 py-1 text-[11.5px] text-[#3D2314]" data-testid={`post-legenda-usar-${r}`}>Usar nesta legenda</button>
+                          </div>
+                          <label className="block"><span className={rot}>Legenda<AjudaCampo chave="pm.post.legenda" /></span>
+                            <textarea rows={3} className={`${inp} resize-y`} value={g.texto}
+                              onChange={(e) => setLegGer({ ...legGer, [r]: { ...g, texto: e.target.value } })} data-testid={`post-legenda-texto-${r}`} /></label>
+                          <label className="mt-2 block"><span className={rot}>Hashtags<AjudaCampo chave="pm.post.hashtags" /></span>
+                            <input className={inp} value={g.hashtags}
+                              onChange={(e) => setLegGer({ ...legGer, [r]: { ...g, hashtags: e.target.value } })} data-testid={`post-legenda-hashtags-${r}`} /></label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {erro && <div className="rounded-xl border border-[#791F1F]/25 bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#791F1F]" data-testid="post-erro">{erro}</div>}

@@ -9,7 +9,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -29,11 +29,12 @@ const STATUS: Record<string, { l: string; cor: string }> = {
   suspenso: { l: 'Suspenso', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' }, encerrado: { l: 'Encerrado', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
 }
 const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
-const SIT: Record<string, { ico: string; cor: string; l: (s: number | null) => string }> = {
-  em_dia: { ico: '🟢', cor: GREEN, l: () => 'em dia' },
-  a_menos: { ico: '🟡', cor: AMBER, l: (s) => `faltam ${s}` },
-  a_mais: { ico: '🔴', cor: RED, l: (s) => `${Math.abs(s ?? 0)} além do contrato` },
-  sem_limite: { ico: '⬜', cor: TEXTM, l: () => 'sem limite contratado' },
+// RD-106: ícone do kit (lucide) no lugar de emoji; a cor sai do token do semáforo.
+const SIT: Record<string, { Ico: LucideIcon; cor: string; l: (s: number | null) => string }> = {
+  em_dia: { Ico: CheckCircle2, cor: GREEN, l: () => 'em dia' },
+  a_menos: { Ico: MinusCircle, cor: AMBER, l: (s) => `faltam ${s}` },
+  a_mais: { Ico: AlertTriangle, cor: RED, l: (s) => `${Math.abs(s ?? 0)} além do contrato` },
+  sem_limite: { Ico: Square, cor: TEXTM, l: () => 'sem limite contratado' },
 }
 
 type Contrato = {
@@ -303,7 +304,9 @@ export default function ContratosPage() {
                     {c.status === 'ativo' && (() => {
                       const es = esteira[c.contrato_id] ?? { briefings: 0, planId: null, jobsMes: 0 }
                       const passo: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 10px', borderRadius: 10, border: `1px solid ${BORDA}`, background: OFFWHITE }
-                      const feito = (v: boolean) => <span style={{ fontWeight: 700, color: v ? GREEN : TEXTM }}>{v ? '✓' : '○'}</span>
+                      const feito = (v: boolean) => v
+                        ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
+                        : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
                       return (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
                           <div style={passo}>
@@ -349,7 +352,7 @@ export default function ContratosPage() {
                                 const s = SIT[it.situacao] ?? SIT.sem_limite
                                 return (
                                   <div key={it.item_id} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 70px 70px 130px', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', alignItems: 'center', borderTop: `1px solid ${OFFWHITE}`, padding: '5px 0' }}>
-                                    <span>{s.ico} {it.servico_nome}{it.servico_id ? '' : ' ⚠️'}<span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}>{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><s.Ico size={13} style={{ color: s.cor, flexShrink: 0 }} /> {it.servico_nome}{it.servico_id ? '' : <AlertTriangle size={12} style={{ color: AMBER, flexShrink: 0 }} aria-label="sem serviço vinculado" />}<span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}>{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: TEXTM }}>{it.sem_limite ? '—' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}</span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{it.criados}</span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: TEXTM }}>{it.entregues}</span>
@@ -471,7 +474,7 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
           {itens.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontStyle: 'italic' }}>Nenhum item ainda.</div>}
           {itens.map((it) => (
             <div key={it.item_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', borderTop: `1px solid ${OFFWHITE}`, padding: '5px 6px', borderRadius: 6, background: editId === it.item_id ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'transparent' }}>
-              <span style={{ flex: 1 }}>{it.servico_id ? '🔗' : '⚠️'} {it.servico_nome} <span style={{ color: TEXTM }}>· {it.sem_limite ? 'sem limite' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
+              <span style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{it.servico_id ? <Link2 size={13} style={{ color: TEXTM, flexShrink: 0 }} aria-label="serviço vinculado" /> : <AlertTriangle size={13} style={{ color: AMBER, flexShrink: 0 }} aria-label="sem serviço vinculado" />} {it.servico_nome} <span style={{ color: TEXTM }}>· {it.sem_limite ? 'sem limite' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                 <button onClick={() => void iniciarEdicao(it)} style={{ border: 'none', background: 'none', color: DOURADO, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }}>editar</button>
                 <AjudaCampo chave="pm.contratos.acao_editar_escopo" />
