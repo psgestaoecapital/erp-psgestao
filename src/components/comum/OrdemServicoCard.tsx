@@ -14,6 +14,7 @@ import EmitirNFeOSButton from '@/components/comum/EmitirNFeOSButton'   // chamad
 import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // chamado #3242 · indicador de NF emitida na ficha
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
 import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
+import OSMecanicosCard from '@/components/comum/OSMecanicosCard'   // #ajuste5 · mecânicos que atenderam a OS (centralizado)
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
 import { useOficinaRamo } from '@/lib/oficina/ramo'   // HB0 item 6 · campos de oficina só no ramo automotivo
@@ -49,6 +50,7 @@ interface OS {
   cliente_nome: string | null
   cliente_cnpj: string | null
   placa?: string | null
+  km?: number | null
   titulos_gerados: boolean | null
   lancamento_id: string | null
   equipamento: string | null
@@ -83,6 +85,7 @@ interface Props {
   osId?: string
   onFlash?: (msg: string) => void
   onExcluida?: (acao: 'excluida' | 'cancelada', numero: string | null) => void
+  onSalvoFecha?: () => void   // #ajuste1 · centralizado: ao Salvar OS, o modal pode fechar (o pai decide)
   // CRUD-OS · o botão excluir/cancelar só aparece onde a missão é GERIR a OS
   // (tela /dashboard/os). No fluxo OTC o contexto é venda/faturamento — um 🗑️
   // ali é perigoso (regra CEO: "uma tela, uma missão"). Default: escondido.
@@ -161,7 +164,7 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
-export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, podeExcluir = false }: Props) {
+export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, onSalvoFecha, podeExcluir = false }: Props) {
   const [os, setOs] = useState<OS | null>(null)
   const [loading, setLoading] = useState(true)
   const [criando, setCriando] = useState(false)
@@ -180,7 +183,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [reabrindo, setReabrindo] = useState(false)
   const [selo, setSelo] = useState<{ user_email?: string; quando?: string } | null>(null)
   // RD-41 · itens do diagnóstico (peças + serviços). A ficha reabria SEM eles → impresso zerado.
-  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; status_item?: string | null }>>([])
+  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; custo_unitario?: number | null; status_item?: string | null }>>([])
   // A2 Path 2 · substituir item texto-livre por peça do estoque (na tela de finalização, sem preço)
   const [substItem, setSubstItem] = useState<string | null>(null)
   const [substTermo, setSubstTermo] = useState('')
@@ -422,6 +425,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // Form state
   const [equipamento, setEquipamento] = useState('')
   const [defeito, setDefeito] = useState('')
+  const [km, setKm] = useState('')   // #ajuste4 · KM do veículo (opcional) — grava em erp_os.km
   const [descricao, setDescricao] = useState('')
   const [endereco, setEndereco] = useState('')
   const [obsCliente, setObsCliente] = useState('')
@@ -448,7 +452,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const carregar = useCallback(async () => {
     setLoading(true)
     // ONDA-OS-MECANICO-MOBILE-v1 · osId tem prioridade · permite OS avulsa
-    const cols = 'id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,placa,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao,estoque_baixado,estoque_baixado_em,estoque_baixado_por'
+    const cols = 'id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,placa,km,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao,estoque_baixado,estoque_baixado_em,estoque_baixado_por'
     const q = supabase.from('erp_os').select(cols)
     const { data, error } = osId
       ? await q.eq('id', osId).maybeSingle()
@@ -459,6 +463,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     if (row) {
       setEquipamento(row.equipamento ?? '')
       setDefeito(row.defeito_relatado ?? '')
+      setKm(row.km != null ? String(row.km) : '')
       setDescricao(row.descricao_servico ?? '')
       setEndereco(row.endereco_servico ?? '')
       setObsCliente(row.observacoes_cliente ?? '')
@@ -602,7 +607,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     if (resp?.os_id) {
       const { data: row } = await supabase
         .from('erp_os')
-        .select('id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao')
+        .select('id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,km,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao')
         .eq('id', resp.os_id)
         .maybeSingle()
       if (row) {
@@ -610,6 +615,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         setOs(r)
         setEquipamento(r.equipamento ?? '')
         setDefeito(r.defeito_relatado ?? '')
+        setKm(r.km != null ? String(r.km) : '')
         setDescricao(r.descricao_servico ?? '')
         setEndereco(r.endereco_servico ?? '')
         setObsCliente(r.observacoes_cliente ?? '')
@@ -706,6 +712,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         ...(clienteId ? { cliente_id: clienteId } : {}),
         equipamento: equipamento.trim() || null,
         defeito_relatado: defeito.trim() || null,
+        km: km.trim() || null,   // #ajuste4 · fn_os_salvar grava erp_os.km (NULLIF no server descarta vazio)
         descricao_servico: descricao.trim() || null,
         endereco_servico: endereco.trim() || null,
         observacoes_cliente: obsCliente.trim() || null,
@@ -722,6 +729,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     if (resp?.ok === false) { setErro(resp.erro ?? 'Falha ao salvar OS'); return }
     flash('Ordem de serviço ALTERADA.')
     await carregar()
+    onSalvoFecha?.()   // #ajuste1 · centralizado: Salvar fecha o modal (o pai controla)
   }
 
   // CRUD-OS · exclusão (soft-delete) / cancelamento (se faturada) — servidor decide
@@ -841,7 +849,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       )}
 
       {/* #135 (Triches) · atendimento centralizado: aprovar o orçamento aqui mesmo (a tela de Aprovação fica opcional) */}
-      {podeAprovarNaOS(oficina.modelo, oficina.podePreco, os.status, itensPendentes.length) && (
+      {podeAprovarNaOS(oficina.modelo, oficina.podePreco, os.status, itensPendentes.length, oficina.trabalhaAprovacao) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button type="button" onClick={() => void aprovarOrcamento()} disabled={aprovandoOrc} data-testid="os-aprovar-orcamento"
             style={{ ...btnPri, minHeight: 44, flex: 1 }}>
@@ -888,6 +896,27 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         </div>
         {msgPlaca && <div data-testid="os-placa-msg" style={{ fontSize: 12, marginTop: 4, color: msgPlaca.startsWith('Placa SALVA') ? C.green : C.red }}>{msgPlaca}</div>}
       </div>}
+
+      {/* #ajuste4 · KM do veículo (opcional) — só no centralizado; salva com o botão "Salvar OS". Tablet inalterado. */}
+      {oficina.modelo === 'centralizado' && (
+        <div style={{ display: 'block' }}>
+          <span style={lbl}>KM do veículo <AjudaCampo chave="os.km" rota="/dashboard/os" /></span>
+          <input
+            value={km}
+            onChange={(e) => setKm(e.target.value.replace(/[^\d]/g, ''))}
+            placeholder="opcional — só números"
+            inputMode="numeric"
+            data-testid="os-km"
+            disabled={roEntrega}
+            style={{ ...inp, ...(roEntrega ? { background: C.neutralBg, color: C.espressoM } : {}) }}
+          />
+        </div>
+      )}
+
+      {/* #ajuste5 · mecânico(s) que atenderam a OS — só centralizado (tablet usa o fluxo do box) */}
+      {oficina.modelo === 'centralizado' && os.id && os.company_id && (
+        <OSMecanicosCard osId={os.id} companyId={os.company_id} />
+      )}
 
       {/* FIX 1 · cliente editável em qualquer status + re-vínculo a outro cadastro */}
       <div style={{ display: 'block' }}>
@@ -1227,6 +1256,15 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       ? <span style={{ fontWeight: 700, color: C.espresso, whiteSpace: 'nowrap' }}>{fmtBRL(Number(val))}</span>
                       : <span style={{ fontSize: 10.5, fontWeight: 700, color: C.amber, background: C.amberBg, borderRadius: 6, padding: '2px 6px', whiteSpace: 'nowrap' }}>precificar</span>}
                 </div>
+                {/* #ajuste2 · peça: custo (interno) e venda, unitário. O total da linha é o valor acima. Custo NÃO vai
+                    no link público/PDF do cliente nem na NF. Nulo → "—" (não 0,00). Só para quem pode lançar valor. */}
+                {ehPeca && oficina.podePreco && (
+                  <div data-testid={`os-item-custo-venda-${i}`} style={{ fontSize: 10.5, color: C.espressoL, paddingLeft: 26, marginTop: -2, paddingBottom: 3, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span>Custo un.: <b style={{ color: C.espresso }}>{it.custo_unitario != null ? fmtBRL(Number(it.custo_unitario)) : '—'}</b></span>
+                    <span>Venda un.: <b style={{ color: C.espresso }}>{it.preco != null ? fmtBRL(Number(it.preco)) : '—'}</b></span>
+                    <AjudaCampo chave="os.item_custo" rota="/dashboard/os" />
+                  </div>
+                )}
                 {/* #5452 item 2 · Tipo de item (SPED) do produto, em letra menor sob o nome: distingue estoque
                     quente (00) de frio (99) para a baixa e o faturamento. Só para peça ligada ao estoque. */}
                 {it.produto_id && rotuloTipoItemSped(spedPorProduto[it.produto_id]) && (
