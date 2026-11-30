@@ -103,7 +103,7 @@ export default function IaPreditivaPage() {
               style={{
                 border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`,
                 background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)',
-                color: ativo ? 'white' : 'var(--ps-texto)',
+                color: ativo ? 'var(--ps-contraste, #fff)' : 'var(--ps-texto)',
                 borderRadius: 999,
                 padding: '6px 14px',
                 fontSize: 'var(--ps-fs-sm, 14px)',
@@ -151,7 +151,7 @@ export default function IaPreditivaPage() {
                 <div style={{ flex: '1 1 260px', minWidth: 220 }}>
                   <div className="inline-flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2, 8px)' }}>
                     <span style={{ fontWeight: 700 }}>{p.titulo}</span>
-                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, textTransform: 'uppercase', color: 'white', background: cor, borderRadius: 999, padding: '2px 8px' }}>{p.severidade}</span>
+                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, textTransform: 'uppercase', color: 'var(--ps-contraste, #fff)', background: cor, borderRadius: 999, padding: '2px 8px' }}>{p.severidade}</span>
                     <AjudaCampo chave={AJUDA_CAT[p.categoria]} />
                   </div>
                   <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', marginTop: 3 }}>{p.detalhe}</div>
