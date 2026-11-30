@@ -17,7 +17,7 @@ import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
   CABECALHO_FLUXO, SITUACOES, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA,
-  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada,
+  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type TempoPadrao,
 } from "@/lib/pm/painel";
 
 type Nome = { id: string; nome: string };
@@ -70,6 +70,7 @@ export default function PainelJobsPage() {
   const [jobs, setJobs] = useState<JobPainel[]>([]);
   const [rodadas, setRodadas] = useState<Rodada[]>([]);
   const [horas, setHoras] = useState<Hora[]>([]);
+  const [tempos, setTempos] = useState<Map<string, TempoPadrao>>(new Map());
   const [nomes, setNomes] = useState<Nomes>({ clientes: {}, responsaveis: {}, servicos: {}, grupoDoCliente: {} });
   const [listas, setListas] = useState<{ clientes: Nome[]; grupos: Nome[]; campanhas: Nome[]; responsaveis: Nome[]; servicos: Nome[] }>({ clientes: [], grupos: [], campanhas: [], responsaveis: [], servicos: [] });
   const [opcoes, setOpcoes] = useState<Opcao[]>([]);
@@ -95,7 +96,7 @@ export default function PainelJobsPage() {
     let vivo = true;
     setCarregando(true); setErro(null);
     void (async () => {
-      const [j, r, h, cl, gr, ca, sv, eq] = await Promise.all([
+      const [j, r, h, cl, gr, ca, sv, eq, tp] = await Promise.all([
         supabase.from("agency_jobs").select("id, numero, titulo, status, prioridade, cliente_id, campanha_id, responsavel_id, servico_id, tipo, data_inicio, data_prazo, data_entrega, created_at, updated_at, rodada_ajuste, horas_estimadas, horas_realizadas").eq("company_id", empresa).is("excluido_em", null).limit(5000),
         supabase.from("agency_job_rodadas").select("job_id, motivo").eq("company_id", empresa).limit(20000),
         supabase.from("agency_timesheet").select("user_id, cliente_id, horas, job_id").eq("company_id", empresa).limit(50000),
@@ -104,6 +105,8 @@ export default function PainelJobsPage() {
         supabase.from("agency_campanhas").select("id, nome").eq("company_id", empresa).is("excluido_em", null),
         supabase.from("agency_servico").select("id, nome").eq("company_id", empresa),
         supabase.rpc("fn_usuarios_da_empresa", { p_company_id: empresa }),
+        // Tempo padrão por tipo de entrega (últimas 4 semanas). Só leitura; função STABLE com guarda de empresa.
+        supabase.rpc("fn_pm_tempo_padrao_entrega", { p_company_id: empresa }),
       ]);
       if (!vivo) return;
       if (j.error) { setErro(erroAmigavel(j.error, "Não foi possível carregar o painel de jobs. Tente de novo.")); setCarregando(false); return; }
@@ -113,6 +116,8 @@ export default function PainelJobsPage() {
       setJobs((j.data ?? []) as JobPainel[]);
       setRodadas((r.data ?? []) as Rodada[]);
       setHoras((h.data ?? []) as Hora[]);
+      // mapa por serviço → tempo padrão do tipo (só entra quem tem servico_id; a linha "(sem tipo)" não casa com job).
+      setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id).map((t) => [t.servico_id as string, t])));
       setNomes({
         clientes: Object.fromEntries(clientes.map((c) => [c.id, c.nome_fantasia || c.nome])),
         responsaveis: Object.fromEntries(equipe.map((u) => [u.id, u.nome])),
@@ -131,7 +136,7 @@ export default function PainelJobsPage() {
   const rodadasVis = useMemo(() => rodadas.filter((r) => ids.has(r.job_id)), [rodadas, ids]);
   const ind = useMemo(() => indicadores(visiveis, rodadasVis, horas), [visiveis, rodadasVis, horas]);
   const gr = useMemo(() => graficos(visiveis, rodadasVis, horas, nomes), [visiveis, rodadasVis, horas, nomes]);
-  const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas), [visiveis, rodadasVis, nomes, horas]);
+  const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas, undefined, tempos), [visiveis, rodadasVis, nomes, horas, tempos]);
   const nLegado = useMemo(() => jobs.filter((j) => legado(j)).length, [jobs]);
   const nFiltros = contarFiltroPainel(filtro);
 
@@ -324,11 +329,24 @@ export default function PainelJobsPage() {
               <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
               {fluxo.length === 0 ? <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhum job no filtro.</p> : (
                 <table className="w-full text-left text-[length:var(--ps-fs-xs)]">
-                  <thead><tr className="text-[color:var(--ps-texto-suave)]">{CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
+                  <thead><tr className="text-[color:var(--ps-texto-suave)]">
+                    {CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}
+                    <th className="px-2 py-1 font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">Tempo padrão<AjudaCampo chave="pm.painel_jobs.col_tempo_padrao" /><AjudaCampo chave="pm.painel_jobs.col_alerta_tempo" /></span>
+                    </th>
+                  </tr></thead>
                   <tbody>
                     {fluxo.slice(0, 300).map((l) => (
                       <tr key={l.codigo + l.titulo} className="border-t border-[color:var(--ps-borda)]">
                         {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-[color:var(--ps-vermelho)]" : "")}>{c}</td>)}
+                        <td className="px-2 py-1 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{l.tempoPadrao}</span>
+                            {l.alertaTempo && (
+                              <span className="rounded-full border border-[color:var(--ps-amarelo)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-amarelo)]" title="As horas apontadas já passam de 80% do tempo padrão deste tipo de entrega.">acima de 80%</span>
+                            )}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
