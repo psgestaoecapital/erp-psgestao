@@ -153,11 +153,12 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial', orig
     : `${MESES[ref.getMonth()]} ${ref.getFullYear()}`
   const passo = (n: number) => setRef((d) => vis === 'mes' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : addDias(d, (vis === 'dia' ? 1 : 7) * n))
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: BG, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: 'var(--ps-fundo, #FFFFFF)', minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+    // RD-106: fundo único (token) e largura de página do token — substitui o fundo bege e o 1100 px próprios.
+    <div style={{ background: 'var(--ps-fundo, #FFFFFF)', minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <div>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{eyebrow}</div>
