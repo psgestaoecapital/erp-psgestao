@@ -145,7 +145,7 @@ export default function IaPrecoPage() {
                 style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
             </label>
             <button type="button" onClick={() => void sugerir()} disabled={calculando} data-testid="iapreco-sugerir"
-              style={{ background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
+              style={{ background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
               {calculando ? 'Calculando…' : 'Sugerir preço'}
             </button>
           </div>
@@ -208,7 +208,7 @@ export default function IaPrecoPage() {
                   style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
               </label>
               <button type="button" onClick={() => void salvarMargem()} disabled={salvando} data-testid="iapreco-salvar-margem"
-                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
+                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? 'Salvando…' : margemEmEdicao ? 'Salvar alteração' : (servicoSel ? 'Incluir margem do serviço' : 'Incluir margem geral')}<AjudaCampo chave="pm.ia_preco.margem_alvo_salvar" />
               </button>
               {margemEmEdicao && (
@@ -251,7 +251,7 @@ export default function IaPrecoPage() {
           <button type="button" onClick={() => setExcluirAlvo(null)}
             style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
           <button type="button" onClick={() => void confirmarExcluirMargem()} data-testid="iapreco-excluir-confirmar"
-            style={{ border: 'none', background: RED, color: '#fff', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir margem-alvo</button>
+            style={{ border: 'none', background: RED, color: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir margem-alvo</button>
         </>}
       >
         <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
