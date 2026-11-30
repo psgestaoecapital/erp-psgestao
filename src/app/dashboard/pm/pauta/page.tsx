@@ -18,6 +18,7 @@ import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
 import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
+import { PecasFinaisJob } from "@/components/pm/PecasFinaisJob";
 import { Cronometro } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
 import { SugestaoCronometroAviso } from "@/components/pm/SugestaoCronometro";
@@ -674,6 +675,7 @@ export default function PautaPage() {
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
             {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
+            <PecasFinaisJob key={`pf-${aberto.id}`} jobId={aberto.id} />
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
             <div className="mt-3 flex gap-2">
               <Link className={btn} href={`/dashboard/producao`}>Abrir em Jobs</Link>

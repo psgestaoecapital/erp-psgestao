@@ -6,6 +6,8 @@ import { supabase } from '@/lib/supabase'
 import { classificarSaude, type SaudeEsteira as Saude, type Semaforo } from '@/lib/dev/saudeEsteira'
 
 const ESP = '#3D2314', BRANCO = '#FFFFFF', BD = '#E7DED3', TXM = '#6B5D4F'
+// Idade em horas: vira "N d" quando passa de 2 dias, para o backlog antigo não virar um número gigante de horas.
+const formatHoras = (h: number): string => (h >= 48 ? `${Math.round(h / 24)} d` : `${h} h`)
 const COR: Record<Semaforo, { bg: string; fg: string; nome: string }> = {
   verde: { bg: '#DCFCE7', fg: '#166534', nome: 'Verde' },
   amarelo: { bg: '#FEF3C7', fg: '#92400E', nome: 'Amarelo' },
@@ -53,16 +55,16 @@ export default function SaudeEsteira({ compacto = false }: { compacto?: boolean 
         <div className={compacto ? "grid grid-cols-1 sm:grid-cols-2 gap-2" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"}>
           <Bloco id="cadencia" titulo="Cadência" sem={k.cadencia} valor={k.cadenciaTexto}
             detalhe={`${s.merges_24h ?? 0} publicações em 24 h`}
-            ajuda="Tempo típico (mediana) entre uma publicação e a seguinte. Verde: até 30 min. Amarelo: até 90 min. Vermelho: mais que isso ou sem publicações." />
+            ajuda="Mediana do intervalo entre publicações nas últimas 24 h. Fonte: erp_dev_entrega (evento 'publicada'). Verde: até 30 min. Amarelo: até 90 min. Vermelho: mais que isso ou sem publicações." />
           <Bloco id="estabilidade" titulo="Estabilidade" sem={k.estabilidade} valor={`${s.quedas_24h ?? 0} quedas`}
-            detalhe={`${s.tempo_vermelho_24h_min ?? 0} min parada`}
-            ajuda="Quantas vezes o portão (teste da main) caiu e quantos minutos ficou vermelho nas últimas 24 h. Verde: nenhuma queda. Amarelo: até 2 quedas e 60 min. Vermelho: mais que isso." />
+            detalhe={`${s.tempo_vermelho_24h_min ?? 0} min vermelho (teste da main)`}
+            ajuda="Quedas e minutos em que o PORTÃO = TESTE DA MAIN ficou vermelho nas últimas 24 h. Fonte: erp_esteira_portao_hist. NÃO inclui o deploy-migrations (que não tem histórico gravado em tabela consultável hoje). Verde: nenhuma queda. Amarelo: até 2 quedas e 60 min. Vermelho: mais que isso." />
           <Bloco id="fila" titulo="Fila" sem={k.fila} valor={`${s.fila_esperando ?? 0} esperando`}
-            detalhe={`${s.fila_parada ?? 0} paradas${s.pr_parada_mais_antiga_h != null ? ` · a mais antiga há ${s.pr_parada_mais_antiga_h} h` : ''}`}
-            ajuda="PRs esperando a vez e PRs paradas fora da rodada. Verde: nenhuma parada. Amarelo: parada há menos de 6 h. Vermelho: parada há 6 h ou mais." />
+            detalhe={`${s.fila_parada ?? 0} fora da rodada${s.pr_parada_mais_antiga_h != null ? ` (há ${formatHoras(s.pr_parada_mais_antiga_h)})` : ''}${s.pr_espera_mais_antiga_h != null ? ` · a mais antiga na fila há ${formatHoras(s.pr_espera_mais_antiga_h)}` : ''}`}
+            ajuda="PRs esperando a vez e PRs 'fora da rodada' (paradas no ciclo atual). A IDADE vem da hora de ENTRADA na fila — primeiro evento aberta/pronta em erp_dev_entrega — e não da última rodada (erp_esteira_pr_estado.atualizado_em é reescrito a cada rodada, por isso marcava ~0 h). Semáforo pela parada: Verde sem parada; Amarelo parada há menos de 6 h; Vermelho 6 h ou mais. 'a mais antiga na fila' mostra o backlog mais velho que ainda espera (pode ser de dias)." />
           <Bloco id="portao" titulo="Portão" sem={k.portao} valor={s.portao_verde === null ? 'sem dado' : s.portao_verde ? (s.quarentena_abertas ? `Verde (${s.quarentena_abertas} em quarentena)` : 'Verde') : 'Vermelho'}
             detalhe={`${s.portao_desde ? `há ${k.portaoHa}` : ''}${!s.portao_verde && s.portao_spec_falha ? ` — ${s.portao_spec_falha}` : ''}` || 'sem data'}
-            ajuda="Resultado do teste da main (o portão que libera as publicações) e há quanto tempo está nesse estado. 'N em quarentena' = specs com dívida aberta que não congelam a fila enquanto dentro da validade (viram chamado ao dono). Vermelho: nada com migration publica enquanto estiver assim." />
+            ajuda="Resultado do teste da main (o portão que libera as publicações) e há quanto tempo está nesse estado. Fonte: erp_dev_main_teste. 'N em quarentena' = specs com dívida aberta que não congelam a fila enquanto dentro da validade (viram chamado ao dono). Vermelho: nada com migration publica enquanto estiver assim." />
         </div>
       )}
     </section>
