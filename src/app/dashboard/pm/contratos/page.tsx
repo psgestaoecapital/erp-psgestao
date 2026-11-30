@@ -23,9 +23,10 @@ const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px sol
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
 
+// Fundos dos selos de situação do fee (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
 const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: '#F0E9DE' }, ativo: { l: 'Ativo', cor: '#DCEFD7' },
-  suspenso: { l: 'Suspenso', cor: '#FFF3D6' }, encerrado: { l: 'Encerrado', cor: '#F4D6D6' },
+  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' }, ativo: { l: 'Ativo', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
+  suspenso: { l: 'Suspenso', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' }, encerrado: { l: 'Encerrado', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
 }
 const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
 const SIT: Record<string, { ico: string; cor: string; l: (s: number | null) => string }> = {
@@ -197,15 +198,15 @@ export default function ContratosPage() {
 
   return (
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1050, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>💰 P&amp;M · Fees</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Fees</div>
           <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Fees</h1>
           <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue <b>Briefing → Planejamento do mês → Jobs</b>, e aqui você vê o contratado × realizado por serviço.</p>
           {/* #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE) */}
           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 10 }}>
             <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
-              🧾 Solicitar / elaborar contrato de fee →
+              Solicitar / elaborar contrato de fee →
             </a>
             <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
           </span>
@@ -225,7 +226,7 @@ export default function ContratosPage() {
                 O contrato de fee nasce na <b>Gestão Empresarial</b>. Depois de criado, ele aparece aqui para você amarrar o <b>escopo à produção</b> — é a raiz da cadeia <b>contrato → job → fee</b>, que alimenta o MRR e a margem por job.
               </p>
               <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12.5, fontWeight: 700, textDecoration: 'none', padding: '9px 16px', borderRadius: 8 }}>
-                🧾 Criar o primeiro contrato de fee →
+                Criar o primeiro contrato de fee →
               </a>
             </div>
           )
@@ -250,12 +251,12 @@ export default function ContratosPage() {
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                             {c.faltando && c.faltando.length > 0 ? (
                               <span data-testid="contrato-faltando" style={{ fontSize: 11, color: RED, background: '#F9E4E4', border: `1px solid ${RED}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                                ⚠️ falta p/ enviar ao financeiro: {c.faltando.map(traduzFalta).join(' · ')}
+                                <AlertTriangle size={12} strokeWidth={1.75} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> falta p/ enviar ao financeiro: {c.faltando.map(traduzFalta).join(' · ')}
                               </span>
                             ) : (
                               <button data-testid="contrato-enviar-financeiro" disabled={enviando === c.contrato_id} onClick={() => void enviarFinanceiro(c)}
                                 style={{ fontSize: 11, color: '#fff', background: enviando === c.contrato_id ? '#caa94f' : DOURADO, border: 'none', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontWeight: 700 }}>
-                                {enviando === c.contrato_id ? 'Enviando…' : '📤 Enviar ao financeiro'}
+                                {enviando === c.contrato_id ? 'Enviando…' : 'Enviar ao financeiro'}
                               </button>
                             )}
                             <AjudaCampo chave="pm.contratos.acao_enviar_financeiro" />
@@ -268,7 +269,7 @@ export default function ContratosPage() {
                         {c.erp_contrato_id && erpSt === 'solicitado' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-aguardando-financeiro">
                             <span style={{ fontSize: 11, color: '#8a6d1a', background: '#FFF3D6', border: `1px solid ${AMBER}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              ⏳ enviado ao financeiro — aguardando ativar a cobrança
+                              Enviado ao financeiro — aguardando ativar a cobrança
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
@@ -276,7 +277,7 @@ export default function ContratosPage() {
                         {c.erp_contrato_id && erpSt === 'ativo' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-financeiro-ativo">
                             <span style={{ fontSize: 11, color: GREEN, background: '#DCEFD7', border: `1px solid ${GREEN}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              ✅ ativo no financeiro — gera faturamento
+                              Ativo no financeiro — gera faturamento
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
