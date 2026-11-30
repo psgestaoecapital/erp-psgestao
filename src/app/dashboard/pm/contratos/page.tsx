@@ -23,9 +23,10 @@ const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px sol
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
 
+// Fundos dos selos de situação do fee (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
 const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: '#F0E9DE' }, ativo: { l: 'Ativo', cor: '#DCEFD7' },
-  suspenso: { l: 'Suspenso', cor: '#FFF3D6' }, encerrado: { l: 'Encerrado', cor: '#F4D6D6' },
+  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' }, ativo: { l: 'Ativo', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
+  suspenso: { l: 'Suspenso', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' }, encerrado: { l: 'Encerrado', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
 }
 const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
 const SIT: Record<string, { ico: string; cor: string; l: (s: number | null) => string }> = {
