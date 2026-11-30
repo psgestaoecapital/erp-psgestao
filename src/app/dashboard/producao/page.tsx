@@ -1403,7 +1403,7 @@ const inp: CSSProperties = {
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {
-  border: 'none', background: DOURADO, color: '#fff', borderRadius: 10,
+  border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', fontWeight: 600, minHeight: 44,
 }
 const btnGhost: CSSProperties = {
@@ -1420,7 +1420,7 @@ const btnDanger: CSSProperties = {
 }
 const toastStyle: CSSProperties = {
   position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
-  background: ESPRESSO, color: '#fff', padding: '10px 16px', borderRadius: 10,
+  background: ESPRESSO, color: OFFWHITE, padding: '10px 16px', borderRadius: 10,
   fontSize: 13, zIndex: 60, maxWidth: '90vw',
 }
 const filtroBarra: CSSProperties = {
