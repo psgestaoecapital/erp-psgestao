@@ -24,9 +24,9 @@ type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
 // Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
 const FS_TICK = 11;
-const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-white px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
-const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
+const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
 // PDF = arquivo gerado (pdf-lib), nunca a impressão do navegador (window.print): o diálogo de impressão é modal e PARA a aba inteira até ser
 // fechado — no mapeamento da P&M (10/10) o clique em "PDF" deixava o navegador congelado. Mesmas colunas do Excel.
 const COLUNAS_PDF: Coluna<LinhaFluxo>[] = CABECALHO_FLUXO.map((header, i) => ({
@@ -221,14 +221,14 @@ export default function PainelJobsPage() {
         {erro && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
-          <div className="mb-3 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-sem-jobs">
+          <div className="mb-3 rounded-lg border border-[color:var(--ps-amarelo)] bg-[color:color-mix(in_srgb,var(--ps-amarelo)_18%,var(--ps-superficie))] p-3 text-[13px]" role="status" data-testid="painel-sem-jobs">
             A empresa ainda não tem jobs cadastrados — o painel se preenche quando a Pauta tiver jobs.
           </div>
         )}
         {!carregando && !erro && jobs.length > 0 && visiveis.length === 0 && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-filtro-escondendo">
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--ps-amarelo)] bg-[color:color-mix(in_srgb,var(--ps-amarelo)_18%,var(--ps-superficie))] p-3 text-[13px]" role="status" data-testid="painel-filtro-escondendo">
             <span>A empresa tem {jobs.length} job(s), mas nenhum passa no filtro{nLegado === jobs.length && !filtro.incluir_legado ? " (todos são encerrados de legado, fora dos números por padrão)" : ""}.</span>
-            <button className="rounded-lg bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white" data-testid="painel-limpar-filtro"
+            <button className="rounded-lg bg-[var(--ps-destaque)] px-3 py-1.5 text-[12.5px] font-medium text-white" data-testid="painel-limpar-filtro"
               onClick={() => { const f = nLegado === jobs.length ? { incluir_legado: true } : {}; setFiltro(f); setRascunho(f); }}>
               {nLegado === jobs.length && !filtro.incluir_legado ? "Incluir os encerrados" : "Limpar filtro"}
             </button>
@@ -285,7 +285,7 @@ export default function PainelJobsPage() {
             <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
 
             {(insights || avisoIA) && (
-              <section className={cartao + " mb-4 border-[#C8941A]/40"}>
+              <section className={cartao + " mb-4 border-[color:var(--ps-amarelo)]"}>
                 <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
                 {avisoIA && <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{avisoIA}</p>}
                 <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[13px]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
