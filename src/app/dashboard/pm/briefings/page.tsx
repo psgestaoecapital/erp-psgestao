@@ -21,11 +21,13 @@ import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
 import { BriefingContexto } from '@/components/pm/BriefingContexto'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 
-const STATUS: Record<string, { l: string; cls: string }> = {
-  novo: { l: 'Novo', cls: 'bg-[#FFF3D6] text-[#6B4A0E]' },
-  em_analise: { l: 'Em análise', cls: 'bg-[#FCE9C2] text-[#6B4A0E]' },
-  aprovado: { l: 'Aprovado', cls: 'bg-[#DCEFD7] text-[#2F5A1F]' },
-  virou_job: { l: 'Virou job', cls: 'bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] text-[color:var(--ps-texto)]' },
+// RD-106: selos de status pelos tokens (color-mix sobre o semáforo e a estrutura), sem hex cravado.
+// Mesmo idioma dos selos da tela Contratado x realizado (de-hex ja publicado): fundo = tinta leve do token, texto = token.
+const STATUS: Record<string, { l: string; bg: string; fg: string }> = {
+  novo: { l: 'Novo', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', fg: 'var(--ps-texto)' },
+  em_analise: { l: 'Em análise', bg: 'color-mix(in srgb, var(--ps-amarelo) 22%, transparent)', fg: 'var(--ps-texto)' },
+  aprovado: { l: 'Aprovado', bg: 'color-mix(in srgb, var(--ps-verde) 14%, transparent)', fg: 'var(--ps-verde)' },
+  virou_job: { l: 'Virou job', bg: 'color-mix(in srgb, var(--ps-estrutura) 10%, transparent)', fg: 'var(--ps-estrutura)' },
 }
 
 type Briefing = {
@@ -326,7 +328,7 @@ export default function BriefingsPage() {
           ) : (
             <div className="grid gap-2">
               {briefings.map((b) => {
-                const st = STATUS[b.status] ?? { l: b.status, cls: 'bg-white' }
+                const st = STATUS[b.status] ?? { l: b.status, bg: 'var(--ps-superficie)', fg: 'var(--ps-texto)' }
                 return (
                   <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white px-4 py-3" data-testid="briefing-item">
                     <div className="min-w-[200px] flex-1">
@@ -334,7 +336,7 @@ export default function BriefingsPage() {
                       {(b.objetivo || b.descricao) && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{resumo(b.objetivo || b.descricao)}</div>}
                       {b.prazo_desejado && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">prazo desejado {b.prazo_desejado.split('-').reverse().join('/')}</div>}
                     </div>
-                    <span className={`rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
+                    <span className="rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: st.bg, color: st.fg }}>{st.l}</span>
                     <span className="inline-flex items-center"><button onClick={() => abrir(b)} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium" data-testid="briefing-abrir">{b.status === 'novo' ? 'Lançar briefing' : 'Abrir'}</button><AjudaCampo chave="pm.briefing.abrir" /></span>
                     {b.fee_id && b.status === 'novo'
                       ? <span className="text-[length:var(--ps-fs-xs)] text-[#6B4A0E]/70" data-testid="briefing-aguarda-lancamento">Lance o briefing para planejar</span>
