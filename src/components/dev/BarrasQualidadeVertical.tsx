@@ -45,10 +45,11 @@ const NOME: Record<string, string> = {
   agro: 'Agro', ecommerce: 'E-commerce', medica: 'Médica', custeio_a: 'Custeio A', custeio_b: 'Custeio B',
 }
 const nomeVertical = (s: string) => NOME[s] ?? s.replace(/_/g, ' ')
-// EM REAUDITORIA (CEO 29/11, TEMPORÁRIO): verticais cuja nota antiga veio de auditor que não existe mais (aud8) e ainda
-// não têm a nota do GATE MEDIDO. Enquanto na lista, a barra é CINZA ("em reauditoria"), nunca o % antigo. P&M sai da
-// lista quando o gate medido (PP3: #6600/#6604 → fn_codes_qualidade_vertical pela nota medida) começar a alimentar a nota.
-const EM_REAUDITORIA = new Set<string>(['pm'])
+// EM REAUDITORIA (CEO 29/11, 00b-2): SEM lista cravada. A vertical está "em reauditoria" (barra CINZA, nota antiga não
+// vale) enquanto NÃO tiver um run concluído nos últimos 7 dias vindo do Eng. Chefe ou do gate medido PP3
+// (fn_codes_em_reauditoria → erp_auditor_matriz_runs.trigger_origin in ('eng-chefe','pp3')). Assim que o gate grava o
+// run (ex.: P&M run 3050, eng-chefe, 30/11), a vertical sai da reauditoria e mostra a nota real.
+type Reaud = { area_slug: string; em_reauditoria: boolean }
 const num = (v: number | string | null): number | null => (v === null || v === '' ? null : Number(v))
 const dataBR = (s: string | null) => (s ? s.split('-').reverse().join('/') : 'nunca')
 const eixo = { fill: TXM, fontSize: 11 }
@@ -92,18 +93,24 @@ function Dica({ active, payload }: { active?: boolean; payload?: Array<{ payload
 export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: number } = {}) {
   const [linhas, setLinhas] = useState<Linha[] | null>(null)
   const [blueprint, setBlueprint] = useState<Record<string, Blueprint>>({})
+  const [reaud, setReaud] = useState<Record<string, boolean>>({})
   const [erro, setErro] = useState<string | null>(null)
   const carregar = useCallback(async () => {
-    const [q, b] = await Promise.all([
+    const [q, b, r] = await Promise.all([
       supabase.rpc('fn_codes_qualidade_vertical'),
       supabase.rpc('fn_codes_blueprint_vertical'),
+      supabase.rpc('fn_codes_em_reauditoria'),
     ])
     if (q.error) { setErro(q.error.message); return }
     setErro(null); setLinhas((q.data ?? []) as Linha[])
     // Blueprint é barra adicional; se a RPC falhar, segue mostrando nota/prontas (não quebra o gráfico).
     const mapa: Record<string, Blueprint> = {}
-    if (!b.error) for (const r of (b.data ?? []) as Blueprint[]) mapa[r.area_slug] = r
+    if (!b.error) for (const l of (b.data ?? []) as Blueprint[]) mapa[l.area_slug] = l
     setBlueprint(mapa)
+    // Reauditoria data-driven; se a RPC falhar, nenhuma vertical é marcada (não esconde nota por engano).
+    const mapaR: Record<string, boolean> = {}
+    if (!r.error) for (const l of (r.data ?? []) as Reaud[]) mapaR[l.area_slug] = l.em_reauditoria
+    setReaud(mapaR)
   }, [])
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carregar() só altera o estado após o await (não é síncrono)
@@ -119,8 +126,8 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
     .map((l) => {
       const bp = blueprint[l.area_slug]
       const construido = bp ? num(bp.pct_construido) : null // null = sem blueprint no banco → sem a barra escura
-      const reaud = EM_REAUDITORIA.has(l.area_slug)
-      const semNota = l.sem_foto_fresca || reaud // em reauditoria também esconde o % antigo
+      const emReaud = reaud[l.area_slug] ?? false
+      const semNota = l.sem_foto_fresca || emReaud // em reauditoria também esconde o % antigo
       return {
         rotulo: nomeVertical(l.area_slug),
         construido,
@@ -128,7 +135,7 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
         prontas: semNota ? null : (num(l.prontas_pct) ?? 0),
         naoAuditada: semNota ? 6 : null, // tocão cinza baixo = "não auditada" / "em reauditoria" (nunca um % alto)
         sem: semNota,
-        reaud,
+        reaud: emReaud,
         telas: l.telas,
         frescas: l.telas_frescas,
         desde: l.ultima_auditoria,
