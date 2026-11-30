@@ -17,16 +17,18 @@ import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { AlertTriangle } from 'lucide-react'
 
-// Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO  = '#C8941A'
-const BORDA    = '#E7DED3'
-const TEXTM    = '#6b5444'
-const TEXTD    = '#9a8e80'
-const GREEN    = '#1F5A1F'
-const YELLOW   = '#7A5A0F'
-const RED      = '#7A1F1F'
+// Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
+// fallback só de segurança. Troca de fundo bege por superfície única e habilita
+// o modo escuro (os tokens escuros entram sozinhos pelo conjunto Escuro).
+const ESPRESSO = 'var(--ps-texto, #2A1E16)'
+const OFFWHITE = 'var(--ps-superficie, #FFFFFF)'
+const DOURADO  = 'var(--ps-destaque, #C8941A)'
+const BORDA    = 'var(--ps-borda, #E7DED3)'
+const TEXTM    = 'var(--ps-texto-suave, #6B5D50)'
+const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
+const GREEN    = 'var(--ps-verde, #1F5A1F)'
+const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
+const RED      = 'var(--ps-vermelho, #7A1F1F)'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
