@@ -15,7 +15,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
 // Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
 // fallback só de segurança. Troca de fundo bege por superfície única e habilita
@@ -502,7 +502,7 @@ function ProducaoPageInner() {
         ))}
       </select>
       <AjudaCampo chave="pm.jobs.empresa" />
-      <a href="/dashboard" style={btnLink}>← Dashboard</a>
+      <a href="/dashboard" style={btnLink}><ArrowLeft size={14} aria-hidden /> Dashboard</a>
     </div>
   )
 
@@ -1251,7 +1251,7 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
       <div style={card}>
         <div style={head}>
           <h2 style={{ fontSize: 18, fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
-          <button onClick={onClose} style={closeBtn} aria-label="Fechar">✕</button>
+          <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
         {children}
       </div>
@@ -1292,7 +1292,7 @@ function FiltroBarra({ children, onLimpar }: { children: React.ReactNode; onLimp
     <div style={filtroBarra}>
       {children}
       {onLimpar && (
-        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros">✕ Limpar</button>
+        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros"><X size={13} aria-hidden /> Limpar</button>
       )}
     </div>
   )
@@ -1328,6 +1328,7 @@ const selEmp: CSSProperties = {
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
   color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: OFFWHITE,
 }
@@ -1392,7 +1393,7 @@ const overlay: CSSProperties = {
 }
 const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
-const closeBtn: CSSProperties = { border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', minWidth: 44, minHeight: 44 }
+const closeBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', color: ESPRESSO, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
 const inp: CSSProperties = {
@@ -1428,6 +1429,7 @@ const filtroBarra: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
 }
 const filtroLimpar: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 5,
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
   borderRadius: 8, padding: '8px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40,
 }
