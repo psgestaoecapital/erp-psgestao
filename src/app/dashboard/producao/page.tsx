@@ -72,21 +72,31 @@ type Tarefa = {
   horas_estimadas: number | null; horas_realizadas: number | null
 }
 
+// Tintas do semáforo de status derivadas dos tokens (RD-106, color-mix padrão do #6693): sem cor cravada,
+// acompanham a Aparência do usuário e o modo escuro. O comentário ao lado mostra a cor fixa que substituem.
+const TINTA_NEUTRA  = 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))'    // era #F0E9DE
+const TINTA_AMARELA = 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))'  // era #FFF3D6
+const TINTA_AMBAR   = 'color-mix(in srgb, var(--ps-amarelo) 28%, var(--ps-superficie))'  // era #FCE9C2
+const TINTA_VERDE   = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'    // era #DCEFD7
+const TINTA_PUBLIC  = 'var(--ps-borda, #E7DED3)'                                          // era #E7DED3 (= borda)
+const TINTA_EXTRA   = 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' // era #FBE4D8
+const TINTA_HOVER   = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' // era #F3E9D8
+
 // Status das ETAPAS do job (agency_tarefas). Sem trava — a equipe começa a usar agora.
 const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'pendente',     l: 'A fazer',     bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_andamento', l: 'Fazendo',     bg: '#FFF3D6', fg: YELLOW },
-  { v: 'concluida',    l: 'Concluída',   bg: '#DCEFD7', fg: GREEN },
+  { v: 'pendente',     l: 'A fazer',     bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_andamento', l: 'Fazendo',     bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'concluida',    l: 'Concluída',   bg: TINTA_VERDE, fg: GREEN },
 ]
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: '#FFF3D6', fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: '#FCE9C2', fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: '#DCEFD7', fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: '#E7DED3', fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -611,7 +621,7 @@ function ProducaoPageInner() {
             </p>
           ) : null}
           {editId ? (
-            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#FCFCFB' }}>
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
               <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
                 Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
                 <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
@@ -870,7 +880,7 @@ function KanbanBoard({
   const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: '#FBE4D8', fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1344,7 +1354,7 @@ const col: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 6,
   maxHeight: 'calc(100vh - 320px)',
 }
-const colHover: CSSProperties = { background: '#F3E9D8', borderColor: DOURADO }
+const colHover: CSSProperties = { background: TINTA_HOVER, borderColor: DOURADO }
 const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
@@ -1422,9 +1432,9 @@ const filtroLimpar: CSSProperties = {
 const statusChip: CSSProperties = {
   fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
-const statusOk: CSSProperties = { background: '#DCEFD7', color: GREEN }
-const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
-const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
+const statusOk: CSSProperties = { background: TINTA_VERDE, color: GREEN }
+const statusPend: CSSProperties = { background: TINTA_AMARELA, color: YELLOW }
+const statusOff: CSSProperties = { background: TINTA_NEUTRA, color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
   background: AVISO_BG, color: YELLOW, fontWeight: 600,
@@ -1447,7 +1457,7 @@ const etapasBtn: CSSProperties = {
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
-  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: '#FFFCF5', color: ESPRESSO, cursor: 'pointer',
+  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
   border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,
