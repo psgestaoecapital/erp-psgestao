@@ -18,6 +18,14 @@
 --
 -- Sensível (núcleo P&M, CREATE OR REPLACE de função viva, indicador financeiro) → revisao-eng-chefe.
 -- Assinatura e ACL preservadas (SECURITY DEFINER, search_path=public, EXECUTE já concedido).
+--
+-- Reconciliação com #6595 (revisor 29/11): esta versão é o SUPERSET combinado de fn_pm_bi_indicadores —
+--   receita canônica + régua `medir`/`excluido_em` (desta PR) E o filtro aditivo da #6595
+--   `confianca <> 'baixa'` em horas_mes/custo_mes (sugestão de relógio não confirmada não conta no custo/margem).
+--   Uso COALESCE(confianca,'manual') p/ não excluir apontamento legado/manual sem confiança (NULL-safe).
+--   Prova RD-38 (DEMO P&M …0002, mês corrente): 1661 linhas medidas, todas confianca='alta' ⇒ o filtro
+--   não muda o número hoje (horas 127,68 · custo 9.008,10 · RHT 135,5 · MRA +47,9%); protege quando surgirem 'baixa'.
+-- check_fn_guards: REVOKE/GRANT explícitos ao fim (espelha a ACL viva: authenticated/service_role, sem anon).
 
 CREATE OR REPLACE FUNCTION public.fn_pm_bi_indicadores(p_company_ids uuid[])
  RETURNS TABLE(sigla text, nome text, meta_numerica numeric, meta_unidade text, direcao_boa text, valor_calculado numeric, status_semaforo text)
@@ -54,7 +62,8 @@ BEGIN
         WHERE t.company_id = ANY(p_company_ids)
           AND t.excluido_em IS NULL
           AND t.data >= date_trunc('month',current_date)::date
-          AND COALESCE(cli.medir, ag.medir, true)) AS horas_mes,
+          AND COALESCE(cli.medir, ag.medir, true)
+          AND COALESCE(t.confianca,'manual') <> 'baixa') AS horas_mes,
       (SELECT COALESCE(sum(t.custo_total),0)
          FROM agency_timesheet t
          LEFT JOIN agency_etapa_medicao_config ag
@@ -64,7 +73,8 @@ BEGIN
         WHERE t.company_id = ANY(p_company_ids)
           AND t.excluido_em IS NULL
           AND t.data >= date_trunc('month',current_date)::date
-          AND COALESCE(cli.medir, ag.medir, true)) AS custo_mes,
+          AND COALESCE(cli.medir, ag.medir, true)
+          AND COALESCE(t.confianca,'manual') <> 'baixa') AS custo_mes,
       (SELECT count(*) FROM agency_jobs
         WHERE company_id=ANY(p_company_ids) AND data_entrega IS NOT NULL
           AND excluido_em IS NULL) AS jobs_entregues,
@@ -100,3 +110,7 @@ BEGIN
   WHERE c.area='pm' AND c.bloco='agencia'
   ORDER BY c.sigla;
 END $function$;
+
+-- ACL explícita (check_fn_guards): espelha a concessão viva, sem anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_pm_bi_indicadores(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_indicadores(uuid[]) TO authenticated, service_role;

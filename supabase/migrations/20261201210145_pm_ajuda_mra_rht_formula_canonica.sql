@@ -1,5 +1,5 @@
 -- Z2 · 05b (RD-95) — alinhar o "?" de MRA/RHT à fórmula corrigida (receita canônica).
--- Acompanha 20261201180045 (fn_pm_bi_indicadores: receita = MRR canônico, custo = horas medidas).
+-- Acompanha 20261201210045 (fn_pm_bi_indicadores: receita = MRR canônico, custo = horas medidas).
 -- Conteúdo/ajuda apenas (não é dado de cliente); idempotente por chave.
 
 UPDATE erp_ajuda_campo
