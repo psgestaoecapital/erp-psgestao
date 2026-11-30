@@ -16,7 +16,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { corsHeaders } from "../_shared/cors.ts"
-import { sincronizarNucleo, ErroApi, type Pagina, type EstadoCursor } from "./nucleo.ts"
+import { sincronizarNucleo, ErroApi, paramsExtrasRecurso, migrarCursor, type Pagina, type EstadoCursor } from "./nucleo.ts"
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
@@ -66,6 +66,8 @@ function fazerBuscarPagina(cred: { login: string; device: string; token: string 
     url.searchParams.set("page", String(page))
     url.searchParams.set("order_type", "asc")
     if (updatedAfter) url.searchParams.set("updated_after", updatedAfter)
+    // works/form_fills: inclui as atividades de toda a equipe (não só do dono do token)
+    for (const [k, v] of Object.entries(paramsExtrasRecurso(recurso))) url.searchParams.set(k, v)
     for (let tentativa = 1; tentativa <= MAX_TENTATIVAS; tentativa++) {
       await aguardarRitmo()
       let res: Response
@@ -105,7 +107,10 @@ async function sincronizarEmpresa(companyId: string, opts: { amostra?: boolean }
   }
 
   const { data: cfg } = await admin.from("manut_conector_config").select("cursor").eq("company_id", companyId).maybeSingle()
-  const cursorInicial: EstadoCursor = ((cfg as { cursor?: EstadoCursor } | null)?.cursor) ?? {}
+  const cursorSalvo: EstadoCursor = ((cfg as { cursor?: EstadoCursor } | null)?.cursor) ?? {}
+  // migrarCursor força a recarga única de works/form_fills (include_team_works). Só no sync real — a amostra é
+  // leitura pura e não deve mexer no cursor salvo.
+  const cursorInicial: EstadoCursor = opts.amostra ? cursorSalvo : migrarCursor(cursorSalvo)
   const buscarPagina = fazerBuscarPagina(cred)
 
   // tipos (corretiva/preventiva) já conhecidos dos formulários: sem isto, uma rodada que não relê `forms`
