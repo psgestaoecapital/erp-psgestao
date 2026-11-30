@@ -12,7 +12,11 @@ export function BarraHorasHoje({ empresa, userId }: { empresa: string; userId: s
   const [agora, setAgora] = useState(() => new Date());
   const carregar = useCallback(async () => {
     const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-    const { data } = await supabase.from("agency_timesheet").select("horas, inicio_em, fim_em").eq("company_id", empresa).eq("user_id", userId).eq("data", hoje);
+    // "Horas de hoje" conta só trabalho apontado/confirmado: a sugestão do relógio automático (origem 'sistema',
+    // confiança 'baixa') fica de fora da barra até a pessoa confirmar o dia — aparece no fechamento, não aqui. Hoje
+    // não há linha 'baixa' (todas são 'alta'/manual), então o número atual não muda; a guarda vale para quando as
+    // sugestões passarem a existir. (confiança null = lançamento antigo → entra; só 'baixa' é excluída.)
+    const { data } = await supabase.from("agency_timesheet").select("horas, inicio_em, fim_em").eq("company_id", empresa).eq("user_id", userId).eq("data", hoje).or("confianca.is.null,confianca.neq.baixa");
     setLinhas((data ?? []) as LinhaHoras[]);
   }, [empresa, userId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega as horas do dia
