@@ -118,7 +118,7 @@ export default function ContratadoRealizadoPage() {
           titulo="Nenhum item contratado neste mês"
           descricao="Cadastre os itens do contrato de cada cliente para acompanhar aqui o contratado × realizado."
           acao={(
-            <Link href="/dashboard/pm/contratos" style={{ padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+            <Link href="/dashboard/pm/contratos" style={{ padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'var(--ps-superficie)', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
               Cadastrar itens do contrato em P&amp;M › Contratos
             </Link>
           )}
