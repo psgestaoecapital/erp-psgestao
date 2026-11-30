@@ -123,10 +123,17 @@ export const GET = exigirLogin(async (req: NextRequest, u) => {
 // mas o turno some das listas e dos KPIs do dia). Reabrir é só re-registrar o mesmo turno.
 export const DELETE = exigirLogin(async (req: NextRequest, u) => {
   const { userId } = u
-  const turnoId = req.nextUrl.searchParams.get('turno_id') || ''
-  const companyId = req.nextUrl.searchParams.get('company_id') || ''
+  // Motivo e ids vão no CORPO JSON do DELETE (nunca na URL — a query string
+  // fica gravada nos logs de acesso).
+  const corpo = await req.json().catch(() => ({}))
+  const turnoId = String(corpo?.turno_id || '').trim()
+  const companyId = String(corpo?.company_id || '').trim()
+  // RD-98: exclusão SEMPRE com motivo (quem excluiu, o quê e por quê fica no rastro).
+  const motivo = String(corpo?.motivo || '').trim()
   if (!turnoId || !companyId)
     return NextResponse.json({ error: 'turno_id e company_id são obrigatórios' }, { status: 400 })
+  if (!motivo)
+    return NextResponse.json({ error: 'Informe o motivo da exclusão do turno.' }, { status: 400 })
   const negado = await exigirEmpresas(u, [companyId])
   if (negado) return negado
 
@@ -148,11 +155,12 @@ export const DELETE = exigirLogin(async (req: NextRequest, u) => {
     .eq('company_id', companyId)
   if (errDel) return NextResponse.json({ error: errDel.message }, { status: 400 })
 
-  // Rastro (RD-98): quem excluiu e o quê.
+  // Rastro (RD-98): quem excluiu, o quê e por quê (motivo obrigatório).
   await supabaseAdmin.from('audit_log_global').insert({
     company_id: companyId, user_id: userId,
     tabela: 'ind_turnos', registro_id: turnoId, acao: 'soft_delete',
     valor_anterior: { data: turno.data, turno: turno.turno, unidade_id: turno.unidade_id },
+    valor_novo: { motivo },
   })
 
   // Tira o turno excluído dos agregados do dia.
