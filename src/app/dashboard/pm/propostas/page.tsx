@@ -17,6 +17,7 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -530,19 +531,17 @@ export default function PropostasPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Comercial</div>
-            <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 0' }}>Propostas · Orçamentos</h1>
-            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>Itens → totais ao vivo → envio → aprovação vira contrato. Escopo por empresa.</p>
-          </div>
+    <>
+      <PaginaPremium
+        titulo="Propostas · Orçamentos"
+        subtitulo="Itens → totais ao vivo → envio → aprovação vira contrato. Escopo por empresa."
+        acaoPrincipal={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
             <button onClick={() => abrirNovo()} style={btnPri}>+ Nova proposta</button>
             <AjudaCampo chave="pm.propostas.nova" />
           </span>
-        </header>
+        }
+      >
 
         <FaixaKpi
           carregando={loading}
@@ -601,7 +600,7 @@ export default function PropostasPage() {
               })}
             </div>
           )}
-      </div>
+      </PaginaPremium>
 
       {novo && (
         <div style={overlay} onClick={() => { if (!editId) void anexosRef.current?.limpar(); setNovo(false) }}>
@@ -881,7 +880,7 @@ export default function PropostasPage() {
         </label>
       </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </>
   )
 }
 
