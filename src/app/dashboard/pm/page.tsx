@@ -179,7 +179,7 @@ function BarRow({ label, valor, pct, cor }: { label: string; valor: string; pct:
   return (
     <div style={{ marginBottom: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', marginBottom: 3 }}><span style={{ color: TEXTO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '65%' }}>{label}</span><span style={{ color: TEXTM }}>{valor}</span></div>
-      <div style={{ height: 8, background: 'rgba(107,93,80,0.12)', borderRadius: 4 }}><div style={{ width: `${Math.max(2, Math.min(100, pct))}%`, height: '100%', background: cor, borderRadius: 4 }} /></div>
+      <div style={{ height: 8, background: 'color-mix(in srgb, var(--ps-estrutura) 12%, transparent)', borderRadius: 4 }}><div style={{ width: `${Math.max(2, Math.min(100, pct))}%`, height: '100%', background: cor, borderRadius: 4 }} /></div>
     </div>
   )
 }
