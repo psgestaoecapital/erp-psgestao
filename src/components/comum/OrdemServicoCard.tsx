@@ -13,6 +13,7 @@ import EmitirNFSeOSButton from '@/components/comum/EmitirNFSeOSButton'   // cham
 import EmitirNFeOSButton from '@/components/comum/EmitirNFeOSButton'   // chamado #20 Fase 3 · NF-e (peças) da OS
 import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // chamado #3242 · indicador de NF emitida na ficha
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
+import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
 import { useOficinaRamo } from '@/lib/oficina/ramo'   // HB0 item 6 · campos de oficina só no ramo automotivo
@@ -192,6 +193,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [pecaPickerChave, setPecaPickerChave] = useState<string | null>(null)       // #centralizado · linha com o seletor de peça do estoque aberto
   // OS avulsa · banco da cobrança escolhido no faturamento (OS via pedido usa a conta das parcelas, #1211)
   const [receitaAberta, setReceitaAberta] = useState(false)   // #20 §2.4 · form de receita a partir da OS
+  const [finForaMarcado, setFinForaMarcado] = useState(false)   // pedido Jordana · financeiro por fora marcado → esconde "Gerar Financeiro"
   // #108 · desconto na OS (ponto único, antes de faturar): entrada em R$ OU %, grava sempre em valor.
   const [descInput, setDescInput] = useState('')
   const [descModo, setDescModo] = useState<'valor' | 'pct'>('valor')
@@ -1380,55 +1382,30 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             </span>
           )
         )}
+        {/* FINANCEIRO da OS: faturada → estado (GE); senão, Gerar Financeiro OU marcar "por fora". */}
         {faturada ? (
           // §2.5 · mostra o estado e LEVA à GE (alterar o título é ação da GE, não da OS — fronteira [→GE])
-          <>
-            <a href={os.numero ? `/dashboard/financeiro/receber?busca=${encodeURIComponent(os.numero)}` : '/dashboard/financeiro/receber'} data-testid="os-faturada" title="Ver ou alterar o título financeiro na Gestão Empresarial (Contas a Receber)"
-              style={{ fontSize: 12, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 8, padding: '10px 14px', minHeight: 44, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
-              ✓ Faturada · ver na GE →
-            </a>
-            {/* #20 Fase 2 · financeiro antes da nota (§3): faturada a OS avulsa, libera a NFS-e de serviços.
-                OS via pedido emite pelo fluxo do pedido (DrawerPedido), não aqui. */}
-            {!os.pedido_id && (
-              <>
-                <OSNotasFiscaisSelo osId={os.id} companyId={os.company_id} />
-                <OSNFForaDaOS osId={os.id} companyId={os.company_id} />
-                <EmitirNFSeOSButton
-                  osId={os.id}
-                  companyId={os.company_id}
-                  buttonStyle={btnSec}
-                  onEmitida={() => onFlash?.('NFS-e enviada — o status atualiza sozinho em Notas Fiscais.')}
-                />
-                {/* #20 Fase 3 · NF-e de peça (produto). Só peça de catálogo com NCM entra; texto livre fica de fora. */}
-                <EmitirNFeOSButton
-                  osId={os.id}
-                  companyId={os.company_id}
-                  buttonStyle={btnSec}
-                  onEmitida={() => onFlash?.('NF-e enviada — o status atualiza sozinho em Notas Fiscais.')}
-                />
-              </>
-            )}
-          </>
+          <a href={os.numero ? `/dashboard/financeiro/receber?busca=${encodeURIComponent(os.numero)}` : '/dashboard/financeiro/receber'} data-testid="os-faturada" title="Ver ou alterar o título financeiro na Gestão Empresarial (Contas a Receber)"
+            style={{ fontSize: 12, fontWeight: 700, color: C.green, background: C.greenBg, borderRadius: 8, padding: '10px 14px', minHeight: 44, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
+            ✓ Faturada · ver na GE →
+          </a>
         ) : podeFaturar ? (
           !os.pedido_id ? (
-            // OS avulsa (oficina): abre o lançamento de receita COMPLETO (forma de pagamento, parcelas),
-            // pré-preenchido com cliente e valor da OS — chamado #20 §2.4. Não emite NF.
-            // Chamado #5435 (Gean): a marcação "NF fora da OS" tira a OS da pendência de NF (nfPendente não
-            // exige faturamento). Antes só aparecia na OS já faturada; agora a OS pronta/entregue também pode
-            // ser marcada — quando a nota foi emitida por fora, sem precisar gerar financeiro nem informar
-            // os códigos de estoque dos itens. O selo mostra a situação atual da NF.
+            // OS avulsa (oficina): "Gerar Financeiro" (lançamento completo) OU "Financeiro por fora da OS"
+            // (adiantamento/recebimento avulso — tira do pendente e baixa estoque, sem criar título — pedido Jordana).
             <>
-              <OSNotasFiscaisSelo osId={os.id} companyId={os.company_id} />
-              <OSNFForaDaOS osId={os.id} companyId={os.company_id} />
-              <button
-                type="button"
-                onClick={() => setReceitaAberta(true)}
-                data-testid="os-faturar"
-                title="Abre o lançamento de receita (forma de pagamento, parcelas) já preenchido com o cliente e o valor da OS. Não emite NF."
-                style={{ ...btnPri, background: C.gold, color: '#3D2314' }}
-              >
-                💰 Gerar Financeiro
-              </button>
+              <OSFinForaDaOS osId={os.id} companyId={os.company_id} onChange={setFinForaMarcado} />
+              {!finForaMarcado && (
+                <button
+                  type="button"
+                  onClick={() => setReceitaAberta(true)}
+                  data-testid="os-faturar"
+                  title="Abre o lançamento de receita (forma de pagamento, parcelas) já preenchido com o cliente e o valor da OS. Não emite NF."
+                  style={{ ...btnPri, background: C.gold, color: '#3D2314' }}
+                >
+                  💰 Gerar Financeiro
+                </button>
+              )}
             </>
           ) : (
             // OS via pedido: o financeiro vem das parcelas do pedido (fn_os_faturar → fn_faturar)
@@ -1444,6 +1421,29 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             </button>
           )
         ) : null}
+
+        {/* NOTA FISCAL da OS — pedido Jordana: a emissão é liberada em OS pronta/entregue, SEM exigir financeiro
+            gerado (as validações de cliente/itens/parâmetros fiscais seguem em fn_os_nf*e_preparar). OS via pedido
+            emite pelo fluxo do pedido (DrawerPedido), não aqui. */}
+        {!os.pedido_id && (faturada || podeFaturar) && (
+          <>
+            <OSNotasFiscaisSelo osId={os.id} companyId={os.company_id} />
+            <OSNFForaDaOS osId={os.id} companyId={os.company_id} />
+            <EmitirNFSeOSButton
+              osId={os.id}
+              companyId={os.company_id}
+              buttonStyle={btnSec}
+              onEmitida={() => onFlash?.('NFS-e enviada — o status atualiza sozinho em Notas Fiscais.')}
+            />
+            {/* #20 Fase 3 · NF-e de peça (produto). Só peça de catálogo com NCM entra; texto livre fica de fora. */}
+            <EmitirNFeOSButton
+              osId={os.id}
+              companyId={os.company_id}
+              buttonStyle={btnSec}
+              onEmitida={() => onFlash?.('NF-e enviada — o status atualiza sozinho em Notas Fiscais.')}
+            />
+          </>
+        )}
         <button
           type="button"
           onClick={salvar}
