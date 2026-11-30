@@ -3,12 +3,16 @@
 // Cronômetro (sobrevive ao recarregar), o que é meu para hoje (atrasados, hoje, próximos dias), aprovações dos meus
 // jobs que vencem, menções com @ para mim, minhas últimas ações e minhas anotações (privadas — nem o gestor vê).
 // Lê a mesma regra da Pauta (fn_pauta_listar com o atalho "meus"); nada de tabela nova. Todo campo tem o "?".
+// RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (classes Tailwind arbitrárias de cor/tamanho -> var(--ps-*)).
 
+import { AvisoCronometroEsquecido } from "@/components/pm/AvisoCronometroEsquecido";
 import { BarraHorasHoje } from "@/components/pm/BarraHorasHoje";
 import { ResumoFimDia } from "@/components/pm/ResumoFimDia";
+import { SeuDiaInferido } from "@/components/pm/SeuDiaInferido";
+import { FechamentoDia } from "@/components/pm/FechamentoDia";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Sun, AtSign, History, StickyNote, Pin, PinOff, Archive, CalendarClock, ListChecks, AlertTriangle, Pencil, Check, X } from "lucide-react";
+import { AtSign, History, StickyNote, Pin, PinOff, Archive, CalendarClock, ListChecks, AlertTriangle, Pencil, Check, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -16,14 +20,16 @@ import { erroAmigavel } from "@/lib/erroAmigavel";
 import { comPrazo } from "@/lib/comPrazo";
 import { Cronometro, type JobCurto } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { prazoAprovacao, textoAtraso, type ItemPauta } from "@/lib/pm/pauta";
 import { juntarAcoes, partesComMencao, type Acao, type Pessoa } from "@/lib/pm/meuDia";
+import { EVENTO_CRONOMETRO } from "@/lib/pm/cronometroGlobal";
 
 type Nota = { id: string; texto: string; fixada: boolean; job_id: string | null; atualizado_em: string };
 type Mencao = { id: string; job_id: string; texto: string; criado_em: string; autor_id: string | null };
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4 shadow-[0_1px_0_rgba(61,35,20,0.04)]";
-const titulo = "mb-2 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]";
+const titulo = "mb-2 flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
 
 function saudacao(d = new Date()) { const h = d.getHours(); return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite"; }
 
@@ -93,6 +99,22 @@ export default function MeuDiaPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega o Meu Dia quando a empresa muda
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // Relógio automático da P&M (A2 · #6595): ao ABRIR o Seu dia, transforma as ações que a pessoa já fez dentro do
+  // sistema (comentários, troca de etapa) em blocos de esforço SUGERIDOS — origem 'sistema', confiança 'baixa' —
+  // sem duplicar o que já foi apontado no mesmo relógio. Sob demanda na abertura, sem cron. A RPC usa auth.uid() do
+  // servidor (não passamos p_user_id) e é idempotente, então reabrir a tela não cria horas em dobro. A pessoa confere
+  // e confirma no fechamento do dia (fatia 03/07). Falha aqui nunca derruba a tela (só não sugere desta vez).
+  useEffect(() => {
+    if (!empresa) return;
+    let vivo = true;
+    void supabase.rpc("fn_pm_dia_sugerir_esforco", { p_company_id: empresa }).then(({ data }) => {
+      const criadas = (data as { sugestoes_criadas?: number } | null)?.sugestoes_criadas ?? 0;
+      // só mexe na barra de horas se realmente nasceram blocos novos (evita recarga à toa)
+      if (vivo && criadas > 0) window.dispatchEvent(new Event(EVENTO_CRONOMETRO));
+    });
+    return () => { vivo = false; };
+  }, [empresa]);
+
   const porId = useMemo(() => new Map(meus.map((m) => [m.id, m])), [meus]);
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const atrasados = meus.filter((m) => m.atrasado);
@@ -128,30 +150,28 @@ export default function MeuDiaPage() {
     void carregar();
   }
 
-  if (!empresa) return <div className="p-6 text-[13px] text-[#3D2314]/70">Escolha uma empresa no seletor para ver o seu dia.</div>;
+  if (!empresa) return <div className="p-6 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Escolha uma empresa no seletor para ver o seu dia.</div>;
 
   const Linha = ({ it }: { it: ItemPauta }) => (
-    <li className="flex items-center gap-2 py-1.5 text-[13px]" data-testid={`dia-job-${it.numero}`}>
-      <Link href={`/dashboard/pm/pauta?job=${it.id}`} className="shrink-0 rounded-md bg-[#3D2314]/8 px-1.5 py-0.5 text-[12px] font-semibold hover:bg-[#C8941A]/20">{it.codigo}</Link>
-      <span className="min-w-0 flex-1 truncate">{it.titulo}<span className="block truncate text-[11px] text-[#3D2314]/55">{it.cliente ?? ""}{it.atrasado ? ` · atrasado ${textoAtraso(it.dias_atraso)}` : ""}</span></span>
+    <li className="flex items-center gap-2 py-1.5 text-[length:var(--ps-fs-sm)]" data-testid={`dia-job-${it.numero}`}>
+      <Link href={`/dashboard/pm/pauta?job=${it.id}`} className="shrink-0 rounded-md bg-[var(--ps-borda)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold hover:opacity-80">{it.codigo}</Link>
+      <span className="min-w-0 flex-1 truncate">{it.titulo}<span className="block truncate text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{it.cliente ?? ""}{it.atrasado ? ` · atrasado ${textoAtraso(it.dias_atraso)}` : ""}</span></span>
       {userId && <BotaoPlay empresa={empresa} userId={userId} jobId={it.id} rotulo={it.codigo} />}
     </li>
   );
 
+  const acaoPauta = (
+    <Link href="/dashboard/pm/pauta" className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)]"><ListChecks size={14} /> Abrir a Pauta</Link>
+  );
+
   return (
-    <div className="min-h-screen bg-[#FAF7F2] p-4 text-[#3D2314] md:p-6" data-testid="meu-dia-page">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><Sun size={13} /> Meu dia</div>
-          <h1 className="text-[26px] font-medium leading-tight">{saudacao()}{meuNome ? `, ${meuNome}` : ""}.</h1>
-          <p className="text-[13px] text-[#3D2314]/60">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })} · {atrasados.length} atrasado(s) · {deHoje.length} para hoje · {mencoes.length} menção(ões)<AjudaCampo chave="pm.dia.resumo_topo" /></p>
-        </div>
-        <Link href="/dashboard/pm/pauta" className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px]"><ListChecks size={14} /> Abrir a Pauta</Link>
-      </header>
+    <PaginaPremium titulo={`${saudacao()}${meuNome ? `, ${meuNome}` : ""}.`} ajudaChave="pm.dia.resumo_topo" acaoPrincipal={acaoPauta}>
+      <div data-testid="meu-dia-page">
+      <p className="mb-4 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })} · {atrasados.length} atrasado(s) · {deHoje.length} para hoje · {mencoes.length} menção(ões)</p>
       {erro && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7E1E1] px-3 py-2 text-[12.5px] text-[#791F1F]" data-testid="meu-dia-erro">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]" data-testid="meu-dia-erro">
           <span>{erro}</span>
-          <button onClick={() => void carregar()} className="shrink-0 rounded-md border border-[#791F1F]/30 bg-white px-2.5 py-1 text-[12px] font-medium text-[#791F1F] hover:bg-[#791F1F]/5" data-testid="meu-dia-tentar-de-novo">Tentar de novo</button>
+          <button onClick={() => void carregar()} className="shrink-0 rounded-md border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] px-2.5 py-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-vermelho)] hover:opacity-90" data-testid="meu-dia-tentar-de-novo">Tentar de novo</button>
         </div>
       )}
       {carregando && !erro && (
@@ -159,16 +179,16 @@ export default function MeuDiaPage() {
           <div className="space-y-3 lg:col-span-2">
             {[0, 1, 2].map((i) => (
               <div key={i} className={cartao}>
-                <div className="mb-2 h-3 w-32 animate-pulse rounded bg-[#3D2314]/10" />
-                <div className="space-y-2">{[0, 1, 2].map((j) => <div key={j} className="h-3 w-full animate-pulse rounded bg-[#3D2314]/8" />)}</div>
+                <div className="mb-2 h-3 w-32 animate-pulse rounded bg-[var(--ps-borda)]" />
+                <div className="space-y-2">{[0, 1, 2].map((j) => <div key={j} className="h-3 w-full animate-pulse rounded bg-[var(--ps-borda)]" />)}</div>
               </div>
             ))}
           </div>
           <div className="space-y-3">
             {[0, 1].map((i) => (
               <div key={i} className={cartao}>
-                <div className="mb-2 h-3 w-24 animate-pulse rounded bg-[#3D2314]/10" />
-                <div className="space-y-2">{[0, 1].map((j) => <div key={j} className="h-3 w-full animate-pulse rounded bg-[#3D2314]/8" />)}</div>
+                <div className="mb-2 h-3 w-24 animate-pulse rounded bg-[var(--ps-borda)]" />
+                <div className="space-y-2">{[0, 1].map((j) => <div key={j} className="h-3 w-full animate-pulse rounded bg-[var(--ps-borda)]" />)}</div>
               </div>
             ))}
           </div>
@@ -177,29 +197,32 @@ export default function MeuDiaPage() {
 
       <div className={`grid gap-3 lg:grid-cols-3 ${carregando && !erro ? "hidden" : ""}`}>
         <div className="space-y-3 lg:col-span-2">
+          {userId && <AvisoCronometroEsquecido empresa={empresa} userId={userId} />}
           {userId && <BarraHorasHoje empresa={empresa} userId={userId} />}
+          {userId && <SeuDiaInferido empresa={empresa} userId={userId} />}
+          {userId && <FechamentoDia empresa={empresa} userId={userId} onMudou={() => void carregar()} />}
           {userId && <ResumoFimDia empresa={empresa} userId={userId} />}
           {userId && <Cronometro empresa={empresa} userId={userId} jobs={jobsCrono} onMudou={() => void carregar()} />}
 
           <section className={cartao} data-testid="dia-para-hoje">
             <div className={titulo}><CalendarClock size={14} /> O que é meu<AjudaCampo chave="pm.dia.o_que_e_meu" /></div>
             {!!atrasados.length && <>
-              <div className="mt-1 text-[12px] font-semibold text-[#791F1F]">Atrasados · {atrasados.length}</div>
-              <ul className="divide-y divide-[#3D2314]/6" data-testid="dia-atrasados">{atrasados.map((it) => <Linha key={it.id} it={it} />)}</ul>
+              <div className="mt-1 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-vermelho)]">Atrasados · {atrasados.length}</div>
+              <ul className="divide-y divide-[color:var(--ps-borda)]" data-testid="dia-atrasados">{atrasados.map((it) => <Linha key={it.id} it={it} />)}</ul>
             </>}
-            <div className="mt-2 text-[12px] font-semibold text-[#6B4A0E]">Hoje · {deHoje.length}</div>
-            <ul className="divide-y divide-[#3D2314]/6" data-testid="dia-hoje">{deHoje.map((it) => <Linha key={it.id} it={it} />)}</ul>
-            {!deHoje.length && <div className="text-[12.5px] text-[#3D2314]/50">Nada vencendo hoje.</div>}
-            <div className="mt-2 text-[12px] font-semibold text-[#3D2314]/70">Próximos dias</div>
-            <ul className="divide-y divide-[#3D2314]/6">{proximos.map((it) => <Linha key={it.id} it={it} />)}</ul>
+            <div className="mt-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-destaque)]">Hoje · {deHoje.length}</div>
+            <ul className="divide-y divide-[color:var(--ps-borda)]" data-testid="dia-hoje">{deHoje.map((it) => <Linha key={it.id} it={it} />)}</ul>
+            {!deHoje.length && <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nada vencendo hoje.</div>}
+            <div className="mt-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]">Próximos dias</div>
+            <ul className="divide-y divide-[color:var(--ps-borda)]">{proximos.map((it) => <Linha key={it.id} it={it} />)}</ul>
           </section>
 
           <section className={cartao} data-testid="dia-aprovacoes">
             <div className={titulo}><AlertTriangle size={14} /> Aprovações dos meus jobs<AjudaCampo chave="pm.dia.aprovacoes" /></div>
-            {!aprov.length && <div className="text-[12.5px] text-[#3D2314]/50">Nenhuma aprovação aberta.</div>}
+            {!aprov.length && <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhuma aprovação aberta.</div>}
             <ul className="space-y-1">
               {aprov.map((a) => { const p = prazoAprovacao(a.prazo_em); const j = porId.get(a.job_id); return (
-                <li key={a.job_id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] ${p.nivel === "vencida" ? "bg-[#F7E1E1] text-[#791F1F]" : p.nivel === "hoje" ? "bg-[#FAEEDA]" : "bg-[#FAF7F2]"}`} data-nivel={p.nivel}>
+                <li key={a.job_id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[length:var(--ps-fs-sm)] ${p.nivel === "vencida" ? "bg-[var(--ps-superficie)] text-[color:var(--ps-vermelho)] border border-[color:var(--ps-vermelho)]" : p.nivel === "hoje" ? "bg-[var(--ps-superficie)] border border-[color:var(--ps-destaque)]" : "bg-[var(--ps-superficie)]"}`} data-nivel={p.nivel}>
                   <span className="min-w-0 truncate"><b>{j?.codigo}</b> · {j?.titulo}</span><span className="shrink-0">{p.texto}</span>
                 </li>); })}
             </ul>
@@ -207,12 +230,12 @@ export default function MeuDiaPage() {
 
           <section className={cartao} data-testid="dia-acoes">
             <div className={titulo}><History size={14} /> Minhas últimas ações<AjudaCampo chave="pm.dia.acoes" /></div>
-            {!acoes.length && <div className="text-[12.5px] text-[#3D2314]/50">Nada ainda hoje.</div>}
+            {!acoes.length && <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nada ainda hoje.</div>}
             <ol className="space-y-1.5">
               {acoes.map((a, i) => (
-                <li key={i} className="flex gap-2 text-[12.5px]" data-testid="dia-acao">
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${a.tipo === "horas" ? "bg-[#2F5A1F]" : a.tipo === "acao" ? "bg-[#C8941A]" : a.tipo === "massa" ? "bg-[#791F1F]" : "bg-[#3D2314]/40"}`} />
-                  <span className="min-w-0">{codigoDe(a.job_id) && <b className="mr-1">{codigoDe(a.job_id)}</b>}{a.texto}<span className="block text-[11px] text-[#3D2314]/50">{quando(a.quando)}</span></span>
+                <li key={i} className="flex gap-2 text-[length:var(--ps-fs-sm)]" data-testid="dia-acao">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${a.tipo === "horas" ? "bg-[var(--ps-verde)]" : a.tipo === "acao" ? "bg-[var(--ps-destaque)]" : a.tipo === "massa" ? "bg-[var(--ps-vermelho)]" : "bg-[var(--ps-texto-suave)]"}`} />
+                  <span className="min-w-0">{codigoDe(a.job_id) && <b className="mr-1">{codigoDe(a.job_id)}</b>}{a.texto}<span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{quando(a.quando)}</span></span>
                 </li>
               ))}
             </ol>
@@ -222,12 +245,12 @@ export default function MeuDiaPage() {
         <div className="space-y-3">
           <section className={cartao} data-testid="dia-mencoes">
             <div className={titulo}><AtSign size={14} /> Menções para mim<AjudaCampo chave="pm.dia.mencoes" /></div>
-            {!mencoes.length && <div className="text-[12.5px] text-[#3D2314]/50">Ninguém te chamou nos últimos 7 dias.</div>}
+            {!mencoes.length && <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Ninguém te chamou nos últimos 7 dias.</div>}
             <ul className="space-y-2">
               {mencoes.map((m) => (
-                <li key={m.id} className="rounded-lg bg-[#FAF7F2] px-2.5 py-1.5 text-[12.5px]" data-testid="dia-mencao">
-                  <div className="text-[11px] text-[#3D2314]/55"><b>{equipe.find((p) => p.id === m.autor_id)?.nome ?? "Equipe"}</b> · {quando(m.criado_em)}{codigoDe(m.job_id) ? ` · ${codigoDe(m.job_id)}` : ""}</div>
-                  <div>{partesComMencao(m.texto, equipe).map((p, i) => p.mencao ? <span key={i} className="rounded bg-[#C8941A]/20 px-0.5 font-medium">{p.texto}</span> : <span key={i}>{p.texto}</span>)}</div>
+                <li key={m.id} className="rounded-lg bg-[var(--ps-superficie)] border border-[color:var(--ps-borda)] px-2.5 py-1.5 text-[length:var(--ps-fs-sm)]" data-testid="dia-mencao">
+                  <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><b>{equipe.find((p) => p.id === m.autor_id)?.nome ?? "Equipe"}</b> · {quando(m.criado_em)}{codigoDe(m.job_id) ? ` · ${codigoDe(m.job_id)}` : ""}</div>
+                  <div>{partesComMencao(m.texto, equipe).map((p, i) => p.mencao ? <span key={i} className="font-semibold text-[color:var(--ps-destaque)]">{p.texto}</span> : <span key={i}>{p.texto}</span>)}</div>
                 </li>
               ))}
             </ul>
@@ -236,21 +259,21 @@ export default function MeuDiaPage() {
           <section className={cartao} data-testid="dia-anotacoes">
             <div className={titulo}><StickyNote size={14} /> Minhas anotações<AjudaCampo chave="pm.dia.anotacoes" /></div>
             <label className="block">
-              <span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Nova anotação (só você vê)<AjudaCampo chave="pm.dia.anotacao.texto" /></span>
-              <textarea className="min-h-[64px] w-full rounded-lg border border-[#3D2314]/15 px-2.5 py-2 text-[13px] focus:border-[#C8941A] focus:outline-none" value={novaNota} onChange={(e) => setNovaNota(e.target.value)} placeholder="Ex.: ligar para a Clínica Sorriso às 15h sobre o banner" data-testid="dia-nota-texto" />
+              <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">Nova anotação (só você vê)<AjudaCampo chave="pm.dia.anotacao.texto" /></span>
+              <textarea className="min-h-[64px] w-full rounded-lg border border-[color:var(--ps-borda)] px-2.5 py-2 text-[length:var(--ps-fs-sm)] focus:border-[color:var(--ps-destaque)] focus:outline-none" value={novaNota} onChange={(e) => setNovaNota(e.target.value)} placeholder="Ex.: ligar para a Clínica Sorriso às 15h sobre o banner" data-testid="dia-nota-texto" />
             </label>
             <div className="mt-1 flex items-center gap-1">
-              <button className="rounded-lg bg-[#3D2314] px-3 py-1.5 text-[12.5px] text-white disabled:opacity-40" disabled={!novaNota.trim()} onClick={() => void salvarNota()} data-testid="dia-nota-salvar">Guardar</button>
+              <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-40" disabled={!novaNota.trim()} onClick={() => void salvarNota()} data-testid="dia-nota-salvar">Guardar</button>
               <AjudaCampo chave="pm.dia.anotacao.salvar" />
             </div>
             <ul className="mt-2 space-y-1.5">
               {notas.map((n) => (
-                <li key={n.id} className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] ${n.fixada ? "bg-[#FAEEDA]" : "bg-[#FAF7F2]"}`} data-testid="dia-nota">
+                <li key={n.id} className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[length:var(--ps-fs-sm)] ${n.fixada ? "bg-[var(--ps-superficie)] border border-[color:var(--ps-destaque)]" : "bg-[var(--ps-superficie)]"}`} data-testid="dia-nota">
                   {editId === n.id ? (
                     <>
                       <label className="block min-w-0 flex-1">
-                        <span className="mb-1 flex items-center text-[11px] font-medium text-[#3D2314]/60">Editar anotação<AjudaCampo chave="pm.dia.anotacao.editar" /></span>
-                        <textarea className="min-h-[52px] w-full rounded-lg border border-[#C8941A] px-2 py-1.5 text-[12.5px] focus:outline-none" value={editTexto} onChange={(e) => setEditTexto(e.target.value)} autoFocus data-testid="dia-nota-editar-texto" />
+                        <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">Editar anotação<AjudaCampo chave="pm.dia.anotacao.editar" /></span>
+                        <textarea className="min-h-[52px] w-full rounded-lg border border-[color:var(--ps-destaque)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] focus:outline-none" value={editTexto} onChange={(e) => setEditTexto(e.target.value)} autoFocus data-testid="dia-nota-editar-texto" />
                       </label>
                       <AjudaCampo chave="pm.dia.anotacao.editar.salvar" />
                       <button onClick={() => void salvarEdicao(n)} disabled={!editTexto.trim()} aria-label="salvar edição" title="salvar" className="disabled:opacity-40" data-testid="dia-nota-editar-salvar"><Check size={14} /></button>
@@ -259,7 +282,7 @@ export default function MeuDiaPage() {
                     </>
                   ) : (
                     <>
-                      <span className="min-w-0 flex-1 whitespace-pre-wrap">{n.texto}<span className="block text-[11px] text-[#3D2314]/50">{quando(n.atualizado_em)}</span></span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap">{n.texto}<span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{quando(n.atualizado_em)}</span></span>
                       <span className="flex shrink-0 items-center gap-2">
                         <AjudaCampo chave="pm.dia.anotacao.editar" />
                         <button onClick={() => { setEditId(n.id); setEditTexto(n.texto); }} aria-label="editar" title="editar o texto" data-testid="dia-nota-editar"><Pencil size={14} /></button>
@@ -276,6 +299,7 @@ export default function MeuDiaPage() {
           </section>
         </div>
       </div>
-    </div>
+      </div>
+    </PaginaPremium>
   );
 }

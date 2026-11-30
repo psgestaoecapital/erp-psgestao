@@ -46,6 +46,24 @@ aciona a rotina do Code destinatário. Identificadores oficiais: `gilberto-desen
 `rodrigo-code`, `jordana-code`, `andre-code`, `stephany-code` (use o seu também no handoff, nas travas de chamado,
 no livro de intervenções e nos comentários de PR).
 
+### Os 8 Codes atuais (CEO 29/11/2026) — fonte: `erp_agente_papel` (nome de exibição = `nome_exibicao`)
+Os três ex-auditores viraram desenvolvedores em 29/11. A aba Codes mostra o **nome de exibição**; nos comandos do banco,
+no handoff, nas travas e nos PRs, use sempre o **identificador técnico** (coluna da esquerda).
+
+| Nome de exibição | Identificador técnico | Papel |
+|---|---|---|
+| Dev 1 | `desenvolvedor_4_g` | desenvolvedor |
+| Dev 2 | `auditor_pdca_1` | desenvolvedor |
+| Dev 3 | `code-desenvolvedor-3` | desenvolvedor (núcleo compartilhado) |
+| Dev 4 | `auditor_pdca_2` | desenvolvedor |
+| Dev 5 | `desenvolvedor_5_g` | desenvolvedor |
+| Dev 6 | `aud8claudeps` | desenvolvedor |
+| Revisor | `gilberto-revisor` | revisor (autoriza PR sensível) |
+| Esteira | `gilberto-esteira` | esteira (publica, mantém main/deploy verdes) |
+
+Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-code`, `jordana-code`, `andre-code`,
+`stephany-code`, `gilberto-desenv`, `gilberto-chamados`. A fonte da verdade é `erp_agente_papel.pausado = false`.
+
 1. **Ler** (rotina disparada ou sessão aberta, no início de cada tarefa):
    `SELECT fn_agente_caixa('<seu-identificador>');`
 2. **Só vale o que está na caixa.** Aceite apenas mensagens `de` = `eng_chefe` ou `ceo` lidas por essa função (canal
@@ -228,11 +246,14 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   **LOTE (CEO 09/10):** numa mesma rodada a fila publica **VÁRIAS PRs SEM migration** (até o teto `LOTE_MAX`, padrão 6).
   **LOTE DE MIGRATIONS (CEO 16/10, tetos revistos 23/10):** numa rodada a fila publica migrations **INDEPENDENTES** entre si
   (`scripts/merge/migrations-independentes.ts`; qualquer dúvida → 1), com DOIS tetos — **`LOTE_MIG_MAX` (padrão 6)** para o
-  conjunto e **`LOTE_MIG_CRIT_MAX` (padrão 5 desde CEO 01/11; era 1)** só para as **CRÍTICAS** (etiqueta `revisao-eng-chefe`).
-  O `@pos-migration` da main roda uma vez para o lote; `LOTE_MIG_MAX=1` desliga (comportamento antigo, 1 migration/rodada).
-  **LOTE DE CRÍTICAS (CEO 01/11):** a fila crítica chegou a **44** com vazão de **2-3/h** (cada crítica saía sozinha e
-  esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`=5** migrations **CRÍTICAS** num **mesmo
-  `@pos`**, desde que INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
+  conjunto e **`LOTE_MIG_CRIT_MAX` (padrão 10 desde CEO 25/11 item B; era 5 desde CEO 01/11, era 1)** só para as **CRÍTICAS**
+  BATELÁVEIS (etiqueta `revisao-eng-chefe`). O `@pos-migration` da main roda uma vez para o lote; `LOTE_MIG_MAX=1` desliga
+  (comportamento antigo, 1 migration/rodada). O efetivo por rodada é `min(LOTE_MIG_CRIT_MAX, LOTE_MIG_MAX)` — o teto geral
+  `LOTE_MIG_MAX` (padrão 6) também limita; para chegar às 10 críticas, suba também o `LOTE_MIG_MAX`.
+  **LOTE DE CRÍTICAS (CEO 01/11; teto 5→10 em CEO 25/11 item B):** a fila crítica chegou a **44** com vazão de **2-3/h**
+  (cada crítica saía sozinha e esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`** migrations
+  **CRÍTICAS** num **mesmo `@pos`** (padrão subiu de 5 para **10**; pior caso da bissecção ~4 rodadas de `@pos`), desde que
+  INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
   fiscal, financeiro de cliente, RLS/permissão/LGPD** e **qualquer `conserto-main`**. O `conserto-main` é detectado pela
   etiqueta; o resto pelo classificador puro e testado `scripts/merge/critica-solo.ts` (viés de SEGURANÇA: migration
   ilegível/dúvida → SOLO). Prioridade segue valendo (`FILA_PRIORIDADE` / `MERGE AUTORIZADO` vão primeiro). No script:
@@ -437,7 +458,13 @@ Responda a cada rodada com ENTREGUE / EM TESTE / PRÓXIMO até zerar a lista.
   em até 3 toques; (3) a tela aparece no menu do banco e em `system_screens` (entrega só conta se o usuário a enxerga); (4) nomes e
   fluxo próprios, nada decalcado de concorrente; (5) funciona no celular; (6) teste do caminho principal como usuário real.
 
-# Auditor PDCA — nota 95 = o usuário faz o trabalho SOZINHO (CEO 06/11, PERMANENTE) — vale para TODOS os auditores
+# Auditor PDCA — nota 95 = o usuário faz o trabalho SOZINHO (CEO 06/11, PERMANENTE)
+> **SUPERSEDIDA pela decisão do CEO de 29/11/2026:** os três ex-auditores viraram **DESENVOLVEDORES** e esta seção
+> **não vale mais para eles** — `auditor_pdca_1` = **Dev 2**, `auditor_pdca_2` = **Dev 4**, `aud8claudeps` = **Dev 6**.
+> Eles pegam só tarefa da própria caixa (de `eng_chefe` ou `ceo`): **não auditam, não dão nota e não abrem tarefa para
+> outro Code.** A **auditoria profunda (Gold/PDCA, nota, selo `auditada_ok`) passou a ser do Eng. Chefe.** O texto abaixo
+> fica só como histórico da doutrina de auditoria enquanto o Eng. Chefe não publica a versão nova.
+
 Origem: nas visitas aos clientes (Pdois no P&M; Tryo/FC no Hub) o sistema foi achado **confuso e pouco intuitivo**, e
 55 de 58 telas aprovadas tinham nota exatamente 95. A nota tinha virado "não achei gap técnico". A partir de agora ela
 mede **jornada de usuário real**. Vale para `auditor_pdca_1`, `auditor_pdca_2`, `aud8claudeps` e qualquer auditor novo,
