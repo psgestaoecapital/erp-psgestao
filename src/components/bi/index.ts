@@ -3,4 +3,9 @@
 // metas) entram aqui conforme as PRs da Fase 0.
 export { CabecalhoBI, type CabecalhoBIProps } from './CabecalhoBI'
 export { FaixaKpiBI, type FaixaKpiBIProps } from './FaixaKpiBI'
+export { FiltroEscopoBI, type FiltroEscopoBIProps, type FiltroExtraBI } from './FiltroEscopoBI'
 export { type ComparativoBI, type KpiBI } from './tipos'
+export {
+  PERIODOS_BI, intervaloDe, isoDia, lerEscopoSalvo, salvarEscopo,
+  type PeriodoBI, type EscopoEscolha,
+} from '@/lib/bi/escopo'
