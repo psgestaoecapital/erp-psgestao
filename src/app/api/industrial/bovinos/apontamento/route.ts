@@ -125,8 +125,12 @@ export const DELETE = exigirLogin(async (req: NextRequest, u) => {
   const { userId } = u
   const turnoId = req.nextUrl.searchParams.get('turno_id') || ''
   const companyId = req.nextUrl.searchParams.get('company_id') || ''
+  // RD-98: exclusão SEMPRE com motivo (quem excluiu, o quê e por quê fica no rastro).
+  const motivo = (req.nextUrl.searchParams.get('motivo') || '').trim()
   if (!turnoId || !companyId)
     return NextResponse.json({ error: 'turno_id e company_id são obrigatórios' }, { status: 400 })
+  if (!motivo)
+    return NextResponse.json({ error: 'Informe o motivo da exclusão do turno.' }, { status: 400 })
   const negado = await exigirEmpresas(u, [companyId])
   if (negado) return negado
 
@@ -148,11 +152,12 @@ export const DELETE = exigirLogin(async (req: NextRequest, u) => {
     .eq('company_id', companyId)
   if (errDel) return NextResponse.json({ error: errDel.message }, { status: 400 })
 
-  // Rastro (RD-98): quem excluiu e o quê.
+  // Rastro (RD-98): quem excluiu, o quê e por quê (motivo obrigatório).
   await supabaseAdmin.from('audit_log_global').insert({
     company_id: companyId, user_id: userId,
     tabela: 'ind_turnos', registro_id: turnoId, acao: 'soft_delete',
     valor_anterior: { data: turno.data, turno: turno.turno, unidade_id: turno.unidade_id },
+    valor_novo: { motivo },
   })
 
   // Tira o turno excluído dos agregados do dia.

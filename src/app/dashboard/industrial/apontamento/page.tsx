@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import Modal from '@/components/ui/Modal'
 
 type Unidade = { id: string; nome: string }
 type Turno = { turno_id: string; data: string; turno: string; unidade_id: string; unidade_nome: string; custo_por_kg: number | null; kg_produzido: number | null; margem_bruta: number | null }
@@ -29,6 +30,11 @@ export default function ApontamentoPage() {
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [novaUnidadeNome, setNovaUnidadeNome] = useState('')
   const [criandoUnidade, setCriandoUnidade] = useState(false)
+  // Exclusão de turno com MOTIVO (RD-98) via modal do kit — nunca window.confirm (RD-106).
+  const [excluirTurno, setExcluirTurno] = useState<Turno | null>(null)
+  const [motivoExclusao, setMotivoExclusao] = useState('')
+  const [excluindo, setExcluindo] = useState(false)
+  const [erroExclusao, setErroExclusao] = useState('')
 
   const set = (k: string, v: string) => setForm(f => ({...f,[k]:v}))
 
@@ -50,17 +56,26 @@ export default function ApontamentoPage() {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // RD-98 p2: EXCLUIR um turno registrado, de forma rastreável (soft-delete + audit no servidor).
-  const excluir = async (t: Turno) => {
-    if (!companyId) return
-    const quando = t.data.split('-').reverse().join('/')
-    if (!window.confirm(`Excluir o turno ${t.turno} de ${quando} (${t.unidade_nome})?\n\nO registro é preservado e sai das listas e dos indicadores do dia. Para reabrir, basta registrar o mesmo turno de novo.`)) return
-    const qs = new URLSearchParams({ turno_id: t.turno_id, company_id: companyId })
-    const r = await fetch('/api/industrial/bovinos/apontamento?' + qs.toString(), { method: 'DELETE', credentials: 'include' })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok || d?.error) { setMsg('✗ ' + erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
-    setMsg(`🗑 Turno ${t.turno} de ${quando} excluído.`)
-    recarregarTurnos()
+  // RD-98 p2: EXCLUIR um turno registrado, de forma rastreável (soft-delete + motivo + audit no servidor).
+  // Abre o modal do kit para capturar o motivo — nunca window.confirm (RD-106).
+  const pedirExclusao = (t: Turno) => { setErroExclusao(''); setMotivoExclusao(''); setExcluirTurno(t) }
+
+  const confirmarExclusao = async () => {
+    const t = excluirTurno
+    if (!t || !companyId) return
+    const motivo = motivoExclusao.trim()
+    if (!motivo) { setErroExclusao('Informe o motivo da exclusão.'); return }
+    setExcluindo(true); setErroExclusao('')
+    try {
+      const quando = t.data.split('-').reverse().join('/')
+      const qs = new URLSearchParams({ turno_id: t.turno_id, company_id: companyId, motivo })
+      const r = await fetch('/api/industrial/bovinos/apontamento?' + qs.toString(), { method: 'DELETE', credentials: 'include' })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || d?.error) { setErroExclusao(erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
+      setExcluirTurno(null)
+      setMsg(`🗑 Turno ${t.turno} de ${quando} excluído.`)
+      recarregarTurnos()
+    } finally { setExcluindo(false) }
   }
 
   // Carrega as unidades/plantas ativas da empresa selecionada (via API com guarda de empresa).
@@ -265,7 +280,7 @@ export default function ApontamentoPage() {
                     <td className='px-3 py-2 text-right'>{t.custo_por_kg != null ? 'R$ '+t.custo_por_kg.toFixed(4) : '—'}</td>
                     <td className='px-3 py-2 text-right whitespace-nowrap'>
                       <button onClick={() => corrigir(t)} className='text-xs text-primary underline underline-offset-2'>Corrigir</button>
-                      <button onClick={() => excluir(t)} className='text-xs text-red-600 underline underline-offset-2 ml-3'>Excluir</button>
+                      <button onClick={() => pedirExclusao(t)} className='text-xs text-red-600 underline underline-offset-2 ml-3'>Excluir</button>
                     </td>
                   </tr>
                 ))}
@@ -274,6 +289,39 @@ export default function ApontamentoPage() {
           )}
         </div>
       )}
+
+      <Modal
+        open={!!excluirTurno}
+        onClose={() => { if (!excluindo) setExcluirTurno(null) }}
+        title='Excluir turno registrado'
+        subtitle={excluirTurno ? `${excluirTurno.turno} · ${excluirTurno.data.split('-').reverse().join('/')} · ${excluirTurno.unidade_nome}` : undefined}
+        footer={
+          <>
+            <button type='button' onClick={() => setExcluirTurno(null)} disabled={excluindo}
+              className='px-4 py-2 rounded text-sm border bg-background disabled:opacity-50'>Voltar</button>
+            <button type='button' onClick={confirmarExclusao} disabled={excluindo || !motivoExclusao.trim()}
+              className='px-4 py-2 rounded text-sm font-medium bg-red-600 text-white disabled:opacity-50'>
+              {excluindo ? 'Excluindo…' : 'Excluir turno'}
+            </button>
+          </>
+        }
+      >
+        <div className='space-y-3 text-sm'>
+          <p className='text-muted-foreground'>
+            O registro é preservado (soft-delete) e sai das listas e dos indicadores do dia. Para reabrir, basta registrar o mesmo turno de novo.
+          </p>
+          <label className='block'>
+            <span className='text-xs uppercase tracking-wide flex items-center mb-1'>Motivo da exclusão *<AjudaCampo chave='industria.apontamento.motivo_exclusao' rota='/dashboard/industrial/apontamento' /></span>
+            <textarea
+              value={motivoExclusao}
+              onChange={e => setMotivoExclusao(e.target.value)}
+              placeholder='Ex.: turno lançado em duplicidade, aberto por engano…'
+              rows={3}
+              className='w-full border rounded px-3 py-2 text-sm' />
+          </label>
+          {erroExclusao && <div className='p-2 rounded text-sm bg-red-50 text-red-800'>{erroExclusao}</div>}
+        </div>
+      </Modal>
     </div>
   )
 }
