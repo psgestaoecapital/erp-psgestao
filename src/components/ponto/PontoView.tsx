@@ -735,7 +735,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
 function Casca({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px' }}>
-      <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max)', margin: '0 auto' }}>
         <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>{rotulo}</p>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 4px' }}>Ponto Eletrônico</h1>
         <p style={{ fontSize: 12, color: MUT, margin: '0 0 18px' }}>
