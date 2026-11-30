@@ -15,7 +15,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
 // Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
 // fallback só de segurança. Troca de fundo bege por superfície única e habilita
@@ -31,8 +31,10 @@ const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
 const RED      = 'var(--ps-vermelho, #7A1F1F)'
 // Tinta de aviso derivada do token (RD-106, padrão color-mix do #6693): sem cor cravada —
 // acompanha a Aparência do usuário e o modo escuro.
-const AVISO_BG    = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
-const AVISO_BORDA = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+const AVISO_BG     = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
+const AVISO_BORDA  = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+// Borda do botão de ação destrutiva derivada do token vermelho (mesmo padrão color-mix do aviso): sem cor cravada.
+const PERIGO_BORDA = 'color-mix(in srgb, var(--ps-vermelho) 45%, var(--ps-superficie))'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -72,21 +74,31 @@ type Tarefa = {
   horas_estimadas: number | null; horas_realizadas: number | null
 }
 
+// Tintas do semáforo de status derivadas dos tokens (RD-106, color-mix padrão do #6693): sem cor cravada,
+// acompanham a Aparência do usuário e o modo escuro. O comentário ao lado mostra a cor fixa que substituem.
+const TINTA_NEUTRA  = 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))'    // era #F0E9DE
+const TINTA_AMARELA = 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))'  // era #FFF3D6
+const TINTA_AMBAR   = 'color-mix(in srgb, var(--ps-amarelo) 28%, var(--ps-superficie))'  // era #FCE9C2
+const TINTA_VERDE   = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'    // era #DCEFD7
+const TINTA_PUBLIC  = 'var(--ps-borda, #E7DED3)'                                          // era #E7DED3 (= borda)
+const TINTA_EXTRA   = 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' // era #FBE4D8
+const TINTA_HOVER   = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' // era #F3E9D8
+
 // Status das ETAPAS do job (agency_tarefas). Sem trava — a equipe começa a usar agora.
 const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'pendente',     l: 'A fazer',     bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_andamento', l: 'Fazendo',     bg: '#FFF3D6', fg: YELLOW },
-  { v: 'concluida',    l: 'Concluída',   bg: '#DCEFD7', fg: GREEN },
+  { v: 'pendente',     l: 'A fazer',     bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_andamento', l: 'Fazendo',     bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'concluida',    l: 'Concluída',   bg: TINTA_VERDE, fg: GREEN },
 ]
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: '#FFF3D6', fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: '#FCE9C2', fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: '#DCEFD7', fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: '#E7DED3', fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -490,7 +502,7 @@ function ProducaoPageInner() {
         ))}
       </select>
       <AjudaCampo chave="pm.jobs.empresa" />
-      <a href="/dashboard" style={btnLink}>← Dashboard</a>
+      <a href="/dashboard" style={btnLink}><ArrowLeft size={14} aria-hidden /> Dashboard</a>
     </div>
   )
 
@@ -611,7 +623,7 @@ function ProducaoPageInner() {
             </p>
           ) : null}
           {editId ? (
-            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#FCFCFB' }}>
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
               <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
                 Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
                 <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
@@ -870,7 +882,7 @@ function KanbanBoard({
   const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: '#FBE4D8', fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1239,7 +1251,7 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
       <div style={card}>
         <div style={head}>
           <h2 style={{ fontSize: 18, fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
-          <button onClick={onClose} style={closeBtn} aria-label="Fechar">✕</button>
+          <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
         {children}
       </div>
@@ -1280,7 +1292,7 @@ function FiltroBarra({ children, onLimpar }: { children: React.ReactNode; onLimp
     <div style={filtroBarra}>
       {children}
       {onLimpar && (
-        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros">✕ Limpar</button>
+        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros"><X size={13} aria-hidden /> Limpar</button>
       )}
     </div>
   )
@@ -1316,6 +1328,7 @@ const selEmp: CSSProperties = {
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
   color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: OFFWHITE,
 }
@@ -1344,7 +1357,7 @@ const col: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 6,
   maxHeight: 'calc(100vh - 320px)',
 }
-const colHover: CSSProperties = { background: '#F3E9D8', borderColor: DOURADO }
+const colHover: CSSProperties = { background: TINTA_HOVER, borderColor: DOURADO }
 const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
@@ -1380,7 +1393,7 @@ const overlay: CSSProperties = {
 }
 const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
-const closeBtn: CSSProperties = { border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', minWidth: 44, minHeight: 44 }
+const closeBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', color: ESPRESSO, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
 const inp: CSSProperties = {
@@ -1402,7 +1415,7 @@ const btnSec: CSSProperties = {
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: OFFWHITE, color: '#9A1F1F',
+  border: `1px solid ${PERIGO_BORDA}`, background: OFFWHITE, color: RED,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
@@ -1416,15 +1429,16 @@ const filtroBarra: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
 }
 const filtroLimpar: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 5,
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
   borderRadius: 8, padding: '8px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40,
 }
 const statusChip: CSSProperties = {
   fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
-const statusOk: CSSProperties = { background: '#DCEFD7', color: GREEN }
-const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
-const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
+const statusOk: CSSProperties = { background: TINTA_VERDE, color: GREEN }
+const statusPend: CSSProperties = { background: TINTA_AMARELA, color: YELLOW }
+const statusOff: CSSProperties = { background: TINTA_NEUTRA, color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
   background: AVISO_BG, color: YELLOW, fontWeight: 600,
@@ -1447,7 +1461,7 @@ const etapasBtn: CSSProperties = {
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
-  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: '#FFFCF5', color: ESPRESSO, cursor: 'pointer',
+  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
   border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,

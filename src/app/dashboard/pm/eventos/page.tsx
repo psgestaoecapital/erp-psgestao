@@ -276,8 +276,8 @@ export default function EventosPage() {
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
             <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clapperboard size={12} aria-hidden /> P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
           </div>
           <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="evento-novo">+ Novo evento</button><AjudaCampo chave="pm.eventos.acao_novo" rota={ROTA} /></span>
         </header>
@@ -309,14 +309,14 @@ export default function EventosPage() {
           : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SUPERF, border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
           : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: SUPERF }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', minWidth: 820 }}>
                 <thead style={{ background: OFFWHITE }}><tr><Th chave="pm.eventos.campo_nome">Evento</Th><Th chave="pm.eventos.campo_cliente">Cliente</Th><Th chave="pm.eventos.campo_data_inicio">Início</Th><Th chave="pm.eventos.campo_orcamento">Previsto</Th><Th chave="pm.eventos.col_realizado">Realizado</Th><Th chave="pm.eventos.col_saldo">Saldo / %</Th><Th chave="pm.eventos.campo_status">Status</Th><Th chave="pm.eventos.col_acoes">Ações</Th></tr></thead>
                 <tbody>
                   {filtrados.map((e) => {
                     const cfg = stCfg(e.status)
                     return (
                       <tr key={e.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`evento-${e.id}`}>
-                        <Td><b>{e.nome}</b>{e.tipo && <span style={{ color: TEXTM, fontSize: 12 }}> · {e.tipo}</span>}</Td>
+                        <Td><b>{e.nome}</b>{e.tipo && <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}> · {e.tipo}</span>}</Td>
                         <Td>{nomeCli(e.cliente_id)}</Td>
                         <Td>{dataBR(e.data_inicio)}{e.data_fim && e.data_fim !== e.data_inicio ? `–${dataBR(e.data_fim)}` : ''}</Td>
                         <Td>{brl(Number(e.orcamento_previsto ?? 0))}</Td>
@@ -324,7 +324,7 @@ export default function EventosPage() {
                         <Td>{resultados[e.id] && resultados[e.id].realizado > 0
                           ? <span style={{ color: resultados[e.id].saldo < 0 ? RED : GREEN, fontWeight: 600 }}>{brl(resultados[e.id].saldo)}{resultados[e.id].pct != null ? ` · ${resultados[e.id].pct}%` : ''}</span>
                           : <span style={{ color: TEXTM }}>—</span>}</Td>
-                        <Td><span style={{ fontSize: 11, fontWeight: 700, background: cfg.cor, padding: '2px 8px', borderRadius: 999 }}>{cfg.l}</span></Td>
+                        <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: cfg.cor, padding: '2px 8px', borderRadius: 999 }}>{cfg.l}</span></Td>
                         <Td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => void abrirDetalhe(e)} style={btnGhost} data-testid={`evento-detalhe-${e.id}`}>Itens e checklist</button><AjudaCampo chave="pm.eventos.acao_detalhe" rota={ROTA} /></span>
@@ -345,7 +345,7 @@ export default function EventosPage() {
       {form && (
         <div role="dialog" aria-modal="true" style={modalWrap} onClick={() => !busy && setForm(null)}>
           <div style={modalBox} onClick={(ev) => ev.stopPropagation()} data-testid="evento-form">
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 12px' }}>{form.id ? 'Editar evento' : 'Novo evento'}</h2>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '0 0 12px' }}>{form.id ? 'Editar evento' : 'Novo evento'}</h2>
             <Campo label="Nome" chave="pm.eventos.campo_nome"><input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="evento-f-nome" /></Campo>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Campo label="Cliente" chave="pm.eventos.campo_cliente" flex>
@@ -388,9 +388,9 @@ export default function EventosPage() {
           <div style={{ ...modalBox, maxWidth: 720 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-detalhe">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: DOURADO, fontWeight: 700 }}>Evento</div>
-                <h2 style={{ fontSize: 18, fontWeight: 700, margin: '2px 0 0' }}>{detalhe.nome}</h2>
-                <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{nomeCli(detalhe.cliente_id)} · {dataBR(detalhe.data_inicio)} · {stCfg(detalhe.status).l}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.6, color: DOURADO, fontWeight: 700 }}>Evento</div>
+                <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '2px 0 0' }}>{detalhe.nome}</h2>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{nomeCli(detalhe.cliente_id)} · {dataBR(detalhe.data_inicio)} · {stCfg(detalhe.status).l}</div>
               </div>
               <button onClick={() => setDetalhe(null)} style={btnGhost} aria-label="Fechar">Fechar</button>
             </div>
@@ -398,7 +398,7 @@ export default function EventosPage() {
             {/* Previsto × Realizado (financeiro da GE) */}
             <section style={{ marginTop: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Custos realizados (financeiro)<AjudaCampo chave="pm.eventos.custos_titulo" rota={ROTA} /></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Custos realizados (financeiro)<AjudaCampo chave="pm.eventos.custos_titulo" rota={ROTA} /></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => void abrirVincular()} style={btnGhost} data-testid="evento-custo-vincular">+ Vincular custo</button><AjudaCampo chave="pm.eventos.custos_vincular" rota={ROTA} /></span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px,1fr))', gap: 8, margin: '10px 0' }}>
@@ -407,12 +407,12 @@ export default function EventosPage() {
                 <MiniKpi l="Saldo" v={brl(detSaldo)} cor={detSaldo < 0 ? RED : GREEN} />
                 <MiniKpi l="% do previsto" v={detPct != null ? `${detPct}%` : '—'} cor={detPct != null && detPct > 100 ? RED : ESPRESSO} />
               </div>
-              {custos.length > 0 && custosPago > 0 && <div style={{ fontSize: 11.5, color: TEXTM, margin: '-2px 0 8px' }}>Pago {brl(custosPago)} · A pagar {brl(custosRealizado - custosPago)}</div>}
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : custos.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }} data-testid="evento-custos-vazio">Nenhum custo lançado ainda. Os custos vêm do financeiro da empresa (Contas a pagar): use “+ Vincular custo” para ligar um lançamento já existente a este evento e acompanhar o realizado.</div>
+              {custos.length > 0 && custosPago > 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '-2px 0 8px' }}>Pago {brl(custosPago)} · A pagar {brl(custosRealizado - custosPago)}</div>}
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : custos.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }} data-testid="evento-custos-vazio">Nenhum custo lançado ainda. Os custos vêm do financeiro da empresa (Contas a pagar): use “+ Vincular custo” para ligar um lançamento já existente a este evento e acompanhar o realizado.</div>
                 : (
                   <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 520 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)', minWidth: 520 }}>
                       <thead style={{ background: OFFWHITE }}><tr>
                         <Th>Custo</Th><Th>Fornecedor</Th><Th>Vencimento</Th><Th>Valor</Th><Th>Situação</Th><Th chave="pm.eventos.custos_desvincular">Ações</Th>
                       </tr></thead>
@@ -423,7 +423,7 @@ export default function EventosPage() {
                             <Td style={{ color: TEXTM }}>{c.fornecedor}</Td>
                             <Td>{dataBR(c.data_vencimento)}</Td>
                             <Td><b>{brl(c.valor)}</b></Td>
-                            <Td><span style={{ fontSize: 10.5, fontWeight: 700, background: pgCfg(c.status).cor, padding: '2px 7px', borderRadius: 999 }}>{pgCfg(c.status).l}</span></Td>
+                            <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: pgCfg(c.status).cor, padding: '2px 7px', borderRadius: 999 }}>{pgCfg(c.status).l}</span></Td>
                             <Td><button disabled={busy} onClick={() => void desvincularCusto(c)} style={btnDel} data-testid={`evento-custo-desvincular-${c.vinculo_id}`}>Desvincular</button></Td>
                           </tr>
                         ))}
@@ -436,19 +436,19 @@ export default function EventosPage() {
             {/* Itens e fornecedores */}
             <section style={{ marginTop: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Itens e fornecedores<AjudaCampo chave="pm.eventos.item_novo" rota={ROTA} /></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Itens e fornecedores<AjudaCampo chave="pm.eventos.item_novo" rota={ROTA} /></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => setItemForm({ ...ITEM_VAZIO })} style={btnGhost} data-testid="evento-item-novo">+ Adicionar item</button></span>
               </div>
-              <div style={{ fontSize: 12, color: TEXTM, margin: '4px 0 8px', display: 'inline-flex', alignItems: 'center' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '4px 0 8px', display: 'inline-flex', alignItems: 'center' }}>
                 Itens somam <b style={{ color: ESPRESSO, margin: '0 4px' }}>{brl(itensTotal)}</b>
                 {detalhe.orcamento_previsto != null && Number(detalhe.orcamento_previsto) > 0 && <> de {brl(Number(detalhe.orcamento_previsto))} previstos</>}
                 <AjudaCampo chave="pm.eventos.item_total" rota={ROTA} />
               </div>
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : itens.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }}>Nenhum item ainda. Use “+ Adicionar item” para montar o orçamento do evento.</div>
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : itens.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }}>Nenhum item ainda. Use “+ Adicionar item” para montar o orçamento do evento.</div>
                 : (
                   <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 560 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)', minWidth: 560 }}>
                       <thead style={{ background: OFFWHITE }}><tr>
                         <Th chave="pm.eventos.item_descricao">Item</Th><Th chave="pm.eventos.item_fornecedor">Fornecedor</Th>
                         <Th chave="pm.eventos.item_quantidade">Qtd.</Th><Th chave="pm.eventos.item_valor_unitario">Valor unit.</Th>
@@ -462,7 +462,7 @@ export default function EventosPage() {
                             <Td>{Number(it.quantidade).toLocaleString('pt-BR')}</Td>
                             <Td>{brl(it.valor_unitario)}</Td>
                             <Td><b>{brl(it.valor_total)}</b></Td>
-                            <Td><span style={{ fontSize: 10.5, fontWeight: 700, background: itCfg(it.status).cor, padding: '2px 7px', borderRadius: 999 }}>{itCfg(it.status).l}</span></Td>
+                            <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: itCfg(it.status).cor, padding: '2px 7px', borderRadius: 999 }}>{itCfg(it.status).l}</span></Td>
                             <Td>
                               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                 <button disabled={busy} onClick={() => setItemForm({ id: it.id, descricao: it.descricao, categoria: it.categoria ?? '', fornecedor: it.fornecedor ?? '', quantidade: String(it.quantidade), valor_unitario: numeroParaMoeda(it.valor_unitario), status: it.status, observacao: it.observacao ?? '' })} style={btnGhost} data-testid={`evento-item-editar-${it.id}`}>Editar</button>
@@ -503,11 +503,11 @@ export default function EventosPage() {
             {/* Checklist */}
             <section style={{ marginTop: 18 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Checklist de preparação<AjudaCampo chave="pm.eventos.chk_novo" rota={ROTA} /><span style={{ fontSize: 12, color: TEXTM, marginLeft: 6 }}>({chkFeitos}/{checklist.length})</span></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Checklist de preparação<AjudaCampo chave="pm.eventos.chk_novo" rota={ROTA} /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginLeft: 6 }}>({chkFeitos}/{checklist.length})</span></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => setChkForm({ ...CHK_VAZIO })} style={btnGhost} data-testid="evento-chk-novo">+ Adicionar tarefa</button></span>
               </div>
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : checklist.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14, marginTop: 6 }}>Nenhuma tarefa no checklist. Use “+ Adicionar tarefa” para montar a preparação.</div>
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : checklist.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14, marginTop: 6 }}>Nenhuma tarefa no checklist. Use “+ Adicionar tarefa” para montar a preparação.</div>
                 : (
                   <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, marginTop: 6, overflow: 'hidden' }}>
                     {checklist.map((c) => (
@@ -517,8 +517,8 @@ export default function EventosPage() {
                           <AjudaCampo chave="pm.eventos.chk_concluido" rota={ROTA} />
                         </label>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13, textDecoration: c.concluido ? 'line-through' : 'none', color: c.concluido ? TEXTM : ESPRESSO }}>{c.descricao}</div>
-                          {c.prazo && <div style={{ fontSize: 11, color: TEXTM }}>Prazo: {dataBR(c.prazo)}</div>}
+                          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: c.concluido ? 'line-through' : 'none', color: c.concluido ? TEXTM : ESPRESSO }}>{c.descricao}</div>
+                          {c.prazo && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Prazo: {dataBR(c.prazo)}</div>}
                         </div>
                         <button disabled={busy} onClick={() => setChkForm({ id: c.id, descricao: c.descricao, prazo: c.prazo ?? '' })} style={btnGhost} data-testid={`evento-chk-editar-${c.id}`}>Editar</button>
                         <button disabled={busy} onClick={() => void excluirChk(c)} style={btnDel} data-testid={`evento-chk-excluir-${c.id}`}>Excluir</button>
@@ -549,25 +549,25 @@ export default function EventosPage() {
           <div style={{ ...modalBox, maxWidth: 620 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-vincular">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Vincular custo ao evento</h2>
-                <p style={{ fontSize: 12.5, color: TEXTM, margin: '4px 0 0' }}>Lançamentos de Contas a pagar da empresa ainda não vinculados a nenhum evento. Escolha um para somar ao realizado de “{detalhe.nome}”.</p>
+                <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0 }}>Vincular custo ao evento</h2>
+                <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '4px 0 0' }}>Lançamentos de Contas a pagar da empresa ainda não vinculados a nenhum evento. Escolha um para somar ao realizado de “{detalhe.nome}”.</p>
               </div>
               <button onClick={() => setVincularOpen(false)} style={btnGhost} aria-label="Fechar">Fechar</button>
             </div>
             <label style={{ display: 'block', marginTop: 12 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>Buscar custo<AjudaCampo chave="pm.eventos.custos_busca" rota={ROTA} /></span>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>Buscar custo<AjudaCampo chave="pm.eventos.custos_busca" rota={ROTA} /></span>
               <input value={buscaCusto} onChange={(e) => void buscarDisponiveis(e.target.value)} placeholder="Buscar por descrição ou fornecedor…" style={inp} data-testid="evento-vincular-busca" />
             </label>
             <div style={{ marginTop: 10, maxHeight: '50vh', overflowY: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-              {carregandoDisp ? <div style={{ color: TEXTM, fontSize: 13, padding: 16, textAlign: 'center' }}>Carregando…</div>
-                : disponiveis.length === 0 ? <div style={{ color: TEXTM, fontSize: 13, padding: 16, textAlign: 'center' }} data-testid="evento-vincular-vazio">Nenhum custo disponível. Lance a despesa em Contas a pagar da empresa (financeiro da GE) e volte para vinculá-la aqui.</div>
+              {carregandoDisp ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 16, textAlign: 'center' }}>Carregando…</div>
+                : disponiveis.length === 0 ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 16, textAlign: 'center' }} data-testid="evento-vincular-vazio">Nenhum custo disponível. Lance a despesa em Contas a pagar da empresa (financeiro da GE) e volte para vinculá-la aqui.</div>
                 : disponiveis.map((d) => (
                   <div key={d.lancamento_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}` }} data-testid={`evento-disp-${d.lancamento_id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600 }}>{d.descricao}</div>
-                      <div style={{ fontSize: 11.5, color: TEXTM }}>{d.fornecedor} · vence {dataBR(d.data_vencimento)} · <span style={{ fontWeight: 700 }}>{pgCfg(d.status).l}</span></div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600 }}>{d.descricao}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{d.fornecedor} · vence {dataBR(d.data_vencimento)} · <span style={{ fontWeight: 700 }}>{pgCfg(d.status).l}</span></div>
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{brl(d.valor)}</div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>{brl(d.valor)}</div>
                     <button disabled={busy} onClick={() => void vincularCusto(d.lancamento_id)} style={btnPri} data-testid={`evento-disp-vincular-${d.lancamento_id}`}>Vincular</button>
                   </div>
                 ))}
@@ -583,35 +583,35 @@ export default function EventosPage() {
 
 function MiniKpi({ l, v, cor, testid }: { l: string; v: string; cor?: string; testid?: string }) {
   return <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px' }} data-testid={testid}>
-    <div style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>{l}</div>
-    <div style={{ fontSize: 16, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 1 }}>{v}</div>
+    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>{l}</div>
+    <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 1 }}>{v}</div>
   </div>
 }
 
 function Campo({ label, chave, children, flex }: { label: string; chave: string; children: React.ReactNode; flex?: boolean }) {
   return <label style={{ display: 'block', marginBottom: 10, flex: flex ? '1 1 150px' : undefined }}>
-    <span style={{ fontSize: 12, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
+    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
     {children}
   </label>
 }
 function Filtro({ label, chave, children }: { label: string; chave: string; children: React.ReactNode }) {
   return <label style={{ display: 'block', flex: '1 1 140px' }}>
-    <span style={{ fontSize: 11, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
+    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
     {children}
   </label>
 }
 function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
   return <div style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
+    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
+    <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
   </div>
 }
-function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
+function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESPRESSO, ...style }}>{children}</td> }
 const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: SUPERF, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
-const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
-const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '9px 10px', fontSize: 14, marginTop: 4, boxSizing: 'border-box', minHeight: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: SUPERF, padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '9px 10px', fontSize: 'var(--ps-fs-sm, 14px)', marginTop: 4, boxSizing: 'border-box', minHeight: 40 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: SUPERF, padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }
 const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, borderRadius: 16, padding: 20, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
