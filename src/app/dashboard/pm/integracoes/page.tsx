@@ -33,7 +33,7 @@ const VERMELHO = 'var(--ps-vermelho)'
 type ProvCat = { slug: string; nome: string; descricao: string; Icone: LucideIcon; exemplo: string }
 const CATALOGO: ProvCat[] = [
   { slug: 'drive', nome: 'Arquivos na nuvem', Icone: FolderOpen, descricao: 'Os arquivos de cada job acessíveis dentro do sistema.', exemplo: 'arquivos@suaempresa.com' },
-  { slug: 'redes', nome: 'Redes sociais', Icone: Megaphone, descricao: 'Publicar a arte aprovada e puxar as métricas de volta ao Health Score.', exemplo: '@seuperfil' },
+  { slug: 'redes', nome: 'Redes sociais', Icone: Megaphone, descricao: 'Publicação e métricas automáticas das redes: em breve. Hoje, registre no job o link da publicação.', exemplo: '@seuperfil' },
   { slug: 'avisos', nome: 'Avisos da equipe', Icone: Bell, descricao: 'Notificações no canal onde a equipe já conversa.', exemplo: 'canal #producao' },
   { slug: 'agenda', nome: 'Agenda', Icone: Calendar, descricao: 'Prazos e gravações sincronizados com a agenda.', exemplo: 'equipe@suaempresa.com' },
   { slug: 'quadros', nome: 'Quadros de tarefas', Icone: LayoutGrid, descricao: 'Migrar quem já organiza o trabalho em quadros de tarefas.', exemplo: 'espaço da agência' },
@@ -42,9 +42,9 @@ const provCat = (slug: string): ProvCat => CATALOGO.find((p) => p.slug === slug)
 
 // Selo de estado: fg = token, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_CFG: Record<string, { l: string; fg: string; bg: string }> = {
-  conectado: { l: 'Conectado', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  pausado: { l: 'Pausado', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  disponivel: { l: 'Disponível', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
+  conectado: { l: 'Conectado', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  pausado: { l: 'Pausado', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  disponivel: { l: 'Disponível', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' },
 }
 
 type Conexao = {
@@ -173,9 +173,19 @@ export default function IntegracoesPage() {
                   <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: 0, minHeight: 34 }}>{l.descricao}</p>
                   {l.conexao?.conta_ref && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTO }}>Conta: <strong>{l.conexao.conta_ref}</strong></div>}
                   {l.conexao?.observacoes && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontStyle: 'italic' }}>{l.conexao.observacoes}</div>}
+                  {l.slug === 'redes' && (
+                    <div data-testid="integ-redes-em-breve" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '8px 10px' }}>
+                      <span><strong style={{ color: TEXTO }}>Em breve:</strong> publicar a arte aprovada e puxar as métricas automaticamente.<br />
+                      <strong style={{ color: TEXTO }}>Hoje:</strong> depois de publicar, cole o link da publicação nos comentários do job — fica no histórico da peça.</span>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 6 }}>
                     {l.estado === 'disponivel' ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirConectar(l)} style={btnPri} data-testid={`integ-conectar-${l.slug}`}>Conectar</button><AjudaCampo chave="pm.integracoes.conectar" rota={ROTA} /></span>
+                      l.slug === 'redes' ? (
+                        <span data-testid="integ-redes-em-breve-pill" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, background: FUNDO, border: `1px solid ${BORDA}`, padding: '4px 10px', borderRadius: 999 }}>Em breve</span>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirConectar(l)} style={btnPri} data-testid={`integ-conectar-${l.slug}`}>Conectar</button><AjudaCampo chave="pm.integracoes.conectar" rota={ROTA} /></span>
+                      )
                     ) : (
                       <>
                         <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirReconfigurar(l)} style={btnGhost} data-testid={`integ-reconfigurar-${l.slug}`}>Reconfigurar</button><AjudaCampo chave="pm.integracoes.reconfigurar" rota={ROTA} /></span>
@@ -259,5 +269,5 @@ const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, c
 const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
