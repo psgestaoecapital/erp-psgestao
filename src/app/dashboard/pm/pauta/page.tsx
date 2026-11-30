@@ -18,6 +18,7 @@ import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import { JobFluxo } from "@/components/pm/JobFluxo";
 import { JobEtapas } from "@/components/pm/JobEtapas";
 import { JobComentarios } from "@/components/pm/JobComentarios";
+import { PecasFinaisJob } from "@/components/pm/PecasFinaisJob";
 import { Cronometro } from "@/components/pm/Cronometro";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
 import { SugestaoCronometroAviso } from "@/components/pm/SugestaoCronometro";
@@ -386,7 +387,7 @@ export default function PautaPage() {
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
-          <span className="inline-flex items-center"><button className={`${btn} ${naLixeira ? "border-[#791F1F] text-[#791F1F]" : ""}`} onClick={() => aplicar({ ...filtros, lixeira: !naLixeira })} data-testid="pauta-lixeira"><Trash2 size={14} /> {naLixeira ? "Sair da lixeira" : "Lixeira"}</button><AjudaCampo chave="pm.pauta.lixeira" /></span>
+          <span className="inline-flex items-center"><button className={`${btn} ${naLixeira ? "border-[color:var(--ps-vermelho)] text-[color:var(--ps-vermelho)]" : ""}`} onClick={() => aplicar({ ...filtros, lixeira: !naLixeira })} data-testid="pauta-lixeira"><Trash2 size={14} /> {naLixeira ? "Sair da lixeira" : "Lixeira"}</button><AjudaCampo chave="pm.pauta.lixeira" /></span>
         </div>
       </header>
 
@@ -438,9 +439,9 @@ export default function PautaPage() {
         </span>
       </div>
 
-      {(erro || avisoLink) && <div className="rounded-md bg-[#F7E1E1] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[#791F1F] print:hidden" data-testid="pauta-erro" onClick={() => { setErro(null); setAvisoLink(null); }}>{erro ?? avisoLink}</div>}
+      {(erro || avisoLink) && <div className="rounded-md bg-[color-mix(in_srgb,var(--ps-vermelho)_12%,white)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)] print:hidden" data-testid="pauta-erro" onClick={() => { setErro(null); setAvisoLink(null); }}>{erro ?? avisoLink}</div>}
       {aviso && (
-        <div className="flex items-center justify-between gap-2 rounded-md bg-[#E5F2E1] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[#2F5A1F] print:hidden" data-testid="pauta-aviso">
+        <div className="flex items-center justify-between gap-2 rounded-md bg-[color-mix(in_srgb,var(--ps-verde)_14%,white)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-verde)] print:hidden" data-testid="pauta-aviso">
           <span>{aviso.texto}</span>
           <span className="flex gap-2">
             {aviso.lote && <button className={btn} onClick={() => void desfazer(aviso.lote!)} data-testid="pauta-desfazer"><Undo2 size={13} /> Desfazer</button>}
@@ -514,14 +515,14 @@ export default function PautaPage() {
         ))}
         {grupos_.map((g, gi) => (
           <section key={`${g.grupo}-${gi}`} className="break-inside-avoid">
-            {g.grupo && <h2 className={`mb-1 text-[length:var(--ps-fs-sm)] font-medium ${g.grupo === "Atrasados" ? "text-[#791F1F]" : "text-[#3D2314]/70"}`} data-testid="pauta-grupo">{g.grupo} · {g.itens.length}</h2>}
+            {g.grupo && <h2 className={`mb-1 text-[length:var(--ps-fs-sm)] font-medium ${g.grupo === "Atrasados" ? "text-[color:var(--ps-vermelho)]" : "text-[#3D2314]/70"}`} data-testid="pauta-grupo">{g.grupo} · {g.itens.length}</h2>}
             <div className="divide-y divide-[#3D2314]/8 rounded-md border border-[#3D2314]/10 bg-white">
               {g.itens.map((it) => {
                 const selo = seloEscopo(it);
                 return (
                   <div key={it.id} data-ajuda="pm.pauta.selecao" data-testid={`pauta-linha-${it.numero}`} className="grid grid-cols-[auto_1fr] items-start gap-x-2 gap-y-1 px-2 py-2 text-[length:var(--ps-fs-sm)] md:grid-cols-[24px_70px_110px_1fr_160px_150px_90px_28px] md:items-center">
                     <input type="checkbox" className="print:hidden" aria-label={`selecionar ${it.codigo}`} checked={sel.has(it.id)} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(it.id); else n.delete(it.id); setSel(n); }} />
-                    <span className={it.atrasado ? "text-[#791F1F]" : "text-[#3D2314]/70"}>{hora(it.data_prazo) || (it.data_prazo ? it.data_prazo.slice(8, 10) + "/" + it.data_prazo.slice(5, 7) : "—")}{it.atrasado && <span className="block text-[length:var(--ps-fs-xs)]">{textoAtraso(it.dias_atraso)}</span>}</span>
+                    <span className={it.atrasado ? "text-[color:var(--ps-vermelho)]" : "text-[#3D2314]/70"}>{hora(it.data_prazo) || (it.data_prazo ? it.data_prazo.slice(8, 10) + "/" + it.data_prazo.slice(5, 7) : "—")}{it.atrasado && <span className="block text-[length:var(--ps-fs-xs)]">{textoAtraso(it.dias_atraso)}</span>}</span>
                     <span className="inline-flex items-start gap-1">
                     <button className="text-left font-medium underline-offset-2 hover:underline" onClick={() => void abrirJob(it)} data-testid={`pauta-codigo-${it.numero}`}>
                       {it.codigo}
@@ -538,13 +539,13 @@ export default function PautaPage() {
                       {it.rodada > 0 && <span className="ml-1 rounded bg-[#3D2314]/8 px-1 text-[length:var(--ps-fs-xs)]">rodada {it.rodada}</span>}
                       {it.status === "aguardando" && <span className="ml-1 rounded bg-[#FAEEDA] px-1 text-[length:var(--ps-fs-xs)]" data-testid="pauta-selo-aguardando">{textoAguardando(it.aguardando_de, it.aguardando_dias, motivos.find((m) => m.valor === it.aguardando_motivo)?.rotulo)}</span>}
                       {prazos[it.id] && (() => { const pr = prazoAprovacao(prazos[it.id]); return (
-                        <span className={`ml-1 rounded px-1 text-[length:var(--ps-fs-xs)] ${pr.nivel === "vencida" ? "bg-[#F7E1E1] text-[#791F1F]" : pr.nivel === "hoje" ? "bg-[#FAEEDA] text-[#6B4A0E]" : "bg-[#3D2314]/8"}`} data-testid="pauta-selo-aprovacao" data-nivel={pr.nivel}>aprovação {pr.texto}</span>); })()}
-                      {selo && <span className={`ml-1 rounded px-1 text-[length:var(--ps-fs-xs)] ${it.escopo_estourou ? "bg-[#F7E1E1] text-[#791F1F]" : "bg-[#3D2314]/8"}`} data-testid="pauta-selo-escopo">{selo}</span>}
+                        <span className={`ml-1 rounded px-1 text-[length:var(--ps-fs-xs)] ${pr.nivel === "vencida" ? "bg-[color-mix(in_srgb,var(--ps-vermelho)_12%,white)] text-[color:var(--ps-vermelho)]" : pr.nivel === "hoje" ? "bg-[#FAEEDA] text-[#6B4A0E]" : "bg-[#3D2314]/8"}`} data-testid="pauta-selo-aprovacao" data-nivel={pr.nivel}>aprovação {pr.texto}</span>); })()}
+                      {selo && <span className={`ml-1 rounded px-1 text-[length:var(--ps-fs-xs)] ${it.escopo_estourou ? "bg-[color-mix(in_srgb,var(--ps-vermelho)_12%,white)] text-[color:var(--ps-vermelho)]" : "bg-[#3D2314]/8"}`} data-testid="pauta-selo-escopo">{selo}</span>}
                       <span className="block text-[length:var(--ps-fs-xs)] text-[#3D2314]/50">{it.servico ?? it.tipo ?? ""}</span>
                     </span>
-                    <span className={it.atrasado ? "text-[#791F1F]" : ""}>{it.cliente ?? "—"}</span>
+                    <span className={it.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>{it.cliente ?? "—"}</span>
                     <span>{it.responsavel ?? "—"}</span>
-                    <span className="text-right text-[length:var(--ps-fs-xs)]">{lista?.pode_ver_margem && it.margem != null ? <span className={it.margem < 0 ? "text-[#791F1F]" : "text-[#2F5A1F]"} title="margem do job">{brl(it.margem)}</span> : null}</span>
+                    <span className="text-right text-[length:var(--ps-fs-xs)]">{lista?.pode_ver_margem && it.margem != null ? <span className={it.margem < 0 ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-verde)]"} title="margem do job">{brl(it.margem)}</span> : null}</span>
                     {empresa && <BotaoPlay empresa={empresa} userId={userId} jobId={it.id} rotulo={it.codigo} />}
                   </div>
                 );
@@ -628,7 +629,7 @@ export default function PautaPage() {
               <dt className="text-[#3D2314]/60">Cliente</dt><dd>{aberto.cliente ?? "—"}</dd>
               <dt className="text-[#3D2314]/60">Responsável</dt><dd>{aberto.responsavel ?? "—"}</dd>
               <dt className="text-[#3D2314]/60">Situação</dt><dd>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}{aberto.status === "aguardando" ? ` · ${textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}` : ""}</dd>
-              <dt className="text-[#3D2314]/60">Prazo</dt><dd className={aberto.atrasado ? "text-[#791F1F]" : ""}>{aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</dd>
+              <dt className="text-[#3D2314]/60">Prazo</dt><dd className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>{aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</dd>
               <dt className="text-[#3D2314]/60">Tipo de peça</dt><dd>{aberto.servico ?? aberto.tipo ?? "—"}</dd>
               <dt className="text-[#3D2314]/60">Escopo</dt><dd>{seloEscopo(aberto) ?? "sem limite de ajustes"}</dd>
               {lista?.pode_ver_margem && <><dt className="text-[#3D2314]/60">Valor · margem</dt><dd>{brl(aberto.valor_job)} · {brl(aberto.margem)}</dd></>}
@@ -674,6 +675,7 @@ export default function PautaPage() {
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
             {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
+            <PecasFinaisJob key={`pf-${aberto.id}`} jobId={aberto.id} />
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
             <div className="mt-3 flex gap-2">
               <Link className={btn} href={`/dashboard/producao`}>Abrir em Jobs</Link>
