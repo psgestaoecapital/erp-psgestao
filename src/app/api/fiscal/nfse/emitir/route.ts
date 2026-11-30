@@ -14,7 +14,7 @@ import { SELECT_CONFIG_EMISSOR, dadosEmissorDaConfig } from '@/lib/fiscal/emisso
 import { municipioInformaIm } from '@/lib/fiscal/municipioInformaIm'
 import { dataBrasil } from '@/lib/fiscal/dataBrasil'
 import { CAMPOS_CADASTRO_TOMADOR, enderecoFiscalDoCliente, escolherCadastroTomador, filtroCadastroTomador, nomeCadastro, type CadastroTomador } from '@/lib/fiscal/tomadorEndereco'
-import { aplicarRetencoesNota, calcularRetencoesFederais, issRetidoNfse, lerRetencoesNota, normalizarCIndOp, reformaIbsCbsDoServico, retencoesNotaDoCadastro, retencoesNotaIguais, totaisLiquidosNfse, travaEmissaoNfse, validarIbsCbsObrigatorio, type RetencoesFederaisNfse, type RetencoesNota, type ServicoIbsCbs, type ServicoTributosFederais } from '@/lib/fiscal/retencoesFederaisNfse'
+import { aplicarRetencoesNota, calcularRetencoesFederais, issRetidoNfse, lerRetencoesNota, normalizarCIndOp, reformaIbsCbsDoServico, resolverCstClassifIbsCbs, retencoesNotaDoCadastro, retencoesNotaIguais, totaisLiquidosNfse, travaEmissaoNfse, validarIbsCbsObrigatorio, type RetencoesFederaisNfse, type RetencoesNota, type ServicoIbsCbs, type ServicoTributosFederais } from '@/lib/fiscal/retencoesFederaisNfse'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -790,13 +790,22 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
               {
                 const cIndOpSv = normalizarCIndOp((sv as { rt_indicador_operacao?: string | null }).rt_indicador_operacao)
                 if (cIndOpSv) {
-                  const cClassSv = String((sv as { rt_classificacao_tributaria?: string | null }).rt_classificacao_tributaria ?? '').trim() || nfseReq.reforma?.ibsCbsClassifTrib || null
+                  const cClassSv = String((sv as { rt_classificacao_tributaria?: string | null }).rt_classificacao_tributaria ?? '').trim() || nfseReq.reforma?.ibsCbsClassifTrib || reformaEmpresa?.ibsCbsClassifTrib || null
                   const cstSv = String((sv as { rt_cst?: string | null }).rt_cst ?? '').trim() || nfseReq.reforma?.ibsCbsCst || reformaEmpresa?.ibsCbsCst || null
-                  nfseReq.reforma = {
-                    ...(nfseReq.reforma ?? {}),
-                    codigoIndicadorOperacao: cIndOpSv,
-                    ...(cClassSv ? { ibsCbsClassifTrib: cClassSv } : {}),
-                    ...(cstSv ? { ibsCbsCst: cstSv } : {}),
+                  // REGRA ÚNICA (Troian · gIBSCBS exige CST antes de cClassTrib): a classificação nunca vai sem o CST.
+                  // Deriva o CST do par de tributação integral (000001 ↔ 000) — o mesmo de PS Gestão/Pdois. Sem como
+                  // derivar, o grupo NÃO vai pela metade: não envia IBS/CBS (nota sai como antes) e avisa o usuário.
+                  const par = resolverCstClassifIbsCbs(cstSv, cClassSv)
+                  if (par.cst && par.classif) {
+                    nfseReq.reforma = {
+                      ...(nfseReq.reforma ?? {}),
+                      codigoIndicadorOperacao: cIndOpSv,
+                      ibsCbsClassifTrib: par.classif,
+                      ibsCbsCst: par.cst,
+                    }
+                  } else {
+                    avisosTributos.push('IBS/CBS não foi enviado nesta NFS-e: a classificação tributária (cClassTrib) exige o CST do IBS/CBS. Cadastre o CST do serviço em Cadastros › Serviços (ou na Configuração Fiscal da empresa).')
+                    if (nfseReq.reforma) nfseReq.reforma = { ...nfseReq.reforma, codigoIndicadorOperacao: null, ibsCbsClassifTrib: null, ibsCbsCst: null }
                   }
                 }
               }
