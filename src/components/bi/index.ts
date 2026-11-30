@@ -5,6 +5,8 @@ export { CabecalhoBI, type CabecalhoBIProps } from './CabecalhoBI'
 export { FaixaKpiBI, type FaixaKpiBIProps } from './FaixaKpiBI'
 export { FiltroEscopoBI, type FiltroEscopoBIProps, type FiltroExtraBI } from './FiltroEscopoBI'
 export { DiagnosticoBI, type DiagnosticoBIProps } from './DiagnosticoBI'
+export { AbasBI, type AbasBIProps, type AbaBI } from './AbasBI'
+export { CardGraficoBI, type CardGraficoBIProps, type TipoGraficoBI, type SerieBI } from './CardGraficoBI'
 export { type ComparativoBI, type KpiBI } from './tipos'
 export {
   avaliarDiagnostico, diagnosticoVazio,
