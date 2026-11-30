@@ -7,7 +7,7 @@
 // regra em agruparMargem (src/lib/pm/margem.ts). Escopo por company_id (RD-45).
 // RD-106 (CEO 28/11): casco PaginaPremium + kit + tokens --ps-* (padrão de tela no banco), sem hex/fonte solta e sem
 // emoji como ícone. Code: desenvolvedor_4_g.
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { calcularMargem, totaisMargem, agruparMargem, type ApontamentoMargem, type DimensaoMargem } from '@/lib/pm/margem'
@@ -37,6 +37,10 @@ type CustoFonte = {
   nao_vinculado_mes: { n: number; valor: number; periodo: { ini: string; fim: string } }
   midia: { disponivel: boolean; motivo: string }
 }
+// composição do custo MEDIDO por job (fn_pm_job_margem.jobs): horas apontadas + terceiros de evento + terceiros
+// vinculados (#6590). A mídia (PI/Z3) ainda não entra — mostra o selo "dado não disponível". Detalhe de leitura:
+// abre a composição de onde vem o custo real do job, sem mexer no cálculo da coluna Custo.
+type JobFonte = { horas: number; custo_horas: number; terceiros_evento: number; terceiros_vinculados: number; custo_total: number }
 
 // onde se cadastra o custo da hora: tela Equipe do P&M (custo/hora por pessoa)
 const ROTA_CUSTO_HORA = '/dashboard/pm/equipe'
@@ -65,6 +69,11 @@ export default function MargemJobPage() {
   const [salvando, setSalvando] = useState(false)
   const [msgSalvar, setMsgSalvar] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
   const [custoFonte, setCustoFonte] = useState<CustoFonte | null>(null)
+  // composição do custo medido por job (fn_pm_job_margem.jobs) e quais linhas estão com a composição aberta
+  const [custoPorJob, setCustoPorJob] = useState<Record<string, JobFonte>>({})
+  const [midiaMotivo, setMidiaMotivo] = useState<string>('aguardando PI autorizado (Z3)')
+  const [abertos, setAbertos] = useState<Set<string>>(new Set())
+  const alternar = useCallback((id: string) => setAbertos((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n }), [])
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -80,8 +89,19 @@ export default function MargemJobPage() {
       supabase.rpc('fn_pm_job_margem', { p_company_id: empresa }), // #6625: custo do mês por fonte (não vinculado + mídia Z3)
     ])
     setServicos((sv.data ?? []) as Nome[]); setContratos((co.data ?? []) as Contrato[])
-    const jmd = (jm.data ?? null) as (CustoFonte & { ok?: boolean }) | null
+    const jmd = (jm.data ?? null) as (CustoFonte & { ok?: boolean; jobs?: (JobFonte & { job_id: string })[] }) | null
     setCustoFonte(jmd && jmd.ok !== false && jmd.nao_vinculado_mes ? jmd : null)
+    // mapa job_id → composição medida (horas + terceiros). RD-38: só o que a função devolve; mídia fica como selo.
+    const mapa: Record<string, JobFonte> = {}
+    for (const r of (jmd?.jobs ?? [])) {
+      mapa[r.job_id] = {
+        horas: Number(r.horas) || 0, custo_horas: Number(r.custo_horas) || 0,
+        terceiros_evento: Number(r.terceiros_evento) || 0, terceiros_vinculados: Number(r.terceiros_vinculados) || 0,
+        custo_total: Number(r.custo_total) || 0,
+      }
+    }
+    setCustoPorJob(mapa)
+    setMidiaMotivo(jmd?.midia?.motivo ?? 'aguardando PI autorizado (Z3)')
     setJobs((j.data ?? []) as Job[]); setTs(((t.data ?? []) as { job_id: string; horas: number; tem_custo: boolean; custo_total: number }[]).map((r) => ({ job_id: r.job_id, horas: Number(r.horas), tem_custo: r.tem_custo, custo_total: Number(r.custo_total) })) as ApontamentoMargem[]); setClientes((c.data ?? []) as Cli[])
     setPodeVer(custos.podeVer)
     setMembros(((m.data ?? []) as { id: string; nome: string }[]).map((x) => ({ ...x, custo_hora: custos.custos.get(x.id) ?? null })))
@@ -310,13 +330,30 @@ export default function MargemJobPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 620 }}>
               <thead style={{ background: 'var(--ps-fundo)' }}><tr><Th chave="pm.margem.col_job">Job</Th><Th chave="pm.margem.col_cliente">Cliente</Th><Th chave="pm.margem.col_valor">Valor</Th><Th chave="pm.margem.col_custo">Custo</Th><Th chave="pm.margem.col_lucro">Lucro</Th><Th chave="pm.margem.grupo">Margem</Th></tr></thead>
               <tbody>
-                {linhas.map((l) => (
-                  <tr key={l.j.id} style={{ borderTop: '1px solid var(--ps-borda)' }} data-testid={`margem-job-${l.j.id}`}>
+                {linhas.map((l) => {
+                  const cf = custoPorJob[l.j.id]
+                  // composição só quando a função mediu alguma fonte de custo real desse job (horas ou terceiros)
+                  const temComp = !!cf && (cf.custo_horas > 0 || cf.terceiros_evento > 0 || cf.terceiros_vinculados > 0)
+                  const aberto = abertos.has(l.j.id)
+                  return (
+                  <Fragment key={l.j.id}>
+                  <tr style={{ borderTop: '1px solid var(--ps-borda)' }} data-testid={`margem-job-${l.j.id}`}>
                     <Td><b>{l.j.titulo}</b></Td>
                     <Td style={{ color: TEXTM }}>{nomeCli(l.j.cliente_id)}</Td>
                     <Td>{brl(l.valor)}</Td>
                     {l.situacao === 'ok' ? (<>
-                      <Td>{brl(l.custo)}{l.estimado && <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBAR }}> (est.)</span>}</Td>
+                      <Td>
+                        <span className="inline-flex items-center" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {brl(l.custo)}{l.estimado && <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBAR }}>(est.)</span>}
+                          {temComp && (
+                            <button type="button" onClick={() => alternar(l.j.id)} data-testid={`margem-custo-abrir-${l.j.id}`}
+                              aria-expanded={aberto} title="Ver de onde vem o custo medido do job (horas + terceiros)"
+                              style={{ border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: TEXTM, borderRadius: 999, padding: '1px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', lineHeight: 1.6 }}>
+                              {aberto ? 'ocultar fontes' : 'ver fontes'}
+                            </button>
+                          )}
+                        </span>
+                      </Td>
                       <Td style={{ color: l.estimado ? AMBAR : ((l.lucro ?? 0) >= 0 ? VERDE : VERMELHO), fontWeight: 700 }}>{brl(l.lucro ?? 0)}</Td>
                       {l.estimado ? (
                         <Td data-testid={`margem-estimado-${l.j.id}`}>
@@ -336,7 +373,29 @@ export default function MargemJobPage() {
                       <Td colSpan={3} style={{ color: TEXTM }}>Sem custo lançado — aponte as horas do job ou informe o custo estimado</Td>
                     )}
                   </tr>
-                ))}
+                  {temComp && aberto && cf && (
+                    <tr data-testid={`margem-custo-fontes-${l.j.id}`} style={{ background: 'var(--ps-fundo)' }}>
+                      <Td colSpan={6} style={{ padding: '10px 16px' }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, marginBottom: 6 }}>Composição do custo medido</div>
+                        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 'var(--ps-space-2)' }}>
+                          <FonteCusto rotulo="Horas apontadas" valor={cf.custo_horas} detalhe={`${cf.horas.toLocaleString('pt-BR')} h`} />
+                          <FonteCusto rotulo="Terceiros de evento" valor={cf.terceiros_evento} />
+                          <FonteCusto rotulo="Terceiros vinculados" valor={cf.terceiros_vinculados} />
+                          <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Mídia (PI)</div>
+                            <span data-testid={`margem-custo-fontes-midia-${l.j.id}`} style={{ display: 'inline-block', marginTop: 4, border: '1px solid var(--ps-amarelo)', color: AMBAR, borderRadius: 999, padding: '2px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
+                              Dado ainda não disponível
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }}>
+                          Soma medida: <b style={{ color: 'var(--ps-texto)' }}>{brl(cf.custo_total)}</b>. {midiaMotivo} — a mídia entra quando o PI autorizado passar a gerar o custo (Z3).
+                        </div>
+                      </Td>
+                    </tr>
+                  )}
+                  </Fragment>
+                )})}
               </tbody>
             </table>
           </div>
@@ -347,3 +406,13 @@ export default function MargemJobPage() {
 
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{chave ? <span className="inline-flex items-center">{children}<AjudaCampo chave={chave} /></span> : children}</th> }
 function Td({ children, style, colSpan }: { children?: ReactNode; style?: CSSProperties; colSpan?: number }) { return <td colSpan={colSpan} style={{ padding: '8px 12px', color: 'var(--ps-texto)', ...style }}>{children}</td> }
+// cartão de uma fonte de custo na composição (só leitura): rótulo + valor em R$ + detalhe opcional (ex.: horas)
+function FonteCusto({ rotulo, valor, detalhe }: { rotulo: string; valor: number; detalhe?: string }) {
+  return (
+    <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{rotulo}</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-texto)', marginTop: 2 }}>{(valor ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
+      {detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)', marginTop: 2 }}>{detalhe}</div>}
+    </div>
+  )
+}
