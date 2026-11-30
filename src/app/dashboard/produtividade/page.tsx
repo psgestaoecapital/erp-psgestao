@@ -24,9 +24,9 @@ const ROTA = '/dashboard/produtividade'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', blue: 'var(--ps-destaque)',
 }
 const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
 const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
@@ -235,7 +235,7 @@ function FaixaProntidao({ pront, temPostos, onIr }: { pront: Prontidao; temPosto
     return { rotulo: f, tipo: null, dica: '' }
   }
   return (
-    <div data-testid="faixa-prontidao" style={{ background: ok ? C.greenBg : C.amberBg, border: `1px solid ${ok ? C.green : C.amber}55`, borderRadius: 12, padding: '11px 14px', fontSize: 13, color: ok ? C.green : '#8A4B08' }}>
+    <div data-testid="faixa-prontidao" style={{ background: ok ? C.greenBg : C.amberBg, border: `1px solid color-mix(in srgb, ${ok ? 'var(--ps-verde)' : 'var(--ps-amarelo)'} 33%, transparent)`, borderRadius: 12, padding: '11px 14px', fontSize: 13, color: ok ? C.green : C.esp }}>
       {ok ? <b>Pronto para medir.</b> : (
         <>
           <b>Ainda não dá para medir.</b>{pront.falta.length > 0 && ' Falta:'}
@@ -887,7 +887,7 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
                 ) : (
                   <>
                     <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{cat.nome} <span style={{ color: C.espM, fontWeight: 400, fontSize: 11.5 }}>· {itensDe(cat.id).length} produto(s)</span></span>
-                    <button onClick={() => setAbertoCat(abertoCat === cat.id ? null : cat.id)} style={{ ...btn(true), background: 'transparent', color: C.blue, border: `1px solid ${C.blue}44`, padding: '3px 9px', fontSize: 11.5 }}>{abertoCat === cat.id ? 'fechar' : '📦 produtos'}</button>
+                    <button onClick={() => setAbertoCat(abertoCat === cat.id ? null : cat.id)} style={{ ...btn(true), background: 'transparent', color: C.blue, border: `1px solid color-mix(in srgb, var(--ps-destaque) 27%, transparent)`, padding: '3px 9px', fontSize: 11.5 }}>{abertoCat === cat.id ? 'fechar' : '📦 produtos'}</button>
                     <button onClick={() => setEdit({ id: cat.id, nome: cat.nome })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 11 }}>✎</button>
                     <button onClick={() => void excluirCat(cat.id, cat.nome)} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
                   </>
