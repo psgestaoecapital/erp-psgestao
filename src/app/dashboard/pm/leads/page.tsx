@@ -32,6 +32,11 @@ const TEXTM = 'var(--ps-texto-suave)'
 const GREEN = 'var(--ps-verde)'
 const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie))'
 const RED = 'var(--ps-vermelho)'
+const RED_TINT = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
+const DOURADO_TINT = 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)'
+const OVERLAY = 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)'
+// Azul de destaque (#2F5AA8) segue cravado por ora: a marca PS ainda não tem token azul (--ps-azul);
+// entra na fatia de design de status que define o token no ui_padrao_tela (mesmo pendente da Agenda/Calendário).
 const TIPO_FUNIL = 'leads'
 
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -689,7 +694,7 @@ export default function LeadsPage() {
                       </button>
                     ))}
                     <button type="button" disabled={busy} data-testid="lead-cadastrar-cliente" onMouseDown={(e) => { e.preventDefault(); setCadCliente(true) }}
-                      style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderTop: `1px solid ${BORDA}`, background: 'rgba(200,148,26,.08)', padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', color: DOURADO, fontWeight: 700 }}>
+                      style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderTop: `1px solid ${BORDA}`, background: DOURADO_TINT, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', color: DOURADO, fontWeight: 700 }}>
                       + Cadastrar cliente &quot;{(cliTermo || form.empresa).trim()}&quot; na GE (cadastro completo)
                     </button>
                   </div>
@@ -1161,7 +1166,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
           <input style={{ ...inp, borderColor: linkOk ? BORDA : RED }} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." />
         </label>
         <label style={lbl}>Observação<input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
-        {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
+        {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
           <button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : 'Agendar'}</button>
@@ -1216,7 +1221,7 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
         </label>
         <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
         <label style={lbl}>Observações<input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
-        {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
+        {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
           <button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : 'Salvar'}</button>
@@ -1232,6 +1237,6 @@ const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', ga
 const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
 const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: OVERLAY, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
 const modal: CSSProperties = { background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }

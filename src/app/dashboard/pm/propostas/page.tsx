@@ -21,7 +21,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt } from 'lucide-react'
+import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -589,10 +589,10 @@ export default function PropostasPage() {
                         <button onClick={() => router.push(`/dashboard/contratos?tab=fee&c=${feeMap[p.id]!.id}`)} style={btnGanhar}><Receipt size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver pedido de contrato · {etapaContrato(feeMap[p.id]!.status)}</button>
                       )}
                       {feeMap[p.id] && (feeMap[p.id]!.paradoDias ?? 0) >= 2 && (
-                        <span title="Pedido de contrato sem movimento há vários dias — cobre o financeiro." style={{ alignSelf: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px' }}>⏳ parado há {feeMap[p.id]!.paradoDias} dias</span>
+                        <span title="Pedido de contrato sem movimento há vários dias — cobre o financeiro." style={{ alignSelf: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={13} strokeWidth={1.75} aria-hidden />parado há {feeMap[p.id]!.paradoDias} dias</span>
                       )}
                       {p.status === 'aprovada' && p.contrato_id && (
-                        <a href="/dashboard/pm/contratos" style={{ ...btnSec, textDecoration: 'none' }}>→ Contrato recorrente</a>
+                        <a href="/dashboard/pm/contratos" style={{ ...btnSec, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><ArrowRight size={14} strokeWidth={1.75} aria-hidden />Contrato recorrente</a>
                       )}
                     </div>
                   </div>
@@ -608,8 +608,8 @@ export default function PropostasPage() {
             {/* PM-2 · veio do CRM → breadcrumb de volta ao kanban (não deixa o usuário perdido na lista) */}
             {voltarCrm && (
               <button onClick={() => router.push('/dashboard/pm/leads')}
-                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', padding: 0, marginBottom: 6 }}>
-                ← Voltar ao CRM
+                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', padding: 0, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <ArrowLeft size={14} strokeWidth={1.75} aria-hidden />Voltar ao CRM
               </button>
             )}
             <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 12px' }}>{editId ? 'Editar proposta' : 'Nova proposta'}</h2>
@@ -620,9 +620,9 @@ export default function PropostasPage() {
                 <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
-                {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={btnGanhar}>✓ Aprovar</button>}
-                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={btnPerder}>✕ Recusar</button>}
-                {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none' }}>→ Ver pedido de contrato</a>}
+                {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={{ ...btnGanhar, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={2} aria-hidden />Aprovar</button>}
+                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={{ ...btnPerder, display: 'inline-flex', alignItems: 'center', gap: 4 }}><X size={14} strokeWidth={2} aria-hidden />Recusar</button>}
+                {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ver pedido de contrato</a>}
               </div>
             )}
 
@@ -658,7 +658,7 @@ export default function PropostasPage() {
                         ? <span title="Item digitado à mão — não veio do catálogo" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: GOLD_CHIP, borderRadius: 999, padding: '1px 8px' }}>avulso</span>
                         : (it.preco_catalogo != null && Math.abs(num(it.valor_unitario) - num(it.preco_catalogo)) > 0.009)
                           ? <span title={`Preço de catálogo: ${brl(it.preco_catalogo)} — foi ajustado na negociação`} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: GOLD_CHIP, borderRadius: 999, padding: '1px 8px' }}>preço ajustado</span>
-                          : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: VERDE_SOFT, borderRadius: 999, padding: '1px 8px' }}>✓ do catálogo</span>}
+                          : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: VERDE_SOFT, borderRadius: 999, padding: '1px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Check size={12} strokeWidth={2} aria-hidden />do catálogo</span>}
                     </div>
                   )}
                   {catalogo.length > 0 && (
@@ -685,7 +685,7 @@ export default function PropostasPage() {
                     {/* #6874 — valor unitário do item com máscara R$ ao digitar (igual a Desconto/Fee desta tela); valor_total recalcula em setItem */}
                     <CampoMoeda style={inp} value={numeroParaMoeda(it.valor_unitario)} onChange={(v) => setItem(i, { valor_unitario: moedaParaNumero(v) ?? 0 })} placeholder="Valor unit." />
                     <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, textAlign: 'right', color: ESPRESSO }}>{brl(it.valor_total)}</div>
-                    <button onClick={() => rmItem(i)} disabled={itens.length === 1} title="Remover" style={{ ...btnSec, borderColor: RED, color: RED, opacity: itens.length === 1 ? 0.4 : 1 }}>✕</button>
+                    <button onClick={() => rmItem(i)} disabled={itens.length === 1} title="Remover" aria-label="Remover item" style={{ ...btnSec, borderColor: RED, color: RED, opacity: itens.length === 1 ? 0.4 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
                   </div>
                   {/* P&M tela 4 (go-live) · periodicidade e horas estimadas por item — base para margem/preço (P6/P7). Persistidos por fn_agency_proposta_itens_sync. */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
