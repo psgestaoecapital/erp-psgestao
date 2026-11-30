@@ -1212,7 +1212,7 @@ const TIPOS_PECA: Array<[string, string]> = [
 // ─── helpers de UI ───────────────────────────────────────────
 function Kpi({ titulo, valor, destaque, ajuda }: { titulo: string; valor: string; destaque?: boolean; ajuda?: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
+    <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? DOURADO : ESPRESSO, marginTop: 4 }}>{valor}</div>
     </div>
@@ -1281,7 +1281,7 @@ function BuscaCampo({ chave, valor, on, placeholder }: { chave: string; valor: s
 }
 function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
+    <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
       <p style={{ fontWeight: 600, color: ESPRESSO, margin: 0 }}>{titulo}</p>
       <p style={{ fontSize: 13, color: TEXTM, marginTop: 6 }}>{sub}</p>
     </div>
@@ -1296,13 +1296,13 @@ function Td({ children, align }: { children: React.ReactNode; align?: 'left' | '
 
 // ─── estilos ──────────────────────────────────────────────────
 const selEmp: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, color: ESPRESSO,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, color: ESPRESSO,
   borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
-  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: '#fff',
+  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: OFFWHITE,
 }
 const tabBar: CSSProperties = {
   display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${BORDA}`,
@@ -1343,19 +1343,19 @@ const etapaChip: CSSProperties = {
   fontSize: 11, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
 }
 const kanbanCard: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
   padding: 10, userSelect: 'none', transition: 'opacity .15s',
 }
 const moverSel: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, borderRadius: 6,
-  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: '#fff',
+  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: OFFWHITE,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const emptyHint: CSSProperties = {
   textAlign: 'center', color: TEXTM, fontSize: 12, opacity: 0.6, padding: '12px 0',
 }
 const tableWrap: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
 }
 const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 }
 const overlay: CSSProperties = {
@@ -1363,14 +1363,14 @@ const overlay: CSSProperties = {
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
   padding: 16, zIndex: 50, overflow: 'auto',
 }
-const card: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
+const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
 const closeBtn: CSSProperties = { border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
 const inp: CSSProperties = {
   border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13,
-  minHeight: 40, background: '#fff', color: ESPRESSO,
+  minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
@@ -1379,15 +1379,15 @@ const btnPrimary: CSSProperties = {
   padding: '10px 16px', cursor: 'pointer', fontWeight: 600, minHeight: 44,
 }
 const btnGhost: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', minHeight: 44, color: ESPRESSO,
 }
 const btnSec: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: '#fff', color: '#9A1F1F',
+  border: '1px solid #E5C2C2', background: OFFWHITE, color: '#9A1F1F',
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
@@ -1398,7 +1398,7 @@ const toastStyle: CSSProperties = {
 const filtroBarra: CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
   gap: 10, alignItems: 'end', marginBottom: 12,
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
 }
 const filtroLimpar: CSSProperties = {
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
@@ -1420,14 +1420,14 @@ const hintBox: CSSProperties = {
 }
 const etapaRow: CSSProperties = {
   display: 'flex', gap: 10, alignItems: 'flex-start',
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
 }
 const ordBtn: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, width: 26, height: 22, fontSize: 10, cursor: 'pointer', lineHeight: 1,
 }
 const etapasBtn: CSSProperties = {
-  width: '100%', border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, padding: '6px 8px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36,
 }
 const copiarBtn: CSSProperties = {
