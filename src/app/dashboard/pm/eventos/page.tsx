@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { Clapperboard } from 'lucide-react'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
@@ -22,14 +23,21 @@ const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GR
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBR = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
 
+// Cores dos selos de status (semáforo RD-106): color-mix dos tokens do padrão (--ps-amarelo/destaque/verde/vermelho)
+// sobre a superfície — nunca hex solto; a personalização do usuário recolore sozinha. Texto do selo fica no --ps-texto.
+const CHIP_PLANEJADO = 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+const CHIP_ANDAMENTO = 'color-mix(in srgb, var(--ps-destaque) 20%, var(--ps-superficie))'
+const CHIP_OK = 'color-mix(in srgb, var(--ps-verde) 22%, var(--ps-superficie))'
+const CHIP_RUIM = 'color-mix(in srgb, var(--ps-vermelho) 20%, var(--ps-superficie))'
+const CHIP_NEUTRO = 'color-mix(in srgb, var(--ps-texto-suave) 16%, var(--ps-superficie))'
 const STATUS: { v: string; l: string; cor: string }[] = [
-  { v: 'planejado', l: 'Planejado', cor: '#FFF3D6' }, { v: 'confirmado', l: 'Confirmado', cor: '#FCE9C2' },
-  { v: 'realizado', l: 'Realizado', cor: '#DCEFD7' }, { v: 'cancelado', l: 'Cancelado', cor: '#F4D6D6' },
+  { v: 'planejado', l: 'Planejado', cor: CHIP_PLANEJADO }, { v: 'confirmado', l: 'Confirmado', cor: CHIP_ANDAMENTO },
+  { v: 'realizado', l: 'Realizado', cor: CHIP_OK }, { v: 'cancelado', l: 'Cancelado', cor: CHIP_RUIM },
 ]
 const stCfg = (v: string) => STATUS.find((s) => s.v === v) ?? { v, l: v, cor: OFFWHITE }
 const ITEM_STATUS: { v: string; l: string; cor: string }[] = [
-  { v: 'a_contratar', l: 'A contratar', cor: '#FFF3D6' }, { v: 'contratado', l: 'Contratado', cor: '#FCE9C2' },
-  { v: 'entregue', l: 'Entregue', cor: '#DCEFD7' }, { v: 'cancelado', l: 'Cancelado', cor: '#F4D6D6' },
+  { v: 'a_contratar', l: 'A contratar', cor: CHIP_PLANEJADO }, { v: 'contratado', l: 'Contratado', cor: CHIP_ANDAMENTO },
+  { v: 'entregue', l: 'Entregue', cor: CHIP_OK }, { v: 'cancelado', l: 'Cancelado', cor: CHIP_RUIM },
 ]
 const itCfg = (v: string) => ITEM_STATUS.find((s) => s.v === v) ?? { v, l: v, cor: OFFWHITE }
 
@@ -50,8 +58,8 @@ type Resultado = { previsto: number; realizado: number; saldo: number; pct: numb
 type CustoVinc = { vinculo_id: string; lancamento_id: string; descricao: string; fornecedor: string; valor: number; valor_pago: number; status: string; data_vencimento: string | null; data_pagamento: string | null }
 type CustoDisp = { lancamento_id: string; descricao: string; fornecedor: string; valor: number; status: string; data_vencimento: string | null }
 const PAGAR_ST: Record<string, { l: string; cor: string }> = {
-  pago: { l: 'Pago', cor: '#DCEFD7' }, aberto: { l: 'Em aberto', cor: '#FFF3D6' }, vencido: { l: 'Vencido', cor: '#F4D6D6' },
-  parcial: { l: 'Parcial', cor: '#FCE9C2' }, incluido_remessa: { l: 'Em remessa', cor: '#E3E8F0' },
+  pago: { l: 'Pago', cor: CHIP_OK }, aberto: { l: 'Em aberto', cor: CHIP_PLANEJADO }, vencido: { l: 'Vencido', cor: CHIP_RUIM },
+  parcial: { l: 'Parcial', cor: CHIP_ANDAMENTO }, incluido_remessa: { l: 'Em remessa', cor: CHIP_NEUTRO },
 }
 const pgCfg = (v: string) => PAGAR_ST[v] ?? { l: v, cor: OFFWHITE }
 
@@ -263,10 +271,10 @@ export default function EventosPage() {
 
   return (
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎬 P&amp;M · Produção</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clapperboard size={12} aria-hidden /> P&amp;M · Produção</div>
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
             <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
           </div>

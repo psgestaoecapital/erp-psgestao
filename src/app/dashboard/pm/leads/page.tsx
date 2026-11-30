@@ -14,6 +14,8 @@ import Modal from '@/components/ui/Modal'
 import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { ListChecks, Settings } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
@@ -264,18 +266,26 @@ export default function LeadsPage() {
       (!q || [l.nome, l.empresa, l.contato_email, l.contato_telefone].some((x) => (x ?? '').toLowerCase().includes(q))))
   }, [leads, fOrigem, fResp, busca, periodoRange])
   // KPIs recalculados sobre os leads FILTRADOS (responsável + período + origem/busca) — Luzardo #2/#3 (RD-51).
-  const kpis = useMemo(() => ({
-    total: filtrados.length,
-    emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
-    ganhos: filtrados.filter((l) => ganhoChaves.has(l.etapa)).length,
-    // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
-    pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
-      const est = Number(l.valor_estimado ?? 0)
-      if (est > 0) return s + est
-      const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
-      return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
-    }, 0),
-  }), [filtrados, fechadas, ganhoChaves, propMap])
+  const kpis = useMemo(() => {
+    const total = filtrados.length
+    const ganhos = filtrados.filter((l) => ganhoChaves.has(l.etapa)).length
+    return {
+      total,
+      emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
+      ganhos,
+      // Conversão = ganhos / total do filtro atual (inteiro %). Sem leads, 0% (nunca divide por zero).
+      conversao: total > 0 ? Math.round((ganhos / total) * 100) : 0,
+      // Parados +7 dias = leads ABERTOS sem movimento (etapa_desde, ou criação) há mais de 7 dias.
+      parados7: filtrados.filter((l) => !fechadas.has(l.etapa) && diasDesde(l.etapa_desde ?? l.criado_em) > 7).length,
+      // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
+      pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
+        const est = Number(l.valor_estimado ?? 0)
+        if (est > 0) return s + est
+        const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
+        return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
+      }, 0),
+    }
+  }, [filtrados, fechadas, ganhoChaves, propMap])
 
   // ── autocomplete de cliente (GE) ────────────────────────────────────────────
   const buscarClientes = useCallback(async (t: string) => {
@@ -456,29 +466,32 @@ export default function LeadsPage() {
 
   return (
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Comercial</div>
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Leads · CRM de entrada</h1>
             <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas.</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={() => setMinhasOpen(true)} style={{ ...btnGhost, borderColor: minhas.some(atrasada) ? RED : BORDA }} data-testid="minhas-tarefas-abrir" title="Tarefas a fazer que estão com você">
-              ✅ Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
+              <ListChecks size={15} aria-hidden /> Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
             </button>
-            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil">⚙️ Configurar funil</button>
-            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead">⚙️ Origens</button>
+            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
+            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Leads" v={String(kpis.total)} ajuda="pm.leads.kpi_total" />
-          <Kpi l="Em aberto" v={String(kpis.emAberto)} ajuda="pm.leads.kpi_em_aberto" />
-          <Kpi l="Ganhos" v={String(kpis.ganhos)} ajuda="pm.leads.kpi_ganhos" />
-          <Kpi l="Pipeline" v={brl(kpis.pipeline)} ajuda="pm.leads.kpi_pipeline" />
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Leads no funil', valor: String(kpis.emAberto), ajudaChave: 'pm.leads.kpi_em_aberto' },
+            { rotulo: 'Valor em pipeline', valor: brl(kpis.pipeline), ajudaChave: 'pm.leads.kpi_pipeline' },
+            { rotulo: 'Conversão', valor: `${kpis.conversao}%`, ajudaChave: 'pm.leads.kpi_conversao' },
+            { rotulo: 'Parados +7 dias', valor: String(kpis.parados7), quedaEhBoa: true, ajudaChave: 'pm.leads.kpi_parados7' },
+          ]}
+        />
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -1211,21 +1224,10 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
   )
 }
 
-function Kpi({ l, v, ajuda }: { l: string; v: string; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-        {l}{ajuda && <AjudaCampo chave={ajuda} />}
-      </div>
-      <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
-    </div>
-  )
-}
-
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM, marginTop: 8 }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 36 }
 const chip = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: '#fff', borderRadius: 7, padding: '4px 7px', fontSize: 11, cursor: 'pointer', fontWeight: 600 })
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
