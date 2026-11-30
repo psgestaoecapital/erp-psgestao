@@ -218,7 +218,7 @@ export default function PainelJobsPage() {
             <AjudaCampo chave="pm.painel_jobs.acao_excel" />
             <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_insights" />
           </div>
         </header>
@@ -233,7 +233,7 @@ export default function PainelJobsPage() {
         {!carregando && !erro && jobs.length > 0 && visiveis.length === 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,transparent)] p-3 text-[length:var(--ps-fs-sm)]" role="status" data-testid="painel-filtro-escondendo">
             <span>A empresa tem {jobs.length} job(s), mas nenhum passa no filtro{nLegado === jobs.length && !filtro.incluir_legado ? " (todos são encerrados de legado, fora dos números por padrão)" : ""}.</span>
-            <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-white" data-testid="painel-limpar-filtro"
+            <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste)]" data-testid="painel-limpar-filtro"
               onClick={() => { const f = nLegado === jobs.length ? { incluir_legado: true } : {}; setFiltro(f); setRascunho(f); }}>
               {nLegado === jobs.length && !filtro.incluir_legado ? "Incluir os encerrados" : "Limpar filtro"}
             </button>
@@ -275,7 +275,7 @@ export default function PainelJobsPage() {
             </div>
             <label className="mt-3 flex items-center gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><input type="checkbox" checked={!!rascunho.incluir_legado} onChange={(e) => set("incluir_legado", e.target.checked)} /> Incluir encerrados (legado: parados há mais de 180 dias)<AjudaCampo chave="pm.painel_jobs.filtro_incluir_legado" /></label>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[var(--ps-estrutura)] px-4 text-[length:var(--ps-fs-sm)] text-white">Aplicar</button>
+              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[var(--ps-estrutura)] px-4 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)]">Aplicar</button>
               <button onClick={limpar} className="min-h-[40px] rounded-lg border border-[color:var(--ps-borda)] px-4 text-[length:var(--ps-fs-sm)]">Limpar</button>
               <input className={campo + " !w-48"} placeholder="Nome da opção" value={nomeOpcao} onChange={(e) => setNomeOpcao(e.target.value)} />
               <AjudaCampo chave="pm.painel_jobs.nova_opcao" />
