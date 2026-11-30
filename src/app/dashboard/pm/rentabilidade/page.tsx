@@ -23,6 +23,7 @@ const VERDE = 'var(--ps-verde)'; const VERMELHO = 'var(--ps-vermelho)'
 const FONTE_EIXO = 12 // SVG do recharts precisa de número; não é texto de tela.
 
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const num = (v: number) => (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
 
 type ClienteMargem = {
