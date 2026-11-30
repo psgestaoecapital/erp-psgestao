@@ -24,9 +24,9 @@ type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
 // Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
 const FS_TICK = 11;
-const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
-const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-white px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
-const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
+const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
+const rotulo = "mb-1 block text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
 // PDF = arquivo gerado (pdf-lib), nunca a impressão do navegador (window.print): o diálogo de impressão é modal e PARA a aba inteira até ser
 // fechado — no mapeamento da P&M (10/10) o clique em "PDF" deixava o navegador congelado. Mesmas colunas do Excel.
 const COLUNAS_PDF: Coluna<LinhaFluxo>[] = CABECALHO_FLUXO.map((header, i) => ({
@@ -207,28 +207,28 @@ export default function PainelJobsPage() {
             <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
+            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
             <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
             <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_insights" />
           </div>
         </header>
 
-        {erro && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">{erro}</div>}
+        {erro && <div className="mb-3 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
-          <div className="mb-3 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-sem-jobs">
+          <div className="mb-3 rounded-lg border border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,transparent)] p-3 text-[length:var(--ps-fs-sm)]" role="status" data-testid="painel-sem-jobs">
             A empresa ainda não tem jobs cadastrados — o painel se preenche quando a Pauta tiver jobs.
           </div>
         )}
         {!carregando && !erro && jobs.length > 0 && visiveis.length === 0 && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-filtro-escondendo">
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,transparent)] p-3 text-[length:var(--ps-fs-sm)]" role="status" data-testid="painel-filtro-escondendo">
             <span>A empresa tem {jobs.length} job(s), mas nenhum passa no filtro{nLegado === jobs.length && !filtro.incluir_legado ? " (todos são encerrados de legado, fora dos números por padrão)" : ""}.</span>
-            <button className="rounded-lg bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white" data-testid="painel-limpar-filtro"
+            <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-white" data-testid="painel-limpar-filtro"
               onClick={() => { const f = nLegado === jobs.length ? { incluir_legado: true } : {}; setFiltro(f); setRascunho(f); }}>
               {nLegado === jobs.length && !filtro.incluir_legado ? "Incluir os encerrados" : "Limpar filtro"}
             </button>
@@ -285,10 +285,10 @@ export default function PainelJobsPage() {
             <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
 
             {(insights || avisoIA) && (
-              <section className={cartao + " mb-4 border-[#C8941A]/40"}>
-                <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
+              <section className={cartao + " mb-4 border-[color:var(--ps-destaque)]"}>
+                <h2 className="mb-2 flex items-center gap-1.5 text-[length:var(--ps-fs-sm)] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
                 {avisoIA && <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{avisoIA}</p>}
-                <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[13px]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
+                <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[length:var(--ps-fs-sm)]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
                 <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">A IA só comenta os números do painel; confira antes de agir.</p>
               </section>
             )}
@@ -321,14 +321,14 @@ export default function PainelJobsPage() {
             </section>
 
             <section className={cartao + " mt-4 overflow-x-auto"}>
-              <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
+              <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
               {fluxo.length === 0 ? <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhum job no filtro.</p> : (
-                <table className="w-full text-left text-[12px]">
+                <table className="w-full text-left text-[length:var(--ps-fs-xs)]">
                   <thead><tr className="text-[color:var(--ps-texto-suave)]">{CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
                   <tbody>
                     {fluxo.slice(0, 300).map((l) => (
                       <tr key={l.codigo + l.titulo} className="border-t border-[color:var(--ps-borda)]">
-                        {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-red-700" : "")}>{c}</td>)}
+                        {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-[color:var(--ps-vermelho)]" : "")}>{c}</td>)}
                       </tr>
                     ))}
                   </tbody>
