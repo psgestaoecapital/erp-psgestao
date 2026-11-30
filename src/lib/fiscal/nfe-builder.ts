@@ -5,6 +5,7 @@ import { FiscalError } from './errors'
 import { enderecoComMunicipioOficial } from './municipioDestinatario'
 import { montarItemVeiculo, montarItemVeiculoEntrada, type DadosVendaVeiculo, type ItemVeiculoMontado, type DadosEntradaVeiculo, type ItemVeiculoEntradaMontado } from './nfe-veiculo'
 import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoesComSimples, valorCreditoSN } from './creditoIcmsSimples'
+import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
 
 // UFs válidas (27). Fora desta lista não é UF nacional confiável (exterior, texto sujo) → não deriva CFOP.
 const UFS_BR = new Set([
@@ -563,14 +564,17 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
 
   // NF-e de peças da OS (pedido Jordana 20/10, item 5): as "Observações para o cliente" da OS vão para as Informações
   // Complementares, como as Observações do pedido — nunca as observações internas.
-  if (input.osId && observacoesOrigem === undefined) {
+  if (input.osId) {
     const { data: os } = await supabaseAdmin
       .from('erp_os')
-      .select('observacoes_cliente')
+      .select('observacoes_cliente, km')
       .eq('id', input.osId)
       .eq('company_id', input.companyId)
       .maybeSingle()
-    observacoesOrigem = (os?.observacoes_cliente ?? '').trim() || undefined
+    if (observacoesOrigem === undefined) observacoesOrigem = (os?.observacoes_cliente ?? '').trim() || undefined
+    // #PR B · KM do veículo nas informações complementares da NF-e, só quando preenchido (vazio = exatamente como hoje).
+    const km = kmTexto(os?.km as number | null | undefined)
+    if (km) observacoesOrigem = [observacoesOrigem, km].map((s) => (s ?? '').trim()).filter(Boolean).join(' | ')
   }
 
   return {

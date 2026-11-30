@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase'
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import OrdemServicoCard from '@/components/comum/OrdemServicoCard'
+import { useOficinaModelo } from '@/lib/oficina/modelo'   // #ajuste1 · gating do modal por modelo de atendimento
 import ConfirmarExclusaoOS from '@/components/comum/ConfirmarExclusaoOS'
 import { useOficinaRamo } from '@/lib/oficina/ramo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -121,6 +122,8 @@ export default function OSMecanicoPage() {
 
   const [verExcluidas, setVerExcluidas] = useState(false)
   const [restaurandoId, setRestaurandoId] = useState<string | null>(null)
+  // #ajuste1 · no centralizado o modal da OS não fecha por clique fora/ESC; só por Fechar (com confirmação) ou Salvar.
+  const { modelo: modeloOficina } = useOficinaModelo(companyIdAtiva)
 
   const carregar = useCallback(async () => {
     if (!companyIdAtiva) { setOss([]); setLoading(false); return }
@@ -147,6 +150,11 @@ export default function OSMecanicoPage() {
     setSituacaoNF(mapaSituacaoNF(rnf?.ok ? rnf.itens : []))
     setCorteNF(rnf?.ok ? (rnf.data_corte ?? null) : null)
   }, [companyIdAtiva, verExcluidas])
+
+  const fecharOS = useCallback(() => {
+    if (modeloOficina === 'centralizado' && !window.confirm('Descartar o que foi digitado? Alterações não salvas serão perdidas.')) return
+    setOsAberta(null); void carregar()
+  }, [modeloOficina, carregar])
 
   // #2167 · data de corte do controle de NF (OS concluída antes dela = "anterior ao controle", sem alerta)
   const definirCorteNF = useCallback(async (data: string | null) => {
@@ -505,15 +513,16 @@ export default function OSMecanicoPage() {
 
       {/* Modal: Ficha de OS (reusa OrdemServicoCard) */}
       {osAberta && (
-        <div onClick={() => { setOsAberta(null); void carregar() }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 200, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 12, overflowY: 'auto' }}>
+        <div onClick={() => { if (modeloOficina !== 'centralizado') { setOsAberta(null); void carregar() } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 200, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 12, overflowY: 'auto' }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, width: '100%', maxWidth: 720, padding: 16, marginTop: 12, marginBottom: 12, border: `1px solid ${C.border}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: C.espresso }}>Ficha de OS</div>
-              <button onClick={() => { setOsAberta(null); void carregar() }} style={{ background: 'transparent', border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 10px', cursor: 'pointer', color: C.espressoM, minHeight: 36 }}>Fechar ✕</button>
+              <button onClick={fecharOS} data-testid="os-modal-fechar" style={{ background: 'transparent', border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 10px', cursor: 'pointer', color: C.espressoM, minHeight: 36 }}>Fechar ✕</button>
             </div>
             <OrdemServicoCard
               osId={osAberta}
               podeExcluir
+              onSalvoFecha={() => { setOsAberta(null); void carregar() }}
               onExcluida={(acao, numero) => {
                 setOsAberta(null)
                 setOkMsg(`OS ${numero ?? ''} ${acao === 'cancelada' ? 'CANCELADA' : 'EXCLUÍDA'}`.trim())
