@@ -198,7 +198,7 @@ function Kpi({ rot, val, cor }: { rot: string; val: string; cor?: string }) {
   )
 }
 function chip(ativo: boolean): CSSProperties {
-  return { background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'white' : TEXTM, border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, borderRadius: 999, padding: '5px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
+  return { background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : TEXTM, border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, borderRadius: 999, padding: '5px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
 }
 const th: CSSProperties = { padding: '10px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap' }
 const td: CSSProperties = { padding: '10px 12px', whiteSpace: 'nowrap' }
