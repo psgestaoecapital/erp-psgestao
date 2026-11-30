@@ -12,6 +12,7 @@ export default function PortalClientePage() {
       <ConteudoEmBreve
         icone={LayoutDashboard}
         resumo="Estamos montando o portal do cliente. Ele vai reunir pedidos, aprovações, saldo do fee e relatórios. Enquanto isso, a aprovação de peças e os relatórios de documentos já estão disponíveis internamente."
+        previsao="em construção agora, na conclusão do P&M — a primeira parte é a aprovação do cliente por link (prazo, lembrete e vencimento)."
         vaiExistir={[
           'Portal do cliente com pedidos, aprovações e saldo do fee em um só lugar.',
           'Pedido do cliente que vira rascunho de trabalho, conferindo o saldo do fee.',
