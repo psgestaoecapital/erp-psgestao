@@ -79,3 +79,7 @@ begin
 
   return coalesce(v_out, '[]'::jsonb);
 end $function$;
+
+-- Guarda de acesso (RD-94.1 / check_fn_guards): função SECURITY DEFINER só para usuário logado.
+REVOKE ALL ON FUNCTION public.fn_bi_temas_industrial(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_bi_temas_industrial(uuid) TO authenticated, service_role;
