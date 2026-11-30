@@ -3,8 +3,9 @@
 // situação e o job de cada post. Celular primeiro: a semana vira lista por dia; o mês vira grade compacta com pontos e
 // a lista do dia tocado. Tocar num post abre o planejamento dele com o post aberto. "?" em todo campo.
 // RD-106 (CEO 28/11) — fatia 1: cabeçalho, barra de filtros, navegação e estados vazios em tokens --ps-* do padrão de
-// tela no banco. A grade/chips e as CORES DE STATUS do post (azul/verde/dourado: BORDA/PONTO) ficam para a fatia de
-// design de status — não são tocadas aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
+// tela no banco. Fatia 2 (aqui): as SUPERFÍCIES e os tamanhos de fonte do cartão de post (chip) passam a tokens --ps-*
+// (sem hex/px solto). As CORES DE STATUS do post (azul/verde/dourado em BORDA/PONTO) seguem para a fatia de design de
+// status — não são tocadas aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -102,20 +103,20 @@ export default function CalendarioPage() {
     const job = p.job_id ? jobs[p.job_id] : null;
     return (
       <Link key={p.id} href={`/dashboard/pm/planejamento?p=${p.planejamento_id}&post=${p.id}`} data-testid="calendario-post" data-status={p.status}
-        className={`block rounded-lg border border-l-[3px] border-[#3D2314]/10 bg-white px-2 py-1.5 text-left shadow-[0_1px_0_rgba(61,35,20,0.04)] transition hover:border-[#C8941A]/40 hover:shadow ${BORDA[p.status]}`}>
-        <div className="flex items-center justify-between gap-1 text-[10.5px] text-[#3D2314]/55">
-          <span className="font-semibold text-[#3D2314]/80">{partesSP(p.publicar_em).hora}</span>
+        className={`block rounded-lg border border-l-[3px] border-[color:color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-2 py-1.5 text-left shadow-[var(--ps-sombra)] transition hover:border-[color:color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] hover:shadow ${BORDA[p.status]}`}>
+        <div className="flex items-center justify-between gap-1 text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_55%,transparent)]">
+          <span className="font-semibold text-[color:color-mix(in_srgb,var(--ps-texto)_80%,transparent)]">{partesSP(p.publicar_em).hora}</span>
           <span className="truncate">{nomeCli(p.cliente_id)}</span>
         </div>
-        <div className={`${compacto ? "line-clamp-1" : "line-clamp-2"} text-[12.5px] font-medium leading-snug text-[#3D2314]`}>{p.assunto}</div>
+        <div className={`${compacto ? "line-clamp-1" : "line-clamp-2"} text-[length:var(--ps-fs-sm)] font-medium leading-snug text-[color:var(--ps-texto)]`}>{p.assunto}</div>
         {!compacto && (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[#3D2314]/6 px-1 text-[9.5px] font-semibold tracking-wide text-[#3D2314]/70">{siglaRede(r)}</span>)}
-            <span className={`rounded-full px-1.5 text-[9.5px] font-semibold ${st.cls}`}>{st.l}</span>
-            {p.servico_id && <span className="truncate text-[10px] text-[#3D2314]/50">{pecas[p.servico_id]}</span>}
+            {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color:color-mix(in_srgb,var(--ps-texto)_70%,transparent)]">{siglaRede(r)}</span>)}
+            <span className={`rounded-full px-1.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
+            {p.servico_id && <span className="truncate text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_50%,transparent)]">{pecas[p.servico_id]}</span>}
           </div>
         )}
-        {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-[#2F5A1F]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
+        {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-verde)]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
       </Link>
     );
   };
@@ -193,10 +194,10 @@ export default function CalendarioPage() {
                 <div key={d} className={`rounded-2xl border p-3 ${d === hoje ? "border-[#C8941A] bg-[#FFF8E7]" : "border-[#3D2314]/10 bg-white"}`}>
                   <div className="mb-1.5 flex items-baseline gap-2">
                     <span className={`text-[18px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</span>
-                    <span className="text-[12px] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}{d === hoje ? " · hoje" : ""}</span>
+                    <span className="text-[13px] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}{d === hoje ? " · hoje" : ""}</span>
                   </div>
                   {(porDia[d] ?? []).length ? <div className="space-y-1.5">{porDia[d].map((p) => chip(p))}</div>
-                    : <div className="text-[12px] text-[#3D2314]/40">Nada programado.</div>}
+                    : <div className="text-[13px] text-[#3D2314]/40">Nada programado.</div>}
                 </div>
               ))}
             </div>
@@ -214,7 +215,7 @@ export default function CalendarioPage() {
                     const fora = d.slice(0, 7) !== ref.slice(0, 7);
                     return (
                       <div key={d} className={`min-h-[118px] border-r border-[#3D2314]/8 p-1.5 last:border-r-0 ${fora ? "bg-[#FAF7F2]/70 text-[#3D2314]/35" : ""} ${d === hoje ? "bg-[#FFF8E7]" : ""}`}>
-                        <div className={`mb-1 text-right text-[12px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</div>
+                        <div className={`mb-1 text-right text-[13px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</div>
                         <div className="space-y-1">
                           {lista.slice(0, 3).map((p) => chip(p, true))}
                           {lista.length > 3 && <button onClick={() => { setVisao("semana"); setRef(d); }} className="w-full text-left text-[11px] font-medium text-[#C8941A]">+{lista.length - 3} na semana</button>}
@@ -228,7 +229,7 @@ export default function CalendarioPage() {
             {/* celular: grade compacta com pontos + lista do dia tocado */}
             <div className="md:hidden" data-testid="calendario-mes-celular">
               <div className="rounded-2xl border border-[#3D2314]/10 bg-white p-2">
-                <div className="grid grid-cols-7 text-center text-[10.5px] font-semibold uppercase text-[#3D2314]/50">{DIAS_SEMANA.map((d) => <div key={d} className="py-1">{d.slice(0, 1)}</div>)}</div>
+                <div className="grid grid-cols-7 text-center text-[11px] font-semibold uppercase text-[#3D2314]/50">{DIAS_SEMANA.map((d) => <div key={d} className="py-1">{d.slice(0, 1)}</div>)}</div>
                 {semanas.map((s) => (
                   <div key={s[0]} className="grid grid-cols-7">
                     {s.map((d) => {
@@ -245,8 +246,8 @@ export default function CalendarioPage() {
                 ))}
               </div>
               <div className="mt-3 space-y-1.5">
-                <div className="text-[12.5px] font-semibold text-[#3D2314]/70">{DIAS_SEMANA[new Date(`${diaSel}T12:00:00Z`).getUTCDay()]} {dataBR(diaSel)}</div>
-                {(porDia[diaSel] ?? []).length ? porDia[diaSel].map((p) => chip(p)) : <div className="rounded-xl border border-dashed border-[#3D2314]/15 bg-white p-4 text-center text-[12.5px] text-[#3D2314]/50">Nada programado neste dia.</div>}
+                <div className="text-[13px] font-semibold text-[#3D2314]/70">{DIAS_SEMANA[new Date(`${diaSel}T12:00:00Z`).getUTCDay()]} {dataBR(diaSel)}</div>
+                {(porDia[diaSel] ?? []).length ? porDia[diaSel].map((p) => chip(p)) : <div className="rounded-xl border border-dashed border-[#3D2314]/15 bg-white p-4 text-center text-[13px] text-[#3D2314]/50">Nada programado neste dia.</div>}
               </div>
             </div>
           </>
