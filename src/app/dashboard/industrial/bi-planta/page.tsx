@@ -212,7 +212,7 @@ export default function BiPlanta() {
   const kpi = (rot: string, chave: string, valor: string, sub: ReactNode, cor?: string) => (
     <div style={{ ...card, gap: 2 }}>
       <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-      <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      <div style={{ fontWeight: 600, fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ fontSize: 12, color: C.m }}>{sub}</div>
     </div>
   )
@@ -222,7 +222,7 @@ export default function BiPlanta() {
       <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 12, color: C.m }}>Indústria · BI da Planta · Entrada do gado e abate</div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontFamily: 'Georgia, serif', fontWeight: 400 }}>Do produtor ao abate</h1>
+          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontWeight: 600 }}>Do produtor ao abate</h1>
           {p?.ok && r && c && (
             <p style={{ margin: 0, fontSize: 15, color: C.m, maxWidth: '82ch' }}>
               De <b style={{ color: C.esp }}>{dataBR(p.periodo.de)}</b> a <b style={{ color: C.esp }}>{dataBR(p.periodo.ate)}</b> a planta abateu <b style={{ color: C.esp }}>{int(r.cabecas)} cabeças</b> ({n1(r.carcaca_t)} t de carcaça) e pagou <b style={{ color: C.esp }}>{brl2(c.rs_arroba)} por arroba</b> a {int(c.produtores)} produtores
