@@ -30,13 +30,13 @@ export function BarraHorasHoje({ empresa, userId }: { empresa: string; userId: s
   const h = horasDeHoje(linhas, agora);
   const pct = percentualDoDia(h);
   return (
-    <section className="rounded-xl border border-[#3D2314]/10 bg-white p-3" data-testid="horas-hoje">
+    <section className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-3" data-testid="horas-hoje">
       <div className="flex items-center justify-between text-[12.5px]">
-        <span className="inline-flex items-center gap-1.5 font-semibold"><Clock size={14} className="text-[#C8941A]" /> Horas de hoje</span>
+        <span className="inline-flex items-center gap-1.5 font-semibold"><Clock size={14} className="text-[color:var(--ps-destaque)]" /> Horas de hoje</span>
         <span data-testid="horas-hoje-valor">{horasTexto(h)} de {META_DIA_HORAS} h</span>
       </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#3D2314]/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full rounded-full bg-[#C8941A]" style={{ width: `${pct}%` }} />
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-[color:var(--ps-destaque)]" style={{ width: `${pct}%` }} />
       </div>
     </section>
   );
