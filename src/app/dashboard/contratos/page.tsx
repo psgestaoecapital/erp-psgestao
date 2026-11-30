@@ -423,7 +423,9 @@ export default function ContratosPage(){
       valor_mensal:c.valor_atual||c.valor_mensal||0, dia_vencimento:c.dia_vencimento||10,
       tipo_reajuste:c.tipo_reajuste||'ipca', reajuste_percentual:c.reajuste_percentual!=null?String(c.reajuste_percentual):'',
       descricao:c.descricao||'', data_fim:c.data_fim||'',
-      status:(c.status==='ativo'||c.status==='suspenso')?c.status:'ativo',
+      // RD-segregação (CEO 30/11): mantém o status ATUAL do contrato — nunca pré-seleciona "ativo".
+      // Ativar é ação própria (fn_contrato_mudar_status, que gera as contas a receber), não Editar.
+      status:c.status||'ativo',
     });
     setShowEditar(c);
   };
@@ -435,8 +437,11 @@ export default function ContratosPage(){
       valor_mensal:Number(editForm.valor_mensal)||0, valor_atual:Number(editForm.valor_mensal)||0,
       dia_vencimento:Number(editForm.dia_vencimento)||10, tipo_reajuste:editForm.tipo_reajuste,
       reajuste_percentual:parseNumBR(editForm.reajuste_percentual)??0, descricao:editForm.descricao,
-      status:editForm.status,
     };
+    // Status só vai no patch quando o usuário REALMENTE o mudou. Editar preserva o status atual;
+    // ativar/suspender tem ação própria. Assim editar um contrato não-ativo (solicitado, em elaboração,
+    // encerrado…) não tenta reativá-lo nem esbarra na guarda de status do fn_contrato_editar.
+    if(editForm.status!==showEditar.status) patch.status=editForm.status;
     if(editForm.data_fim) patch.data_fim=editForm.data_fim;
     const {data,error}=await supabase.rpc('fn_contrato_editar',{p_id:showEditar.id,p_patch:patch});
     setProcessando(false);
@@ -1282,6 +1287,9 @@ export default function ContratosPage(){
                 <input type="date" value={editForm.data_fim||''} onChange={e=>setEditForm({...editForm,data_fim:e.target.value})} style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Situação</div>
                 <select value={editForm.status} onChange={e=>setEditForm({...editForm,status:e.target.value})} style={inp}>
+                  {editForm.status!=='ativo'&&editForm.status!=='suspenso'&&(
+                    <option value={editForm.status} disabled>{statusCfg(editForm.status).label} (atual)</option>
+                  )}
                   <option value="ativo">Ativo</option><option value="suspenso">Suspenso</option>
                 </select></div>
               <div style={{gridColumn:"1 / -1"}}><div style={{fontSize:10,color:TXD,marginBottom:3}}>Descrição</div>

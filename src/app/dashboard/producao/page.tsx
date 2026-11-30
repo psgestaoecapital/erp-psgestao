@@ -624,7 +624,7 @@ function ProducaoPageInner() {
           ) : null}
           {editId ? (
             <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
-              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
                 Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
                 <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
               </summary>
@@ -646,10 +646,10 @@ function ProducaoPageInner() {
           {/* #144 (Pdois · CEO 01/10): ordem do SIGA — Cliente → Peça/tipo → Título (grande) → Prazo → Responsável → Briefing */}
           {!editId && (
             <button type="button" onClick={() => setCopiar('')} data-testid="job-copiar-abrir" style={copiarBtn}>
-              <span style={{ fontSize: 16 }}>⧉</span>
+              <span style={{ fontSize: 'var(--ps-fs-base, 16px)' }}>⧉</span>
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left' }}>
-                <b style={{ fontSize: 13.5 }}>Copiar de um job pronto</b>
-                <span style={{ fontSize: 11.5, color: TEXTM, fontWeight: 400 }}>Busque um job parecido e aproveite briefing, peça e tarefas.</span>
+                <b style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>Copiar de um job pronto</b>
+                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}>Busque um job parecido e aproveite briefing, peça e tarefas.</span>
               </span>
             </button>
           )}
@@ -662,7 +662,7 @@ function ProducaoPageInner() {
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
             {previaContratado && (
-              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
                 <AjudaCampo chave="pm.producao.alerta_contratado" />
@@ -673,10 +673,10 @@ function ProducaoPageInner() {
               <textarea data-testid="job-titulo" rows={2} value={(form.titulo as string) ?? ''}
                 onChange={(e) => setForm({ ...form, titulo: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 placeholder="Ex.: Post Dia das Crianças — carrossel 3 cards"
-                style={{ ...inp, fontSize: 15, resize: 'vertical' }} />
+                style={{ ...inp, fontSize: 'var(--ps-fs-sm, 14px)', resize: 'vertical' }} />
             </label>
             {dataNoTitulo((form.titulo as string) ?? '') && (
-              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
               </div>
@@ -689,13 +689,13 @@ function ProducaoPageInner() {
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
           {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
             </div>
@@ -782,7 +782,7 @@ function ProducaoPageInner() {
       {/* ─── Painel: ETAPAS do job ─── */}
       {jobEtapas && (
         <Modal titulo={`Etapas · ${jobEtapas.titulo}`} onClose={() => { setJobEtapas(null); setEtapas([]) }}>
-          <div style={{ marginBottom: 8, fontSize: 12, color: TEXTM }}>
+          <div style={{ marginBottom: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
             Estágio do job: <span style={{ ...etapaChip, background: estagioCfg(jobEtapas.status).bg, color: estagioCfg(jobEtapas.status).fg }}>{estagioCfg(jobEtapas.status).l}</span>
             {etapas.length > 0 && <span style={{ marginLeft: 8 }}>· {etapas.filter((e) => e.status === 'concluida').length}/{etapas.length} concluídas</span>}
           </div>
@@ -805,8 +805,8 @@ function ProducaoPageInner() {
                       <button onClick={() => moverEtapaOrdem(t, 1)} disabled={i === etapas.length - 1 || busy} style={{ ...ordBtn, opacity: i === etapas.length - 1 ? 0.3 : 1 }} aria-label="Descer">▼</button>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 14, textDecoration: t.status === 'concluida' ? 'line-through' : 'none' }}>{i + 1}. {t.titulo}</div>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 3, fontSize: 12, color: TEXTM }}>
+                      <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: t.status === 'concluida' ? 'line-through' : 'none' }}>{i + 1}. {t.titulo}</div>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 3, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                         <span>{resp ? labelUsuario(resp, responsaveis) : '— sem responsável'}</span>
                         {t.data_prazo && <span style={{ color: prazoDias !== null && prazoDias < 0 && t.status !== 'concluida' ? RED : prazoDias !== null && prazoDias <= 3 && t.status !== 'concluida' ? YELLOW : TEXTM }}>
                           {t.status === 'concluida' ? `prazo ${t.data_prazo}` : prazoDias! < 0 ? `${Math.abs(prazoDias!)}d atrasada` : prazoDias === 0 ? 'vence hoje' : `${prazoDias}d`}
@@ -829,7 +829,7 @@ function ProducaoPageInner() {
 
           {/* Adicionar etapa */}
           <div style={{ marginTop: 14, borderTop: `1px solid ${BORDA}`, paddingTop: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>+ Adicionar etapa</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>+ Adicionar etapa</div>
             <div style={grid2}>
               <Field label="Título da etapa *" v={novaEtapa.titulo} on={(v) => setNovaEtapa({ ...novaEtapa, titulo: v })} />
               <Select label="Responsável" v={novaEtapa.responsavel_id} on={(v) => setNovaEtapa({ ...novaEtapa, responsavel_id: v })}
@@ -907,7 +907,7 @@ function KanbanBoard({
               >
                 <div style={colHead}>
                   <span style={{ ...etapaChip, background: et.bg, color: et.fg }}>{et.l}</span>
-                  <span style={{ fontSize: 11, color: TEXTM }}>{cards.length}</span>
+                  <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{cards.length}</span>
                 </div>
                 <div style={colSub}>{brl(valor)}</div>
                 <div style={colList}>
@@ -931,18 +931,18 @@ function KanbanBoard({
                           cursor: movendoId === j.id ? 'wait' : 'grab',
                         }}
                       >
-                        <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 13 }}>{j.titulo}</div>
+                        <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{j.titulo}</div>
                         {j.cliente_id && cliNome(j.cliente_id) && (
-                          <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{cliNome(j.cliente_id)}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{cliNome(j.cliente_id)}</div>
                         )}
                         {previewBriefing(j.descricao) && (
-                          <div style={{ fontSize: 11, color: TEXTD, marginTop: 4, lineHeight: 1.35 }}>{previewBriefing(j.descricao)}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, marginTop: 4, lineHeight: 1.35 }}>{previewBriefing(j.descricao)}</div>
                         )}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 6 }}>
-                          <span style={{ fontSize: 13, fontWeight: 700, color: DOURADO }}>{brl(j.valor_job ?? 0)}</span>
+                          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO }}>{brl(j.valor_job ?? 0)}</span>
                           {prazoDias !== null && (
                             <span style={{
-                              fontSize: 11, fontWeight: 600,
+                              fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600,
                               color: prazoDias < 0 ? RED : prazoDias <= 3 ? YELLOW : TEXTM,
                             }}>
                               {prazoDias < 0 ? `${Math.abs(prazoDias)}d atrasado` : prazoDias === 0 ? 'Hoje' : `${prazoDias}d`}
@@ -950,7 +950,7 @@ function KanbanBoard({
                           )}
                         </div>
                         {comissao > 0 && (
-                          <div style={{ marginTop: 4, fontSize: 11, color: TEXTM }}>
+                          <div style={{ marginTop: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                             Comissão: <b style={{ color: ESPRESSO }}>{brl(comissao)}</b>
                           </div>
                         )}
@@ -1133,9 +1133,9 @@ function ClientesTabela({
                   <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td>
                       <strong style={{ color: ESPRESSO }}>{c.nome_fantasia || c.nome}</strong>
-                      {c.nome_fantasia && <div style={{ fontSize: 11, color: TEXTM }}>{c.nome}</div>}
+                      {c.nome_fantasia && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.nome}</div>}
                     </Td>
-                    <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 11, color: TEXTM }}>{c.email}</span></Td>
+                    <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
                     <Td align="right">{c.fee_mensal > 0 ? brl(c.fee_mensal) : '—'}</Td>
                     <Td>{ct ? <span style={contratoChip}>📜 {ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
@@ -1250,7 +1250,7 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
     <div style={overlay}>
       <div style={card}>
         <div style={head}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
           <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
         {children}
@@ -1310,27 +1310,27 @@ function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
   return (
     <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
       <p style={{ fontWeight: 600, color: ESPRESSO, margin: 0 }}>{titulo}</p>
-      <p style={{ fontSize: 13, color: TEXTM, marginTop: 6 }}>{sub}</p>
+      <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{sub}</p>
     </div>
   )
 }
 function Th({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <th style={{ padding: '10px 12px', fontSize: 11, color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
+  return <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
 }
 function Td({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <td style={{ padding: '10px 12px', fontSize: 13, color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
+  return <td style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
 }
 
 // ─── estilos ──────────────────────────────────────────────────
 const selEmp: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, color: ESPRESSO,
-  borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600,
+  borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
-  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: OFFWHITE,
+  color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: 'none', background: OFFWHITE,
 }
 const tabBar: CSSProperties = {
   display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${BORDA}`,
@@ -1338,7 +1338,7 @@ const tabBar: CSSProperties = {
 function tabBtn(active: boolean): CSSProperties {
   return {
     border: 'none', background: 'transparent', cursor: 'pointer',
-    padding: '10px 16px', fontSize: 14, fontWeight: active ? 600 : 400,
+    padding: '10px 16px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: active ? 600 : 400,
     color: active ? DOURADO : ESPRESSO,
     borderBottom: active ? `2px solid ${DOURADO}` : '2px solid transparent',
     marginBottom: -1, minHeight: 44,
@@ -1362,13 +1362,13 @@ const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
 const colSub: CSSProperties = {
-  fontSize: 11, color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
+  fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
 }
 const colList: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', flex: 1,
 }
 const etapaChip: CSSProperties = {
-  fontSize: 11, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
+  fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 8px', borderRadius: 999, fontWeight: 600,
 }
 const kanbanCard: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
@@ -1376,16 +1376,16 @@ const kanbanCard: CSSProperties = {
 }
 const moverSel: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, borderRadius: 6,
-  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: OFFWHITE,
+  padding: '4px 6px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, background: OFFWHITE,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const emptyHint: CSSProperties = {
-  textAlign: 'center', color: TEXTM, fontSize: 12, opacity: 0.6, padding: '12px 0',
+  textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', opacity: 0.6, padding: '12px 0',
 }
 const tableWrap: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
 }
-const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 }
+const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)' }
 const overlay: CSSProperties = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)',
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
@@ -1395,9 +1395,9 @@ const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 2
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
 const closeBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', color: ESPRESSO, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
-const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
+const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }
 const inp: CSSProperties = {
-  border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13,
+  border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)',
   minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
@@ -1412,16 +1412,16 @@ const btnGhost: CSSProperties = {
 }
 const btnSec: CSSProperties = {
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
-  borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
+  borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
   border: `1px solid ${PERIGO_BORDA}`, background: OFFWHITE, color: RED,
-  borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
+  borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
   position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
   background: ESPRESSO, color: OFFWHITE, padding: '10px 16px', borderRadius: 10,
-  fontSize: 13, zIndex: 60, maxWidth: '90vw',
+  fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60, maxWidth: '90vw',
 }
 const filtroBarra: CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
@@ -1431,21 +1431,21 @@ const filtroBarra: CSSProperties = {
 const filtroLimpar: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 5,
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
-  borderRadius: 8, padding: '8px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40,
+  borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40,
 }
 const statusChip: CSSProperties = {
-  fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
+  fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
 const statusOk: CSSProperties = { background: TINTA_VERDE, color: GREEN }
 const statusPend: CSSProperties = { background: TINTA_AMARELA, color: YELLOW }
 const statusOff: CSSProperties = { background: TINTA_NEUTRA, color: TEXTM }
 const contratoChip: CSSProperties = {
-  display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
+  display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 8px', borderRadius: 999,
   background: AVISO_BG, color: YELLOW, fontWeight: 600,
 }
 const hintBox: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
-  padding: 10, fontSize: 12, color: ESPRESSO, marginTop: 10,
+  padding: 10, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, marginTop: 10,
 }
 const etapaRow: CSSProperties = {
   display: 'flex', gap: 10, alignItems: 'flex-start',
@@ -1453,18 +1453,18 @@ const etapaRow: CSSProperties = {
 }
 const ordBtn: CSSProperties = {
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
-  borderRadius: 6, width: 26, height: 22, fontSize: 10, cursor: 'pointer', lineHeight: 1,
+  borderRadius: 6, width: 26, height: 22, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', lineHeight: 1,
 }
 const etapasBtn: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
-  borderRadius: 6, padding: '6px 8px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36,
+  borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 36,
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
   border: `1px dashed ${DOURADO}`, borderRadius: 12, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
-  border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,
+  border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
   cursor: 'pointer', padding: '8px 0', margin: '4px 0', minHeight: 40, textAlign: 'left', width: '100%',
 }
 

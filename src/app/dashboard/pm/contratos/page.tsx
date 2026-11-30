@@ -9,7 +9,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -334,9 +334,9 @@ export default function ContratosPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>Contratado × realizado</div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow}>◀</button>
+                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow} aria-label="Mês anterior"><ChevronLeft size={14} /></button>
                             <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, minWidth: 74, textAlign: 'center' }}>{rotuloMes(exp.ref)}</span>
-                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow}>▶</button>
+                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow} aria-label="Próximo mês"><ChevronRight size={14} /></button>
                             <AjudaCampo chave="pm.contratos.acao_navegar_mes" alinhar="fim" />
                           </div>
                         </div>
@@ -583,5 +583,5 @@ function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?:
 const campoLbl: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40 }
 const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 40 }
-const arrow: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }
+const arrow: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-superficie)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 90 }
