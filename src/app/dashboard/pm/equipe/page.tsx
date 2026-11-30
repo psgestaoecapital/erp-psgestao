@@ -257,7 +257,7 @@ export default function EquipePage() {
                     <span style={rot}>A folha{fmtComp(s.competencia) ? ` de ${fmtComp(s.competencia)}` : ''} indica <strong style={{ color: TEXTO }}>{brl(s.custoHora)}/h</strong> para esta pessoa.<AjudaCampo chave="pm.equipe.custo_folha" /></span>
                   </span>
                   {jaIgual
-                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-verde, #2f855a)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={3} aria-hidden /> em uso</span>
+                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-verde)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={3} aria-hidden /> em uso</span>
                     : <button type="button" onClick={() => setCustoHoraTxt(numeroParaMoeda(s.custoHora))} style={btnSec}>Usar valor da folha</button>}
                 </div>
               )
