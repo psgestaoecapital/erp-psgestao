@@ -75,11 +75,12 @@ const APROVAR_ERRO: Record<string, string> = {
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
+// Fundos dos selos de situação (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
 const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: '#F0E9DE' },
-  enviada: { l: 'Enviada', cor: '#FFF3D6' },
-  aprovada: { l: 'Aprovada', cor: '#DCEFD7' },
-  recusada: { l: 'Recusada', cor: '#F4D6D6' },
+  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' },
+  enviada: { l: 'Enviada', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' },
+  aprovada: { l: 'Aprovada', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
+  recusada: { l: 'Recusada', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
 }
 const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
 // etapa do PEDIDO de contrato (erp_contratos.status) para o botão "Ver pedido de contrato"
