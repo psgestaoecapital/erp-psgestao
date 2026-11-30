@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
-import { Clapperboard } from 'lucide-react'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -305,16 +305,15 @@ export default function EventosPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clapperboard size={12} aria-hidden /> P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
-            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
-          </div>
+    <>
+      <PaginaPremium
+        titulo="Eventos & Produções"
+        subtitulo="A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist."
+        ajudaChave="pm.eventos.tela"
+        acaoPrincipal={
           <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="evento-novo">+ Novo evento</button><AjudaCampo chave="pm.eventos.acao_novo" rota={ROTA} /></span>
-        </header>
+        }
+      >
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 12 }}>
           <Kpi l="Eventos" v={String(kpis.total)} chave="pm.eventos.kpi_total" />
@@ -373,7 +372,7 @@ export default function EventosPage() {
               </table>
             </div>
           )}
-      </div>
+      </PaginaPremium>
 
       {/* ---- Modal: novo/editar evento ---- */}
       {form && (
@@ -628,7 +627,7 @@ export default function EventosPage() {
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </>
   )
 }
 
