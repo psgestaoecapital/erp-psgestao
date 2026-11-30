@@ -65,6 +65,9 @@ export default function IntegracoesPage() {
   const [fEstado, setFEstado] = useState('')
   // Desconexão por MODAL com motivo (RD-106: sem window.prompt).
   const [desconectarAlvo, setDesconectarAlvo] = useState<LinhaCat | null>(null); const [motivoDesc, setMotivoDesc] = useState('')
+  // Consentimento por PESSOA do conector de Agenda (LGPD): só a própria pessoa autoriza/revoga. Estado = meu consentimento.
+  const [uid, setUid] = useState<string | null>(null)
+  const [consent, setConsent] = useState<Record<string, boolean>>({})
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -75,6 +78,33 @@ export default function IntegracoesPage() {
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+  useEffect(() => { void supabase.auth.getUser().then(({ data }) => setUid(data.user?.id ?? null)) }, [])
+  // Lê SÓ o meu consentimento (user_id = auth.uid()) do conector de Agenda, se conectado.
+  useEffect(() => {
+    const agenda = lista.find((c) => c.provedor === 'agenda')
+    if (!uid || !agenda) { setConsent({}); return }
+    void supabase.from('agency_integracao_consentimento')
+      .select('integracao_id, consentido_em, revogado_em')
+      .eq('integracao_id', agenda.id).eq('user_id', uid)
+      .then(({ data }) => {
+        const m: Record<string, boolean> = {}
+        for (const r of (data ?? []) as { integracao_id: string; consentido_em: string | null; revogado_em: string | null }[]) {
+          m[r.integracao_id] = !!r.consentido_em && !r.revogado_em
+        }
+        setConsent(m)
+      })
+  }, [lista, uid])
+
+  // Consentir/revogar é SEMPRE pela RPC self-scoped (grava só para auth.uid()); ninguém consente pela outra pessoa.
+  async function consentir(integracaoId: string, valor: boolean) {
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_integracao_consentir', { p_integracao_id: integracaoId, p_consentir: valor })
+    setBusy(false)
+    const j = data as { ok?: boolean; consentido?: boolean } | null
+    if (error || !j?.ok) { setToast(erroAmigavel(error, 'Não foi possível salvar o seu consentimento. Tente de novo.')); return }
+    setConsent((m) => ({ ...m, [integracaoId]: !!j.consentido }))
+    setToast(j.consentido ? 'Consentimento registrado — vale só para você.' : 'Consentimento revogado.')
+  }
 
   // Cada ferramenta do catálogo cruzada com a conexão ativa da empresa (se houver)
   const linhas: LinhaCat[] = useMemo(() => CATALOGO.map((p) => {
@@ -193,6 +223,23 @@ export default function IntegracoesPage() {
                       </>
                     )}
                   </div>
+                  {l.slug === 'agenda' && l.conexao && l.estado !== 'disponivel' && (
+                    <div data-testid="integ-consentimento-agenda" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '8px 10px', marginTop: 6 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: TEXTO }}>
+                        Meu consentimento<AjudaCampo chave="pm.integracoes.meu_consentimento" rota={ROTA} />
+                        <span style={{ marginLeft: 'auto', fontWeight: 700, color: consent[l.conexao.id] ? VERDE : TEXTM }}>{consent[l.conexao.id] ? 'Autorizado' : 'Não autorizado'}</span>
+                      </span>
+                      <span>{consent[l.conexao.id]
+                        ? 'Você autorizou este conector a ler a sua agenda: as suas reuniões com o cliente viram blocos de atendimento no job.'
+                        : 'Este conector só lê a sua agenda depois que você autorizar. Ninguém consente pela outra pessoa.'}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        {consent[l.conexao.id]
+                          ? <button disabled={busy} onClick={() => consentir(l.conexao!.id, false)} style={btnDel} data-testid="integ-revogar-agenda">Revogar meu consentimento</button>
+                          : <button disabled={busy} onClick={() => consentir(l.conexao!.id, true)} style={btnPri} data-testid="integ-consentir-agenda">Consentir meu acesso</button>}
+                        <AjudaCampo chave="pm.integracoes.consentir" rota={ROTA} />
+                      </span>
+                    </div>
+                  )}
                 </div>
               )
             })}
