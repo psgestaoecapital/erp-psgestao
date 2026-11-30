@@ -17,7 +17,7 @@ import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt } from 'lucide-react'
+import { Receipt, Pencil, Trash2, Send, MessageCircle, Check, X, AlertTriangle, Target, ArrowRight, ArrowLeft } from 'lucide-react'
 
 const ESPRESSO = '#3D2314'
 const OFFWHITE = '#FAF7F2'
@@ -469,7 +469,7 @@ export default function PropostasPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}><Target size={12} strokeWidth={1.5} /> P&amp;M · Comercial</div>
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Propostas · Orçamentos</h1>
             <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Itens → totais ao vivo → envio → aprovação vira contrato. Escopo por empresa.</p>
           </div>
@@ -514,15 +514,15 @@ export default function PropostasPage() {
                     {/* PM-QW #15 · pedido do Luzardo: card só com Editar + Excluir. As demais ações
                         (Enviar/WhatsApp/Aprovar/Recusar) ficam no detalhe = a modal de edição. */}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button onClick={() => abrirEditar(p)} style={btnSec}>✏️ Editar</button>
-                      <button onClick={() => void excluir(p)} style={{ ...btnSec, borderColor: RED, color: RED }}>🗑️ Excluir</button>
+                      <button onClick={() => abrirEditar(p)} style={btnSec}><Pencil size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Editar</button>
+                      <button onClick={() => void excluir(p)} style={{ ...btnSec, borderColor: RED, color: RED }}><Trash2 size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Excluir</button>
                       {/* CEO 14/10 (Pdois) · UM caminho só: a aprovação cria o PEDIDO de contrato. Se já existe,
                           o botão mostra "Ver pedido de contrato" com a etapa atual. Não há mais "Solicitar contrato" aqui. */}
                       {feeMap[p.id] && (
                         <button onClick={() => router.push(`/dashboard/contratos?tab=fee&c=${feeMap[p.id]!.id}`)} style={btnGanhar}><Receipt size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver pedido de contrato · {etapaContrato(feeMap[p.id]!.status)}</button>
                       )}
                       {p.status === 'aprovada' && p.contrato_id && (
-                        <a href="/dashboard/pm/contratos" style={{ ...btnSec, textDecoration: 'none' }}>→ Contrato recorrente</a>
+                        <a href="/dashboard/pm/contratos" style={{ ...btnSec, textDecoration: 'none' }}><ArrowRight size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Contrato recorrente</a>
                       )}
                     </div>
                   </div>
@@ -538,8 +538,8 @@ export default function PropostasPage() {
             {/* PM-2 · veio do CRM → breadcrumb de volta ao kanban (não deixa o usuário perdido na lista) */}
             {voltarCrm && (
               <button onClick={() => router.push('/dashboard/pm/leads')}
-                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0, marginBottom: 6 }}>
-                ← Voltar ao CRM
+                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: 0, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <ArrowLeft size={14} strokeWidth={1.5} /> Voltar ao CRM
               </button>
             )}
             <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 12px' }}>{editId ? 'Editar proposta' : 'Nova proposta'}</h2>
@@ -548,11 +548,11 @@ export default function PropostasPage() {
             {propEdit && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: '#FBF6EA', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
-                {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>📨 Enviar</button>}
-                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>🟢 WhatsApp</button>}
-                {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={btnGanhar}>✓ Aprovar</button>}
-                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={btnPerder}>✕ Recusar</button>}
-                {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none' }}>→ Ver pedido de contrato</a>}
+                {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}><Send size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Enviar</button>}
+                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}><MessageCircle size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />WhatsApp</button>}
+                {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={btnGanhar}><Check size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Aprovar</button>}
+                {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={btnPerder}><X size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Recusar</button>}
+                {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none' }}><ArrowRight size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver pedido de contrato</a>}
               </div>
             )}
 
@@ -588,7 +588,7 @@ export default function PropostasPage() {
                         ? <span title="Item digitado à mão — não veio do catálogo" style={{ fontSize: 10, fontWeight: 700, color: '#A77A12', background: '#FAEEDA', borderRadius: 999, padding: '1px 8px' }}>avulso</span>
                         : (it.preco_catalogo != null && Math.abs(num(it.valor_unitario) - num(it.preco_catalogo)) > 0.009)
                           ? <span title={`Preço de catálogo: ${brl(it.preco_catalogo)} — foi ajustado na negociação`} style={{ fontSize: 10, fontWeight: 700, color: '#A77A12', background: '#FAEEDA', borderRadius: 999, padding: '1px 8px' }}>preço ajustado</span>
-                          : <span style={{ fontSize: 10, fontWeight: 700, color: '#3F7012', background: '#DCEFD7', borderRadius: 999, padding: '1px 8px' }}>✓ do catálogo</span>}
+                          : <span style={{ fontSize: 10, fontWeight: 700, color: '#3F7012', background: '#DCEFD7', borderRadius: 999, padding: '1px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Check size={11} strokeWidth={2} />do catálogo</span>}
                     </div>
                   )}
                   {catalogo.length > 0 && (
@@ -615,7 +615,7 @@ export default function PropostasPage() {
                     {/* #6874 — valor unitário do item com máscara R$ ao digitar (igual a Desconto/Fee desta tela); valor_total recalcula em setItem */}
                     <CampoMoeda style={inp} value={numeroParaMoeda(it.valor_unitario)} onChange={(v) => setItem(i, { valor_unitario: moedaParaNumero(v) ?? 0 })} placeholder="Valor unit." />
                     <div style={{ fontSize: 13, fontWeight: 700, textAlign: 'right', color: ESPRESSO }}>{brl(it.valor_total)}</div>
-                    <button onClick={() => rmItem(i)} disabled={itens.length === 1} title="Remover" style={{ ...btnSec, borderColor: RED, color: RED, opacity: itens.length === 1 ? 0.4 : 1 }}>✕</button>
+                    <button onClick={() => rmItem(i)} disabled={itens.length === 1} title="Remover" style={{ ...btnSec, borderColor: RED, color: RED, opacity: itens.length === 1 ? 0.4 : 1 }}><X size={14} strokeWidth={1.5} /></button>
                   </div>
                 </div>
               ))}
@@ -631,7 +631,7 @@ export default function PropostasPage() {
                   <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 520, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 12px 36px rgba(61,35,20,.25)' }}>
                     <div style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
                       <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8 }}>Adicionar do catálogo</div>
-                      <input autoFocus value={catBusca} onChange={(e) => setCatBusca(e.target.value)} placeholder="🔍 Buscar serviço…" style={inp} />
+                      <input autoFocus value={catBusca} onChange={(e) => setCatBusca(e.target.value)} placeholder="Buscar serviço…" style={inp} />
                     </div>
                     <div style={{ overflowY: 'auto', padding: '8px 12px', flex: 1 }}>
                       {GRUPOS_CAT.map((g) => {
@@ -733,7 +733,7 @@ export default function PropostasPage() {
             </div>
             <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 2 }}>Sem o contato, a Julia não consegue enviar o boleto/cobrança. Sem o nº de parcelas, ela não sabe em quantas vezes faturar. Vêm do cadastro do cliente — ajuste se mudaram.</div>
             {(moedaParaNumero(aprForm.fee) ?? 0) > 0 && !aprForm.clienteCnpj.trim() && (
-              <div style={{ fontSize: 11, color: RED, marginTop: 6, fontWeight: 600 }}>⚠ O cliente está sem CNPJ/CPF no cadastro — obrigatório para gerar o contrato. Complete o cadastro do cliente antes de aprovar.</div>
+              <div style={{ fontSize: 11, color: RED, marginTop: 6, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}><AlertTriangle size={13} strokeWidth={1.5} style={{ flexShrink: 0 }} />O cliente está sem CNPJ/CPF no cadastro — obrigatório para gerar o contrato. Complete o cadastro do cliente antes de aprovar.</div>
             )}
 
             <div style={{ fontSize: 11, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, margin: '12px 0 4px' }}>Comissão do comercial</div>
