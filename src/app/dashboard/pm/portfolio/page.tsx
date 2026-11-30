@@ -109,7 +109,7 @@ export default function PortfolioPage() {
           titulo="Nenhuma entrega publicada ainda"
           descricao="Publique um job na Pauta para ele aparecer aqui, com capa e cliente."
           acao={(
-            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
               Abrir a Pauta
             </Link>
           )}
