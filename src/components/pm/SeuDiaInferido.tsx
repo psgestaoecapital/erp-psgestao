@@ -65,14 +65,14 @@ export function SeuDiaInferido({ empresa, userId }: { empresa: string; userId: s
   const total = res?.total_horas_inferidas ?? 0;
 
   return (
-    <section className="rounded-2xl border border-[color:color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]" data-testid="dia-esforco-inferido">
+    <section className="rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]" data-testid="dia-esforco-inferido">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
           <Gauge size={14} /> Seu dia — tempo medido sem clique
           <AjudaCampo chave="pm.dia.esforco_inferido" />
         </div>
         {jobs.length > 0 && (
-          <span className="shrink-0 rounded-md bg-[color:color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-2 py-0.5 text-[12px] font-semibold" data-testid="dia-esforco-total">
+          <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-2 py-0.5 text-[12px] font-semibold" data-testid="dia-esforco-total">
             {horaBr(total)} hoje
           </span>
         )}
@@ -84,12 +84,12 @@ export function SeuDiaInferido({ empresa, userId }: { empresa: string; userId: s
         </div>
       ) : (
         <>
-          <ul className="divide-y divide-[color:color-mix(in_srgb,var(--ps-texto)_6%,transparent)]">
+          <ul className="divide-y divide-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)]">
             {jobs.map((j) => {
               const c = CONF[j.confianca] ?? CONF.baixa;
               return (
                 <li key={j.job_id} className="flex items-center gap-2 py-1.5 text-[13px]" data-testid="dia-esforco-job">
-                  {j.numero && <span className="shrink-0 rounded-md bg-[color:color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 py-0.5 text-[12px] font-semibold">{j.numero}</span>}
+                  {j.numero && <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 py-0.5 text-[12px] font-semibold">{j.numero}</span>}
                   <span className="min-w-0 flex-1 truncate">{j.titulo ?? "job"}</span>
                   <span className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide" style={{ backgroundColor: c.bg, color: c.fg }} title={`${j.eventos} ação(ões) em ${j.blocos} bloco(s) · origem ${j.origem}`}>{c.rotulo}</span>
                   <span className="shrink-0 font-semibold tabular-nums">{horaBr(j.horas)}</span>
