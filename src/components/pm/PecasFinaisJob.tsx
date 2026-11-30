@@ -16,6 +16,7 @@ import { Archive, FileCheck2, ExternalLink, Sparkles } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/authFetch";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import type { ApontamentoImagem } from "@/lib/pm/conferePecaImagem";
 
 type Peca = {
@@ -62,6 +63,8 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
 
   const conferirImagem = useCallback(async (peca: Peca) => {
     if (!clienteId || !companyId || !peca.link_nuvem) return;
+    // Início da sessão de IA de conferência (a9d6ca83): vira hora do job ao concluir. jobId sempre existe aqui.
+    const inicio = new Date().toISOString();
     setConf((c) => ({ ...c, [peca.id]: { carregando: true } }));
     try {
       const res = await authFetch("/api/pm/conferir-imagem", {
@@ -74,10 +77,12 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
         return;
       }
       setConf((c) => ({ ...c, [peca.id]: { feito: true, apontamentos: d.apontamentos ?? [] } }));
+      // registra o tempo da conferência por imagem no job (fire-and-forget, nunca atrapalha; só quando há job/empresa)
+      if (companyId && jobId) void registrarSessaoIA({ companyId, jobId, tipo: "conferencia", inicioEm: inicio, fimEm: new Date().toISOString() });
     } catch {
       setConf((c) => ({ ...c, [peca.id]: { erro: "Falha ao conferir a imagem. Tente de novo." } }));
     }
-  }, [clienteId, companyId]);
+  }, [clienteId, companyId, jobId]);
 
   if (pecas === null) return null; // carregando: não pisca o bloco
 
