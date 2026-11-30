@@ -159,7 +159,7 @@ export default function BenchmarkPage() {
                     const melhor = l.id != null && l.id === melhorId
                     const pior = l.id != null && l.id === piorId
                     return (
-                      <tr key={l.id ?? l.nome} style={{ borderTop: '1px solid var(--ps-fundo)', background: melhor ? 'rgba(31,90,31,0.06)' : pior ? 'rgba(179,38,30,0.06)' : 'var(--ps-superficie)' }}>
+                      <tr key={l.id ?? l.nome} style={{ borderTop: '1px solid var(--ps-fundo)', background: melhor ? 'color-mix(in srgb, var(--ps-verde) 6%, transparent)' : pior ? 'color-mix(in srgb, var(--ps-vermelho) 6%, transparent)' : 'var(--ps-superficie)' }}>
                         <td style={{ ...td, position: 'sticky', left: 0, background: 'inherit', fontWeight: 700 }}>
                           <span className="inline-flex items-center" style={{ gap: 4 }}>
                             {melhor && <Trophy size={14} strokeWidth={1.75} aria-label="Melhor do período" style={{ color: VERDE }} />}

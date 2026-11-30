@@ -124,7 +124,7 @@ export default function CalendarioPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-20 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="calendario-page">
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarDays size={13} /> P&amp;M · Social</div>
