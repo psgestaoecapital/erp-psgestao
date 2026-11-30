@@ -15,7 +15,7 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { ListChecks, Settings } from 'lucide-react'
+import { ListChecks, Settings, Check, Clock, Timer, Calendar, Play, MessageCircle, FileText, Receipt, Trash2, Pencil, X, ArrowRight } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
@@ -569,7 +569,7 @@ export default function LeadsPage() {
                 <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <strong style={{ fontSize: 13 }}>{l.empresa || l.nome}</strong>
-                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ fontSize: 9.5, fontWeight: 700, color: GREEN, background: '#DCEFD7', borderRadius: 999, padding: '1px 6px' }}>✓ cliente</span>}
+                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ fontSize: 9.5, fontWeight: 700, color: GREEN, background: '#DCEFD7', borderRadius: 999, padding: '1px 6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Check size={10} strokeWidth={2} />cliente</span>}
                           </div>
                           {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 11.5, color: TEXTM }}>{l.nome}</div>}
                           <div style={{ fontSize: 11, color: TEXTM, marginTop: 3 }}>
@@ -579,18 +579,18 @@ export default function LeadsPage() {
                           {l.responsavel_id && respMap[l.responsavel_id] && <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 2 }}>resp: {respMap[l.responsavel_id]}</div>}
                           {l.criado_por && l.criado_por !== l.responsavel_id && respMap[l.criado_por] && <div style={{ fontSize: 10.5, color: TEXTM }}>criado por: {respMap[l.criado_por]}</div>}
                           <div style={{ fontSize: 10, color: TEXTM, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <span title={new Date(l.criado_em).toLocaleString('pt-BR')}>🕒 criado há {tempoCurto(l.criado_em)}</span>
-                            {!fim && <span style={{ color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}>⏱ {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
+                            <span title={new Date(l.criado_em).toLocaleString('pt-BR')} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Clock size={11} strokeWidth={1.5} />criado há {tempoCurto(l.criado_em)}</span>
+                            {!fim && <span style={{ color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700, display: 'inline-flex', alignItems: 'center', gap: 3 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} strokeWidth={1.5} />{dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
                           </div>
                           {l.reuniao_agendada_em && (
                             <div style={{ fontSize: 10.5, color: DOURADO, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <button onClick={(e) => { e.stopPropagation(); setDetalheLead(l) }} title="Ver detalhes da reunião"
-                                style={{ background: 'none', border: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: 10.5 }}>
-                                📅 {new Date(l.reuniao_agendada_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                style={{ background: 'none', border: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                <Calendar size={11} strokeWidth={1.5} />{new Date(l.reuniao_agendada_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                               </button>
                               {reunioesMap[l.id]?.link && (
                                 <a href={reunioesMap[l.id]!.link!} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#2F5AA8', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}>▶ entrar</a>
+                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#2F5AA8', borderRadius: 6, padding: '1px 7px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Play size={10} strokeWidth={2} />entrar</a>
                               )}
                               {reunioesMap[l.id]?.local && <span style={{ color: TEXTM }}>· {reunioesMap[l.id]!.local}</span>}
                             </div>
@@ -610,7 +610,7 @@ export default function LeadsPage() {
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
-                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#1F7A3A', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}>💬 WhatsApp</a>}
+                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#1F7A3A', borderRadius: 6, padding: '1px 7px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 3 }}><MessageCircle size={10} strokeWidth={2} />WhatsApp</a>}
                               </div>
                             )
                           })()}
@@ -622,7 +622,7 @@ export default function LeadsPage() {
                             return (
                               <button onClick={(e) => { e.stopPropagation(); void proposta(l) }} disabled={busy} title="Abrir proposta vinculada"
                                 style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? '#DCEFD7' : '#FBF6EA', cursor: 'pointer', color: ESPRESSO, fontSize: 11 }}>
-                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileText size={12} strokeWidth={1.5} style={{ flexShrink: 0 }} />{p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
                                 <span style={{ color: aprovada ? GREEN : DOURADO, fontWeight: 700, marginLeft: 'auto', whiteSpace: 'nowrap' }}>{n > 1 ? `+${n - 1}` : brl(Number(p0.valor_total ?? 0))}</span>
                               </button>
                             )
@@ -631,9 +631,9 @@ export default function LeadsPage() {
                             // #59 PDOIS · no fechamento (Ganho/Perda) o contrato é a AÇÃO PRINCIPAL, ao lado de Excluir.
                             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
                               {ct
-                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}>🧾 Ver contrato{ct.numero ? ` nº ${ct.numero}` : ''} · {situacaoContrato(ct.status)}</button>
-                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}>🧾 Solicitar contrato</button>}
-                              <button disabled={busy} onClick={() => void excluirLead(l)} style={chip(RED)}>🗑 Excluir</button>
+                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver contrato{ct.numero ? ` nº ${ct.numero}` : ''} · {situacaoContrato(ct.status)}</button>
+                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Solicitar contrato</button>}
+                              <button disabled={busy} onClick={() => void excluirLead(l)} style={chip(RED)}><Trash2 size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Excluir</button>
                             </div>
                           )}
                           {!fim && (
@@ -641,21 +641,21 @@ export default function LeadsPage() {
                               {/* Demanda 1: ações do estágio no rodapé = Reunião + Proposta. Demanda 2: Editar. */}
                               {/* #97/#98 · Tarefas no lugar de "Reunião" (reunião virou um tipo de tarefa) */}
                               <button onClick={() => setTarefasLead(l)} style={chip(DOURADO)} data-testid="lead-tarefas">
-                                ✅ Tarefas{(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length ? ` (${(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length})` : ''}
+                                <ListChecks size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Tarefas{(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length ? ` (${(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length})` : ''}
                               </button>
-                              <button disabled={busy} onClick={() => void proposta(l)} style={chip(ESPRESSO)}>📄 Proposta</button>
+                              <button disabled={busy} onClick={() => void proposta(l)} style={chip(ESPRESSO)}><FileText size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Proposta</button>
                               {/* #59 PDOIS · botão de contrato VISÍVEL no rodapé (não mais escondido no ⋯). */}
                               {ct
-                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}>🧾 Ver contrato · {situacaoContrato(ct.status)}</button>
-                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}>🧾 Solicitar contrato</button>}
-                              <button onClick={() => setEditando(l)} style={chip('#2F5AA8')}>✏️ Editar</button>
+                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver contrato · {situacaoContrato(ct.status)}</button>
+                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Solicitar contrato</button>}
+                              <button onClick={() => setEditando(l)} style={chip('#2F5AA8')}><Pencil size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Editar</button>
                               <button onClick={() => setMenuLead(menuLead === l.id ? null : l.id)} title="Mais ações" style={{ ...chip(TEXTM), fontWeight: 700 }}>⋯</button>
                               {menuLead === l.id && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', width: '100%', marginTop: 2 }}>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); ganhar(l) }} style={chip(GREEN)}>✓ Ganhar</button>
-                                  <button onClick={() => { setMenuLead(null); perder(l) }} style={chip(RED)}>✕ Perder</button>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); void converter(l) }} style={chip(ESPRESSO)}>→ Converter</button>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); void excluirLead(l) }} style={chip(RED)}>🗑 Excluir</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); ganhar(l) }} style={chip(GREEN)}><Check size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ganhar</button>
+                                  <button onClick={() => { setMenuLead(null); perder(l) }} style={chip(RED)}><X size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Perder</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); void converter(l) }} style={chip(ESPRESSO)}><ArrowRight size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Converter</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); void excluirLead(l) }} style={chip(RED)}><Trash2 size={12} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Excluir</button>
                                 </div>
                               )}
                             </div>
