@@ -5,9 +5,11 @@
 // Lê a mesma regra da Pauta (fn_pauta_listar com o atalho "meus"); nada de tabela nova. Todo campo tem o "?".
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (classes Tailwind arbitrárias de cor/tamanho -> var(--ps-*)).
 
+import { AvisoCronometroEsquecido } from "@/components/pm/AvisoCronometroEsquecido";
 import { BarraHorasHoje } from "@/components/pm/BarraHorasHoje";
 import { ResumoFimDia } from "@/components/pm/ResumoFimDia";
 import { SeuDiaInferido } from "@/components/pm/SeuDiaInferido";
+import { FechamentoDia } from "@/components/pm/FechamentoDia";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AtSign, History, StickyNote, Pin, PinOff, Archive, CalendarClock, ListChecks, AlertTriangle, Pencil, Check, X } from "lucide-react";
@@ -195,8 +197,10 @@ export default function MeuDiaPage() {
 
       <div className={`grid gap-3 lg:grid-cols-3 ${carregando && !erro ? "hidden" : ""}`}>
         <div className="space-y-3 lg:col-span-2">
+          {userId && <AvisoCronometroEsquecido empresa={empresa} userId={userId} />}
           {userId && <BarraHorasHoje empresa={empresa} userId={userId} />}
           {userId && <SeuDiaInferido empresa={empresa} userId={userId} />}
+          {userId && <FechamentoDia empresa={empresa} userId={userId} onMudou={() => void carregar()} />}
           {userId && <ResumoFimDia empresa={empresa} userId={userId} />}
           {userId && <Cronometro empresa={empresa} userId={userId} jobs={jobsCrono} onMudou={() => void carregar()} />}
 
