@@ -56,3 +56,7 @@ $function$;
 
 COMMENT ON FUNCTION public.fn_esteira_saude() IS
   'Saúde da Esteira (aba Codes). Idade da fila vem da hora de entrada (erp_dev_entrega aberta/pronta), não da última rodada. CEO 29/11/2026.';
+
+-- SECURITY DEFINER: fecha a RPC a quem não está logado (IDOR). Painel interno = só authenticated.
+REVOKE ALL ON FUNCTION public.fn_esteira_saude() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_esteira_saude() TO authenticated;
