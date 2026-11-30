@@ -29,6 +29,17 @@ const BORDA = 'var(--ps-borda)'
 const TEXTM = 'var(--ps-texto-suave)'
 const GREEN = 'var(--ps-verde)'
 const RED = 'var(--ps-vermelho)'
+const AMBER = 'var(--ps-amarelo)'
+// Tintas suaves de acento (RD-106): token sobre a superfície — sem hex cravado.
+const DEST_SOFT  = 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))' // destaque de cartão / chip "obrigatórios"
+const GOLD_PANEL = 'color-mix(in srgb, var(--ps-destaque) 6%, var(--ps-superficie))'  // painéis dourado claro
+const GOLD_FAINT = 'color-mix(in srgb, var(--ps-destaque) 3%, var(--ps-superficie))'  // cartão de item (bem claro)
+const AMBER_SOFT = 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))'  // chip "parado"
+const AMBER_BD   = 'color-mix(in srgb, var(--ps-amarelo) 40%, var(--ps-superficie))'  // borda do chip "parado"
+const GOLD_CHIP  = 'color-mix(in srgb, var(--ps-amarelo) 12%, var(--ps-superficie))'  // chip avulso / preço ajustado
+const VERDE_SOFT = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))'    // chip "do catálogo"
+const ERRO_SOFT  = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))' // caixa de erro
+const ERRO_BD    = 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))' // borda da caixa de erro
 
 // SPEC Master §3 (Júlia) · obrigatórios do comercial quando a aprovação faz NASCER um contrato de fee (fee>0).
 // Mesma régua da porta manual (fn_contrato_solicitar / SolicitarContratoModal da GE) + CNPJ + contato. Projeto
@@ -537,7 +548,7 @@ export default function PropostasPage() {
                 const cfg = stCfg(p.status)
                 const nItens = Array.isArray(p.itens) ? p.itens.length : 0
                 return (
-                  <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? '#FBF3DE' : '#fff', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? DEST_SOFT : '#fff', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: 180 }}>
                       <div style={{ fontWeight: 700 }}>{p.titulo}{p.numero ? <span style={{ color: TEXTM, fontWeight: 400 }}> · {p.numero}</span> : null}</div>
                       <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>
@@ -558,7 +569,7 @@ export default function PropostasPage() {
                         <button onClick={() => router.push(`/dashboard/contratos?tab=fee&c=${feeMap[p.id]!.id}`)} style={btnGanhar}><Receipt size={14} strokeWidth={1.5} style={{ verticalAlign: 'middle', marginRight: 4 }} />Ver pedido de contrato · {etapaContrato(feeMap[p.id]!.status)}</button>
                       )}
                       {feeMap[p.id] && (feeMap[p.id]!.paradoDias ?? 0) >= 2 && (
-                        <span title="Pedido de contrato sem movimento há vários dias — cobre o financeiro." style={{ alignSelf: 'center', fontSize: 11, fontWeight: 700, color: '#92400e', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: 999, padding: '3px 10px' }}>⏳ parado há {feeMap[p.id]!.paradoDias} dias</span>
+                        <span title="Pedido de contrato sem movimento há vários dias — cobre o financeiro." style={{ alignSelf: 'center', fontSize: 11, fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px' }}>⏳ parado há {feeMap[p.id]!.paradoDias} dias</span>
                       )}
                       {p.status === 'aprovada' && p.contrato_id && (
                         <a href="/dashboard/pm/contratos" style={{ ...btnSec, textDecoration: 'none' }}>→ Contrato recorrente</a>
@@ -585,7 +596,7 @@ export default function PropostasPage() {
 
             {/* PM-QW #15 · "detalhe": ações de status ficam aqui (fora do card). Só na edição. */}
             {propEdit && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: '#FBF6EA', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
@@ -600,7 +611,7 @@ export default function PropostasPage() {
             <div style={{ position: 'relative' }}>
               <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Cliente (cadastro GE)<AjudaCampo chave="pm.propostas.cliente" /></span></label>
               {!fCliente && fLeadNome && (
-                <div style={{ fontSize: 11, color: TEXTM, background: '#FBF6EA', border: `1px solid ${BORDA}`, borderRadius: 6, padding: '6px 8px', marginBottom: 4 }}>
+                <div style={{ fontSize: 11, color: TEXTM, background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 6, padding: '6px 8px', marginBottom: 4 }}>
                   Cliente do lead: <b>{fLeadNome}</b> — ainda sem cadastro na GE. Busque ou cadastre abaixo.
                 </div>
               )}
@@ -619,15 +630,15 @@ export default function PropostasPage() {
             </div>
             <div style={{ display: 'grid', gap: 8 }}>
               {itens.map((it, i) => (
-                <div key={i} style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: '#FDFBF7' }}>
+                <div key={i} style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10, background: GOLD_FAINT }}>
                   {/* PM-1 · origem do item: catálogo (verde) × avulso/digitado à mão (âmbar) */}
                   {(it.servico_id || it.descricao.trim() || it.tipo_servico.trim()) && (
                     <div style={{ marginBottom: 6 }}>
                       {!it.servico_id
-                        ? <span title="Item digitado à mão — não veio do catálogo" style={{ fontSize: 10, fontWeight: 700, color: '#A77A12', background: '#FAEEDA', borderRadius: 999, padding: '1px 8px' }}>avulso</span>
+                        ? <span title="Item digitado à mão — não veio do catálogo" style={{ fontSize: 10, fontWeight: 700, color: AMBER, background: GOLD_CHIP, borderRadius: 999, padding: '1px 8px' }}>avulso</span>
                         : (it.preco_catalogo != null && Math.abs(num(it.valor_unitario) - num(it.preco_catalogo)) > 0.009)
-                          ? <span title={`Preço de catálogo: ${brl(it.preco_catalogo)} — foi ajustado na negociação`} style={{ fontSize: 10, fontWeight: 700, color: '#A77A12', background: '#FAEEDA', borderRadius: 999, padding: '1px 8px' }}>preço ajustado</span>
-                          : <span style={{ fontSize: 10, fontWeight: 700, color: '#3F7012', background: '#DCEFD7', borderRadius: 999, padding: '1px 8px' }}>✓ do catálogo</span>}
+                          ? <span title={`Preço de catálogo: ${brl(it.preco_catalogo)} — foi ajustado na negociação`} style={{ fontSize: 10, fontWeight: 700, color: AMBER, background: GOLD_CHIP, borderRadius: 999, padding: '1px 8px' }}>preço ajustado</span>
+                          : <span style={{ fontSize: 10, fontWeight: 700, color: GREEN, background: VERDE_SOFT, borderRadius: 999, padding: '1px 8px' }}>✓ do catálogo</span>}
                     </div>
                   )}
                   {catalogo.length > 0 && (
@@ -734,7 +745,7 @@ export default function PropostasPage() {
               </label>
             </div>
 
-            <div style={{ background: '#FBF6EA', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
               <Row l="Subtotal (itens)" v={brl(somaItens)} />
               <Row l="Desconto" v={`− ${brl(descNum)}`} />
               <div style={{ height: 1, background: BORDA, margin: '2px 0' }} />
@@ -759,7 +770,7 @@ export default function PropostasPage() {
           <div style={modal} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px' }}>Aprovar proposta</h2>
             <p style={{ fontSize: 12.5, color: TEXTM, margin: '0 0 12px' }}>{apr.titulo} · {nomeCliente(apr.cliente_id)}</p>
-            <div style={{ background: '#FBF6EA', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: ESPRESSO, marginBottom: 10 }}>
+            <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: ESPRESSO, marginBottom: 10 }}>
               Ao aprovar: nasce um <strong>contrato recorrente na GE</strong> (o faturamento passa a ser automático) e a <strong>comissão do comercial</strong>.
             </div>
             <div style={{ fontSize: 11, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, margin: '4px 0' }}>Contrato (fee recorrente)</div>
@@ -778,7 +789,7 @@ export default function PropostasPage() {
                 SPEC Master §3 (Júlia) · obrigatórios do comercial VISÍVEIS quando há fee (paridade com a GE). */}
             <div style={{ fontSize: 11, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, margin: '12px 0 4px', display: 'flex', alignItems: 'center', gap: 6 }}>
               Dados para o financeiro
-              {(moedaParaNumero(aprForm.fee) ?? 0) > 0 && <span style={{ fontSize: 9.5, fontWeight: 700, color: ESPRESSO, background: '#FBF3DE', border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '1px 8px', textTransform: 'none', letterSpacing: 0 }}>obrigatórios quando há fee</span>}
+              {(moedaParaNumero(aprForm.fee) ?? 0) > 0 && <span style={{ fontSize: 9.5, fontWeight: 700, color: ESPRESSO, background: DEST_SOFT, border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '1px 8px', textTransform: 'none', letterSpacing: 0 }}>obrigatórios quando há fee</span>}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Nº de parcelas<AjudaCampo chave="pm.propostas.numero_parcelas" /></span><input style={inp} type="number" min={1} value={aprForm.nParcelas} onChange={(e) => setAprForm({ ...aprForm, nParcelas: e.target.value })} placeholder="Ex.: 12" /></label>
@@ -811,7 +822,7 @@ export default function PropostasPage() {
               return (
                 <>
                   {faltando.length > 0 && (
-                    <div style={{ fontSize: 11, color: RED, background: '#FBEAEA', border: '1px solid #E6B8B8', borderRadius: 8, padding: '8px 10px', marginTop: 12 }}>
+                    <div style={{ fontSize: 11, color: RED, background: ERRO_SOFT, border: `1px solid ${ERRO_BD}`, borderRadius: 8, padding: '8px 10px', marginTop: 12 }}>
                       Para aprovar e gerar o contrato, falta: <strong>{faltando.join(' · ')}</strong>. Sem isso o financeiro não consegue faturar/emitir NF.
                     </div>
                   )}
