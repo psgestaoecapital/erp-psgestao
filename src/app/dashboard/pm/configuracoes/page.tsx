@@ -65,7 +65,7 @@ function Card({ children }: { children: React.ReactNode }) {
 function Msg({ m }: { m: string }) {
   if (!m) return null
   const err = m.startsWith('Erro')
-  return <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: err ? '#FBEAEA' : '#EAF5EE', color: err ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{m}</div>
+  return <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs)', background: err ? 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' : 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', color: err ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{m}</div>
 }
 
 // ── Alertas: régua do semáforo do funil de leads ────────────────────────────────
@@ -104,9 +104,9 @@ function AbaAlertas({ empresa }: { empresa: string | null }) {
 
   return (
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>Prazos do funil de leads</div>
-      <div style={{ fontSize: 12, color: MUT, marginBottom: 14 }}>Dias que um lead pode ficar parado numa etapa antes de virar âmbar (atenção) e vermelho (atrasado). Vale para todas as etapas.</div>
-      {!salvo && <div style={{ fontSize: 11.5, color: ESP, background: '#FFF8E7', border: `0.5px solid ${GOLD}`, borderRadius: 8, padding: '8px 10px', marginBottom: 12 }}>Ainda usando o padrão do sistema (amarelo 3 · vermelho 7). Salve para aplicar a sua régua.</div>}
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Prazos do funil de leads</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 14 }}>Dias que um lead pode ficar parado numa etapa antes de virar âmbar (atenção) e vermelho (atrasado). Vale para todas as etapas.</div>
+      {!salvo && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, background: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))', border: `0.5px solid ${GOLD}`, borderRadius: 8, padding: '8px 10px', marginBottom: 12 }}>Ainda usando o padrão do sistema (amarelo 3 · vermelho 7). Salve para aplicar a sua régua.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
         <label><span style={lblS}>Dias para âmbar<AjudaCampo chave="pm.config.alertas_ambar" /></span><input type="number" min={1} value={amarelo} onChange={(e) => setAmarelo(Math.max(1, Number(e.target.value) || 1))} style={inp} /></label>
         <label><span style={lblS}>Dias para vermelho<AjudaCampo chave="pm.config.alertas_vermelho" /></span><input type="number" min={1} value={vermelho} onChange={(e) => setVermelho(Math.max(1, Number(e.target.value) || 1))} style={inp} /></label>
@@ -146,11 +146,11 @@ function AbaFunil({ empresa }: { empresa: string | null }) {
 
   return (
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>Etapas do funil de leads</div>
-      <div style={{ fontSize: 12, color: MUT, marginBottom: 6 }}>Renomeie e ajuste cor/ordem. <strong>A chave interna não muda</strong> — é o que garante que nenhum lead se perca ao renomear.</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Etapas do funil de leads</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 6 }}>Renomeie e ajuste cor/ordem. <strong>A chave interna não muda</strong> — é o que garante que nenhum lead se perca ao renomear.</div>
       {etapas.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 70px auto auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
-          <span style={{ fontSize: 10, color: MUT, fontFamily: 'monospace' }}>chave</span>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, fontFamily: 'monospace' }}>chave</span>
           <span style={lblS}>Nome da etapa<AjudaCampo chave="pm.config.funil_rotulo" /></span>
           <span style={lblS}>Cor<AjudaCampo chave="pm.config.funil_cor" /></span>
           <span style={{ ...lblS, gridColumn: '4 / 6' }}>Situação / salvar<AjudaCampo chave="pm.config.funil_situacao" /></span>
@@ -159,14 +159,15 @@ function AbaFunil({ empresa }: { empresa: string | null }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {etapas.map((e) => (
           <div key={e.id} data-ajuda="pm.config.funil_rotulo pm.config.funil_cor pm.config.funil_situacao" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 70px auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-            <span title={`chave: ${e.chave}`} style={{ fontSize: 10, color: MUT, fontFamily: 'monospace', maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.chave}</span>
+            <span title={`chave: ${e.chave}`} style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, fontFamily: 'monospace', maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.chave}</span>
             <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} style={inp} />
-            <input type="color" value={e.cor ?? '#E7DECF'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} style={{ width: 42, height: 32, border: `1px solid ${LINE}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }} />
-            <button type="button" onClick={() => patch(e.id, { ativo: !e.ativo })} title="Ativa/oculta a etapa" style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: e.ativo ? '#E8F4DC' : '#F3EDE3', color: e.ativo ? '#3F7012' : MUT }}>{e.ativo ? 'ativa' : 'oculta'}</button>
+            {/* #E7DECF: valor inicial do seletor de cor nativo — <input type="color"> exige hex literal no value, não aceita var(--ps-*). */}
+            <input type="color" value={e.cor ?? '#E7DECF'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} style={{ width: 42, height: 32, border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--ps-superficie)', cursor: 'pointer' }} />
+            <button type="button" onClick={() => patch(e.id, { ativo: !e.ativo })} title="Ativa/oculta a etapa" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: e.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: e.ativo ? VERDE : MUT }}>{e.ativo ? 'ativa' : 'oculta'}</button>
             <button type="button" disabled={busy} onClick={() => void salvar(e)} style={btnPrim(busy)}>Salvar</button>
           </div>
         ))}
-        {etapas.length === 0 && <div style={{ fontSize: 12.5, color: MUT }}>Nenhuma etapa configurada.</div>}
+        {etapas.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma etapa configurada.</div>}
       </div>
       <Msg m={msg} />
     </Card>
@@ -226,7 +227,7 @@ function AbaListas({ empresa }: { empresa: string | null }) {
       <span style={{ ...lblS, marginBottom: 6 }}>Tipo de lista<AjudaCampo chave="pm.config.listas_tipo" /></span>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {LISTAS.map((l) => (
-          <button key={l.id} type="button" onClick={() => setLista(l.id)} style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${lista === l.id ? GOLD : LINE}`, background: lista === l.id ? '#FFF8E7' : '#FFF', color: ESP }}>{l.label}</button>
+          <button key={l.id} type="button" onClick={() => setLista(l.id)} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${lista === l.id ? GOLD : LINE}`, background: lista === l.id ? 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))' : 'var(--ps-superficie)', color: ESP }}>{l.label}</button>
         ))}
       </div>
       {rows.length > 0 && <span style={{ ...lblS, marginBottom: 6 }}>Opção (texto · ativa/oculta · remover)<AjudaCampo chave="pm.config.listas_rotulo" /></span>}
@@ -234,11 +235,11 @@ function AbaListas({ empresa }: { empresa: string | null }) {
         {rows.map((o) => (
           <div key={o.id} data-ajuda="pm.config.listas_rotulo" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
             <input value={o.rotulo} onChange={(e) => setRows((arr) => arr.map((x) => (x.id === o.id ? { ...x, rotulo: e.target.value } : x)))} onBlur={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: o.ativo })} style={inp} />
-            <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? '#E8F4DC' : '#F3EDE3', color: o.ativo ? '#3F7012' : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
+            <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
             <button type="button" disabled={busy} onClick={() => void excluir(o.id)} title="Remover" style={{ ...btnGhost, color: VERM, borderColor: VERM }}>✕</button>
           </div>
         ))}
-        {rows.length === 0 && <div style={{ fontSize: 12.5, color: MUT }}>Nenhuma opção nesta lista ainda.</div>}
+        {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma opção nesta lista ainda.</div>}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
         <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -287,8 +288,8 @@ function AbaProposta({ empresa }: { empresa: string | null }) {
 
   return (
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 10 }}>Regras da proposta</div>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: ESP, marginBottom: 12, cursor: 'pointer' }}>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 10 }}>Regras da proposta</div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', color: ESP, marginBottom: 12, cursor: 'pointer' }}>
         <input type="checkbox" checked={exigir} onChange={(e) => setExigir(e.target.checked)} />
         Exigir que todo item venha do catálogo (bloqueia itens avulsos)<AjudaCampo chave="pm.config.proposta_exigir_catalogo" />
       </label>
@@ -296,7 +297,7 @@ function AbaProposta({ empresa }: { empresa: string | null }) {
         <label><span style={lblS}>Condição de pagamento padrão<AjudaCampo chave="pm.config.proposta_condicao" /></span><input value={condicao} onChange={(e) => setCondicao(e.target.value)} placeholder="ex.: Mensal" style={inp} /></label>
         <label><span style={lblS}>Desconto máximo (%) — vazio = sem limite<AjudaCampo chave="pm.config.proposta_desconto_max" /></span><input type="text" inputMode="decimal" value={descMax} onChange={(e) => setDescMax(e.target.value)} placeholder="sem limite" style={inp} /></label>
       </div>
-      <div style={{ fontSize: 11, color: MUT, marginTop: 10 }}>Numeração (prefixo/contador) e validade padrão ficam para um próximo ajuste — dependem de mudança na função de criação da proposta, e não entram aqui como campo que não faz nada.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10 }}>Numeração (prefixo/contador) e validade padrão ficam para um próximo ajuste — dependem de mudança na função de criação da proposta, e não entram aqui como campo que não faz nada.</div>
       <Msg m={msg} />
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
         <button onClick={() => void salvar()} disabled={busy || !empresa} style={btnPrim(busy || !empresa)}>{busy ? 'Salvando…' : 'Salvar regras'}</button>
@@ -345,8 +346,8 @@ function AbaComissao({ empresa }: { empresa: string | null }) {
   return (
     <>
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>% padrão de comissão por papel</div>
-      <div style={{ fontSize: 12, color: MUT, marginBottom: 12 }}>Ao aprovar uma proposta, o campo de comissão já vem preenchido com o percentual do comercial definido aqui — você ainda ajusta antes de confirmar. Sem isso, toda comissão prevista nascia com 0%.</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>% padrão de comissão por papel</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Ao aprovar uma proposta, o campo de comissão já vem preenchido com o percentual do comercial definido aqui — você ainda ajusta antes de confirmar. Sem isso, toda comissão prevista nascia com 0%.</div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <label style={{ flex: '1 1 160px' }}>
           <span style={lblS}>Comercial (%)<AjudaCampo chave="pm.config.comissao_default_comercial" /></span>
@@ -359,22 +360,22 @@ function AbaComissao({ empresa }: { empresa: string | null }) {
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
         <button onClick={() => void salvarCfg()} disabled={busyCfg || !empresa} style={btnPrim(busyCfg || !empresa)}>{busyCfg ? 'Salvando…' : 'Salvar padrões'}</button>
-        {msgCfg && <span style={{ fontSize: 12, color: msgCfg.startsWith('Percentuais') ? VERDE : VERM }}>{msgCfg}</span>}
+        {msgCfg && <span style={{ fontSize: 'var(--ps-fs-xs)', color: msgCfg.startsWith('Percentuais') ? VERDE : VERM }}>{msgCfg}</span>}
       </div>
     </Card>
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>Comissões geradas</div>
-      <div style={{ fontSize: 12, color: MUT, marginBottom: 12 }}>Comissões que já foram lançadas nas propostas aprovadas. O modelo de regra de comissão (sobre valor × margem, por vendedor × serviço) ainda não está definido — quando estiver, vira cadastro aqui.</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Comissões geradas</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Comissões que já foram lançadas nas propostas aprovadas. O modelo de regra de comissão (sobre valor × margem, por vendedor × serviço) ainda não está definido — quando estiver, vira cadastro aqui.</div>
       {rows.length > 0 && <span style={{ ...lblS, marginBottom: 8 }}>Comissão gerada<AjudaCampo chave="pm.config.comissao_item" /></span>}
-      {carregou && rows.length === 0 && <div style={{ fontSize: 12.5, color: MUT }}>Nenhuma comissão gerada ainda.</div>}
+      {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma comissão gerada ainda.</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rows.map((c) => (
           <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-            <div style={{ fontSize: 12.5, color: ESP }}>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP }}>
               <strong>{brl(Number(c.valor_comissao ?? 0))}</strong>
               <span style={{ color: MUT }}> · {c.percentual != null ? `${c.percentual}%` : '—'} de {brl(Number(c.base_valor ?? 0))}{c.tipo ? ` · ${c.tipo}` : ''}</span>
             </div>
-            <div style={{ fontSize: 10.5, color: MUT }}>{c.competencia ?? ''} {c.status ? `· ${c.status}` : ''}</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{c.competencia ?? ''} {c.status ? `· ${c.status}` : ''}</div>
           </div>
         ))}
       </div>
@@ -427,8 +428,8 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
   const selCliente = escopo !== 'agencia'
   return (
     <Card>
-      <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>Medição de tempo por etapa</div>
-      <div style={{ fontSize: 12, color: MUT, marginBottom: 12 }}>Escolha quais etapas do apontamento de horas contam como <strong>custo direto</strong> do cliente. A regra de um cliente tem prioridade sobre o padrão da agência.</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Medição de tempo por etapa</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Escolha quais etapas do apontamento de horas contam como <strong>custo direto</strong> do cliente. A regra de um cliente tem prioridade sobre o padrão da agência.</div>
 
       <label style={{ display: 'block', marginBottom: 14 }}>
         <span style={lblS}>Escopo da regra<AjudaCampo chave="pm.config.medicao_cliente" /></span>
@@ -441,17 +442,17 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
       </label>
 
       {rows.length > 0 && <span style={{ ...lblS, marginBottom: 8 }}>Etapa conta como custo?<AjudaCampo chave="pm.config.medicao_etapa" /></span>}
-      {carregou && rows.length === 0 && <div style={{ fontSize: 12.5, color: MUT }}>Nenhuma etapa no apontamento de horas ainda. As etapas aparecem aqui conforme a equipe aponta o tempo.</div>}
+      {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma etapa no apontamento de horas ainda. As etapas aparecem aqui conforme a equipe aponta o tempo.</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rows.map((e) => (
           <div key={e.etapa_tipo} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-            <div style={{ fontSize: 13, color: ESP, fontWeight: 600 }}>{e.etapa_tipo}</div>
-            <span style={{ fontSize: 10.5, color: MUT }}>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 600 }}>{e.etapa_tipo}</div>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>
               {e.origem === 'cliente' ? 'regra do cliente' : e.origem === 'agencia' ? 'padrão da agência' : selCliente ? 'herda o padrão' : 'padrão do sistema'}
             </span>
             <button type="button" disabled={busy} onClick={() => void alternar(e)}
               title={e.medir ? 'Clique para a etapa NÃO contar como custo' : 'Clique para a etapa CONTAR como custo'}
-              style={{ fontSize: 11, fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${e.medir ? VERDE : LINE}`, background: e.medir ? '#E8F4DC' : '#F3EDE3', color: e.medir ? '#3F7012' : MUT }}>
+              style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${e.medir ? VERDE : LINE}`, background: e.medir ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: e.medir ? VERDE : MUT }}>
               {e.medir ? 'conta' : 'não conta'}
             </button>
           </div>
@@ -462,9 +463,9 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
   )
 }
 
-const inp: React.CSSProperties = { width: '100%', fontSize: 13, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, background: '#FFF', color: ESP, boxSizing: 'border-box', fontFamily: 'inherit' }
-const lblS: React.CSSProperties = { fontSize: 11, color: MUT, fontWeight: 600, display: 'block', marginBottom: 4 }
-const btnGhost: React.CSSProperties = { fontSize: 12, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#FFF', color: ESP }
+const inp: React.CSSProperties = { width: '100%', fontSize: 'var(--ps-fs-sm)', padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, background: 'var(--ps-superficie)', color: ESP, boxSizing: 'border-box', fontFamily: 'inherit' }
+const lblS: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: MUT, fontWeight: 600, display: 'block', marginBottom: 4 }
+const btnGhost: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP }
 function btnPrim(disabled: boolean): React.CSSProperties {
-  return { fontSize: 12.5, fontWeight: 700, color: ESP, background: GOLD, border: 'none', borderRadius: 8, padding: '7px 14px', opacity: disabled ? 0.6 : 1, cursor: disabled ? 'default' : 'pointer' }
+  return { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESP, background: GOLD, border: 'none', borderRadius: 8, padding: '7px 14px', opacity: disabled ? 0.6 : 1, cursor: disabled ? 'default' : 'pointer' }
 }
