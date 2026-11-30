@@ -28,7 +28,7 @@ export function ResumoFimDia({ empresa, userId }: { empresa: string; userId: str
   }, [empresa, userId]);
   if (!jobs.length) return null;
   return (
-    <section className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-3 text-[12.5px]" data-testid="resumo-fim-dia">
+    <section className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-3 text-[length:var(--ps-fs-xs)]" data-testid="resumo-fim-dia">
       <div className="inline-flex items-center gap-1.5 font-semibold"><Moon size={14} className="text-[color:var(--ps-destaque)]" /> Fim do dia: você mexeu nestes jobs e não apontou horas</div>
       <ul className="mt-1.5 space-y-1">
         {jobs.map((j) => (
