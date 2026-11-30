@@ -77,7 +77,7 @@ export function Cronometro({ empresa, userId, jobs, jobFixo, onMudou }: {
   const segundos = aberto ? (agora - new Date(aberto.inicio_em).getTime()) / 1000 : 0;
   const nesteJob = !!aberto && !!jobFixo && aberto.job_id === jobFixo.id;
   return (
-    <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-gradient-to-br from-[var(--ps-estrutura)] to-[color-mix(in_srgb,var(--ps-estrutura)_80%,var(--ps-destaque))] p-3 text-white" data-testid="cronometro">
+    <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-gradient-to-br from-[var(--ps-estrutura)] to-[color-mix(in_srgb,var(--ps-estrutura)_80%,var(--ps-destaque))] p-3 text-white" data-testid="cronometro">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-white/60"><Timer size={12} /> Cronômetro</div>
