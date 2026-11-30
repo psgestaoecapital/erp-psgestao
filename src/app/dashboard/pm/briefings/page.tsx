@@ -255,7 +255,7 @@ export default function BriefingsPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ps-fundo)] p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="briefings-page">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-[var(--ps-pagina-max)]">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><FileText size={13} /> P&amp;M · Atendimento</div>
