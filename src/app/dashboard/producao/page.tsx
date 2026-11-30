@@ -11,6 +11,8 @@ import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/C
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { AlertTriangle } from 'lucide-react'
@@ -465,38 +467,43 @@ function ProducaoPageInner() {
     <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
   )
 
-  return (
-    <div className="min-h-screen p-4" style={{ background: OFFWHITE, color: ESPRESSO }}>
-      {/* HEADER */}
-      <header className="flex items-center justify-between gap-3 flex-wrap mb-4">
-        <div>
-          <h1 className="text-xl font-bold">🎨 Workspace · Produção & Marketing</h1>
-          <p className="text-sm" style={{ color: TEXTM }}>Clientes, jobs, kanban e timesheet da agência.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={sel}
-            onChange={(e) => {
-              setSel(e.target.value)
-              if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
-            }}
-            style={selEmp}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
-            ))}
-          </select>
-          <a href="/dashboard" style={btnLink}>← Dashboard</a>
-        </div>
-      </header>
+  // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
+  const acoesTopo = (
+    <div className="flex items-center gap-2">
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value)
+          if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
+        }}
+        style={selEmp}
+        aria-label="Empresa"
+      >
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
+        ))}
+      </select>
+      <AjudaCampo chave="pm.jobs.empresa" />
+      <a href="/dashboard" style={btnLink}>← Dashboard</a>
+    </div>
+  )
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        <Kpi titulo="Clientes ativos" valor={String(metrics.clientes)} ajuda="pm.jobs.kpi_clientes_ativos" />
-        <Kpi titulo="Jobs em andamento" valor={String(metrics.jobs_ativos)} ajuda="pm.jobs.kpi_jobs_andamento" />
-        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`} ajuda="pm.jobs.kpi_horas_mes" />
-        <Kpi titulo="Receita recorrente (fees)" valor={brl(metrics.receita_mes)} destaque ajuda="pm.jobs.kpi_receita_fees" />
-      </div>
+  return (
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+      acaoPrincipal={acoesTopo}
+    >
+      {/* KPIs — faixa do kit (RD-106). Fonte única = fn_pm_bi_kpis (RD-38, #6631): mesmo número do BI da Agência. */}
+      <FaixaKpi
+        carregando={loading}
+        itens={[
+          { rotulo: 'Clientes ativos', valor: String(metrics.clientes), ajudaChave: 'pm.jobs.kpi_clientes_ativos' },
+          { rotulo: 'Jobs em andamento', valor: String(metrics.jobs_ativos), ajudaChave: 'pm.jobs.kpi_jobs_andamento' },
+          { rotulo: 'Horas no mês', valor: `${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`, ajudaChave: 'pm.jobs.kpi_horas_mes' },
+          { rotulo: 'Receita recorrente (fees)', valor: brl(metrics.receita_mes), ajudaChave: 'pm.jobs.kpi_receita_fees' },
+        ]}
+      />
 
       {/* TABS */}
       <nav style={tabBar}>
@@ -825,7 +832,7 @@ function ProducaoPageInner() {
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -1220,14 +1227,6 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Kpi({ titulo, valor, destaque, ajuda }: { titulo: string; valor: string; destaque?: boolean; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? DOURADO : ESPRESSO, marginTop: 4 }}>{valor}</div>
-    </div>
-  )
-}
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div style={overlay}>
