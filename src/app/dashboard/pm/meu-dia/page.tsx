@@ -25,7 +25,7 @@ import { juntarAcoes, partesComMencao, type Acao, type Pessoa } from "@/lib/pm/m
 type Nota = { id: string; texto: string; fixada: boolean; job_id: string | null; atualizado_em: string };
 type Mencao = { id: string; job_id: string; texto: string; criado_em: string; autor_id: string | null };
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4 shadow-[0_1px_0_rgba(61,35,20,0.04)]";
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]";
 const titulo = "mb-2 flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
 
 function saudacao(d = new Date()) { const h = d.getHours(); return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite"; }
