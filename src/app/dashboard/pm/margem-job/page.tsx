@@ -327,7 +327,7 @@ export default function MargemJobPage() {
                 </div>
                 <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginTop: 8 }}>
                   <button type="button" onClick={abrirVincular} data-testid="margem-vincular-abrir"
-                    style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
                     Vincular ao job
                   </button>
                   <a href={ROTA_PAGAR} data-testid="margem-nao-vinculado-link" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
@@ -523,7 +523,7 @@ export default function MargemJobPage() {
                 )}
                 <div style={{ marginTop: 10 }}>
                   <button type="button" onClick={() => void vincular(it)} disabled={vincSalvando === it.pagar_id} data-testid={`margem-vincular-salvar-${it.pagar_id}`}
-                    style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: vincSalvando === it.pagar_id ? 'default' : 'pointer', opacity: vincSalvando === it.pagar_id ? 0.6 : 1, minHeight: 40 }}>
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: vincSalvando === it.pagar_id ? 'default' : 'pointer', opacity: vincSalvando === it.pagar_id ? 0.6 : 1, minHeight: 40 }}>
                     {vincSalvando === it.pagar_id ? 'Vinculando…' : 'Vincular ao job'}
                   </button>
                 </div>

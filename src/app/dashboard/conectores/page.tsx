@@ -62,7 +62,15 @@ const CONNECTORS = [
   { id: 'iopoint', nome: 'IO Point', cat: 'rh_ponto', status: 'ativo', cor: '#2563EB', campos: [{ k: 'iopoint_api_key', l: 'API Key', p: 'Token IO Point' }], pontoProvider: true },
   { id: 'pontotel', nome: 'Pontotel', cat: 'rh_ponto', status: 'planejado', cor: '#7C3AED', campos: [] },
   { id: 'dominio', nome: 'Dominio Sistemas', cat: 'rh_ponto', status: 'planejado', cor: '#0369A1', campos: [] },
-  { id: 'produttivo', nome: 'Produttivo', cat: 'manutencao', status: 'em_breve', cor: '#2DD4BF', campos: [{ k: 'produttivo_api_key', l: 'API Key', p: 'Token Produttivo' }] },
+  // Sistema de manutenção (CEO 30/11, FRIOESTE): 3 campos da API (login + 2 tokens). O salvar() corta o prefixo
+  // 'produttivo_' → chaves 'login', 'device_token', 'auth_token' no Vault via fn_credencial_salvar (escopo empresa).
+  // A PS nunca grava o token fora do Vault. O nome do fornecedor fica só neste id interno; o texto visível do
+  // cliente (BIs/listas) diz "sistema de manutenção" (RD-100).
+  { id: 'produttivo', nome: 'Produttivo', cat: 'manutencao', status: 'ativo', cor: '#2DD4BF', campos: [
+    { k: 'produttivo_login', l: 'E-mail de login (usuário administrador)', p: 'E-mail do usuário administrador', ajuda: 'conectores.produttivo_login' },
+    { k: 'produttivo_device_token', l: 'Device Token', p: 'Device Token da API', secret: true, ajuda: 'conectores.produttivo_device_token' },
+    { k: 'produttivo_auth_token', l: 'Authentication Token', p: 'Authentication Token da API', secret: true, ajuda: 'conectores.produttivo_auth_token' },
+  ] },
   { id: 'engeman', nome: 'Engeman', cat: 'manutencao', status: 'planejado', cor: '#0891B2', campos: [] },
   { id: 'manusis', nome: 'Manusis', cat: 'manutencao', status: 'planejado', cor: '#4338CA', campos: [] },
   { id: 'checklistfacil', nome: 'Checklist Facil', cat: 'manutencao', status: 'planejado', cor: '#059669', campos: [] },
@@ -98,6 +106,7 @@ const CONECTOR_PROVIDER: Record<string, string> = {
   contaazul: 'contaazul',
   nibo: 'nibo',
   brasilsat: 'brasilsat',
+  produttivo: 'produttivo',
 }
 
 // Status do Agente ATAK por LEITURA (Parte D.2): mesmas fontes da rota direta — fn_atak_conexao_listar
