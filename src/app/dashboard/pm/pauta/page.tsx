@@ -383,7 +383,7 @@ export default function PautaPage() {
             {visoes.map((v) => <option key={v.id} value={v.id}>{v.nome}{v.compartilhada ? " (equipe)" : ""}</option>)}
           </select>
           <AjudaCampo chave="pm.pauta.visao" />
-          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
+          <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-superficie)] hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
@@ -395,7 +395,7 @@ export default function PautaPage() {
       {visaoAtual && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-gradient-to-r from-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] to-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] print:hidden" data-testid="pauta-visao-atual">
           <span className="font-medium">Visão: {visaoAtual.nome}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] ${visaoAtual.compartilhada ? "bg-[var(--ps-texto)] text-white" : "bg-white text-[color:var(--ps-texto-suave)]"}`}>{visaoAtual.compartilhada ? "da equipe" : "só sua"}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] ${visaoAtual.compartilhada ? "bg-[var(--ps-texto)] text-[color:var(--ps-superficie)]" : "bg-[var(--ps-superficie)] text-[color:var(--ps-texto-suave)]"}`}>{visaoAtual.compartilhada ? "da equipe" : "só sua"}</span>
           <span className="ml-auto inline-flex flex-wrap items-center gap-2">
             <button className={btn} onClick={() => void copiarLink(visaoAtual)} data-testid="pauta-visao-copiar-link"><Copy size={13} /> Copiar link</button>
             <AjudaCampo chave="pm.pauta.visao_link" />
@@ -429,7 +429,7 @@ export default function PautaPage() {
         <span className="flex items-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Atalhos<AjudaCampo chave="pm.pauta.atalhos" /></span>
         {atalhosVisiveis(!!lista?.pode_ver_margem).map((a) => (
           <button key={a.id} onClick={() => trocarAtalho(a.id)} data-testid={`pauta-atalho-${a.id}`}
-            className={`rounded-full border px-3 py-1 text-[length:var(--ps-fs-sm)] ${filtros.atalho === a.id ? "border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] font-medium" : "border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] bg-white"}`}>{a.rotulo}</button>
+            className={`rounded-full border px-3 py-1 text-[length:var(--ps-fs-sm)] ${filtros.atalho === a.id ? "border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] font-medium" : "border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] bg-[var(--ps-superficie)]"}`}>{a.rotulo}</button>
         ))}
         <span className="ml-auto flex items-center gap-1 text-[length:var(--ps-fs-sm)]">
           <select className={btn} value={agrup} onChange={(e) => trocarAgrup(e.target.value as Agrupar)} aria-label="Agrupar por" data-testid="pauta-agrupar">
@@ -469,7 +469,7 @@ export default function PautaPage() {
       {filtroEmUso.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-3 py-2 text-[length:var(--ps-fs-sm)] print:hidden" data-testid="pauta-filtro-ativo">
           <span className="font-medium">Filtro aplicado{daPreferencia ? " (guardado da sua última visita)" : ""}:</span>
-          {filtroEmUso.map((t) => <span key={t} className="rounded-full bg-white px-2 py-0.5" data-testid="pauta-filtro-item">{t}</span>)}
+          {filtroEmUso.map((t) => <span key={t} className="rounded-full bg-[var(--ps-superficie)] px-2 py-0.5" data-testid="pauta-filtro-item">{t}</span>)}
           <span className="ml-auto inline-flex items-center"><button className={btn} onClick={mostrarTodos} data-testid="pauta-mostrar-todos">Mostrar todos</button><AjudaCampo chave="pm.pauta.mostrar_todos" /></span>
         </div>
       )}
@@ -496,17 +496,17 @@ export default function PautaPage() {
             <div className="text-[length:var(--ps-fs-lg)] font-medium">A pauta ainda está vazia</div>
             <p className="mx-auto mt-1 max-w-md text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Os jobs do sistema anterior ainda não foram trazidos — a importação entra assim que a exportação chegar. Enquanto isso, já dá para criar jobs novos aqui.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-2 rounded-xl bg-[var(--ps-texto)] px-5 py-3 text-[length:var(--ps-fs-base)] font-medium text-white shadow-md hover:bg-[color-mix(in_srgb,var(--ps-texto)_90%,transparent)]" data-testid="pauta-vazia-novo-job"><Plus size={16} /> Novo job</Link>
-              <Link href="/dashboard/pm/importar-sistema-anterior" className="inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_20%,transparent)] bg-white px-5 py-3 text-[length:var(--ps-fs-base)] font-medium text-[color:var(--ps-texto)] hover:bg-[var(--ps-superficie)]" data-testid="pauta-vazia-importar-siga">Importar jobs do sistema anterior</Link>
+              <Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-2 rounded-xl bg-[var(--ps-texto)] px-5 py-3 text-[length:var(--ps-fs-base)] font-medium text-[color:var(--ps-superficie)] shadow-md hover:bg-[color-mix(in_srgb,var(--ps-texto)_90%,transparent)]" data-testid="pauta-vazia-novo-job"><Plus size={16} /> Novo job</Link>
+              <Link href="/dashboard/pm/importar-sistema-anterior" className="inline-flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_20%,transparent)] bg-[var(--ps-superficie)] px-5 py-3 text-[length:var(--ps-fs-base)] font-medium text-[color:var(--ps-texto)] hover:bg-[var(--ps-superficie)]" data-testid="pauta-vazia-importar-siga">Importar jobs do sistema anterior</Link>
             </div>
             <div className="mt-2 flex items-center justify-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">como funciona<AjudaCampo chave="pm.pauta.vazia" /></div>
           </div>
         )}
         {!itens.length && !carregando && temJob !== false && (filtroEmUso.length > 0 ? (
-          <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-white p-5 text-center text-[length:var(--ps-fs-sm)]" role="status" data-testid="pauta-filtro-escondendo">
+          <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-[var(--ps-superficie)] p-5 text-center text-[length:var(--ps-fs-sm)]" role="status" data-testid="pauta-filtro-escondendo">
             <div className="font-medium">{temJob ? "A pauta tem jobs, mas nenhum passa no filtro aplicado" : "Nenhum job passa no filtro aplicado"}{daPreferencia ? " (guardado da sua última visita)" : ""}.</div>
             <div className="mt-1 text-[color:var(--ps-texto-suave)]">{filtroEmUso.join(" · ")}</div>
-            <button className="mt-3 rounded-lg bg-[var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white" onClick={mostrarTodos} data-testid="pauta-vazia-mostrar-todos">Mostrar todos os jobs</button>
+            <button className="mt-3 rounded-lg bg-[var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)]" onClick={mostrarTodos} data-testid="pauta-vazia-mostrar-todos">Mostrar todos os jobs</button>
           </div>
         ) : (
           <div className="rounded-md border border-dashed border-[color-mix(in_srgb,var(--ps-texto)_20%,transparent)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]" data-testid="pauta-sem-resultado">
@@ -516,7 +516,7 @@ export default function PautaPage() {
         {grupos_.map((g, gi) => (
           <section key={`${g.grupo}-${gi}`} className="break-inside-avoid">
             {g.grupo && <h2 className={`mb-1 text-[length:var(--ps-fs-sm)] font-medium ${g.grupo === "Atrasados" ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-texto-suave)]"}`} data-testid="pauta-grupo">{g.grupo} · {g.itens.length}</h2>}
-            <div className="divide-y divide-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white">
+            <div className="divide-y divide-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)]">
               {g.itens.map((it) => {
                 const selo = seloEscopo(it);
                 return (
@@ -608,7 +608,7 @@ export default function PautaPage() {
               </>}
             </div>
             <div className="sticky bottom-0 mt-4 flex flex-wrap gap-2 bg-[var(--ps-superficie)] py-2">
-              <span className="inline-flex items-center"><button className="rounded-md bg-[var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-white" onClick={() => aplicar(rascunho)} data-testid="pauta-filtrar">Filtrar</button><AjudaCampo chave="pm.pauta.filtrar" /></span>
+              <span className="inline-flex items-center"><button className="rounded-md bg-[var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-superficie)]" onClick={() => aplicar(rascunho)} data-testid="pauta-filtrar">Filtrar</button><AjudaCampo chave="pm.pauta.filtrar" /></span>
               <span className="inline-flex items-center"><button className={btn} onClick={() => setRascunho({ lixeira: filtros.lixeira })} data-testid="pauta-limpar">Limpar</button><AjudaCampo chave="pm.pauta.limpar" /></span>
               <span className="inline-flex items-center"><button className={btn} onClick={() => void salvarVisao()} data-testid="pauta-salvar-visao">Salvar como visão</button><AjudaCampo chave="pm.pauta.visao" /></span>
             </div>
@@ -623,7 +623,7 @@ export default function PautaPage() {
       {/* job aberto (resumo; a edição completa continua em Jobs) */}
       {aberto && (
         <div className="fixed inset-0 z-[120] flex justify-end bg-black/30 print:hidden" onClick={() => setAberto(null)}>
-          <div className="h-full w-full overflow-y-auto bg-white p-4 sm:w-[480px]" onClick={(e) => e.stopPropagation()} data-testid="pauta-job">
+          <div className="h-full w-full overflow-y-auto bg-[var(--ps-superficie)] p-4 sm:w-[480px]" onClick={(e) => e.stopPropagation()} data-testid="pauta-job">
             <div className="mb-2 flex items-center justify-between"><h2 className="text-[length:var(--ps-fs-base)] font-medium">{aberto.codigo} · {aberto.titulo}</h2><span className="flex items-center gap-2"><button className={btn} onClick={() => void copiarLinkJob(aberto.id)} data-testid="pauta-job-copiar-link"><Link2 size={13} /> Copiar link do job</button><button onClick={() => setAberto(null)} aria-label="fechar"><X size={16} /></button></span></div>
             <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-[length:var(--ps-fs-sm)]">
               <dt className="text-[color:var(--ps-texto-suave)]">Cliente</dt><dd>{aberto.cliente ?? "—"}</dd>
@@ -739,7 +739,7 @@ function EdicaoMassa({ n, situacoes, equipe, onCancelar, onAplicar }: {
   if (resp) campos.responsavel_id = resp; if (prazo) campos.data_prazo = prazo; if (sit) campos.status = sit; if (prio) campos.prioridade = prio;
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/30 p-4 print:hidden" onClick={onCancelar}>
-      <div className="w-full max-w-sm rounded-lg bg-white p-4" onClick={(e) => e.stopPropagation()} data-testid="pauta-massa">
+      <div className="w-full max-w-sm rounded-lg bg-[var(--ps-superficie)] p-4" onClick={(e) => e.stopPropagation()} data-testid="pauta-massa">
         <h2 className="mb-1 text-[length:var(--ps-fs-base)] font-medium">Editar {n} job(s)</h2>
         <p className="mb-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Só muda o que você preencher. Dá para desfazer por 24 horas.</p>
         <div className="space-y-2">
@@ -753,7 +753,7 @@ function EdicaoMassa({ n, situacoes, equipe, onCancelar, onAplicar }: {
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <button className={btn} onClick={onCancelar}>Cancelar</button>
-          <button className="rounded-md bg-[var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-40" disabled={!Object.keys(campos).length} onClick={() => onAplicar(campos)} data-testid="pauta-massa-aplicar">Aplicar</button>
+          <button className="rounded-md bg-[var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-superficie)] disabled:opacity-40" disabled={!Object.keys(campos).length} onClick={() => onAplicar(campos)} data-testid="pauta-massa-aplicar">Aplicar</button>
         </div>
       </div>
     </div>
