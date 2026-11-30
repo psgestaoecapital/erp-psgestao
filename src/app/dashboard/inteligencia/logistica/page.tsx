@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Truck, Radio } from 'lucide-react'
 
 const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f' }
 const ROTA = '/dashboard/inteligencia/logistica'
@@ -230,7 +231,7 @@ function BiLogistica() {
         </button>
         <header style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 12, color: C.gold, fontWeight: 600, letterSpacing: 0.4 }}>🚛 Inteligência (BI) · industrial · saída</div>
+            <div style={{ fontSize: 12, color: C.gold, fontWeight: 600, letterSpacing: 0.4, display: 'flex', alignItems: 'center', gap: 6 }}><Truck size={14} aria-hidden /> Inteligência (BI) · industrial · saída</div>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, fontSize: 28, margin: '4px 0 0' }}>Logística · frota rastreada</h1>
           </div>
           {painel?.tem_credencial && (
@@ -253,7 +254,7 @@ function BiLogistica() {
         {/* Estado vazio: sem credencial no cofre → explica e leva ao cadastro (nunca erro cru) */}
         {companyId && !loading && !erro && painel && !painel.tem_credencial && (
           <div style={{ ...card, padding: 28, textAlign: 'center', justifyItems: 'center' }}>
-            <div style={{ fontSize: 36 }}>📡</div>
+            <Radio size={36} color={C.gold} aria-hidden />
             <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, display: 'flex', alignItems: 'center', gap: 4 }}>Conecte o rastreador da frota<AjudaCampo chave="log.bi.conexao" rota={ROTA} /></div>
             <p style={{ fontSize: 14, color: C.m, maxWidth: 520, margin: 0, lineHeight: 1.5 }}>
               Para ver a posição dos veículos aqui, cadastre uma vez a <b>conta</b> e a <b>senha</b> do rastreador em Conectores › Logística.
