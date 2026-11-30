@@ -10,6 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AbasRH, useAbaRH, type AbaRH } from '@/components/rh/AbasRH'
 import { EncargosTab } from './EncargosTab'
+import { Upload, Lock, Check, CheckCircle2 } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/folha'
 // Abas da Folha (CEO 25/11, RH em 5 itens) — a aba vive no ?aba= da URL; "?" por aba (RD-95).
@@ -137,11 +138,11 @@ function FolhaInner() {
 
       {aba === 'folha' && <>
       {erro && <div style={aviso(RED, RED_BG)}>{erro}</div>}
-      {ok && <div style={aviso(GREEN, GREEN_BG)}>✓ {ok}</div>}
+      {ok && <div style={{ ...aviso(GREEN, GREEN_BG), display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} aria-hidden /> {ok}</div>}
 
       {/* Upload */}
       <section style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8 }}>📤 Subir folha de pagamento</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Subir folha de pagamento</div>
         <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Planilha "Encargos da Empresa" — .xls ou .xlsx. Uma competência por arquivo (re-upload regrava).</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <AjudaCampo chave="industrial.folha.upload" rota={ROTA} />
@@ -155,7 +156,7 @@ function FolhaInner() {
               {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
               {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#854F0B', background: '#FAEEDA', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
             </div>
-            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1 }}>{busy ? 'Importando…' : '✓ Confirmar importação'}</button>
+            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Importando…' : (<><Check size={15} aria-hidden /> Confirmar importação</>)}</button>
           </div>
         )}
       </section>
@@ -209,7 +210,7 @@ function FolhaInner() {
               </div>
             )}
           </div>
-          <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
+          <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
             <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
