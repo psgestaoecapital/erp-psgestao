@@ -197,7 +197,7 @@ export default function BiCompraAnimais() {
   const kpi = (rot: string, chave: string, valor: string, sub: ReactNode, cor?: string) => (
     <div style={{ ...card, gap: 2 }}>
       <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-      <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      <div style={{ fontWeight: 600, fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ fontSize: 12, color: C.m }}>{sub}</div>
     </div>
   )
@@ -207,7 +207,7 @@ export default function BiCompraAnimais() {
       <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 12, color: C.m }}>Indústria · Análise de dados · Recepção</div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontFamily: 'Georgia, serif', fontWeight: 400 }}>Compra de animais</h1>
+          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontWeight: 600 }}>Compra de animais</h1>
           {p?.ok && r && a && r.cabecas > 0 && (
             <p style={{ margin: 0, fontSize: 15, color: C.m, maxWidth: '84ch' }} data-testid="bi-compra-resumo">
               De <b style={{ color: C.esp }}>{dataBR(p.periodo.de)}</b> a <b style={{ color: C.esp }}>{dataBR(p.periodo.ate)}</b> a planta comprou <b style={{ color: C.esp }}>{int(r.cabecas)} cabeças</b> ({int(r.arrobas)} @) de {int(r.produtores)} produtores, por <b style={{ color: C.esp }}>{brlc(r.valor)}</b>, a <b style={{ color: C.esp }}>{brl2(r.rs_arroba)} por arroba</b>
@@ -308,7 +308,7 @@ export default function BiCompraAnimais() {
                   ].map(([k, v]) => (
                     <div key={k} style={{ display: 'grid', gap: 2 }}>
                       <span style={{ fontSize: 12, color: C.m }}>{k}</span>
-                      <span style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+                      <span style={{ fontWeight: 600, fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{v}</span>
                     </div>
                   ))}
                 </div>
@@ -321,7 +321,7 @@ export default function BiCompraAnimais() {
                   ].map((x) => (
                     <div key={x.k} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'baseline' }}>
                       <span style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>{x.rot}<AjudaCampo chave={x.k} rota={ROTA} /></span>
-                      <span style={{ fontFamily: 'Georgia, serif', fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>{x.v}</span>
+                      <span style={{ fontWeight: 600, fontSize: 17, fontVariantNumeric: 'tabular-nums' }}>{x.v}</span>
                       <span style={{ gridColumn: '1 / -1', fontSize: 12, color: C.m }}>{x.obs}</span>
                     </div>
                   ))}
