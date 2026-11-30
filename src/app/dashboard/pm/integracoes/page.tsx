@@ -42,9 +42,9 @@ const provCat = (slug: string): ProvCat => CATALOGO.find((p) => p.slug === slug)
 
 // Selo de estado: fg = token, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_CFG: Record<string, { l: string; fg: string; bg: string }> = {
-  conectado: { l: 'Conectado', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  pausado: { l: 'Pausado', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  disponivel: { l: 'Disponível', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
+  conectado: { l: 'Conectado', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  pausado: { l: 'Pausado', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  disponivel: { l: 'Disponível', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' },
 }
 
 type Conexao = {
@@ -316,5 +316,5 @@ const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, c
 const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
