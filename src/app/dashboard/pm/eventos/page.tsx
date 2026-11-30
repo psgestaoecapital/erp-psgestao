@@ -612,10 +612,10 @@ export default function EventosPage() {
       {motivoModal && (
         <div role="dialog" aria-modal="true" aria-label={motivoModal.titulo} style={modalWrap} onClick={() => !busy && setMotivoModal(null)}>
           <div style={{ ...modalBox, maxWidth: 460 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-motivo">
-            <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0, color: ESPRESSO }}>{motivoModal.titulo}</h2>
-            {motivoModal.aviso && <p style={{ fontSize: 13, color: TEXTM, marginTop: 6 }}>{motivoModal.aviso}</p>}
+            <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0, color: ESPRESSO }}>{motivoModal.titulo}</h2>
+            {motivoModal.aviso && <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{motivoModal.aviso}</p>}
             <label style={{ display: 'block', marginTop: 12 }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: TEXTM }}>Motivo (opcional)</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM }}>Motivo (opcional)</span>
               <textarea value={motivoTexto} onChange={(e) => setMotivoTexto(e.target.value)} rows={3} style={{ ...inp, resize: 'vertical' }} placeholder="Ex.: cancelado pelo cliente" data-testid="evento-motivo-texto" autoFocus />
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
