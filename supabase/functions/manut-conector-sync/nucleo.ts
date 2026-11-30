@@ -156,6 +156,28 @@ export const RECURSOS: { recurso: string; tabela: string; mapear: Mapper; opcion
   { recurso: "work_plans", tabela: "manut_ordem", mapear: mapWorkPlan, opcional: true },
 ]
 
+// Recursos que precisam das atividades de TODA a equipe, não só do dono do token (P0 CEO 30/11): a API do sistema
+// de manutenção só devolve o time inteiro de `works`/`form_fills` com include_team_works=true. Nos demais, nada muda.
+const RECURSOS_EQUIPE = new Set(["works", "form_fills"])
+export function paramsExtrasRecurso(recurso: string): Record<string, string> {
+  return RECURSOS_EQUIPE.has(recurso) ? { include_team_works: "true" } : {}
+}
+
+// Versão do cursor. Ao subir a versão, força UMA recarga dos recursos cujo filtro de leitura mudou
+// (works/form_fills ganharam include_team_works): apaga o cursor deles — senão o `updated_after` esconderia as
+// atividades antigas da equipe que nunca entraram. Idempotente: a gravação é upsert por id_externo.
+export const CURSOR_VERSAO = 2
+export function migrarCursor(cursorInicial: EstadoCursor): EstadoCursor {
+  const c: EstadoCursor = { ...cursorInicial }
+  if ((c.__versao as number | undefined) !== CURSOR_VERSAO) {
+    delete c.works
+    delete c.form_fills
+    if (c.__pagina && RECURSOS_EQUIPE.has(c.__pagina.recurso)) delete c.__pagina
+    c.__versao = CURSOR_VERSAO
+  }
+  return c
+}
+
 // nomes de campos até 2 níveis (sem valores) — modo amostra
 export function nomesCampos(obj: RegistroExterno, prof = 2): string[] {
   const out = new Set<string>()

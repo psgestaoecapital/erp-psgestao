@@ -17,6 +17,11 @@ export type NFForaOS = {
   marcado_em: string | null
 }
 
+// #financeiro-por-fora · situação do financeiro de cada OS (ADITIVO — vem junto na fn_os_nf_situacao)
+export type FinGeradoOS = { lancamento_id: string | null; valor: number | null; numero: string | null }
+export type FinForaOS = { observacao: string | null; valor: number | null; marcado_em: string | null; marcado_por: string | null }
+export type FinanceiroOS = 'gerado' | 'por_fora' | 'pendente'
+
 export type SituacaoNFItem = {
   os_id: string
   data_ref: string | null
@@ -26,6 +31,10 @@ export type SituacaoNFItem = {
   processando: boolean
   rejeitada: boolean
   fora: NFForaOS | null
+  // #financeiro-por-fora (ADITIVO): opcionais p/ compatibilidade com respostas antigas da função
+  financeiro?: FinanceiroOS | null
+  fin_gerado?: FinGeradoOS | null
+  fin_fora?: FinForaOS | null
 }
 
 export type CorEtiquetaNF = 'verde' | 'azul' | 'amarelo' | 'vermelho' | 'cinza'
@@ -38,6 +47,8 @@ export type EtiquetaNF = {
   abrir?: { tipo: 'nfe' | 'nfse'; id: string }
   /** link do PDF informado na marcação "NF fora da OS" */
   link?: string
+  /** tooltip (ex.: observação de "Financeiro por fora") */
+  titulo?: string
 }
 
 export const STATUS_CONTROLE_NF = ['pronta', 'entregue']
