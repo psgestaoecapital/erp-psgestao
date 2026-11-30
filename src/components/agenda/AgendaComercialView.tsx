@@ -5,6 +5,7 @@
 // fn_agendamento_criar / fn_agendamento_mudar_status. Vincula lead (agency_leads) em dados.lead_id.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Play, Link2, CalendarDays, X, Trash2 } from 'lucide-react' // RD-106/RD-96: glifo/emoji não é ícone — ▶/🔗/🗓️/✕/🗑️ viram ícones lucide
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -42,7 +43,10 @@ type Vis = 'dia' | 'semana' | 'mes'
 // Projetos (/dashboard/projetos/agenda, logo abaixo de Oportunidades) e no P&M. O `eyebrow`
 // troca só o rótulo de contexto; o conteúdo da ajuda "?" vem sempre das chaves pm.agenda.*
 // já publicadas (AJUDA_ROTA), então o "?" funciona igual nos dois pontos de montagem.
-export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { eyebrow?: string } = {}) {
+// origens: quais origem_modulo a agenda LÊ (P&M mostra ['comercial','pm'] para ver juntos o fluxo lead→tarefa
+// (sempre 'comercial') e as reuniões criadas aqui ('pm'); o Hub mantém só ['comercial']). origemCriar: a origem
+// gravada ao criar uma reunião nesta montagem (P&M grava 'pm'; o default 'comercial' preserva o Hub e o fluxo de lead).
+export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origens = ['comercial'], origemCriar = 'comercial' }: { eyebrow?: string; origens?: string[]; origemCriar?: string } = {}) {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
@@ -76,13 +80,16 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     return { de: iso(ini), ate: iso(fim) }
   }, [vis, ref])
 
+  // Chave primitiva estável das origens de leitura: evita refetch em laço quando o pai passa um array literal
+  // (nova identidade a cada render) e satisfaz o exhaustive-deps (só a string entra nas deps do carregar).
+  const origensKey = origens.join(',')
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
     if (quem === 'minha' && !uid) return
     let q = supabase.from('erp_agendamento')
       .select('id, titulo, data, hora_inicio, hora_fim, status, cliente_nome, responsavel_id, responsavel_nome, observacao, local, link_reuniao, dados')
-      .eq('company_id', empresa).eq('origem_modulo', 'comercial')
+      .eq('company_id', empresa).in('origem_modulo', origensKey.split(','))
       // defeito (Pdois · 01/10): evento excluído (soft delete) continuava aparecendo na agenda
       .is('excluido_em', null)
       // PDCA aud8 12/11 (critério f / RD-98 p1): a empresa DEMO acumula milhares de
@@ -101,7 +108,7 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     setLoading(false)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar a agenda. Tente de novo.')); return }
     setAgs((data as Ag[]) ?? [])
-  }, [empresa, range.de, range.ate, quem, uid])
+  }, [empresa, range.de, range.ate, quem, uid, origensKey])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => {
@@ -147,11 +154,12 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     : `${MESES[ref.getMonth()]} ${ref.getFullYear()}`
   const passo = (n: number) => setRef((d) => vis === 'mes' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : addDias(d, (vis === 'dia' ? 1 : 7) * n))
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: BG, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: 'var(--ps-fundo, #FFFFFF)', minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+    // RD-106: fundo único (token) e largura de página do token — substitui o fundo bege e o 1100 px próprios.
+    <div style={{ background: 'var(--ps-fundo, #FFFFFF)', minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <div>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{eyebrow}</div>
@@ -180,7 +188,17 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
         </div>
 
         {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
-        {loading ? <div style={{ padding: 30, textAlign: 'center', color: TEXTM }}>Carregando…</div> : (
+        {loading ? <div style={{ padding: 30, textAlign: 'center', color: TEXTM }}>Carregando…</div> : ags.length === 0 ? (
+          // PDCA aud8 27/11 (critério d / RD-98 p1): sem compromissos no período, a semana abria como uma
+          // parede de "+ agendar" — parecia tela morta, sem dizer o porquê. Estado vazio orientativo: explica
+          // (na aba "Minha agenda", quem não é responsável de nada vê isto, enquanto a Equipe pode ter eventos)
+          // e dá os botões para agir (Novo evento e, na "Minha", pular para a agenda da Equipe).
+          <AgendaVazia
+            vis={vis} quem={quem}
+            onNovo={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))}
+            onVerEquipe={() => setQuem('equipe')}
+          />
+        ) : (
           <>
             {/* DIA */}
             {vis === 'dia' && <DiaCol data={iso(ref)} ags={porDia.get(iso(ref)) ?? []} onNovo={abrirNovo} onEditar={abrirEditar} onStatus={mudarStatus} destaque />}
@@ -204,7 +222,7 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
       </div>
 
       {modal && empresa && (
-        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros}
+        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros} origemCriar={origemCriar}
           onClose={() => setModal(null)} onSaved={() => { setModal(null); void carregar() }} />
       )}
     </div>
@@ -212,6 +230,35 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
 }
 
 const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 14, fontWeight: 700 }
+
+// Estado vazio orientativo da Agenda (PDCA aud8 27/11, critério d): em vez de uma grade de "+ agendar" muda,
+// diz o que fazer e dá os botões. Na aba "Minha agenda" sugere ver a Equipe (os eventos podem estar sob outro
+// responsável). Funciona no celular (390px): cartão único, botões empilhados com flex-wrap.
+function AgendaVazia({ vis, quem, onNovo, onVerEquipe }: {
+  vis: Vis; quem: 'minha' | 'equipe'; onNovo: () => void; onVerEquipe: () => void
+}) {
+  const periodo = vis === 'dia' ? 'neste dia' : vis === 'semana' ? 'nesta semana' : 'neste mês'
+  const minha = quem === 'minha'
+  return (
+    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+      <CalendarDays size={34} strokeWidth={1.5} aria-hidden style={{ color: GOLD }} />
+      <div style={{ fontSize: 16, fontWeight: 700, color: ESP }}>
+        {minha ? `Você não tem compromissos ${periodo}` : `Nenhum compromisso agendado ${periodo}`}
+      </div>
+      <div style={{ fontSize: 13, color: TEXTM, maxWidth: 440, lineHeight: 1.5 }}>
+        {minha
+          ? 'A aba “Minha agenda” mostra só os compromissos em que você é o responsável. Pode haver eventos da equipe neste período — ou comece agendando um novo.'
+          : 'Agende o primeiro compromisso deste período, ou use ← → acima para navegar até outra data.'}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+        <button onClick={onNovo} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>+ Novo evento</button>
+        {minha && (
+          <button onClick={onVerEquipe} style={{ background: '#fff', color: ESP, border: `1px solid ${ESP}`, borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Ver agenda da equipe</button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // agrupa os eventos do dia por horário de início (um cabeçalho por "slot"), para a semana não virar uma parede de
 // cartões quase iguais (auditoria RD-96 31/10). "Sem horário" vai por último.
@@ -268,7 +315,7 @@ function EventoCard({ a, onEditar, onStatus }: { a: Ag; onEditar: (a: Ag) => voi
       </button>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {a.dados?.lead_id && <Link href="/dashboard/pm/leads" style={tagLink}>lead ↗</Link>}
-        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}>▶ entrar</a>}
+        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}><Play size={11} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />entrar</a>}
         {a.status !== 'confirmado' && a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'confirmado')} style={miniBtn(GREEN)}>confirmar</button>}
         {a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'concluido')} style={miniBtn('#166534')}>concluir</button>}
         {a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'cancelado')} style={miniBtn(RED)}>cancelar</button>}
@@ -309,8 +356,8 @@ function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]
   )
 }
 
-function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, onClose, onSaved }: {
-  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; onClose: () => void; onSaved: () => void
+function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, origemCriar, onClose, onSaved }: {
+  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; origemCriar: string; onClose: () => void; onSaved: () => void
 }) {
   const [titulo, setTitulo] = useState(ag?.titulo ?? '')
   const [data, setData] = useState(ag?.data ?? dataInicial)
@@ -357,7 +404,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
       onSaved(); return
     }
     const { error } = await supabase.rpc('fn_agendamento_criar', {
-      p_company_id: empresa, p_origem: 'comercial', p_titulo: titulo.trim(),
+      p_company_id: empresa, p_origem: origemCriar, p_titulo: titulo.trim(),
       p_cliente_id: lead?.erp_cliente_id ?? null, p_cliente_nome: lead ? (lead.empresa || lead.nome) : null,
       p_responsavel_id: responsavelId || uid, p_responsavel_nome: respNome ?? nomeUsuario,
       p_data: data, p_hora_inicio: hIni || null, p_hora_fim: hFim || null,
@@ -395,7 +442,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 460 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
           <div style={{ color: GOLD, fontWeight: 700, fontSize: 15 }}>{ag ? 'Evento' : 'Novo evento'}</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: 0 }}><X size={18} strokeWidth={2} aria-hidden /></button>
         </div>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           {ag && (
@@ -405,10 +452,10 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {ag.dados?.lead_id && (
-                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>🔗 Abrir card do lead</button>
+                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}><Link2 size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Abrir card do lead</button>
                 )}
                 {ag.link_reuniao && (
-                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>▶ Entrar na reunião</a>
+                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}><Play size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Entrar na reunião</a>
                 )}
               </div>
               <div style={{ fontSize: 10.5, color: TEXTM }}>Altere os campos abaixo e salve para reagendar este mesmo evento.</div>
@@ -441,7 +488,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
           <div style={{ display: 'flex', justifyContent: ag ? 'space-between' : 'flex-end', gap: 8, alignItems: 'center' }}>
             {ag && (
               <span style={rot}>
-                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}>🗑️ Excluir</button>
+                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Trash2 size={14} strokeWidth={2} aria-hidden />Excluir</button>
                 <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_excluir" />
               </span>
             )}

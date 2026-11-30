@@ -3,6 +3,10 @@
 // sugere pelo cabeçalho); 3) prévia: quantos entram pela regra do CEO (últimos 180 dias + em aberto, sem os "em aprovação"
 // antigos), quantos ficam de fora e por quê; o banco confere de novo (já existe, cliente e responsável não achados);
 // 4) importar. Nada é gravado sem a prévia; rodar de novo não duplica. Todo campo tem o "?".
+// RD-106 (CEO 28/11) — Padrão de Tela PS: casco PaginaPremium + kit (FaixaKpi/TabelaPremium/EstadoVazio) e tokens --ps-*
+// (padrão de tela no banco). Zero hex cravado, tamanhos de fonte só dos tokens, sem diálogo cru do navegador. As cores de
+// STATUS (verde "entram/importados", âmbar "novos/pendências", vermelho de erro) saem do semáforo fixo (--ps-verde/
+// --ps-amarelo/--ps-vermelho) via color-mix — nunca marca. Code: aud8claudeps.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -12,13 +16,30 @@ import { supabase } from "@/lib/supabase";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
+import { FaixaKpi } from "@/components/comum/FaixaKpi";
+import { TabelaPremium, type ColunaTabela } from "@/components/comum/TabelaPremium";
+import { EstadoVazio } from "@/components/comum/EstadosTela";
 import { CAMPOS, MOTIVO_TEXTO, adivinharMapa, ehCsv, selecionar, textoCsv, type CampoSiga, type Motivo } from "@/lib/pm/importSiga";
 
 type Conferencia = { ok: boolean; erro?: string; mensagem?: string; total: number; novos: number; ja_existem: number; gravados: number;
   clientes_nao_encontrados: string[] | null; responsaveis_nao_encontrados: string[] | null; pecas_nao_encontradas: string[] | null };
 type ImportacaoHist = { id: string; importado_em: string; total: number; novos: number; ja_existem: number; gravados: number;
   n_clientes_nao_encontrados: number; n_responsaveis_nao_encontrados: number; importado_por_nome: string | null };
-const card = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
+
+// Status pela cor do semáforo fixo (RD-106): nunca cor de marca. Fundo = mistura leve com a superfície; texto = mistura
+// com o texto para contraste legível. Zero hex cravado.
+const VERDE = "var(--ps-verde)";
+const AMBAR = "var(--ps-amarelo)";
+const VERMELHO = "var(--ps-vermelho)";
+const BG_VERDE = "color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))";
+const BG_AMBAR = "color-mix(in srgb, var(--ps-amarelo) 18%, var(--ps-superficie))";
+const BG_VERMELHO = "color-mix(in srgb, var(--ps-vermelho) 16%, var(--ps-superficie))";
+const TX_VERDE = "color-mix(in srgb, var(--ps-verde), var(--ps-texto) 45%)";
+const TX_AMBAR = "color-mix(in srgb, var(--ps-amarelo), var(--ps-texto) 55%)";
+const TX_VERMELHO = "color-mix(in srgb, var(--ps-vermelho), var(--ps-texto) 40%)";
+
+const card = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const dataHoraBR = (iso: string) => { const d = new Date(iso); return isNaN(d.getTime()) ? "—" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
@@ -81,22 +102,52 @@ export default function ImportarSigaPage() {
     if (gravar) { setFeito(r.gravados); void carregarHistorico(); }
   }
 
-  if (!empresa) return <div className="p-6 text-[13px] text-[#3D2314]/70">Escolha uma empresa no seletor.</div>;
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Importar jobs do sistema anterior" subtitulo="Traga os jobs da sua agência do sistema anterior, com prévia antes de gravar.">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no seletor do topo para importar os jobs dela." icone={<FileSpreadsheet size={28} strokeWidth={1.75} />} />
+      </PaginaPremium>
+    );
+  }
+
+  const colsHistorico: ColunaTabela<ImportacaoHist>[] = [
+    { chave: "quando", titulo: "Quando", ajudaChave: "pm.importacao.historico", render: (h) => dataHoraBR(h.importado_em) },
+    { chave: "quem", titulo: "Quem", render: (h) => h.importado_por_nome ?? "—" },
+    { chave: "total", titulo: "Linhas", alinhar: "fim", render: (h) => h.total },
+    { chave: "novos", titulo: "Novos", alinhar: "fim", render: (h) => h.novos },
+    { chave: "ja_existem", titulo: "Já existiam", alinhar: "fim", render: (h) => <span style={{ color: "var(--ps-texto-suave)" }}>{h.ja_existem}</span> },
+    { chave: "gravados", titulo: "Importados", alinhar: "fim", render: (h) => <span style={{ fontWeight: 600, color: TX_VERDE }}>{h.gravados}</span> },
+    { chave: "pendencias", titulo: "Pendências", render: (h) => {
+      const partes = [
+        h.n_clientes_nao_encontrados > 0 ? `${h.n_clientes_nao_encontrados} s/ cliente` : "",
+        h.n_responsaveis_nao_encontrados > 0 ? `${h.n_responsaveis_nao_encontrados} s/ resp.` : "",
+      ].filter(Boolean);
+      return <span style={{ color: TX_AMBAR }}>{partes.length ? partes.join(" · ") : "—"}</span>;
+    } },
+  ];
+
+  // Prévia em faixa de indicadores (RD-106): entram/fora sempre; já existem/novos aparecem depois de conferir no sistema.
+  const kpisPrevia = sel && !faltaObrigatorio.length ? [
+    { rotulo: "Entram", ajudaChave: "pm.importacao.previa", valor: <span data-testid="siga-n-entram" style={{ color: VERDE }}>{sel.entra.length}</span> },
+    { rotulo: "Ficam de fora", ajudaChave: "pm.importacao.previa", valor: <span data-testid="siga-n-fora">{sel.fora.length}</span> },
+    ...(conf ? [
+      { rotulo: "Já estão no sistema", ajudaChave: "pm.importacao.previa", valor: <span data-testid="siga-n-existem" style={{ color: "var(--ps-texto-suave)" }}>{conf.ja_existem}</span> },
+      { rotulo: "Novos de verdade", ajudaChave: "pm.importacao.previa", valor: <span data-testid="siga-n-novos" style={{ color: AMBAR }}>{conf.novos}</span> },
+    ] : []),
+  ] : [];
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] p-4 text-[#3D2314] md:p-6" data-testid="importar-siga-page">
-      <div className="mx-auto max-w-4xl space-y-3">
-        <Link href="/dashboard/pm/pauta" className="inline-flex items-center gap-1 text-[12.5px] text-[#3D2314]/60 hover:underline"><ArrowLeft size={13} /> Pauta</Link>
-        <header>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><FileSpreadsheet size={13} /> P&amp;M · Implantação</div>
-          <h1 className="text-[26px] font-medium leading-tight">Importar jobs do sistema anterior</h1>
-          <p className="text-[13px] text-[#3D2314]/60">Entram os jobs dos últimos 180 dias e todos os que estão em aberto. Os &ldquo;em aprovação&rdquo; parados há mais de 180 dias ficam de fora. Nada é gravado antes da prévia.</p>
-        </header>
+    <PaginaPremium
+      titulo="Importar jobs do sistema anterior"
+      subtitulo="Entram os jobs dos últimos 180 dias e todos os que estão em aberto. Os “em aprovação” parados há mais de 180 dias ficam de fora. Nada é gravado antes da prévia."
+    >
+      <div className="space-y-3" data-testid="importar-siga-page">
+        <Link href="/dashboard/pm/pauta" className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)] hover:underline"><ArrowLeft size={13} /> Pauta</Link>
 
         <section className={card}>
           <label className="block">
-            <span className="mb-1 flex items-center text-[12px] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
-            <span className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#C8941A]/60 bg-[#FAEEDA]/40 px-4 py-4 text-[13.5px] hover:bg-[#FAEEDA]">
+            <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
+            <span className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-4 text-[length:var(--ps-fs-sm)]" style={{ borderColor: AMBAR, background: BG_AMBAR }}>
               <Upload size={16} /> {arquivo ? `${arquivo} · ${linhas.length} linha(s)` : "Escolher arquivo (.xlsx, .xls ou .csv)"}
               <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); }} data-testid="siga-arquivo" />
             </span>
@@ -105,12 +156,12 @@ export default function ImportarSigaPage() {
 
         {!!cab.length && (
           <section className={card} data-testid="siga-mapa">
-            <div className="mb-2 flex items-center text-[12px] font-semibold">2 · Colunas da planilha<AjudaCampo chave="pm.importacao.mapa" /></div>
+            <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">2 · Colunas da planilha<AjudaCampo chave="pm.importacao.mapa" /></div>
             <div className="grid gap-2 sm:grid-cols-3">
               {CAMPOS.map((c) => (
-                <label key={c.id} className="block text-[12px]">
-                  <span className="mb-0.5 flex items-center text-[#3D2314]/70">{c.rotulo}{c.obrigatorio ? " *" : ""}<AjudaCampo chave="pm.importacao.mapa" /></span>
-                  <select className="w-full rounded-lg border border-[#3D2314]/15 bg-white px-2 py-1.5 text-[13px]" value={mapa[c.id] ?? ""} data-testid={`siga-mapa-${c.id}`}
+                <label key={c.id} className="block text-[length:var(--ps-fs-xs)]">
+                  <span className="mb-0.5 flex items-center text-[color:var(--ps-texto-suave)]">{c.rotulo}{c.obrigatorio ? " *" : ""}<AjudaCampo chave="pm.importacao.mapa" /></span>
+                  <select className="w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)]" value={mapa[c.id] ?? ""} data-testid={`siga-mapa-${c.id}`}
                     onChange={(e) => setMapa((m) => ({ ...m, [c.id]: e.target.value === "" ? undefined : Number(e.target.value) }))}>
                     <option value="">— não tem —</option>
                     {cab.map((h, i) => <option key={i} value={i}>{h || `coluna ${i + 1}`}</option>)}
@@ -118,62 +169,57 @@ export default function ImportarSigaPage() {
                 </label>
               ))}
             </div>
-            {!!faltaObrigatorio.length && <div className="mt-2 text-[12.5px] text-[#791F1F]">Escolha a coluna de: {faltaObrigatorio.map((c) => c.rotulo).join(", ")}.</div>}
+            {!!faltaObrigatorio.length && <div className="mt-2 text-[length:var(--ps-fs-xs)]" style={{ color: TX_VERMELHO }}>Escolha a coluna de: {faltaObrigatorio.map((c) => c.rotulo).join(", ")}.</div>}
           </section>
         )}
 
         {sel && !faltaObrigatorio.length && (
           <section className={card} data-testid="siga-previa">
-            <div className="mb-2 flex items-center text-[12px] font-semibold">3 · Prévia<AjudaCampo chave="pm.importacao.previa" /></div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded-xl bg-[#E5F2E1] p-3"><div className="text-[11px] text-[#2F5A1F]">entram</div><div className="text-[22px] font-medium" data-testid="siga-n-entram">{sel.entra.length}</div></div>
-              <div className="rounded-xl bg-[#FAF7F2] p-3"><div className="text-[11px] text-[#3D2314]/60">ficam de fora</div><div className="text-[22px] font-medium" data-testid="siga-n-fora">{sel.fora.length}</div></div>
-              {conf && <div className="rounded-xl bg-[#FAF7F2] p-3"><div className="text-[11px] text-[#3D2314]/60">já estão no sistema</div><div className="text-[22px] font-medium" data-testid="siga-n-existem">{conf.ja_existem}</div></div>}
-              {conf && <div className="rounded-xl bg-[#FAEEDA] p-3"><div className="text-[11px] text-[#6B4A0E]">novos de verdade</div><div className="text-[22px] font-medium" data-testid="siga-n-novos">{conf.novos}</div></div>}
-            </div>
+            <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">3 · Prévia<AjudaCampo chave="pm.importacao.previa" /></div>
+            <FaixaKpi itens={kpisPrevia} />
             {!!sel.fora.length && (
               <div className="mt-2" data-testid="siga-fora-detalhe">
-                <ul className="text-[12.5px] text-[#3D2314]/70">
+                <ul className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                   {(Object.entries(porMotivo) as [Motivo, number][]).map(([m, n]) => <li key={m}>· {n} {MOTIVO_TEXTO[m]}</li>)}
                 </ul>
-                <div className="mt-2 overflow-x-auto rounded-xl border border-[#3D2314]/10">
-                  <table className="w-full text-[12.5px]">
-                    <thead className="bg-[#FAF7F2] text-left text-[11px] uppercase tracking-wider text-[#3D2314]/55"><tr><th className="px-2 py-1.5">Linha</th><th className="px-2">Nº do job</th><th className="px-2">Por que ficou de fora</th></tr></thead>
+                <div className="mt-2 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+                  <table className="w-full text-[length:var(--ps-fs-xs)]">
+                    <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Linha</th><th className="px-2">Nº do job</th><th className="px-2">Por que ficou de fora</th></tr></thead>
                     <tbody>
                       {sel.fora.slice(0, 12).map((f) => (
-                        <tr key={f.linha} className="border-t border-[#3D2314]/6 text-[#6B4A0E]"><td className="px-2 py-1">{f.linha}</td><td className="px-2">{f.numero ?? "—"}</td><td className="px-2">{MOTIVO_TEXTO[f.motivo]}</td></tr>
+                        <tr key={f.linha} className="border-t border-[color:var(--ps-borda)]" style={{ color: TX_AMBAR }}><td className="px-2 py-1">{f.linha}</td><td className="px-2">{f.numero ?? "—"}</td><td className="px-2">{MOTIVO_TEXTO[f.motivo]}</td></tr>
                       ))}
                     </tbody>
                   </table>
-                  {sel.fora.length > 12 && <div className="px-2 py-1 text-[11.5px] text-[#3D2314]/55">… e mais {sel.fora.length - 12} linha(s) fora</div>}
+                  {sel.fora.length > 12 && <div className="px-2 py-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">… e mais {sel.fora.length - 12} linha(s) fora</div>}
                 </div>
               </div>
             )}
-            <div className="mt-3 overflow-x-auto rounded-xl border border-[#3D2314]/10">
-              <table className="w-full text-[12.5px]">
-                <thead className="bg-[#FAF7F2] text-left text-[11px] uppercase tracking-wider text-[#3D2314]/55"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th></tr></thead>
+            <div className="mt-3 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+              <table className="w-full text-[length:var(--ps-fs-xs)]">
+                <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th></tr></thead>
                 <tbody>
                   {sel.entra.slice(0, 12).map((l) => (
-                    <tr key={l.numero} className="border-t border-[#3D2314]/6"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td></tr>
+                    <tr key={l.numero} className="border-t border-[color:var(--ps-borda)]"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td></tr>
                   ))}
                 </tbody>
               </table>
-              {sel.entra.length > 12 && <div className="px-2 py-1 text-[11.5px] text-[#3D2314]/55">… e mais {sel.entra.length - 12}</div>}
+              {sel.entra.length > 12 && <div className="px-2 py-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">… e mais {sel.entra.length - 12}</div>}
             </div>
             {conf && (
-              <div className="mt-3 space-y-1 text-[12.5px]" data-testid="siga-conferencia">
-                {!!conf.clientes_nao_encontrados?.length && <div className="flex gap-1.5 text-[#6B4A0E]"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Clientes não encontrados no cadastro (o job entra sem cliente): {conf.clientes_nao_encontrados.join(", ")}</div>}
-                {!!conf.responsaveis_nao_encontrados?.length && <div className="flex gap-1.5 text-[#6B4A0E]"><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Responsáveis sem usuário (fica o nome escrito): {conf.responsaveis_nao_encontrados.join(", ")}</div>}
-                {!!conf.pecas_nao_encontradas?.length && <div className="flex gap-1.5 text-[#3D2314]/60">Peças fora do catálogo (fica o texto): {conf.pecas_nao_encontradas.join(", ")}</div>}
+              <div className="mt-3 space-y-1 text-[length:var(--ps-fs-xs)]" data-testid="siga-conferencia">
+                {!!conf.clientes_nao_encontrados?.length && <div className="flex gap-1.5" style={{ color: TX_AMBAR }}><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Clientes não encontrados no cadastro (o job entra sem cliente): {conf.clientes_nao_encontrados.join(", ")}</div>}
+                {!!conf.responsaveis_nao_encontrados?.length && <div className="flex gap-1.5" style={{ color: TX_AMBAR }}><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Responsáveis sem usuário (fica o nome escrito): {conf.responsaveis_nao_encontrados.join(", ")}</div>}
+                {!!conf.pecas_nao_encontradas?.length && <div className="flex gap-1.5 text-[color:var(--ps-texto-suave)]">Peças fora do catálogo (fica o texto): {conf.pecas_nao_encontradas.join(", ")}</div>}
               </div>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
               <span className="inline-flex items-center">
-                <button className="rounded-xl border border-[#3D2314]/15 bg-white px-4 py-2 text-[13px] disabled:opacity-40" disabled={ocupado || !sel.entra.length} onClick={() => void chamar(false)} data-testid="siga-conferir">Conferir no sistema</button>
+                <button className="rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-2 text-[length:var(--ps-fs-sm)] disabled:opacity-40" disabled={ocupado || !sel.entra.length} onClick={() => void chamar(false)} data-testid="siga-conferir">Conferir no sistema</button>
                 <AjudaCampo chave="pm.importacao.conferir" />
               </span>
               <span className="inline-flex items-center">
-                <button className="rounded-xl bg-[#3D2314] px-4 py-2 text-[13px] font-medium text-white disabled:opacity-40" disabled={ocupado || !conf || !conf.novos || feito != null} onClick={() => void chamar(true)} data-testid="siga-importar">
+                <button className="rounded-xl px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium disabled:opacity-40" style={{ background: "var(--ps-estrutura)", color: "var(--ps-contraste, var(--ps-fundo))" }} disabled={ocupado || !conf || !conf.novos || feito != null} onClick={() => void chamar(true)} data-testid="siga-importar">
                   {conf ? `Importar ${conf.novos} job(s)` : "Importar"}
                 </button>
                 <AjudaCampo chave="pm.importacao.importar" />
@@ -182,47 +228,24 @@ export default function ImportarSigaPage() {
           </section>
         )}
 
-        {erro && <div className="rounded-xl bg-[#F7E1E1] px-3 py-2 text-[12.5px] text-[#791F1F]" data-testid="siga-erro">{erro}</div>}
+        {erro && <div className="rounded-xl px-3 py-2 text-[length:var(--ps-fs-xs)]" style={{ background: BG_VERMELHO, color: TX_VERMELHO }} data-testid="siga-erro">{erro}</div>}
         {feito != null && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#E5F2E1] px-4 py-3 text-[13.5px] text-[#2F5A1F]" data-testid="siga-feito">
+          <div className="flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-[length:var(--ps-fs-sm)]" style={{ background: BG_VERDE, color: TX_VERDE }} data-testid="siga-feito">
             <span className="flex items-center gap-1.5"><CheckCircle2 size={16} /> {feito} job(s) importado(s) do sistema anterior.</span>
             <Link href="/dashboard/pm/pauta" className="font-semibold underline">Abrir a Pauta</Link>
           </div>
         )}
 
-        <section className={card} data-testid="siga-historico">
-          <div className="mb-2 flex items-center text-[12px] font-semibold"><History size={13} className="mr-1.5 text-[#C8941A]" />Histórico de importações<AjudaCampo chave="pm.importacao.historico" /></div>
-          {historico.length === 0 ? (
-            <div className="text-[12.5px] text-[#3D2314]/55">Nenhuma importação registrada nesta empresa ainda.</div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-[#3D2314]/10">
-              <table className="w-full text-[12.5px]">
-                <thead className="bg-[#FAF7F2] text-left text-[11px] uppercase tracking-wider text-[#3D2314]/55">
-                  <tr><th className="px-2 py-1.5">Quando</th><th className="px-2">Quem</th><th className="px-2 text-right">Linhas</th><th className="px-2 text-right">Novos</th><th className="px-2 text-right">Já existiam</th><th className="px-2 text-right">Importados</th><th className="px-2">Pendências</th></tr>
-                </thead>
-                <tbody>
-                  {historico.map((h) => (
-                    <tr key={h.id} className="border-t border-[#3D2314]/6">
-                      <td className="px-2 py-1 whitespace-nowrap">{dataHoraBR(h.importado_em)}</td>
-                      <td className="px-2">{h.importado_por_nome ?? "—"}</td>
-                      <td className="px-2 text-right">{h.total}</td>
-                      <td className="px-2 text-right">{h.novos}</td>
-                      <td className="px-2 text-right text-[#3D2314]/60">{h.ja_existem}</td>
-                      <td className="px-2 text-right font-medium text-[#2F5A1F]">{h.gravados}</td>
-                      <td className="px-2 text-[#6B4A0E]">
-                        {h.n_clientes_nao_encontrados > 0 ? `${h.n_clientes_nao_encontrados} s/ cliente` : ""}
-                        {h.n_clientes_nao_encontrados > 0 && h.n_responsaveis_nao_encontrados > 0 ? " · " : ""}
-                        {h.n_responsaveis_nao_encontrados > 0 ? `${h.n_responsaveis_nao_encontrados} s/ resp.` : ""}
-                        {h.n_clientes_nao_encontrados === 0 && h.n_responsaveis_nao_encontrados === 0 ? "—" : ""}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <section data-testid="siga-historico">
+          <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold"><History size={13} className="mr-1.5 text-[color:var(--ps-destaque)]" />Histórico de importações<AjudaCampo chave="pm.importacao.historico" /></div>
+          <TabelaPremium
+            colunas={colsHistorico}
+            linhas={historico}
+            chaveLinha={(h) => h.id}
+            vazio={<EstadoVazio titulo="Nenhuma importação ainda" descricao="Quando você importar uma planilha, o registro de cada importação aparece aqui." icone={<History size={28} strokeWidth={1.75} />} />}
+          />
         </section>
       </div>
-    </div>
+    </PaginaPremium>
   );
 }

@@ -6,13 +6,13 @@
 import { useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'
-const TEXTM = '#6b5444'
-const GREEN = '#1F5A1F'
-const RED = '#7A1F1F'
+const ESPRESSO = 'var(--ps-estrutura)'
+const OFFWHITE = 'var(--ps-fundo)'
+const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'
+const TEXTM = 'var(--ps-texto-suave)'
+const GREEN = 'var(--ps-verde)'
+const RED = 'var(--ps-vermelho)'
 
 import { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, hoje, type Tarefa, type TarefaTipo, type TarefaSituacao, type LeadRef } from '@/lib/pm/tarefas'
 export { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, SELECT_TAREFA } from '@/lib/pm/tarefas'
@@ -85,7 +85,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
               {ordenadas.map((t) => {
                 const tp = tipoTarefa(t.tipo)
                 return (
-                  <div key={t.id} data-testid={`tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: t.situacao === 'a_fazer' ? '#fff' : OFFWHITE, opacity: t.situacao === 'cancelada' ? 0.6 : 1 }}>
+                  <div key={t.id} data-testid={`tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: t.situacao === 'a_fazer' ? 'var(--ps-superficie)' : OFFWHITE, opacity: t.situacao === 'cancelada' ? 0.6 : 1 }}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
                       <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
                       <span style={{ marginLeft: 'auto', fontSize: 11.5, color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
@@ -120,7 +120,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
             {TIPOS_TAREFA.map((t) => (
               <button key={t.v} type="button" onClick={() => setTipo(t.v)} data-testid={`tarefa-tipo-${t.v}`}
-                style={{ ...mini(tipo === t.v ? DOURADO : TEXTM), background: tipo === t.v ? '#FBF3DE' : '#fff' }}>{t.i} {t.l}</button>
+                style={{ ...mini(tipo === t.v ? DOURADO : TEXTM), background: tipo === t.v ? 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))' : 'var(--ps-superficie)' }}>{t.i} {t.l}</button>
             ))}
           </div>
           <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="O que precisa ser feito (ex.: ligar para apresentar a proposta)"
@@ -164,7 +164,7 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
             const tp = tipoTarefa(t.tipo); const l = t.lead_id ? leads[t.lead_id] : undefined
             const wa = whatsappHref(l?.contato_telefone)
             return (
-              <div key={t.id} data-testid={`minha-tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: '#fff' }}>
+              <div key={t.id} data-testid={`minha-tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: 'var(--ps-superficie)' }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
                   <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
                   <span style={{ marginLeft: 'auto', fontSize: 11.5, color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
@@ -184,10 +184,10 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
 }
 
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(30,20,10,.45)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
-const card: CSSProperties = { background: '#fff', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px rgba(0,0,0,.2)' }
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 38, background: '#fff', color: ESPRESSO, boxSizing: 'border-box' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px rgba(0,0,0,.2)' }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 38, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'grid', gap: 3, fontSize: 11.5, color: TEXTM }
-const pri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontWeight: 700 }
-const ghost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 9, padding: '6px 10px', cursor: 'pointer' }
-const waBtn: CSSProperties = { fontSize: 11.5, fontWeight: 700, color: '#fff', background: '#1F7A3A', borderRadius: 7, padding: '3px 8px', textDecoration: 'none' }
-const mini = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: '#fff', borderRadius: 7, padding: '3px 8px', fontSize: 11.5, cursor: 'pointer', fontWeight: 600 })
+const pri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontWeight: 700 }
+const ghost: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 9, padding: '6px 10px', cursor: 'pointer' }
+const waBtn: CSSProperties = { fontSize: 11.5, fontWeight: 700, color: 'var(--ps-contraste)', background: GREEN, borderRadius: 7, padding: '3px 8px', textDecoration: 'none' }
+const mini = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '3px 8px', fontSize: 11.5, cursor: 'pointer', fontWeight: 600 })
