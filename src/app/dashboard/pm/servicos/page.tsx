@@ -4,7 +4,7 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks } from 'lucide-react'
+import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
@@ -328,7 +328,7 @@ function SelectConfig({ lista, opcoes, value, onChange, onGerenciar }: {
         {value && !lst.some(o => o.valor === value) && <option value={value}>{value}</option>}
         {lst.map(o => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
       </select>
-      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" style={{ ...btnSec, padding: '0 10px' }}>⚙️</button>
+      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" aria-label="Gerenciar opções" style={{ ...btnSec, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Settings size={14} strokeWidth={1.75} aria-hidden /></button>
     </div>
   )
 }
@@ -402,7 +402,7 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
               <input value={o.rotulo} onChange={e => patch(o.id, { rotulo: e.target.value })} onBlur={() => void salvar(o)} style={inp} />
               <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
               <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? 'var(--ps-verde)' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
             </div>
           )
         })}
@@ -484,7 +484,7 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
               <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
             </span>
             <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
-            <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" style={{ ...btnSec, borderColor: RED, color: RED }}>✕</button>
+            <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
           </div>
         ))}
         {!carregando && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem etapas — adicione a primeira (ex.: Briefing).</div>}
