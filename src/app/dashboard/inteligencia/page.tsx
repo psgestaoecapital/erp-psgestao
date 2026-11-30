@@ -123,7 +123,7 @@ function Hub() {
       <div style={{ background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
         <div style={{ maxWidth: 460, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
           <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><BarChart3 size={24} aria-hidden /></div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 600, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
           <p style={{ fontSize: 13, color: MUT, lineHeight: 1.5, margin: 0 }}>
             A Análise de dados é <strong style={{ color: ESP }}>por empresa</strong>. No <strong style={{ color: ESP }}>seletor de empresa, no topo da tela</strong>, escolha uma empresa específica — não funciona com o consolidado nem com um grupo.
           </p>
@@ -137,11 +137,11 @@ function Hub() {
 
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Análise de dados</h1>
+            <h1 style={{ fontSize: 28, fontWeight: 600, color: ESP, margin: '2px 0 0' }}>Análise de dados</h1>
             <AjudaCampo chave="bi.hub_como_funciona" rota="/dashboard/inteligencia" />
           </div>
           <p style={{ fontSize: 13, color: MUT, margin: '4px 0 0' }}>{cfg.subtitulo}</p>

@@ -4,16 +4,19 @@
 // (publicação − antecedência da peça) — a conta que vale é a do banco. Celular: tela cheia; computador: janela central.
 
 import { useMemo, useRef, useState } from "react";
-import { X, Sparkles, CalendarClock } from "lucide-react";
+import { X, Sparkles, CalendarClock, ListChecks } from "lucide-react";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { supabase } from "@/lib/supabase";
 import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import { STATUS_POST, dataBR, deInputLocal, paraInputLocal, prazoDoPost, redesInvalidas, type StatusPost } from "@/lib/pm/social";
 
+export type LegendaRede = { texto: string; hashtags: string };
 export type Post = {
   id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string | null; redes: string[];
   servico_id: string | null; arte: string | null; texto_arte: string | null; legenda: string | null; hashtags: string | null;
   responsavel_id: string | null; status: StatusPost; job_id: string | null; ordem: number;
+  // legendas por rede geradas pela IA (PRIORIDADE 04/07 · fatia 2): ficam salvas no post para não se perderem ao fechar
+  legendas_por_rede?: Record<string, LegendaRede> | null;
 };
 export type Opcao = { valor: string; rotulo: string };
 export type Peca = { id: string; nome: string; antecedencia_dias: number | null };
@@ -23,7 +26,7 @@ export type PostRascunho = Omit<Post, "id" | "planejamento_id" | "cliente_id" | 
 const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2.5 text-[14px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
 const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
 
-export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada" });
+export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada", legendas_por_rede: null });
 
 export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyId, clienteId, onCancelar, onSalvar, onGerarJob }: {
   inicial: PostRascunho; redes: Opcao[]; pecas: Peca[]; usuarios: Usuario[]; busy: boolean; erro: string | null;
@@ -36,14 +39,54 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   const [f, setF] = useState<PostRascunho>(inicial);
   // Gerar legenda por rede (PRIORIDADE 04/07): a IA escreve chamada + hashtags no tom de voz do kit da marca, por rede.
   // Fica em estado próprio (não mexe no post até a pessoa clicar "Usar nesta legenda") e é editável antes da aprovação.
-  type LegendaRede = { texto: string; hashtags: string };
-  const [legGer, setLegGer] = useState<Record<string, LegendaRede>>({});
+  // Fatia 2: as legendas geradas ficam SALVAS no post (coluna legendas_por_rede), então iniciam com o que já tinha.
+  const [legGer, setLegGer] = useState<Record<string, LegendaRede>>(inicial.legendas_por_rede ?? {});
   const [gerando, setGerando] = useState(false);
   const [avisoLeg, setAvisoLeg] = useState<string | null>(null);
   // Início da sessão de IA na tela (quando as legendas aparecem). Vira hora do job quando a pessoa usa a legenda
   // (a9d6ca83): registrarSessaoIA é fire-and-forget e só registra quando há job.
   const legInicio = useRef<string | null>(null);
   const podeGerarLegenda = !!companyId && !!clienteId && f.redes.length > 0 && f.assunto.trim().length > 0;
+
+  // Conferir peça (PRIORIDADE 05/07): antes de ir para aprovação, confere o TEXTO da legenda contra o kit da marca e a
+  // escrita — determinísticos (termos proibidos/obrigatórios, dado pessoal) + ortografia (IA). Devolve a lista do que
+  // corrigir, SEM bloquear: a pessoa decide. A conferência de imagem (logo, cores) fica para outra fatia.
+  type Apontamento = { tipo: string; mensagem: string };
+  const [apontamentos, setApontamentos] = useState<Apontamento[] | null>(null);
+  const [conferindo, setConferindo] = useState(false);
+  const [avisoConf, setAvisoConf] = useState<string | null>(null);
+  const textoDaPeca = `${(f.legenda ?? "").trim()} ${(f.hashtags ?? "").trim()}`.trim();
+  const podeConferir = !!companyId && !!clienteId && textoDaPeca.length > 0;
+
+  async function conferirPeca() {
+    if (!companyId || !clienteId || conferindo || !textoDaPeca) return;
+    setConferindo(true); setAvisoConf(null); setApontamentos(null);
+    const inicio = new Date().toISOString(); // sessão de IA da conferência (a9d6ca83): início → fim vira hora do job
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) { setAvisoConf("Sessão expirada — entre de novo para conferir a peça."); return; }
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+      // determinístico (sem custo) + ortografia (IA) em paralelo; a ortografia pode estar pausada/desativada — não bloqueia
+      const [detRes, ortRes] = await Promise.all([
+        fetch("/api/pm/conferir-texto", { method: "POST", headers, body: JSON.stringify({ companyId, clienteId, texto: textoDaPeca }) }),
+        fetch("/api/pm/conferir-texto/ortografia", { method: "POST", headers, body: JSON.stringify({ companyId, texto: textoDaPeca }) }),
+      ]);
+      const det = await detRes.json().catch(() => ({ ok: false }));
+      const ort = await ortRes.json().catch(() => ({ ok: false }));
+      if (!det?.ok) { setAvisoConf(det?.erro || "Não consegui conferir a peça agora. Tente de novo."); return; }
+      const lista: Apontamento[] = [...(det.apontamentos ?? [])];
+      if (ort?.ok) lista.push(...(ort.apontamentos ?? []));
+      else if (ort?.aviso) setAvisoConf(ort.aviso);
+      setApontamentos(lista);
+      // registra o tempo da conferência no job (só quando há job; fire-and-forget, nunca atrapalha)
+      if (companyId && f.job_id) void registrarSessaoIA({ companyId, jobId: f.job_id, tipo: "conferencia", inicioEm: inicio, fimEm: new Date().toISOString() });
+    } catch {
+      setAvisoConf("Não consegui conferir a peça agora. Tente de novo.");
+    } finally {
+      setConferindo(false);
+    }
+  }
 
   async function gerarLegenda() {
     if (!companyId || !clienteId || gerando) return;
@@ -202,6 +245,30 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
                   </div>
                 )}
               </div>
+
+              {/* Conferir peça (PRIORIDADE 05/07): lista o que corrigir no texto antes de ir ao cliente, sem bloquear. */}
+              <div className="rounded-xl border border-[#3D2314]/12 bg-[#FBFAF7] p-3" data-testid="post-conferir-peca">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[#3D2314]">Conferir peça</span>
+                  <button type="button" disabled={!podeConferir || conferindo} onClick={() => void conferirPeca()}
+                    title={!companyId || !clienteId ? "Abra o post por um planejamento com cliente" : !textoDaPeca ? "Escreva a legenda antes de conferir" : undefined}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#3D2314]/20 bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#3D2314] disabled:opacity-40" data-testid="post-conferir-botao">
+                    <ListChecks size={13} /> {conferindo ? "Conferindo…" : "Conferir peça"}
+                  </button>
+                </div>
+                <p className="mt-1 text-[11.5px] text-[#3D2314]/55">Confere ortografia, termos proibidos/obrigatórios da marca e dado pessoal na legenda. A lista é só um aviso — você decide o que corrigir.</p>
+                {avisoConf && <div className="mt-2 rounded-lg border border-[#C8941A]/30 bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-conferir-aviso">{avisoConf}</div>}
+                {apontamentos && (apontamentos.length === 0
+                  ? <div className="mt-2 rounded-lg border border-[#2F5A1F]/25 bg-[#EDF5E8] px-2.5 py-1.5 text-[12px] text-[#2F5A1F]" data-testid="post-conferir-ok">Nada a corrigir no texto — a peça está pronta para seguir.</div>
+                  : <ul className="mt-2 space-y-1.5" data-testid="post-conferir-lista">
+                      {apontamentos.map((a, i) => (
+                        <li key={i} className="flex items-start gap-2 rounded-lg border border-[#791F1F]/20 bg-[#FBEAEA] px-2.5 py-1.5 text-[12px] text-[#791F1F]" data-testid="post-conferir-item">
+                          <span className="mt-[2px] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#791F1F]/70">{a.tipo === "ortografia" ? "escrita" : a.tipo === "termo_proibido" ? "termo" : a.tipo === "termo_obrigatorio" ? "falta" : a.tipo === "dado_pessoal" ? "dado pessoal" : a.tipo}</span>
+                          <span>{a.mensagem}</span>
+                        </li>
+                      ))}
+                    </ul>)}
+              </div>
             </div>
           </div>
           {erro && <div className="rounded-xl border border-[#791F1F]/25 bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#791F1F]" data-testid="post-erro">{erro}</div>}
@@ -215,7 +282,7 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               Gerar job{alterado ? " (salve antes)" : ""}
             </button>
           )}
-          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim() })} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
+          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim(), legendas_por_rede: Object.keys(legGer).length ? legGer : (f.legendas_por_rede ?? null) })} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
         </div>
       </div>
     </div>

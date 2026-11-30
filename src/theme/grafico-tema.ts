@@ -3,15 +3,15 @@
 // PS pega as séries aqui, nunca hex solto — assim a personalização do usuário recolore os gráficos automaticamente.
 import { UI_PADRAO_DEFAULT } from './ui-padrao'
 
-// Lê --ps-grafico-N do <html>; fora do browser (SSR) ou sem a variável, cai no default (= seed).
+// Devolve as séries como referência ao token (`var(--ps-grafico-N, <seed>)`), nunca a cor já resolvida.
+// Antes resolvíamos o token com getComputedStyle e devolvíamos o hex; o Recharts então gravava esse hex no
+// `style` inline da legenda/tooltip e a tela aparecia com cor cravada no DOM (reauditoria 30/11, cores que
+// "subiram" em produção). Mantendo `var(--ps-grafico-N)` o navegador resolve ao vivo (a personalização do
+// usuário recolore sozinha), o SSR e o cliente devolvem o mesmo valor (sem mismatch de hidratação) e o DOM
+// nunca mostra hex. O seed vai como fallback DENTRO do var(), caso a variável ainda não esteja publicada.
 export function coresGrafico(): string[] {
   const fallback = UI_PADRAO_DEFAULT.cores.graficos
-  if (typeof document === 'undefined' || typeof window === 'undefined') return fallback
-  const cs = window.getComputedStyle(document.documentElement)
-  return fallback.map((cor, i) => {
-    const v = cs.getPropertyValue(`--ps-grafico-${i + 1}`).trim()
-    return v || cor
-  })
+  return fallback.map((cor, i) => `var(--ps-grafico-${i + 1}, ${cor})`)
 }
 
 // Cor de uma série pelo índice (cicla se passar de 8).

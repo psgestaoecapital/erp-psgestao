@@ -1,6 +1,7 @@
 import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
+import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -194,8 +195,12 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
     if (rt.finalidadeEmissao != null) p.finalidade_emissao = rt.finalidadeEmissao
     if (rt.consumidorFinal != null) p.consumidor_final = rt.consumidorFinal
     if (rt.indicadorDestinatario != null) p.indicador_destinatario = rt.indicadorDestinatario
-    if (rt.ibsCbsCst != null && String(rt.ibsCbsCst).trim() !== '') p.ibs_cbs_situacao_tributaria = String(rt.ibsCbsCst).trim()
-    if (rt.ibsCbsClassifTrib != null && String(rt.ibsCbsClassifTrib).trim() !== '') p.ibs_cbs_classificacao_tributaria = String(rt.ibsCbsClassifTrib).trim()
+    // REGRA ÚNICA (Troian · gIBSCBS exige CST antes de cClassTrib): a classificação NUNCA vai sem o CST. Rede
+    // universal — vale para TODO caminho de emissão (tela/OS/receber) que serializa aqui. Deriva o CST do par de
+    // tributação integral (000001 ↔ 000) quando falta; classificação diferente sem CST → não envia a classificação.
+    { const par = resolverCstClassifIbsCbs(rt.ibsCbsCst, rt.ibsCbsClassifTrib)
+      if (par.cst != null && par.cst !== '') p.ibs_cbs_situacao_tributaria = par.cst
+      if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
   }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o
