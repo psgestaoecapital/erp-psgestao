@@ -272,7 +272,7 @@ export default function BotSlackPage() {
                 onClick={() => toggleConectado(ev.key)} disabled={busy}
                 style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DESTAQUE : 'color-mix(in srgb, var(--ps-texto-suave) 30%, transparent)', transition: 'background .15s' }}
               >
-                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left .15s' }} />
+                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'var(--ps-contraste, var(--ps-fundo))', transition: 'left .15s' }} />
               </button>
             </div>
           ))}
@@ -369,7 +369,7 @@ export default function BotSlackPage() {
       )}
 
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', fontSize: 'var(--ps-fs-sm)', boxShadow: 'var(--ps-sombra)', maxWidth: 'calc(100vw - 32px)', zIndex: 80 }}>
+        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', fontSize: 'var(--ps-fs-sm)', boxShadow: 'var(--ps-sombra)', maxWidth: 'calc(100vw - 32px)', zIndex: 80 }}>
           {toast}
         </div>
       )}
@@ -380,8 +380,8 @@ export default function BotSlackPage() {
 const card: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 18, marginTop: 'var(--ps-space-4)' }
 const label: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', marginBottom: 6, color: TEXTO }
 const input: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', fontSize: 'var(--ps-fs-base)', background: FUNDO, color: TEXTO, boxSizing: 'border-box' }
-const btn: CSSProperties = { padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: ESTRUT, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-base)', cursor: 'pointer', width: '100%' }
+const btn: CSSProperties = { padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-base)', cursor: 'pointer', width: '100%' }
 const btnGhost: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
-const btnDelSolido: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: VERMELHO, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
+const btnDelSolido: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }
