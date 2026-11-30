@@ -77,27 +77,27 @@ export function Cronometro({ empresa, userId, jobs, jobFixo, onMudou }: {
   const segundos = aberto ? (agora - new Date(aberto.inicio_em).getTime()) / 1000 : 0;
   const nesteJob = !!aberto && !!jobFixo && aberto.job_id === jobFixo.id;
   return (
-    <div className="rounded-xl border border-[#3D2314]/10 bg-gradient-to-br from-[#3D2314] to-[#5A3620] p-3 text-white" data-testid="cronometro">
+    <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-gradient-to-br from-[var(--ps-estrutura)] to-[color-mix(in_srgb,var(--ps-estrutura)_80%,var(--ps-destaque))] p-3 text-white" data-testid="cronometro">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-white/60"><Timer size={12} /> Cronômetro</div>
-          <div className="font-mono text-[26px] leading-tight tabular-nums" data-testid="cronometro-tempo">{relogio(segundos)}</div>
-          <div className="truncate text-[12px] text-white/70" data-testid="cronometro-job">{aberto ? (nomeJob || "job") : "parado"}</div>
+          <div className="flex items-center gap-1 text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-white/60"><Timer size={12} /> Cronômetro</div>
+          <div className="font-mono text-[length:var(--ps-fs-xl)] leading-tight tabular-nums" data-testid="cronometro-tempo">{relogio(segundos)}</div>
+          <div className="truncate text-[length:var(--ps-fs-xs)] text-white/70" data-testid="cronometro-job">{aberto ? (nomeJob || "job") : "parado"}</div>
         </div>
         {aberto && (!jobFixo || nesteJob)
-          ? <button className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8941A] px-3 py-2 text-[13px] font-medium text-[#3D2314] disabled:opacity-50" disabled={ocupado} onClick={() => void parar()} data-testid="cronometro-parar"><Square size={14} /> Parar</button>
-          : <button className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[13px] font-medium text-[#3D2314] disabled:opacity-50" disabled={ocupado || (!jobFixo && !jobSel)} onClick={() => void iniciar()} data-testid="cronometro-iniciar"><Play size={14} /> {aberto ? "Trocar para este job" : "Iniciar"}</button>}
+          ? <button className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ps-destaque)] px-3 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-texto)] disabled:opacity-50" disabled={ocupado} onClick={() => void parar()} data-testid="cronometro-parar"><Square size={14} /> Parar</button>
+          : <button className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-texto)] disabled:opacity-50" disabled={ocupado || (!jobFixo && !jobSel)} onClick={() => void iniciar()} data-testid="cronometro-iniciar"><Play size={14} /> {aberto ? "Trocar para este job" : "Iniciar"}</button>}
       </div>
       {!jobFixo && !aberto && (
-        <label className="mt-2 block text-[11.5px] text-white/80">
+        <label className="mt-2 block text-[length:var(--ps-fs-xs)] text-white/80">
           <span className="mb-1 flex items-center">Job<AjudaCampo chave="pm.dia.cronometro.job" /></span>
-          <select className="w-full rounded-lg border-0 bg-white/95 px-2.5 py-2 text-[13px] text-[#3D2314]" value={jobSel} onChange={(e) => setJobSel(e.target.value)} data-testid="cronometro-job-select">
+          <select className="w-full rounded-lg border-0 bg-white/95 px-2.5 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" value={jobSel} onChange={(e) => setJobSel(e.target.value)} data-testid="cronometro-job-select">
             <option value="">escolha o job…</option>
             {(jobs ?? []).map((j) => <option key={j.id} value={j.id}>{j.codigo} · {j.titulo}</option>)}
           </select>
         </label>
       )}
-      {msg && <div className="mt-2 rounded-md bg-white/10 px-2 py-1 text-[12px]" data-testid="cronometro-msg">{msg}</div>}
+      {msg && <div className="mt-2 rounded-md bg-white/10 px-2 py-1 text-[length:var(--ps-fs-xs)]" data-testid="cronometro-msg">{msg}</div>}
     </div>
   );
 }

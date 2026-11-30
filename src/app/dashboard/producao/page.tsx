@@ -8,22 +8,33 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
 
-// Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO  = '#C8941A'
-const BORDA    = '#E7DED3'
-const TEXTM    = '#6b5444'
-const TEXTD    = '#9a8e80'
-const GREEN    = '#1F5A1F'
-const YELLOW   = '#7A5A0F'
-const RED      = '#7A1F1F'
+// Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
+// fallback só de segurança. Troca de fundo bege por superfície única e habilita
+// o modo escuro (os tokens escuros entram sozinhos pelo conjunto Escuro).
+const ESPRESSO = 'var(--ps-texto, #2A1E16)'
+const OFFWHITE = 'var(--ps-superficie, #FFFFFF)'
+const DOURADO  = 'var(--ps-destaque, #C8941A)'
+const BORDA    = 'var(--ps-borda, #E7DED3)'
+const TEXTM    = 'var(--ps-texto-suave, #6B5D50)'
+const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
+const GREEN    = 'var(--ps-verde, #1F5A1F)'
+const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
+const RED      = 'var(--ps-vermelho, #7A1F1F)'
+// Tinta de aviso derivada do token (RD-106, padrão color-mix do #6693): sem cor cravada —
+// acompanha a Aparência do usuário e o modo escuro.
+const AVISO_BG     = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
+const AVISO_BORDA  = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+// Borda do botão de ação destrutiva derivada do token vermelho (mesmo padrão color-mix do aviso): sem cor cravada.
+const PERIGO_BORDA = 'color-mix(in srgb, var(--ps-vermelho) 45%, var(--ps-superficie))'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -63,21 +74,31 @@ type Tarefa = {
   horas_estimadas: number | null; horas_realizadas: number | null
 }
 
+// Tintas do semáforo de status derivadas dos tokens (RD-106, color-mix padrão do #6693): sem cor cravada,
+// acompanham a Aparência do usuário e o modo escuro. O comentário ao lado mostra a cor fixa que substituem.
+const TINTA_NEUTRA  = 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))'    // era #F0E9DE
+const TINTA_AMARELA = 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))'  // era #FFF3D6
+const TINTA_AMBAR   = 'color-mix(in srgb, var(--ps-amarelo) 28%, var(--ps-superficie))'  // era #FCE9C2
+const TINTA_VERDE   = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'    // era #DCEFD7
+const TINTA_PUBLIC  = 'var(--ps-borda, #E7DED3)'                                          // era #E7DED3 (= borda)
+const TINTA_EXTRA   = 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' // era #FBE4D8
+const TINTA_HOVER   = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' // era #F3E9D8
+
 // Status das ETAPAS do job (agency_tarefas). Sem trava — a equipe começa a usar agora.
 const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'pendente',     l: 'A fazer',     bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_andamento', l: 'Fazendo',     bg: '#FFF3D6', fg: YELLOW },
-  { v: 'concluida',    l: 'Concluída',   bg: '#DCEFD7', fg: GREEN },
+  { v: 'pendente',     l: 'A fazer',     bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_andamento', l: 'Fazendo',     bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'concluida',    l: 'Concluída',   bg: TINTA_VERDE, fg: GREEN },
 ]
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: '#FFF3D6', fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: '#FCE9C2', fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: '#DCEFD7', fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: '#E7DED3', fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -464,38 +485,43 @@ function ProducaoPageInner() {
     <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
   )
 
-  return (
-    <div className="min-h-screen p-4" style={{ background: OFFWHITE, color: ESPRESSO }}>
-      {/* HEADER */}
-      <header className="flex items-center justify-between gap-3 flex-wrap mb-4">
-        <div>
-          <h1 className="text-xl font-bold">🎨 Workspace · Produção & Marketing</h1>
-          <p className="text-sm" style={{ color: TEXTM }}>Clientes, jobs, kanban e timesheet da agência.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={sel}
-            onChange={(e) => {
-              setSel(e.target.value)
-              if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
-            }}
-            style={selEmp}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
-            ))}
-          </select>
-          <a href="/dashboard" style={btnLink}>← Dashboard</a>
-        </div>
-      </header>
+  // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
+  const acoesTopo = (
+    <div className="flex items-center gap-2">
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value)
+          if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
+        }}
+        style={selEmp}
+        aria-label="Empresa"
+      >
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
+        ))}
+      </select>
+      <AjudaCampo chave="pm.jobs.empresa" />
+      <a href="/dashboard" style={btnLink}><ArrowLeft size={14} aria-hidden /> Dashboard</a>
+    </div>
+  )
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        <Kpi titulo="Clientes ativos" valor={String(metrics.clientes)} ajuda="pm.jobs.kpi_clientes_ativos" />
-        <Kpi titulo="Jobs em andamento" valor={String(metrics.jobs_ativos)} ajuda="pm.jobs.kpi_jobs_andamento" />
-        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`} ajuda="pm.jobs.kpi_horas_mes" />
-        <Kpi titulo="Receita recorrente (fees)" valor={brl(metrics.receita_mes)} destaque ajuda="pm.jobs.kpi_receita_fees" />
-      </div>
+  return (
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+      acaoPrincipal={acoesTopo}
+    >
+      {/* KPIs — faixa do kit (RD-106). Fonte única = fn_pm_bi_kpis (RD-38, #6631): mesmo número do BI da Agência. */}
+      <FaixaKpi
+        carregando={loading}
+        itens={[
+          { rotulo: 'Clientes ativos', valor: String(metrics.clientes), ajudaChave: 'pm.jobs.kpi_clientes_ativos' },
+          { rotulo: 'Jobs em andamento', valor: String(metrics.jobs_ativos), ajudaChave: 'pm.jobs.kpi_jobs_andamento' },
+          { rotulo: 'Horas no mês', valor: `${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`, ajudaChave: 'pm.jobs.kpi_horas_mes' },
+          { rotulo: 'Receita recorrente (fees)', valor: brl(metrics.receita_mes), ajudaChave: 'pm.jobs.kpi_receita_fees' },
+        ]}
+      />
 
       {/* TABS */}
       <nav style={tabBar}>
@@ -596,6 +622,17 @@ function ProducaoPageInner() {
               💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
+          {editId ? (
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
+                <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
+              </summary>
+              <MarcaDoCliente clienteId={editId} />
+            </details>
+          ) : (
+            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
@@ -625,7 +662,7 @@ function ProducaoPageInner() {
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
             {previaContratado && (
-              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: `1px solid #E7C96A`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
                 <AjudaCampo chave="pm.producao.alerta_contratado" />
@@ -639,7 +676,7 @@ function ProducaoPageInner() {
                 style={{ ...inp, fontSize: 15, resize: 'vertical' }} />
             </label>
             {dataNoTitulo((form.titulo as string) ?? '') && (
-              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
               </div>
@@ -652,13 +689,13 @@ function ProducaoPageInner() {
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
           {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
             </div>
@@ -813,7 +850,7 @@ function ProducaoPageInner() {
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -845,7 +882,7 @@ function KanbanBoard({
   const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: '#FBE4D8', fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1208,21 +1245,13 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Kpi({ titulo, valor, destaque, ajuda }: { titulo: string; valor: string; destaque?: boolean; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? DOURADO : ESPRESSO, marginTop: 4 }}>{valor}</div>
-    </div>
-  )
-}
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div style={overlay}>
       <div style={card}>
         <div style={head}>
           <h2 style={{ fontSize: 18, fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
-          <button onClick={onClose} style={closeBtn} aria-label="Fechar">✕</button>
+          <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
         {children}
       </div>
@@ -1263,7 +1292,7 @@ function FiltroBarra({ children, onLimpar }: { children: React.ReactNode; onLimp
     <div style={filtroBarra}>
       {children}
       {onLimpar && (
-        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros">✕ Limpar</button>
+        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros"><X size={13} aria-hidden /> Limpar</button>
       )}
     </div>
   )
@@ -1279,7 +1308,7 @@ function BuscaCampo({ chave, valor, on, placeholder }: { chave: string; valor: s
 }
 function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
+    <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
       <p style={{ fontWeight: 600, color: ESPRESSO, margin: 0 }}>{titulo}</p>
       <p style={{ fontSize: 13, color: TEXTM, marginTop: 6 }}>{sub}</p>
     </div>
@@ -1294,13 +1323,14 @@ function Td({ children, align }: { children: React.ReactNode; align?: 'left' | '
 
 // ─── estilos ──────────────────────────────────────────────────
 const selEmp: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, color: ESPRESSO,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, color: ESPRESSO,
   borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
-  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: '#fff',
+  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: OFFWHITE,
 }
 const tabBar: CSSProperties = {
   display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${BORDA}`,
@@ -1327,7 +1357,7 @@ const col: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 6,
   maxHeight: 'calc(100vh - 320px)',
 }
-const colHover: CSSProperties = { background: '#F3E9D8', borderColor: DOURADO }
+const colHover: CSSProperties = { background: TINTA_HOVER, borderColor: DOURADO }
 const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
@@ -1341,19 +1371,19 @@ const etapaChip: CSSProperties = {
   fontSize: 11, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
 }
 const kanbanCard: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
   padding: 10, userSelect: 'none', transition: 'opacity .15s',
 }
 const moverSel: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, borderRadius: 6,
-  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: '#fff',
+  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: OFFWHITE,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const emptyHint: CSSProperties = {
   textAlign: 'center', color: TEXTM, fontSize: 12, opacity: 0.6, padding: '12px 0',
 }
 const tableWrap: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
 }
 const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 }
 const overlay: CSSProperties = {
@@ -1361,56 +1391,57 @@ const overlay: CSSProperties = {
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
   padding: 16, zIndex: 50, overflow: 'auto',
 }
-const card: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
+const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
-const closeBtn: CSSProperties = { border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', minWidth: 44, minHeight: 44 }
+const closeBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', color: ESPRESSO, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
 const inp: CSSProperties = {
   border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13,
-  minHeight: 40, background: '#fff', color: ESPRESSO,
+  minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {
-  border: 'none', background: DOURADO, color: '#fff', borderRadius: 10,
+  border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', fontWeight: 600, minHeight: 44,
 }
 const btnGhost: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', minHeight: 44, color: ESPRESSO,
 }
 const btnSec: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: '#fff', color: '#9A1F1F',
+  border: `1px solid ${PERIGO_BORDA}`, background: OFFWHITE, color: RED,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
   position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
-  background: ESPRESSO, color: '#fff', padding: '10px 16px', borderRadius: 10,
+  background: ESPRESSO, color: OFFWHITE, padding: '10px 16px', borderRadius: 10,
   fontSize: 13, zIndex: 60, maxWidth: '90vw',
 }
 const filtroBarra: CSSProperties = {
   display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
   gap: 10, alignItems: 'end', marginBottom: 12,
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
 }
 const filtroLimpar: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 5,
   border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
   borderRadius: 8, padding: '8px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40,
 }
 const statusChip: CSSProperties = {
   fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
-const statusOk: CSSProperties = { background: '#DCEFD7', color: GREEN }
-const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
-const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
+const statusOk: CSSProperties = { background: TINTA_VERDE, color: GREEN }
+const statusPend: CSSProperties = { background: TINTA_AMARELA, color: YELLOW }
+const statusOff: CSSProperties = { background: TINTA_NEUTRA, color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
-  background: '#FAEEDA', color: '#7A5A0F', fontWeight: 600,
+  background: AVISO_BG, color: YELLOW, fontWeight: 600,
 }
 const hintBox: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
@@ -1418,19 +1449,19 @@ const hintBox: CSSProperties = {
 }
 const etapaRow: CSSProperties = {
   display: 'flex', gap: 10, alignItems: 'flex-start',
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
 }
 const ordBtn: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, width: 26, height: 22, fontSize: 10, cursor: 'pointer', lineHeight: 1,
 }
 const etapasBtn: CSSProperties = {
-  width: '100%', border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
+  width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, padding: '6px 8px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36,
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
-  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: '#FFFCF5', color: ESPRESSO, cursor: 'pointer',
+  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
   border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,
