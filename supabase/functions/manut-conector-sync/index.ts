@@ -108,8 +108,16 @@ async function sincronizarEmpresa(companyId: string, opts: { amostra?: boolean }
   const cursorInicial: EstadoCursor = ((cfg as { cursor?: EstadoCursor } | null)?.cursor) ?? {}
   const buscarPagina = fazerBuscarPagina(cred)
 
+  // tipos (corretiva/preventiva) já conhecidos dos formulários: sem isto, uma rodada que não relê `forms`
+  // (retomada ou incremental) deixaria works/work_plans caírem em "outro" e quebraria o BI de manutenção.
+  const tiposIniciais: Record<string, string> = {}
+  if (!opts.amostra) {
+    const { data: formRows } = await admin.from("manut_formulario").select("id_externo, tipo").eq("company_id", companyId).eq("origem", "produttivo")
+    for (const f of (formRows ?? []) as { id_externo: string; tipo: string | null }[]) if (f.tipo) tiposIniciais[f.id_externo] = f.tipo
+  }
+
   const r = await sincronizarNucleo({
-    cursorInicial, buscarPagina, orcamentoMs: ORCAMENTO_MS, amostra: opts.amostra, agora: () => Date.now(),
+    cursorInicial, buscarPagina, orcamentoMs: ORCAMENTO_MS, amostra: opts.amostra, agora: () => Date.now(), tiposIniciais,
     gravarLinhas: async (tabela, linhas) => {
       const { error } = await admin.from(tabela).upsert(linhas.map((l) => ({ company_id: companyId, ...l })), { onConflict: "company_id,origem,id_externo" })
       if (error) throw new ErroApi("erro", `Falha ao gravar ${tabela}: ${error.message}`)

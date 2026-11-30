@@ -178,9 +178,13 @@ export async function sincronizarNucleo(p: {
   agora: () => number
   orcamentoMs: number
   amostra?: boolean
+  // mapa form_id → tipo (corretiva/preventiva/outro) carregado de manut_formulario ANTES da rodada, para que
+  // works/work_plans tenham o tipo certo mesmo quando `forms` não é lido nesta rodada (retomada / incremental).
+  // O que vier de `forms` nesta rodada sobrescreve.
+  tiposIniciais?: Record<string, string>
 }): Promise<ResultadoSync> {
   const { buscarPagina, gravarLinhas, agora, orcamentoMs } = p
-  const ctx: Ctx = { tiposPorForm: new Map() }
+  const ctx: Ctx = { tiposPorForm: new Map(Object.entries(p.tiposIniciais ?? {})) }
   const t0 = agora()
 
   // modo amostra: página 1 de cada recurso, só os NOMES dos campos (nunca valores)
@@ -207,8 +211,12 @@ export async function sincronizarNucleo(p: {
     ...(Object.keys(amostra_campos).length ? { amostra_campos } : {}), carga_completa: !cursor.__pagina,
   })
 
+  // página atual em leitura (para o catch guardar a retomada se der erro no meio do recurso)
+  let retomadaAtual: PaginaCursor | null = null
+
   try {
     for (let idx = startIndex; idx < RECURSOS.length; idx++) {
+      retomadaAtual = null
       const r = RECURSOS[idx]
       const resumindoEste = idxRetomada >= 0 && idx === startIndex
       let page = resumindoEste ? pag!.proxima_pagina : 1
@@ -228,6 +236,7 @@ export async function sincronizarNucleo(p: {
           cursor.__pagina = { recurso: r.recurso, updated_after: updatedAfter, proxima_pagina: page, maior_updated: maiorUpdated }
           return fim("ok")
         }
+        retomadaAtual = { recurso: r.recurso, updated_after: updatedAfter, proxima_pagina: page, maior_updated: maiorUpdated }
         const pgr = await buscarPagina(r.recurso, page, updatedAfter)
         if ("inexistente" in pgr) {
           if (r.opcional) amostra_campos[r.recurso] = "inexistente (404)"
@@ -252,6 +261,8 @@ export async function sincronizarNucleo(p: {
     delete cursor.__pagina   // todos os recursos lidos: carga completa
     return fim("ok")
   } catch (e) {
+    // erro no meio do recurso (ex.: 429 depois das 3 tentativas): guarda a página atual para a próxima rodada retomar
+    if (retomadaAtual && !cursor.__pagina) cursor.__pagina = retomadaAtual
     const status = e instanceof ErroApi ? e.status : "erro"
     const erro = e instanceof ErroApi ? e.message : "Falha inesperada na leitura do sistema de manutenção."
     return fim(status, erro)
