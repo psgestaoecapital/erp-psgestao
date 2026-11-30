@@ -36,6 +36,9 @@ const BG_EXTRA   = 'color-mix(in srgb, var(--ps-vermelho) 10%, var(--ps-superfic
 const AVISO_BG   = 'color-mix(in srgb, var(--ps-amarelo) 10%, var(--ps-superficie))'     // Caixa de aviso do job (fundo)
 const AVISO_BD   = 'color-mix(in srgb, var(--ps-amarelo) 35%, var(--ps-superficie))'     // Caixa de aviso do job (borda)
 const COL_HOVER  = 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))'     // Realce da coluna sob o cursor
+const BRANCO     = 'var(--ps-contraste, #FFFFFF)'                                        // Texto claro sobre botão colorido
+const DANGER_BD  = 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))'    // Borda do botão de excluir
+const COPIAR_BG  = 'color-mix(in srgb, var(--ps-destaque) 5%, var(--ps-superficie))'     // Fundo do botão "copiar de"
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -1385,7 +1388,7 @@ const inp: CSSProperties = {
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {
-  border: 'none', background: DOURADO, color: '#fff', borderRadius: 10,
+  border: 'none', background: DOURADO, color: BRANCO, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', fontWeight: 600, minHeight: 44,
 }
 const btnGhost: CSSProperties = {
@@ -1397,12 +1400,12 @@ const btnSec: CSSProperties = {
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: OFFWHITE, color: '#9A1F1F',
+  border: `1px solid ${DANGER_BD}`, background: OFFWHITE, color: RED,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
   position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
-  background: ESPRESSO, color: '#fff', padding: '10px 16px', borderRadius: 10,
+  background: ESPRESSO, color: BRANCO, padding: '10px 16px', borderRadius: 10,
   fontSize: 13, zIndex: 60, maxWidth: '90vw',
 }
 const filtroBarra: CSSProperties = {
@@ -1422,7 +1425,7 @@ const statusPend: CSSProperties = { background: BG_AMARELO, color: YELLOW }
 const statusOff: CSSProperties = { background: BG_NEUTRO, color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
-  background: '#FAEEDA', color: '#7A5A0F', fontWeight: 600,
+  background: BG_AMARELO, color: YELLOW, fontWeight: 600,
 }
 const hintBox: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
@@ -1442,7 +1445,7 @@ const etapasBtn: CSSProperties = {
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
-  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: '#FFFCF5', color: ESPRESSO, cursor: 'pointer',
+  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: COPIAR_BG, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
   border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,
