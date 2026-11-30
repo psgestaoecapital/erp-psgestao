@@ -68,12 +68,17 @@ export default function ApontamentoPage() {
     setExcluindo(true); setErroExclusao('')
     try {
       const quando = t.data.split('-').reverse().join('/')
-      const qs = new URLSearchParams({ turno_id: t.turno_id, company_id: companyId, motivo })
-      const r = await fetch('/api/industrial/bovinos/apontamento?' + qs.toString(), { method: 'DELETE', credentials: 'include' })
+      // Motivo e ids no CORPO JSON (nunca na URL — a query fica nos logs de acesso).
+      const r = await fetch('/api/industrial/bovinos/apontamento', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turno_id: t.turno_id, company_id: companyId, motivo }),
+      })
       const d = await r.json().catch(() => ({}))
       if (!r.ok || d?.error) { setErroExclusao(erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
       setExcluirTurno(null)
-      setMsg(`🗑 Turno ${t.turno} de ${quando} excluído.`)
+      setMsg(`Turno ${t.turno} de ${quando} excluído.`)
       recarregarTurnos()
     } finally { setExcluindo(false) }
   }
@@ -280,7 +285,7 @@ export default function ApontamentoPage() {
                     <td className='px-3 py-2 text-right'>{t.custo_por_kg != null ? 'R$ '+t.custo_por_kg.toFixed(4) : '—'}</td>
                     <td className='px-3 py-2 text-right whitespace-nowrap'>
                       <button onClick={() => corrigir(t)} className='text-xs text-primary underline underline-offset-2'>Corrigir</button>
-                      <button onClick={() => pedirExclusao(t)} className='text-xs text-red-600 underline underline-offset-2 ml-3'>Excluir</button>
+                      <button onClick={() => pedirExclusao(t)} style={{ color: 'var(--ps-vermelho)' }} className='text-xs underline underline-offset-2 ml-3'>Excluir</button>
                     </td>
                   </tr>
                 ))}
@@ -300,7 +305,8 @@ export default function ApontamentoPage() {
             <button type='button' onClick={() => setExcluirTurno(null)} disabled={excluindo}
               className='px-4 py-2 rounded text-sm border bg-background disabled:opacity-50'>Voltar</button>
             <button type='button' onClick={confirmarExclusao} disabled={excluindo || !motivoExclusao.trim()}
-              className='px-4 py-2 rounded text-sm font-medium bg-red-600 text-white disabled:opacity-50'>
+              style={{ background: 'var(--ps-vermelho)', color: 'var(--ps-contraste)' }}
+              className='px-4 py-2 rounded text-sm font-medium disabled:opacity-50'>
               {excluindo ? 'Excluindo…' : 'Excluir turno'}
             </button>
           </>
@@ -319,7 +325,7 @@ export default function ApontamentoPage() {
               rows={3}
               className='w-full border rounded px-3 py-2 text-sm' />
           </label>
-          {erroExclusao && <div className='p-2 rounded text-sm bg-red-50 text-red-800'>{erroExclusao}</div>}
+          {erroExclusao && <div className='p-2 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: 'var(--ps-vermelho)' }}>{erroExclusao}</div>}
         </div>
       </Modal>
     </div>

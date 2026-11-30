@@ -123,10 +123,13 @@ export const GET = exigirLogin(async (req: NextRequest, u) => {
 // mas o turno some das listas e dos KPIs do dia). Reabrir é só re-registrar o mesmo turno.
 export const DELETE = exigirLogin(async (req: NextRequest, u) => {
   const { userId } = u
-  const turnoId = req.nextUrl.searchParams.get('turno_id') || ''
-  const companyId = req.nextUrl.searchParams.get('company_id') || ''
+  // Motivo e ids vão no CORPO JSON do DELETE (nunca na URL — a query string
+  // fica gravada nos logs de acesso).
+  const corpo = await req.json().catch(() => ({}))
+  const turnoId = String(corpo?.turno_id || '').trim()
+  const companyId = String(corpo?.company_id || '').trim()
   // RD-98: exclusão SEMPRE com motivo (quem excluiu, o quê e por quê fica no rastro).
-  const motivo = (req.nextUrl.searchParams.get('motivo') || '').trim()
+  const motivo = String(corpo?.motivo || '').trim()
   if (!turnoId || !companyId)
     return NextResponse.json({ error: 'turno_id e company_id são obrigatórios' }, { status: 400 })
   if (!motivo)
