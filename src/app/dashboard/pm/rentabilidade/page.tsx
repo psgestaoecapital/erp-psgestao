@@ -13,8 +13,8 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ROTA = '/dashboard/pm/rentabilidade'
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const RED = '#7A1F1F'; const CARD = '#FFFFFF'
+const ESPRESSO = 'var(--ps-estrutura)'; const OFFWHITE = 'var(--ps-fundo)'
+const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const CARD = 'var(--ps-superficie)'
 
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: number) => (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
@@ -123,7 +123,7 @@ export default function RentabilidadePage() {
       </div>
 
       {erro && (
-        <div style={{ background: '#FBEAEA', border: `1px solid ${RED}33`, color: RED, borderRadius: 10, padding: 14, marginBottom: 16 }}>
+        <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 15%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-vermelho) 20%, transparent)', color: 'color-mix(in srgb, var(--ps-vermelho) 65%, var(--ps-texto))', borderRadius: 10, padding: 14, marginBottom: 16 }}>
           {erro}
         </div>
       )}
@@ -152,7 +152,7 @@ export default function RentabilidadePage() {
               Quando NÃO há nenhuma despesa indireta no período (nem rateada, nem a classificar),
               oriente o empresário a lançar/classificar as despesas na GE e dê o botão para fazer. */}
           {dados.total_indiretas === 0 && dados.nao_classificado.valor === 0 && (
-            <div style={{ background: '#FDF6E9', border: `1px solid ${DOURADO}55`, borderRadius: 10, padding: 16, marginBottom: 16, fontSize: 13, color: '#7A5A0F' }}>
+            <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-destaque) 33%, transparent)', borderRadius: 10, padding: 16, marginBottom: 16, fontSize: 13, color: 'color-mix(in srgb, var(--ps-destaque) 55%, var(--ps-texto))' }}>
               <p style={{ margin: 0, fontWeight: 700, color: ESPRESSO, fontSize: 14 }}>Nenhuma despesa indireta para ratear no período</p>
               <p style={{ margin: '6px 0 0' }}>
                 A rentabilidade só aparece quando a empresa tem <strong>despesas indiretas</strong> lançadas em Contas a pagar
@@ -171,7 +171,7 @@ export default function RentabilidadePage() {
           )}
 
           {dados.nao_classificado.valor > 0 && (
-            <div style={{ background: '#FDF6E9', border: `1px solid ${DOURADO}55`, borderRadius: 10, padding: 12, marginBottom: 16, fontSize: 13, color: '#7A5A0F' }}>
+            <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-destaque) 33%, transparent)', borderRadius: 10, padding: 12, marginBottom: 16, fontSize: 13, color: 'color-mix(in srgb, var(--ps-destaque) 55%, var(--ps-texto))' }}>
               {brl(dados.nao_classificado.valor)} em {dados.nao_classificado.n} despesa(s) sem conta no plano não entraram no
               rateio. Classifique-as no plano de contas para que sejam distribuídas entre os clientes.
             </div>
@@ -190,7 +190,7 @@ export default function RentabilidadePage() {
             <div style={{ background: CARD, border: `1px solid ${BORDA}`, borderRadius: 12, overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
                 <thead>
-                  <tr style={{ background: '#F4EEE6' }}>
+                  <tr style={{ background: 'var(--ps-fundo)' }}>
                     <th style={th()}>Cliente <AjudaCampo chave="pm.rentab.cliente" rota={ROTA} /></th>
                     <th style={th('right')}>{unidade === 'horas' ? 'Horas' : 'Receita'} <AjudaCampo chave="pm.rentab.base" rota={ROTA} alinhar="fim" /></th>
                     <th style={th('right')}>Participação <AjudaCampo chave="pm.rentab.participacao" rota={ROTA} alinhar="fim" /></th>
@@ -208,7 +208,7 @@ export default function RentabilidadePage() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr style={{ borderTop: `2px solid ${ESPRESSO}22`, background: '#F4EEE6', fontWeight: 700 }}>
+                  <tr style={{ borderTop: '2px solid color-mix(in srgb, var(--ps-estrutura) 13%, transparent)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
                     <td style={td()}>Total ({dados.clientes.length} cliente(s))</td>
                     <td style={td('right')}>{unidade === 'horas' ? `${num(dados.base_total)} h` : brl(dados.base_total)}</td>
                     <td style={td('right')}>100%</td>
