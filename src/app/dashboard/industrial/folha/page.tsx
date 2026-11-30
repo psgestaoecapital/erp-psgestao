@@ -255,10 +255,10 @@ export default function FolhaPage() {
 function Casca({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px' }}>
-      <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Industrial · RH</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Folha de Pagamento</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 28, fontWeight: 700, color: ESP, margin: '4px 0 0' }}>Folha de Pagamento</h1>
         </header>
         {children}
       </div>
