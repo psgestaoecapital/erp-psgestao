@@ -26,6 +26,13 @@ const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
 const GREEN    = 'var(--ps-verde, #1F5A1F)'
 const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
 const RED      = 'var(--ps-vermelho, #7A1F1F)'
+// Fundos suaves dos selos de status (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
+const BG_NEUTRO  = 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' // A fazer / não iniciada
+const BG_AMARELO = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'     // Fazendo / em produção
+const BG_ATENCAO = 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'     // Em aprovação (mais forte)
+const BG_VERDE   = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))'       // Concluída
+const BG_PUBLIC  = 'color-mix(in srgb, var(--ps-borda) 45%, var(--ps-superficie))'       // Publicado
+const BG_EXTRA   = 'color-mix(in srgb, var(--ps-vermelho) 10%, var(--ps-superficie))'    // Status extra (reaberto etc.)
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -67,19 +74,19 @@ type Tarefa = {
 
 // Status das ETAPAS do job (agency_tarefas). Sem trava — a equipe começa a usar agora.
 const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'pendente',     l: 'A fazer',     bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_andamento', l: 'Fazendo',     bg: '#FFF3D6', fg: YELLOW },
-  { v: 'concluida',    l: 'Concluída',   bg: '#DCEFD7', fg: GREEN },
+  { v: 'pendente',     l: 'A fazer',     bg: BG_NEUTRO,  fg: TEXTM },
+  { v: 'em_andamento', l: 'Fazendo',     bg: BG_AMARELO, fg: YELLOW },
+  { v: 'concluida',    l: 'Concluída',   bg: BG_VERDE,   fg: GREEN },
 ]
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: '#FFF3D6', fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: '#FCE9C2', fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: '#DCEFD7', fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: '#E7DED3', fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: BG_NEUTRO,  fg: TEXTM },
+  { v: 'em_producao',   l: 'Em produção',   bg: BG_AMARELO, fg: YELLOW },
+  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: BG_ATENCAO, fg: YELLOW },
+  { v: 'concluida',     l: 'Concluída',     bg: BG_VERDE,   fg: GREEN },
+  { v: 'publicado',     l: 'Publicado',     bg: BG_PUBLIC,  fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -847,7 +854,7 @@ function KanbanBoard({
   const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: '#FBE4D8', fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: BG_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1407,9 +1414,9 @@ const filtroLimpar: CSSProperties = {
 const statusChip: CSSProperties = {
   fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
-const statusOk: CSSProperties = { background: '#DCEFD7', color: GREEN }
-const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
-const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
+const statusOk: CSSProperties = { background: BG_VERDE, color: GREEN }
+const statusPend: CSSProperties = { background: BG_AMARELO, color: YELLOW }
+const statusOff: CSSProperties = { background: BG_NEUTRO, color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
   background: '#FAEEDA', color: '#7A5A0F', fontWeight: 600,
