@@ -181,8 +181,8 @@ export default function CalendarioPage() {
               {dias.map((d, i) => (
                 <div key={d} className={`min-h-[220px] rounded-2xl border p-2 ${d === hoje ? "border-[#C8941A] bg-[#FFF8E7]" : "border-[#3D2314]/10 bg-white/60"}`}>
                   <div className="mb-2 flex items-baseline justify-between px-0.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}</span>
-                    <span className={`text-[15px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</span>
+                    <span className="text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}</span>
+                    <span className={`text-[length:var(--ps-fs-base)] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</span>
                   </div>
                   <div className="space-y-1.5">{(porDia[d] ?? []).map((p) => chip(p))}</div>
                 </div>
@@ -193,11 +193,11 @@ export default function CalendarioPage() {
               {dias.map((d, i) => (
                 <div key={d} className={`rounded-2xl border p-3 ${d === hoje ? "border-[#C8941A] bg-[#FFF8E7]" : "border-[#3D2314]/10 bg-white"}`}>
                   <div className="mb-1.5 flex items-baseline gap-2">
-                    <span className={`text-[18px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</span>
-                    <span className="text-[13px] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}{d === hoje ? " · hoje" : ""}</span>
+                    <span className={`text-[length:var(--ps-fs-lg)] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</span>
+                    <span className="text-[length:var(--ps-fs-sm)] font-semibold uppercase tracking-wide text-[#3D2314]/55">{DIAS_SEMANA[i]}{d === hoje ? " · hoje" : ""}</span>
                   </div>
                   {(porDia[d] ?? []).length ? <div className="space-y-1.5">{porDia[d].map((p) => chip(p))}</div>
-                    : <div className="text-[13px] text-[#3D2314]/40">Nada programado.</div>}
+                    : <div className="text-[length:var(--ps-fs-sm)] text-[#3D2314]/40">Nada programado.</div>}
                 </div>
               ))}
             </div>
@@ -206,7 +206,7 @@ export default function CalendarioPage() {
           <>
             <div className="hidden overflow-hidden rounded-2xl border border-[#3D2314]/10 bg-white md:block" data-testid="calendario-mes">
               <div className="grid grid-cols-7 border-b border-[#3D2314]/10 bg-[#FAF7F2]">
-                {DIAS_SEMANA.map((d) => <div key={d} className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#3D2314]/55">{d}</div>)}
+                {DIAS_SEMANA.map((d) => <div key={d} className="px-2 py-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide text-[#3D2314]/55">{d}</div>)}
               </div>
               {semanas.map((s) => (
                 <div key={s[0]} className="grid grid-cols-7 border-b border-[#3D2314]/8 last:border-b-0">
@@ -215,10 +215,10 @@ export default function CalendarioPage() {
                     const fora = d.slice(0, 7) !== ref.slice(0, 7);
                     return (
                       <div key={d} className={`min-h-[118px] border-r border-[#3D2314]/8 p-1.5 last:border-r-0 ${fora ? "bg-[#FAF7F2]/70 text-[#3D2314]/35" : ""} ${d === hoje ? "bg-[#FFF8E7]" : ""}`}>
-                        <div className={`mb-1 text-right text-[13px] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</div>
+                        <div className={`mb-1 text-right text-[length:var(--ps-fs-sm)] font-medium ${d === hoje ? "text-[#C8941A]" : ""}`}>{d.slice(8, 10)}</div>
                         <div className="space-y-1">
                           {lista.slice(0, 3).map((p) => chip(p, true))}
-                          {lista.length > 3 && <button onClick={() => { setVisao("semana"); setRef(d); }} className="w-full text-left text-[11px] font-medium text-[#C8941A]">+{lista.length - 3} na semana</button>}
+                          {lista.length > 3 && <button onClick={() => { setVisao("semana"); setRef(d); }} className="w-full text-left text-[length:var(--ps-fs-xs)] font-medium text-[#C8941A]">+{lista.length - 3} na semana</button>}
                         </div>
                       </div>
                     );
@@ -229,14 +229,14 @@ export default function CalendarioPage() {
             {/* celular: grade compacta com pontos + lista do dia tocado */}
             <div className="md:hidden" data-testid="calendario-mes-celular">
               <div className="rounded-2xl border border-[#3D2314]/10 bg-white p-2">
-                <div className="grid grid-cols-7 text-center text-[11px] font-semibold uppercase text-[#3D2314]/50">{DIAS_SEMANA.map((d) => <div key={d} className="py-1">{d.slice(0, 1)}</div>)}</div>
+                <div className="grid grid-cols-7 text-center text-[length:var(--ps-fs-xs)] font-semibold uppercase text-[#3D2314]/50">{DIAS_SEMANA.map((d) => <div key={d} className="py-1">{d.slice(0, 1)}</div>)}</div>
                 {semanas.map((s) => (
                   <div key={s[0]} className="grid grid-cols-7">
                     {s.map((d) => {
                       const lista = porDia[d] ?? [];
                       const fora = d.slice(0, 7) !== ref.slice(0, 7);
                       return (
-                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[13px] ${diaSel === d ? "bg-[#3D2314] text-[#F5E6C8]" : d === hoje ? "bg-[#FFF8E7] text-[#C8941A]" : fora ? "text-[#3D2314]/30" : ""}`} data-testid="calendario-dia">
+                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[#3D2314] text-[#F5E6C8]" : d === hoje ? "bg-[#FFF8E7] text-[#C8941A]" : fora ? "text-[#3D2314]/30" : ""}`} data-testid="calendario-dia">
                           {Number(d.slice(8, 10))}
                           <span className="mt-0.5 flex h-1.5 gap-0.5">{lista.slice(0, 3).map((p) => <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${PONTO[p.status]}`} />)}</span>
                         </button>
@@ -246,8 +246,8 @@ export default function CalendarioPage() {
                 ))}
               </div>
               <div className="mt-3 space-y-1.5">
-                <div className="text-[13px] font-semibold text-[#3D2314]/70">{DIAS_SEMANA[new Date(`${diaSel}T12:00:00Z`).getUTCDay()]} {dataBR(diaSel)}</div>
-                {(porDia[diaSel] ?? []).length ? porDia[diaSel].map((p) => chip(p)) : <div className="rounded-xl border border-dashed border-[#3D2314]/15 bg-white p-4 text-center text-[13px] text-[#3D2314]/50">Nada programado neste dia.</div>}
+                <div className="text-[length:var(--ps-fs-sm)] font-semibold text-[#3D2314]/70">{DIAS_SEMANA[new Date(`${diaSel}T12:00:00Z`).getUTCDay()]} {dataBR(diaSel)}</div>
+                {(porDia[diaSel] ?? []).length ? porDia[diaSel].map((p) => chip(p)) : <div className="rounded-xl border border-dashed border-[#3D2314]/15 bg-white p-4 text-center text-[length:var(--ps-fs-sm)] text-[#3D2314]/50">Nada programado neste dia.</div>}
               </div>
             </div>
           </>
