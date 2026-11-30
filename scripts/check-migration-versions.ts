@@ -19,6 +19,7 @@
  */
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { createClient } from '@supabase/supabase-js'
 
 const MIG_DIR = join(process.cwd(), 'supabase', 'migrations')
@@ -91,6 +92,46 @@ export function foraDeOrdem(locaisArr: Local[], ledgerRows: LedgerRow[], agora: 
   return problemas
 }
 
+// Regra 4 (GUARDIÃO anti-colisão com a MAIN, incidente 30/11 10:01 · #6775 × #6801) · pura e testável.
+// O check de cada PR comparava só com o LEDGER (regra 2) e com os arquivos da PRÓPRIA branch (regra 1). Quando a
+// branch da PR está ATRÁS da main, uma versão JÁ USADA por um arquivo que está na main — mas que a branch ainda não
+// tem, e que o ledger da hora do check pode ainda não conhecer (duas PRs mergeadas no mesmo minuto) — PASSA em
+// silêncio; o `db push` então pula o arquivo da PR e o deploy-migrations fica vermelho. Aqui cada migration local
+// cuja versão já existe num arquivo DA MAIN, com OUTRO nome, é barrada: "versão já usada na main por <arquivo>".
+// O arquivo idêntico já na main (migration mergeada, inalterada) NÃO é colisão (mesmo nome de arquivo).
+export function colisoesComMain(locaisArr: Local[], mainArquivos: Local[]): string[] {
+  const porVersaoMain = new Map<string, Local>()
+  for (const m of mainArquivos) if (!porVersaoMain.has(m.version)) porVersaoMain.set(m.version, m)
+  const problemas: string[] = []
+  for (const l of locaisArr) {
+    const m = porVersaoMain.get(l.version)
+    if (!m) continue
+    if (m.arquivo === l.arquivo) continue // mesmo arquivo já na main (mergeado, inalterado) — não é colisão
+    problemas.push(`versão ${l.version} já usada na main por ${m.arquivo}: renumere ${l.arquivo} (o db push pularia o seu arquivo em silêncio)`)
+  }
+  return problemas
+}
+
+// Lê os arquivos de migration que já estão em origin/main (ou main) via git, sem segredo. Devolve null quando o ref
+// não está disponível (checkout raso sem fetch de main, ou fora de um repo git): a Regra 4 então faz SKIP com aviso,
+// em vez de falhar — para não travar quem roda local. No CI o workflow faz fetch-depth: 0, então o ref existe.
+function arquivosDaMain(): Local[] | null {
+  for (const ref of ['origin/main', 'main']) {
+    try {
+      const out = execFileSync('git', ['ls-tree', '-r', '--name-only', ref, '--', 'supabase/migrations'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      const rows: Local[] = []
+      for (const linha of out.split('\n')) {
+        const nome = linha.trim().split('/').pop() ?? ''
+        const m = nome.match(RE)
+        if (m) rows.push({ arquivo: nome, version: m[1], name: m[2] })
+      }
+      return rows
+    } catch { /* tenta o próximo ref */ }
+  }
+  return null
+}
+
 // Aviso (não falha): dois arquivos de migration no MESMO minuto (12 díg.), segundos diferentes. A faixa de segundos
 // por agente evita a duplicata exata (regra 1), mas o mesmo minuto entre PRs/agentes merece atenção na ordem.
 export function colisaoMesmoMinuto(locaisArr: Local[]): string[] {
@@ -144,6 +185,18 @@ async function main() {
 
   // ── Regra 1c · aviso de colisão no mesmo minuto (offline, não falha) ─────────────────────────────
   colisaoMesmoMinuto(all).forEach((a) => console.warn('⚠️  check:migrations — ' + a))
+
+  // ── Regra 4 · colisão de versão contra os ARQUIVOS da main (offline, via git) — incidente 30/11 10:01 ──
+  // Pega o caso que a regra 1 (própria branch) e a regra 2 (ledger) deixam passar: versão já usada por um arquivo
+  // que está na main mas não na branch da PR (branch atrás da main, ou duas PRs mergeadas no mesmo minuto).
+  const mainFiles = arquivosDaMain()
+  if (mainFiles) {
+    problemas.push(...colisoesComMain(all, mainFiles))
+  } else if (emCI) {
+    console.warn('⚠️  check:migrations — origin/main indisponível no CI (falta fetch-depth: 0?): regra 4 (colisão com a main) SKIP.')
+  } else {
+    console.warn('⚠️  check:migrations — origin/main indisponível: regra 4 (colisão com a main) SKIP.')
+  }
 
   // ── Regra 2 · colisão com o ledger (online) ────────────────────────────────────────────────────
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
