@@ -8,22 +8,27 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { AlertTriangle } from 'lucide-react'
 
-// Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO  = '#C8941A'
-const BORDA    = '#E7DED3'
-const TEXTM    = '#6b5444'
-const TEXTD    = '#9a8e80'
-const GREEN    = '#1F5A1F'
-const YELLOW   = '#7A5A0F'
-const RED      = '#7A1F1F'
+// Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
+// fallback só de segurança. Troca de fundo bege por superfície única e habilita
+// o modo escuro (os tokens escuros entram sozinhos pelo conjunto Escuro).
+const ESPRESSO = 'var(--ps-texto, #2A1E16)'
+const OFFWHITE = 'var(--ps-superficie, #FFFFFF)'
+const DOURADO  = 'var(--ps-destaque, #C8941A)'
+const BORDA    = 'var(--ps-borda, #E7DED3)'
+const TEXTM    = 'var(--ps-texto-suave, #6B5D50)'
+const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
+const GREEN    = 'var(--ps-verde, #1F5A1F)'
+const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
+const RED      = 'var(--ps-vermelho, #7A1F1F)'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -464,38 +469,43 @@ function ProducaoPageInner() {
     <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
   )
 
-  return (
-    <div className="min-h-screen p-4" style={{ background: OFFWHITE, color: ESPRESSO }}>
-      {/* HEADER */}
-      <header className="flex items-center justify-between gap-3 flex-wrap mb-4">
-        <div>
-          <h1 className="text-xl font-bold">🎨 Workspace · Produção & Marketing</h1>
-          <p className="text-sm" style={{ color: TEXTM }}>Clientes, jobs, kanban e timesheet da agência.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={sel}
-            onChange={(e) => {
-              setSel(e.target.value)
-              if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
-            }}
-            style={selEmp}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
-            ))}
-          </select>
-          <a href="/dashboard" style={btnLink}>← Dashboard</a>
-        </div>
-      </header>
+  // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
+  const acoesTopo = (
+    <div className="flex items-center gap-2">
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value)
+          if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
+        }}
+        style={selEmp}
+        aria-label="Empresa"
+      >
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
+        ))}
+      </select>
+      <AjudaCampo chave="pm.jobs.empresa" />
+      <a href="/dashboard" style={btnLink}>← Dashboard</a>
+    </div>
+  )
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        <Kpi titulo="Clientes ativos" valor={String(metrics.clientes)} ajuda="pm.jobs.kpi_clientes_ativos" />
-        <Kpi titulo="Jobs em andamento" valor={String(metrics.jobs_ativos)} ajuda="pm.jobs.kpi_jobs_andamento" />
-        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`} ajuda="pm.jobs.kpi_horas_mes" />
-        <Kpi titulo="Receita recorrente (fees)" valor={brl(metrics.receita_mes)} destaque ajuda="pm.jobs.kpi_receita_fees" />
-      </div>
+  return (
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+      acaoPrincipal={acoesTopo}
+    >
+      {/* KPIs — faixa do kit (RD-106). Fonte única = fn_pm_bi_kpis (RD-38, #6631): mesmo número do BI da Agência. */}
+      <FaixaKpi
+        carregando={loading}
+        itens={[
+          { rotulo: 'Clientes ativos', valor: String(metrics.clientes), ajudaChave: 'pm.jobs.kpi_clientes_ativos' },
+          { rotulo: 'Jobs em andamento', valor: String(metrics.jobs_ativos), ajudaChave: 'pm.jobs.kpi_jobs_andamento' },
+          { rotulo: 'Horas no mês', valor: `${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`, ajudaChave: 'pm.jobs.kpi_horas_mes' },
+          { rotulo: 'Receita recorrente (fees)', valor: brl(metrics.receita_mes), ajudaChave: 'pm.jobs.kpi_receita_fees' },
+        ]}
+      />
 
       {/* TABS */}
       <nav style={tabBar}>
@@ -596,6 +606,17 @@ function ProducaoPageInner() {
               💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
+          {editId ? (
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#FCFCFB' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
+                <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
+              </summary>
+              <MarcaDoCliente clienteId={editId} />
+            </details>
+          ) : (
+            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
@@ -813,7 +834,7 @@ function ProducaoPageInner() {
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -1208,14 +1229,6 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Kpi({ titulo, valor, destaque, ajuda }: { titulo: string; valor: string; destaque?: boolean; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? DOURADO : ESPRESSO, marginTop: 4 }}>{valor}</div>
-    </div>
-  )
-}
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div style={overlay}>
