@@ -67,19 +67,19 @@ export function SeuDiaInferido({ empresa, userId }: { empresa: string; userId: s
   return (
     <section className="rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]" data-testid="dia-esforco-inferido">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
+        <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
           <Gauge size={14} /> Seu dia — tempo medido sem clique
           <AjudaCampo chave="pm.dia.esforco_inferido" />
         </div>
         {jobs.length > 0 && (
-          <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-2 py-0.5 text-[12px] font-semibold" data-testid="dia-esforco-total">
+          <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" data-testid="dia-esforco-total">
             {horaBr(total)} hoje
           </span>
         )}
       </div>
 
       {jobs.length === 0 ? (
-        <div className="text-[12.5px] text-[color:var(--ps-texto-suave)]" data-testid="dia-esforco-vazio">
+        <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="dia-esforco-vazio">
           Conforme você trabalha nos jobs (comentário, etapa, cronômetro), o sistema estima aqui as horas do seu dia — sem você cronometrar.
         </div>
       ) : (
@@ -88,16 +88,16 @@ export function SeuDiaInferido({ empresa, userId }: { empresa: string; userId: s
             {jobs.map((j) => {
               const c = CONF[j.confianca] ?? CONF.baixa;
               return (
-                <li key={j.job_id} className="flex items-center gap-2 py-1.5 text-[13px]" data-testid="dia-esforco-job">
-                  {j.numero && <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 py-0.5 text-[12px] font-semibold">{j.numero}</span>}
+                <li key={j.job_id} className="flex items-center gap-2 py-1.5 text-[length:var(--ps-fs-sm)]" data-testid="dia-esforco-job">
+                  {j.numero && <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold">{j.numero}</span>}
                   <span className="min-w-0 flex-1 truncate">{j.titulo ?? "job"}</span>
-                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide" style={{ backgroundColor: c.bg, color: c.fg }} title={`${j.eventos} ação(ões) em ${j.blocos} bloco(s) · origem ${j.origem}`}>{c.rotulo}</span>
+                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide" style={{ backgroundColor: c.bg, color: c.fg }} title={`${j.eventos} ação(ões) em ${j.blocos} bloco(s) · origem ${j.origem}`}>{c.rotulo}</span>
                   <span className="shrink-0 font-semibold tabular-nums">{horaBr(j.horas)}</span>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-2 text-[11px] text-[color:var(--ps-texto-suave)]">
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
             Estimativa pelo que você fez no sistema{res?.teto_aplicado ? " (ajustada à sua jornada)" : ""}. Você confere e confirma no fechamento do dia.
           </p>
         </>
