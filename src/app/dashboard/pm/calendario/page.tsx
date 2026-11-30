@@ -3,8 +3,9 @@
 // situação e o job de cada post. Celular primeiro: a semana vira lista por dia; o mês vira grade compacta com pontos e
 // a lista do dia tocado. Tocar num post abre o planejamento dele com o post aberto. "?" em todo campo.
 // RD-106 (CEO 28/11) — fatia 1: cabeçalho, barra de filtros, navegação e estados vazios em tokens --ps-* do padrão de
-// tela no banco. A grade/chips e as CORES DE STATUS do post (azul/verde/dourado: BORDA/PONTO) ficam para a fatia de
-// design de status — não são tocadas aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
+// tela no banco. Fatia 2 (aqui): as SUPERFÍCIES e os tamanhos de fonte do cartão de post (chip) passam a tokens --ps-*
+// (sem hex/px solto). As CORES DE STATUS do post (azul/verde/dourado em BORDA/PONTO) seguem para a fatia de design de
+// status — não são tocadas aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -102,20 +103,20 @@ export default function CalendarioPage() {
     const job = p.job_id ? jobs[p.job_id] : null;
     return (
       <Link key={p.id} href={`/dashboard/pm/planejamento?p=${p.planejamento_id}&post=${p.id}`} data-testid="calendario-post" data-status={p.status}
-        className={`block rounded-lg border border-l-[3px] border-[#3D2314]/10 bg-white px-2 py-1.5 text-left shadow-[0_1px_0_rgba(61,35,20,0.04)] transition hover:border-[#C8941A]/40 hover:shadow ${BORDA[p.status]}`}>
-        <div className="flex items-center justify-between gap-1 text-[11px] text-[#3D2314]/55">
-          <span className="font-semibold text-[#3D2314]/80">{partesSP(p.publicar_em).hora}</span>
+        className={`block rounded-lg border border-l-[3px] border-[color:color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-2 py-1.5 text-left shadow-[var(--ps-sombra)] transition hover:border-[color:color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] hover:shadow ${BORDA[p.status]}`}>
+        <div className="flex items-center justify-between gap-1 text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_55%,transparent)]">
+          <span className="font-semibold text-[color:color-mix(in_srgb,var(--ps-texto)_80%,transparent)]">{partesSP(p.publicar_em).hora}</span>
           <span className="truncate">{nomeCli(p.cliente_id)}</span>
         </div>
-        <div className={`${compacto ? "line-clamp-1" : "line-clamp-2"} text-[13px] font-medium leading-snug text-[#3D2314]`}>{p.assunto}</div>
+        <div className={`${compacto ? "line-clamp-1" : "line-clamp-2"} text-[length:var(--ps-fs-sm)] font-medium leading-snug text-[color:var(--ps-texto)]`}>{p.assunto}</div>
         {!compacto && (
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[#3D2314]/6 px-1 text-[11px] font-semibold tracking-wide text-[#3D2314]/70">{siglaRede(r)}</span>)}
-            <span className={`rounded-full px-1.5 text-[11px] font-semibold ${st.cls}`}>{st.l}</span>
-            {p.servico_id && <span className="truncate text-[11px] text-[#3D2314]/50">{pecas[p.servico_id]}</span>}
+            {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color:color-mix(in_srgb,var(--ps-texto)_70%,transparent)]">{siglaRede(r)}</span>)}
+            <span className={`rounded-full px-1.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
+            {p.servico_id && <span className="truncate text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_50%,transparent)]">{pecas[p.servico_id]}</span>}
           </div>
         )}
-        {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#2F5A1F]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
+        {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-verde)]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
       </Link>
     );
   };
