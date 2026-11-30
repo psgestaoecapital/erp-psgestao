@@ -61,6 +61,9 @@
 -- ===========================================================================================
 
 -- custo/horas do job (roll-up agency_jobs.horas_realizadas, base de custo e margem)
+-- ci-sem-guarda: fn_agency_job_horas_recalc — roll-up interno de horas do job, EXECUTE só service_role,
+--   chamado por outras funções/trigger do próprio núcleo, sem exposição a cliente (a empresa já é conferida
+--   nas funções chamadoras). Recriada aqui só para somar o predicado aditivo confianca <> 'baixa'.
 CREATE OR REPLACE FUNCTION public.fn_agency_job_horas_recalc(p_job_id uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -276,64 +279,13 @@ AS $function$
   ORDER BY tipo;
 $function$;
 
--- indicadores do BI (horas e custo do mês)
-CREATE OR REPLACE FUNCTION public.fn_pm_bi_indicadores(p_company_ids uuid[])
- RETURNS TABLE(sigla text, nome text, meta_numerica numeric, meta_unidade text, direcao_boa text, valor_calculado numeric, status_semaforo text)
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-BEGIN
-  IF NOT is_admin() THEN
-    p_company_ids := ARRAY(SELECT unnest(p_company_ids) INTERSECT SELECT get_user_company_ids());
-  END IF;
-  IF p_company_ids IS NULL OR array_length(p_company_ids,1) IS NULL THEN RETURN; END IF;
-  RETURN QUERY
-  WITH met AS (
-    SELECT
-      (SELECT COALESCE(sum(valor_mensal),0) FROM erp_contratos
-        WHERE company_id=ANY(p_company_ids) AND status='ativo' AND excluido_em IS NULL) AS receita_mes,
-      (SELECT COALESCE(sum(horas),0) FROM agency_timesheet
-        WHERE company_id=ANY(p_company_ids) AND data >= date_trunc('month',current_date)::date
-          AND confianca <> 'baixa') AS horas_mes,
-      (SELECT COALESCE(sum(custo_total),0) FROM agency_timesheet
-        WHERE company_id=ANY(p_company_ids) AND data >= date_trunc('month',current_date)::date
-          AND confianca <> 'baixa') AS custo_mes,
-      (SELECT count(*) FROM agency_jobs
-        WHERE company_id=ANY(p_company_ids) AND data_entrega IS NOT NULL
-          AND excluido_em IS NULL) AS jobs_entregues,
-      (SELECT count(*) FROM agency_jobs
-        WHERE company_id=ANY(p_company_ids) AND data_entrega IS NOT NULL
-          AND data_prazo IS NOT NULL AND data_entrega <= data_prazo
-          AND excluido_em IS NULL) AS jobs_prazo,
-      (SELECT AVG( GREATEST(0, (current_date - data_inicio)) / 30.0 ) FROM erp_contratos
-        WHERE company_id=ANY(p_company_ids) AND status='ativo' AND excluido_em IS NULL AND data_inicio IS NOT NULL) AS vida_meses
-  ),
-  comp AS (
-    -- RHT precisa de base de apontamento real (>= 1 h no mês); senão fica "em cálculo".
-    SELECT 'RHT'::text AS sigla, CASE WHEN m.horas_mes >= 1 THEN round(m.receita_mes/m.horas_mes,2) END AS valor FROM met m
-    -- MRA (margem) exige custo apontado real (horas >= 1 e custo > 0); custo 0 não é margem 100%, é falta de dado.
-    UNION ALL SELECT 'MRA', CASE WHEN m.horas_mes >= 1 AND m.custo_mes > 0 AND m.receita_mes > 0 THEN round((m.receita_mes-m.custo_mes)/m.receita_mes*100,1) END FROM met m
-    UNION ALL SELECT 'OTDR', CASE WHEN m.jobs_entregues>0 THEN round(m.jobs_prazo::numeric/m.jobs_entregues*100,1) END FROM met m
-    UNION ALL SELECT 'VUCB', CASE WHEN m.vida_meses IS NOT NULL THEN round(m.vida_meses,1) END FROM met m
-    UNION ALL SELECT 'HSC', NULL::numeric FROM met m
-    UNION ALL SELECT 'TRI', NULL::numeric FROM met m
-  )
-  SELECT c.sigla, c.nome, c.meta_numerica, c.meta_unidade, COALESCE(c.direcao_boa,'maior'),
-    comp.valor,
-    CASE
-      WHEN comp.valor IS NULL THEN 'em_calculo'
-      WHEN (COALESCE(c.direcao_boa,'maior')='maior' AND comp.valor >= c.meta_numerica)
-        OR (c.direcao_boa='menor' AND comp.valor <= c.meta_numerica) THEN 'verde'
-      WHEN (COALESCE(c.direcao_boa,'maior')='maior' AND comp.valor >= c.meta_numerica*0.8)
-        OR (c.direcao_boa='menor' AND comp.valor <= c.meta_numerica*1.2) THEN 'amarelo'
-      ELSE 'vermelho'
-    END AS status_semaforo
-  FROM area_indicadores_mestres c
-  JOIN comp ON comp.sigla = c.sigla
-  WHERE c.area='pm' AND c.bloco='agencia'
-  ORDER BY c.sigla;
-END $function$;
+-- NOTA (auditor_pdca_2, 30/11): a guarda confianca <> 'baixa' em fn_pm_bi_indicadores foi RETIRADA desta
+--   migration para NÃO colidir com a #6640 (code-desenvolvedor-3), que faz CREATE OR REPLACE da MESMA função
+--   (receita canônica MRR + régua 'medir'). Recriar aqui reverteria a #6640 (ou vice-versa) — quem mergeasse
+--   por último perderia a mudança do outro. Como hoje não existe nenhuma linha confiança='baixa' (o gerador A2
+--   ainda não é chamado por ninguém), a guarda é apenas preventiva e ZERO número muda. Ela entra numa PR de
+--   banco separada, depois que a #6640 entrar, sobre a versão já com receita canônica — assim as três mudanças
+--   coexistem sem revert. As outras 8 funções abaixo seguem com a guarda.
 
 -- heatmap de utilização (horas faturáveis/não faturáveis por semana)
 CREATE OR REPLACE FUNCTION public.fn_pm_utilizacao_heatmap(p_company_id uuid, p_de date DEFAULT ((date_trunc('week'::text, (CURRENT_DATE)::timestamp with time zone) - '49 days'::interval))::date, p_ate date DEFAULT CURRENT_DATE)
@@ -805,6 +757,37 @@ BEGIN
   );
 END
 $function$;
+
+-- ===========================================================================================
+-- ACL das 8 funções recriadas (CREATE OR REPLACE preserva a ACL existente, mas o gate check_fn_guards
+-- exige o REVOKE anon explícito no arquivo). Espelha EXATAMENTE a ACL de produção (conferido via
+-- aclexplode/pg_proc, RD-38) — nada ganha ou perde acesso:
+--   • fn_agency_job_horas_recalc e fn_pm_hub_kpis: hoje SÓ service_role (não concede authenticated);
+--   • as outras 6: authenticated + service_role, como hoje.
+-- ===========================================================================================
+REVOKE ALL ON FUNCTION public.fn_agency_job_horas_recalc(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_agency_job_horas_recalc(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_hub_kpis(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_hub_kpis(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_job_custos(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_job_custos(uuid) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_bi_kpis(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_kpis(uuid[]) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_job_custo_base_resumo(uuid, text, timestamptz, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_job_custo_base_resumo(uuid, text, timestamptz, timestamptz) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_utilizacao_heatmap(uuid, date, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_utilizacao_heatmap(uuid, date, date) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_indiretas_rateio(uuid, date, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_indiretas_rateio(uuid, date, date) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.fn_pm_benchmark(uuid[], integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_benchmark(uuid[], integer) TO authenticated, service_role;
 
 REVOKE ALL ON FUNCTION public.fn_pm_dia_sugerir_esforco(uuid, uuid, date) FROM anon, public;
 GRANT EXECUTE ON FUNCTION public.fn_pm_dia_sugerir_esforco(uuid, uuid, date) TO authenticated;
