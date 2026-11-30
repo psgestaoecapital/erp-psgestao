@@ -15,6 +15,7 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { ListChecks, Settings } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
@@ -468,16 +469,16 @@ export default function LeadsPage() {
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Comercial</div>
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Leads · CRM de entrada</h1>
             <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas.</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={() => setMinhasOpen(true)} style={{ ...btnGhost, borderColor: minhas.some(atrasada) ? RED : BORDA }} data-testid="minhas-tarefas-abrir" title="Tarefas a fazer que estão com você">
-              ✅ Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
+              <ListChecks size={15} aria-hidden /> Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
             </button>
-            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil">⚙️ Configurar funil</button>
-            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead">⚙️ Origens</button>
+            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
+            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
@@ -1225,8 +1226,8 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
 
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM, marginTop: 8 }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 36 }
 const chip = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: '#fff', borderRadius: 7, padding: '4px 7px', fontSize: 11, cursor: 'pointer', fontWeight: 600 })
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
