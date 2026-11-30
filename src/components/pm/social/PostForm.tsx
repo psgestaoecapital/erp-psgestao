@@ -3,10 +3,11 @@
 // briefing estruturado (arte, texto da arte, legenda, hashtags). Mostra antes de gravar o prazo que o job vai ter
 // (publicação − antecedência da peça) — a conta que vale é a do banco. Celular: tela cheia; computador: janela central.
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { X, Sparkles, CalendarClock } from "lucide-react";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { supabase } from "@/lib/supabase";
+import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import { STATUS_POST, dataBR, deInputLocal, paraInputLocal, prazoDoPost, redesInvalidas, type StatusPost } from "@/lib/pm/social";
 
 export type Post = {
@@ -39,6 +40,9 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   const [legGer, setLegGer] = useState<Record<string, LegendaRede>>({});
   const [gerando, setGerando] = useState(false);
   const [avisoLeg, setAvisoLeg] = useState<string | null>(null);
+  // Início da sessão de IA na tela (quando as legendas aparecem). Vira hora do job quando a pessoa usa a legenda
+  // (a9d6ca83): registrarSessaoIA é fire-and-forget e só registra quando há job.
+  const legInicio = useRef<string | null>(null);
   const podeGerarLegenda = !!companyId && !!clienteId && f.redes.length > 0 && f.assunto.trim().length > 0;
 
   async function gerarLegenda() {
@@ -56,12 +60,22 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
       const j = await res.json().catch(() => ({ ok: false }));
       if (!j?.ok) { setAvisoLeg(j?.aviso || j?.erro || "Não consegui gerar as legendas agora. Tente de novo."); return; }
       setLegGer((j.legendas ?? {}) as Record<string, LegendaRede>);
+      legInicio.current = new Date().toISOString();
       setAvisoLeg(j.termos_removidos ? "Removi um termo proibido pela marca que apareceu na geração — confira o texto antes de usar." : null);
     } catch {
       setAvisoLeg("Não consegui gerar as legendas agora. Tente de novo.");
     } finally {
       setGerando(false);
     }
+  }
+  // Ao usar uma legenda gerada: fecha a sessão de IA (início → agora) e registra como hora do job (só quando o post
+  // já é um job). Fire-and-forget; reinicia o relógio para a próxima geração.
+  function usarLegenda() {
+    const inicio = legInicio.current;
+    if (companyId && f.job_id && inicio) {
+      void registrarSessaoIA({ companyId, jobId: f.job_id, tipo: "legenda", inicioEm: inicio, fimEm: new Date().toISOString() });
+    }
+    legInicio.current = null;
   }
   const legendaDaRede = (r: string): LegendaRede | undefined => legGer[r] ?? legGer[r.toLowerCase()];
   const peca = pecas.find((p) => p.id === f.servico_id);
@@ -173,7 +187,7 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
                         <div key={r} className="rounded-lg border border-[#3D2314]/10 bg-white p-2.5" data-testid={`post-legenda-rede-${r}`}>
                           <div className="mb-1.5 flex items-center justify-between gap-2">
                             <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#C8941A]">{rotuloRede}</span>
-                            <button type="button" onClick={() => setF({ ...f, legenda: g.texto, hashtags: g.hashtags })}
+                            <button type="button" onClick={() => { setF({ ...f, legenda: g.texto, hashtags: g.hashtags }); usarLegenda(); }}
                               className="rounded-lg border border-[#3D2314]/15 bg-white px-2 py-1 text-[11.5px] text-[#3D2314]" data-testid={`post-legenda-usar-${r}`}>Usar nesta legenda</button>
                           </div>
                           <label className="block"><span className={rot}>Legenda<AjudaCampo chave="pm.post.legenda" /></span>
