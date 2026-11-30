@@ -15,6 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
@@ -125,6 +126,9 @@ export default function PropostasPage() {
   const [propostas, setPropostas] = useState<Proposta[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
   const [catalogo, setCatalogo] = useState<ServicoOpt[]>([])   // serviços do catálogo p/ irrigar os itens
+  // Relógio automático 05/07 (sugestão de horas por item): tempo padrão por serviço = mediana + faixa P25–P75 das
+  // horas confirmadas das últimas 4 semanas (fn_pm_tempo_padrao_entrega, #6623). Só leitura; abaixo de 5 entregas, sem padrão.
+  const [tempos, setTempos] = useState<Map<string, TempoPadrao>>(new Map())
   // PM-1 · regras da proposta (Configurações → Proposta): exigir catálogo + desconto máximo
   const [propCfg, setPropCfg] = useState<{ exigir_item_catalogo: boolean; condicao_padrao: string | null; desconto_max_pct: number | null } | null>(null)
   // PM-1 PR-D · seletor múltiplo do catálogo (checkbox)
@@ -180,10 +184,11 @@ export default function PropostasPage() {
   const carregar = async () => {
     if (!empresa) { setPropostas([]); setLoading(false); return }
     setLoading(true)
-    const [p, c, cat] = await Promise.all([
+    const [p, c, cat, tp] = await Promise.all([
       supabase.from('agency_propostas').select('*').eq('company_id', empresa).is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('agency_clientes').select('id, nome, nome_fantasia, telefone').eq('company_id', empresa).order('nome'),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_tempo_padrao_entrega', { p_company_id: empresa }),
     ])
     const propRows = (p.data ?? []) as Proposta[]
     setPropostas(propRows)
@@ -211,6 +216,7 @@ export default function PropostasPage() {
     setFeeMap(fm)
     setClientes((c.data ?? []) as ClienteOpt[])
     setCatalogo(((cat.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
+    setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id && t.suficiente).map((t) => [t.servico_id as string, t])))
     const { data: cfg } = await supabase.from('agency_proposta_config')
       .select('exigir_item_catalogo, condicao_padrao, desconto_max_pct').eq('company_id', empresa).maybeSingle()
     setPropCfg((cfg as { exigir_item_catalogo: boolean; condicao_padrao: string | null; desconto_max_pct: number | null } | null) ?? null)
@@ -550,7 +556,7 @@ export default function PropostasPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
+            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
               Crie a primeira proposta a partir de um lead.
             </div>
           ) : (
@@ -563,7 +569,7 @@ export default function PropostasPage() {
                 const cfg = stCfg(p.status)
                 const nItens = Array.isArray(p.itens) ? p.itens.length : 0
                 return (
-                  <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? DEST_SOFT : '#fff', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? DEST_SOFT : 'var(--ps-superficie)', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: 180 }}>
                       <div style={{ fontWeight: 700 }}>{p.titulo}{p.numero ? <span style={{ color: TEXTM, fontWeight: 400 }}> · {p.numero}</span> : null}</div>
                       <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>
@@ -697,6 +703,9 @@ export default function PropostasPage() {
                     <label style={lbl}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: TEXTM }}>Horas estimadas<AjudaCampo chave="pm.servico.horas" /></span>
                       <CampoDecimal style={inp} min={0} value={it.horas_estimadas ?? undefined} onChange={(n) => setItem(i, { horas_estimadas: n ?? null })} placeholder="h" />
+                      {it.servico_id && tempos.get(it.servico_id)
+                        ? <span style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>Tempo padrão deste serviço: {rotuloTempoPadrao(tempos.get(it.servico_id))} <span style={{ opacity: 0.8 }}>· mediana das últimas 4 semanas</span></span>
+                        : null}
                     </label>
                   </div>
                 </div>
@@ -709,8 +718,8 @@ export default function PropostasPage() {
               const filtro = catBusca.trim().toLowerCase()
               const cat = catalogo.filter((s) => !filtro || s.nome.toLowerCase().includes(filtro))
               return (
-                <div onClick={() => setCatOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,.5)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-                  <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 520, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: '0 12px 36px rgba(61,35,20,.25)' }}>
+                <div onClick={() => setCatOpen(false)} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 12, width: '100%', maxWidth: 520, maxHeight: '85vh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--ps-sombra)' }}>
                     <div style={{ padding: '14px 16px', borderBottom: `1px solid ${BORDA}` }}>
                       <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 8 }}>Adicionar do catálogo</div>
                       <input autoFocus value={catBusca} onChange={(e) => setCatBusca(e.target.value)} placeholder="Buscar serviço…" style={inp} />
@@ -721,15 +730,15 @@ export default function PropostasPage() {
                         if (!its.length) return null
                         return (
                           <div key={g.id} style={{ marginBottom: 8 }}>
-                            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.5, margin: '6px 0 2px' }}>{g.label}</div>
+                            <div style={{ fontSize: 10.5, fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.5, margin: '6px 0 2px' }}>{g.label}</div>
                             {its.map((s) => {
                               const ja = jaIds.has(s.id); const sel = catSel.has(s.id)
                               return (
                                 <label key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 4px', opacity: ja ? 0.55 : 1, cursor: ja ? 'default' : 'pointer' }}>
                                   <input type="checkbox" disabled={ja} checked={ja || sel} onChange={() => setCatSel((prev) => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n })} />
                                   <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: 12.5, color: ESPRESSO }}>{s.nome}{ja && <span style={{ color: 'rgba(61,35,20,0.5)', fontSize: 10.5 }}> · já adicionado</span>}</div>
-                                    <div style={{ fontSize: 10.5, color: 'rgba(61,35,20,0.5)' }}>{s.periodicidade ?? (s.modelo_preco === 'fee_mensal' ? 'mensal' : 'pontual')} · {s.valor_base != null ? brl(s.valor_base) : '—'}{s.unidade ? `/${s.unidade}` : ''}</div>
+                                    <div style={{ fontSize: 12.5, color: ESPRESSO }}>{s.nome}{ja && <span style={{ color: TEXTM, fontSize: 10.5 }}> · já adicionado</span>}</div>
+                                    <div style={{ fontSize: 10.5, color: TEXTM }}>{s.periodicidade ?? (s.modelo_preco === 'fee_mensal' ? 'mensal' : 'pontual')} · {s.valor_base != null ? brl(s.valor_base) : '—'}{s.unidade ? `/${s.unidade}` : ''}</div>
                                   </div>
                                 </label>
                               )
@@ -737,10 +746,10 @@ export default function PropostasPage() {
                           </div>
                         )
                       })}
-                      {cat.length === 0 && <div style={{ fontSize: 12.5, color: 'rgba(61,35,20,0.5)', padding: 12 }}>Nenhum serviço encontrado.</div>}
+                      {cat.length === 0 && <div style={{ fontSize: 12.5, color: TEXTM, padding: 12 }}>Nenhum serviço encontrado.</div>}
                     </div>
                     <div style={{ padding: '12px 16px', borderTop: `1px solid ${BORDA}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>{catSel.size} selecionado{catSel.size === 1 ? '' : 's'}</span>
+                      <span style={{ fontSize: 12, color: TEXTM }}>{catSel.size} selecionado{catSel.size === 1 ? '' : 's'}</span>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button onClick={() => { setCatOpen(false); setCatSel(new Set()) }} style={btnSec}>Cancelar</button>
                         <button disabled={catSel.size === 0} onClick={confirmarCatalogo} style={{ ...btnGanhar, opacity: catSel.size === 0 ? 0.5 : 1 }}>Adicionar ({catSel.size})</button>
@@ -884,13 +893,13 @@ function Row({ l, v, big }: { l: string; v: string; big?: boolean }) {
   )
 }
 
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO, width: '100%' }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: 'var(--ps-superficie)', color: ESPRESSO, width: '100%' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM, marginTop: 8 }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
-const btnGanhar: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 40 }
-const btnPerder: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
-const modal: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
+const btnGanhar: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 40 }
+const btnPerder: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
+const modal: CSSProperties = { background: 'var(--ps-superficie)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
