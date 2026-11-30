@@ -30,9 +30,9 @@ const mesAtual = () => {
 const nfmt = (v: number | null) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }))
 
 const SELO: Record<Linha['status'], { txt: string; bg: string; fg: string }> = {
-  ok: { txt: 'No prazo', bg: 'rgba(31,90,31,0.12)', fg: VERDE },
-  atencao: { txt: 'No limite', bg: 'rgba(200,148,26,0.14)', fg: AMBAR },
-  estourado: { txt: 'Ultrapassou', bg: 'rgba(179,38,30,0.12)', fg: VERMELHO },
+  ok: { txt: 'No prazo', bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', fg: VERDE },
+  atencao: { txt: 'No limite', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', fg: AMBAR },
+  estourado: { txt: 'Ultrapassou', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', fg: VERMELHO },
 }
 
 export default function ContratadoRealizadoPage() {

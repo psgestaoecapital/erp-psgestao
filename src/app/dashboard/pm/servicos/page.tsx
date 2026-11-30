@@ -307,7 +307,7 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
       <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5, color: ESPRESSO, cursor: 'pointer', marginTop: 4 }}>
         <input type="checkbox" checked={edit.ativo ?? true} onChange={e => setEdit({ ...edit, ativo: e.target.checked })} /> Ativo (aparece na proposta)<AjudaCampo chave="pm.servico.ativo" />
       </label>
-      {erro && <div style={{ background: '#F4D6D6', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button onClick={() => setEdit(null)} style={btnSec}>Cancelar</button>
         <Btn onClick={onSalvar}>Salvar</Btn>
@@ -385,7 +385,7 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 8 }}>
         Adicione, renomeie, ative ou exclua as opções desta lista.<AjudaCampo chave="pm.servico.opcoes" />
       </div>
-      {msg && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 11, color: TEXTM, fontWeight: 700 }}>
@@ -401,7 +401,7 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
             <div key={o.id} data-ajuda="pm.servico.opcao_nome" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center' }}>
               <input value={o.rotulo} onChange={e => patch(o.id, { rotulo: e.target.value })} onBlur={() => void salvar(o)} style={inp} />
               <span style={{ fontSize: 11, color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
-              <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? '#166534' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
+              <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? 'var(--ps-verde)' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
               <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
             </div>
           )
@@ -410,7 +410,7 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <input value={novo} onChange={e => setNovo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void adicionar() }} placeholder="Nova opção (ex.: carrossel)" style={{ ...inp, flex: 1 }} />
-        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: '#fff', borderColor: DOURADO }}>+ Add</button>
+        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: 'var(--ps-superficie)', borderColor: DOURADO }}>+ Add</button>
         <AjudaCampo chave="pm.servico.opcao_nova" />
       </div>
     </Modal>
@@ -469,7 +469,7 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 8 }}>
         As etapas-modelo que todo job deste serviço herda (ex.: briefing, criação, aprovação do cliente). Marque quais têm o tempo medido sozinho.<AjudaCampo chave="pm.servico.etapas" />
       </div>
-      {msg && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', fontSize: 11, color: TEXTM, fontWeight: 700 }}>
@@ -483,7 +483,7 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
               <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
             </span>
-            <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? '#166534' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
+            <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
             <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" style={{ ...btnSec, borderColor: RED, color: RED }}>✕</button>
           </div>
         ))}
@@ -496,18 +496,18 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
         <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 12.5, color: ESPRESSO, cursor: 'pointer' }}>
           <input type="checkbox" checked={novoMedir} onChange={e => setNovoMedir(e.target.checked)} /> Medir tempo<AjudaCampo chave="pm.servico.etapa_medir" />
         </label>
-        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: '#fff', borderColor: DOURADO }}>+ Add</button>
+        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: 'var(--ps-superficie)', borderColor: DOURADO }}>+ Add</button>
       </div>
     </Modal>
   )
 }
 
 function Campo({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}><label style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 4 }}>{label}{ajuda ? <AjudaCampo chave={ajuda} /> : null}</label>{children}</div> }
-function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
+function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 50, overflowY: 'auto' }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, width: '100%', maxWidth: 560 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 40%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 50, overflowY: 'auto' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, padding: 20, width: '100%', maxWidth: 560 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: ESPRESSO }}>{titulo}</h3>
           <button onClick={onClose} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: TEXTM }}><X size={18} /></button>
@@ -517,5 +517,5 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
     </div>
   )
 }
-const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13.5, color: '#1a1a1a', background: '#fff', boxSizing: 'border-box' }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13.5, color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }

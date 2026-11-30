@@ -58,6 +58,9 @@ export default function PmBiPage() {
 
   const vazio = !kpis || kpis.empty_state
   const maxReceita = Math.max(1, ...(serie?.receita_12m ?? []).map((x) => x.valor))
+  // estado-vazio honesto (consistência com os outros 2 cards): série vazia OU toda zerada não vira
+  // um gráfico de barras achatado sem explicação — mostra o Vazinho, como Top clientes e Margem por cliente.
+  const semReceita12m = (serie?.receita_12m ?? []).every((x) => (x.valor ?? 0) <= 0)
   const maxMrr = Math.max(1, ...(serie?.top_clientes ?? []).map((x) => x.mrr))
   const maxMargem = Math.max(1, ...(serie?.margem_clientes ?? []).map((x) => Math.abs(x.margem)))
   const al = serie?.alertas
@@ -117,14 +120,16 @@ export default function PmBiPage() {
             {/* Faixa 3 — Gráficos */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px,1fr))', gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-2)' }}>
               <Card titulo="Receita (12 meses)" ajuda="pm.painel.grafico_receita">
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
-                  {(serie?.receita_12m ?? []).map((x) => (
-                    <div key={x.mes} title={`${x.mes}: ${fmtR(x.valor)}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-                      <div style={{ width: '100%', height: `${(x.valor / maxReceita) * 100}%`, minHeight: x.valor > 0 ? 3 : 0, background: 'var(--ps-grafico-1)', borderRadius: 3 }} />
-                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
-                    </div>
-                  ))}
-                </div>
+                {semReceita12m ? <Vazinho /> : (
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 120 }}>
+                    {(serie?.receita_12m ?? []).map((x) => (
+                      <div key={x.mes} title={`${x.mes}: ${fmtR(x.valor)}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+                        <div style={{ width: '100%', height: `${(x.valor / maxReceita) * 100}%`, minHeight: x.valor > 0 ? 3 : 0, background: 'var(--ps-grafico-1)', borderRadius: 3 }} />
+                        <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{x.mes.slice(5)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </Card>
               <Card titulo="Top clientes por MRR" ajuda="pm.painel.grafico_top_clientes">
                 {(serie?.top_clientes ?? []).length === 0 ? <Vazinho /> : (serie?.top_clientes ?? []).map((x) => (
