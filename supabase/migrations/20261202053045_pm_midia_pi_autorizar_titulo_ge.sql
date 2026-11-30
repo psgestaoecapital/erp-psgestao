@@ -72,9 +72,12 @@ BEGIN
   IF COALESCE(v_pi.valor_liquido, 0) <= 0 THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'sem_valor_liquido'); END IF;
 
-  -- idempotência: já há título pm_pi vivo para este PI?
+  -- idempotência: já há título pm_pi VIVO (não cancelado) para este PI?
+  -- status='cancelado' é ignorado: se o título foi cancelado direto na GE, reautorizar o PI recria a provisão
+  -- (coerente com fn_pm_job_margem, que só soma títulos status <> 'cancelado').
   SELECT id INTO v_pagar_id FROM erp_pagar
    WHERE ref_externa_sistema = 'pm_pi' AND ref_externa_id = p_pi_id::text AND deleted_at IS NULL
+     AND status <> 'cancelado'
    LIMIT 1;
   IF v_pagar_id IS NOT NULL THEN
     UPDATE agency_pi SET situacao = 'autorizado',
@@ -324,3 +327,8 @@ BEGIN
   );
 END
 $function$;
+
+-- fn_pm_job_margem é SECURITY DEFINER e foi recriada acima (CREATE OR REPLACE): REVOKE anon/public
+-- na MESMA migration (check_fn_guards regra 1). Só leitura; sem toque em dado de cliente.
+REVOKE EXECUTE ON FUNCTION public.fn_pm_job_margem(uuid) FROM anon, public;
+GRANT  EXECUTE ON FUNCTION public.fn_pm_job_margem(uuid) TO authenticated, service_role;
