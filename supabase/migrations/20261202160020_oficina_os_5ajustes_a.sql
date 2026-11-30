@@ -317,8 +317,8 @@ SELECT 'oficina_servicos_mecanico', 'Serviços por mecânico', '/dashboard/ofici
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_catalog')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.system_screens (area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
-SELECT 'oficina', '/dashboard/oficina/servicos-mecanico', 'oficina_servicos_mecanico', 'Serviços por mecânico',
+INSERT INTO public.system_screens (id, area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
+SELECT gen_random_uuid()::text, 'oficina', '/dashboard/oficina/servicos-mecanico', 'oficina_servicos_mecanico', 'Serviços por mecânico',
        ARRAY['fn_oficina_servicos_por_mecanico']::text[], ARRAY['erp_os','erp_os_mecanico','erp_os_diagnostico_item']::text[], 'parcial', true, 'media'
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='system_screens')
   AND NOT EXISTS (SELECT 1 FROM public.system_screens WHERE rota = '/dashboard/oficina/servicos-mecanico');
