@@ -1,6 +1,7 @@
 import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
-import { dataBrasil, isoBrasilia } from '../dataBrasil'
+import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
+import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -71,7 +72,9 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   const agora = new Date()
   const p: Record<string, unknown> = {
     // Sem serie_rps/numero_rps: o /v2/nfsen usa data_emissao (Focus numera).
-    data_emissao: isoBrasilia(agora),
+    // E0008 (CEO 30/11): dhEmi recuado 60 s — a Sefin Nacional recusa dhEmi igual/posterior ao processamento
+    // (relógio dela ~1 s atrás). A competência (data_competencia) NÃO muda.
+    data_emissao: dhEmiNfseNacional(agora),
     data_competencia: dataBrasil(agora),
     codigo_municipio_emissora: muni,
     codigo_municipio_prestacao: muni,
@@ -192,8 +195,12 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
     if (rt.finalidadeEmissao != null) p.finalidade_emissao = rt.finalidadeEmissao
     if (rt.consumidorFinal != null) p.consumidor_final = rt.consumidorFinal
     if (rt.indicadorDestinatario != null) p.indicador_destinatario = rt.indicadorDestinatario
-    if (rt.ibsCbsCst != null && String(rt.ibsCbsCst).trim() !== '') p.ibs_cbs_situacao_tributaria = String(rt.ibsCbsCst).trim()
-    if (rt.ibsCbsClassifTrib != null && String(rt.ibsCbsClassifTrib).trim() !== '') p.ibs_cbs_classificacao_tributaria = String(rt.ibsCbsClassifTrib).trim()
+    // REGRA ÚNICA (Troian · gIBSCBS exige CST antes de cClassTrib): a classificação NUNCA vai sem o CST. Rede
+    // universal — vale para TODO caminho de emissão (tela/OS/receber) que serializa aqui. Deriva o CST do par de
+    // tributação integral (000001 ↔ 000) quando falta; classificação diferente sem CST → não envia a classificação.
+    { const par = resolverCstClassifIbsCbs(rt.ibsCbsCst, rt.ibsCbsClassifTrib)
+      if (par.cst != null && par.cst !== '') p.ibs_cbs_situacao_tributaria = par.cst
+      if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
   }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o
@@ -606,7 +613,8 @@ export class FocusNFeProvider implements FiscalProvider {
       serie: Number(req.serie ?? '2'),
       data_emissao: isoBrasilia(),   // #1944 · horário de Brasília
       presenca_comprador: 1,
-      tipo_documento: 1,
+      // #9787 · tpNF: 1 = saída (padrão) · 0 = entrada (nota própria de entrada da revenda). Vem de req.tipoOperacao.
+      tipo_documento: req.tipoOperacao ?? 1,
       // indFinal (operação com consumidor final). Nome do campo Focus na NF-e modelo 55 A CONFIRMAR na
       // doc oficial (NotaFiscalXML.html/DSL 4.0) — o CEO confirma; usamos 'consumidor_final' porque é o
       // nome que a própria Focus usa no grupo equivalente (reforma da NFS-e neste arquivo). 0=não · 1=sim.

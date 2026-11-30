@@ -45,13 +45,18 @@ const NOME: Record<string, string> = {
   agro: 'Agro', ecommerce: 'E-commerce', medica: 'Médica', custeio_a: 'Custeio A', custeio_b: 'Custeio B',
 }
 const nomeVertical = (s: string) => NOME[s] ?? s.replace(/_/g, ' ')
+// EM REAUDITORIA (CEO 29/11, TEMPORÁRIO): verticais cuja nota fresca ainda veio do auditor que não existe mais (aud8) e
+// não do GATE MEDIDO. Enquanto na lista, a barra é CINZA ("em reauditoria"), nunca o % antigo. A vertical SAI da lista
+// quando a última foto dela tem menos de 7 dias e veio do Eng. Chefe ou do gate PP3 (trigger_origin in ('eng-chefe','pp3')).
+// A lista vem do banco (fn_codes_verticais_em_reauditoria) — SEM lista cravada: antes era new Set(['pm']), que prendia a
+// P&M em cinza mesmo com a nota medida gravada e ignorava hub/GE/etc. que também estão em reauditoria.
 const num = (v: number | string | null): number | null => (v === null || v === '' ? null : Number(v))
 const dataBR = (s: string | null) => (s ? s.split('-').reverse().join('/') : 'nunca')
 const eixo = { fill: TXM, fontSize: 11 }
 
 type Ponto = {
   rotulo: string; construido: number | null; nota: number | null; prontas: number | null; naoAuditada: number | null
-  sem: boolean; telas: number; frescas: number; desde: string | null
+  sem: boolean; reaud: boolean; telas: number; frescas: number; desde: string | null
   // blueprint (null quando a vertical não tem blueprint no banco)
   semBlueprint: boolean; bpReq: number | null; bpAtend: number | null; bpParc: number | null
   bpPctEss: number | null; bpTelas: number | null; bpTelasAlgo: number | null
@@ -70,7 +75,9 @@ function Dica({ active, payload }: { active?: boolean; payload?: Array<{ payload
           ? <span style={{ color: TXM }}>Construído × blueprint: sem blueprint no banco.</span>
           : <>Blueprint: <b>{p.bpAtend ?? 0}</b> atendidos + <b>{p.bpParc ?? 0}</b> parciais de <b>{p.bpReq ?? 0}</b> requisitos (<b>{p.construido ?? 0}%</b>) · essenciais <b>{p.bpPctEss ?? 0}%</b> · telas com algo construído <b>{p.bpTelasAlgo ?? 0}</b> de <b>{p.bpTelas ?? 0}</b>.</>}
       </div>
-      {p.sem ? (
+      {p.reaud ? (
+        <div style={{ color: TXM }}>Em reauditoria — a nota antiga (de auditor que não existe mais) não vale. Aguardando a nota do gate medido (PP3). {p.telas} tela(s).</div>
+      ) : p.sem ? (
         <div style={{ color: TXM }}>Não auditada — sem foto fresca.<br />Última auditoria: <b>{dataBR(p.desde)}</b> · {p.telas} tela(s).</div>
       ) : (
         <div>
@@ -86,18 +93,22 @@ function Dica({ active, payload }: { active?: boolean; payload?: Array<{ payload
 export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: number } = {}) {
   const [linhas, setLinhas] = useState<Linha[] | null>(null)
   const [blueprint, setBlueprint] = useState<Record<string, Blueprint>>({})
+  const [reaud, setReaud] = useState<Set<string>>(new Set())
   const [erro, setErro] = useState<string | null>(null)
   const carregar = useCallback(async () => {
-    const [q, b] = await Promise.all([
+    const [q, b, r] = await Promise.all([
       supabase.rpc('fn_codes_qualidade_vertical'),
       supabase.rpc('fn_codes_blueprint_vertical'),
+      supabase.rpc('fn_codes_verticais_em_reauditoria'),
     ])
     if (q.error) { setErro(q.error.message); return }
     setErro(null); setLinhas((q.data ?? []) as Linha[])
     // Blueprint é barra adicional; se a RPC falhar, segue mostrando nota/prontas (não quebra o gráfico).
     const mapa: Record<string, Blueprint> = {}
-    if (!b.error) for (const r of (b.data ?? []) as Blueprint[]) mapa[r.area_slug] = r
+    if (!b.error) for (const r2 of (b.data ?? []) as Blueprint[]) mapa[r2.area_slug] = r2
     setBlueprint(mapa)
+    // Em reauditoria vem do banco; se a RPC falhar, conjunto vazio (nada é forçado a cinza por engano).
+    setReaud(new Set(!r.error ? ((r.data ?? []) as Array<{ area_slug: string }>).map((x) => x.area_slug) : []))
   }, [])
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carregar() só altera o estado após o await (não é síncrono)
@@ -113,13 +124,16 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
     .map((l) => {
       const bp = blueprint[l.area_slug]
       const construido = bp ? num(bp.pct_construido) : null // null = sem blueprint no banco → sem a barra escura
+      const emReaud = reaud.has(l.area_slug)
+      const semNota = l.sem_foto_fresca || emReaud // em reauditoria também esconde o % antigo
       return {
         rotulo: nomeVertical(l.area_slug),
         construido,
-        nota: l.sem_foto_fresca ? null : num(l.nota_media),
-        prontas: l.sem_foto_fresca ? null : (num(l.prontas_pct) ?? 0),
-        naoAuditada: l.sem_foto_fresca ? 6 : null, // tocão cinza baixo = "não auditada" (nunca um % alto)
-        sem: l.sem_foto_fresca,
+        nota: semNota ? null : num(l.nota_media),
+        prontas: semNota ? null : (num(l.prontas_pct) ?? 0),
+        naoAuditada: semNota ? 6 : null, // tocão cinza baixo = "não auditada" / "em reauditoria" (nunca um % alto)
+        sem: semNota,
+        reaud: emReaud,
         telas: l.telas,
         frescas: l.telas_frescas,
         desde: l.ultima_auditoria,
@@ -140,7 +154,8 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
       return (b.construido ?? -1) - (a.construido ?? -1) || (b.nota ?? -1) - (a.nota ?? -1)
     })
 
-  const naoAuditadas = dados.filter((d) => d.sem).length
+  const emReaud = dados.filter((d) => d.reaud).length
+  const naoAuditadas = dados.filter((d) => d.sem && !d.reaud).length
 
   return (
     <section data-testid="codes-qualidade-vertical" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 12, padding: 12, marginBottom: 0, color: ESP }}>
@@ -148,7 +163,7 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
         Qualidade por vertical <AjudaCampo chave="dev.codes.qualidade_vertical" rota={ROTA} />
       </h3>
       <div style={{ fontSize: 12, color: TXM, marginBottom: 10 }}>
-        Construído × blueprint (requisitos atendidos + ½ parciais), nota real do auditor e % prontas (nota ≥ 95) · só telas com foto fresca (7 dias) · cinza = não auditada
+        Construído × blueprint (requisitos atendidos + ½ parciais), nota real do auditor e % prontas (nota ≥ 95) · só telas com foto fresca (7 dias) · cinza = não auditada ou em reauditoria
       </div>
       {erro && <div role="alert" style={{ fontSize: 12 }}>Não consegui ler a qualidade por vertical: {erro}</div>}
       {!linhas && !erro && <div style={{ fontSize: 12, color: TXM }}>Carregando…</div>}
@@ -170,9 +185,10 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
               </ComposedChart>
             </ResponsiveContainer>
           </div>
-          {naoAuditadas > 0 && (
+          {(naoAuditadas > 0 || emReaud > 0) && (
             <div style={{ fontSize: 11, color: TXM, marginTop: 6 }}>
-              {naoAuditadas} vertical(is) sem foto fresca aparecem em cinza (não auditada) — precisam ser re-auditadas pelo robô.
+              {naoAuditadas > 0 && <>{naoAuditadas} vertical(is) sem foto fresca aparecem em cinza (não auditada). </>}
+              {emReaud > 0 && <>{emReaud} em reauditoria (cinza): a nota antiga não vale, aguardando o gate medido.</>}
             </div>
           )}
         </>

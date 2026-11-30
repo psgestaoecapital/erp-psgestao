@@ -17,6 +17,7 @@ import { useOficinaRamo } from '@/lib/oficina/ramo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import OSNotaEtiquetas from '@/components/comum/OSNotaEtiquetas'
 import { mapaSituacaoNF, passaFiltroNF, etiquetasNF, type SituacaoNFItem, type FiltroNFLista } from '@/lib/oficina/osNotaLista'
+import { passaFiltroFin, etiquetasFin, type FiltroFinLista } from '@/lib/oficina/osFinLista'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,6 +101,7 @@ export default function OSMecanicoPage() {
   const [filtroStatus, setFiltroStatus] = useState<string>('todas')
   // Chamados #3242 / #2167: situação da NF de cada OS (etiquetas + filtro "NF pendente") e data de corte da empresa.
   const [filtroNota, setFiltroNota] = useState<FiltroNFLista>('todas')
+  const [filtroFin, setFiltroFin] = useState<FiltroFinLista>('todas')
   const [situacaoNF, setSituacaoNF] = useState<Map<string, SituacaoNFItem>>(new Map())
   const [corteNF, setCorteNF] = useState<string | null>(null)
   const [busca, setBusca] = useState('')
@@ -179,6 +181,7 @@ export default function OSMecanicoPage() {
     let r = oss
     if (filtroStatus !== 'todas') r = r.filter((o) => o.status === filtroStatus)
     if (filtroNota !== 'todas') r = r.filter((o) => passaFiltroNF(filtroNota, o.status, situacaoNF.get(o.id), corteNF))
+    if (filtroFin !== 'todas') r = r.filter((o) => passaFiltroFin(filtroFin, o.status, situacaoNF.get(o.id), corteNF))
     if (busca.trim()) {
       const b = busca.toLowerCase()
       const bPlaca = b.replace(/[^a-z0-9]/g, '')
@@ -191,7 +194,7 @@ export default function OSMecanicoPage() {
       )
     }
     return r
-  }, [oss, filtroStatus, filtroNota, situacaoNF, corteNF, busca])
+  }, [oss, filtroStatus, filtroNota, filtroFin, situacaoNF, corteNF, busca])
 
   const contagens = useMemo(() => {
     const c: Record<string, number> = {}
@@ -337,6 +340,29 @@ export default function OSMecanicoPage() {
             <AjudaCampo chave="os.nf_corte" rota="/dashboard/os" />
           </label>
         </div>
+        {/* #financeiro-por-fora · filtro de Financeiro, no mesmo padrão do de Nota fiscal (combinável) */}
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="os-filtro-financeiro">
+          <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>
+            Financeiro<AjudaCampo chave="os.filtro.financeiro" rota="/dashboard/os" />
+          </span>
+          {([['todas', 'Todas'], ['pendente', 'Financeiro pendente'], ['gerado', 'Financeiro gerado'], ['fora', 'Por fora']] as const).map(([k, rot]) => {
+            let base = filtroStatus === 'todas' ? oss : oss.filter((o) => o.status === filtroStatus)
+            if (filtroNota !== 'todas') base = base.filter((o) => passaFiltroNF(filtroNota, o.status, situacaoNF.get(o.id), corteNF))
+            const n = base.filter((o) => passaFiltroFin(k, o.status, situacaoNF.get(o.id), corteNF)).length
+            const ativo = filtroFin === k
+            return (
+              <button key={k} onClick={() => setFiltroFin(k)} data-testid={`os-filtro-fin-${k}`}
+                style={{
+                  minHeight: 36, padding: '6px 12px', borderRadius: 999,
+                  border: `1px solid ${ativo ? (k === 'pendente' ? C.amber : k === 'fora' ? '#1D4ED8' : C.greenD) : C.border}`,
+                  background: ativo ? (k === 'pendente' ? C.amberBg : k === 'fora' ? '#EFF6FF' : C.greenBg) : C.white,
+                  color: ativo ? (k === 'pendente' ? C.amber : k === 'fora' ? '#1D4ED8' : C.greenD) : C.espressoM,
+                  fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
+                }}
+              >{rot} ({n})</button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Lista */}
@@ -408,6 +434,13 @@ export default function OSMecanicoPage() {
               {!verExcluidas && etiquetasNF(o.status, situacaoNF.get(o.id), corteNF).length > 0 && (
                 <div style={{ padding: '0 12px 12px 16px', marginTop: -6 }}>
                   <OSNotaEtiquetas etiquetas={etiquetasNF(o.status, situacaoNF.get(o.id), corteNF)} companyId={o.company_id} />
+                </div>
+              )}
+
+              {/* #financeiro-por-fora · situação do financeiro (verde = gerado; azul = por fora; amarelo = pendente) */}
+              {!verExcluidas && etiquetasFin(o.status, situacaoNF.get(o.id), corteNF).length > 0 && (
+                <div style={{ padding: '0 12px 12px 16px', marginTop: -6 }}>
+                  <OSNotaEtiquetas etiquetas={etiquetasFin(o.status, situacaoNF.get(o.id), corteNF)} companyId={o.company_id} ajudaChave="os.lista.financeiro" testid="os-fin-etiquetas" />
                 </div>
               )}
 
