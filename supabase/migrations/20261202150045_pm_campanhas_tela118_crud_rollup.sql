@@ -8,7 +8,7 @@
 -- empresa, policy agency_campanhas_empresa, sem grant a anon), funções NOVAS (SECURITY DEFINER,
 -- guarda por empresa, rastro em audit_log_global), linhas NOVAS em erp_ajuda_campo / module_catalog
 -- / system_screens. Nada existente é apagado nem alterado; nenhum dado de cliente é tocado.
--- RD-52: arquivo + PR, acima da main (última 20261201210045), faixa code-desenvolvedor-3 (segundos :35).
+-- RD-52: arquivo + PR, acima da main, renumerada 20261202150045 (acima de 20261202143345, dentro de now+2d).
 
 -- 1) Colunas aditivas da campanha (orçamento/fee, objetivo, status, exclusão rastreável RD-98) ----------
 ALTER TABLE public.agency_campanhas ADD COLUMN IF NOT EXISTS status          text        NOT NULL DEFAULT 'ativa';
