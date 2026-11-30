@@ -152,7 +152,7 @@ export default function RentabilidadePage() {
           )}
 
           {dados.nao_classificado.valor > 0 && (
-            <div style={{ background: 'rgba(200,148,26,0.10)', border: '1px solid rgba(200,148,26,0.35)', borderRadius: 'var(--ps-raio-campo)', padding: 12, marginBottom: 'var(--ps-space-4)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' }}>
+            <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-destaque) 35%, transparent)', borderRadius: 'var(--ps-raio-campo)', padding: 12, marginBottom: 'var(--ps-space-4)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' }}>
               {brl(dados.nao_classificado.valor)} em {dados.nao_classificado.n} despesa(s) sem conta no plano não entraram no
               rateio. Classifique-as no plano de contas para que sejam distribuídas entre os clientes.
             </div>
