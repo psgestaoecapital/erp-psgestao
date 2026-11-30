@@ -65,7 +65,7 @@ function Card({ children }: { children: React.ReactNode }) {
 function Msg({ m }: { m: string }) {
   if (!m) return null
   const err = m.startsWith('Erro')
-  return <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: err ? '#FBEAEA' : '#EAF5EE', color: err ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{m}</div>
+  return <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: err ? 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' : 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', color: err ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{m}</div>
 }
 
 // ── Alertas: régua do semáforo do funil de leads ────────────────────────────────
@@ -106,7 +106,7 @@ function AbaAlertas({ empresa }: { empresa: string | null }) {
     <Card>
       <div style={{ fontSize: 13, color: ESP, fontWeight: 700, marginBottom: 4 }}>Prazos do funil de leads</div>
       <div style={{ fontSize: 12, color: MUT, marginBottom: 14 }}>Dias que um lead pode ficar parado numa etapa antes de virar âmbar (atenção) e vermelho (atrasado). Vale para todas as etapas.</div>
-      {!salvo && <div style={{ fontSize: 11.5, color: ESP, background: '#FFF8E7', border: `0.5px solid ${GOLD}`, borderRadius: 8, padding: '8px 10px', marginBottom: 12 }}>Ainda usando o padrão do sistema (amarelo 3 · vermelho 7). Salve para aplicar a sua régua.</div>}
+      {!salvo && <div style={{ fontSize: 11.5, color: ESP, background: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))', border: `0.5px solid ${GOLD}`, borderRadius: 8, padding: '8px 10px', marginBottom: 12 }}>Ainda usando o padrão do sistema (amarelo 3 · vermelho 7). Salve para aplicar a sua régua.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
         <label><span style={lblS}>Dias para âmbar<AjudaCampo chave="pm.config.alertas_ambar" /></span><input type="number" min={1} value={amarelo} onChange={(e) => setAmarelo(Math.max(1, Number(e.target.value) || 1))} style={inp} /></label>
         <label><span style={lblS}>Dias para vermelho<AjudaCampo chave="pm.config.alertas_vermelho" /></span><input type="number" min={1} value={vermelho} onChange={(e) => setVermelho(Math.max(1, Number(e.target.value) || 1))} style={inp} /></label>
@@ -161,8 +161,9 @@ function AbaFunil({ empresa }: { empresa: string | null }) {
           <div key={e.id} data-ajuda="pm.config.funil_rotulo pm.config.funil_cor pm.config.funil_situacao" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 70px auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
             <span title={`chave: ${e.chave}`} style={{ fontSize: 10, color: MUT, fontFamily: 'monospace', maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.chave}</span>
             <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} style={inp} />
-            <input type="color" value={e.cor ?? '#E7DECF'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} style={{ width: 42, height: 32, border: `1px solid ${LINE}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }} />
-            <button type="button" onClick={() => patch(e.id, { ativo: !e.ativo })} title="Ativa/oculta a etapa" style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: e.ativo ? '#E8F4DC' : '#F3EDE3', color: e.ativo ? '#3F7012' : MUT }}>{e.ativo ? 'ativa' : 'oculta'}</button>
+            {/* #E7DECF: valor inicial do seletor de cor nativo — <input type="color"> exige hex literal no value, não aceita var(--ps-*). */}
+            <input type="color" value={e.cor ?? '#E7DECF'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} style={{ width: 42, height: 32, border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--ps-superficie)', cursor: 'pointer' }} />
+            <button type="button" onClick={() => patch(e.id, { ativo: !e.ativo })} title="Ativa/oculta a etapa" style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: e.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: e.ativo ? VERDE : MUT }}>{e.ativo ? 'ativa' : 'oculta'}</button>
             <button type="button" disabled={busy} onClick={() => void salvar(e)} style={btnPrim(busy)}>Salvar</button>
           </div>
         ))}
@@ -226,7 +227,7 @@ function AbaListas({ empresa }: { empresa: string | null }) {
       <span style={{ ...lblS, marginBottom: 6 }}>Tipo de lista<AjudaCampo chave="pm.config.listas_tipo" /></span>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {LISTAS.map((l) => (
-          <button key={l.id} type="button" onClick={() => setLista(l.id)} style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${lista === l.id ? GOLD : LINE}`, background: lista === l.id ? '#FFF8E7' : '#FFF', color: ESP }}>{l.label}</button>
+          <button key={l.id} type="button" onClick={() => setLista(l.id)} style={{ fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${lista === l.id ? GOLD : LINE}`, background: lista === l.id ? 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))' : 'var(--ps-superficie)', color: ESP }}>{l.label}</button>
         ))}
       </div>
       {rows.length > 0 && <span style={{ ...lblS, marginBottom: 6 }}>Opção (texto · ativa/oculta · remover)<AjudaCampo chave="pm.config.listas_rotulo" /></span>}
@@ -234,7 +235,7 @@ function AbaListas({ empresa }: { empresa: string | null }) {
         {rows.map((o) => (
           <div key={o.id} data-ajuda="pm.config.listas_rotulo" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
             <input value={o.rotulo} onChange={(e) => setRows((arr) => arr.map((x) => (x.id === o.id ? { ...x, rotulo: e.target.value } : x)))} onBlur={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: o.ativo })} style={inp} />
-            <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? '#E8F4DC' : '#F3EDE3', color: o.ativo ? '#3F7012' : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
+            <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 11, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
             <button type="button" disabled={busy} onClick={() => void excluir(o.id)} title="Remover" style={{ ...btnGhost, color: VERM, borderColor: VERM }}>✕</button>
           </div>
         ))}
@@ -451,7 +452,7 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
             </span>
             <button type="button" disabled={busy} onClick={() => void alternar(e)}
               title={e.medir ? 'Clique para a etapa NÃO contar como custo' : 'Clique para a etapa CONTAR como custo'}
-              style={{ fontSize: 11, fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${e.medir ? VERDE : LINE}`, background: e.medir ? '#E8F4DC' : '#F3EDE3', color: e.medir ? '#3F7012' : MUT }}>
+              style={{ fontSize: 11, fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${e.medir ? VERDE : LINE}`, background: e.medir ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: e.medir ? VERDE : MUT }}>
               {e.medir ? 'conta' : 'não conta'}
             </button>
           </div>
@@ -462,9 +463,9 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
   )
 }
 
-const inp: React.CSSProperties = { width: '100%', fontSize: 13, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, background: '#FFF', color: ESP, boxSizing: 'border-box', fontFamily: 'inherit' }
+const inp: React.CSSProperties = { width: '100%', fontSize: 13, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, background: 'var(--ps-superficie)', color: ESP, boxSizing: 'border-box', fontFamily: 'inherit' }
 const lblS: React.CSSProperties = { fontSize: 11, color: MUT, fontWeight: 600, display: 'block', marginBottom: 4 }
-const btnGhost: React.CSSProperties = { fontSize: 12, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#FFF', color: ESP }
+const btnGhost: React.CSSProperties = { fontSize: 12, fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP }
 function btnPrim(disabled: boolean): React.CSSProperties {
   return { fontSize: 12.5, fontWeight: 700, color: ESP, background: GOLD, border: 'none', borderRadius: 8, padding: '7px 14px', opacity: disabled ? 0.6 : 1, cursor: disabled ? 'default' : 'pointer' }
 }
