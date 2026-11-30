@@ -16,20 +16,20 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { parseNumBR } from '@/lib/num'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const VERM = '#B23B3B'
-const VERDE = '#5B8C5A'
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const VERM = 'var(--ps-vermelho)'
+const VERDE = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
 const ROTA = '/dashboard/industrial/vagas'
 
-const CARD: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: `0.5px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#FFF', boxSizing: 'border-box' }
+const CARD: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: `0.5px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: 'var(--ps-superficie)', boxSizing: 'border-box' }
 const sel: React.CSSProperties = { ...inp }
 const btnPrim: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: ESP, color: BG, border: `0.5px solid ${ESP}`, display: 'inline-flex', alignItems: 'center', gap: 6 }
-const btnSec: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: '#FFF', color: ESP, border: `0.5px solid ${LINE}` }
+const btnSec: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: 'var(--ps-superficie)', color: ESP, border: `0.5px solid ${LINE}` }
 const rotulo: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: ESP, marginBottom: 4 }
 
 type Status = 'solicitada' | 'aprovada' | 'recusada' | 'cancelada'
@@ -283,7 +283,7 @@ export function VagasView() {
                     <div style={{ minWidth: 220, flex: '1 1 260px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: 14.5, color: ESP }}>{v.cargo_nome || '—'}</strong>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: '#fff', background: STATUS_COR[v.status], borderRadius: 999, padding: '2px 9px' }}>{STATUS_ROTULO[v.status]}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ps-superficie)', background: STATUS_COR[v.status], borderRadius: 999, padding: '2px 9px' }}>{STATUS_ROTULO[v.status]}</span>
                         {v.quantidade > 1 && <span style={{ fontSize: 11.5, color: MUT }}>× {v.quantidade}</span>}
                       </div>
                       <div style={{ fontSize: 12.5, color: MUT, marginTop: 3 }}>{v.setor_nome || 'Setor —'} · {ORIGEM_ROTULO[v.origem]}{v.custo_estimado != null ? ` · ${brl(v.custo_estimado)}/mês` : ''}</div>
