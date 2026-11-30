@@ -5,6 +5,7 @@
 // fn_agendamento_criar / fn_agendamento_mudar_status. Vincula lead (agency_leads) em dados.lead_id.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Play, Link2 } from 'lucide-react' // RD-106: glifo não é ícone — ▶/🔗 viram ícones lucide
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -313,7 +314,7 @@ function EventoCard({ a, onEditar, onStatus }: { a: Ag; onEditar: (a: Ag) => voi
       </button>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {a.dados?.lead_id && <Link href="/dashboard/pm/leads" style={tagLink}>lead ↗</Link>}
-        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}>▶ entrar</a>}
+        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}><Play size={11} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />entrar</a>}
         {a.status !== 'confirmado' && a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'confirmado')} style={miniBtn(GREEN)}>confirmar</button>}
         {a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'concluido')} style={miniBtn('#166534')}>concluir</button>}
         {a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'cancelado')} style={miniBtn(RED)}>cancelar</button>}
@@ -450,10 +451,10 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {ag.dados?.lead_id && (
-                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>🔗 Abrir card do lead</button>
+                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}><Link2 size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Abrir card do lead</button>
                 )}
                 {ag.link_reuniao && (
-                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>▶ Entrar na reunião</a>
+                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}><Play size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Entrar na reunião</a>
                 )}
               </div>
               <div style={{ fontSize: 10.5, color: TEXTM }}>Altere os campos abaixo e salve para reagendar este mesmo evento.</div>
