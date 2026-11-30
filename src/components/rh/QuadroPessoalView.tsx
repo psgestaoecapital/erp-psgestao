@@ -10,8 +10,8 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', RED = 'var(--ps-vermelho)', REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR')
@@ -54,12 +54,12 @@ const acharJornada = (map: Record<string, Jornada>, cpf?: string | null, mat?: s
 }
 const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : '')
 
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: 'var(--ps-superficie)', color: ESP, width: '100%', boxSizing: 'border-box' }
 const th: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { padding: '7px 10px', fontSize: 13, color: ESP, borderTop: `0.5px solid ${LINE}`, verticalAlign: 'middle' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
 
 export function QuadroPessoalView() {
   const { selInfo, sel } = useCompanyIds()
@@ -214,7 +214,7 @@ export function QuadroPessoalView() {
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {([['quadro', 'Quadro'], ['cargo', 'Por cargo'], ['setor', 'Por setor'], ['supervisor', 'Por supervisor']] as [Aba, string][]).map(([k, label]) => (
-          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? '#FBF3DE' : '#fff', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
+          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' : 'var(--ps-superficie)', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
             {label}{k !== 'quadro' && <AjudaCampo chave={`rh.quadro.aba_${k}`} rota={ROTA} />}
           </button>
         ))}
@@ -351,7 +351,7 @@ function LinhaPessoa({ p, pode, cargos, setores, onSalvar, onRemover, jornada, o
         <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
           <Link href="/dashboard/industrial/rh/pessoas" title="Cadastro de pessoas com custo completo — criar ou editar a ficha de custo" data-testid="rh-quadro-ficha-custo" style={{ ...btnOut, padding: '3px 8px', fontSize: 11, marginRight: 6, textDecoration: 'none' }}>Ficha de custo</Link>
           {temComplemento ? (
-            <button data-testid="rh-quadro-remover" style={{ padding: '4px 10px', borderRadius: 7, border: `1px solid ${LINE}`, background: '#fff', color: RED, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} onClick={() => onRemover(p)}>Remover</button>
+            <button data-testid="rh-quadro-remover" style={{ padding: '4px 10px', borderRadius: 7, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: RED, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} onClick={() => onRemover(p)}>Remover</button>
           ) : <span style={{ fontSize: 11, color: MUT }}>—</span>}
         </td>
       )}
@@ -380,8 +380,8 @@ function LoteModal({ empresa, onClose, onGravou }: { empresa: string; onClose: (
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 560, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, width: '100%', maxWidth: 560, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: ESP }}>Colar da planilha</div>
         <label style={{ display: 'block' }}>
           <span style={{ display: 'block', fontSize: 12, color: MUT, margin: '4px 0 10px' }}>
@@ -435,8 +435,8 @@ function JornadaModal({ pessoa, jornada, onClose, onSalvar }: { pessoa: Pessoa; 
   const lbl: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block' }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 520, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, width: '100%', maxWidth: 520, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: ESP }}>Jornada e escala</div>
         <div style={{ fontSize: 12.5, color: MUT, margin: '2px 0 14px' }}>{pessoa.nome ?? pessoa.cpf ?? pessoa.matricula ?? '—'} — carga horária e escala de trabalho. Quando vem do ponto é atualizada no sync; aqui o RH ajusta ou preenche quando não há integração.</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
@@ -475,7 +475,7 @@ function Casca({ children }: { children: React.ReactNode }) {
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Recursos Humanos</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Pessoa por CPF, cargo, setor, supervisor e salário — e o custo da folha por cargo, setor e supervisor. Base do custo/hora do cargo.</p>
         </header>
         {children}
