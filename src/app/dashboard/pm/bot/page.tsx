@@ -34,9 +34,9 @@ type Envio = { id: string; evento: string; titulo: string | null; texto: string 
 
 // Selo de status do envio: fg = token de semáforo, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_UI: Record<EnvioStatus, { rotulo: string; bg: string; fg: string }> = {
-  enviado: { rotulo: 'Enviada', bg: 'rgba(31,90,31,0.12)', fg: VERDE },
-  falhou: { rotulo: 'Falhou', bg: 'rgba(179,38,30,0.12)', fg: VERMELHO },
-  enfileirado: { rotulo: 'Na fila', bg: 'rgba(200,148,26,0.14)', fg: DESTAQUE },
+  enviado: { rotulo: 'Enviada', bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', fg: VERDE },
+  falhou: { rotulo: 'Falhou', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', fg: VERMELHO },
+  enfileirado: { rotulo: 'Na fila', bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', fg: DESTAQUE },
 }
 
 const EVENTOS_DEF: { key: EvKey; chave: string; titulo: string; descricao: string }[] = [
@@ -198,7 +198,7 @@ export default function BotSlackPage() {
         <div style={label}>Situação do bot <AjudaCampo chave="pm.bot.status" rota={ROTA} /></div>
         {conectado ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--ps-space-3)' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(31,90,31,0.12)', color: VERDE, padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: 'var(--ps-fs-xs)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', color: VERDE, padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: 'var(--ps-fs-xs)' }}>
               <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: VERDE, display: 'inline-block' }} />Conectado
             </span>
             <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>
@@ -270,7 +270,7 @@ export default function BotSlackPage() {
               <button
                 role="switch" aria-checked={cfg.eventos[ev.key]} aria-label={ev.titulo}
                 onClick={() => toggleConectado(ev.key)} disabled={busy}
-                style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DESTAQUE : 'rgba(107,93,80,0.30)', transition: 'background .15s' }}
+                style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DESTAQUE : 'color-mix(in srgb, var(--ps-texto-suave) 30%, transparent)', transition: 'background .15s' }}
               >
                 <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left .15s' }} />
               </button>
@@ -383,5 +383,5 @@ const input: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px
 const btn: CSSProperties = { padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: ESTRUT, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-base)', cursor: 'pointer', width: '100%' }
 const btnGhost: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
 const btnDelSolido: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: VERMELHO, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }
