@@ -25,8 +25,8 @@
 -- por ninguém ainda — o fio na abertura do "Seu dia" e o acerto do fechamento/confirmação vêm na PR seguinte.
 --
 -- AJUSTES do Eng. Chefe (revisão #6595, 29/11) aplicados nesta versão:
---   (1) Versão renomeada para 20261201180045: logo acima da última da main (20261201170245) e dentro do
---       limite de agora+2d, para não travar o deploy (faixa de segundos :45 do agente).
+--   (1) Versão renomeada para 20261201200945: logo acima da última da main (ledger 20261201200845) e dentro
+--       do limite de agora+2d, para não travar o deploy/check_migrations (faixa de segundos :45 do agente).
 --   (2) Mantém a etiqueta revisao-eng-chefe: SECURITY DEFINER que escreve em agency_timesheet.
 --   (3) SOBREPOSIÇÃO / NADA DE HORA EM DOBRO:
 --       (3a) a dedup contra apontamento já existente olha QUALQUER job da pessoa no intervalo (removido o
