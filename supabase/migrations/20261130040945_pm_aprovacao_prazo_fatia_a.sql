@@ -65,6 +65,10 @@ BEGIN
 END;
 $function$;
 
+-- SECURITY DEFINER: fecha a RPC a quem não está logado (IDOR). Só authenticated executa.
+REVOKE ALL ON FUNCTION public.fn_pm_job_gerar_link_aprovacao(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_job_gerar_link_aprovacao(uuid) TO authenticated;
+
 -- 3) Ajuda "?" do indicador novo (RD-95).
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, versao, status)
 VALUES (
