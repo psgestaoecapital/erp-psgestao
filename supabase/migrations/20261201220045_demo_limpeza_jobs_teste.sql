@@ -13,7 +13,13 @@
 -- Cópia de segurança dos jobs apagados ANTES (auditoria). @pos-migration prova 0 marcados depois.
 
 -- 1) Backup dos jobs que serão apagados (idempotente).
+--    Tabela interna de auditoria da limpeza: RLS ligada e sem acesso anon/authenticated (não é dado de API).
+--    Sem policy = ninguém lê por PostgREST; só o canal de serviço (migration/auditoria) enxerga.
 CREATE TABLE IF NOT EXISTS public.agency_jobs_bkp_demo_limpeza_2911 (LIKE public.agency_jobs INCLUDING DEFAULTS);
+ALTER TABLE public.agency_jobs_bkp_demo_limpeza_2911 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.agency_jobs_bkp_demo_limpeza_2911 FROM anon, authenticated;
+COMMENT ON TABLE public.agency_jobs_bkp_demo_limpeza_2911 IS
+  'Backup de auditoria dos jobs de teste removidos da DEMO P&M (PRIORIDADE 02/06, CEO 29/11). Retenção até 2027-03-01; pode ser descartada depois.';
 
 DO $$
 DECLARE v_demo uuid[] := ARRAY(SELECT id FROM public.companies WHERE is_demo = true);
