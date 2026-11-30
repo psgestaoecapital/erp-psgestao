@@ -75,3 +75,7 @@ BEGIN
   WHERE c.area='pm' AND c.bloco='agencia'
   ORDER BY c.sigla;
 END $function$;
+
+-- Guardas da função de leitura SECURITY DEFINER (check_fn_guards): fecha anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_pm_bi_indicadores(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_indicadores(uuid[]) TO authenticated, service_role;
