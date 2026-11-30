@@ -30,6 +30,7 @@ const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'
 const TEXTM = 'var(--ps-texto-suave)'
 const GREEN = 'var(--ps-verde)'
+const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie))'
 const RED = 'var(--ps-vermelho)'
 const TIPO_FUNIL = 'leads'
 
@@ -569,7 +570,7 @@ export default function LeadsPage() {
                 <>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <strong style={{ fontSize: 13 }}>{l.empresa || l.nome}</strong>
-                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 9.5, fontWeight: 700, color: GREEN, background: '#DCEFD7', borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
+                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 9.5, fontWeight: 700, color: GREEN, background: GREEN_TINT, borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
                           </div>
                           {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 11.5, color: TEXTM }}>{l.nome}</div>}
                           <div style={{ fontSize: 11, color: TEXTM, marginTop: 3 }}>
@@ -610,7 +611,7 @@ export default function LeadsPage() {
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700, color: 'var(--ps-contraste)', background: '#1F7A3A', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><MessageCircle size={11} aria-hidden /> WhatsApp</a>}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 700, color: 'var(--ps-contraste)', background: GREEN, borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><MessageCircle size={11} aria-hidden /> WhatsApp</a>}
                               </div>
                             )
                           })()}
@@ -621,7 +622,7 @@ export default function LeadsPage() {
                             const aprovada = propMap[l.id]!.some((p) => p.status === 'aprovada')
                             return (
                               <button onClick={(e) => { e.stopPropagation(); void proposta(l) }} disabled={busy} title="Abrir proposta vinculada"
-                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? '#DCEFD7' : '#FBF6EA', cursor: 'pointer', color: ESPRESSO, fontSize: 11 }}>
+                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? GREEN_TINT : '#FBF6EA', cursor: 'pointer', color: ESPRESSO, fontSize: 11 }}>
                                 <FileText size={13} aria-hidden style={{ flexShrink: 0 }} />
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
                                 <span style={{ color: aprovada ? GREEN : DOURADO, fontWeight: 700, marginLeft: 'auto', whiteSpace: 'nowrap' }}>{n > 1 ? `+${n - 1}` : brl(Number(p0.valor_total ?? 0))}</span>
@@ -1087,7 +1088,7 @@ function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: 
         {info?.local && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: TEXTM, marginTop: 2 }}><MapPin size={13} aria-hidden /> {info.local}</div>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
           {info?.link && (
-            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#166534', color: 'var(--ps-contraste)', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
+            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: GREEN, color: 'var(--ps-contraste)', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
           )}
           {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#2F5AA8', color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
           <button onClick={onReagendar} style={btnGhost}>Reagendar</button>
