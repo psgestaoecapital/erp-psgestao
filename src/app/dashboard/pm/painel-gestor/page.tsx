@@ -97,7 +97,7 @@ export default function PainelGestorPage() {
                   const ativo = dias === w.d;
                   return (
                     <button key={w.d} type="button" onClick={() => setDias(w.d)}
-                      style={{ minHeight: 40, borderRadius: "var(--ps-raio-campo)", border: `1px solid ${ativo ? "var(--ps-estrutura)" : "var(--ps-borda)"}`, paddingInline: 12, fontSize: "var(--ps-fs-xs)", background: ativo ? "var(--ps-estrutura)" : "transparent", color: ativo ? "white" : "var(--ps-texto)", cursor: "pointer" }}>{w.l}</button>
+                      style={{ minHeight: 40, borderRadius: "var(--ps-raio-campo)", border: `1px solid ${ativo ? "var(--ps-estrutura)" : "var(--ps-borda)"}`, paddingInline: 12, fontSize: "var(--ps-fs-xs)", background: ativo ? "var(--ps-estrutura)" : "transparent", color: ativo ? "var(--ps-contraste, var(--ps-fundo))" : "var(--ps-texto)", cursor: "pointer" }}>{w.l}</button>
                   );
                 })}
                 <AjudaCampo chave="pm.painel_gestor.filtro_janela" rota={ROTA} />
