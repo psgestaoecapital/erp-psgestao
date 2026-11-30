@@ -191,5 +191,5 @@ function Box({ children }: { children: React.ReactNode }) {
 }
 function Vazinho() { return <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Sem dados ainda.</div> }
 const grid = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 'var(--ps-space-3)' })
-const btnPri: CSSProperties = { border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnPri: CSSProperties = { border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
 const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
