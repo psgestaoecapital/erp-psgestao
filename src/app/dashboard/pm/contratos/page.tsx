@@ -19,7 +19,7 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 // Datas em dd/mm/aaaa e "começa em …" quando o início é futuro (CEO 25/11, go-live P&M, item 5).
 const dmy = (iso: string | null | undefined) => { const s = String(iso ?? '').slice(0, 10); const [y, m, d] = s.split('-'); return y && m && d ? `${d}/${m}/${y}` : (s || '') }
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
-const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px solid ${BORDA}`, borderRadius: 8, background: '#fff', color: ESPRESSO, outline: 'none' }
+const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px solid ${BORDA}`, borderRadius: 8, background: 'var(--ps-superficie, #fff)', color: ESPRESSO, outline: 'none' }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
 
@@ -204,7 +204,7 @@ export default function ContratosPage() {
           <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue <b>Briefing → Planejamento do mês → Jobs</b>, e aqui você vê o contratado × realizado por serviço.</p>
           {/* #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE) */}
           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 10 }}>
-            <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+            <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-contraste, #fff)', fontSize: 12, fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
               🧾 Solicitar / elaborar contrato de fee →
             </a>
             <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
@@ -219,12 +219,12 @@ export default function ContratosPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
-            <div style={{ padding: '32px 24px', textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }} data-testid="contratos-vazio">
+            <div style={{ padding: '32px 24px', textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie, #fff)', border: `1px dashed ${BORDA}`, borderRadius: 12 }} data-testid="contratos-vazio">
               <div style={{ fontSize: 15, fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Nenhum contrato de agência ainda</div>
               <p style={{ fontSize: 13, maxWidth: 520, margin: '0 auto 14px', lineHeight: 1.5 }}>
                 O contrato de fee nasce na <b>Gestão Empresarial</b>. Depois de criado, ele aparece aqui para você amarrar o <b>escopo à produção</b> — é a raiz da cadeia <b>contrato → job → fee</b>, que alimenta o MRR e a margem por job.
               </p>
-              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12.5, fontWeight: 700, textDecoration: 'none', padding: '9px 16px', borderRadius: 8 }}>
+              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-contraste, #fff)', fontSize: 12.5, fontWeight: 700, textDecoration: 'none', padding: '9px 16px', borderRadius: 8 }}>
                 🧾 Criar o primeiro contrato de fee →
               </a>
             </div>
@@ -236,7 +236,7 @@ export default function ContratosPage() {
                 const feeMostrar = c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal
                 const erpSt = c.erp_contrato_id ? (erpStatusById.get(c.erp_contrato_id) ?? null) : null
                 return (
-                  <div key={c.contrato_id} style={{ background: '#fff', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
+                  <div key={c.contrato_id} style={{ background: 'var(--ps-superficie, #fff)', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
                     <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 180 }}>
                         <div style={{ fontWeight: 700 }}>{c.cliente_nome} <span style={{ color: TEXTM, fontWeight: 400 }}>· {c.tipo === 'recorrente' ? 'recorrente' : 'projeto'}</span></div>
@@ -254,7 +254,7 @@ export default function ContratosPage() {
                               </span>
                             ) : (
                               <button data-testid="contrato-enviar-financeiro" disabled={enviando === c.contrato_id} onClick={() => void enviarFinanceiro(c)}
-                                style={{ fontSize: 11, color: '#fff', background: enviando === c.contrato_id ? '#caa94f' : DOURADO, border: 'none', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontWeight: 700 }}>
+                                style={{ fontSize: 11, color: 'var(--ps-contraste, #fff)', background: enviando === c.contrato_id ? '#caa94f' : DOURADO, border: 'none', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontWeight: 700 }}>
                                 {enviando === c.contrato_id ? 'Enviando…' : '📤 Enviar ao financeiro'}
                               </button>
                             )}
@@ -482,7 +482,7 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
         </div>
       )}
       {desfazer && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: ESPRESSO, background: '#fff', border: `1px solid ${DOURADO}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: ESPRESSO, background: 'var(--ps-superficie, #fff)', border: `1px solid ${DOURADO}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
           Item excluído.
           <button onClick={() => void desfazerExclusao()} disabled={restaurando} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>{restaurando ? 'Desfazendo…' : 'Desfazer'}</button>
           <AjudaCampo chave="pm.contratos.escopo_desfazer" />
@@ -515,7 +515,7 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 10 }}>
           {editId && <button onClick={cancelarEdicao} style={btnSec}>Cancelar edição</button>}
-          <button disabled={busy || !novo.tipo_servico.trim()} onClick={() => void salvar()} style={{ ...btnOk, background: busy || !novo.tipo_servico.trim() ? '#ccc' : DOURADO, color: '#fff', border: 'none', fontWeight: 700 }}>{busy ? 'Salvando…' : editId ? 'Salvar alterações' : '+ Adicionar item'}</button>
+          <button disabled={busy || !novo.tipo_servico.trim()} onClick={() => void salvar()} style={{ ...btnOk, background: busy || !novo.tipo_servico.trim() ? '#ccc' : DOURADO, color: 'var(--ps-contraste, #fff)', border: 'none', fontWeight: 700 }}>{busy ? 'Salvando…' : editId ? 'Salvar alterações' : '+ Adicionar item'}</button>
           <AjudaCampo chave="pm.contratos.escopo_adicionar" alinhar="fim" />
         </div>
       </div>
@@ -552,7 +552,7 @@ function VincularModal({ contrato, geContratos, onClose, onDone, onToast }: { co
           </label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
             <button onClick={onClose} style={btnSec}>Cancelar</button>
-            <button disabled={busy || !sel} onClick={() => void vincular()} style={{ ...btnOk, background: busy || !sel ? '#ccc' : DOURADO, color: '#fff', border: 'none' }}>{busy ? 'Vinculando…' : 'Vincular'}</button>
+            <button disabled={busy || !sel} onClick={() => void vincular()} style={{ ...btnOk, background: busy || !sel ? '#ccc' : DOURADO, color: 'var(--ps-contraste, #fff)', border: 'none' }}>{busy ? 'Vinculando…' : 'Vincular'}</button>
           </div>
         </>
       )}
@@ -563,7 +563,7 @@ function VincularModal({ contrato, geContratos, onClose, onDone, onToast }: { co
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie, #fff)', borderRadius: 12, padding: 18, width: 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>{titulo}</div>
         {children}
       </div>
@@ -571,13 +571,13 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
   )
 }
 function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
+  return <div style={{ background: 'var(--ps-superficie, #fff)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
     <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{chave && <AjudaCampo chave={chave} />}</div>
     <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
   </div>
 }
 const campoLbl: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
-const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 40 }
-const arrow: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 11 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 90 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie, #fff)', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
+const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: 'var(--ps-superficie, #fff)', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 40 }
+const arrow: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie, #fff)', color: ESPRESSO, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 11 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste, #fff)', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 90 }
