@@ -14,6 +14,7 @@ import Modal from '@/components/ui/Modal'
 import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
@@ -264,18 +265,26 @@ export default function LeadsPage() {
       (!q || [l.nome, l.empresa, l.contato_email, l.contato_telefone].some((x) => (x ?? '').toLowerCase().includes(q))))
   }, [leads, fOrigem, fResp, busca, periodoRange])
   // KPIs recalculados sobre os leads FILTRADOS (responsável + período + origem/busca) — Luzardo #2/#3 (RD-51).
-  const kpis = useMemo(() => ({
-    total: filtrados.length,
-    emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
-    ganhos: filtrados.filter((l) => ganhoChaves.has(l.etapa)).length,
-    // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
-    pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
-      const est = Number(l.valor_estimado ?? 0)
-      if (est > 0) return s + est
-      const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
-      return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
-    }, 0),
-  }), [filtrados, fechadas, ganhoChaves, propMap])
+  const kpis = useMemo(() => {
+    const total = filtrados.length
+    const ganhos = filtrados.filter((l) => ganhoChaves.has(l.etapa)).length
+    return {
+      total,
+      emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
+      ganhos,
+      // Conversão = ganhos / total do filtro atual (inteiro %). Sem leads, 0% (nunca divide por zero).
+      conversao: total > 0 ? Math.round((ganhos / total) * 100) : 0,
+      // Parados +7 dias = leads ABERTOS sem movimento (etapa_desde, ou criação) há mais de 7 dias.
+      parados7: filtrados.filter((l) => !fechadas.has(l.etapa) && diasDesde(l.etapa_desde ?? l.criado_em) > 7).length,
+      // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
+      pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
+        const est = Number(l.valor_estimado ?? 0)
+        if (est > 0) return s + est
+        const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
+        return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
+      }, 0),
+    }
+  }, [filtrados, fechadas, ganhoChaves, propMap])
 
   // ── autocomplete de cliente (GE) ────────────────────────────────────────────
   const buscarClientes = useCallback(async (t: string) => {
@@ -473,12 +482,15 @@ export default function LeadsPage() {
           </div>
         </header>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Leads" v={String(kpis.total)} ajuda="pm.leads.kpi_total" />
-          <Kpi l="Em aberto" v={String(kpis.emAberto)} ajuda="pm.leads.kpi_em_aberto" />
-          <Kpi l="Ganhos" v={String(kpis.ganhos)} ajuda="pm.leads.kpi_ganhos" />
-          <Kpi l="Pipeline" v={brl(kpis.pipeline)} ajuda="pm.leads.kpi_pipeline" />
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Leads no funil', valor: String(kpis.emAberto), ajudaChave: 'pm.leads.kpi_em_aberto' },
+            { rotulo: 'Valor em pipeline', valor: brl(kpis.pipeline), ajudaChave: 'pm.leads.kpi_pipeline' },
+            { rotulo: 'Conversão', valor: `${kpis.conversao}%`, ajudaChave: 'pm.leads.kpi_conversao' },
+            { rotulo: 'Parados +7 dias', valor: String(kpis.parados7), quedaEhBoa: true, ajudaChave: 'pm.leads.kpi_parados7' },
+          ]}
+        />
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -1207,17 +1219,6 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
           <button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : 'Salvar'}</button>
         </div>
       </div>
-    </div>
-  )
-}
-
-function Kpi({ l, v, ajuda }: { l: string; v: string; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-        {l}{ajuda && <AjudaCampo chave={ajuda} />}
-      </div>
-      <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
     </div>
   )
 }
