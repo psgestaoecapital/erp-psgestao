@@ -14,7 +14,9 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
+import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
+import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
   STATUS_PLANEJAMENTO, dataBR, hojeSP, inicioDoMes, mensagemErro, quandoBR, rotuloMes, siglaRede, statusPlanejamento, statusPost,
   type StatusPlanejamento,
@@ -277,15 +279,16 @@ export default function PlanejamentoPage() {
 
   return (
     <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-24 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="planejamento-page">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarRange size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[26px] font-medium leading-tight">Planejamento</h1>
+            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Planejamento</h1>
             <p className="max-w-xl text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SocialNav ativo="planejamento" />
+            <RascunhoProximoMes empresa={empresa} onCriado={() => void carregar()} />
             <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
           </div>
         </header>
@@ -303,21 +306,22 @@ export default function PlanejamentoPage() {
           <div className="col-span-2 self-center text-[length:var(--ps-fs-xs)] capitalize text-[color:var(--ps-texto-suave)] sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([["Planejamentos", kpis.planos, "pm.planejamento.kpi_planejamentos"], ["Posts", kpis.posts, "pm.planejamento.kpi_posts"], ["Em aprovação", kpis.aprov, "pm.planejamento.kpi_em_aprovacao"], ["Viraram job", kpis.jobs, "pm.planejamento.kpi_viraram_job"]] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-3">
-              <div className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[22px] font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: "Planejamentos", valor: String(kpis.planos), ajudaChave: "pm.planejamento.kpi_planejamentos" },
+            { rotulo: "Posts", valor: String(kpis.posts), ajudaChave: "pm.planejamento.kpi_posts" },
+            { rotulo: "Em aprovação", valor: String(kpis.aprov), ajudaChave: "pm.planejamento.kpi_em_aprovacao" },
+            { rotulo: "Viraram job", valor: String(kpis.jobs), ajudaChave: "pm.planejamento.kpi_viraram_job" },
+          ]}
+        />
 
-        {loading ? <div className="p-10 text-center text-[13px] text-[#3D2314]/55">Carregando…</div>
+        {loading ? <div className="p-10 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</div>
           : planos.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-10 text-center" data-testid="planejamento-vazio">
-              <div className="text-[15px] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
-              <p className="mt-1 text-[13px] text-[#3D2314]/60">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
-              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#C8941A] px-4 py-2 text-[13px] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
+            <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center" data-testid="planejamento-vazio">
+              <div className="text-[length:var(--ps-fs-md)] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
+              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
+              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -326,21 +330,21 @@ export default function PlanejamentoPage() {
                 const st = statusPlanejamento(p.status);
                 const pct = c.posts ? Math.round((c.aprovados / c.posts) * 100) : 0;
                 return (
-                  <button key={p.id} onClick={() => void abrir(p)} className="group rounded-2xl border border-[#3D2314]/10 bg-white p-4 text-left shadow-[0_1px_0_rgba(61,35,20,0.04)] transition hover:border-[#C8941A]/50 hover:shadow-md" data-testid="planejamento-card">
+                  <button key={p.id} onClick={() => void abrir(p)} className="group rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4 text-left shadow-[var(--ps-sombra)] transition hover:border-[color:var(--ps-destaque)] hover:shadow-md" data-testid="planejamento-card">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="truncate text-[11.5px] font-semibold uppercase tracking-wide text-[#C8941A]">{nomesCli[p.cliente_id] ?? "Cliente"}</div>
-                        <div className="truncate text-[15.5px] font-medium">{p.titulo}</div>
+                        <div className="truncate text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide text-[color:var(--ps-destaque)]">{nomesCli[p.cliente_id] ?? "Cliente"}</div>
+                        <div className="truncate text-[length:var(--ps-fs-md)] font-medium">{p.titulo}</div>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.l}</span>
+                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-[#3D2314]/60">
-                      {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[#6B4A0E]"><Megaphone size={11} /> {p.campanha}</span>}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_18%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]"><Megaphone size={11} /> {p.campanha}</span>}
                       <span>{c.posts} post(s)</span><span>·</span><span>{c.emAprovacao} em aprovação</span><span>·</span><span>{c.aprovados} job(s)</span>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#3D2314]/8"><div className="h-full rounded-full bg-[#C8941A]" style={{ width: `${pct}%` }} /></div>
-                      <ChevronRight size={16} className="text-[#3D2314]/35 transition group-hover:translate-x-0.5 group-hover:text-[#C8941A]" />
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)]"><div className="h-full rounded-full bg-[var(--ps-estrutura)]" style={{ width: `${pct}%` }} /></div>
+                      <ChevronRight size={16} className="text-[color-mix(in_srgb,var(--ps-texto)_35%,transparent)] transition group-hover:translate-x-0.5 group-hover:text-[color:var(--ps-destaque)]" />
                     </div>
                   </button>
                 );
@@ -351,20 +355,20 @@ export default function PlanejamentoPage() {
 
       {form && (
         <div className="fixed inset-0 z-40 flex justify-end bg-black/35" onClick={fechar}>
-          <div className="flex h-full w-full flex-col bg-[#FAF7F2] shadow-2xl md:max-w-3xl" onClick={(e) => e.stopPropagation()} data-testid="planejamento-editor">
-            <div className="flex items-center justify-between gap-2 border-b border-[#3D2314]/10 bg-white px-5 py-3.5">
+          <div className="flex h-full w-full flex-col bg-[var(--ps-fundo)] shadow-2xl md:max-w-3xl" onClick={(e) => e.stopPropagation()} data-testid="planejamento-editor">
+            <div className="flex items-center justify-between gap-2 border-b border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-5 py-3.5">
               <div className="min-w-0">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]">{form.id ? "Planejamento" : "Novo planejamento"}</div>
-                <h2 className="truncate text-[18px] font-medium">{form.titulo || "Sem título"}</h2>
+                <div className="text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]">{form.id ? "Planejamento" : "Novo planejamento"}</div>
+                <h2 className="truncate text-[length:var(--ps-fs-lg)] font-medium">{form.titulo || "Sem título"}</h2>
               </div>
               <div className="flex items-center gap-1">
-                {form.id && <button onClick={() => void lixeiraPlano()} disabled={busy} className="rounded-full p-2 text-[#791F1F]/80 hover:bg-[#791F1F]/8" aria-label="mandar para a lixeira" data-testid="planejamento-lixeira"><Trash2 size={17} /></button>}
-                <button onClick={fechar} aria-label="fechar" className="rounded-full p-2 text-[#3D2314]/60 hover:bg-[#3D2314]/6"><X size={18} /></button>
+                {form.id && <button onClick={() => void lixeiraPlano()} disabled={busy} className="rounded-full p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="mandar para a lixeira" data-testid="planejamento-lixeira"><Trash2 size={17} /></button>}
+                <button onClick={fechar} aria-label="fechar" className="rounded-full p-2 text-[color:var(--ps-texto-suave)] hover:bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)]"><X size={18} /></button>
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4">
-              <section className="rounded-2xl border border-[#3D2314]/10 bg-white p-4">
+              <section className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4">
                 <div className="space-y-3">
                   <ClienteErpBusca empresa={empresa} valorNome={form.cliente_nome} ajuda="pm.planejamento.cliente" testId="planejamento-cliente"
                     onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome: nome, titulo: form.titulo || `${nome} · redes sociais de ${rotuloMes(`${form.mes}-01`).split(" de ")[0]}` })}
@@ -396,9 +400,9 @@ export default function PlanejamentoPage() {
                   <Campo texto="Observações" ajuda="pm.planejamento.observacoes">
                     <textarea rows={3} className={`${inp} resize-y`} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} placeholder="Combinados do mês, datas importantes, o que evitar" data-testid="planejamento-observacoes" />
                   </Campo>
-                  {erroPlan && <div className="rounded-xl border border-[#791F1F]/25 bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#791F1F]" data-testid="planejamento-erro">{erroPlan}</div>}
+                  {erroPlan && <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-vermelho)_25%,transparent)] bg-[color-mix(in_srgb,var(--ps-vermelho)_12%,var(--ps-superficie))] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]" data-testid="planejamento-erro">{erroPlan}</div>}
                   <div className="flex justify-end">
-                    <button disabled={busy} onClick={() => void salvarPlano()} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="planejamento-salvar">{busy ? "Salvando…" : form.id ? "Salvar planejamento" : "Criar planejamento"}</button>
+                    <button disabled={busy} onClick={() => void salvarPlano()} className="rounded-xl bg-[var(--ps-texto)] px-5 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" data-testid="planejamento-salvar">{busy ? "Salvando…" : form.id ? "Salvar planejamento" : "Criar planejamento"}</button>
                   </div>
                 </div>
               </section>
@@ -406,30 +410,30 @@ export default function PlanejamentoPage() {
               {form.id && aberto && (
                 <section className="mt-5" data-testid="planejamento-posts">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[15px] font-medium">Posts <span className="text-[#3D2314]/50">({posts.length})</span></h3>
+                    <h3 className="text-[length:var(--ps-fs-md)] font-medium">Posts <span className="text-[color:var(--ps-texto-suave)]">({posts.length})</span></h3>
                     <div className="flex flex-wrap gap-2">
                       <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJobsProntos()} className={btnSec} data-testid="planejamento-aprovar-prontos"><CheckCheck size={14} /> Gerar jobs dos prontos</button><AjudaCampo chave="pm.planejamento.acao_gerar_prontos" /></span>
-                      <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8941A] px-3.5 py-2 text-[12.5px] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
+                      <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-xs)] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
                     </div>
                   </div>
-                  {!posts.length && <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-6 text-center text-[13px] text-[#3D2314]/60">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
+                  {!posts.length && <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
                   <div className="space-y-2">
                     {posts.map((p) => {
                       const st = statusPost(p.status);
                       const job = p.job_id ? jobs[p.job_id] : null;
                       return (
-                        <article key={p.id} className="rounded-2xl border border-[#3D2314]/10 bg-white p-3.5" data-testid="post-item" data-status={p.status}>
+                        <article key={p.id} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3.5" data-testid="post-item" data-status={p.status}>
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-[11.5px] font-medium text-[#3D2314]/55">{quandoBR(p.publicar_em)} · {nomePeca(p.servico_id)}</div>
-                              <div className="text-[14.5px] font-medium">{p.assunto}</div>
+                              <div className="text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{quandoBR(p.publicar_em)} · {nomePeca(p.servico_id)}</div>
+                              <div className="text-[length:var(--ps-fs-sm)] font-medium">{p.assunto}</div>
                             </div>
-                            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.l}</span>
+                            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                            {p.redes.map((r) => <span key={r} title={nomeRede(r)} className="rounded-md bg-[#3D2314]/6 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-[#3D2314]/75">{siglaRede(r)} <span className="hidden font-normal sm:inline">{nomeRede(r)}</span></span>)}
+                            {p.redes.map((r) => <span key={r} title={nomeRede(r)} className="rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color-mix(in_srgb,var(--ps-texto)_75%,transparent)]">{siglaRede(r)} <span className="hidden font-normal sm:inline">{nomeRede(r)}</span></span>)}
                             {job && (
-                              <Link href={`/dashboard/pm/pauta?job=${job.id}`} className="ml-auto inline-flex items-center gap-1 rounded-full bg-[#DCEFD7] px-2.5 py-0.5 text-[11.5px] font-medium text-[#2F5A1F]" data-testid="post-job">
+                              <Link href={`/dashboard/pm/pauta?job=${job.id}`} className="ml-auto inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-verde)_22%,var(--ps-superficie))] px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))]" data-testid="post-job">
                                 <Briefcase size={12} /> job {job.numero} · prazo {dataBR(job.data_prazo)}
                               </Link>
                             )}
@@ -437,12 +441,12 @@ export default function PlanejamentoPage() {
                           <div className="mt-2.5 flex flex-wrap gap-1.5">
                             <button onClick={() => { setPostErro(null); setPostEdit({ ...p }); }} className={btnSec} data-testid="post-editar"><Pencil size={13} /> Editar</button>
                             {!p.job_id && p.status !== "publicado" && (
-                              <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#2F5A1F] bg-white px-3 py-2 text-[12.5px] font-medium text-[#2F5A1F] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
+                              <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-verde)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
                             )}
                             {p.status === "nao_iniciada" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "em_aprovacao")} className={btnSec} data-testid="post-enviar"><Send size={13} /> Enviar para aprovação</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "publicado")} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             {p.status === "em_aprovacao" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "nao_iniciada")} className={btnSec}><Undo2 size={13} /> Não iniciada</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
-                            <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[#791F1F]/70 hover:bg-[#791F1F]/8" aria-label="post para a lixeira"><Trash2 size={14} /></button>
+                            <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="post para a lixeira"><Trash2 size={14} /></button>
                           </div>
                         </article>
                       );
@@ -457,14 +461,15 @@ export default function PlanejamentoPage() {
 
       {postEdit && (
         <PostForm key={postEdit.id ?? "novo"} inicial={postEdit} redes={redes} pecas={pecas} usuarios={usuarios} busy={busy} erro={postErro}
+          companyId={empresa} clienteId={aberto?.cliente_id ?? null}
           onCancelar={() => setPostEdit(null)} onSalvar={(p) => void salvarPost(p)}
           onGerarJob={() => { const alvo = posts.find((x) => x.id === postEdit.id); if (alvo) void gerarJob(alvo, true); }} />
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#3D2314] px-4 py-2.5 text-[13px] text-white shadow-lg" data-testid="planejamento-toast">
+        <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[var(--ps-texto)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="planejamento-toast">
           <span>{toast.texto}</span>
-          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[#E8C474] underline">abrir o job</Link>}
+          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
         </div>
       )}
     </div>

@@ -1,69 +1,80 @@
 'use client'
-// RENTABILIDADE POR CLIENTE (P&M) — slice 2 da margem por cliente/serviço (Blueprint P&M §3/§6).
-// Mostra as DESPESAS INDIRETAS da GE (erp_pagar tipo=despesa, sem contrato) RATEADAS por cliente, por participação
-// no critério configurado (receita ou horas). É a "base da margem": margem = receita − custos diretos − indiretas
-// rateadas. Os custos diretos entram num próximo slice; aqui mostramos honestamente só a parte das indiretas +
-// as "despesas a classificar" (sem conta no plano) à parte, sem mascarar (RD-38).
-// Somente leitura: consome a RPC fn_pm_indiretas_rateio (guarda fn_pm_pode_ver_margem, SECURITY DEFINER). Escopo por
-// company_id. "?" em tudo (RD-95). RD-106 (CEO 28/11): casco PaginaPremium + kit + tokens --ps-* (padrão de tela no
-// banco), sem hex/fonte solta e sem emoji. Code: desenvolvedor_4_g.
+// RENTABILIDADE POR CLIENTE (P&M) — Z2 margem completa por cliente (tarefa 04/06, Blueprint P&M §3/§6).
+// Mostra, por cliente, a MARGEM COMPLETA do período: receita − custo direto (horas medidas × custo/hora real da
+// folha) − despesas indiretas da GE rateadas. É a rentabilidade real do cliente, não só a base das indiretas (RD-38).
+// Somente leitura: consome a RPC fn_pm_rentabilidade_cliente (guarda de margem, SECURITY DEFINER). Escopo por
+// company_id. "?" em tudo (RD-95). RD-106: casco PaginaPremium + kit (FaixaKpi, CardGrafico, TabelaPremium) + tokens
+// --ps-* (padrão de tela no banco), sem hex/fonte solta e sem emoji. A visão "Por serviço" entra num próximo slice
+// (depende da receita por entrega). Code: code-desenvolvedor-3.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import Link from 'next/link'
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { CardGrafico } from '@/components/comum/CardGrafico'
+import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 
 const ROTA = '/dashboard/pm/rentabilidade'
-const TEXTM = 'var(--ps-texto-suave)'; const VERMELHO = 'var(--ps-vermelho)'
+const TEXTM = 'var(--ps-texto-suave)'
+const VERDE = 'var(--ps-verde)'; const VERMELHO = 'var(--ps-vermelho)'
+const FONTE_EIXO = 12 // SVG do recharts precisa de número; não é texto de tela.
 
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const num = (v: number) => (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
 
-type ClienteRateio = {
+type ClienteMargem = {
   cliente_id: string
   cliente_nome: string
-  base: number
-  participacao_pct: number
-  indiretas_rateadas: number
+  receita: number
+  custo_direto: number
+  indiretas: number
+  margem: number
+  margem_pct: number
 }
-type Rateio = {
+type Resposta = {
   ok: boolean
   erro?: string
-  criterio: 'receita' | 'horas'
-  base_unidade: 'receita' | 'horas'
+  periodo: { ini: string; fim: string }
+  clientes: ClienteMargem[]
   total_indiretas: number
-  base_total: number
-  nao_classificado: { n: number; valor: number }
-  clientes: ClienteRateio[]
 }
+
+type CampoOrdem = 'margem' | 'receita' | 'custo_direto' | 'margem_pct'
+const CAMPOS_ORDEM: { valor: CampoOrdem; rotulo: string }[] = [
+  { valor: 'margem', rotulo: 'Margem (R$)' },
+  { valor: 'margem_pct', rotulo: 'Margem %' },
+  { valor: 'receita', rotulo: 'Receita' },
+  { valor: 'custo_direto', rotulo: 'Custo direto' },
+]
 
 const hoje = new Date()
 const anoAtual = hoje.getFullYear()
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 
 export default function RentabilidadePage() {
-  const { selInfo, companyIds } = useCompanyIds()
-  const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+  const { companyIds } = useCompanyIds()
+  const empresa = companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
   const [ini, setIni] = useState(`${anoAtual}-01-01`)
   const [fim, setFim] = useState(iso(hoje))
-  const [dados, setDados] = useState<Rateio | null>(null)
+  const [dados, setDados] = useState<Resposta | null>(null)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const [campoOrdem, setCampoOrdem] = useState<CampoOrdem>('margem')
+  const [desc, setDesc] = useState(true)
 
   const carregar = useCallback(async () => {
     if (!empresa || !ini || !fim) return
     setLoading(true); setErro(null)
     try {
-      const { data, error } = await supabase.rpc('fn_pm_indiretas_rateio', {
+      const { data, error } = await supabase.rpc('fn_pm_rentabilidade_cliente', {
         p_company_id: empresa, p_ini: ini, p_fim: fim,
       })
-      if (error) { console.error('rentabilidade: falha na RPC fn_pm_indiretas_rateio', error); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null); return }
-      const r = data as Rateio
+      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null); return }
+      const r = data as Resposta
       if (!r?.ok) {
         setErro(r?.erro === 'sem_acesso'
           ? 'Você não tem permissão para ver margem/rentabilidade nesta empresa.'
@@ -77,11 +88,37 @@ export default function RentabilidadePage() {
 
   useEffect(() => { carregar() }, [carregar])
 
-  const unidade = dados?.base_unidade === 'horas' ? 'horas' : 'receita'
-  const totalRateado = useMemo(
-    () => (dados?.clientes ?? []).reduce((s, c) => s + (c.indiretas_rateadas ?? 0), 0),
-    [dados],
+  const clientes = dados?.clientes ?? []
+
+  const totais = useMemo(() => {
+    const receita = clientes.reduce((s, c) => s + (c.receita ?? 0), 0)
+    const margem = clientes.reduce((s, c) => s + (c.margem ?? 0), 0)
+    const margemMediaPct = receita > 0 ? (margem / receita) * 100 : 0
+    return { receita, margem, margemMediaPct }
+  }, [clientes])
+
+  const ordenados = useMemo(() => {
+    const arr = [...clientes]
+    arr.sort((a, b) => {
+      const av = a[campoOrdem] ?? 0; const bv = b[campoOrdem] ?? 0
+      return desc ? bv - av : av - bv
+    })
+    return arr
+  }, [clientes, campoOrdem, desc])
+
+  const grafico = useMemo(
+    () => ordenados.map(c => ({ nome: c.cliente_nome, valor: Number((c.margem_pct ?? 0).toFixed(2)) })),
+    [ordenados],
   )
+
+  const colunas: ColunaTabela<ClienteMargem>[] = [
+    { chave: 'cliente_nome', titulo: 'Cliente', ajudaChave: 'pm.rentab.cliente', render: (c) => c.cliente_nome },
+    { chave: 'receita', titulo: 'Receita', ajudaChave: 'pm.rentab.receita', alinhar: 'fim', render: (c) => brl(c.receita) },
+    { chave: 'custo_direto', titulo: 'Custo direto', ajudaChave: 'pm.rentab.custo_direto', alinhar: 'fim', render: (c) => brl(c.custo_direto) },
+    { chave: 'indiretas', titulo: 'Indiretas rateadas', ajudaChave: 'pm.rentab.indiretas_rateadas', alinhar: 'fim', render: (c) => brl(c.indiretas) },
+    { chave: 'margem', titulo: 'Margem (R$)', ajudaChave: 'pm.rentab.margem', alinhar: 'fim', render: (c) => <strong style={{ color: c.margem < 0 ? VERMELHO : VERDE }}>{brl(c.margem)}</strong> },
+    { chave: 'margem_pct', titulo: 'Margem %', ajudaChave: 'pm.rentab.margem_pct', alinhar: 'fim', render: (c) => <span style={{ color: c.margem_pct < 0 ? VERMELHO : VERDE }}>{pct(c.margem_pct)}</span> },
+  ]
 
   const label: CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4 }
   const inputS: CSSProperties = {
@@ -89,10 +126,12 @@ export default function RentabilidadePage() {
     color: 'var(--ps-texto)', background: 'var(--ps-superficie)', fontFamily: 'inherit',
   }
 
+  const semDados = !!dados && clientes.length === 0
+
   return (
     <PaginaPremium
       titulo="Rentabilidade por cliente"
-      subtitulo={`Despesas indiretas da empresa rateadas por cliente, pela participação em ${unidade === 'horas' ? 'horas trabalhadas' : 'receita'}. É a base da margem — os custos diretos de cada etapa entram num próximo passo.`}
+      subtitulo="Margem real de cada cliente no período: receita menos o custo direto das horas e menos as despesas indiretas da empresa rateadas. A visão por serviço entra num próximo passo."
     >
       {/* Filtros */}
       <div className="flex flex-wrap items-end" style={{ gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-4)' }}>
@@ -104,107 +143,79 @@ export default function RentabilidadePage() {
           <span style={{ color: TEXTM }}>até</span>
           <input type="date" aria-label="Data final" value={fim} onChange={e => setFim(e.target.value)} style={inputS} />
         </label>
-        {dados && (
-          <div style={{ ...label, paddingBottom: 8 }}>
-            Critério de rateio: <strong style={{ color: 'var(--ps-texto)' }}>{dados.criterio === 'horas' ? 'Horas' : 'Receita'}</strong>
-            <AjudaCampo chave="pm.rentab.criterio" rota={ROTA} />
-          </div>
-        )}
+        <label style={{ ...label, flexWrap: 'wrap', gap: 8 }}>
+          <span className="flex items-center" style={{ gap: 4 }}>
+            Ordenar por <AjudaCampo chave="pm.rentab.ordenar" rota={ROTA} />
+          </span>
+          <select aria-label="Ordenar por" value={campoOrdem} onChange={e => setCampoOrdem(e.target.value as CampoOrdem)} style={inputS}>
+            {CAMPOS_ORDEM.map(o => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => setDesc(d => !d)}
+            aria-label={desc ? 'Maior primeiro' : 'Menor primeiro'}
+            style={{ ...inputS, cursor: 'pointer', fontWeight: 600 }}
+          >
+            {desc ? 'Maior primeiro' : 'Menor primeiro'}
+          </button>
+        </label>
       </div>
 
       {erro && <div style={{ marginBottom: 'var(--ps-space-4)' }}><ErroAmigavel titulo="Não foi possível calcular a rentabilidade" descricao={erro} aoTentar={() => void carregar()} /></div>}
-      {loading && <div style={{ color: TEXTM, padding: 'var(--ps-space-3)' }}>Calculando…</div>}
 
-      {dados && !loading && (
+      {dados && !erro && (
         <>
           {/* KPIs */}
           <FaixaKpi
             itens={[
-              { rotulo: 'Total das indiretas', valor: brl(dados.total_indiretas), ajudaChave: 'pm.rentab.total_indiretas' },
-              { rotulo: `Base de rateio (${unidade === 'horas' ? 'horas' : 'receita'})`, valor: unidade === 'horas' ? `${num(dados.base_total)} h` : brl(dados.base_total), ajudaChave: 'pm.rentab.base_total' },
+              { rotulo: 'Receita total', valor: brl(totais.receita), ajudaChave: 'pm.rentab.receita' },
               {
-                rotulo: 'Despesas a classificar',
-                valor: <span style={{ color: dados.nao_classificado.valor > 0 ? VERMELHO : 'var(--ps-texto)' }}>{brl(dados.nao_classificado.valor)}</span>,
-                apoio: `${dados.nao_classificado.n} lançamento(s) — não rateado`,
-                ajudaChave: 'pm.rentab.nao_classificado',
+                rotulo: 'Margem total',
+                valor: <span style={{ color: totais.margem < 0 ? VERMELHO : VERDE }}>{brl(totais.margem)}</span>,
+                ajudaChave: 'pm.rentab.margem',
+              },
+              {
+                rotulo: 'Margem média da carteira',
+                valor: <span style={{ color: totais.margemMediaPct < 0 ? VERMELHO : VERDE }}>{pct(totais.margemMediaPct)}</span>,
+                ajudaChave: 'pm.rentab.margem_media',
               },
             ]}
           />
 
-          {/* RD-98 pilar 1: estado vazio das indiretas — a tela não pode parecer morta. */}
-          {dados.total_indiretas === 0 && dados.nao_classificado.valor === 0 && (
-            <div style={{ marginBottom: 'var(--ps-space-4)' }}>
-              <EstadoVazio
-                titulo="Nenhuma despesa indireta para ratear no período"
-                descricao="A rentabilidade só aparece quando a empresa tem despesas indiretas lançadas em Contas a pagar (tipo despesa, sem contrato), com conta do plano e data dentro do período. Lance ou classifique essas despesas na Gestão Empresarial para que sejam rateadas entre os clientes."
-                acao={(
-                  <div className="flex flex-wrap" style={{ gap: 'var(--ps-space-2)' }}>
-                    <Link href="/dashboard/financeiro/pagar" style={{ background: 'var(--ps-estrutura)', color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
-                      Ir para Contas a pagar
-                    </Link>
-                    <Link href="/dashboard/cadastros/plano-contas" style={{ background: 'var(--ps-superficie)', color: 'var(--ps-texto)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
-                      Plano de contas
-                    </Link>
-                  </div>
-                )}
-              />
-            </div>
-          )}
-
-          {dados.nao_classificado.valor > 0 && (
-            <div style={{ background: 'rgba(200,148,26,0.10)', border: '1px solid rgba(200,148,26,0.35)', borderRadius: 'var(--ps-raio-campo)', padding: 12, marginBottom: 'var(--ps-space-4)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' }}>
-              {brl(dados.nao_classificado.valor)} em {dados.nao_classificado.n} despesa(s) sem conta no plano não entraram no
-              rateio. Classifique-as no plano de contas para que sejam distribuídas entre os clientes.
-            </div>
-          )}
-
-          {/* Tabela */}
-          {dados.clientes.length === 0 ? (
+          {semDados ? (
             <EstadoVazio
-              titulo="Nenhum cliente com base no período"
-              descricao={`Não há ${unidade === 'horas' ? 'horas apontadas' : 'receita lançada'} por cliente entre as datas escolhidas. Ajuste o período ou registre o faturamento/apontamento dos clientes.`}
+              titulo="Nenhum cliente com movimento no período"
+              descricao="A rentabilidade por cliente aparece quando há receita faturada, horas apontadas ou despesas da empresa no período. Ajuste as datas ou registre o faturamento e o apontamento dos clientes na Gestão Empresarial e no P&M."
             />
           ) : (
-            <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
-                <thead>
-                  <tr style={{ background: 'var(--ps-fundo)' }}>
-                    <th style={th()}>Cliente <AjudaCampo chave="pm.rentab.cliente" rota={ROTA} /></th>
-                    <th style={th('right')}>{unidade === 'horas' ? 'Horas' : 'Receita'} <AjudaCampo chave="pm.rentab.base" rota={ROTA} alinhar="fim" /></th>
-                    <th style={th('right')}>Participação <AjudaCampo chave="pm.rentab.participacao" rota={ROTA} alinhar="fim" /></th>
-                    <th style={th('right')}>Indiretas rateadas <AjudaCampo chave="pm.rentab.indiretas_rateadas" rota={ROTA} alinhar="fim" /></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dados.clientes.map((c, i) => (
-                    <tr key={`${c.cliente_id}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
-                      <td style={td()}>{c.cliente_nome}</td>
-                      <td style={td('right')}>{unidade === 'horas' ? `${num(c.base)} h` : brl(c.base)}</td>
-                      <td style={td('right')}>{pct(c.participacao_pct)}</td>
-                      <td style={td('right')}>{brl(c.indiretas_rateadas)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
-                    <td style={td()}>Total ({dados.clientes.length} cliente(s))</td>
-                    <td style={td('right')}>{unidade === 'horas' ? `${num(dados.base_total)} h` : brl(dados.base_total)}</td>
-                    <td style={td('right')}>100%</td>
-                    <td style={td('right')}>{brl(totalRateado)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <>
+              {/* Gráfico de margem % por cliente — barra verde (lucro) / vermelha (prejuízo) */}
+              <div style={{ marginBottom: 'var(--ps-space-4)' }}>
+                <CardGrafico titulo="Margem % por cliente" ajudaChave="pm.rentab.graf_margem" altura={Math.max(220, grafico.length * 46)}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={grafico} layout="vertical" margin={{ left: 8, right: 24 }}>
+                      <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: FONTE_EIXO }} />
+                      <YAxis type="category" dataKey="nome" width={150} tick={{ fontSize: FONTE_EIXO }} />
+                      <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)}%`, 'Margem']} />
+                      <Bar dataKey="valor" radius={[0, 4, 4, 0]}>
+                        {grafico.map((g, i) => <Cell key={i} fill={g.valor < 0 ? VERMELHO : VERDE} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </CardGrafico>
+              </div>
+
+              {/* Tabela ordenável */}
+              <TabelaPremium
+                colunas={colunas}
+                linhas={ordenados}
+                chaveLinha={(c) => c.cliente_id}
+                carregando={loading}
+              />
+            </>
           )}
         </>
       )}
     </PaginaPremium>
   )
-}
-
-function th(align: 'left' | 'right' = 'left'): CSSProperties {
-  return { textAlign: align, padding: '10px 14px', fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 600, whiteSpace: 'nowrap' }
-}
-function td(align: 'left' | 'right' = 'left'): CSSProperties {
-  return { textAlign: align, padding: '10px 14px', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)', whiteSpace: 'nowrap' }
 }

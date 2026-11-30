@@ -23,7 +23,7 @@ import { ConectarClaude, EsperandoOkCeo } from '@/components/dev/CanalPs'
 import {
   AUDITOR_CODE, AUDITOR_LEGENDA, AUDITOR_NOME, estadoAuditor, lerAuditor, type AuditorResumo,
   CODES_LINHA_FINAL, CODES_PRINCIPAIS, CODES_PAINEL, diaMes, diaSP, duracao, emAndamento, emTeste, entregues, estadoSessao, faixa,
-  esteira, fila, hora, intervaloDia, nomeCode, quando, resumoCode, ultimaResposta, type StatusCode,
+  esteira, fila, hora, intervaloDia, nomeCode, quando, resumoCode, semAtividadeRecente, ultimaAtividade, ultimaResposta, type StatusCode,
   type Entrega, type Lease, type Mensagem, type Rotina,
 } from '@/lib/dev/painelCodes'
 
@@ -36,7 +36,8 @@ const COLS_MSG = 'id,para,assunto,status,pr_numero,resposta,arquivada,criado_em,
 const FILA_VISIVEL = 6
 
 type MainTeste = { verde: boolean | null; desde: string | null; spec_falha: string | null; run_url: string | null }
-type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null; nomes: Record<string, string> }
+type ExecResumo = { ultima: string; sessoes24h: number }
+type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null; nomes: Record<string, string>; execucoes: Record<string, ExecResumo> }
 
 export default function PainelCodes() {
   const [pode, setPode] = useState<boolean | null>(null)
@@ -60,7 +61,7 @@ export default function PainelCodes() {
   const carregar = useCallback(async () => {
     const desde = new Date(Date.now() - 14 * 864e5).toISOString()
     const { de, ate } = intervaloDia(diaRef.current)
-    const [ent, abertas, resp, leases, rotinas, linha, mt, estat, aud, nomesR] = await Promise.all([
+    const [ent, abertas, resp, leases, rotinas, linha, mt, estat, aud, nomesR, execR] = await Promise.all([
       supabase.from('erp_dev_entrega').select(COLS_ENTREGA).gte('ocorrido_em', desde).order('ocorrido_em', { ascending: false }).limit(3000),
       supabase.from('erp_agente_mensagem').select(COLS_MSG).in('para', CODES_PAINEL as string[]).not('arquivada', 'is', true)
         .in('status', ['nova', 'recebida', 'em_andamento']).order('criado_em', { ascending: true }).limit(5000),
@@ -74,6 +75,7 @@ export default function PainelCodes() {
       supabase.from('erp_dev_esteira_status').select('chave,verde,quantidade'),
       supabase.rpc('fn_dev_auditor_resumo'),
       supabase.rpc('fn_codes_nomes'),
+      supabase.rpc('fn_codes_execucao_resumo'),
     ])
     // erp_dev_main_teste pode não existir em ambientes sem a migration: o erro dela não derruba a aba.
     const falha = [ent, abertas, resp, leases, rotinas, linha].find((r) => r.error)?.error
@@ -83,6 +85,12 @@ export default function PainelCodes() {
     const nomes: Record<string, string> = {}
     if (!nomesR.error) for (const r of (nomesR.data ?? []) as { agente: string; nome_exibicao: string | null }[]) {
       if (r.agente && r.nome_exibicao) nomes[r.agente] = r.nome_exibicao
+    }
+    // Atividade entre sessões (CEO/Eng. Chefe 30/11): erp_code_execucao_log via RPC — a tabela não é legível por authenticated,
+    // então sem a RPC os cartões caem no lease e "sem atividade 24 h" fica falso. Erro da RPC só desliga o enriquecimento.
+    const execucoes: Record<string, ExecResumo> = {}
+    if (!execR.error) for (const r of (execR.data ?? []) as { agente: string; ultima_execucao: string | null; sessoes_24h: number | null }[]) {
+      if (r.agente && r.ultima_execucao) execucoes[r.agente] = { ultima: r.ultima_execucao, sessoes24h: r.sessoes_24h ?? 0 }
     }
     setDados({
       auditor: aud.error ? null : lerAuditor(aud.data),
@@ -94,6 +102,7 @@ export default function PainelCodes() {
       mainTeste: (mt.error ? null : (mt.data as MainTeste | null)),
       filaTestes: (estat.data ?? []).find((x: { chave: string }) => x.chave === 'fila')?.quantidade ?? null,
       nomes,
+      execucoes,
     })
     const n = new Date()
     setAtualizado(n); setAgora(n)
@@ -309,7 +318,11 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
   const entregue = entregues(dados.entregas, code, agora)
   const teste = emTeste(dados.entregas, code)
   const filaCode = fila(dados.msgs, code)
-  const rotina = dados.rotinas.find((r) => r.agente === code)
+  const lease = dados.leases.find((l) => l.agente === code)
+  const exec = dados.execucoes[code]
+  const execUltima = exec ? new Date(exec.ultima) : null
+  const inativo = semAtividadeRecente(lease, agora, execUltima)
+  const ultimaAtiv = ultimaAtividade(lease, agora, execUltima)
 
   return (
     <div data-testid={`card-code-${code}`} style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, minWidth: 0 }}>
@@ -318,7 +331,7 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
           <span style={{ fontWeight: 700, fontSize: 15 }}>{nomeCode(code, dados.nomes)}</span>
           {nomeCode(code, dados.nomes) !== code && <span style={{ fontSize: 11, color: TXM, marginLeft: 6 }}>{code}</span>}
         </span>
-        {rotina && !rotina.aciona && <span style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>rotina desligada</span>}
+        {inativo && <span title="Sem sessão ativa agora e nenhuma execução registrada nas últimas 24 h (erp_code_execucao_log). Não depende do gatilho automático (que fica desligado na economia de crédito mesmo em Code que roda por sessão)." style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>sem atividade 24 h</span>}
       </div>
 
       {/* (1) TRABALHANDO AGORA */}
@@ -337,7 +350,9 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
           </div>
         ) : (
           <div style={{ fontSize: 13, marginTop: 4 }}>
-            {sessao.paradoDesde ? `parado desde ${quando(sessao.paradoDesde, agora)}` : 'parado (sem sessão registrada)'}
+            {ultimaAtiv
+              ? `última sessão ${quando(ultimaAtiv, agora)}${exec && exec.sessoes24h > 0 ? ` · ${exec.sessoes24h} ${exec.sessoes24h === 1 ? 'sessão' : 'sessões'} em 24 h` : ''}`
+              : 'parado (sem sessão registrada)'}
             {andando.length > 0 && <div style={{ fontSize: 11, color: TXM, marginTop: 2 }}>{andando.length} marcada(s) em andamento sem sessão ativa</div>}
           </div>
         )}

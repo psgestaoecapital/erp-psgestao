@@ -128,7 +128,7 @@ export default function MeusTrabalhosPage() {
           <div className="mb-3 flex flex-wrap items-center gap-1" role="tablist">
             {ABAS.map((a) => (
               <button key={a.id} role="tab" aria-selected={modo === a.id} onClick={() => setModo(a.id)} data-testid={`mt-aba-${a.id}`}
-                className={`rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] ${modo === a.id ? "bg-[var(--ps-estrutura)] text-white" : "border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)]"}`}>{a.rotulo}</button>))}
+                className={`rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] ${modo === a.id ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)]"}`}>{a.rotulo}</button>))}
             <AjudaCampo chave="pm.meus_trabalhos.agrupar" />
             <span className="inline-flex items-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">situação<AjudaCampo chave="pm.meus_trabalhos.situacao" /></span>
             <span className="ml-auto inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><Play size={11} fill="currentColor" /> aponta horas <AjudaCampo chave="pm.meus_trabalhos.apontar" /></span>
@@ -141,7 +141,7 @@ export default function MeusTrabalhosPage() {
               <div className="text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-texto)]">Não foi possível carregar seus trabalhos agora.</div>
               <div className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Pode ser uma instabilidade momentânea de conexão. Tente de novo ou abra a Pauta.</div>
               <span className="mt-3 inline-flex items-center justify-center gap-2">
-                <button onClick={() => void carregar()} className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white hover:opacity-90" data-testid="mt-lista-erro-tentar">Tentar de novo</button>
+                <button onClick={() => void carregar()} className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] hover:opacity-90" data-testid="mt-lista-erro-tentar">Tentar de novo</button>
                 <Link href="/dashboard/pm/pauta" className="rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium hover:opacity-90" data-testid="mt-lista-erro-pauta">Ver a Pauta</Link>
                 <AjudaCampo chave="pm.meus_trabalhos.ver_pauta" />
               </span>
@@ -156,7 +156,7 @@ export default function MeusTrabalhosPage() {
                 {totalEmpresa === 0 && <>A empresa ainda não tem jobs na pauta.</>}
               </div>
               <span className="mt-3 inline-flex items-center justify-center">
-                <Link href="/dashboard/pm/pauta" className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white hover:opacity-90" data-testid="mt-ver-pauta">Ver a Pauta</Link>
+                <Link href="/dashboard/pm/pauta" className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] hover:opacity-90" data-testid="mt-ver-pauta">Ver a Pauta</Link>
                 <AjudaCampo chave="pm.meus_trabalhos.ver_pauta" />
               </span>
             </div>

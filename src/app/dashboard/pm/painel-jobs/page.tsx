@@ -11,19 +11,22 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { FaixaKpi } from "@/components/comum/FaixaKpi"; // kit RD-106 — faixa de indicadores (tokens --ps-*)
+import { CardGrafico } from "@/components/comum/CardGrafico"; // kit RD-106 — casco de gráfico (título + "?" + altura + vazio)
+import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos tokens --ps-grafico-1..8 (nunca hex solto)
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
   CABECALHO_FLUXO, SITUACOES, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA,
-  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada,
+  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type TempoPadrao,
 } from "@/lib/pm/painel";
 
 type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
-const CORES = ["#3D2314", "#C8941A", "#8a6a4f", "#b98b5e", "#5b7a6a", "#a35a4b", "#6b5444", "#d9b36a", "#4f6d8a", "#9aa59b"];
-const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
-const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-white px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
-const rotulo = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#3D2314]/60";
+// Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
+const FS_TICK = 11;
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
+const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
+const rotulo = "mb-1 block text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
 // PDF = arquivo gerado (pdf-lib), nunca a impressão do navegador (window.print): o diálogo de impressão é modal e PARA a aba inteira até ser
 // fechado — no mapeamento da P&M (10/10) o clique em "PDF" deixava o navegador congelado. Mesmas colunas do Excel.
 const COLUNAS_PDF: Coluna<LinhaFluxo>[] = CABECALHO_FLUXO.map((header, i) => ({
@@ -44,24 +47,20 @@ function Multi({ valor, opcoes, onChange }: { valor?: string[]; opcoes: Nome[]; 
   );
 }
 
-function GraficoBarras({ titulo, dados, cor = "#3D2314", ajuda }: { titulo: string; dados: Barra[]; cor?: string; ajuda?: string }) {
+function GraficoBarras({ titulo, dados, cor, ajuda }: { titulo: string; dados: Barra[]; cor?: string; ajuda?: string }) {
+  // kit RD-106: casco CardGrafico (título + "?" + estado vazio); cor da série pelos tokens --ps-grafico-* (corSerie).
   return (
-    <div className={cartao}>
-      <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-estrutura)]">{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</h3>
-      {dados.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-        <div style={{ height: Math.max(160, dados.length * 28 + 30) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E7DED3" horizontal={false} />
-              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="valor" fill={cor} radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </div>
+    <CardGrafico titulo={titulo} ajudaChave={ajuda} vazio={dados.length === 0} mensagemVazio="Sem dados no filtro." altura={Math.max(160, dados.length * 28 + 30)}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda)" horizontal={false} />
+          <XAxis type="number" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+          <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: FS_TICK }} />
+          <Tooltip />
+          <Bar dataKey="valor" fill={cor ?? corSerie(0)} radius={[0, 4, 4, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </CardGrafico>
   );
 }
 
@@ -71,6 +70,7 @@ export default function PainelJobsPage() {
   const [jobs, setJobs] = useState<JobPainel[]>([]);
   const [rodadas, setRodadas] = useState<Rodada[]>([]);
   const [horas, setHoras] = useState<Hora[]>([]);
+  const [tempos, setTempos] = useState<Map<string, TempoPadrao>>(new Map());
   const [nomes, setNomes] = useState<Nomes>({ clientes: {}, responsaveis: {}, servicos: {}, grupoDoCliente: {} });
   const [listas, setListas] = useState<{ clientes: Nome[]; grupos: Nome[]; campanhas: Nome[]; responsaveis: Nome[]; servicos: Nome[] }>({ clientes: [], grupos: [], campanhas: [], responsaveis: [], servicos: [] });
   const [opcoes, setOpcoes] = useState<Opcao[]>([]);
@@ -96,7 +96,7 @@ export default function PainelJobsPage() {
     let vivo = true;
     setCarregando(true); setErro(null);
     void (async () => {
-      const [j, r, h, cl, gr, ca, sv, eq] = await Promise.all([
+      const [j, r, h, cl, gr, ca, sv, eq, tp] = await Promise.all([
         supabase.from("agency_jobs").select("id, numero, titulo, status, prioridade, cliente_id, campanha_id, responsavel_id, servico_id, tipo, data_inicio, data_prazo, data_entrega, created_at, updated_at, rodada_ajuste, horas_estimadas, horas_realizadas").eq("company_id", empresa).is("excluido_em", null).limit(5000),
         supabase.from("agency_job_rodadas").select("job_id, motivo").eq("company_id", empresa).limit(20000),
         supabase.from("agency_timesheet").select("user_id, cliente_id, horas, job_id").eq("company_id", empresa).limit(50000),
@@ -105,6 +105,8 @@ export default function PainelJobsPage() {
         supabase.from("agency_campanhas").select("id, nome").eq("company_id", empresa).is("excluido_em", null),
         supabase.from("agency_servico").select("id, nome").eq("company_id", empresa),
         supabase.rpc("fn_usuarios_da_empresa", { p_company_id: empresa }),
+        // Tempo padrão por tipo de entrega (últimas 4 semanas). Só leitura; função STABLE com guarda de empresa.
+        supabase.rpc("fn_pm_tempo_padrao_entrega", { p_company_id: empresa }),
       ]);
       if (!vivo) return;
       if (j.error) { setErro(erroAmigavel(j.error, "Não foi possível carregar o painel de jobs. Tente de novo.")); setCarregando(false); return; }
@@ -114,6 +116,8 @@ export default function PainelJobsPage() {
       setJobs((j.data ?? []) as JobPainel[]);
       setRodadas((r.data ?? []) as Rodada[]);
       setHoras((h.data ?? []) as Hora[]);
+      // mapa por serviço → tempo padrão do tipo (só entra quem tem servico_id; a linha "(sem tipo)" não casa com job).
+      setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id).map((t) => [t.servico_id as string, t])));
       setNomes({
         clientes: Object.fromEntries(clientes.map((c) => [c.id, c.nome_fantasia || c.nome])),
         responsaveis: Object.fromEntries(equipe.map((u) => [u.id, u.nome])),
@@ -132,7 +136,7 @@ export default function PainelJobsPage() {
   const rodadasVis = useMemo(() => rodadas.filter((r) => ids.has(r.job_id)), [rodadas, ids]);
   const ind = useMemo(() => indicadores(visiveis, rodadasVis, horas), [visiveis, rodadasVis, horas]);
   const gr = useMemo(() => graficos(visiveis, rodadasVis, horas, nomes), [visiveis, rodadasVis, horas, nomes]);
-  const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas), [visiveis, rodadasVis, nomes, horas]);
+  const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas, undefined, tempos), [visiveis, rodadasVis, nomes, horas, tempos]);
   const nLegado = useMemo(() => jobs.filter((j) => legado(j)).length, [jobs]);
   const nFiltros = contarFiltroPainel(filtro);
 
@@ -203,33 +207,33 @@ export default function PainelJobsPage() {
       <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">🏭 P&amp;M · Relatórios</div>
-            <h1 className="flex items-center gap-2 text-[26px] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
+            <div className="text-[length:var(--ps-fs-xs)] font-bold uppercase tracking-widest text-[color:var(--ps-destaque)]">P&amp;M · Relatórios</div>
+            <h1 className="flex items-center gap-2 text-[length:var(--ps-fs-xl)] font-bold"><BarChart3 size={24} /> Painel de Jobs</h1>
             <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{ind.total} jobs no filtro{nLegado > 0 && !filtro.incluir_legado ? ` · ${nLegado} encerrados (legado) fora dos números` : ""}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
+            <button onClick={() => setFiltroAberto((v) => !v)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_filtro" />
-            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
+            <button onClick={excel} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)]"><FileSpreadsheet size={14} /> Excel</button>
             <AjudaCampo chave="pm.painel_jobs.acao_excel" />
-            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-white px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+            <button onClick={pdf} disabled={gerandoPdf} data-testid="painel-pdf" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 text-[length:var(--ps-fs-sm)] disabled:opacity-50"><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_pdf" />
-            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-white disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
+            <button onClick={gerarInsights} disabled={gerando || ind.total === 0} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)] disabled:opacity-50"><Sparkles size={14} /> {gerando ? "Analisando…" : "Insights com IA"}</button>
             <AjudaCampo chave="pm.painel_jobs.acao_insights" />
           </div>
         </header>
 
-        {erro && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">{erro}</div>}
+        {erro && <div className="mb-3 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</div>}
         {/* RD-51 (Pdois 07/10): número zerado nunca calado — diz se a empresa não tem job ou se o filtro esconde todos */}
         {!carregando && !erro && jobs.length === 0 && (
-          <div className="mb-3 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-sem-jobs">
+          <div className="mb-3 rounded-lg border border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,transparent)] p-3 text-[length:var(--ps-fs-sm)]" role="status" data-testid="painel-sem-jobs">
             A empresa ainda não tem jobs cadastrados — o painel se preenche quando a Pauta tiver jobs.
           </div>
         )}
         {!carregando && !erro && jobs.length > 0 && visiveis.length === 0 && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#C8941A]/40 bg-[#FAEEDA] p-3 text-[13px]" role="status" data-testid="painel-filtro-escondendo">
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--ps-destaque)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,transparent)] p-3 text-[length:var(--ps-fs-sm)]" role="status" data-testid="painel-filtro-escondendo">
             <span>A empresa tem {jobs.length} job(s), mas nenhum passa no filtro{nLegado === jobs.length && !filtro.incluir_legado ? " (todos são encerrados de legado, fora dos números por padrão)" : ""}.</span>
-            <button className="rounded-lg bg-[#3D2314] px-3 py-1.5 text-[12.5px] font-medium text-white" data-testid="painel-limpar-filtro"
+            <button className="rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste)]" data-testid="painel-limpar-filtro"
               onClick={() => { const f = nLegado === jobs.length ? { incluir_legado: true } : {}; setFiltro(f); setRascunho(f); }}>
               {nLegado === jobs.length && !filtro.incluir_legado ? "Incluir os encerrados" : "Limpar filtro"}
             </button>
@@ -271,7 +275,7 @@ export default function PainelJobsPage() {
             </div>
             <label className="mt-3 flex items-center gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><input type="checkbox" checked={!!rascunho.incluir_legado} onChange={(e) => set("incluir_legado", e.target.checked)} /> Incluir encerrados (legado: parados há mais de 180 dias)<AjudaCampo chave="pm.painel_jobs.filtro_incluir_legado" /></label>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[var(--ps-estrutura)] px-4 text-[length:var(--ps-fs-sm)] text-white">Aplicar</button>
+              <button onClick={aplicar} className="min-h-[40px] rounded-lg bg-[var(--ps-estrutura)] px-4 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-contraste)]">Aplicar</button>
               <button onClick={limpar} className="min-h-[40px] rounded-lg border border-[color:var(--ps-borda)] px-4 text-[length:var(--ps-fs-sm)]">Limpar</button>
               <input className={campo + " !w-48"} placeholder="Nome da opção" value={nomeOpcao} onChange={(e) => setNomeOpcao(e.target.value)} />
               <AjudaCampo chave="pm.painel_jobs.nova_opcao" />
@@ -286,60 +290,63 @@ export default function PainelJobsPage() {
             <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
 
             {(insights || avisoIA) && (
-              <section className={cartao + " mb-4 border-[#C8941A]/40"}>
-                <h2 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
+              <section className={cartao + " mb-4 border-[color:var(--ps-destaque)]"}>
+                <h2 className="mb-2 flex items-center gap-1.5 text-[length:var(--ps-fs-sm)] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
                 {avisoIA && <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{avisoIA}</p>}
-                <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[13px]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
+                <ul className="space-y-2">{insights?.map((i, n) => <li key={n} className="text-[length:var(--ps-fs-sm)]"><b>{i.titulo}.</b> {i.detalhe}</li>)}</ul>
                 <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">A IA só comenta os números do painel; confira antes de agir.</p>
               </section>
             )}
 
             <section className="grid gap-3 lg:grid-cols-2">
               <GraficoBarras titulo="Peças (por serviço)" dados={gr.pecas} ajuda="pm.painel_jobs.graf_pecas" />
-              <div className={cartao}>
-                <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Classificação (situação dos jobs)<AjudaCampo chave="pm.painel_jobs.graf_classificacao" /></h3>
-                {gr.classificacao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-                  <div style={{ height: 220 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
-                        {gr.classificacao.map((_, n) => <Cell key={n} fill={CORES[n % CORES.length]} />)}</Pie><Tooltip /></PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-              <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor="#C8941A" ajuda="pm.painel_jobs.graf_motivos" />
-              <GraficoBarras titulo="Clientes com mais alterações" dados={gr.clientesAlteracoes} cor="#a35a4b" ajuda="pm.painel_jobs.graf_clientes_alteracoes" />
-              <div className={cartao}>
-                <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Jobs × alterações por cliente<AjudaCampo chave="pm.painel_jobs.graf_dispersao" /></h3>
-                {gr.dispersao.length === 0 ? <p className="py-8 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Sem dados no filtro.</p> : (
-                  <div style={{ height: 240 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
-                        <CartesianGrid stroke="#E7DED3" />
-                        <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: 11 }} />
-                        <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: 11 }} />
-                        <ZAxis range={[60, 60]} />
-                        <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
-                        <Scatter data={gr.dispersao} fill="#3D2314" />
-                      </ScatterChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
+              <CardGrafico titulo="Classificação (situação dos jobs)" ajudaChave="pm.painel_jobs.graf_classificacao" altura={220} vazio={gr.classificacao.length === 0} mensagemVazio="Sem dados no filtro.">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
+                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip /></PieChart>
+                </ResponsiveContainer>
+              </CardGrafico>
+              <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor={corSerie(1)} ajuda="pm.painel_jobs.graf_motivos" />
+              <GraficoBarras titulo="Clientes com mais alterações" dados={gr.clientesAlteracoes} cor={corSerie(5)} ajuda="pm.painel_jobs.graf_clientes_alteracoes" />
+              <CardGrafico titulo="Jobs × alterações por cliente" ajudaChave="pm.painel_jobs.graf_dispersao" altura={240} vazio={gr.dispersao.length === 0} mensagemVazio="Sem dados no filtro.">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
+                    <CartesianGrid stroke="var(--ps-borda)" />
+                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <ZAxis range={[60, 60]} />
+                    <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
+                    <Scatter data={gr.dispersao} fill={corSerie(0)} />
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </CardGrafico>
               <GraficoBarras titulo="Jobs por responsável" dados={gr.porResponsavel} ajuda="pm.painel_jobs.graf_por_responsavel" />
-              <GraficoBarras titulo="Horas por colaborador" dados={gr.horasColaborador} cor="#5b7a6a" ajuda="pm.painel_jobs.graf_horas_colaborador" />
-              <GraficoBarras titulo="Horas por cliente" dados={gr.horasCliente} cor="#4f6d8a" ajuda="pm.painel_jobs.graf_horas_cliente" />
+              <GraficoBarras titulo="Horas por colaborador" dados={gr.horasColaborador} cor={corSerie(4)} ajuda="pm.painel_jobs.graf_horas_colaborador" />
+              <GraficoBarras titulo="Horas por cliente" dados={gr.horasCliente} cor={corSerie(3)} ajuda="pm.painel_jobs.graf_horas_cliente" />
             </section>
 
             <section className={cartao + " mt-4 overflow-x-auto"}>
-              <h3 className="mb-2 flex items-center gap-1 text-[13px] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
+              <h3 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold">Fluxo de trabalho<AjudaCampo chave="pm.painel_jobs.tabela_fluxo" /></h3>
               {fluxo.length === 0 ? <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhum job no filtro.</p> : (
-                <table className="w-full text-left text-[12px]">
-                  <thead><tr className="text-[color:var(--ps-texto-suave)]">{CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}</tr></thead>
+                <table className="w-full text-left text-[length:var(--ps-fs-xs)]">
+                  <thead><tr className="text-[color:var(--ps-texto-suave)]">
+                    {CABECALHO_FLUXO.map((h) => <th key={h} className="px-2 py-1 font-semibold">{h}</th>)}
+                    <th className="px-2 py-1 font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">Tempo padrão<AjudaCampo chave="pm.painel_jobs.col_tempo_padrao" /><AjudaCampo chave="pm.painel_jobs.col_alerta_tempo" /></span>
+                    </th>
+                  </tr></thead>
                   <tbody>
                     {fluxo.slice(0, 300).map((l) => (
                       <tr key={l.codigo + l.titulo} className="border-t border-[color:var(--ps-borda)]">
-                        {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-red-700" : "")}>{c}</td>)}
+                        {linhaParaArray(l).map((c, n) => <td key={n} className={"px-2 py-1 " + (n === 6 && Number(c) > 0 ? "font-semibold text-[color:var(--ps-vermelho)]" : "")}>{c}</td>)}
+                        <td className="px-2 py-1 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{l.tempoPadrao}</span>
+                            {l.alertaTempo && (
+                              <span className="rounded-full border border-[color:var(--ps-amarelo)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-amarelo)]" title="As horas apontadas já passam de 80% do tempo padrão deste tipo de entrega.">acima de 80%</span>
+                            )}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
