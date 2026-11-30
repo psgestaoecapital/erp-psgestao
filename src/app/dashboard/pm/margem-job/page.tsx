@@ -203,7 +203,7 @@ export default function MargemJobPage() {
               </div>
               <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-3)', marginTop: 10 }}>
                 <button type="button" onClick={() => void salvarCustos()} disabled={salvando} data-testid="margem-custo-salvar"
-                  style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
+                  style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
                   {salvando ? 'Salvando…' : 'Salvar custo/hora'}
                 </button>
                 <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
@@ -216,7 +216,7 @@ export default function MargemJobPage() {
             <>
               {semCustoHora.length > 0 && <div style={{ color: TEXTM, marginTop: 4 }}>Sem custo/hora: {semCustoHora.join(', ')}.</div>}
               <div style={{ marginTop: 8 }}>
-                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: 'var(--ps-estrutura)', color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
+                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
                   Cadastrar custo da hora →
                 </a>
                 <span style={{ color: TEXTM, marginLeft: 8, fontSize: 'var(--ps-fs-xs)' }}>Tela Equipe: em cada pessoa, campo &quot;Custo/hora (R$)&quot;.</span>
@@ -291,7 +291,7 @@ export default function MargemJobPage() {
           const ativo = dim === d.v
           return (
             <button key={d.v} type="button" onClick={() => setDim(d.v)} data-testid={`margem-dim-${d.v}`} aria-pressed={ativo}
-              style={{ border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'white' : 'var(--ps-texto)', borderRadius: 999, padding: '6px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
+              style={{ border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : 'var(--ps-texto)', borderRadius: 999, padding: '6px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
               {d.l}
             </button>
           )
