@@ -13,8 +13,8 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA = '/dashboard/produtividade/custos-posto'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', RED = 'var(--ps-vermelho)', REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // aceita "1200", "1200,50" ou "1.200,50"; devolve string decimal com ponto (ou '' quando vazio) para o ::numeric do banco
@@ -40,11 +40,11 @@ const formVazio = (): Form => ({
   energia_tarifa: '', agua: '', vapor: '', frio: '', ar: '', gas: '', manutencao: '', depreciacao: '', outros: '', horas: '',
 })
 
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: 'var(--ps-superficie)', color: ESP, width: '100%', boxSizing: 'border-box' }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const lab: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block' }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
 
 export default function CustosPostoPage() {
   const { selInfo, sel } = useCompanyIds()
@@ -199,7 +199,7 @@ export default function CustosPostoPage() {
             {postosFiltrados.map((p) => (
               <button key={p.id} data-testid={`cp-posto-${p.numero}`} onClick={() => selecionar(p.id)} style={{
                 textAlign: 'left', padding: '9px 11px', borderRadius: 9, cursor: 'pointer',
-                border: `1px solid ${postoSel === p.id ? GOLD : LINE}`, background: postoSel === p.id ? '#FBF3DE' : '#fff',
+                border: `1px solid ${postoSel === p.id ? GOLD : LINE}`, background: postoSel === p.id ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)',
               }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{p.numero}{p.atividade ? ` · ${p.atividade}` : ''}</div>
                 <div style={{ fontSize: 11, color: MUT }}>{p.setor_nome ?? 'sem setor'}</div>
@@ -320,13 +320,13 @@ export default function CustosPostoPage() {
                           const d = l.dados
                           const en = d.energia_mes ?? (((d.energia_kwh_mes ?? 0) * (d.energia_tarifa_kwh ?? 0)) || null)
                           return (
-                            <tr key={l.id} className="cp-hist-row" style={l.atual ? { background: '#FCFaf4' } : undefined}>
+                            <tr key={l.id} className="cp-hist-row" style={l.atual ? { background: 'color-mix(in srgb, var(--ps-destaque) 5%, var(--ps-superficie))' } : undefined}>
                               <td style={td} data-label="Vigência">{fmtComp(l.vigencia_inicio)}{l.atual && <span style={{ fontSize: 10, color: GREEN, marginLeft: 6, fontWeight: 700 }}>atual</span>}{l.vigencia_fim && <span style={{ fontSize: 10, color: MUT, marginLeft: 6 }}>até {fmtComp(l.vigencia_fim)}</span>}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Mão de obra">{brl(d.mao_obra_mes)}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Energia">{brl(en)}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Horas/mês">{d.horas_operacao_mes ?? '—'}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Excluir">
-                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 11, color: RED, borderColor: '#E7C9C4' }} onClick={() => void excluir(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
+                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 11, color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))' }} onClick={() => void excluir(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
                               </td>
                             </tr>
                           )
@@ -377,10 +377,10 @@ function Casca({ children }: { children: React.ReactNode }) {
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Os custos mensais de cada posto (mão de obra, energia, água, vapor, frio, ar, gás, manutenção, depreciação, outros) e as horas de operação — a base do custo por hora e do custo por kg do produto final.</p>
           {/* Sub-navegação das telas de Produtividade: esta (Custos do posto) é drill-down de Postos. */}
           <nav aria-label="Seções de Produtividade" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <Link href="/dashboard/produtividade" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Cadastro de postos</Link>
-            <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
-            <span aria-current="page" style={{ fontSize: 13, fontWeight: 700, color: ESP, background: '#FBF3DE', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '5px 12px' }}>Custos do posto</span>
-            <Link href="/dashboard/produtividade/rateio" data-testid="link-rateio-admin" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rateio administrativo</Link>
+            <Link href="/dashboard/produtividade" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Cadastro de postos</Link>
+            <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
+            <span aria-current="page" style={{ fontSize: 13, fontWeight: 700, color: ESP, background: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '5px 12px' }}>Custos do posto</span>
+            <Link href="/dashboard/produtividade/rateio" data-testid="link-rateio-admin" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rateio administrativo</Link>
           </nav>
 
         </header>
