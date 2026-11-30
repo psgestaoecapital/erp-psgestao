@@ -6,7 +6,7 @@
 //
 // AVISO, NÃO BLOQUEIO (CEO 29/11): o spec SEMPRE passa enquanto conseguir medir e registrar — não reprova por nota baixa.
 // Vira bloqueio quando a P&M toda passar (o Eng. Chefe troca a asserção). Depende da RPC fn_pp3_padrao_registrar
-// (migration 20261202120245) e do módulo puro → @pos-migration. A gravação é só na matriz de operação (sem dado de
+// (migration 20261201200045) e do módulo puro → @pos-migration. A gravação é só na matriz de operação (sem dado de
 // cliente, sem custo de IA); a leitura das rotas sai de system_screens (sempre atual).
 // Usa o `test` base (não o de fixtures): a guarda auto REPROVA se uma tela tentar ação real, e este spec é AVISO —
 // nunca deve bloquear a fila. Mesmo assim, por segurança da DEMO, abortamos silenciosamente qualquer chamada a

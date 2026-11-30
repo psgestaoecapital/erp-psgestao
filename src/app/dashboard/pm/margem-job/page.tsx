@@ -139,7 +139,7 @@ export default function MargemJobPage() {
       ajudaChave="pm.margem.tela"
     >
       {(tot.semCustoHora > 0 || semCustoHora.length > 0) && (
-        <div data-testid="margem-aviso-custo-hora" style={{ background: 'rgba(200,148,26,0.10)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 'var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)' }}>
+        <div data-testid="margem-aviso-custo-hora" style={{ background: 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 'var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)' }}>
           <div className="inline-flex items-center"><b>Cadastre o custo da hora da equipe.</b><AjudaCampo chave="pm.equipe.custo_hora" /></div>{' '}
           {tot.semCustoHora > 0
             ? <>Há {tot.semCustoHora === 1 ? '1 job com horas apontadas' : `${tot.semCustoHora} jobs com horas apontadas`} por quem não tem custo/hora — sem isso o lucro sairia igual ao valor do job.</>
