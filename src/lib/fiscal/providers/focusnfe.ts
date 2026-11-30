@@ -179,11 +179,18 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   if (o && (o.cno || o.inscricaoImobiliaria || o.logradouro)) {
     if (o.cno) p.codigo_obra = String(o.cno).trim()                                  // cObra (preserva o formato do CNO)
     if (o.inscricaoImobiliaria) p.inscricao_imobiliaria = String(o.inscricaoImobiliaria).trim()  // inscImobFisc
-    if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
-    if (o.logradouro) p.logradouro_obra = o.logradouro
-    if (o.numero) p.numero_obra = o.numero
-    if (o.complemento) p.complemento_obra = o.complemento
-    if (o.bairro) p.bairro_obra = o.bairro
+    // #R.R(07.02) · no layout NACIONAL o grupo obra é uma ESCOLHA: cObra (CNO) | inscImobFisc | endereço (end).
+    // Com cObra (ou inscImobFisc) presente, enviar o endereço faz o schema do ADN rejeitar a DPS:
+    //   "45:0 ERROR: Element 'end': This element is not expected. -- xpath: /DPS/infDPS/serv/obra/end".
+    // Prova (RD-38): a R.R autorizava com SÓ endereço (notas 59/62/63); ao ganhar CNO na obra, passou a enviar
+    // cObra + endereço juntos e começou a falhar. Então o endereço (end) só vai quando NÃO há identificador.
+    if (!o.cno && !o.inscricaoImobiliaria) {
+      if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
+      if (o.logradouro) p.logradouro_obra = o.logradouro
+      if (o.numero) p.numero_obra = o.numero
+      if (o.complemento) p.complemento_obra = o.complemento
+      if (o.bairro) p.bairro_obra = o.bairro
+    }
     // #82② · cLocIncid: o ISS da obra incide no MUNICÍPIO DA OBRA (fica FORA do grupo obra).
     if (o.codigoMunicipio) p.codigo_municipio_prestacao = Number(String(o.codigoMunicipio).replace(/\D/g, ''))
   }
