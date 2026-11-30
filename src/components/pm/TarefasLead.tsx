@@ -4,6 +4,7 @@
 // do banco (fn_lead_tarefa_salvar / fn_lead_tarefa_situacao): a tarefa entra na agenda do responsável e, quando atribuída
 // por outra pessoa, chega no sino dele. WhatsApp abre o wa.me com o número do lead (sem integração paga, RD-42).
 import { useState, type CSSProperties } from 'react'
+import { ListChecks, MessageCircle, X, Check, Pencil } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 
 const ESPRESSO = 'var(--ps-estrutura)'
@@ -73,9 +74,9 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={(e) => e.stopPropagation()} data-testid="tarefas-lead">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>✅ Tarefas · {lead.empresa || lead.nome}</h2>
-          {wa && <a href={wa} target="_blank" rel="noopener noreferrer" data-testid="tarefas-whatsapp" style={waBtn}>💬 WhatsApp</a>}
-          <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost }} aria-label="Fechar">✕</button>
+          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Tarefas · {lead.empresa || lead.nome}</h2>
+          {wa && <a href={wa} target="_blank" rel="noopener noreferrer" data-testid="tarefas-whatsapp" style={{ ...waBtn, display: 'inline-flex', alignItems: 'center', gap: 4 }}><MessageCircle size={13} /> WhatsApp</a>}
+          <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost, display: 'inline-flex', alignItems: 'center' }} aria-label="Fechar"><X size={16} /></button>
         </div>
 
         {ordenadas.length === 0
@@ -97,8 +98,8 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
                     </div>
                     {t.situacao === 'a_fazer' && (
                       <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
-                        <button onClick={() => { setConcluindo({ t, sit: 'feita' }); setResultado('') }} style={mini(GREEN)} data-testid={`tarefa-feita-${t.id}`}>✓ Feita</button>
-                        <button onClick={() => editar(t)} style={mini('#2F5AA8')}>✏️ Editar</button>
+                        <button onClick={() => { setConcluindo({ t, sit: 'feita' }); setResultado('') }} style={{ ...mini(GREEN), display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`tarefa-feita-${t.id}`}><Check size={13} /> Feita</button>
+                        <button onClick={() => editar(t)} style={{ ...mini('#2F5AA8'), display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pencil size={12} /> Editar</button>
                         <button onClick={() => { setConcluindo({ t, sit: 'cancelada' }); setResultado('') }} style={mini(RED)}>Cancelar</button>
                       </div>
                     )}
@@ -154,11 +155,11 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={(e) => e.stopPropagation()} data-testid="minhas-tarefas">
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>✅ Minhas tarefas</h2>
+          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Minhas tarefas</h2>
           <span style={{ marginLeft: 8, fontSize: 12, color: TEXTM }}>{lista.length} a fazer</span>
-          <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost }} aria-label="Fechar">✕</button>
+          <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost, display: 'inline-flex', alignItems: 'center' }} aria-label="Fechar"><X size={16} /></button>
         </div>
-        {lista.length === 0 && <p style={{ fontSize: 13, color: TEXTM }}>Nada pendente com você. 🎉</p>}
+        {lista.length === 0 && <p style={{ fontSize: 13, color: TEXTM }}>Nada pendente com você.</p>}
         <div style={{ display: 'grid', gap: 6, maxHeight: 420, overflowY: 'auto' }}>
           {lista.map((t) => {
             const tp = tipoTarefa(t.tipo); const l = t.lead_id ? leads[t.lead_id] : undefined
@@ -171,7 +172,7 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 12, color: TEXTM }}>
                   {l ? <span>{l.empresa || l.nome}</span> : <span>—</span>}
-                  {wa && <a href={wa} target="_blank" rel="noopener noreferrer" style={waBtn}>💬 WhatsApp</a>}
+                  {wa && <a href={wa} target="_blank" rel="noopener noreferrer" style={{ ...waBtn, display: 'inline-flex', alignItems: 'center', gap: 4 }}><MessageCircle size={13} /> WhatsApp</a>}
                   {l && <button onClick={() => onAbrirLead(l)} style={{ ...mini(DOURADO), marginLeft: 'auto' }}>Abrir tarefas do lead</button>}
                 </div>
               </div>

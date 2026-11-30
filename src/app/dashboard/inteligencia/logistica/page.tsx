@@ -69,24 +69,24 @@ const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 
 const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }
 const grade = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
-const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 13, padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : '#fff', color: on ? '#fff' : C.esp })
-const btn = (prim: boolean, off = false): CSSProperties => ({ font: 'inherit', fontSize: 13, fontWeight: 600, padding: '9px 16px', borderRadius: 10, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.6 : 1, border: prim ? 'none' : `1px solid ${C.bd}`, background: prim ? C.gold : '#fff', color: C.esp })
-const inp: CSSProperties = { font: 'inherit', fontSize: 14, padding: '9px 12px', borderRadius: 10, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, minWidth: 0 }
+const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : '#fff', color: on ? '#fff' : C.esp })
+const btn = (prim: boolean, off = false): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, padding: '9px 16px', borderRadius: 10, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.6 : 1, border: prim ? 'none' : `1px solid ${C.bd}`, background: prim ? C.gold : '#fff', color: C.esp })
+const inp: CSSProperties = { font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '9px 12px', borderRadius: 10, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, minWidth: 0 }
 
 function Titulo({ t, nota, ajuda }: { t: string; nota?: ReactNode; ajuda: string }) {
   return (
     <div>
-      <div style={{ fontSize: 15, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>{t}<AjudaCampo chave={ajuda} rota={ROTA} /></div>
-      {nota && <div style={{ fontSize: 12, color: C.m }}>{nota}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>{t}<AjudaCampo chave={ajuda} rota={ROTA} /></div>
+      {nota && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>{nota}</div>}
     </div>
   )
 }
 function Kpi({ rot, v, sub, ajuda, cor }: { rot: string; v: string; sub?: string; ajuda: string; cor?: string }) {
   return (
     <div style={{ ...card, gap: 4 }}>
-      <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={ajuda} rota={ROTA} /></div>
-      <div style={{ fontSize: 26, fontFamily: 'Fraunces, Georgia, serif', color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
-      {sub && <div style={{ fontSize: 12, color: C.m }}>{sub}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={ajuda} rota={ROTA} /></div>
+      <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 600, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
+      {sub && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>{sub}</div>}
     </div>
   )
 }
@@ -94,7 +94,7 @@ function Kpi({ rot, v, sub, ajuda, cor }: { rot: string; v: string; sub?: string
 // Mapa: posição no OpenStreetMap (embed, sem chave) do veículo escolhido, com enquadramento da frota.
 function Mapa({ veiculos, sel }: { veiculos: Veiculo[]; sel: Veiculo | null }) {
   const comPos = veiculos.filter((v) => v.latitude != null && v.longitude != null)
-  if (!comPos.length) return <div style={{ fontSize: 13, color: C.m }}>Nenhum veículo com posição ainda.</div>
+  if (!comPos.length) return <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>Nenhum veículo com posição ainda.</div>
   const alvo = sel && sel.latitude != null ? [sel] : comPos
   const lats = alvo.map((v) => Number(v.latitude)), lngs = alvo.map((v) => Number(v.longitude))
   const pad = alvo.length === 1 ? 0.02 : 0.05
@@ -104,7 +104,7 @@ function Mapa({ veiculos, sel }: { veiculos: Veiculo[]; sel: Veiculo | null }) {
     <div style={{ display: 'grid', gap: 6 }}>
       <iframe title="Mapa da frota" src={`https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik${m}`}
         style={{ width: '100%', height: 320, border: `1px solid ${C.bd}`, borderRadius: 10 }} loading="lazy" />
-      <div style={{ fontSize: 12, color: C.m }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
         {sel ? <>Mostrando <b>{sel.rotulo}</b> · {ha(sel.gps_em)}. </> : <>Enquadra os {comPos.length} veículos com posição. Toque em um veículo da lista para marcar no mapa. </>}
         {sel && sel.latitude != null && <a href={`https://www.openstreetmap.org/?mlat=${sel.latitude}&mlon=${sel.longitude}#map=15/${sel.latitude}/${sel.longitude}`} target="_blank" rel="noreferrer" style={{ color: C.azul }}>Abrir mapa grande</a>}
       </div>
@@ -114,7 +114,7 @@ function Mapa({ veiculos, sel }: { veiculos: Veiculo[]; sel: Veiculo | null }) {
 
 // Rota histórica desenhada em SVG (projeção simples, suficiente para a escala de um dia de viagem).
 function RotaSvg({ pontos }: { pontos: Rota['pontos'] }) {
-  if (pontos.length < 2) return <div style={{ fontSize: 13, color: C.m }}>Poucos pontos no período para desenhar a rota.</div>
+  if (pontos.length < 2) return <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>Poucos pontos no período para desenhar a rota.</div>
   const W = 640, H = 300, P = 14
   const lats = pontos.map((p) => p.lat), lngs = pontos.map((p) => p.lng)
   const [la0, la1, ln0, ln1] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)]
@@ -135,7 +135,7 @@ function RotaSvg({ pontos }: { pontos: Rota['pontos'] }) {
 
 export default function BiLogisticaPage() {
   return (
-    <Suspense fallback={<div style={{ background: C.off, minHeight: '100vh', padding: 40, textAlign: 'center', color: C.m, fontSize: 13 }}>Carregando…</div>}>
+    <Suspense fallback={<div style={{ background: C.off, minHeight: '100vh', padding: 40, textAlign: 'center', color: C.m, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>}>
       <BiLogistica />
     </Suspense>
   )
@@ -225,13 +225,13 @@ function BiLogistica() {
   return (
     <div style={{ background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 16 }}>
-        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 12, cursor: 'pointer', padding: 0, justifySelf: 'start' }}>
+        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, justifySelf: 'start' }}>
           ← Análise de dados
         </button>
         <header style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: 12, color: C.gold, fontWeight: 600, letterSpacing: 0.4 }}>🚛 Inteligência (BI) · industrial · saída</div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, fontSize: 28, margin: '4px 0 0' }}>Logística · frota rastreada</h1>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.gold, fontWeight: 600, letterSpacing: 0.4 }}>🚛 Inteligência (BI) · industrial · saída</div>
+            <h1 style={{ fontWeight: 600, fontSize: 'var(--ps-fs-xl, 28px)', margin: '4px 0 0' }}>Logística · frota rastreada</h1>
           </div>
           {painel?.tem_credencial && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -253,31 +253,31 @@ function BiLogistica() {
         {/* Estado vazio: sem credencial no cofre → explica e leva ao cadastro (nunca erro cru) */}
         {companyId && !loading && !erro && painel && !painel.tem_credencial && (
           <div style={{ ...card, padding: 28, textAlign: 'center', justifyItems: 'center' }}>
-            <div style={{ fontSize: 36 }}>📡</div>
-            <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, display: 'flex', alignItems: 'center', gap: 4 }}>Conecte o rastreador da frota<AjudaCampo chave="log.bi.conexao" rota={ROTA} /></div>
-            <p style={{ fontSize: 14, color: C.m, maxWidth: 520, margin: 0, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 'var(--ps-fs-xl, 28px)' }}>📡</div>
+            <div style={{ fontWeight: 600, fontSize: 'var(--ps-fs-lg, 20px)', display: 'flex', alignItems: 'center', gap: 4 }}>Conecte o rastreador da frota<AjudaCampo chave="log.bi.conexao" rota={ROTA} /></div>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, maxWidth: 520, margin: 0, lineHeight: 1.5 }}>
               Para ver a posição dos veículos aqui, cadastre uma vez a <b>conta</b> e a <b>senha</b> do rastreador em Conectores › Logística.
               A senha fica guardada no cofre da empresa e a leitura passa a acontecer sozinha a cada {int(cfg?.cadencia_min ?? 10)} minutos.
             </p>
-            <div style={{ fontSize: 13, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Dica: peça ao fornecedor uma conta só para a integração.<AjudaCampo chave="log.bi.subconta" rota={ROTA} /></div>
+            <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Dica: peça ao fornecedor uma conta só para a integração.<AjudaCampo chave="log.bi.subconta" rota={ROTA} /></div>
             <button onClick={() => router.push('/dashboard/conectores')} style={btn(true)}>Ir para Conectores</button>
-            {painel.frota_cadastrada > 0 && <div style={{ fontSize: 12, color: C.m }}>{int(painel.frota_cadastrada)} veículo(s) já cadastrados na frota serão cruzados pela placa.</div>}
+            {painel.frota_cadastrada > 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>{int(painel.frota_cadastrada)} veículo(s) já cadastrados na frota serão cruzados pela placa.</div>}
           </div>
         )}
 
         {companyId && !loading && !erro && painel?.tem_credencial && cfg && k && (
           <>
             <div style={{ ...card, gridTemplateColumns: '1fr', gap: 4 }}>
-              <div style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span style={{ width: 9, height: 9, borderRadius: 9, background: cfg.ultimo_status === 'ok' ? C.ok : cfg.ultimo_status ? C.bad : C.warn }} />
                 <b>{cfg.ultimo_status === 'ok' ? 'Rastreador conectado' : cfg.ultimo_status ? 'A última leitura não deu certo' : 'Aguardando a primeira leitura'}</b>
                 <span style={{ color: C.m }}>· última leitura {dataHora(cfg.ultima_sync_em)} · a cada {int(cfg.cadencia_min)} min</span>
                 <AjudaCampo chave="log.bi.conexao" rota={ROTA} />
               </div>
-              {cfg.ultimo_status && cfg.ultimo_status !== 'ok' && cfg.ultimo_erro && <div style={{ fontSize: 13, color: C.bad }}>{cfg.ultimo_erro}</div>}
-              {!cfg.ultimo_status && <div style={{ fontSize: 13, color: C.m }}>A credencial está salva. Toque em “Atualizar agora” para ler a frota sem esperar a próxima leitura.</div>}
-              {aviso && <div style={{ fontSize: 13, color: C.m }}>{aviso}</div>}
-              <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>
+              {cfg.ultimo_status && cfg.ultimo_status !== 'ok' && cfg.ultimo_erro && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.bad }}>{cfg.ultimo_erro}</div>}
+              {!cfg.ultimo_status && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>A credencial está salva. Toque em “Atualizar agora” para ler a frota sem esperar a próxima leitura.</div>}
+              {aviso && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>{aviso}</div>}
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>
                 Use uma conta do rastreador só para a integração: cada entrada nova derruba a sessão anterior.<AjudaCampo chave="log.bi.subconta" rota={ROTA} />
               </div>
             </div>
@@ -301,12 +301,12 @@ function BiLogistica() {
                 <div style={card}>
                   <Titulo t={`Ontem · ${dataBR(painel.ontem.dia)}`} ajuda="log.bi.ontem" nota={cfg.copia_diaria_habilitada ? 'Copiado do rastreador na madrugada.' : 'Cópia diária desligada para esta empresa.'} />
                   {painel.ontem.copiados === 0
-                    ? <div style={{ fontSize: 13, color: C.m }}>A cópia do dia anterior ainda não rodou. Ela acontece toda madrugada.</div>
-                    : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, fontSize: 13 }}>
-                        <div><b style={{ fontSize: 20 }}>{int(painel.ontem.km)}</b> km</div>
-                        <div><b style={{ fontSize: 20 }}>{int(painel.ontem.viagens)}</b> viagens</div>
-                        <div><b style={{ fontSize: 20 }}>{int(painel.ontem.paradas)}</b> paradas</div>
-                        <div><b style={{ fontSize: 20 }}>{nf({ maximumFractionDigits: 1 }).format(painel.ontem.horas_rodando)}</b> h rodando</div>
+                    ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>A cópia do dia anterior ainda não rodou. Ela acontece toda madrugada.</div>
+                    : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                        <div><b style={{ fontSize: 'var(--ps-fs-lg, 20px)' }}>{int(painel.ontem.km)}</b> km</div>
+                        <div><b style={{ fontSize: 'var(--ps-fs-lg, 20px)' }}>{int(painel.ontem.viagens)}</b> viagens</div>
+                        <div><b style={{ fontSize: 'var(--ps-fs-lg, 20px)' }}>{int(painel.ontem.paradas)}</b> paradas</div>
+                        <div><b style={{ fontSize: 'var(--ps-fs-lg, 20px)' }}>{nf({ maximumFractionDigits: 1 }).format(painel.ontem.horas_rodando)}</b> h rodando</div>
                       </div>}
                 </div>
               )}
@@ -314,16 +314,16 @@ function BiLogistica() {
                 <div style={card}>
                   <Titulo t="Custo da frota por km" ajuda="log.bi.custo_mes" nota="Títulos a pagar do ERP (postos, oficinas, pneus) ÷ km oficial do mês." />
                   {(painel.custo_mes ?? []).map((m) => (
-                    <div key={m.mes} style={{ display: 'grid', gap: 2, fontSize: 13, borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
+                    <div key={m.mes} style={{ display: 'grid', gap: 2, fontSize: 'var(--ps-fs-sm, 14px)', borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <b>{mesRot(m.mes)}{m.parcial ? ' (em andamento)' : ''}</b>
                         <b>{m.custo_km != null ? `${brl(m.custo_km, 2)}/km` : '—'}</b>
                       </div>
-                      <div style={{ color: C.m, fontSize: 12 }}>
+                      <div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                         Combustível {brl(m.combustivel)} · manutenção {brl(m.manutencao)} · pneus {brl(m.pneus)} · {int(m.km)} km
                       </div>
                       {m.km_completo === false && (
-                        <div style={{ color: C.m, fontSize: 12 }}>
+                        <div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                           Km de {int(m.dias_km ?? 0)} de {int(m.dias_mes ?? 0)} dias. O custo por km aparece quando o mês estiver completo; os dias que faltam são copiados na madrugada.
                         </div>
                       )}
@@ -335,8 +335,8 @@ function BiLogistica() {
                 <div style={card}>
                   <Titulo t="Alarmes" ajuda="log.bi.alarmes" nota={`${int(painel.alarmes.ultimas_24h)} nas últimas 24 h`} />
                   {painel.alarmes.recentes.length === 0
-                    ? <div style={{ fontSize: 13, color: C.m }}>Nenhum alarme recebido. Os alarmes são ligados na plataforma do rastreador.</div>
-                    : <div style={{ display: 'grid', gap: 4, fontSize: 12, maxHeight: 180, overflow: 'auto' }}>
+                    ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>Nenhum alarme recebido. Os alarmes são ligados na plataforma do rastreador.</div>
+                    : <div style={{ display: 'grid', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', maxHeight: 180, overflow: 'auto' }}>
                         {painel.alarmes.recentes.map((a, i) => (
                           <div key={a.imei + a.em + i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                             <span><b>{veiculos.find((v) => v.imei === a.imei)?.rotulo ?? a.imei}</b> · {a.tipo}{a.cerca ? ` · ${a.cerca}` : ''}</span>
@@ -353,7 +353,7 @@ function BiLogistica() {
                 <Titulo t="Divergências: rastreador × frota cadastrada" ajuda="log.bi.casamento"
                   nota={`${int(painel.divergencias.casados)} de ${int(veiculos.length)} rastreadores ligados a um veículo cadastrado.`} />
                 {painel.divergencias.rastreador_sem_par.map((d) => (
-                  <div key={d.imei} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', fontSize: 13, borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
+                  <div key={d.imei} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--ps-fs-sm, 14px)', borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
                     <span>
                       <b>{d.nome ?? d.imei}</b>{' '}
                       {d.sugestao_placa ? <span style={{ color: C.warn }}>parece {d.sugestao_placa} (1 caractere diferente)</span> : <span style={{ color: C.m }}>sem placa conhecida no nome</span>}
@@ -367,7 +367,7 @@ function BiLogistica() {
                   </div>
                 ))}
                 {painel.divergencias.veiculo_sem_rastreador.length > 0 && (
-                  <div style={{ fontSize: 13, color: C.m, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', borderTop: `1px solid ${C.bg2}`, paddingTop: 6 }}>
                     Sem rastreador: {painel.divergencias.veiculo_sem_rastreador.map((v) => v.placa).join(', ')}<AjudaCampo chave="log.bi.sem_rastreador" rota={ROTA} />
                   </div>
                 )}
@@ -392,21 +392,21 @@ function BiLogistica() {
                     <AjudaCampo chave="log.bi.situacao" rota={ROTA} />
                   </div>
                   <div style={{ display: 'grid', gap: 6, maxHeight: 560, overflow: 'auto' }}>
-                    {lista.length === 0 && <div style={{ fontSize: 13, color: C.m }}>Nenhum veículo com esse filtro.</div>}
+                    {lista.length === 0 && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>Nenhum veículo com esse filtro.</div>}
                     {lista.map((v) => (
                       <button key={v.imei} onClick={() => setSelImei(v.imei === selImei ? null : v.imei)}
                         style={{ font: 'inherit', textAlign: 'left', cursor: 'pointer', border: `1px solid ${v.imei === selImei ? C.gold : C.bg2}`, background: v.imei === selImei ? 'rgba(200,148,26,0.08)' : '#fff', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 3, color: C.esp }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                          <b style={{ fontSize: 14 }}>{v.rotulo}</b>
-                          <span style={{ fontSize: 12, fontWeight: 600, color: SIT[v.situacao].cor }}>● {SIT[v.situacao].rot}</span>
+                          <b style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{v.rotulo}</b>
+                          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: SIT[v.situacao].cor }}>● {SIT[v.situacao].rot}</span>
                         </div>
-                        <div style={{ fontSize: 12, color: C.m, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                           <span>{ha(v.gps_em)}</span>
                           {v.velocidade_kmh != null && <span>{int(v.velocidade_kmh)} km/h</span>}
                           {v.km_hoje != null && <span>{int(v.km_hoje)} km hoje</span>}
                           {v.motorista && <span>{v.motorista}</span>}
                         </div>
-                        <div style={{ fontSize: 12, color: C.m }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
                           {v.cadastrado
                             ? <>{[v.marca, v.modelo].filter(Boolean).join(' ') || 'Na frota'}{v.metodo === 'manual' ? ' · vínculo confirmado' : ''}{v.custo_rateado_mes_ant != null && <> · mês anterior {brl(v.custo_rateado_mes_ant)} em {int(v.km_mes_ant)} km</>}</>
                             : v.metodo === 'fora_da_frota' ? <>Marcado como fora da frota</> : <>Sem par na frota cadastrada (veja Divergências)</>}
@@ -434,15 +434,15 @@ function BiLogistica() {
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                         <input type="datetime-local" value={rotaIni} onChange={(e) => setRotaIni(e.target.value)} style={inp} aria-label="Início da rota" />
-                        <span style={{ color: C.m, fontSize: 13 }}>até</span>
+                        <span style={{ color: C.m, fontSize: 'var(--ps-fs-sm, 14px)' }}>até</span>
                         <input type="datetime-local" value={rotaFim} onChange={(e) => setRotaFim(e.target.value)} style={inp} aria-label="Fim da rota" />
                         <AjudaCampo chave="log.bi.rota_periodo" rota={ROTA} />
                       </div>
                       <button onClick={() => void verRota()} disabled={rotaCarregando} style={{ ...btn(true, rotaCarregando), justifySelf: 'start' }}>{rotaCarregando ? 'Buscando a rota…' : 'Ver rota'}</button>
-                      {rotaErro && <div style={{ fontSize: 13, color: C.bad }}>{rotaErro}</div>}
+                      {rotaErro && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.bad }}>{rotaErro}</div>}
                       {rota && (
                         <>
-                          <div style={{ fontSize: 13, color: C.m }}>{int(rota.resumo.distancia_km)} km aproximados · máx. {int(rota.resumo.velocidade_max)} km/h · {int(rota.resumo.pontos)} pontos</div>
+                          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>{int(rota.resumo.distancia_km)} km aproximados · máx. {int(rota.resumo.velocidade_max)} km/h · {int(rota.resumo.pontos)} pontos</div>
                           <RotaSvg pontos={rota.pontos} />
                         </>
                       )}
