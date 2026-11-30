@@ -1,6 +1,6 @@
 import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
-import { dataBrasil, isoBrasilia } from '../dataBrasil'
+import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -71,7 +71,9 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   const agora = new Date()
   const p: Record<string, unknown> = {
     // Sem serie_rps/numero_rps: o /v2/nfsen usa data_emissao (Focus numera).
-    data_emissao: isoBrasilia(agora),
+    // E0008 (CEO 30/11): dhEmi recuado 60 s — a Sefin Nacional recusa dhEmi igual/posterior ao processamento
+    // (relógio dela ~1 s atrás). A competência (data_competencia) NÃO muda.
+    data_emissao: dhEmiNfseNacional(agora),
     data_competencia: dataBrasil(agora),
     codigo_municipio_emissora: muni,
     codigo_municipio_prestacao: muni,
