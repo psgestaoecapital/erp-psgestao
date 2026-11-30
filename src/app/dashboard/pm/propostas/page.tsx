@@ -15,6 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { rotuloTempoPadrao, type TempoPadrao } from '@/lib/pm/painel'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
@@ -125,6 +126,9 @@ export default function PropostasPage() {
   const [propostas, setPropostas] = useState<Proposta[]>([])
   const [clientes, setClientes] = useState<ClienteOpt[]>([])
   const [catalogo, setCatalogo] = useState<ServicoOpt[]>([])   // serviços do catálogo p/ irrigar os itens
+  // Relógio automático 05/07 (sugestão de horas por item): tempo padrão por serviço = mediana + faixa P25–P75 das
+  // horas confirmadas das últimas 4 semanas (fn_pm_tempo_padrao_entrega, #6623). Só leitura; abaixo de 5 entregas, sem padrão.
+  const [tempos, setTempos] = useState<Map<string, TempoPadrao>>(new Map())
   // PM-1 · regras da proposta (Configurações → Proposta): exigir catálogo + desconto máximo
   const [propCfg, setPropCfg] = useState<{ exigir_item_catalogo: boolean; condicao_padrao: string | null; desconto_max_pct: number | null } | null>(null)
   // PM-1 PR-D · seletor múltiplo do catálogo (checkbox)
@@ -180,10 +184,11 @@ export default function PropostasPage() {
   const carregar = async () => {
     if (!empresa) { setPropostas([]); setLoading(false); return }
     setLoading(true)
-    const [p, c, cat] = await Promise.all([
+    const [p, c, cat, tp] = await Promise.all([
       supabase.from('agency_propostas').select('*').eq('company_id', empresa).is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('agency_clientes').select('id, nome, nome_fantasia, telefone').eq('company_id', empresa).order('nome'),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_tempo_padrao_entrega', { p_company_id: empresa }),
     ])
     const propRows = (p.data ?? []) as Proposta[]
     setPropostas(propRows)
@@ -211,6 +216,7 @@ export default function PropostasPage() {
     setFeeMap(fm)
     setClientes((c.data ?? []) as ClienteOpt[])
     setCatalogo(((cat.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
+    setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id && t.suficiente).map((t) => [t.servico_id as string, t])))
     const { data: cfg } = await supabase.from('agency_proposta_config')
       .select('exigir_item_catalogo, condicao_padrao, desconto_max_pct').eq('company_id', empresa).maybeSingle()
     setPropCfg((cfg as { exigir_item_catalogo: boolean; condicao_padrao: string | null; desconto_max_pct: number | null } | null) ?? null)
@@ -697,6 +703,9 @@ export default function PropostasPage() {
                     <label style={lbl}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: TEXTM }}>Horas estimadas<AjudaCampo chave="pm.servico.horas" /></span>
                       <CampoDecimal style={inp} min={0} value={it.horas_estimadas ?? undefined} onChange={(n) => setItem(i, { horas_estimadas: n ?? null })} placeholder="h" />
+                      {it.servico_id && tempos.get(it.servico_id)
+                        ? <span style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>Tempo padrão deste serviço: {rotuloTempoPadrao(tempos.get(it.servico_id))} <span style={{ opacity: 0.8 }}>· mediana das últimas 4 semanas</span></span>
+                        : null}
                     </label>
                   </div>
                 </div>
