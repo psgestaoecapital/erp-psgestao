@@ -817,6 +817,27 @@ proxima_versao() {
   echo "$cand"
 }
 
+# Detecção PURA das migrations da PR que precisam renumerar (testada pelo gate check-fila-colisao-main.ts).
+# Entradas: $1 = última versão da main (ult_main, 14 díg); $2 = TODAS as versões (14 díg) presentes nos ARQUIVOS da
+# main (uma por linha); stdin = JSON dos arquivos da PR (como a API .../pulls/N/files). Saída: nomes de arquivo (sem o
+# prefixo supabase/migrations/) que precisam renumerar, um por linha.
+# Dois critérios (UNIÃO):
+#   (a) versão <= ult_main  — a régua de sempre (migration abaixo da última da main).
+#   (b) COLISÃO EXATA: a versão já existe num ARQUIVO da main — mesmo que > ult_main (incidente 30/11 10:01: #6775/#6801
+#       entraram com 20261202060045, versão já usada por pm_pauta_ajuda_pecas_finais; o git/trees da main veio stale e o
+#       critério (a) escapou). Dobrar a colisão exata no conjunto de renumeração fecha o buraco sem afrouxar nada.
+detectar_renumeracao() {
+  local ult="$1" mains="$2"
+  jq -r --arg u "$ult" --argjson mv "$(printf '%s\n' "$mains" | jq -R 'select(length>0)' | jq -s 'map(.[0:14])')" '
+    .[]
+    | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_")))
+    | (.filename | ltrimstr("supabase/migrations/")) as $f
+    | ($f[0:14]) as $v
+    | select(($v <= $u) or (($mv | index($v)) != null))
+    | $f
+  '
+}
+
 # Renomeia (commit no ramo da PR, pela API de conteúdo) as migrations NOVAS da PR com versão <= a última da main.
 # Retorna 0 se renumerou (a PR segue no próximo commit) e 1 se não pôde (quem chama recusa como antes). Não renumera se
 # outro arquivo da PR cita a versão antiga (gate/spec que lê a migration pelo nome): aí a decisão é de quem fez a PR.
@@ -1180,10 +1201,15 @@ for n in $fila; do
     # Régua de versão NA HORA do merge (incidente 08/10: #2239 entrou com 20261008140005 abaixo da 150005 já aplicada e o
     # `db push` recusou — deploy vermelho por horas). Recalcula a última migration da main agora (não usa o check antigo
     # da PR). Com o deploy-migrations verde (estado_main livre), a última da main = a última aplicada em produção.
-    ult_main=$(api "repos/$REPO/git/trees/main:supabase/migrations" | jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max')
-    # Quais migrations precisam renumerar: as que estão ABAIXO da última da main (detecção por $ult_main — NÃO pelo piso
-    # reservado, que é um timestamp de agora e varreria migrations legítimas acima da main).
-    baixas=$(api "repos/$REPO/pulls/$n/files" --paginate | jq -r --arg u "$ult_main" '.[] | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_"))) | .filename | ltrimstr("supabase/migrations/") | select(.[0:14] <= $u)')
+    # Lê a árvore da main UMA vez: dela sai a última versão (ult_main) E o conjunto de TODAS as versões já usadas por
+    # arquivo da main (main_versoes), para detectar colisão EXATA (incidente 30/11 10:01).
+    main_tree=$(api "repos/$REPO/git/trees/main:supabase/migrations")
+    ult_main=$(jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max' <<< "$main_tree")
+    main_versoes=$(jq -r '.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]' <<< "$main_tree")
+    # Quais migrations precisam renumerar (detecção pura, testada no gate): ABAIXO da última da main (por $ult_main — NÃO
+    # pelo piso reservado, que é timestamp de agora e varreria migrations legítimas acima da main) OU COLISÃO EXATA com
+    # uma versão já usada por arquivo da main.
+    baixas=$(detectar_renumeracao "$ult_main" "$main_versoes" <<< "$(api "repos/$REPO/pulls/$n/files" --paginate)")
     # PISO EFETIVO (só o CHÃO da renumeração, não a detecção) = maior entre a última da main e o já reservado NESTA rodada
     # (Eng. Chefe 11/11), para 2 PRs renumeradas na mesma rodada não receberem a mesma versão. Comparação de string vale
     # para timestamps de 14 dígitos de largura fixa.
