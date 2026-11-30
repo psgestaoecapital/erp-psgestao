@@ -730,9 +730,38 @@ estado_checks() {
   echo "esperar:compilação (build-pr) ainda não rodou"; return
 }
 
-# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>
+# (CEO 30/11) OK de SÓCIO do banco vale como autorização. Ecoa "nome · em" e retorna 0 se há decisão APROVADA de sócio
+# em erp_pr_aprovacao cujo patch-id casa com o CONTEÚDO ATUAL (pid/pid_cru). A fonte da verdade é o BANCO (usuário
+# logado no ERP), NUNCA só o texto do comentário (todos os comentários saem da mesma conta do GitHub). Sem
+# SUPABASE_URL/SERVICE_KEY → 1 (nunca libera; igual ao resto da fila que fala com o banco).
+autorizacao_socio() {
+  local n=$1 pid=$2 pid_cru=$3 resp psoc nome em
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  resp=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_pr_aprovacao_valida" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -d "{\"p_pr\": $n}" 2> /dev/null || true)
+  [ -n "$resp" ] || return 1
+  while IFS=$'\t' read -r psoc nome em; do
+    [ -n "$psoc" ] || continue
+    autorizacao_casa "$psoc" "$pid" "$pid_cru" && { echo "$nome · $em"; return 0; }
+  done < <(jq -r '.[]? | [.patch_id, .aprovado_nome, .aprovado_em] | @tsv' <<< "$resp" 2> /dev/null)
+  return 1
+}
+# Atalho a partir do nº da PR (calcula o patch-id e consulta o banco). Usado no desvio do `nao-publicar`.
+tem_ok_socio() {
+  local n=$1 base pid pid_cru
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force 2> /dev/null || true
+  base=$(git merge-base origin/main "refs/fila/pr-$n" 2> /dev/null || true); [ -n "$base" ] || return 1
+  pid=$(patch_id_estavel "$base" "refs/fila/pr-$n" || true); pid_cru=$(patch_id_cru "$base" "refs/fila/pr-$n" || true)
+  [ -n "$pid" ] || return 1
+  autorizacao_socio "$n" "$pid" "$pid_cru"
+}
+
+# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>. Vale o MERGE AUTORIZADO do gilberto-revisor OU o OK de
+# sócio no banco (CEO 30/11) — qualquer um casando com o patch-id do conteúdo atual.
 autorizacao() {
-  local n=$1 pid pid_cru corpo pid_aut base
+  local n=$1 pid pid_cru corpo pid_aut base socio fora
   git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force
   # CEO 16/10 16:45: patch-id ESTÁVEL à renumeração de migration (scripts/merge/patch-id-lib.sh); o cru entra só para
   # autorizações antigas. PR sem patch-id calculável é dita, nunca pulada em silêncio.
@@ -752,11 +781,19 @@ autorizacao() {
         and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO|AJUSTES ANTES DO MERGE|AGUARDANDO ENG\\. CHEFE)")))]
       | last // empty | split("\n")[0] | select(test("^FORA DA LISTA DE REVISÃO — pode mergear.*\\(patch-id [0-9a-f]{8,40}\\)[ \\t\\r]*$"))')
   [ -n "$fora" ] && corpo=$fora
-  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor para o conteúdo atual"; return; }
-  pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+  if [ -n "$corpo" ]; then
+    pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+    if [ -n "$pid_aut" ] && autorizacao_casa "$pid_aut" "$pid" "$pid_cru"; then echo ok; return; fi
+  fi
+  # sem MERGE AUTORIZADO válido para o conteúdo atual → vale o OK de sócio do banco (CEO 30/11). O log vai para o stderr
+  # (o stdout é lido como "ok"/"vermelho:..." por quem chama autorizacao).
+  if socio=$(autorizacao_socio "$n" "$pid" "$pid_cru"); then
+    echo "fila: #$n autorizada por OK de sócio ($socio)" >&2
+    echo ok; return
+  fi
+  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual"; return; }
   [ -n "$pid_aut" ] || { echo "vermelho:a autorização do revisor não traz o identificador do conteúdo — o revisor repete após rodar \`scripts/merge/patch-id.sh $n\`"; return; }
-  autorizacao_casa "$pid_aut" "$pid" "$pid_cru" || { echo "vermelho:o conteúdo mudou depois da autorização do revisor — exige nova revisão"; return; }
-  echo ok
+  echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
 }
 
 git fetch -q origin main
@@ -944,11 +981,17 @@ for n in $fila; do
   [ "$(jq -r .draft <<< "$pj")" = false ] || { log "#$n é rascunho (draft): fora da fila"; continue; }
   [ "$(jq -r .base.ref <<< "$pj")" = main ] || { log "#$n não é para a main: fora da fila"; continue; }
   [ "$(jq -r .head.repo.full_name <<< "$pj")" = "$REPO" ] || { log "#$n é de fork: fora da fila"; continue; }
-  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10)
+  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10) — SALVO se houver OK de sócio para o conteúdo atual
+  # (CEO 30/11: "o OK libera"). A entrega da bandeja já tira a label na aprovação; este desvio cobre a janela entre o
+  # OK no ERP e a passada da bandeja.
   if jq -e --arg l "$NAO_PUBLICAR" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null; then
-    log "#$n tem a label $NAO_PUBLICAR: pulada"
-    comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
-    continue
+    if socio_npub=$(tem_ok_socio "$n"); then
+      log "#$n tem $NAO_PUBLICAR, mas há OK de sócio para o conteúdo atual ($socio_npub): o OK libera (CEO 30/11) — segue na fila"
+    else
+      log "#$n tem a label $NAO_PUBLICAR: pulada"
+      comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
+      continue
+    fi
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
 
