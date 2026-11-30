@@ -1,6 +1,6 @@
 // Gate · PM-J — importador de jobs do SIGA (CEO 02/10). Sem rede.
 // Regra do CEO (05/10, blueprint): últimos 180 dias + em aberto; "em aprovação" antigo fica de fora; nada gravado sem prévia; não duplica.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import * as XLSX from 'xlsx'
 import { adivinharMapa, dataSiga, ehCsv, numeroSiga, selecionar, situacaoSiga, textoCsv, tituloSemData } from '../../src/lib/pm/importSiga'
 
@@ -25,7 +25,11 @@ ok(JSON.stringify(numeroSiga('113223B')) === JSON.stringify({ numero: '113223', 
   ], mapaFT, '2026-10-02')
   ok(rFT.entra.length === 1 && rFT.entra[0].fornecedor === 'Gráfica Boa Vista' && rFT.entra[0].terceiros === 'Freela João',
     'selecionar carrega fornecedor e terceiros para o job importado')
-  const migFT = readFileSync('supabase/migrations/20261130202045_pm_importar_siga_fornecedor_terceiros.sql', 'utf8')
+  // Localiza a migration pelo SUFIXO (não pelo nome com versão fixa): assim a fila de merge pode
+  // renumerar o arquivo sozinha quando a versão ficar abaixo da main, sem o gate quebrar (RD-52, pedido do revisor #6403).
+  const migFTnome = readdirSync('supabase/migrations').find((f) => f.endsWith('_pm_importar_siga_fornecedor_terceiros.sql'))
+  ok(!!migFTnome, 'existe a migration *_pm_importar_siga_fornecedor_terceiros.sql')
+  const migFT = readFileSync(`supabase/migrations/${migFTnome}`, 'utf8')
   ok(/ADD COLUMN IF NOT EXISTS fornecedor text/.test(migFT) && /ADD COLUMN IF NOT EXISTS terceiros text/.test(migFT), 'migration adiciona as colunas fornecedor e terceiros (idempotente)')
   ok(/l->>'fornecedor'/.test(migFT) && /l->>'terceiros'/.test(migFT) && /fornecedor, terceiros/.test(migFT), 'função grava fornecedor e terceiros no agency_jobs')
   ok(/REVOKE ALL ON FUNCTION public\.fn_pm_importar_jobs_siga\(uuid, jsonb, boolean\) FROM PUBLIC, anon;/.test(migFT), 'função continua fechada a anônimo')
