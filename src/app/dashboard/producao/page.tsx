@@ -31,8 +31,10 @@ const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
 const RED      = 'var(--ps-vermelho, #7A1F1F)'
 // Tinta de aviso derivada do token (RD-106, padrão color-mix do #6693): sem cor cravada —
 // acompanha a Aparência do usuário e o modo escuro.
-const AVISO_BG    = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
-const AVISO_BORDA = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+const AVISO_BG     = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
+const AVISO_BORDA  = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+// Borda do botão de ação destrutiva derivada do token vermelho (mesmo padrão color-mix do aviso): sem cor cravada.
+const PERIGO_BORDA = 'color-mix(in srgb, var(--ps-vermelho) 45%, var(--ps-superficie))'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -1402,7 +1404,7 @@ const btnSec: CSSProperties = {
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: OFFWHITE, color: '#9A1F1F',
+  border: `1px solid ${PERIGO_BORDA}`, background: OFFWHITE, color: RED,
   borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
