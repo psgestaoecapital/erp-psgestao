@@ -272,7 +272,7 @@ export default function BotSlackPage() {
                 onClick={() => toggleConectado(ev.key)} disabled={busy}
                 style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DESTAQUE : 'color-mix(in srgb, var(--ps-texto-suave) 30%, transparent)', transition: 'background .15s' }}
               >
-                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left .15s' }} />
+                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'var(--ps-contraste, var(--ps-fundo))', transition: 'left .15s' }} />
               </button>
             </div>
           ))}
