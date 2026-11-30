@@ -35,6 +35,8 @@ export default function PmBiPage() {
   const [kpis, setKpis] = useState<Kpis | null>(null)
   const [inds, setInds] = useState<Ind[]>([])
   const [serie, setSerie] = useState<Serie | null>(null)
+  // fees no vermelho (margem do mês < meta), por fn_pm_fee_sinal; null = indisponível (RD-38: nunca zero silencioso)
+  const [feesVermelho, setFeesVermelho] = useState<number | null>(0)
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -44,14 +46,20 @@ export default function PmBiPage() {
     let alive = true
     void (async () => {
       setLoading(true); setErro(null)
-      const [k, i, s] = await Promise.all([
+      const [k, i, s, feesRes] = await Promise.all([
         supabase.rpc('fn_pm_bi_kpis', { p_company_ids: ids }),
         supabase.rpc('fn_pm_bi_indicadores', { p_company_ids: ids }),
         supabase.rpc('fn_pm_bi_series', { p_company_ids: ids }),
+        // fn_pm_fee_sinal é por empresa; soma os fees no vermelho das empresas selecionadas (carteira da agência)
+        Promise.all(ids.map((id) => supabase.rpc('fn_pm_fee_sinal', { p_company_id: id }))),
       ])
       if (!alive) return
       if (k.error || i.error || s.error) { setErro((k.error || i.error || s.error)?.message ?? 'erro'); setLoading(false); return }
-      setKpis(k.data as Kpis); setInds((i.data ?? []) as Ind[]); setSerie(s.data as Serie); setLoading(false)
+      // resiliente: erro em QUALQUER empresa → indisponível (não mascara como zero); senão soma resumo.vermelho
+      const feesVerm = feesRes.some((r) => r.error)
+        ? null
+        : feesRes.reduce((acc, r) => acc + Number((r.data as { resumo?: { vermelho?: number } } | null)?.resumo?.vermelho ?? 0), 0)
+      setKpis(k.data as Kpis); setInds((i.data ?? []) as Ind[]); setSerie(s.data as Serie); setFeesVermelho(feesVerm); setLoading(false)
     })()
     return () => { alive = false }
   }, [key])
@@ -149,6 +157,9 @@ export default function PmBiPage() {
               <Alerta n={al?.jobs_atrasados ?? 0} l="Jobs atrasados" bom={0} ajuda="pm.painel.alerta_jobs_atrasados" href="/dashboard/pm/painel-jobs" verLabel="Ver jobs" />
               <Alerta n={al?.titulos_vencidos ?? 0} l="Títulos vencidos (a receber)" bom={0} ajuda="pm.painel.alerta_titulos_vencidos" href="/dashboard/pm/cobranca" verLabel="Ver cobrança" />
               <Alerta n={al?.contratos_renovar_60d ?? 0} l="Contratos a renovar (60d)" bom={0} neutro ajuda="pm.painel.alerta_contratos_renovar" href="/dashboard/pm/contratos" verLabel="Ver contratos" />
+              {feesVermelho === null
+                ? <Alerta n={0} display="—" neutro l="Fees no vermelho (indisponível)" bom={0} ajuda="pm.painel.alerta_fees_vermelho" href="/dashboard/pm/fees" verLabel="Ver fees" />
+                : <Alerta n={feesVermelho} l="Fees no vermelho (margem < meta)" bom={0} ajuda="pm.painel.alerta_fees_vermelho" href="/dashboard/pm/fees" verLabel="Ver fees" />}
             </section>
           </>
         )}
@@ -156,12 +167,12 @@ export default function PmBiPage() {
   )
 }
 
-function Alerta({ n, l, bom, neutro, ajuda, href, verLabel }: { n: number; l: string; bom: number; neutro?: boolean; ajuda?: string; href?: string; verLabel?: string }) {
+function Alerta({ n, l, bom, neutro, ajuda, href, verLabel, display }: { n: number; l: string; bom: number; neutro?: boolean; ajuda?: string; href?: string; verLabel?: string; display?: string }) {
   const ruim = n > bom
   const cor = neutro ? DESTAQUE : ruim ? VERMELHO : VERDE
   return (
     <div style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 14, borderLeft: `4px solid ${cor}` }}>
-      <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: cor }}>{n}</div>
+      <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: cor }}>{display ?? n}</div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       {href && <Link href={href} style={{ display: 'inline-block', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DESTAQUE, marginTop: 8, textDecoration: 'none' }}>{verLabel ?? 'Ver'} →</Link>}
     </div>
@@ -191,5 +202,5 @@ function Box({ children }: { children: React.ReactNode }) {
 }
 function Vazinho() { return <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Sem dados ainda.</div> }
 const grid = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 'var(--ps-space-3)' })
-const btnPri: CSSProperties = { border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnPri: CSSProperties = { border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
 const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
