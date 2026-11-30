@@ -370,7 +370,7 @@ export default function PautaPage() {
   const feesVis = fees.filter((f) => (!r.clientes?.length || r.clientes.includes(f.cliente_id ?? "")));
 
   return (
-    <div className="space-y-3 p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="pauta-page">
+    <div className="space-y-3 p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="pauta-page" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', marginInline: 'auto', width: '100%' }}>
       <header className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-medium"><ListChecks size={22} /> Pauta de Jobs</h1>
