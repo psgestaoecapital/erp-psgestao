@@ -12,6 +12,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 
 const ROTA = '/dashboard/pm/health-score'
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
@@ -101,6 +102,19 @@ export default function HealthScorePage() {
   const comScore = useMemo(() => (ranking ?? []).filter((c) => !c.dados_insuficientes), [ranking])
   const semDados = useMemo(() => (ranking ?? []).filter((c) => c.dados_insuficientes), [ranking])
 
+  // RD-106: faixa de indicadores (FaixaKpi) com o resumo da carteira — tudo derivado do ranking já carregado
+  // (fn_agency_score_calcular), sem consulta nova. Semáforo do score: verde >=80, vermelho <40.
+  const kpis = useMemo(() => {
+    const notas = comScore.map((c) => c.score).filter((s): s is number => s != null)
+    const media = notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null
+    return {
+      clientes: comScore.length,
+      media,
+      saudaveis: comScore.filter((c) => c.score != null && c.score >= 80).length,
+      risco: comScore.filter((c) => c.score != null && c.score < 40).length,
+    }
+  }, [comScore])
+
   const linhaCliente = (c: RankCli, rank: number | null) => {
     const b = banda(c.score)
     const exp = aberto === c.cliente_id
@@ -153,8 +167,17 @@ export default function HealthScorePage() {
       titulo="Health Score do cliente"
       subtitulo="A nota de saúde de cada cliente (0 a 100) é a média ponderada de quatro componentes. Defina aqui o peso de cada um — a soma precisa fechar em 100% — e veja abaixo o ranking dos clientes por score, com o detalhe de cada componente."
       ajudaChave="pm.health_score.tela"
-      estreito
     >
+        <FaixaKpi
+          carregando={loadingRank}
+          itens={[
+            { rotulo: 'Clientes com nota', valor: kpis.clientes, ajudaChave: 'pm.health_score.kpi_clientes' },
+            { rotulo: 'Score médio', valor: n1(kpis.media), ajudaChave: 'pm.health_score.kpi_media' },
+            { rotulo: 'Saudáveis', valor: kpis.saudaveis, apoio: 'nota 80 ou mais', ajudaChave: 'pm.health_score.kpi_saudaveis' },
+            { rotulo: 'Em risco', valor: kpis.risco, apoio: 'nota abaixo de 40', ajudaChave: 'pm.health_score.kpi_risco' },
+          ]}
+        />
+
         <section style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '18px 18px 14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: 0 }}>Pesos dos componentes</h2>
