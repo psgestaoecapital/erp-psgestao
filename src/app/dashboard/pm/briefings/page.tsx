@@ -282,7 +282,7 @@ export default function BriefingsPage() {
             <span key={k} className="inline-flex items-center">
               <button onClick={() => setAba(k)} data-testid={`aba-${k}`}
                 className={`-mb-px rounded-t-lg px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium ${aba === k ? 'border-b-2 border-[color:var(--ps-destaque)] text-[color:var(--ps-texto)]' : 'text-[color:var(--ps-texto-suave)] hover:text-[color:var(--ps-texto)]'}`}>
-                {l} <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] ${aba === k ? 'bg-[#FCE9C2] text-[#6B4A0E]' : 'bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] text-[color:var(--ps-texto-suave)]'}`}>{n}</span>
+                {l} <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] ${aba === k ? 'bg-[color-mix(in_srgb,var(--ps-destaque)_18%,var(--ps-superficie))] text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]' : 'bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] text-[color:var(--ps-texto-suave)]'}`}>{n}</span>
               </button>
               <AjudaCampo chave={chave} />
             </span>
@@ -309,7 +309,7 @@ export default function BriefingsPage() {
                         {d.data_inicio && <span>início {d.data_inicio.split('-').reverse().join('/')}</span>}
                       </div>
                     </div>
-                    {(d.briefings_feitos ?? 0) > 0 && <span className="rounded-full bg-[#DCEFD7] px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold text-[#2F5A1F]">{d.briefings_feitos} briefing{(d.briefings_feitos ?? 0) > 1 ? 's' : ''} feito{(d.briefings_feitos ?? 0) > 1 ? 's' : ''}</span>}
+                    {(d.briefings_feitos ?? 0) > 0 && <span className="rounded-full bg-[color-mix(in_srgb,var(--ps-verde)_22%,var(--ps-superficie))] px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))]">{d.briefings_feitos} briefing{(d.briefings_feitos ?? 0) > 1 ? 's' : ''} feito{(d.briefings_feitos ?? 0) > 1 ? 's' : ''}</span>}
                     <span className="inline-flex items-center">
                       <button onClick={() => iniciarBriefing(d)} className="inline-flex items-center gap-1.5 rounded-xl bg-[color:var(--ps-texto)] px-3.5 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ps-texto)_90%,transparent)]" data-testid="disponivel-iniciar"><Plus size={14} /> Iniciar briefing</button>
                       <AjudaCampo chave="pm.briefing.iniciar_do_contrato" />
@@ -339,14 +339,14 @@ export default function BriefingsPage() {
                     <span className="rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: st.bg, color: st.fg }}>{st.l}</span>
                     <span className="inline-flex items-center"><button onClick={() => abrir(b)} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium" data-testid="briefing-abrir">{b.status === 'novo' ? 'Lançar briefing' : 'Abrir'}</button><AjudaCampo chave="pm.briefing.abrir" /></span>
                     {b.fee_id && b.status === 'novo'
-                      ? <span className="text-[length:var(--ps-fs-xs)] text-[#6B4A0E]/70" data-testid="briefing-aguarda-lancamento">Lance o briefing para planejar</span>
+                      ? <span className="text-[length:var(--ps-fs-xs)] text-[color-mix(in_srgb,var(--ps-destaque)_55%,var(--ps-texto))]" data-testid="briefing-aguarda-lancamento">Lance o briefing para planejar</span>
                       : b.fee_id
-                      ? <span className="inline-flex items-center"><button disabled={busy} onClick={() => void planejarMes(b)} className="inline-flex items-center gap-1 rounded-xl border border-[#C8941A] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[#6B4A0E] disabled:opacity-40" data-testid="briefing-planejar">Planejar o mês <ArrowRight size={14} /></button><AjudaCampo chave="pm.fee.planejar" /></span>
+                      ? <span className="inline-flex items-center"><button disabled={busy} onClick={() => void planejarMes(b)} className="inline-flex items-center gap-1 rounded-xl border border-[color:var(--ps-destaque)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))] disabled:opacity-40" data-testid="briefing-planejar">Planejar o mês <ArrowRight size={14} /></button><AjudaCampo chave="pm.fee.planejar" /></span>
                       : b.status !== 'virou_job'
-                      ? <span className="inline-flex items-center"><button disabled={busy} onClick={() => void virarJob(b)} className="inline-flex items-center gap-1 rounded-xl border border-[#2F5A1F] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[#2F5A1F] disabled:opacity-40" data-testid="briefing-virar-job">Virar job <ArrowRight size={14} /></button><AjudaCampo chave="pm.briefing.virar_job" /></span>
-                      : <span className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[#2F5A1F]"><CheckCircle2 size={14} /> em produção</span>}
+                      ? <span className="inline-flex items-center"><button disabled={busy} onClick={() => void virarJob(b)} className="inline-flex items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] disabled:opacity-40" data-testid="briefing-virar-job">Virar job <ArrowRight size={14} /></button><AjudaCampo chave="pm.briefing.virar_job" /></span>
+                      : <span className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))]"><CheckCircle2 size={14} /> em produção</span>}
                     <span className="inline-flex items-center">
-                      <button disabled={busy} onClick={() => void excluir(b)} title="Excluir briefing" aria-label="Excluir briefing" className="inline-flex items-center gap-1 rounded-xl border border-[#8A2B2B]/30 px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[#8A2B2B] disabled:opacity-40" data-testid="briefing-excluir"><Trash2 size={14} /> Excluir</button>
+                      <button disabled={busy} onClick={() => void excluir(b)} title="Excluir briefing" aria-label="Excluir briefing" className="inline-flex items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--ps-vermelho)_25%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-vermelho)_80%,transparent)] disabled:opacity-40" data-testid="briefing-excluir"><Trash2 size={14} /> Excluir</button>
                       <AjudaCampo chave="pm.briefing.excluir" />
                     </span>
                   </div>
@@ -363,14 +363,14 @@ export default function BriefingsPage() {
             <div className="flex flex-col gap-4 lg:flex-row">
             <div className="space-y-3 lg:min-w-0 lg:flex-1">
               {!editId && (
-                <div className="rounded-xl border border-[#C8941A]/40 bg-[#FFFCF5] p-3" data-ajuda="pm.briefing.da_conversa">
+                <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_8%,var(--ps-superficie))] p-3" data-ajuda="pm.briefing.da_conversa">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[#6B4A0E]">
+                    <span className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">
                       Montar a partir da conversa<AjudaCampo chave="pm.briefing.da_conversa" />
                     </span>
                     {!conversaAberta && (
                       <button type="button" onClick={() => setConversaAberta(true)} data-testid="briefing-conversa-abrir"
-                        className="rounded-lg border border-[#C8941A]/50 bg-white px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[#6B4A0E]">Colar conversa</button>
+                        className="rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-white px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Colar conversa</button>
                     )}
                   </div>
                   <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Cole o WhatsApp, e-mail ou transcrição. A IA preenche o briefing e lista o que falta perguntar — confira e edite antes de salvar. O texto colado não é guardado.</p>
@@ -386,8 +386,8 @@ export default function BriefingsPage() {
                     </div>
                   )}
                   {faltando.length > 0 && (
-                    <div className="mt-2 rounded-lg bg-[#FFF8E8] p-2" data-testid="briefing-faltando">
-                      <div className="text-[length:var(--ps-fs-xs)] font-semibold text-[#6B4A0E]">O que falta perguntar ao cliente:</div>
+                    <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-2" data-testid="briefing-faltando">
+                      <div className="text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">O que falta perguntar ao cliente:</div>
                       <ul className="mt-1 list-disc pl-4 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                         {faltando.map((q, i) => <li key={i}>{q}</li>)}
                       </ul>
@@ -396,7 +396,7 @@ export default function BriefingsPage() {
                 </div>
               )}
               {form.fee_id && (
-                <div className="flex items-center rounded-xl border border-[#C8941A]/40 bg-[#FFF8E8] px-3 py-2 text-[length:var(--ps-fs-xs)] text-[#6B4A0E]" data-testid="briefing-do-fee">
+                <div className="flex items-center rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] px-3 py-2 text-[length:var(--ps-fs-xs)] text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]" data-testid="briefing-do-fee">
                   Briefing do fee deste cliente — o planejamento do mês usa este briefing.<AjudaCampo chave="pm.briefing.fee" />
                 </div>
               )}
@@ -433,7 +433,7 @@ export default function BriefingsPage() {
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-3 rounded-full bg-[color:var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="briefing-toast">
           {toast.texto}
-          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="font-semibold text-[#E8C474] underline">abrir o job</Link>}
+          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
         </div>
       )}
       {toast?.aviso && (
