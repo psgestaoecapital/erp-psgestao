@@ -15,6 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -344,12 +345,23 @@ export default function PropostasPage() {
   }, [novo, loading, catalogo])
 
   const nomeCliente = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
-  const kpis = useMemo(() => ({
-    total: propostas.length,
-    pendentes: propostas.filter((p) => ['rascunho', 'enviada'].includes(p.status)).length,
-    aprovadas: propostas.filter((p) => p.status === 'aprovada').length,
-    valorAprovado: propostas.filter((p) => p.status === 'aprovada').reduce((s, p) => s + num(p.valor_final ?? 0), 0),
-  }), [propostas])
+  const kpis = useMemo(() => {
+    const mesAtual = new Date().toISOString().slice(0, 7) // AAAA-MM
+    const aprovadas = propostas.filter((p) => p.status === 'aprovada').length
+    const recusadas = propostas.filter((p) => p.status === 'recusada').length
+    const decididas = aprovadas + recusadas
+    return {
+      total: propostas.length,
+      // Em aberto = ainda em negociação (rascunho ou enviada, sem decisão).
+      emAberto: propostas.filter((p) => ['rascunho', 'enviada'].includes(p.status)).length,
+      aprovadas,
+      // Aceitas no mês = aprovadas cuja data de aprovação cai no mês atual.
+      aceitasMes: propostas.filter((p) => p.status === 'aprovada' && (p.data_aprovacao ?? '').slice(0, 7) === mesAtual).length,
+      valorAprovado: propostas.filter((p) => p.status === 'aprovada').reduce((s, p) => s + num(p.valor_final ?? 0), 0),
+      // Taxa de aceite = aprovadas / (aprovadas + recusadas), inteiro %. Sem decisões, 0% (nunca divide por zero).
+      taxaAceite: decididas > 0 ? Math.round((aprovadas / decididas) * 100) : 0,
+    }
+  }, [propostas])
 
   // totais ao vivo
   const somaItens = useMemo(() => itens.reduce((s, it) => s + num(it.valor_total), 0), [itens])
@@ -514,12 +526,15 @@ export default function PropostasPage() {
           </span>
         </header>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Propostas" v={String(kpis.total)} chave="pm.propostas.kpi_total" />
-          <Kpi l="Pendentes" v={String(kpis.pendentes)} chave="pm.propostas.kpi_pendentes" />
-          <Kpi l="Aprovadas" v={String(kpis.aprovadas)} chave="pm.propostas.kpi_aprovadas" />
-          <Kpi l="Valor aprovado" v={brl(kpis.valorAprovado)} chave="pm.propostas.kpi_valor_aprovado" />
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Em aberto', valor: String(kpis.emAberto), ajudaChave: 'pm.propostas.kpi_pendentes' },
+            { rotulo: 'Aceitas no mês', valor: String(kpis.aceitasMes), ajudaChave: 'pm.propostas.kpi_aceitas_mes' },
+            { rotulo: 'Valor aprovado', valor: brl(kpis.valorAprovado), ajudaChave: 'pm.propostas.kpi_valor_aprovado' },
+            { rotulo: 'Taxa de aceite', valor: `${kpis.taxaAceite}%`, ajudaChave: 'pm.propostas.kpi_taxa_aceite' },
+          ]}
+        />
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
@@ -853,17 +868,6 @@ function Row({ l, v, big }: { l: string; v: string; big?: boolean }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: big ? 15 : 12.5, color: big ? ESPRESSO : TEXTM, fontWeight: big ? 700 : 400 }}>
       <span>{l}</span><span>{v}</span>
-    </div>
-  )
-}
-
-function Kpi({ l, v, chave }: { l: string; v: string; chave?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-        {l}{chave ? <AjudaCampo chave={chave} /> : null}
-      </div>
-      <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
     </div>
   )
 }
