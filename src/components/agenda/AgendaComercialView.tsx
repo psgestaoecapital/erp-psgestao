@@ -13,7 +13,9 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', TEXTM = '#6b5444', GREEN = '#1F5A1F', RED = '#7A1F1F'
+// RD-106: neutros da marca pelos tokens do kit (mesma matiz do ui_padrao_tela). SUP = superfície branca.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-superficie)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', TEXTM = 'var(--ps-texto-suave)', GREEN = '#1F5A1F', RED = '#7A1F1F'
+const SUP = 'var(--ps-superficie)'
 // A ajuda "?" é sempre carregada da rota onde as chaves pm.agenda.* estão publicadas (RD-95),
 // independentemente de onde o componente é montado (P&M ou Hub).
 const AJUDA_ROTA = '/dashboard/pm/agenda'
@@ -167,15 +169,15 @@ export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origens = ['
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {(['minha', 'equipe'] as const).map((k) => (
-              <button key={k} onClick={() => setQuem(k)} data-testid={`agenda-${k}`} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${quem === k ? ESP : LINE}`, background: quem === k ? ESP : '#fff', color: quem === k ? '#fff' : TEXTM }}>{k === 'minha' ? 'Minha agenda' : 'Equipe'}</button>
+              <button key={k} onClick={() => setQuem(k)} data-testid={`agenda-${k}`} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${quem === k ? ESP : LINE}`, background: quem === k ? ESP : SUP, color: quem === k ? SUP : TEXTM }}>{k === 'minha' ? 'Minha agenda' : 'Equipe'}</button>
             ))}
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.filtro_quem" />
             <span style={{ width: 8 }} />
             {(['dia', 'semana', 'mes'] as Vis[]).map((v) => (
-              <button key={v} onClick={() => setVis(v)} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${vis === v ? GOLD : LINE}`, background: vis === v ? '#FBF3DE' : '#fff', color: vis === v ? '#8A5A0B' : TEXTM }}>{v === 'mes' ? 'mês' : v}</button>
+              <button key={v} onClick={() => setVis(v)} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${vis === v ? GOLD : LINE}`, background: vis === v ? '#FBF3DE' : SUP, color: vis === v ? '#8A5A0B' : TEXTM }}>{v === 'mes' ? 'mês' : v}</button>
             ))}
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.filtro_periodo" />
-            <button onClick={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo</button>
+            <button onClick={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))} style={{ background: GOLD, color: SUP, border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo</button>
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.novo_evento" alinhar="fim" />
           </div>
         </header>
@@ -229,7 +231,7 @@ export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origens = ['
   )
 }
 
-const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }
+const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${LINE}`, background: SUP, color: ESP, cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }
 
 // Estado vazio orientativo da Agenda (PDCA aud8 27/11, critério d): em vez de uma grade de "+ agendar" muda,
 // diz o que fazer e dá os botões. Na aba "Minha agenda" sugere ver a Equipe (os eventos podem estar sob outro
@@ -240,7 +242,7 @@ function AgendaVazia({ vis, quem, onNovo, onVerEquipe }: {
   const periodo = vis === 'dia' ? 'neste dia' : vis === 'semana' ? 'nesta semana' : 'neste mês'
   const minha = quem === 'minha'
   return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+    <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
       <CalendarDays size={34} strokeWidth={1.5} aria-hidden style={{ color: GOLD }} />
       <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESP }}>
         {minha ? `Você não tem compromissos ${periodo}` : `Nenhum compromisso agendado ${periodo}`}
@@ -251,9 +253,9 @@ function AgendaVazia({ vis, quem, onNovo, onVerEquipe }: {
           : 'Agende o primeiro compromisso deste período, ou use ← → acima para navegar até outra data.'}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
-        <button onClick={onNovo} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo evento</button>
+        <button onClick={onNovo} style={{ background: GOLD, color: SUP, border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo evento</button>
         {minha && (
-          <button onClick={onVerEquipe} style={{ background: '#fff', color: ESP, border: `1px solid ${ESP}`, borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>Ver agenda da equipe</button>
+          <button onClick={onVerEquipe} style={{ background: SUP, color: ESP, border: `1px solid ${ESP}`, borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>Ver agenda da equipe</button>
         )}
       </div>
     </div>
@@ -275,7 +277,7 @@ function DiaCol({ data, ags, onNovo, onEditar, onStatus, destaque }: {
 }) {
   const slots = agruparPorHora(ags)
   return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 10, minHeight: destaque ? 200 : 96, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 12, padding: 10, minHeight: destaque ? 200 : 96, display: 'flex', flexDirection: 'column', gap: 12 }}>
       {ags.length === 0 ? (
         <button onClick={() => onNovo(data)} style={{ width: '100%', background: 'transparent', border: `1px dashed ${LINE}`, borderRadius: 10, padding: destaque ? 24 : 12, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }}>+ agendar</button>
       ) : (
@@ -299,7 +301,7 @@ function EventoCard({ a, onEditar, onStatus }: { a: Ag; onEditar: (a: Ag) => voi
   const cor = STATUS_COR[a.status] ?? GOLD
   const cancel = a.status === 'cancelado'
   return (
-    <div style={{ border: `1px solid ${LINE}`, borderLeft: `4px solid ${cor}`, borderRadius: 10, padding: '10px 12px', background: cancel ? '#FBF1F1' : '#fff', display: 'flex', flexDirection: 'column', gap: 7, boxShadow: '0 1px 2px rgba(61,35,20,0.04)' }}>
+    <div style={{ border: `1px solid ${LINE}`, borderLeft: `4px solid ${cor}`, borderRadius: 10, padding: '10px 12px', background: cancel ? '#FBF1F1' : SUP, display: 'flex', flexDirection: 'column', gap: 7, boxShadow: 'var(--ps-sombra)' }}>
       <button onClick={() => onEditar(a)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%', display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
           <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP, lineHeight: 1.25, textDecoration: cancel ? 'line-through' : 'none' }}>{a.titulo}</span>
@@ -315,7 +317,7 @@ function EventoCard({ a, onEditar, onStatus }: { a: Ag; onEditar: (a: Ag) => voi
       </button>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {a.dados?.lead_id && <Link href="/dashboard/pm/leads" style={tagLink}>lead ↗</Link>}
-        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}><Play size={11} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />entrar</a>}
+        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: SUP, background: '#2F5AA8', borderColor: '#2F5AA8' }}><Play size={11} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />entrar</a>}
         {a.status !== 'confirmado' && a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'confirmado')} style={miniBtn(GREEN)}>confirmar</button>}
         {a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'concluido')} style={miniBtn('#166534')}>concluir</button>}
         {a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'cancelado')} style={miniBtn(RED)}>cancelar</button>}
@@ -340,7 +342,7 @@ function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]
         {dias.map((d) => {
           const k = iso(d); const evs = porDia.get(k) ?? []; const noMes = d.getMonth() === ref_.getMonth()
           return (
-            <button key={k} onClick={() => onDia(k)} style={{ textAlign: 'left', minHeight: 72, background: noMes ? '#fff' : '#F6F2EA', border: `1px solid ${LINE}`, borderRadius: 8, padding: 6, cursor: 'pointer', opacity: noMes ? 1 : 0.6 }}>
+            <button key={k} onClick={() => onDia(k)} style={{ textAlign: 'left', minHeight: 72, background: noMes ? SUP : '#F6F2EA', border: `1px solid ${LINE}`, borderRadius: 8, padding: 6, cursor: 'pointer', opacity: noMes ? 1 : 0.6 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESP }}>{d.getDate()}</div>
               {evs.slice(0, 2).map((a) => (
                 <div key={a.id} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -438,7 +440,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 14px', zIndex: 60, overflowY: 'auto' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 14px', zIndex: 60, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 460 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
           <div style={{ color: GOLD, fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>{ag ? 'Evento' : 'Novo evento'}</div>
@@ -446,16 +448,16 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
         </div>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           {ag && (
-            <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                 {ag.cliente_nome ? <><b>{ag.cliente_nome}</b> · </> : null}{ag.hora_inicio?.slice(0, 5) ?? ''}{ag.hora_fim ? `–${ag.hora_fim.slice(0, 5)}` : ''}{ag.local ? ` · ${ag.local}` : ''}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {ag.dados?.lead_id && (
-                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}><Link2 size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Abrir card do lead</button>
+                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: SUP, border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}><Link2 size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Abrir card do lead</button>
                 )}
                 {ag.link_reuniao && (
-                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Entrar na reunião</a>
+                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: SUP, borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Entrar na reunião</a>
                 )}
               </div>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Altere os campos abaixo e salve para reagendar este mesmo evento.</div>
@@ -494,7 +496,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
             )}
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={onClose} style={{ background: 'transparent', color: ESP, border: `1px solid ${LINE}`, padding: '8px 14px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={() => void salvar()} disabled={busy} style={{ background: GOLD, color: '#fff', border: 'none', padding: '8px 18px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Salvando…' : 'Salvar'}</button>
+              <button onClick={() => void salvar()} disabled={busy} style={{ background: GOLD, color: SUP, border: 'none', padding: '8px 18px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </div>
@@ -504,4 +506,4 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
 }
 const lbl: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }
 const rot: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
-const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 6, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESP, background: '#fff', fontFamily: 'inherit' }
+const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 6, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESP, background: SUP, fontFamily: 'inherit' }
