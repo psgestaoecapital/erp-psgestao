@@ -157,9 +157,9 @@ export default function ApontamentoHorasPage() {
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
       <div style={{ maxWidth: 1000, margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Apontamento de horas</h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Cronômetro no job ou manual. O custo vem do custo/hora da equipe.</p>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
+          <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 0' }}>Apontamento de horas</h1>
+          <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>Cronômetro no job ou manual. O custo vem do custo/hora da equipe.</p>
         </header>
 
         <section style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, padding: 16, marginBottom: 14 }}>
@@ -178,7 +178,7 @@ export default function ApontamentoHorasPage() {
             </label>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }} data-testid="apont-atalhos">
-            <span style={{ fontSize: 12, color: TEXTM }}>1 toque <AjudaCampo chave="pm.apontamento.atalho" /></span>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>1 toque <AjudaCampo chave="pm.apontamento.atalho" /></span>
             {ATALHOS_HORAS.map((a) => (
               <button key={a.horas} type="button" disabled={busy || !jobSel || rodando != null} onClick={() => void gravar(a.horas)}
                 data-testid={`apont-atalho-${a.horas}`} style={{ ...btnSec, fontWeight: 700, opacity: !jobSel ? 0.5 : 1 }}>{a.rotulo}</button>
@@ -188,7 +188,7 @@ export default function ApontamentoHorasPage() {
             <AjudaCampo chave="pm.apontamento.cronometro" />
             {rodando == null
               ? <button onClick={iniciar} style={btnPri}>▶ Iniciar cronômetro</button>
-              : <><span style={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtT(elapsed)}</span><button onClick={parar} style={btnStop}>■ Parar e gravar</button></>}
+              : <><span style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtT(elapsed)}</span><button onClick={parar} style={btnStop}>■ Parar e gravar</button></>}
             <span style={{ color: TEXTM }}>ou</span>
             <label style={{ ...lbl, flexDirection: 'row', alignItems: 'center' }}>
               <CampoDecimal placeholder="horas" style={{ ...inp, width: 100 }} value={horasManual} onChange={setHorasManual} />
@@ -211,14 +211,14 @@ export default function ApontamentoHorasPage() {
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-              <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Horas por job (nestes lançamentos)</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Horas por job (nestes lançamentos)</span>
               <AjudaCampo chave="pm.apontamento.job" />
             </div>
             <div style={{ display: 'grid', gap: 6 }}>
               {porJob.map((g, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 13 }}>
+                <div key={i} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
                   <span style={{ color: ESPRESSO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {g.titulo}{g.numero ? <span style={{ color: TEXTM, fontSize: 11 }}> · {g.numero}</span> : null}
+                    {g.titulo}{g.numero ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · {g.numero}</span> : null}
                   </span>
                   <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
                     <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
@@ -232,7 +232,7 @@ export default function ApontamentoHorasPage() {
         {/* Honestidade do dado (RD-98): só horas vinculadas a um job entram na margem do job. */}
         {!loading && linhas.length > 0 && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 8 }}>
-            <span style={{ fontSize: 12, color: TEXTM }}>A cadeia é <b>horas → job → margem</b>: só horas com um job vinculado entram na margem daquele job.</span>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>A cadeia é <b>horas → job → margem</b>: só horas com um job vinculado entram na margem daquele job.</span>
             {ruidoCount > 0 && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <button type="button" onClick={() => setOcultarRuido((v) => !v)} data-testid="apont-toggle-ruido"
@@ -254,7 +254,7 @@ export default function ApontamentoHorasPage() {
             </div>
           ) : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: '#fff' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 520 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 520 }}>
                 <thead style={{ background: OFFWHITE }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
                 <tbody>
                   {linhasVis.map((l) => {
@@ -264,10 +264,10 @@ export default function ApontamentoHorasPage() {
                     <tr key={l.id} style={{ borderTop: `1px solid ${BORDA}`, opacity: ruido ? 0.6 : 1 }}>
                       <Td>{l.data}</Td>
                       <Td>{job
-                        ? <>{job.titulo}{job.numero ? <span style={{ color: TEXTM, fontSize: 11 }}> · {job.numero}</span> : null}</>
-                        : <span style={{ fontSize: 11, fontWeight: 700, color: AMBER, background: AMBERBG, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>
+                        ? <>{job.titulo}{job.numero ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}> · {job.numero}</span> : null}</>
+                        : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBERBG, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>
                       <Td>{l.etapa_tipo ?? '—'}</Td>
-                      <Td>{Number(l.horas).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h{ruido && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: AMBER, background: AMBERBG, borderRadius: 999, padding: '2px 7px' }}>ruído</span>}</Td>
+                      <Td>{Number(l.horas).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h{ruido && <span style={{ marginLeft: 6, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBERBG, borderRadius: 999, padding: '2px 7px' }}>ruído</span>}</Td>
                       {podeVerCusto && <Td style={{ color: GREEN, fontWeight: 600 }}>{brl(Number(l.custo_total ?? 0))}</Td>}
                       <Td style={{ color: TEXTM }}>{l.descricao ?? ''}</Td>
                       <Td><button type="button" onClick={() => void excluir(l)} disabled={busy} data-testid={`apont-excluir-${l.id}`} title="Excluir lançamento" style={btnDel}>Excluir</button></Td>
@@ -286,19 +286,19 @@ export default function ApontamentoHorasPage() {
 
 function Kpi({ l, v, sub, ajuda }: { l: string; v: string; sub?: string; ajuda?: string }) {
   return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
-    {sub && <div style={{ fontSize: 11, color: TEXTM, marginTop: 2 }}>{sub}</div>}
+    <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+    <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
+    {sub && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{sub}</div>}
   </div>
 }
-function Th({ children }: { children?: React.ReactNode }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}</th> }
+function Th({ children }: { children?: React.ReactNode }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESPRESSO, ...style }}>{children}</td> }
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO }
-const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: '#fff', color: ESPRESSO }
+const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
 const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
 const btnStop: CSSProperties = { border: 'none', background: '#7A1F1F', color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', minHeight: 40 }
-const btnDel: CSSProperties = { border: `1px solid ${BORDA}`, color: '#7A1F1F', background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', minHeight: 40 }
+const btnDel: CSSProperties = { border: `1px solid ${BORDA}`, color: '#7A1F1F', background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
 // "?" (RD-95) nas colunas da tabela: rótulo + AjudaCampo lado a lado no cabeçalho.
 const THWRAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
