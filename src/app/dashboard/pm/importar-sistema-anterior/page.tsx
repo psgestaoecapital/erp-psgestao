@@ -219,7 +219,7 @@ export default function ImportarSigaPage() {
                 <AjudaCampo chave="pm.importacao.conferir" />
               </span>
               <span className="inline-flex items-center">
-                <button className="rounded-xl px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" style={{ background: "var(--ps-estrutura)" }} disabled={ocupado || !conf || !conf.novos || feito != null} onClick={() => void chamar(true)} data-testid="siga-importar">
+                <button className="rounded-xl px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium disabled:opacity-40" style={{ background: "var(--ps-estrutura)", color: "var(--ps-contraste, var(--ps-fundo))" }} disabled={ocupado || !conf || !conf.novos || feito != null} onClick={() => void chamar(true)} data-testid="siga-importar">
                   {conf ? `Importar ${conf.novos} job(s)` : "Importar"}
                 </button>
                 <AjudaCampo chave="pm.importacao.importar" />
