@@ -20,12 +20,13 @@ import { useOficinaModelo } from '@/lib/oficina/modelo'   // #135 · atendimento
 import { itensPendentesOS, podeAprovarNaOS } from '@/lib/oficina/aprovarNaOS'
 import { edicaoInicialOS, idsRemovidosNaEdicao, itemEditavelNaOS, montarDadosDiagnosticoOS, motivoItensBloqueadosOS, podeEditarItensNaOS, validarEdicaoOS, type EdicaoItemOS } from '@/lib/oficina/itensNaOS'
 import ServicoAutocomplete, { type ServicoSelecionado } from '@/components/comum/ServicoAutocomplete'   // #centralizado · vínculo fiscal do serviço (erp_servicos/LC116)
+import ProdutoAutocomplete, { type ProdutoSelecionado } from '@/components/comum/ProdutoAutocomplete'   // #centralizado · peça do estoque (nome/código/descrição + preço de venda)
 import { aprovaPendentesAoAvancar, proximoPassoOS } from '@/lib/oficina/avancoNaOS'   // #135 · Iniciar → Finalizar → Entregar na ficha
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { TIPOS_ITEM_SPED } from '@/lib/produtos/fiscalMassa'   // #5452 item 2 · rótulo do Tipo de item (SPED) na linha da OS
 import FotosOS from '@/components/oficina/FotosOS'   // #135 item 6 · fotos da OS em lote
 import OSCustosAvulsos from '@/components/oficina/OSCustosAvulsos'   // #6714 · custo avulso (sem NF) na OS
-import { Lock, Package, PencilLine, Play, Search, Trash2, Wrench } from 'lucide-react'
+import { Lock, Package, PencilLine, Play, Trash2, Wrench } from 'lucide-react'
 
 // #5452 item 2 · "00 - Mercadoria para revenda" / "99 - Outras" a partir do código SPED do produto.
 // Reusa o catálogo único TIPOS_ITEM_SPED (RD-26); código desconhecido volta como está.
@@ -188,6 +189,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [edItens, setEdItens] = useState<EdicaoItemOS[] | null>(null)
   const [salvandoItens, setSalvandoItens] = useState(false)
   const [fiscalPickerChave, setFiscalPickerChave] = useState<string | null>(null)   // #centralizado · linha com o seletor de serviço fiscal aberto
+  const [pecaPickerChave, setPecaPickerChave] = useState<string | null>(null)       // #centralizado · linha com o seletor de peça do estoque aberto
   // OS avulsa · banco da cobrança escolhido no faturamento (OS via pedido usa a conta das parcelas, #1211)
   const [receitaAberta, setReceitaAberta] = useState(false)   // #20 §2.4 · form de receita a partir da OS
   // #108 · desconto na OS (ponto único, antes de faturar): entrada em R$ OU %, grava sempre em valor.
@@ -316,7 +318,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const editarItens = podeEditarItensNaOS(oficina.modelo, oficina.podePreco, String(os?.status ?? ''), faturada)
   const motivoItensBloq = motivoItensBloqueadosOS(oficina.modelo, String(os?.status ?? ''), faturada)
   function addItemOS(tipo: 'peca' | 'servico') {
-    setEdItens((p) => [...(p ?? []), { id: null, chave: `novo-${Date.now()}-${(p ?? []).length}`, tipo, descricao: '', quantidade: '1', preco: '', servico_fiscal_id: null, servico_fiscal_nome: null }])
+    setEdItens((p) => [...(p ?? []), { id: null, chave: `novo-${Date.now()}-${(p ?? []).length}`, tipo, descricao: '', quantidade: '1', preco: '', servico_fiscal_id: null, servico_fiscal_nome: null, produto_id: null, produto_nome: null, unidade: null }])
   }
   function excluirItemOS(chave: string) {
     const it = (edItens ?? []).find((e) => e.chave === chave)
@@ -342,6 +344,25 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       }
     }))
     setFiscalPickerChave(null)
+  }
+  // #centralizado · liga (ou tira) a peça do estoque (erp_produtos) ao item de peça. Ao ligar, preenche descrição/
+  // unidade se vazias e traz o preço de VENDA como valor unitário (fica editável). Sem preço de venda no estoque →
+  // preço fica VAZIO (nunca assume 0; mostra aviso). Tirar volta a item de texto livre (sem vínculo de estoque).
+  function ligarPecaEstoque(chave: string, p: ProdutoSelecionado | null) {
+    setEdItens((pr) => (pr ?? []).map((e) => {
+      if (e.chave !== chave) return e
+      if (!p) return { ...e, produto_id: null, produto_nome: null, unidade: null }
+      const precoVenda = p.preco_venda != null && Number(p.preco_venda) > 0 ? String(p.preco_venda).replace('.', ',') : ''
+      return {
+        ...e,
+        produto_id: p.id,
+        produto_nome: p.nome,
+        unidade: p.unidade ?? null,
+        descricao: e.descricao.trim() ? e.descricao : p.nome,
+        preco: e.preco.trim() ? e.preco : precoVenda,   // sem preço_venda → vazio (aviso); nunca 0
+      }
+    }))
+    setPecaPickerChave(null)
   }
   async function salvarItensOS() {
     if (!os || !edItens) return
@@ -1130,6 +1151,31 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       )}
                     </div>
                   )}
+                  {/* #centralizado · peça pode ser VINCULADA ao estoque (erp_produtos): busca por nome/código/código de barras/descrição (sem acento) e traz o preço de venda. Texto livre = sem vínculo. */}
+                  {e.tipo === 'peca' && (
+                    <div style={{ paddingLeft: 22, fontSize: 11, color: C.espressoL, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {pecaPickerChave === e.chave ? (
+                        <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                          </div>
+                          <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
+                        </div>
+                      ) : e.produto_id ? (
+                        <>
+                          <span>📦 Estoque: <b style={{ color: C.espresso }}>{e.produto_nome ?? 'vinculado'}</b>{e.unidade ? <span style={{ color: C.espressoL }}> · {e.unidade}</span> : null}</span>
+                          {!e.preco.trim() && (<span style={{ color: C.red }}>⚠ produto sem preço de venda no estoque — informe o valor</span>)}
+                          <button type="button" onClick={() => ligarPecaEstoque(e.chave, null)} style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontSize: 11 }}>remover</button>
+                          <AjudaCampo chave="oficina.os.peca_estoque" rota="/dashboard/os" />
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" data-testid={`os-item-peca-${i}`} onClick={() => setPecaPickerChave(e.chave)} style={{ background: 'none', border: `1px dashed ${C.border}`, borderRadius: 6, padding: '3px 8px', color: C.espresso, cursor: 'pointer', fontSize: 11 }}>+ Buscar peça no estoque (preço de venda)</button>
+                          <AjudaCampo chave="oficina.os.peca_estoque" rota="/dashboard/os" />
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1145,7 +1191,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                   {salvandoItens ? 'Salvando…' : 'Salvar itens'}
                 </button>
               </div>
-              <div style={{ fontSize: 10.5, color: C.espressoL }}>Peça do estoque: inclua como texto e ligue depois no botão <Search size={11} strokeWidth={1.5} style={{ verticalAlign: '-1px' }} /> estoque.</div>
+              <div style={{ fontSize: 10.5, color: C.espressoL }}>Peça do estoque: use <b>+ Buscar peça no estoque</b> na linha para achar por nome, código ou descrição — o preço de venda vem junto. Ou digite o texto livre e deixe sem vínculo.</div>
             </div>
           )}
           {edItens === null && itensDiag.map((it, i) => {
