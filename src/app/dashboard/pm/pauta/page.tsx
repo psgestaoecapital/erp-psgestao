@@ -120,7 +120,9 @@ export default function PautaPage() {
   const [prefCarregada, setPrefCarregada] = useState(false);
   const [nomesCli, setNomesCli] = useState<Record<string, string>>({});
   // a empresa tem algum job? (Pauta vazia de verdade × filtro sem resultado)
-  const [temJob, setTemJob] = useState<boolean | null>(null);
+  // estados separados (Eng. Chefe 30/11): "contando" (ainda consultando) nunca é "falhou".
+  // só mostramos "falha ao contar" quando a consulta devolve erro de verdade.
+  const [contagemJob, setContagemJob] = useState<"contando" | "falhou" | "vazio" | "tem">("contando");
   // o filtro em uso veio da preferência guardada (última visita)? a tela avisa — a pessoa pode não lembrar dele
   const [daPreferencia, setDaPreferencia] = useState(false);
   // PM-B: visão em uso (vem do menu ou do link ?visao=…) — o link abre a mesma visão para quem a pode ver
@@ -130,6 +132,7 @@ export default function PautaPage() {
   useEffect(() => {
     if (!empresa) return;
     let vivo = true;
+    setContagemJob("contando");
     void (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       const uid = session?.user?.id ?? null;
@@ -147,8 +150,8 @@ export default function PautaPage() {
         uid ? supabase.from("agency_pauta_preferencia").select("filtros, agrupar, aba").eq("company_id", empresa).eq("user_id", uid).maybeSingle() : Promise.resolve({ data: null }),
       ]);
       const { count: nJobs, error: eJobs } = await supabase.from("agency_jobs").select("id", { count: "exact", head: true }).eq("company_id", empresa);
-      // erro na contagem = "não sei" (null), nunca "a pauta está vazia" (RD-51)
-      if (vivo) setTemJob(eJobs ? null : (nJobs ?? 0) > 0);
+      // erro real na contagem = "falhou" (RD-51); enquanto consultava era "contando", nunca "a pauta está vazia"
+      if (vivo) setContagemJob(eJobs ? "falhou" : (nJobs ?? 0) > 0 ? "tem" : "vazio");
       if (!vivo) return;
       setUserId(uid);
       if (op.error) { setErro(erroAmigavel(op.error, "Não foi possível carregar as opções da pauta.")); return; }
@@ -491,7 +494,7 @@ export default function PautaPage() {
 
       {/* lista agrupada (no celular vira cartão) */}
       <div className="space-y-4" data-testid="pauta-lista">
-        {!itens.length && !carregando && temJob === false && !naLixeira && (
+        {!itens.length && !carregando && contagemJob === "vazio" && !naLixeira && (
           <div className="rounded-2xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-gradient-to-br from-white to-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] p-8 text-center" data-testid="pauta-vazia">
             <div className="text-[length:var(--ps-fs-lg)] font-medium">A pauta ainda está vazia</div>
             <p className="mx-auto mt-1 max-w-md text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Os jobs do sistema anterior ainda não foram trazidos — a importação entra assim que a exportação chegar. Enquanto isso, já dá para criar jobs novos aqui.</p>
@@ -502,15 +505,19 @@ export default function PautaPage() {
             <div className="mt-2 flex items-center justify-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">como funciona<AjudaCampo chave="pm.pauta.vazia" /></div>
           </div>
         )}
-        {!itens.length && !carregando && temJob !== false && (filtroEmUso.length > 0 ? (
+        {!itens.length && !carregando && contagemJob !== "vazio" && (contagemJob === "contando" ? (
+          <div className="rounded-md border border-dashed border-[color-mix(in_srgb,var(--ps-texto)_20%,transparent)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]" role="status" data-testid="pauta-contando">
+            carregando…
+          </div>
+        ) : filtroEmUso.length > 0 ? (
           <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_50%,transparent)] bg-[var(--ps-superficie)] p-5 text-center text-[length:var(--ps-fs-sm)]" role="status" data-testid="pauta-filtro-escondendo">
-            <div className="font-medium">{temJob ? "A pauta tem jobs, mas nenhum passa no filtro aplicado" : "Nenhum job passa no filtro aplicado"}{daPreferencia ? " (guardado da sua última visita)" : ""}.</div>
+            <div className="font-medium">{contagemJob === "tem" ? "A pauta tem jobs, mas nenhum passa no filtro aplicado" : "Nenhum job passa no filtro aplicado"}{daPreferencia ? " (guardado da sua última visita)" : ""}.</div>
             <div className="mt-1 text-[color:var(--ps-texto-suave)]">{filtroEmUso.join(" · ")}</div>
             <button className="mt-3 rounded-lg bg-[var(--ps-texto)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)]" onClick={mostrarTodos} data-testid="pauta-vazia-mostrar-todos">Mostrar todos os jobs</button>
           </div>
         ) : (
           <div className="rounded-md border border-dashed border-[color-mix(in_srgb,var(--ps-texto)_20%,transparent)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]" data-testid="pauta-sem-resultado">
-            {temJob === null ? "Não consegui confirmar se a empresa tem jobs (falha ao contar). Recarregue a página; se continuar, avise o suporte." : "Nenhum job para mostrar."}
+            {contagemJob === "falhou" ? "Não consegui confirmar se a empresa tem jobs (falha ao contar). Recarregue a página; se continuar, avise o suporte." : "Nenhum job para mostrar."}
           </div>
         ))}
         {grupos_.map((g, gi) => (
