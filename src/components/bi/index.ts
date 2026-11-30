@@ -4,7 +4,12 @@
 export { CabecalhoBI, type CabecalhoBIProps } from './CabecalhoBI'
 export { FaixaKpiBI, type FaixaKpiBIProps } from './FaixaKpiBI'
 export { FiltroEscopoBI, type FiltroEscopoBIProps, type FiltroExtraBI } from './FiltroEscopoBI'
+export { DiagnosticoBI, type DiagnosticoBIProps } from './DiagnosticoBI'
 export { type ComparativoBI, type KpiBI } from './tipos'
+export {
+  avaliarDiagnostico, diagnosticoVazio,
+  type RegraDiagnostico, type ResultadoDiagnostico, type ColunaDiagnostico,
+} from '@/lib/bi/motorDiagnostico'
 export {
   PERIODOS_BI, intervaloDe, isoDia, lerEscopoSalvo, salvarEscopo,
   type PeriodoBI, type EscopoEscolha,
