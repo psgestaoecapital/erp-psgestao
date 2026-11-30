@@ -5,7 +5,7 @@
 // fn_agendamento_criar / fn_agendamento_mudar_status. Vincula lead (agency_leads) em dados.lead_id.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Play, Link2 } from 'lucide-react' // RD-106: glifo não é ícone — ▶/🔗 viram ícones lucide
+import { Play, Link2, CalendarDays, X, Trash2 } from 'lucide-react' // RD-106/RD-96: glifo/emoji não é ícone — ▶/🔗/🗓️/✕/🗑️ viram ícones lucide
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -46,7 +46,7 @@ type Vis = 'dia' | 'semana' | 'mes'
 // origens: quais origem_modulo a agenda LÊ (P&M mostra ['comercial','pm'] para ver juntos o fluxo lead→tarefa
 // (sempre 'comercial') e as reuniões criadas aqui ('pm'); o Hub mantém só ['comercial']). origemCriar: a origem
 // gravada ao criar uma reunião nesta montagem (P&M grava 'pm'; o default 'comercial' preserva o Hub e o fluxo de lead).
-export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial', origens = ['comercial'], origemCriar = 'comercial' }: { eyebrow?: string; origens?: string[]; origemCriar?: string } = {}) {
+export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origens = ['comercial'], origemCriar = 'comercial' }: { eyebrow?: string; origens?: string[]; origemCriar?: string } = {}) {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
@@ -241,7 +241,7 @@ function AgendaVazia({ vis, quem, onNovo, onVerEquipe }: {
   const minha = quem === 'minha'
   return (
     <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-      <div aria-hidden style={{ fontSize: 34, lineHeight: 1 }}>🗓️</div>
+      <CalendarDays size={34} strokeWidth={1.5} aria-hidden style={{ color: GOLD }} />
       <div style={{ fontSize: 16, fontWeight: 700, color: ESP }}>
         {minha ? `Você não tem compromissos ${periodo}` : `Nenhum compromisso agendado ${periodo}`}
       </div>
@@ -442,7 +442,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 460 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
           <div style={{ color: GOLD, fontWeight: 700, fontSize: 15 }}>{ag ? 'Evento' : 'Novo evento'}</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: 0 }}><X size={18} strokeWidth={2} aria-hidden /></button>
         </div>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           {ag && (
@@ -488,7 +488,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
           <div style={{ display: 'flex', justifyContent: ag ? 'space-between' : 'flex-end', gap: 8, alignItems: 'center' }}>
             {ag && (
               <span style={rot}>
-                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}>🗑️ Excluir</button>
+                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Trash2 size={14} strokeWidth={2} aria-hidden />Excluir</button>
                 <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_excluir" />
               </span>
             )}
