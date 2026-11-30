@@ -58,14 +58,22 @@ export function estadoSessao(lease: Lease | undefined, agora: Date): EstadoSessa
   return { ativa: false, paradoDesde: ren.getTime() < ini.getTime() ? new Date(ren.getTime() + DIA) : ren }
 }
 
-// "Sem atividade recente" (CEO 29/11): o rótulo de Code inativo vem da SESSÃO REAL (lease), não de erp_agente_rotina.aciona.
-// Na economia de crédito o gatilho automático (aciona) fica desligado mesmo em Code que roda por sessão, então aciona=false
-// passou a marcar como "desligado" quem está trabalhando. Verdade = nenhuma sessão ativa agora E nenhuma sessão nas últimas 24 h.
-export function semAtividadeRecente(lease: Lease | undefined, agora: Date): boolean {
+// Marco mais recente de atividade do Code (CEO/Eng. Chefe 30/11): o fim da última sessão vem do lease, mas o lease some ao
+// encerrar — então entre sessões a verdade é a última execução de erp_code_execucao_log (fn_codes_execucao_resumo). O marco
+// é o MAIOR entre "fim da última sessão do lease" e "última execução registrada". Sessão ativa agora → o próprio "agora".
+export function ultimaAtividade(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): Date | null {
   const s = estadoSessao(lease, agora)
-  if (s.ativa) return false
-  if (!s.paradoDesde) return true
-  return agora.getTime() - s.paradoDesde.getTime() > DIA
+  if (s.ativa) return agora
+  const ms = [s.paradoDesde?.getTime(), ultimaExec?.getTime()].filter((x): x is number => typeof x === 'number')
+  return ms.length ? new Date(Math.max(...ms)) : null
+}
+
+// "Sem atividade recente": nenhuma sessão ativa agora E nenhum marco de atividade nas últimas 24 h. O lease some ao encerrar,
+// por isso considera também a última execução de erp_code_execucao_log — senão todo Code entre sessões parece morto.
+export function semAtividadeRecente(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): boolean {
+  if (estadoSessao(lease, agora).ativa) return false
+  const u = ultimaAtividade(lease, agora, ultimaExec)
+  return !u || agora.getTime() - u.getTime() > DIA
 }
 
 const t = (s: string | null | undefined) => (s ? new Date(s).getTime() : 0)
