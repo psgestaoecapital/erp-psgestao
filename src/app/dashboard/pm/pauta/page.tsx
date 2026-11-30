@@ -675,7 +675,7 @@ export default function PautaPage() {
               }}
               onMudou={(codigo) => { if (codigo) setAberto((a) => (a ? { ...a, codigo } : a)); void carregar(1); }} />
             {empresa && <JobEtapas key={`e-${aberto.id}`} empresa={empresa} jobId={aberto.id} />}
-            <PecasFinaisJob key={`pf-${aberto.id}`} jobId={aberto.id} />
+            <PecasFinaisJob key={`pf-${aberto.id}`} jobId={aberto.id} clienteId={aberto.cliente_id} companyId={empresa} />
             {empresa && <JobComentarios key={`k-${aberto.id}`} empresa={empresa} jobId={aberto.id} userId={userId} equipe={equipe} />}
             <div className="mt-3 flex gap-2">
               <Link className={btn} href={`/dashboard/producao`}>Abrir em Jobs</Link>
