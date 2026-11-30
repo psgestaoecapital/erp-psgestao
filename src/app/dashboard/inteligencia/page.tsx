@@ -11,6 +11,11 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { usePapelUsuario, ehRhIndustrial } from '@/hooks/usePapelUsuario'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import {
+  Truck, Milestone, Factory, ClipboardCheck, Trophy, Snowflake, Ruler, Package, PackageCheck,
+  ShoppingCart, ShieldCheck, Users, Zap, Wrench, CircleDollarSign, Tag, BarChart3, GitCompareArrows,
+  Sparkles, TrendingUp, HeartPulse, Pill, Building2, Banknote, Landmark, type LucideIcon,
+} from 'lucide-react'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF'
 const MUT = 'rgba(61,35,20,0.55)', VERDE = '#2E8B57'
@@ -22,16 +27,17 @@ type Tema = {
   previsto: boolean; tem_dado: boolean; metrica: string | null
 }
 
-// Catálogo diz o NOME do ícone (tabler); o hub mapeia p/ emoji (config-driven, sem dependência nova).
-const ICONE: Record<string, string> = {
+// Catálogo diz o NOME do ícone (tabler); o hub mapeia p/ ícone do kit (lucide) — RD-106, sem emoji.
+const ICONE_DEFAULT: LucideIcon = BarChart3
+const ICONE: Record<string, LucideIcon> = {
   // industrial
-  truck: '🚚', fence: '🐂', meat: '🥩', 'clipboard-check': '📋', award: '🏅', snowflake: '❄️',
-  cut: '🔪', droplet: '💧', package: '📦', 'truck-delivery': '🚛', 'shopping-cart': '🛒',
-  'shield-check': '🛡️', users: '👥', bolt: '⚡', tools: '🛠️', coin: '🪙', cow: '🐄',
-  'chart-bar': '📊', 'arrows-cross': '✳️',
+  truck: Truck, fence: Milestone, meat: Factory, 'clipboard-check': ClipboardCheck, award: Trophy, snowflake: Snowflake,
+  cut: Ruler, droplet: BarChart3, package: Package, 'truck-delivery': PackageCheck, 'shopping-cart': ShoppingCart,
+  'shield-check': ShieldCheck, users: Users, bolt: Zap, tools: Wrench, coin: CircleDollarSign, cow: Tag,
+  'chart-bar': BarChart3, 'arrows-cross': GitCompareArrows,
   // agro
-  plant: '🌱', 'chart-line': '📈', heart: '❤️', vaccine: '💉', 'building-warehouse': '🏬',
-  milk: '🥛', 'report-money': '💰', 'building-bank': '🏦', 'trending-up': '💹',
+  plant: Sparkles, 'chart-line': TrendingUp, heart: HeartPulse, vaccine: Pill, 'building-warehouse': Building2,
+  milk: BarChart3, 'report-money': Banknote, 'building-bank': Landmark, 'trending-up': TrendingUp,
 }
 
 // Onde LANÇAR o dado que acende cada tema (critério d do PDCA: card "sem dados" indica o caminho).
@@ -48,7 +54,7 @@ type AreaCfg = { rpc: string; kicker: string; subtitulo: string; secoes: { key: 
 const AREAS: Record<string, AreaCfg> = {
   industrial: {
     rpc: 'fn_bi_temas_industrial',
-    kicker: '📊 Inteligência (BI) · industrial · bovino',
+    kicker: 'Inteligência (BI) · industrial · bovino',
     subtitulo: 'Inteligência (BI) · industrial · bovino — você vê só o que seu escopo permite.',
     secoes: [
       { key: 'entrada', label: 'Entrada e gado' }, { key: 'abate', label: 'Abate e carcaça' },
@@ -59,7 +65,7 @@ const AREAS: Record<string, AreaCfg> = {
   },
   agro: {
     rpc: 'fn_bi_temas_agro',
-    kicker: '📊 Inteligência (BI) · agro · pecuária',
+    kicker: 'Inteligência (BI) · agro · pecuária',
     subtitulo: 'Inteligência (BI) · agro · pecuária — você vê só o que seu escopo permite.',
     secoes: [
       { key: 'rebanho', label: 'Rebanho e campo' }, { key: 'desempenho', label: 'Desempenho' },
@@ -116,7 +122,7 @@ function Hub() {
     return (
       <div style={{ background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
         <div style={{ maxWidth: 460, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
-          <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, fontSize: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>📊</div>
+          <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><BarChart3 size={24} aria-hidden /></div>
           <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
           <p style={{ fontSize: 13, color: MUT, lineHeight: 1.5, margin: 0 }}>
             A Análise de dados é <strong style={{ color: ESP }}>por empresa</strong>. No <strong style={{ color: ESP }}>seletor de empresa, no topo da tela</strong>, escolha uma empresa específica — não funciona com o consolidado nem com um grupo.
@@ -133,7 +139,7 @@ function Hub() {
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{cfg.kicker}</div>
+          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Análise de dados</h1>
             <AjudaCampo chave="bi.hub_como_funciona" rota="/dashboard/inteligencia" />
@@ -196,8 +202,8 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
       onMouseLeave={(e) => { if (!fase1) e.currentTarget.style.borderColor = LINE }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div style={{ width: 34, height: 34, borderRadius: 9, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, filter: t.tem_dado ? 'none' : 'grayscale(0.35)' }}>
-          {ICONE[t.icone ?? ''] ?? '📊'}
+        <div style={{ width: 34, height: 34, borderRadius: 9, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: t.tem_dado ? 1 : 0.55 }}>
+          {(() => { const Ic = ICONE[t.icone ?? ''] ?? ICONE_DEFAULT; return <Ic size={19} aria-hidden /> })()}
         </div>
         <span style={{ fontSize: 10, fontWeight: 700, color: pill.cor, background: pill.bg, padding: '2px 8px', borderRadius: 20 }}>{pill.txt}</span>
       </div>
