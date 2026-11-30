@@ -5,7 +5,7 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Workflow, List, FileText, Banknote, Timer } from 'lucide-react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -98,7 +98,7 @@ function AbaAlertas({ empresa }: { empresa: string | null }) {
     if (error) { setMsg(erroAmigavel(error)); return }
     const r = data as { ok: boolean; erro?: string } | null
     if (!r?.ok) { setMsg(codigoAmigavel(r?.erro, 'Não foi possível salvar a régua.')); return }
-    setMsg('✅ Régua salva. O kanban de leads já reflete (sem recarregar).')
+    setMsg('Régua salva. O kanban de leads já reflete (sem recarregar).')
     void carregar()
   }
 
@@ -140,7 +140,7 @@ function AbaFunil({ empresa }: { empresa: string | null }) {
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || (j && j.ok === false)) { setMsg(error ? erroAmigavel(error) : codigoAmigavel(j?.erro)); return }
-    setMsg('✅ Etapa salva.'); void carregar()
+    setMsg('Etapa salva.'); void carregar()
   }
   const patch = (id: string, p: Partial<Etapa>) => setEtapas((arr) => arr.map((x) => (x.id === id ? { ...x, ...p } : x)))
 
@@ -236,7 +236,7 @@ function AbaListas({ empresa }: { empresa: string | null }) {
           <div key={o.id} data-ajuda="pm.config.listas_rotulo" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
             <input value={o.rotulo} onChange={(e) => setRows((arr) => arr.map((x) => (x.id === o.id ? { ...x, rotulo: e.target.value } : x)))} onBlur={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: o.ativo })} style={inp} />
             <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
-            <button type="button" disabled={busy} onClick={() => void excluir(o.id)} title="Remover" style={{ ...btnGhost, color: VERM, borderColor: VERM }}>✕</button>
+            <button type="button" disabled={busy} onClick={() => void excluir(o.id)} title="Remover" aria-label="Remover opção" style={{ ...btnGhost, color: VERM, borderColor: VERM, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
           </div>
         ))}
         {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma opção nesta lista ainda.</div>}
@@ -283,7 +283,7 @@ function AbaProposta({ empresa }: { empresa: string | null }) {
     if (error) { setMsg(erroAmigavel(error)); return }
     const r = data as { ok: boolean; erro?: string } | null
     if (!r?.ok) { setMsg(codigoAmigavel(r?.erro, 'Não foi possível salvar as regras da proposta.')); return }
-    setMsg('✅ Configuração da proposta salva. Vale no editor de propostas.')
+    setMsg('Configuração da proposta salva. Vale no editor de propostas.')
   }
 
   return (
