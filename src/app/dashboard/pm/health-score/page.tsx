@@ -13,6 +13,7 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Check } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/health-score'
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
@@ -205,7 +206,7 @@ export default function HealthScorePage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>
                   <span>Soma dos pesos</span><AjudaCampo chave="pm.health_score.soma" rota={ROTA} />
-                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? '✓' : `(precisa ser 100%)`}</span>
+                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? <Check size={14} strokeWidth={2.5} style={{ verticalAlign: 'middle' }} /> : `(precisa ser 100%)`}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>
