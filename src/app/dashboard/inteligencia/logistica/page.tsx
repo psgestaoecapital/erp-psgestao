@@ -224,7 +224,7 @@ function BiLogistica() {
 
   return (
     <div style={{ background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
-      <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 16 }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 16 }}>
         <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 12, cursor: 'pointer', padding: 0, justifySelf: 'start' }}>
           ← Análise de dados
         </button>
