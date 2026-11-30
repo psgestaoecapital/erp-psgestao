@@ -120,9 +120,9 @@ export default function HubComercialPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Hub Comercial</h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Pipeline, propostas, comissão e novos contratos — num lugar só.</p>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 0' }}>Hub Comercial</h1>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>Pipeline, propostas, comissão e novos contratos — num lugar só.</p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {/* "?" (RD-95) fica FORA do <Link> (botão dentro de <a> é aninhamento inválido). */}
@@ -131,7 +131,7 @@ export default function HubComercialPage() {
           </div>
         </header>
 
-        {erro && <div style={{ background: '#F7E4E4', color: '#7A1F1F', padding: '10px 14px', borderRadius: 10, marginBottom: 12, fontSize: 13 }}>{erro}</div>}
+        {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 15%, transparent)', color: 'color-mix(in srgb, var(--ps-vermelho) 60%, var(--ps-texto))', padding: '10px 14px', borderRadius: 10, marginBottom: 12, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div> : (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 10, marginBottom: 14 }}>
@@ -143,12 +143,12 @@ export default function HubComercialPage() {
             </div>
 
             <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, marginBottom: 10, display: 'inline-flex', alignItems: 'center' }}>Funil de leads<AjudaCampo chave="pm.comercial.funil" /></div>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, marginBottom: 10, display: 'inline-flex', alignItems: 'center' }}>Funil de leads<AjudaCampo chave="pm.comercial.funil" /></div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {m.funil.map((e) => (
                   <div key={e.v} style={{ flex: '1 1 90px', minWidth: 90, background: e.cor, borderRadius: 10, padding: '10px 12px', textAlign: 'center' }}>
-                    <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO }}>{e.n}</div>
-                    <div style={{ fontSize: 11, color: ESPRESSO, marginTop: 2 }}>{e.l}</div>
+                    <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: ESPRESSO }}>{e.n}</div>
+                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, marginTop: 2 }}>{e.l}</div>
                   </div>
                 ))}
               </div>
@@ -204,13 +204,13 @@ function Card({ titulo, valor, sub, href, cor, ajuda }: { titulo: string; valor:
   // O "?" (RD-95) fica FORA do <Link> (botão dentro de <a> é aninhamento inválido); o valor/subtítulo seguem clicáveis.
   const corpoClicavel = (
     <>
-      <div style={{ fontSize: 24, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 4 }}>{valor}</div>
-      {sub && <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{sub}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 4 }}>{valor}</div>
+      {sub && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{sub}</div>}
     </>
   )
   return (
     <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '14px 16px', height: '100%' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       {href ? <Link href={href} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{corpoClicavel}</Link> : corpoClicavel}
     </div>
   )
@@ -220,18 +220,18 @@ function Painel({ titulo, ajuda, verTodos, verLabel, children }: { titulo: strin
   return (
     <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{titulo}<AjudaCampo chave={ajuda} /></div>
-        <Link href={verTodos} style={{ fontSize: 12, fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }}>{verLabel}</Link>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{titulo}<AjudaCampo chave={ajuda} /></div>
+        <Link href={verTodos} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }}>{verLabel}</Link>
       </div>
       <div style={{ overflowX: 'auto' }}>{children}</div>
     </div>
   )
 }
 function Vazio({ children }: { children: React.ReactNode }) {
-  return <div style={{ padding: '20px 8px', textAlign: 'center', color: TEXTM, fontSize: 13, border: `1px dashed ${BORDA}`, borderRadius: 10 }}>{children}</div>
+  return <div style={{ padding: '20px 8px', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)', border: `1px dashed ${BORDA}`, borderRadius: 10 }}>{children}</div>
 }
-function Th({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <th style={{ textAlign: 'left', padding: '6px 10px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM, ...style }}>{children}</th> }
-function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '7px 10px', color: ESPRESSO, fontSize: 13, ...style }}>{children}</td> }
+function Th({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <th style={{ textAlign: 'left', padding: '6px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM, ...style }}>{children}</th> }
+function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '7px 10px', color: ESPRESSO, fontSize: 'var(--ps-fs-sm)', ...style }}>{children}</td> }
 
 const STATUS_LABEL: Record<string, string> = { rascunho: 'Rascunho', enviada: 'Enviada', aprovada: 'Aprovada', recusada: 'Recusada', cancelada: 'Cancelada' }
 function statusCor(s: string): CSSProperties {
@@ -242,8 +242,8 @@ function statusCor(s: string): CSSProperties {
 }
 const tbl: CSSProperties = { width: '100%', borderCollapse: 'collapse', minWidth: 300 }
 const linha: CSSProperties = { borderTop: `1px solid ${BORDA}` }
-const acao: CSSProperties = { fontSize: 12, fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }
-const badge: CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }
+const acao: CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }
+const badge: CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 
 const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
 const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
