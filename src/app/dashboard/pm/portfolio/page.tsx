@@ -57,8 +57,8 @@ function Capa({ job }: { job: Job }) {
   return (
     <div style={{ ...wrap, background: `linear-gradient(${anguloJob(job.id)}deg, ${t.a}, ${t.b})` }}
       aria-label={`Entrega sem imagem anexada — capa gerada (${rotuloTipo(job.tipo)})`} title="Capa gerada — anexe a imagem da entrega no job para usá-la aqui">
-      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, color-mix(in srgb, white 20%, transparent), transparent 55%)' }} />
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', filter: 'drop-shadow(0 2px 10px color-mix(in srgb, black 28%, transparent))' }}>{iconeTipo(job.tipo)}</div>
+      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, color-mix(in srgb, var(--ps-contraste) 20%, transparent), transparent 55%)' }} />
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ps-contraste)', filter: 'drop-shadow(0 2px 10px color-mix(in srgb, var(--ps-texto) 28%, transparent))' }}>{iconeTipo(job.tipo)}</div>
       <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: t.a, background: t.ac, padding: '3px 8px', borderRadius: 999 }}>{rotuloTipo(job.tipo)}</span>
     </div>
   )
