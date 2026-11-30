@@ -85,7 +85,7 @@ function Kpi({ rot, v, sub, ajuda, cor }: { rot: string; v: string; sub?: string
   return (
     <div style={{ ...card, gap: 4 }}>
       <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={ajuda} rota={ROTA} /></div>
-      <div style={{ fontSize: 26, fontFamily: 'Fraunces, Georgia, serif', color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
+      <div style={{ fontSize: 26, fontWeight: 600, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{v}</div>
       {sub && <div style={{ fontSize: 12, color: C.m }}>{sub}</div>}
     </div>
   )
@@ -231,7 +231,7 @@ function BiLogistica() {
         <header style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', justifyContent: 'space-between' }}>
           <div>
             <div style={{ fontSize: 12, color: C.gold, fontWeight: 600, letterSpacing: 0.4 }}>🚛 Inteligência (BI) · industrial · saída</div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, fontSize: 28, margin: '4px 0 0' }}>Logística · frota rastreada</h1>
+            <h1 style={{ fontWeight: 600, fontSize: 28, margin: '4px 0 0' }}>Logística · frota rastreada</h1>
           </div>
           {painel?.tem_credencial && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -254,7 +254,7 @@ function BiLogistica() {
         {companyId && !loading && !erro && painel && !painel.tem_credencial && (
           <div style={{ ...card, padding: 28, textAlign: 'center', justifyItems: 'center' }}>
             <div style={{ fontSize: 36 }}>📡</div>
-            <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, display: 'flex', alignItems: 'center', gap: 4 }}>Conecte o rastreador da frota<AjudaCampo chave="log.bi.conexao" rota={ROTA} /></div>
+            <div style={{ fontWeight: 600, fontSize: 20, display: 'flex', alignItems: 'center', gap: 4 }}>Conecte o rastreador da frota<AjudaCampo chave="log.bi.conexao" rota={ROTA} /></div>
             <p style={{ fontSize: 14, color: C.m, maxWidth: 520, margin: 0, lineHeight: 1.5 }}>
               Para ver a posição dos veículos aqui, cadastre uma vez a <b>conta</b> e a <b>senha</b> do rastreador em Conectores › Logística.
               A senha fica guardada no cofre da empresa e a leitura passa a acontecer sozinha a cada {int(cfg?.cadencia_min ?? 10)} minutos.
