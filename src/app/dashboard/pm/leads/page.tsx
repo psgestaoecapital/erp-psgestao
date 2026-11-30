@@ -15,7 +15,7 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, Play, MessageCircle } from 'lucide-react'
+import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
@@ -695,7 +695,7 @@ export default function LeadsPage() {
                 )}
               </div>
             </label>
-            {form.erp_cliente_id && <div style={{ fontSize: 11, color: GREEN, marginTop: 4 }}>✓ vinculado a um cliente cadastrado</div>}
+            {form.erp_cliente_id && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: GREEN, marginTop: 4 }}><Check size={12} aria-hidden /> vinculado a um cliente cadastrado</div>}
 
             <label style={lbl}>Contato (nome)<input style={inp} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Pessoa de contato" /></label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -711,8 +711,8 @@ export default function LeadsPage() {
                 {origens.map((o) => <option key={o.chave} value={o.chave}>{o.nome}</option>)}
               </select>
               <button type="button" onClick={() => { setNovo(false); setOrigemCfgOpen(true) }}
-                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: '4px 0 0', textAlign: 'left' }}>
-                ⚙️ Gerenciar origens
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: DOURADO, fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: '4px 0 0', textAlign: 'left' }}>
+                <Settings size={13} aria-hidden /> Gerenciar origens
               </button>
             </label>
             <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={form.valor_estimado} onChange={(v) => setForm({ ...form, valor_estimado: v })} placeholder="R$ 0,00" /></label>
@@ -783,7 +783,7 @@ export default function LeadsPage() {
                 <button key={p.id} onClick={() => { const id = p.id; setSeletor(null); abrirProposta(id) }}
                   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#fff', cursor: 'pointer' }}>
                   <span style={{ overflow: 'hidden' }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: ESPRESSO }}>📄 {p.titulo}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 700, color: ESPRESSO }}><FileText size={13} aria-hidden /> {p.titulo}</span>
                     <span style={{ fontSize: 11, color: TEXTM, marginLeft: 8 }}>{p.status}</span>
                   </span>
                   <span style={{ fontSize: 12, fontWeight: 700, color: DOURADO, whiteSpace: 'nowrap' }}>{brl(Number(p.valor_total ?? 0))}</span>
@@ -954,7 +954,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
                   {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
                 </select>
                 <span style={{ fontSize: 11, color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
-                <button disabled={busy} onClick={() => void excluir(e)} title={n > 0 ? `Mova os ${n} leads antes` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+                <button disabled={busy} onClick={() => void excluir(e)} title={n > 0 ? `Mova os ${n} leads antes` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}><X size={15} aria-hidden /></button>
               </div>
             )
           })}
@@ -1051,7 +1051,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
                 <input value={o.nome} onChange={(ev) => patch(o.id, { nome: ev.target.value })} onBlur={() => void salvar(o)} style={{ ...inp, minHeight: 34 }} />
                 <span style={{ fontSize: 11, color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
                 <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} title={o.ativo ? 'Desativar' : 'Ativar'} style={{ ...btnSec, minHeight: 34, color: o.ativo ? GREEN : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-                <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} leads usam` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+                <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} leads usam` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}><X size={15} aria-hidden /></button>
               </div>
             )
           })}
@@ -1079,17 +1079,17 @@ function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: 
     <div style={overlay} onClick={onClose}>
       <div style={{ ...modal, maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>📅 Reunião</h2>
+          <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 18, fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <div style={{ fontSize: 13.5, fontWeight: 700, color: ESPRESSO }}>{lead.empresa || lead.nome}</div>
-        <div style={{ fontSize: 12.5, color: TEXTM, marginTop: 4 }}>🕒 {quando}</div>
-        {info?.local && <div style={{ fontSize: 12.5, color: TEXTM, marginTop: 2 }}>📍 {info.local}</div>}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: TEXTM, marginTop: 4 }}><Clock size={13} aria-hidden /> {quando}</div>
+        {info?.local && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: TEXTM, marginTop: 2 }}><MapPin size={13} aria-hidden /> {info.local}</div>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
           {info?.link && (
-            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>▶ Entrar na reunião</a>
+            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#166534', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
           )}
-          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>📆 Ver na Agenda</button>}
+          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
           <button onClick={onReagendar} style={btnGhost}>Reagendar</button>
         </div>
         {!info?.link && <div style={{ fontSize: 11, color: TEXTM, marginTop: 10 }}>Sem link de reunião. Use &quot;Reagendar&quot; para adicionar o link do Meet/Zoom.</div>}
@@ -1146,7 +1146,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
     <div style={overlay} onClick={onClose}>
       <div style={modal} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>📅 Agendar reunião</h2>
+          <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 18, fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Agendar reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <label style={lbl}>Título<input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
