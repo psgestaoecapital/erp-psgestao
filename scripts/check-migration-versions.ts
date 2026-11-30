@@ -27,6 +27,25 @@ const RE = /^(\d{14})_(.+)\.sql$/
 export type Local = { arquivo: string; version: string; name: string }
 export type LedgerRow = { version: string; name: string | null }
 
+// Sugere uma versão VÁLIDA (14 díg.) para renomear: estritamente > `piso` e <= teto (now+2d, o mesmo limite da Regra
+// 1b), na faixa de segundos `band` (2 díg.) do próprio arquivo. Parte do MAIOR entre agora e o minuto do piso. Devolve
+// null quando nem assim cabe (piso perto demais do teto). Pura e testável. Usada na mensagem "renomeie para <sugestão>"
+// das Regras 1b (futuro) e 3 (abaixo do ledger) — CEO 29/11, consertos #6577/#6595.
+export function sugestaoVersao(piso: string, band: string, agora: Date = new Date()): string | null {
+  const tetoV = new Date(agora.getTime() + 2 * 86400_000).toISOString().replace(/\D/g, '').slice(0, 14)
+  const agoraMin = agora.toISOString().replace(/\D/g, '').slice(0, 12)
+  const pisoMin = piso.slice(0, 12)
+  let min = agoraMin > pisoMin ? agoraMin : pisoMin
+  for (let i = 0; i < 60 * 24 * 3; i++) {
+    const cand = min + band
+    if (cand > piso && cand <= tetoV) return cand
+    if (cand > tetoV) return null
+    const d = new Date(Date.UTC(+min.slice(0, 4), +min.slice(4, 6) - 1, +min.slice(6, 8), +min.slice(8, 10), +min.slice(10, 12)) + 60_000)
+    min = d.toISOString().replace(/\D/g, '').slice(0, 12)
+  }
+  return null
+}
+
 // Regra 2 isolada (pura, testável). Só acusa quando o ledger tem um NOME REAL diferente do arquivo.
 // 95 linhas legadas (07/05–19/06) gravaram a própria versão como name, ou nenhum name: aí o ledger não diz
 // qual migration rodou, e comparar gera falso positivo (1ª execução real, PR #1818). Essas versões seguem
@@ -50,7 +69,7 @@ export function colisoesComLedger(locaisArr: Local[], ledgerRows: LedgerRow[]): 
 // Regra 3 (GUARDIÃO anti-órfã) · migration fora de ordem contra o ledger da main. Pura e testável.
 // Uma migration local AINDA NÃO aplicada cuja versão é MENOR que a maior versão já aplicada faz o
 // `db push --include-all` abortar e travar o deploy em silêncio (órfã 20261104002141, 04/11).
-export function foraDeOrdem(locaisArr: Local[], ledgerRows: LedgerRow[]): string[] {
+export function foraDeOrdem(locaisArr: Local[], ledgerRows: LedgerRow[], agora: Date = new Date()): string[] {
   const aplicadas = new Set<string>()
   let maxVer = ''
   for (const r of ledgerRows) {
@@ -64,7 +83,9 @@ export function foraDeOrdem(locaisArr: Local[], ledgerRows: LedgerRow[]): string
   for (const l of locaisArr) {
     if (aplicadas.has(l.version)) continue // já aplicada na main — não é nova
     if (l.version < maxVer) {
-      problemas.push(`migration ${l.version} (${l.arquivo}) fora de ordem: número anterior à última da main (${maxVer}). Renumere para depois de ${maxVer}.`)
+      const sug = sugestaoVersao(maxVer, l.version.slice(12, 14), agora)
+      const comoRenomear = sug ? `renomeie para ${sug}` : `renomeie para uma versão entre ${maxVer} e now+2d (o piso está perto do teto RD-52 — avise o Eng. Chefe)`
+      problemas.push(`migration ${l.version} (${l.arquivo}) fora de ordem: número anterior à última da main (${maxVer}). ${comoRenomear}.`)
     }
   }
   return problemas
@@ -111,9 +132,14 @@ async function main() {
   // ── Regra 1b · versão com data futura (offline) ────────────────────────────────────────────────
   // Versão muito à frente do relógio "trava" o ledger: toda migration normal depois dela fica MENOR que a última
   // aplicada. Tolerância de 2 dias (a esteira já usa versão do dia seguinte).
-  const limite = new Date(Date.now() + 2 * 86400_000).toISOString().replace(/\D/g, '').slice(0, 14)
+  const agora = new Date()
+  const limite = new Date(agora.getTime() + 2 * 86400_000).toISOString().replace(/\D/g, '').slice(0, 14)
   for (const l of all) {
-    if (l.version > limite) problemas.push(`versão ${l.version} (${l.arquivo}) está no futuro (limite ${limite}) — use o timestamp de agora`)
+    if (l.version > limite) {
+      const sug = sugestaoVersao('', l.version.slice(12, 14), agora) // '' = sem piso: a sugestão é o timestamp de agora na faixa
+      const comoRenomear = sug ? `renomeie para ${sug} (timestamp de agora, mesma faixa de segundos)` : 'use o timestamp de agora'
+      problemas.push(`versão ${l.version} (${l.arquivo}) está no futuro (limite ${limite}, now+2d) — ${comoRenomear}`)
+    }
   }
 
   // ── Regra 1c · aviso de colisão no mesmo minuto (offline, não falha) ─────────────────────────────
@@ -148,7 +174,7 @@ async function main() {
       const r2 = colisoesComLedger(all, rows)
       problemas.push(...r2.problemas)
       // Regra 3 · guardião anti-órfã: migration nova com versão anterior à última da main.
-      problemas.push(...foraDeOrdem(all, rows))
+      problemas.push(...foraDeOrdem(all, rows, agora))
       if (r2.semNomeReal) console.log(`ℹ️  ${r2.semNomeReal} versão(ões) do ledger sem nome real (legado: name = versão) — não comparadas por nome; protegidas pela regra de duplicata.`)
       const orfaos = rows.filter((r) => !porVersao.has(String(r.version))).length
       if (orfaos) console.log(`ℹ️  ${orfaos} versão(ões) no ledger sem arquivo no repo (órfãs — ver CLAUDE.md "reconciliação"; não falha aqui).`)

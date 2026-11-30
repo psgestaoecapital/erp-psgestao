@@ -54,8 +54,23 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
   botoes: { principal_por_area: 1 },
 }
 
+// Override parcial do padrão (banco OU cores do usuário): cada grupo pode vir incompleto. Mantém os tipos honestos —
+// aplicarPadraoUi aceita trocar só algumas cores (ex.: o usuário muda só o fundo) sem exigir o objeto cores inteiro.
+export type UiPadraoOverride = {
+  cores?: Partial<UiPadraoTokens['cores']>
+  semaforo?: Partial<UiPadraoTokens['semaforo']>
+  fontes?: Partial<Omit<UiPadraoTokens['fontes'], 'tamanhos'>> & { tamanhos?: Record<string, number> }
+  espacamento?: number[]
+  larguras?: Partial<UiPadraoTokens['larguras']>
+  raios?: Partial<UiPadraoTokens['raios']>
+  sombra?: string
+  icones?: Partial<UiPadraoTokens['icones']>
+  campos?: Partial<UiPadraoTokens['campos']>
+  botoes?: Partial<UiPadraoTokens['botoes']>
+}
+
 // Mescla raso: usa o que veio do banco e completa os buracos com o default (robusto a tokens parciais).
-function mesclar(base: UiPadraoTokens, over: Partial<UiPadraoTokens> | null | undefined): UiPadraoTokens {
+function mesclar(base: UiPadraoTokens, over: UiPadraoOverride | null | undefined): UiPadraoTokens {
   if (!over || typeof over !== 'object') return base
   return {
     cores: { ...base.cores, ...(over.cores ?? {}) },
@@ -71,8 +86,17 @@ function mesclar(base: UiPadraoTokens, over: Partial<UiPadraoTokens> | null | un
   }
 }
 
+// Monta a cadeia de font-family a partir do nome do token, terminando sempre numa família genérica segura.
+// Cita o nome quando tem espaço/caractere não-identificador (um único family-name válido no CSS).
+function familiaComGenerico(nome: string): string {
+  const limpo = (nome ?? '').trim()
+  if (!limpo) return 'system-ui, sans-serif'
+  const primeiro = /^[a-zA-Z][a-zA-Z0-9-]*$/.test(limpo) ? limpo : `"${limpo.replace(/"/g, '\\"')}"`
+  return `${primeiro}, system-ui, sans-serif`
+}
+
 // Publica os tokens como variáveis CSS --ps-* no <html>. NÃO toca --bg-*/--input-*/--green etc. (namespace isolado).
-export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void {
+export function aplicarPadraoUi(parcial?: UiPadraoOverride | null): void {
   if (typeof document === 'undefined') return
   const t = mesclar(UI_PADRAO_DEFAULT, parcial)
   const root = document.documentElement
@@ -94,9 +118,11 @@ export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void 
   s('--ps-amarelo', t.semaforo.amarelo)
   s('--ps-vermelho', t.semaforo.vermelho)
 
-  // Fontes
-  s('--ps-font-title', t.fontes.titulo)
-  s('--ps-font-body', t.fontes.texto)
+  // Fontes — sempre com família genérica no fim da cadeia: se a fonte nomeada não estiver carregada/instalada
+  // (ex.: Plus Jakarta Sans sem next/font em Windows), o navegador cai em system-ui/sans-serif, nunca no serifado
+  // padrão (Times New Roman). Nome com espaço é citado para ser um único family-name válido. (RD-106, causa raiz nº1)
+  s('--ps-font-title', familiaComGenerico(t.fontes.titulo))
+  s('--ps-font-body', familiaComGenerico(t.fontes.texto))
   Object.entries(t.fontes.tamanhos).forEach(([k, v]) => s(`--ps-fs-${k}`, `${v}px`))
 
   // Espaçamento (escala)
@@ -120,12 +146,35 @@ export function aplicarPadraoUi(parcial?: Partial<UiPadraoTokens> | null): void 
   s('--ps-campo-altura', `${t.campos.altura}px`)
 }
 
+// RD-106 (CEO 28/11) — cores escolhidas pelo usuário (erp_usuario_preferencia.cores), aplicadas POR CIMA do padrão
+// de tela. Fonte não-confiável (jsonb do banco) → whitelist estrita das cores que o usuário pode trocar e validação
+// de hex, para nunca injetar valor arbitrário numa var CSS. Semáforo e cores da marca (documentos) NUNCA entram aqui.
+// Fatia 3b (RD-106) — o conjunto Escuro precisa trocar também superfície do texto/linha/estrutura: por isso a
+// whitelist aceita fundo/superfície/ícone/destaque/gráficos E texto/texto_suave/borda/estrutura. Mesma validação
+// estrita de hex; sem preferência salva, nada muda (fundo branco do banco).
+const HEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+const ehHex = (v: unknown): v is string => typeof v === 'string' && HEX.test(v.trim())
+
+export function sanitizarCoresUsuario(raw: unknown): Partial<UiPadraoTokens['cores']> | null {
+  if (!raw || typeof raw !== 'object') return null
+  const src = raw as Record<string, unknown>
+  const out: Partial<UiPadraoTokens['cores']> = {}
+  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura'] as const) {
+    if (ehHex(src[k])) out[k] = (src[k] as string).trim()
+  }
+  if (Array.isArray(src.graficos)) {
+    const g = src.graficos.filter(ehHex).map((c) => (c as string).trim()).slice(0, 8)
+    if (g.length > 0) out.graficos = g
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 // Lê a RPC vigente (fonte única). Resiliente: RPC ausente/erro → null (o chamador segue nos defaults).
-export async function buscarPadraoUi(): Promise<Partial<UiPadraoTokens> | null> {
+export async function buscarPadraoUi(): Promise<UiPadraoOverride | null> {
   try {
     const { data, error } = await supabase.rpc('fn_ui_padrao_vigente')
     if (error || !data) return null
-    return data as Partial<UiPadraoTokens>
+    return data as UiPadraoOverride
   } catch {
     return null
   }

@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { COLUNAS_EQUIPE, carregarCustosEquipe } from '@/lib/pm/equipeCustos'
+import { COLUNAS_EQUIPE, carregarCustosEquipe, carregarSugestoesFolha, type SugestaoFolha } from '@/lib/pm/equipeCustos'
 import { resumirPrevia, type PapelPrevia } from '@/lib/pm/papelAgencia'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CargaEquipe } from '@/components/pm/CargaEquipe'
@@ -31,6 +31,8 @@ const DESTAQUE = 'var(--ps-destaque)'
 const ESTRUT = 'var(--ps-estrutura)'
 const VERMELHO = 'var(--ps-vermelho)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// competência 'AAAA-MM-DD' -> 'MM/AAAA' (origem visível da sugestão da folha)
+const fmtComp = (c: string | null | undefined) => (c && /^\d{4}-\d{2}/.test(c) ? `${c.slice(5, 7)}/${c.slice(0, 4)}` : '')
 
 type Membro = {
   id: string; company_id: string; user_id: string | null; nome: string; cargo: string | null
@@ -47,6 +49,7 @@ export default function EquipePage() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [podeVer, setPodeVer] = useState(false)
+  const [sugestoesFolha, setSugestoesFolha] = useState<Map<string, SugestaoFolha>>(new Map()) // Z2 item 1: custo/hora da folha por membro
   const [papeis, setPapeis] = useState<{ slug: string; nome: string }[]>([])
   const [papelSel, setPapelSel] = useState('')
   const [previa, setPrevia] = useState<PapelPrevia | null>(null)
@@ -61,11 +64,13 @@ export default function EquipePage() {
   const carregar = async () => {
     if (!empresa) { setMembros([]); setLoading(false); return }
     setLoading(true)
-    const [{ data }, c] = await Promise.all([
+    const [{ data }, c, sug] = await Promise.all([
       supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa).is('excluido_em', null).order('nome'),
       carregarCustosEquipe(supabase, empresa),
+      carregarSugestoesFolha(supabase, empresa),
     ])
     setPodeVer(c.podeVer)
+    setSugestoesFolha(sug)
     setMembros(((data ?? []) as Omit<Membro, 'custo_hora'>[]).map((m) => ({ ...m, custo_hora: c.custos.get(m.id) ?? null })))
     setLoading(false); setVersao((v) => v + 1)
   }
@@ -212,6 +217,12 @@ export default function EquipePage() {
                 {podeVer && <>
                   <div style={{ textAlign: 'right', minWidth: 110 }}>
                     <div style={{ fontWeight: 700, color: m.custo_hora ? TEXTO : VERMELHO }}>{m.custo_hora ? `${brl(Number(m.custo_hora))}/h` : 'sem custo/h'}</div>
+                    {(() => {
+                      const s = sugestoesFolha.get(m.id)
+                      if (!s) return null
+                      const igual = m.custo_hora != null && Math.abs(Number(m.custo_hora) - s.custoHora) < 0.005
+                      return <div style={{ fontSize: 'var(--ps-fs-xs)', color: igual ? TEXTM : DESTAQUE, marginTop: 2 }}>{igual ? 'conforme folha' : `folha: ${brl(s.custoHora)}/h`}</div>
+                    })()}
                   </div>
                   <button onClick={() => { setEdit(m); setCustoHoraTxt(numeroParaMoeda(m.custo_hora)); setPapelSel(''); setPrevia(null) }} style={btnSec}>Editar</button>
                 </>}
@@ -233,6 +244,24 @@ export default function EquipePage() {
               <label style={lbl}><span style={rot}>Custo/hora (R$)<AjudaCampo chave="pm.equipe.custo_hora" /></span><CampoMoeda value={custoHoraTxt} onChange={setCustoHoraTxt} style={inp} placeholder="R$ 0,00" /></label>
               <label style={lbl}><span style={rot}>Jornada (h/dia)<AjudaCampo chave="pm.equipe.jornada" /></span><CampoDecimal value={edit.jornada_horas_dia ?? 8} onChange={(n) => setEdit({ ...edit, jornada_horas_dia: n })} style={inp} placeholder="8" /></label>
             </div>
+            {/* Z2 item (1): custo/hora REAL vindo da folha (salário + encargos ÷ horas), origem visível. */}
+            {edit.id && (() => {
+              const eid = edit?.id
+              if (!eid) return null
+              const s = sugestoesFolha.get(eid)
+              if (!s) return null
+              const jaIgual = Math.abs((moedaParaNumero(custoHoraTxt) ?? 0) - s.custoHora) < 0.005
+              return (
+                <div data-testid="sugestao-folha" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', flexWrap: 'wrap', background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, flex: 1, minWidth: 180 }}>
+                    <span style={rot}>A folha{fmtComp(s.competencia) ? ` de ${fmtComp(s.competencia)}` : ''} indica <strong style={{ color: TEXTO }}>{brl(s.custoHora)}/h</strong> para esta pessoa.<AjudaCampo chave="pm.equipe.custo_folha" /></span>
+                  </span>
+                  {jaIgual
+                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-verde, #2f855a)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={3} aria-hidden /> em uso</span>
+                    : <button type="button" onClick={() => setCustoHoraTxt(numeroParaMoeda(s.custoHora))} style={btnSec}>Usar valor da folha</button>}
+                </div>
+              )
+            })()}
             <label style={{ ...lbl, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <input type="checkbox" checked={edit.ativo ?? true} onChange={(e) => setEdit({ ...edit, ativo: e.target.checked })} /> Ativo<AjudaCampo chave="pm.equipe.ativo" />
             </label>
@@ -340,5 +369,5 @@ const btnSec: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, colo
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 40 }
 const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70, overflow: 'auto' }
-const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 460, marginTop: 40, boxShadow: 'var(--ps-sombra)' }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', marginTop: 40, boxShadow: 'var(--ps-sombra)' }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
