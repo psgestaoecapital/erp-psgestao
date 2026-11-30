@@ -131,7 +131,7 @@ function Hub() {
 
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{cfg.kicker}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
