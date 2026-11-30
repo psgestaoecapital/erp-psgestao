@@ -139,7 +139,7 @@ export default function RentabilidadePage() {
                 descricao="A rentabilidade só aparece quando a empresa tem despesas indiretas lançadas em Contas a pagar (tipo despesa, sem contrato), com conta do plano e data dentro do período. Lance ou classifique essas despesas na Gestão Empresarial para que sejam rateadas entre os clientes."
                 acao={(
                   <div className="flex flex-wrap" style={{ gap: 'var(--ps-space-2)' }}>
-                    <Link href="/dashboard/financeiro/pagar" style={{ background: 'var(--ps-estrutura)', color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
+                    <Link href="/dashboard/financeiro/pagar" style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
                       Ir para Contas a pagar
                     </Link>
                     <Link href="/dashboard/cadastros/plano-contas" style={{ background: 'var(--ps-superficie)', color: 'var(--ps-texto)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, textDecoration: 'none' }}>
