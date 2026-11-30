@@ -165,15 +165,15 @@ export default function ApontamentoPage() {
   return (
     <div className='p-6 max-w-2xl mx-auto space-y-6'>
       <h1 className='text-xl font-bold'>Apontamento de Produção — Bovinos</h1>
-      {msg && <div className={'p-3 rounded text-sm '+(msg.startsWith('✓')?'bg-green-50 text-green-800':'bg-red-50 text-red-800')}>{msg}</div>}
+      {msg && <div className='p-3 rounded text-sm' style={{ background: msg.startsWith('✓') ? 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' : 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: msg.startsWith('✓') ? 'var(--ps-verde)' : 'var(--ps-vermelho)' }}>{msg}</div>}
 
       {semEmpresa && (
-        <div className='p-3 rounded text-sm bg-amber-50 text-amber-800'>
+        <div className='p-3 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-texto)' }}>
           Escolha uma <strong>empresa específica</strong> no seletor de empresa, no topo da tela, para apontar a produção (não funciona no consolidado nem em grupo).
         </div>
       )}
       {semUnidade && (
-        <div className='p-4 rounded text-sm bg-amber-50 text-amber-900 space-y-3'>
+        <div className='p-4 rounded text-sm space-y-3' style={{ background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-texto)' }}>
           <div className='space-y-1'>
             <div className='font-medium'>Nenhuma unidade/planta cadastrada nesta empresa.</div>
             <div>O apontamento é sempre por unidade (planta/frigorífico). Cadastre a primeira unidade abaixo para liberar o apontamento de produção.</div>
@@ -186,10 +186,11 @@ export default function ApontamentoPage() {
                 onChange={e => setNovaUnidadeNome(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); criarUnidade() } }}
                 placeholder='Ex.: Planta Matriz — Abate'
-                className='w-full border rounded px-3 py-2 text-sm bg-white' />
+                className='w-full border rounded px-3 py-2 text-sm bg-background' />
             </label>
             <button type='button' onClick={criarUnidade} disabled={criandoUnidade || !novaUnidadeNome.trim()}
-              className='rounded px-4 py-2 text-sm font-medium bg-amber-700 text-white disabled:opacity-50'>
+              style={{ background: 'var(--ps-amarelo)', color: 'var(--ps-contraste)' }}
+              className='rounded px-4 py-2 text-sm font-medium disabled:opacity-50'>
               {criandoUnidade ? 'Cadastrando…' : 'Cadastrar unidade'}
             </button>
           </div>
