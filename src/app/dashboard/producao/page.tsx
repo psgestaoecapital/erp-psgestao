@@ -29,6 +29,10 @@ const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
 const GREEN    = 'var(--ps-verde, #1F5A1F)'
 const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
 const RED      = 'var(--ps-vermelho, #7A1F1F)'
+// Tinta de aviso derivada do token (RD-106, padrão color-mix do #6693): sem cor cravada —
+// acompanha a Aparência do usuário e o modo escuro.
+const AVISO_BG    = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
+const AVISO_BORDA = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -646,7 +650,7 @@ function ProducaoPageInner() {
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
             {previaContratado && (
-              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: `1px solid #E7C96A`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 12.5 }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
                 <AjudaCampo chave="pm.producao.alerta_contratado" />
@@ -660,7 +664,7 @@ function ProducaoPageInner() {
                 style={{ ...inp, fontSize: 15, resize: 'vertical' }} />
             </label>
             {dataNoTitulo((form.titulo as string) ?? '') && (
-              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
+              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5 }}>
                 <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
                 <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
               </div>
@@ -673,13 +677,13 @@ function ProducaoPageInner() {
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
             </div>
           )}
           {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
-            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#FFF7E3', border: '1px solid #E7C96A', borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
+            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 12.5, marginTop: 8 }}>
               <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
               <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
             </div>
@@ -1423,7 +1427,7 @@ const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
 const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
 const contratoChip: CSSProperties = {
   display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
-  background: '#FAEEDA', color: '#7A5A0F', fontWeight: 600,
+  background: AVISO_BG, color: YELLOW, fontWeight: 600,
 }
 const hintBox: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
