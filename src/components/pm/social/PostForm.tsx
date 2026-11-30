@@ -9,10 +9,13 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { supabase } from "@/lib/supabase";
 import { STATUS_POST, dataBR, deInputLocal, paraInputLocal, prazoDoPost, redesInvalidas, type StatusPost } from "@/lib/pm/social";
 
+export type LegendaRede = { texto: string; hashtags: string };
 export type Post = {
   id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string | null; redes: string[];
   servico_id: string | null; arte: string | null; texto_arte: string | null; legenda: string | null; hashtags: string | null;
   responsavel_id: string | null; status: StatusPost; job_id: string | null; ordem: number;
+  // legendas por rede geradas pela IA (PRIORIDADE 04/07 · fatia 2): ficam salvas no post para não se perderem ao fechar
+  legendas_por_rede?: Record<string, LegendaRede> | null;
 };
 export type Opcao = { valor: string; rotulo: string };
 export type Peca = { id: string; nome: string; antecedencia_dias: number | null };
@@ -22,7 +25,7 @@ export type PostRascunho = Omit<Post, "id" | "planejamento_id" | "cliente_id" | 
 const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2.5 text-[14px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
 const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
 
-export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada" });
+export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada", legendas_por_rede: null });
 
 export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyId, clienteId, onCancelar, onSalvar, onGerarJob }: {
   inicial: PostRascunho; redes: Opcao[]; pecas: Peca[]; usuarios: Usuario[]; busy: boolean; erro: string | null;
@@ -35,8 +38,8 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   const [f, setF] = useState<PostRascunho>(inicial);
   // Gerar legenda por rede (PRIORIDADE 04/07): a IA escreve chamada + hashtags no tom de voz do kit da marca, por rede.
   // Fica em estado próprio (não mexe no post até a pessoa clicar "Usar nesta legenda") e é editável antes da aprovação.
-  type LegendaRede = { texto: string; hashtags: string };
-  const [legGer, setLegGer] = useState<Record<string, LegendaRede>>({});
+  // Fatia 2: as legendas geradas ficam SALVAS no post (coluna legendas_por_rede), então iniciam com o que já tinha.
+  const [legGer, setLegGer] = useState<Record<string, LegendaRede>>(inicial.legendas_por_rede ?? {});
   const [gerando, setGerando] = useState(false);
   const [avisoLeg, setAvisoLeg] = useState<string | null>(null);
   const podeGerarLegenda = !!companyId && !!clienteId && f.redes.length > 0 && f.assunto.trim().length > 0;
@@ -201,7 +204,7 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               Gerar job{alterado ? " (salve antes)" : ""}
             </button>
           )}
-          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim() })} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
+          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim(), legendas_por_rede: Object.keys(legGer).length ? legGer : (f.legendas_por_rede ?? null) })} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
         </div>
       </div>
     </div>
