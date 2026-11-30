@@ -238,19 +238,49 @@ estado_main() {
 
 # (a2) Deadlock do deploy vermelho (Eng. Chefe 14/10, #2542): o deploy-migrations da main quebrou numa migration; a PR que a
 # CONSERTA também tem migration e esperaria o deploy ficar verde — que só fica verde com ela. Exceção estreita: a main está
-# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que o
-# commit do run vermelho trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que um
+# commit do STREAK VERMELHO trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+#
+# CORREÇÃO DO DEADLOCK (code-desenvolvedor-3, 29/11, incidente #6508/#6545): antes exigíamos que o arquivo estivesse no
+# commit do ÚLTIMO run do deploy. Quando a main AVANÇA (outras PRs entram por cima) enquanto o deploy fica vermelho, o
+# commit do último run já não tem mais a migration que quebrou — ela foi trazida por um commit ANTERIOR do streak. Aí o
+# conserto autorizado+verde nunca entrava (tratado como "migration esperando a main") e TRAVAVA toda a fila de migrations.
+# Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
+# arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
-  local n=$1 r st conc hsha mods quebrados f
+  local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
   r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
-  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | "\(.status) \(.filename)"')
+  # arquivos de migration tocados pela PR, em TSV: status <TAB> filename <TAB> previous_filename <TAB> changes
+  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | [.status, .filename, (.previous_filename // ""), (.changes // 0)] | @tsv')
   [ -n "$mods" ] || { echo 0; return; }
-  grep -qv '^modified ' <<< "$mods" && { echo 0; return; }
-  quebrados=$(api "repos/$REPO/commits/$hsha" --jq '.files[].filename')
-  while read -r _ f; do
-    grep -qxF "$f" <<< "$quebrados" || { echo 0; return; }
+  # Só é conserto do deploy quando a PR SÓ toca migration MODIFICADA (conteúdo) ou RENOMEADA PURA (0 linhas alteradas,
+  # git diff -M sem mudança de conteúdo — Eng. Chefe 29/11, caso #6585/#6592). Add/delete, ou rename COM mudança de
+  # conteúdo, NÃO entram por esta via rápida: seguem a regra normal (esperam a main/@pos).
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    case "$status" in
+      modified) ;;
+      renamed) [ "${changes:-0}" = 0 ] || { echo 0; return; } ;;
+      *) echo 0; return ;;
+    esac
+  done <<< "$mods"
+  # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
+  quebrados=$(
+    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
+                   --jq '.workflow_runs[] | select(.status=="completed") | "\(.conclusion) \(.head_sha)"' \
+                 | awk '$1=="success"{exit} $1=="failure"{print $2}'); do
+      api "repos/$REPO/commits/$rid" --jq '.files[].filename'
+    done | sort -u
+  )
+  [ -n "$quebrados" ] || { echo 0; return; }
+  # Cada arquivo tocado tem de pertencer ao streak vermelho: a MODIFICADA pelo nome ATUAL; a RENOMEADA PURA pelo nome
+  # ORIGINAL (previous_filename) — é o arquivo que quebrou o deploy, agora só renomeado para uma versão válida.
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    if [ "$status" = renamed ]; then alvo=$prev; else alvo=$filename; fi
+    grep -qxF "$alvo" <<< "$quebrados" || { echo 0; return; }
   done <<< "$mods"
   echo 1
 }
@@ -760,18 +790,32 @@ fila=$(while read -r linha; do
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
 # (CEO: "sem trava nenhuma; reauditamos depois") — só as travas ESTRUTURAIS ficam (gates/build/deploy).
 _hub=''; for hn in $fila; do jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
+# PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
+# aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
+# Só reordena. (PR já na frente por 'hub' não reconta aqui.)
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_hub $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
 
-# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC)
+# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
+# TETO RD-52 (CEO 29/11, consertos #6577/#6595): a versão escolhida NUNCA pode passar do limite do check:migrations
+# (now+2d). Se o piso (última da main) já está perto/acima do teto, não dá para gerar versão válida — devolve vazio
+# (status 1) e quem chama RECUSA com aviso, em vez de gerar versão no futuro que trava o deploy-migrations.
 proxima_versao() {
-  local piso=$1 ss=$2 t cand
-  t=$(date -u +%s)
+  local piso=$1 ss=$2 t cand limite now piso_epoch
+  limite=$(date -u -d '+2 days' +%Y%m%d%H%M%S)
+  now=$(date -u +%s)
+  # começa no MAIOR entre agora e o instante do piso, para não iterar minuto a minuto desde agora quando o piso está no
+  # futuro (o teto abaixo encerra em O(1) nesse caso, em vez de varrer meses de minutos).
+  piso_epoch=$(date -u -d "${piso:0:4}-${piso:4:2}-${piso:6:2} ${piso:8:2}:${piso:10:2}:${piso:12:2}" +%s 2> /dev/null || echo "$now")
+  t=$(( now > piso_epoch ? now : piso_epoch ))
   while :; do
     cand="$(date -u -d "@$t" +%Y%m%d%H%M)$ss"
+    [ "$cand" -gt "$limite" ] && return 1   # passaria do teto now+2d antes de superar o piso: não há versão válida
     [ "$cand" -gt "$piso" ] && break
     t=$((t + 60))
   done
@@ -800,7 +844,8 @@ renumerar_migrations() {
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}; rest=${f:15}
-    novo=$(proxima_versao "$piso" "${v:12:2}"); piso=$novo
+    novo=$(proxima_versao "$piso" "${v:12:2}") || { log "#$n: NÃO renumero — piso $piso perto do teto RD-52 (now+2d); versão válida não cabe. Recuso e aviso em vez de gerar versão no futuro (consertos #6577/#6595)."; return 1; }
+    piso=$novo
     c=$(api "repos/$REPO/contents/supabase/migrations/$f?ref=$head") || return 1
     fsha=$(jq -r .sha <<< "$c")   # sha do BLOB: o conteúdo não muda, só o nome do arquivo
     { [ -n "$fsha" ] && [ "$fsha" != null ]; } || return 1
@@ -861,12 +906,15 @@ merges=0
 # O @pos-migration da main roda uma vez para o lote. LOTE_MIG_MAX=1 desliga (comportamento antigo).
 # ESCALA NO ADITIVO, CAUTELA NO CRÍTICO (CEO 23/10): o teto geral do lote (LOTE_MIG_MAX) sobe para drenar o backlog de
 # migrations ADITIVAS mais rápido; a migration CRÍTICA (via revisada) tem um teto PRÓPRIO (LOTE_MIG_CRIT_MAX).
-# LOTE DE CRÍTICAS (CEO 01/11): a fila crítica chegou a 44 com vazão de 2-3/h (cada crítica saía sozinha e esperava ~20 min
-# de @pos). O CEO aprovou batelar até LOTE_MIG_CRIT_MAX=5 migrations CRÍTICAS num MESMO @pos. CARVE-OUT: as categorias
-# perigosas demais (NR-36, fiscal, financeiro de cliente, RLS/permissão/LGPD) e qualquer conserto-main continuam SOZINHAS
-# (1 por @pos) — classificador critica-solo.ts, viés de segurança (dúvida → SOLO). Se o @pos do lote falhar, o guardião
-# (gilberto-esteira) BISSECTA: reverte metade, roda o @pos, repete até isolar a PR culpada, reverte só ela e republica as
-# inocentes (procedimento no AGENTS.md / PROTOCOLO DE MAIN VERMELHA). LOTE_MIG_CRIT_MAX=1 volta ao comportamento antigo.
+# LOTE DE CRÍTICAS (CEO 01/11; teto revisto p/ 10 em CEO 25/11): a fila crítica chegou a 44 com vazão de 2-3/h (cada
+# crítica saía sozinha e esperava ~20 min de @pos). O CEO aprovou batelar até LOTE_MIG_CRIT_MAX migrations CRÍTICAS
+# BATELÁVEIS (não-SOLO) num MESMO @pos — padrão subiu de 5 para 10 (item B, CEO 25/11), para drenar o backlog crítico
+# mais rápido. CARVE-OUT: as categorias perigosas demais (NR-36, fiscal, financeiro de cliente, RLS/permissão/LGPD) e
+# qualquer conserto-main continuam SOZINHAS (1 por @pos) — classificador critica-solo.ts, viés de segurança (dúvida →
+# SOLO). Se o @pos do lote falhar, o guardião (gilberto-esteira) BISSECTA: reverte metade, roda o @pos, repete até isolar
+# a PR culpada, reverte só ela e republica as inocentes (procedimento no AGENTS.md / PROTOCOLO DE MAIN VERMELHA). Com 10,
+# o pior caso da bissecção são ~4 rodadas de @pos para isolar a culpada (ceil(log2(10))). LOTE_MIG_CRIT_MAX=1 volta ao
+# comportamento antigo (1 crítica por @pos).
 # SO-DEMO (CEO 21/11 20:18): migration que SÓ mexe em empresa DEMO (toda escrita guardada por is_demo=true / ids
 # b0700000-…) NÃO deve publicar SOZINHA só por cair no carve-out do critica-solo (travava a fila, 1 por @pos de ~45 min).
 # O gilberto-revisor, DEPOIS de PROVAR na revisão profunda a guarda is_demo e a ausência de DDL de estrutura, põe a label
@@ -875,7 +923,7 @@ merges=0
 # com a label, mantém SOLO se o conteúdo toca risco máximo que is_demo não cobre (fiscal/NR-36/RLS/LGPD/Wealth-CVM) ou faz
 # DDL de estrutura em objeto existente. Gate: check-fila-lote-critico.ts.
 LOTE_MIG_MAX=${LOTE_MIG_MAX:-6}
-LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-5}
+LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-10}   # item B (CEO 25/11): era 5; sobe p/ 10 (só críticas BATELÁVEIS; SOLO segue 1 por @pos)
 lote_mig_n=0; lote_mig_crit_n=0; lote_mig_sqls=()
 # Eng. Chefe 11/11: PISO de versão RESERVADO na rodada. A renumeração automática calcula a versão nova a partir da
 # última da MAIN, mas a main NÃO reflete as versões que a própria rodada já atribuiu aos ramos de outras PRs. Logo duas
@@ -909,7 +957,7 @@ for n in $fila; do
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
 
-  com_migration=0; so_docs=0; n_critica=0
+  com_migration=0; so_docs=0; n_critica=0; autoriz_cache=''   # autoriz_cache (A, CEO 25/11): autorização calculada uma vez, reusada na via revisada (c)
   # VIA EXPRESSA DO HUB (CEO 23/10): label 'hub' = via rápida + lote aditivo, sem revisor nem serialização de crítica
   # ("sem trava nenhuma; reauditamos depois"). Só as travas estruturais ficam (deploy_travado, gates, build, independência).
   n_hub=0; jq -e '.labels | map(.name) | index("hub")' <<< "$pj" > /dev/null 2>&1 && n_hub=1
@@ -939,6 +987,25 @@ for n in $fila; do
       if [ -s "$TMPF/mig/$n.sql" ] && [ "$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/migracao-catalogo.ts" "$TMPF/mig/$n.sql" 2> /dev/null | jq -r '.catalogo // false' 2> /dev/null)" = true ]; then
         n_critica=0
         log "#$n: etiqueta $SENSIVEL (tela), mas a migration só grava catálogo de ajuda/metadado — ADITIVA p/ serialização do @pos (segue via revisada p/ a tela)"
+      fi
+    fi
+    # (A, CEO 25/11) "precisa de revisão" ≠ "migration crítica": a etiqueta $SENSIVEL vem de TELA/cálculo/área crítica, mas
+    # a SERIALIZAÇÃO do @pos só precisa acontecer quando a MIGRATION é crítica. Para PR com MERGE AUTORIZADO VÁLIDO
+    # (o revisor já olhou), a serialização é decidida pelo CONTEÚDO da migration (migracao-criticidade.ts → migracaoCritica,
+    # a MESMA regra da etiqueta, + rede do dinheiro): migration ADITIVA (CREATE novo, CREATE OR REPLACE de função sem tocar
+    # tabela crítica, GRANT/REVOKE, índice, FK, catálogo) batela como aditiva (gate = deploy verde, não espera o @pos);
+    # DML/ALTER/DROP em objeto existente, RLS/policy existente, CREATE OR REPLACE VIEW, movimento de dinheiro → continua
+    # crítica. VIÉS DE SEGURANÇA: sem autorização, SQL ilegível/sem conteúdo, ou saída não-"false" → fica crítica. A
+    # autorização é cacheada (autoriz_cache) e reusada na via revisada (c) — sem 2ª chamada à API/git.
+    if [ "$n_critica" = 1 ]; then
+      [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
+      autoriz_cache=$(autorizacao "$n")
+      # conserto-main é SEMPRE crítico e SOLO (tratado pela etiqueta no bloco de SOLO abaixo): NUNCA rebaixa, mesmo autorizado.
+      if [ "$autoriz_cache" = ok ] && [ -s "$TMPF/mig/$n.sql" ] \
+         && ! jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1 \
+         && [ "$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/migracao-criticidade.ts" "$TMPF/mig/$n.sql" 2> /dev/null | jq -r 'if .critica == false then "nao" else "sim" end' 2> /dev/null)" = nao ]; then
+        n_critica=0
+        log "#$n: autorizada e migration ADITIVA pelo conteúdo (migracaoCritica) — batela como aditiva, não serializa o @pos (segue via revisada p/ a tela)"
       fi
     fi
     # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
@@ -1024,7 +1091,7 @@ for n in $fila; do
 
   # (c) sensível → autorização pelo conteúdo
   if [ "$via" = revisada ]; then
-    a=$(autorizacao "$n")
+    a=${autoriz_cache:-$(autorizacao "$n")}   # (A) reusa a autorização já calculada no bloco de criticidade (sem 2ª chamada)
     [ "$a" = ok ] || { tirar_da_fila "$n" "${a#vermelho:}" "$sha"; continue; }
     log "#$n: autorização do gilberto-revisor confere com o conteúdo (patch-id)"
   fi
