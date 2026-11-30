@@ -94,7 +94,7 @@ export function TabelaRankingBI<T>({
   }
 
   const cabCor = 'var(--ps-texto-suave, #6B5D50)'
-  const alinhar = (a?: 'inicio' | 'fim') => (a === 'fim' ? 'right' : 'left') as const
+  const alinhar = (a?: 'inicio' | 'fim'): 'left' | 'right' => (a === 'fim' ? 'right' : 'left')
 
   return (
     <div
