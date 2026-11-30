@@ -16,6 +16,7 @@ import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { CardGrafico } from '@/components/comum/CardGrafico'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
+import Link from 'next/link'
 
 const ROTA = '/dashboard/pm/rentabilidade'
 const TEXTM = 'var(--ps-texto-suave)'
@@ -25,6 +26,9 @@ const FONTE_EIXO = 12 // SVG do recharts precisa de número; não é texto de te
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: number) => (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
+// Células da tabela "Receita por entrega" — tokens --ps-* (RD-106, sem hex/fonte solta).
+const th = (alinhar: 'left' | 'right' = 'left'): CSSProperties => ({ textAlign: alinhar, padding: 'var(--ps-space-2) var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: TEXTM, whiteSpace: 'nowrap' })
+const td = (alinhar: 'left' | 'right' = 'left'): CSSProperties => ({ textAlign: alinhar, padding: 'var(--ps-space-2) var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' })
 
 type ClienteMargem = {
   cliente_id: string
