@@ -189,3 +189,24 @@ REVOKE EXECUTE ON FUNCTION public.fn_pm_pi_listar(uuid)              FROM anon, 
 GRANT  EXECUTE ON FUNCTION public.fn_pm_pi_salvar(uuid, jsonb, uuid) TO authenticated, service_role;
 GRANT  EXECUTE ON FUNCTION public.fn_pm_pi_excluir(uuid)             TO authenticated, service_role;
 GRANT  EXECUTE ON FUNCTION public.fn_pm_pi_listar(uuid)              TO authenticated, service_role;
+
+-- RD-95: "?" de cada campo da tela /dashboard/pm/midia (cadastro do PI). Idempotente.
+INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
+VALUES
+ ('pm.midia.pi','/dashboard/pm/midia','Mídia (PI)','Pedido de inserção','A lista dos PIs da agência. Cada PI é um pedido de veiculação num veículo, com valores e período.','Organiza a compra de mídia por veículo e campanha. Nesta etapa é só o cadastro; a autorização que gera o título a pagar vem depois.','PI-0001 · Portal Exemplo · outubro.','Confundir PI com proposta ao cliente: o PI é a compra de mídia no veículo.','pm',1,'publicado'),
+ ('pm.midia.pi.veiculo','/dashboard/pm/midia','PI','Veículo','O meio onde a mídia será veiculada: emissora, portal, rádio, OOH.','Identifica para quem a agência compra a inserção.','Portal G1; Rádio Jovem Pan; TV local.','Escrever o formato ("banner") no lugar do veículo.','pm',2,'publicado'),
+ ('pm.midia.pi.praca','/dashboard/pm/midia','PI','Praça','A cidade ou o mercado onde a mídia roda.','Separa a mesma campanha por região.','São Paulo capital; Interior SP.','Deixar vazio quando a negociação é por praça.','pm',3,'publicado'),
+ ('pm.midia.pi.formato','/dashboard/pm/midia','PI','Formato','O formato ou a inserção contratada.','Descreve o que foi comprado no veículo.','Spot 30"; Banner 300x250; Página dupla.','Misturar vários formatos num só PI quando têm valores diferentes.','pm',4,'publicado'),
+ ('pm.midia.pi.periodo_inicio','/dashboard/pm/midia','PI','Início','O primeiro dia da veiculação.','Define o período da inserção.','01/10/2026.','Pôr a data do pedido em vez do início da veiculação.','pm',5,'publicado'),
+ ('pm.midia.pi.periodo_fim','/dashboard/pm/midia','PI','Fim','O último dia da veiculação (não pode ser antes do início).','Fecha o período da inserção.','31/10/2026.','Fim anterior ao início — o sistema recusa.','pm',6,'publicado'),
+ ('pm.midia.pi.valor_bruto','/dashboard/pm/midia','PI','Valor bruto','O valor de tabela do veículo, antes do desconto.','Base do cálculo do líquido e da comissão.','10.000,00.','Já informar o líquido no bruto.','pm',7,'publicado'),
+ ('pm.midia.pi.valor_desconto','/dashboard/pm/midia','PI','Desconto','O desconto negociado com o veículo, em R$.','Abate do bruto para chegar ao líquido.','2.000,00.','Informar o desconto em % neste campo (é em R$).','pm',8,'publicado'),
+ ('pm.midia.pi.valor_comissao','/dashboard/pm/midia','PI','Comissão de agência','A comissão da agência (BV) sobre a compra, em R$.','Registra o ganho da agência na mídia.','1.600,00.','Esquecer a comissão quando o veículo a repassa.','pm',9,'publicado'),
+ ('pm.midia.pi.valor_liquido','/dashboard/pm/midia','PI','Valor líquido','O valor a pagar ao veículo (bruto menos desconto).','É o valor que vira título a pagar quando o PI for autorizado (etapa seguinte).','8.000,00.','Informar valor negativo.','pm',10,'publicado'),
+ ('pm.midia.pi.cliente','/dashboard/pm/midia','PI','Cliente','O cliente da agência para quem a mídia é comprada.','Liga o PI ao cliente para o resultado por cliente.','Café Serra Azul.','Deixar sem cliente quando a mídia é de um cliente específico.','pm',11,'publicado'),
+ ('pm.midia.pi.campanha','/dashboard/pm/midia','PI','Campanha','A campanha a que a inserção pertence (opcional).','Agrupa custo e resultado por campanha.','Outubro Rosa.','—','pm',12,'publicado'),
+ ('pm.midia.pi.job','/dashboard/pm/midia','PI','Job','O job de produção ligado a esta inserção (opcional).','Permite levar o custo da mídia à margem do job depois.','Job 24150 · spot de rádio.','—','pm',13,'publicado'),
+ ('pm.midia.pi.observacao','/dashboard/pm/midia','PI','Observações','Combinados da negociação, condições, o que lembrar.','Contexto para quem autoriza e paga.','Bônus de 2 inserções; faturar em 2 parcelas.','Pôr aqui valores que têm campo próprio.','pm',14,'publicado'),
+ ('pm.midia.pi.novo','/dashboard/pm/midia','PI','Novo PI','Abre o formulário para cadastrar um novo pedido de inserção.','Cria o PI com os campos das Normas-Padrão.','—','—','pm',15,'publicado'),
+ ('pm.midia.pi.excluir','/dashboard/pm/midia','PI','Excluir','Remove o PI (exclusão rastreável — fica o histórico).','Tira da lista um PI cadastrado por engano.','—','Excluir um PI já autorizado — trate a autorização antes (etapa seguinte).','pm',16,'publicado')
+ON CONFLICT (chave) DO NOTHING;
