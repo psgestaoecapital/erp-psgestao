@@ -16,6 +16,7 @@ import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
 import { FaixaKpi } from "@/components/comum/FaixaKpi";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
+import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
   STATUS_PLANEJAMENTO, dataBR, hojeSP, inicioDoMes, mensagemErro, quandoBR, rotuloMes, siglaRede, statusPlanejamento, statusPost,
   type StatusPlanejamento,
@@ -287,6 +288,7 @@ export default function PlanejamentoPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <SocialNav ativo="planejamento" />
+            <RascunhoProximoMes empresa={empresa} onCriado={() => void carregar()} />
             <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
           </div>
         </header>
