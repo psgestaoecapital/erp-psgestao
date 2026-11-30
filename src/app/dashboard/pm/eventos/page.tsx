@@ -19,6 +19,7 @@ const ROTA = '/dashboard/pm/eventos'
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
 const ESPRESSO = 'var(--ps-estrutura)'; const OFFWHITE = 'var(--ps-fundo)'; const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'
+const SUPERF = 'var(--ps-superficie)' // RD-106: superfície branca pelo token (de-hex)
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBR = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
 
@@ -288,7 +289,7 @@ export default function EventosPage() {
           <Kpi l="Saldo" v={brl(kpiSaldo)} cor={kpiSaldo < 0 ? RED : GREEN} chave="pm.eventos.kpi_saldo" />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 10 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 10 }}>
           <Filtro label="Cliente" chave="pm.eventos.filtro_cliente">
             <select value={fCliente} onChange={(e) => setFCliente(e.target.value)} style={inp} data-testid="evento-filtro-cliente">
               <option value="">Todos</option>{clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -304,9 +305,9 @@ export default function EventosPage() {
         </div>
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
+          : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SUPERF, border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
           : (
-            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: '#fff' }}>
+            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: SUPERF }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
                 <thead style={{ background: OFFWHITE }}><tr><Th chave="pm.eventos.campo_nome">Evento</Th><Th chave="pm.eventos.campo_cliente">Cliente</Th><Th chave="pm.eventos.campo_data_inicio">Início</Th><Th chave="pm.eventos.campo_orcamento">Previsto</Th><Th chave="pm.eventos.col_realizado">Realizado</Th><Th chave="pm.eventos.col_saldo">Saldo / %</Th><Th chave="pm.eventos.campo_status">Status</Th><Th chave="pm.eventos.col_acoes">Ações</Th></tr></thead>
                 <tbody>
@@ -509,7 +510,7 @@ export default function EventosPage() {
                 : (
                   <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, marginTop: 6, overflow: 'hidden' }}>
                     {checklist.map((c) => (
-                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}`, background: c.concluido ? '#F6FAF4' : '#fff' }} data-testid={`evento-chk-${c.id}`}>
+                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}`, background: c.concluido ? 'color-mix(in srgb, var(--ps-verde) 8%, var(--ps-superficie))' : SUPERF }} data-testid={`evento-chk-${c.id}`}>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                           <input type="checkbox" checked={c.concluido} disabled={busy} onChange={() => void toggleChk(c)} aria-label={`Concluir ${c.descricao}`} data-testid={`evento-chk-toggle-${c.id}`} style={{ width: 18, height: 18, accentColor: GREEN, cursor: 'pointer' }} />
                           <AjudaCampo chave="pm.eventos.chk_concluido" rota={ROTA} />
@@ -599,17 +600,17 @@ function Filtro({ label, chave, children }: { label: string; chave: string; chil
   </label>
 }
 function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
+  return <div style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
     <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
     <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
   </div>
 }
 function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESPRESSO, ...style }}>{children}</td> }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
-const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: SUPERF, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '9px 10px', fontSize: 14, marginTop: 4, boxSizing: 'border-box', minHeight: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 70 }
-const modalBox: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: SUPERF, padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 70 }
+const modalBox: CSSProperties = { background: SUPERF, borderRadius: 16, padding: 20, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
