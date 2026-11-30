@@ -142,7 +142,7 @@ export default function HubComercialPage() {
               <Card titulo="Novos contratos (mês)" valor={String(m.novosContratos)} sub={brl(m.novosContratosR) + '/mês'} cor={GREEN} ajuda="pm.comercial.kpi_contratos" />
             </div>
 
-            <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
+            <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
               <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, marginBottom: 10, display: 'inline-flex', alignItems: 'center' }}>Funil de leads<AjudaCampo chave="pm.comercial.funil" /></div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {m.funil.map((e) => (
@@ -209,7 +209,7 @@ function Card({ titulo, valor, sub, href, cor, ajuda }: { titulo: string; valor:
     </>
   )
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '14px 16px', height: '100%' }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '14px 16px', height: '100%' }}>
       <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
       {href ? <Link href={href} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{corpoClicavel}</Link> : corpoClicavel}
     </div>
@@ -218,7 +218,7 @@ function Card({ titulo, valor, sub, href, cor, ajuda }: { titulo: string; valor:
 
 function Painel({ titulo, ajuda, verTodos, verLabel, children }: { titulo: string; ajuda: string; verTodos: string; verLabel: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{titulo}<AjudaCampo chave={ajuda} /></div>
         <Link href={verTodos} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }}>{verLabel}</Link>
@@ -245,5 +245,5 @@ const linha: CSSProperties = { borderTop: `1px solid ${BORDA}` }
 const acao: CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, textDecoration: 'underline' }
 const badge: CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-superficie)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
