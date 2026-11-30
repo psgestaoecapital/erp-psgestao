@@ -373,7 +373,7 @@ function Casca({ children }: { children: React.ReactNode }) {
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Custos</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Custos do posto</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 28, fontWeight: 700, color: ESP, margin: '4px 0 0' }}>Custos do posto</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Os custos mensais de cada posto (mão de obra, energia, água, vapor, frio, ar, gás, manutenção, depreciação, outros) e as horas de operação — a base do custo por hora e do custo por kg do produto final.</p>
           {/* Sub-navegação das telas de Produtividade: esta (Custos do posto) é drill-down de Postos. */}
           <nav aria-label="Seções de Produtividade" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
