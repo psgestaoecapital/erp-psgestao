@@ -55,8 +55,10 @@ const CONJUNTOS: Conjunto[] = [
   },
 ]
 
-const CHAVES: (keyof CoresTela)[] = ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura']
-const VAR: Record<keyof CoresTela, string> = {
+// Chaves de cor escalar (um valor por variável CSS). 'graficos' é um array de séries e não entra aqui.
+type ChaveCor = Exclude<keyof CoresTela, 'graficos'>
+const CHAVES: ChaveCor[] = ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura']
+const VAR: Record<ChaveCor, string> = {
   fundo: '--ps-fundo', superficie: '--ps-superficie', icone: '--ps-icone', destaque: '--ps-destaque',
   texto: '--ps-texto', texto_suave: '--ps-texto-suave', borda: '--ps-borda', estrutura: '--ps-estrutura',
 }
