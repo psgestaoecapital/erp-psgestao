@@ -55,6 +55,7 @@ interface Parametros {
   custo_hora_manual: number | null
   modelo_atendimento?: 'tablet' | 'centralizado'   // #135
   modo_baixa_estoque?: 'faturamento' | 'baixar_estoque'   // #9726 · quando a baixa de estoque acontece
+  trabalha_com_aprovacao?: boolean   // #ajuste3 · só centralizado: OS passa (ou não) pela aprovação do cliente
 }
 
 interface DetalheCusto { categoria: string; rotulo: string; valor: number; pct?: number }
@@ -125,7 +126,7 @@ export default function TemparioPage() {
         .eq('company_id', companyIdAtiva).eq('excluida', false)
         .order('categoria', { ascending: true }).order('nome', { ascending: true }).limit(500),
       supabase.from('erp_oficina_parametros')
-        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque')
+        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque, trabalha_com_aprovacao')
         .eq('company_id', companyIdAtiva).maybeSingle(),
     ])
     if (e1) setErro(erroAmigavel(e1, 'Não foi possível carregar os serviços. Tente de novo.'))
@@ -133,7 +134,7 @@ export default function TemparioPage() {
     setParams((par as Parametros) ?? {
       company_id: companyIdAtiva, horas_produtivas_mes: 160,
       margem_alvo_mao_obra_pct: 30, margem_alvo_peca_pct: 40, custo_hora_manual: null, modelo_atendimento: 'tablet',
-      modo_baixa_estoque: 'faturamento',
+      modo_baixa_estoque: 'faturamento', trabalha_com_aprovacao: true,
     })
     // PASSO 2 · custo homem-hora automático dos custos reais de GE
     const { data: ch } = await supabase.rpc('fn_oficina_custo_hora', { p_company_id: companyIdAtiva })
@@ -526,6 +527,7 @@ function ModalParametros({
   const [custoManual, setCustoManual] = useState(params.custo_hora_manual != null ? String(params.custo_hora_manual) : '')
   const [modelo, setModelo] = useState<'tablet' | 'centralizado'>(params.modelo_atendimento === 'centralizado' ? 'centralizado' : 'tablet')
   const [modoBaixa, setModoBaixa] = useState<'faturamento' | 'baixar_estoque'>(params.modo_baixa_estoque === 'baixar_estoque' ? 'baixar_estoque' : 'faturamento')
+  const [trabalhaAprov, setTrabalhaAprov] = useState<boolean>(params.trabalha_com_aprovacao !== false)   // #ajuste3
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
@@ -539,6 +541,7 @@ function ModalParametros({
       custo_hora_manual: custoManual.trim() ? num(custoManual) : null,
       modelo_atendimento: modelo,
       modo_baixa_estoque: modoBaixa,
+      trabalha_com_aprovacao: modelo === 'centralizado' ? trabalhaAprov : true,   // #ajuste3 · tablet é sempre com aprovação
       alterado_em: new Date().toISOString(),
     }, { onConflict: 'company_id' })
     setSalvando(false)
@@ -588,6 +591,22 @@ function ModalParametros({
               : 'A baixa física das peças acontece na emissão da nota fiscal, como é hoje.'}
           </div>
         </label>
+        {/* #ajuste3 · só o centralizado escolhe trabalhar (ou não) com aprovação da OS; o tablet é sempre com aprovação */}
+        {modelo === 'centralizado' && (
+          <label style={{ display: 'block' }}>
+            <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Trabalhar com aprovação da OS<AjudaCampo chave="oficina.param.trabalha_aprovacao" /></span>
+            <select value={trabalhaAprov ? 'sim' : 'nao'} onChange={(e) => setTrabalhaAprov(e.target.value !== 'nao')}
+              data-testid="param-trabalha-aprovacao" style={inp}>
+              <option value="sim">Sim — a OS passa pela aprovação do cliente (padrão)</option>
+              <option value="nao">Não — sem etapa de aprovação, ciclo mais rápido</option>
+            </select>
+            <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>
+              {trabalhaAprov
+                ? 'A OS passa pela aprovação do cliente e o valor só entra no financeiro depois de aprovada.'
+                : 'A OS não tem etapa de aprovação: os itens já entram aprovados ao salvar e o valor segue direto para o financeiro.'}
+            </div>
+          </label>
+        )}
         <button onClick={salvar} disabled={salvando} style={{
           minHeight: 48, padding: '12px 18px', borderRadius: 10, background: salvando ? C.cream : C.gold,
           color: salvando ? C.espressoL : C.white, border: 'none', fontSize: 14, fontWeight: 700, cursor: salvando ? 'not-allowed' : 'pointer',
