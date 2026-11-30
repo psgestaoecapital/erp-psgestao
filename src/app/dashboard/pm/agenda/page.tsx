@@ -5,7 +5,7 @@
 import { AgendaComercialView } from '@/components/agenda/AgendaComercialView'
 
 export default function AgendaComercialPage() {
-  // c301e811: reuniões criadas na Agenda da P&M nascem e são listadas como origem_modulo='pm'
-  // (namespace próprio da vertical). O Hub (/dashboard/projetos/agenda) segue no default 'comercial'.
-  return <AgendaComercialView origemModulo="pm" />
+  // P&M lê o fluxo lead→tarefa ('comercial') e as reuniões criadas aqui ('pm') juntos; reunião nova grava 'pm'
+  // (requisito c301e811). O Hub de Projetos segue só 'comercial' (default do componente). Não mexe em linhas existentes.
+  return <AgendaComercialView origens={['comercial', 'pm']} origemCriar="pm" />
 }

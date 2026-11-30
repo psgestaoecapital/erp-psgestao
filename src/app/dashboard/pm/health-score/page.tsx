@@ -12,6 +12,8 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Check } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/health-score'
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
@@ -101,6 +103,19 @@ export default function HealthScorePage() {
   const comScore = useMemo(() => (ranking ?? []).filter((c) => !c.dados_insuficientes), [ranking])
   const semDados = useMemo(() => (ranking ?? []).filter((c) => c.dados_insuficientes), [ranking])
 
+  // RD-106: faixa de indicadores (FaixaKpi) com o resumo da carteira — tudo derivado do ranking já carregado
+  // (fn_agency_score_calcular), sem consulta nova. Semáforo do score: verde >=80, vermelho <40.
+  const kpis = useMemo(() => {
+    const notas = comScore.map((c) => c.score).filter((s): s is number => s != null)
+    const media = notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null
+    return {
+      clientes: comScore.length,
+      media,
+      saudaveis: comScore.filter((c) => c.score != null && c.score >= 80).length,
+      risco: comScore.filter((c) => c.score != null && c.score < 40).length,
+    }
+  }, [comScore])
+
   const linhaCliente = (c: RankCli, rank: number | null) => {
     const b = banda(c.score)
     const exp = aberto === c.cliente_id
@@ -115,7 +130,7 @@ export default function HealthScorePage() {
             : (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 'var(--ps-fs-xs)', color: b.cor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{b.rot}</span>
-                <span style={{ minWidth: 46, textAlign: 'center', background: b.cor, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-base)', borderRadius: 'var(--ps-raio-campo)', padding: '4px 8px' }}>{n1(c.score)}</span>
+                <span style={{ minWidth: 46, textAlign: 'center', background: b.cor, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-base)', borderRadius: 'var(--ps-raio-campo)', padding: '4px 8px' }}>{n1(c.score)}</span>
               </span>
             )}
           <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{exp ? '▾' : '▸'}</span>
@@ -153,8 +168,17 @@ export default function HealthScorePage() {
       titulo="Health Score do cliente"
       subtitulo="A nota de saúde de cada cliente (0 a 100) é a média ponderada de quatro componentes. Defina aqui o peso de cada um — a soma precisa fechar em 100% — e veja abaixo o ranking dos clientes por score, com o detalhe de cada componente."
       ajudaChave="pm.health_score.tela"
-      estreito
     >
+        <FaixaKpi
+          carregando={loadingRank}
+          itens={[
+            { rotulo: 'Clientes com nota', valor: kpis.clientes, ajudaChave: 'pm.health_score.kpi_clientes' },
+            { rotulo: 'Score médio', valor: n1(kpis.media), ajudaChave: 'pm.health_score.kpi_media' },
+            { rotulo: 'Saudáveis', valor: kpis.saudaveis, apoio: 'nota 80 ou mais', ajudaChave: 'pm.health_score.kpi_saudaveis' },
+            { rotulo: 'Em risco', valor: kpis.risco, apoio: 'nota abaixo de 40', ajudaChave: 'pm.health_score.kpi_risco' },
+          ]}
+        />
+
         <section style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '18px 18px 14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: 0 }}>Pesos dos componentes</h2>
@@ -182,7 +206,7 @@ export default function HealthScorePage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>
                   <span>Soma dos pesos</span><AjudaCampo chave="pm.health_score.soma" rota={ROTA} />
-                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? '✓' : `(precisa ser 100%)`}</span>
+                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? <Check size={14} strokeWidth={2.5} style={{ verticalAlign: 'middle' }} /> : `(precisa ser 100%)`}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -271,6 +295,6 @@ export default function HealthScorePage() {
     </PaginaPremium>
   )
 }
-function btn(cor: string): CSSProperties { return { background: cor, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
+function btn(cor: string): CSSProperties { return { background: cor, color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
 function btnGhost(cor: string): CSSProperties { return { background: 'var(--ps-superficie)', color: cor, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
