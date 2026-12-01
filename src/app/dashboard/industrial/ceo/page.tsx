@@ -1,5 +1,6 @@
 'use client'
 import React, { useState, useEffect, useCallback } from 'react'
+import { AlertTriangle } from 'lucide-react'
 
 interface KpiDiario {
   data: string
@@ -58,7 +59,7 @@ export default function IndustrialCEOPage() {
       {/* Header */}
       <div className='flex items-center justify-between flex-wrap gap-3'>
         <div>
-          <h1 className='text-2xl font-bold'>Painel CEO — Bovinos 🐄</h1>
+          <h1 className='text-2xl font-bold'>Painel CEO — Bovinos</h1>
           <p className='text-sm text-muted-foreground mt-0.5'>
             Visão N5 · Presidente · Dados em tempo real
           </p>
@@ -87,7 +88,7 @@ export default function IndustrialCEOPage() {
       {/* Alertas críticos */}
       {criticos.length > 0 && (
         <div className='bg-red-50 border border-red-200 rounded-xl p-4'>
-          <p className='font-semibold text-red-800 mb-2'>⚠ {criticos.length} alerta(s) crítico(s)</p>
+          <p className='font-semibold text-red-800 mb-2 flex items-center gap-1.5'><AlertTriangle size={16} aria-hidden /> {criticos.length} alerta(s) crítico(s)</p>
           <div className='space-y-1'>
             {criticos.map(a => (
               <p key={a.id} className='text-sm text-red-700'>• {a.titulo}</p>
