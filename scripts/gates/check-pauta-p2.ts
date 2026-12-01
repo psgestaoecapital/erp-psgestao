@@ -22,6 +22,7 @@ ok(atalhosVisiveis(false).some((a) => a.id === 'estourando_escopo'), '"Estourand
 ok(rotuloDia('2026-09-14') === 'Segunda, 14/09' && rotuloDia(null) === 'Sem prazo', 'grupo do dia: "Segunda, 14/09"')
 const it = (o: Partial<ItemPauta>): ItemPauta => ({ id: 'x', numero: '1', codigo: '1', rodada: 0, titulo: 't', status: 'em_producao', prioridade: null, nota: null,
   data_prazo: '2026-09-14', atrasado: false, dias_atraso: null, cliente_id: null, cliente: 'C', cliente_status: null, responsavel_id: null, responsavel: 'R',
+  atendimento_id: null, atendimento: null,
   servico: null, tipo: null, tem_anexo: false, tem_link: false, comentarios_novos: 0, aguardando_de: null, aguardando_motivo: null, aguardando_dias: null,
   ajustes_limite: null, escopo_estourou: false, excluido_em: null, valor_job: null, custo: null, margem: null, ...o })
 ok(chaveGrupo(it({ atrasado: true }), 'prazo') === 'Atrasados', 'atrasado vai para o grupo "Atrasados"')
