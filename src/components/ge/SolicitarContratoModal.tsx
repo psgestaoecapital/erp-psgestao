@@ -32,7 +32,22 @@ function mascaraDoc(v: string): string {
 }
 
 const ROTA = '/dashboard/pm/propostas'
-const C = { espresso: '#3D2314', espressoM: '#6B5D4F', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF', red: '#A32D2D', redBg: '#FCEBEB', green: '#1E7A46', greenBg: '#EAF6EE', amber: '#8A6A1E', amberBg: '#FBF4E6' }
+// RD-106: tokens do design system (--ps-*); fallback = cor anterior, aparência idêntica sem o banco (ui_padrao_tela).
+// vermelho/verde = semáforo fixo do kit; amber (aviso) usa color-mix dark para manter contraste de TEXTO.
+const C = {
+  espresso: 'var(--ps-estrutura, #3D2314)',
+  espressoM: 'var(--ps-texto-suave, #6B5D4F)',
+  cream: 'var(--ps-fundo, #FAF7F2)',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  red: 'var(--ps-vermelho, #A32D2D)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #A32D2D) 10%, var(--ps-superficie, #FFFFFF))',
+  green: 'var(--ps-verde, #1E7A46)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #1E7A46) 10%, var(--ps-superficie, #FFFFFF))',
+  amber: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 55%, var(--ps-estrutura, #3D2314))',
+  amberBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie, #FFFFFF))',
+}
 const inp: React.CSSProperties = { width: '100%', minHeight: 38, padding: '8px 10px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, color: C.espresso, outline: 'none', boxSizing: 'border-box' }
 
 export interface SolicitarResultado { contrato_id: string; numero: string; responsavel_id: string | null; aviso: string | null }
@@ -314,7 +329,7 @@ export default function SolicitarContratoModal({ companyId, propostaId, proposta
           ) : (
             <>
               {/* seletor de modo */}
-              <div style={{ display: 'flex', gap: 6, marginBottom: 16, background: '#EFEAE1', borderRadius: 8, padding: 4 }}>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 16, background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 9%, var(--ps-superficie, #FFFFFF))', borderRadius: 8, padding: 4 }}>
                 <button type="button" onClick={() => setModo('proposta')} disabled={!propostaId}
                   style={tab(modo === 'proposta', !propostaId)}>A partir de uma proposta</button>
                 <button type="button" onClick={() => setModo('manual')} style={tab(modo === 'manual', false)}>Com dados novos</button>
@@ -496,12 +511,12 @@ function AvisoCadastroIncompleto({ info }: { info: ClienteInfo | null }) {
   )
 }
 function tab(active: boolean, disabled: boolean): React.CSSProperties {
-  return { flex: 1, minHeight: 36, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.4 : 1, background: active ? '#FFFFFF' : 'transparent', color: active ? '#3D2314' : '#6B5D4F', boxShadow: active ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }
+  return { flex: 1, minHeight: 36, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.4 : 1, background: active ? 'var(--ps-superficie, #FFFFFF)' : 'transparent', color: active ? 'var(--ps-estrutura, #3D2314)' : 'var(--ps-texto-suave, #6B5D4F)', boxShadow: active ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }
 }
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginBottom: 8, paddingTop: 12, borderTop: '1px solid rgba(61,35,20,0.10)' }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: '#3D2314', marginBottom: 10 }}>{titulo}</div>
+    <div style={{ marginBottom: 8, paddingTop: 12, borderTop: '1px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 10%, transparent)' }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ps-estrutura, #3D2314)', marginBottom: 10 }}>{titulo}</div>
       {children}
     </div>
   )
