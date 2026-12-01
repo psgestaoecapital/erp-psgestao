@@ -228,3 +228,9 @@ BEGIN
     AND NOT (t.modulo_id = 'industrial_bi_planta' AND v_papel_slug IN ('industria_comercial','crm_vendedor'))
   ORDER BY COALESCE((SELECT aso.ordem FROM area_secao_ordem aso WHERE aso.area_slug = p_area_id AND aso.secao = t.secao AND aso.ativo = true), t.secao_ordem), t.ordem;
 END $function$;
+
+-- AJUSTES #7183 (gilberto-revisor): check_fn_guards regra 1 — função SECURITY DEFINER recriada precisa do
+-- REVOKE/GRANT no próprio arquivo. Idempotente, não muda comportamento (produção já tem estes grants; anon nunca
+-- teve EXECUTE e o menu só é chamado com usuário logado — HubRotaGuard/RouteAccessGuard/useSidebarModulos).
+REVOKE ALL ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) TO authenticated, service_role;
