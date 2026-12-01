@@ -13,6 +13,7 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Esqueleto } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
@@ -487,8 +488,14 @@ function ProducaoPageInner() {
     moverEstagio(jobId, etapa, atual)
   }
 
+  // Carregamento no padrão do kit (RD-106): esqueleto dentro da PaginaPremium, sem texto solto.
   if (loading) return (
-    <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+    >
+      <Esqueleto linhas={6} />
+    </PaginaPremium>
   )
 
   // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
