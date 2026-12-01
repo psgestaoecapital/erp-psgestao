@@ -249,11 +249,11 @@ export function RhHubView() {
   }
 
   if (!empresa) {
-    return <div style={{ background: BG, minHeight: '100vh', padding: 40, color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Selecione uma empresa específica para ver os Recursos Humanos.</div>
+    return <div style={{ padding: 40, color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Selecione uma empresa específica para ver os Recursos Humanos.</div>
   }
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
+    <div style={{ padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>👥 Inteligência · Industrial</div>
