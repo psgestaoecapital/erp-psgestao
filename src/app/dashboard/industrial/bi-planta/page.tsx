@@ -72,7 +72,7 @@ function VazioPainel({ onAmpliar, texto = 'Sem dado no período.' }: { onAmpliar
   return (
     <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }} data-testid="bi-planta-painel-vazio">
       <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>{texto}</span>
-      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)'.5, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: '#fff', color: C.esp }}>Ampliar para 12 meses</button>}
+      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: '#fff', color: C.esp }}>Ampliar para 12 meses</button>}
     </div>
   )
 }
