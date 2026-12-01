@@ -1,5 +1,5 @@
 // PRIORIDADE 02/06 (CEO 29/11) — prova @pos-migration de que a DEMO P&M não tem mais JOB com marca de teste
-// ([BOT]/[DOT] no título ou valor R$ 2,00). Depende da migration 20261202154545 (limpeza só-DEMO). Read-only: não
+// ([BOT]/[DOT] no título ou valor R$ 2,00). Depende da migration 20261202231045 (limpeza só-DEMO, exclusão lógica). Read-only: não
 // escreve nada (seguro em produção). Depois que a migration da limpeza do CLIENTE de teste entrar, acrescenta-se aqui
 // a asserção do cliente.
 import { test, expect } from '../../support/fixtures'
