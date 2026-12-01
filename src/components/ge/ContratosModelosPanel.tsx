@@ -10,11 +10,22 @@
 // o próximo slice. RD-95: "?" (AjudaCampo) em cada campo/filtro/ação. RLS por company_id nas RPCs.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { FileUp, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const C = { espresso: '#3D2314', espressoM: '#6B5D4F', espressoD: '#9C8E80', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF', danger: '#B4452F' }
+// RD-106: tokens do design system (--ps-*, fonte única fn_ui_padrao_vigente); fallback = cor anterior, aparência idêntica sem o banco.
+const C = {
+  espresso: 'var(--ps-estrutura, #3D2314)',
+  espressoM: 'var(--ps-texto-suave, #6B5D4F)',
+  espressoD: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, var(--ps-superficie, #FFFFFF))',
+  cream: 'var(--ps-fundo, #FAF7F2)',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  danger: 'var(--ps-vermelho, #B4452F)',
+}
 
 interface Modelo {
   id: string
@@ -478,13 +489,13 @@ export default function ContratosModelosPanel({ companyId }: { companyId: string
               />
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={extraindoPdf} style={{ ...btnSec, cursor: extraindoPdf ? 'wait' : 'pointer' }}>
-                  {extraindoPdf ? 'Lendo o arquivo…' : '📄 Subir modelo (PDF ou Word)'}
+                  {extraindoPdf ? 'Lendo o arquivo…' : (<><FileUp size={14} strokeWidth={1.75} aria-hidden /> Subir modelo (PDF ou Word)</>)}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.subir_arquivo" /></span>
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <button type="button" onClick={() => void sugerirCamposIA()} disabled={sugerindoIA} style={{ ...btnSec, borderColor: C.gold, cursor: sugerindoIA ? 'wait' : 'pointer' }}>
-                  {sugerindoIA ? 'Analisando o texto…' : '✨ Sugerir campos com IA'}
+                  {sugerindoIA ? 'Analisando o texto…' : (<><Sparkles size={14} strokeWidth={1.75} aria-hidden /> Sugerir campos com IA</>)}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.sugerir_ia" /></span>
               </span>
@@ -492,7 +503,7 @@ export default function ContratosModelosPanel({ companyId }: { companyId: string
             {avisoPdf && <div style={{ marginTop: 8, padding: '8px 12px', fontSize: 12, color: C.espressoM, background: C.cream, border: `1px solid ${C.border}`, borderRadius: 8 }}>{avisoPdf}</div>}
             {avisoIA && <div style={{ marginTop: 8, padding: '8px 12px', fontSize: 12, color: C.espressoM, background: C.cream, border: `1px solid ${C.border}`, borderRadius: 8 }}>{avisoIA}</div>}
             {sugestaoIA && (
-              <div style={{ marginTop: 10, padding: 12, border: `1px solid ${C.gold}`, borderRadius: 8, background: 'rgba(200,148,26,0.06)' }}>
+              <div style={{ marginTop: 10, padding: 12, border: `1px solid ${C.gold}`, borderRadius: 8, background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 6%, var(--ps-superficie, #FFFFFF))' }}>
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: C.espresso, marginBottom: 6 }}>
                   {sugestaoIA.campos.length > 0 ? `Encontrei ${sugestaoIA.campos.length} campo(s) para marcar:` : 'Nenhum campo variável identificado — o texto já parece sem dados que mudam por contrato.'}
                 </div>
@@ -554,10 +565,10 @@ const card: CSSProperties = { background: C.white, border: `1px solid ${C.border
 const verChip: CSSProperties = { fontSize: 11, fontWeight: 600, color: C.espressoM, background: C.cream, borderRadius: 999, padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }
 const chipVar: CSSProperties = { fontSize: 11.5, fontWeight: 600, color: C.espresso, background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer' }
 const chipObrigOn: CSSProperties = { ...chipVar, background: C.white, color: C.espresso, border: `1.5px solid ${C.gold}` }
-const inativoChip: CSSProperties = { fontSize: 10.5, fontWeight: 700, color: C.espressoD, background: '#EFE8DE', borderRadius: 999, padding: '2px 8px', textTransform: 'uppercase', letterSpacing: 0.4 }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(40,25,12,0.38)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 60 }
+const inativoChip: CSSProperties = { fontSize: 10.5, fontWeight: 700, color: C.espressoD, background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 10%, var(--ps-superficie, #FFFFFF))', borderRadius: 999, padding: '2px 8px', textTransform: 'uppercase', letterSpacing: 0.4 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 38%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 60 }
 const modal: CSSProperties = { background: C.white, borderRadius: 14, padding: 22, width: '100%', maxWidth: 560, maxHeight: '90vh', overflow: 'auto', boxShadow: '0 20px 60px rgba(40,25,12,0.25)' }
 const lbl: CSSProperties = { display: 'block', margin: '12px 0 0' }
 const lblTxt: CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: C.espressoM, marginBottom: 4 }
 const inp: CSSProperties = { width: '100%', padding: '9px 11px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.espresso, background: C.white, boxSizing: 'border-box' }
-const alertErro: CSSProperties = { marginTop: 12, padding: '9px 12px', fontSize: 12.5, color: C.danger, background: '#FBEEEA', border: `1px solid ${C.danger}`, borderRadius: 8 }
+const alertErro: CSSProperties = { marginTop: 12, padding: '9px 12px', fontSize: 12.5, color: C.danger, background: 'color-mix(in srgb, var(--ps-vermelho, #B4452F) 8%, var(--ps-superficie, #FFFFFF))', border: `1px solid ${C.danger}`, borderRadius: 8 }
