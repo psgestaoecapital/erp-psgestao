@@ -50,6 +50,8 @@ interface Props {
   rpcBusca?: string
   /** Mínimo de caracteres para disparar a busca (default 1). */
   minChars?: number
+  /** #oficina: mostra o custo (interno) ao lado de cada resultado — só onde o custo pode aparecer (OS, gestão). */
+  mostrarCusto?: boolean
 }
 
 const BORDER = '#E0D8CC'
@@ -78,7 +80,9 @@ export default function ProdutoAutocomplete({
   contexto,
   rpcBusca,
   minChars = 1,
+  mostrarCusto = false,
 }: Props) {
+  const brlCusto = (n: number | null | undefined) => (n != null ? Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null)
   const [busca, setBusca] = useState('')
   const [candidatos, setCandidatos] = useState<ProdutoSelecionado[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -219,6 +223,8 @@ export default function ProdutoAutocomplete({
                 {p.codigo && (
                   <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted, fontFamily: 'monospace' }}>{p.codigo}</span>
                 )}
+                {/* #ajuste-custo-edicao · custo interno ao lado, só quando o contexto permite (mostrarCusto) */}
+                {mostrarCusto && (() => { const c = brlCusto(p.preco_custo_medio ?? p.preco_custo); return c ? <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }}>custo {c}</span> : null })()}
               </button>
             ))
           )}
