@@ -6,6 +6,7 @@
 // Os nomes dos campos Focus estão em providers/focusnfe.ts (levantados na doc pública pelo Rodrigo, 04/11).
 import { supabaseAdmin } from '../supabaseAdmin'
 import { FiscalError } from './errors'
+import { enderecoPorCep } from './cepUf'
 import type { NFeProdutoItem } from './types'
 
 // Valores usados quando o perfil fiscal aprovado não traz o número (mensagem do Rodrigo 30/10 e 04/11).
@@ -446,9 +447,22 @@ export async function carregarEntradaVeiculo(companyId: string, veiculoId: strin
   let remetente: RemetenteEntrada
   if (operacao === 'compra_pf') {
     if (!vpf || !(vpf.nome || vpf.cpf)) avisos.push('Compra PF sem os dados do vendedor PF (nome/CPF/endereço) — preencha no cadastro do veículo para a nota de entrada ficar completa.')
+    // #entrada-uf · UF nula mas com CEP (veículos antigos, ex.: TST1A01 CEP 89900000/SC) → deriva do CEP (ViaCEP,
+    // mesmo provedor do /api/cep-lookup) ANTES de montar, para a entrada não travar por "falta UF" sem precisar
+    // reeditar o dado. Município também cai de volta no CEP se estiver vazio. CEP inválido → mantém a trava clara.
+    let ufVpf = (vpf?.uf ?? null)
+    let cidadeVpf = (vpf?.municipio ?? null)
+    const cepVpf = (vpf?.cep ?? '').replace(/\D/g, '')
+    if (vpf && cepVpf.length === 8 && (!(ufVpf ?? '').trim() || !(cidadeVpf ?? '').trim())) {
+      const resolvido = await enderecoPorCep(cepVpf)
+      if (resolvido) {
+        if (!(ufVpf ?? '').trim() && resolvido.uf) ufVpf = resolvido.uf
+        if (!(cidadeVpf ?? '').trim() && resolvido.cidade) cidadeVpf = resolvido.cidade
+      }
+    }
     remetente = {
       tipo: 'pf', nome: vpf?.nome ?? null, documento: (vpf?.cpf ?? '').replace(/\D/g, '') || null,
-      endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: vpf.municipio ?? null, uf: (vpf.uf ?? null), cep: (vpf.cep ?? '').replace(/\D/g, '') || null } : null,
+      endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: cidadeVpf, uf: ufVpf, cep: cepVpf || null } : null,
     }
   } else {
     if (!ve.fornecedor_nome) avisos.push(`Operação '${operacao}' sem fornecedor no cadastro do veículo — o remetente da nota de entrada fica incompleto.`)
