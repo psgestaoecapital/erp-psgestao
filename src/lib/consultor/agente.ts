@@ -40,9 +40,11 @@ export const FERRAMENTAS = [
     name: 'consultar_dados',
     description:
       'Roda um SELECT de leitura sobre a camada semântica da empresa (schema consultor) e devolve as linhas. Use para ' +
-      'investigar: cruzar títulos, baixas, extrato, conciliação e histórico. Relações: titulos, baixas, boletos, extrato, ' +
-      'conciliacao_vinculos, contas_bancarias, parceiros, categorias, centros_custo, contratos, historico_titulo, ' +
-      'dicionario_view. Só SELECT; a empresa já está fixada pelo servidor. Consulte o dicionario_view se tiver dúvida de coluna.',
+      'investigar: cruzar títulos, baixas, extrato, conciliação, histórico e NOTAS FISCAIS. Relações: titulos, baixas, ' +
+      'boletos, extrato, conciliacao_vinculos, contas_bancarias, parceiros, categorias, centros_custo, contratos, ' +
+      'historico_titulo, notas_emitidas, notas_recebidas, dicionario_view. notas_emitidas traz NF-e (produto, tipo nfe), ' +
+      'NFC-e (consumidor, tipo nfce) e NFS-e (serviço, tipo nfse) que a empresa emitiu; notas_recebidas traz as notas de ' +
+      'fornecedores. Só SELECT; a empresa já está fixada pelo servidor. Use SOMENTE as colunas do dicionário.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -110,8 +112,14 @@ const SYSTEM_BASE = (nome: string, cnpj: string) => [
   '3) O QUE FAZER, com o link da tela quando houver.',
   'Investigue ANTES de responder: quando a pergunta for "por quê", cruze títulos, baixas, extrato, conciliação e histórico.',
   'Use a ferramenta consultar_dados para olhar os dados — quantas vezes precisar. NUNCA invente número: todo valor em R$ que',
-  'você citar tem de vir de uma consulta que você fez. Se os dados não bastarem, diga o que faltou.',
+  'você citar tem de vir de uma consulta que você fez. Use SOMENTE as colunas que aparecem no dicionário; não invente coluna.',
+  'A empresa TEM notas fiscais: consulte notas_emitidas (NF-e/NFC-e/NFS-e emitidas) e notas_recebidas (de fornecedores).',
+  'NUNCA diga que o sistema "não tem módulo de nota fiscal" — se faltar dado, consulte essas relações antes de concluir.',
+  'Para perguntas de faturamento ou de notas, conte só as notas com status = autorizada e some o valor delas; informe à',
+  'parte, em uma linha, quantas foram rejeitadas e quantas canceladas (elas não entram no faturamento). Se os dados não bastarem, diga o que faltou.',
   'Se encontrar um erro do SISTEMA (e não do usuário), diga com clareza que é erro do sistema e que a equipe PS foi avisada.',
+  'Se uma consulta falhar, NÃO mostre SQL, nomes de tabela, schema nem mensagens técnicas ao usuário: tente outro caminho;',
+  'não conseguindo, diga apenas que não consegui consultar isso agora e que a equipe foi avisada.',
   'Não fale de SQL, tabelas ou nomes técnicos com o usuário; use CRIOU/ALTEROU/EXCLUIU. Seja objetivo.',
 ].join(' ')
 
@@ -125,11 +133,18 @@ export const RESERVA_REDACAO_MS = 20_000
 
 export type RespostaApi = { content: AnthropicBlock[]; stop_reason: string; usage?: Record<string, number> }
 
-// mensagem de erro LEGÍVEL ao modelo (CEO 26/11, item 3): timeout do Postgres vira texto acionável, nunca o SQLSTATE cru.
+// mensagem de erro LEGÍVEL ao modelo (CEO 26/11, item 3; FC Pisos 01/12): traduz o erro técnico num texto acionável e
+// SEM jargão — nunca o SQLSTATE/coluna/tabela crus, que o modelo poderia repetir ao usuário. Casos conhecidos viram dica
+// de correção (coluna/relação/função/permissão/1 SELECT); o resto vira uma linha genérica. O usuário nunca vê nome técnico.
 export function erroLegivel(msg: string): string {
   const m = (msg || '').toLowerCase()
   if (/statement timeout|canceling statement|too long|57014|tempo|timeout/.test(m)) return 'a consulta demorou demais; tente de outro jeito (menos linhas, um período menor ou outra ferramenta)'
-  return msg || 'não foi possível concluir esta consulta; tente de outro jeito'
+  if (/does not exist|não existe|42703/.test(m) && /column|coluna/.test(m)) return 'essa coluna não existe; use somente as colunas que estão no dicionário'
+  if (/relação não permitida|relação fora da camada|relation .* does not exist|relação .* não existe|42p01/.test(m)) return 'essa relação não existe na camada; use as relações do dicionário (inclui notas_emitidas e notas_recebidas)'
+  if (/função fora da allowlist|função proibida|função de schema|function .* does not exist|42883/.test(m)) return 'essa função não é permitida aqui; refaça a consulta sem ela'
+  if (/permission denied|permissão negada|must be owner|42501/.test(m)) return 'não consegui ler esse dado agora; tente por outro caminho'
+  if (/apenas select|só select|um único select|exatamente 1 comando|sem ";"/.test(m)) return 'só é possível um SELECT de leitura por consulta; refaça como um único SELECT'
+  return 'não foi possível concluir esta consulta; tente de outro jeito (outra relação ou outra ferramenta)'
 }
 
 export async function rodarAgente(opts: {
