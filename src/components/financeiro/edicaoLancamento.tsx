@@ -119,7 +119,7 @@ export function useEdicaoLancamento(tipo: TipoLancamento, id: string | undefined
   return { linha, carregando, erroCarga, baixado, comExtrato, status, salvarEdicao, replica, replicando, aplicarReplica, descartarReplica: () => setReplica(null) }
 }
 
-const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DECF', ESP60 = 'rgba(61,35,20,0.55)'
+const ESP = 'var(--ps-estrutura, #3D2314)', GOLD = 'var(--ps-destaque, #C8941A)', LINE = 'var(--ps-borda, #E7DECF)', ESP60 = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)'
 
 // Pergunta pós-salvar: aplicar às demais parcelas não pagas.
 export function ReplicaParcelasDialog({ replica, replicando, erro, onEscolher, onSoEsta }: {
@@ -128,18 +128,18 @@ export function ReplicaParcelasDialog({ replica, replicando, erro, onEscolher, o
 }) {
   const proximas = replica.outras.filter((r) => r.parcela_num != null && replica.currentNum != null && r.parcela_num > replica.currentNum).length
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1300, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div role="dialog" aria-label="Aplicar às demais parcelas" style={{ background: '#fff', borderRadius: 14, maxWidth: 460, width: '100%', padding: 20, border: `0.5px solid ${LINE}` }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 1300, background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div role="dialog" aria-label="Aplicar às demais parcelas" style={{ background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 14, maxWidth: 460, width: '100%', padding: 20, border: `0.5px solid ${LINE}` }}>
         <div style={{ fontSize: 18, color: ESP, marginBottom: 4, fontWeight: 600 }}>Essa conta tem {replica.outras.length + 1} parcelas</div>
         <div style={{ fontSize: 13, color: ESP, marginBottom: 12 }}>Aplicar a alteração também às demais parcelas <b>não pagas</b>? (as já pagas ficam intactas)</div>
-        {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 10px', borderRadius: 6, fontSize: 12, marginBottom: 10 }}>{erro}</div>}
+        {erro && <div style={{ background: 'var(--ps-vermelho-suave, #FCEBEB)', color: 'var(--ps-vermelho, #A32D2D)', padding: '8px 10px', borderRadius: 6, fontSize: 12, marginBottom: 10 }}>{erro}</div>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <button type="button" disabled={replicando} onClick={() => onEscolher('proximas')}
             style={{ background: GOLD, color: ESP, border: 'none', padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: replicando ? 'wait' : 'pointer', textAlign: 'left' }}>
             Esta e as próximas <span style={{ opacity: 0.75 }}>({proximas} parcela{proximas === 1 ? '' : 's'} futura{proximas === 1 ? '' : 's'})</span>
           </button>
           <button type="button" disabled={replicando} onClick={() => onEscolher('todas')}
-            style={{ background: '#fff', color: ESP, border: `0.5px solid ${GOLD}`, padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: replicando ? 'wait' : 'pointer', textAlign: 'left' }}>
+            style={{ background: 'var(--ps-superficie, #FFFFFF)', color: ESP, border: `0.5px solid ${GOLD}`, padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: replicando ? 'wait' : 'pointer', textAlign: 'left' }}>
             Todas as parcelas não pagas <span style={{ opacity: 0.6 }}>({replica.outras.length})</span>
           </button>
           <button type="button" disabled={replicando} onClick={onSoEsta}
@@ -166,7 +166,7 @@ export function SituacaoEdicao({ tipo, linha, baixado }: { tipo: TipoLancamento;
         {linha.conciliado ? ' · conciliado com o extrato' : ''}{linha.parcela ? ` · parcela ${String(linha.parcela)}` : ''}
       </div>
       {baixado && (
-        <div style={{ background: '#FEF3C7', color: '#7A5A0F', padding: '8px 10px', borderRadius: 6, fontSize: 12, border: '0.5px solid rgba(200,148,26,0.35)' }}>
+        <div style={{ background: 'var(--ps-amarelo-suave, #FEF3C7)', color: 'var(--ps-amarelo, #7A5A0F)', padding: '8px 10px', borderRadius: 6, fontSize: 12, border: '0.5px solid color-mix(in srgb, var(--ps-destaque, #C8941A) 35%, transparent)' }}>
           {linha.conciliado || linha.movimento_banco_id != null
             ? <>Este lançamento está conciliado com o extrato. <b>Valor, vencimento e conta</b> ficam travados; os demais campos podem ser alterados. Para corrigir a baixa, use <b>Desvincular</b> no inbox de conciliação.</>
             : <>Este lançamento já tem baixa (sem conciliação). <b>Valor e vencimento</b> ficam travados; a <b>conta</b> e os demais campos podem ser alterados.</>}
