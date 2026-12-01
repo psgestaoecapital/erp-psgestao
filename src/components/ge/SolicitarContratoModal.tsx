@@ -204,7 +204,9 @@ export default function SolicitarContratoModal({ companyId, propostaId, proposta
     if (modo === 'proposta' && !propostaId) { setErro('Proposta não informada.'); return }
     // Obrigatórios para enviar ao financeiro (CEO 14/10): cliente, CPF/CNPJ, objeto, valor, periodicidade.
     const temCliente = modo === 'proposta' ? !!(cliInfo && cliInfo.nome) : !!cli
-    if (!temCliente) { setErro('Esta proposta não tem cliente — escolha ou cadastre um cliente antes de pedir o contrato.'); return }
+    // #9446 (Pdois): aberto do lead é SEMPRE modo manual (sem proposta). A mensagem antiga citava "Esta proposta",
+    // que não existe aqui — confunde quem pede o contrato de um lead sem cliente. Mensagem por modo.
+    if (!temCliente) { setErro(modo === 'proposta' ? 'Esta proposta não tem cliente — escolha ou cadastre um cliente antes de pedir o contrato.' : 'Escolha ou cadastre o cliente antes de pedir o contrato.'); return }
     if (!doc.trim()) { setErro('Informe o CPF/CNPJ do cliente.'); return }
     if (!docValido(doc)) { setErro('CPF/CNPJ do cliente inválido — informe os números do documento (do cadastro do cliente), não um texto.'); return }
     if (!objeto.trim()) { setErro('Informe o objeto do contrato (o que está sendo contratado).'); return }
@@ -358,10 +360,13 @@ export default function SolicitarContratoModal({ companyId, propostaId, proposta
                   </>
                 ) : (
                   <>
-                    <Campo label="Cliente" chave="pm.solicitar_contrato.cliente" ajuda>
+                    <Campo label="Cliente (obrigatório)" chave="pm.solicitar_contrato.cliente" ajuda>
                       <ClientePickerInline companyId={companyId} value={cli}
                         onChange={(id) => { setCli(id); if (id) void escolherCliente(id, true); else setCliInfo(null) }}
                         onToast={(s) => setToast(s)} onErro={(s) => setErro(s)} />
+                      {/* #9446 (Pdois): lead sem cliente — guia a pessoa a escolher/cadastrar ANTES de preencher o resto,
+                          em vez de só barrar no envio. O cadastro rápido cria o cliente na GE (fn_cliente_criar_inline). */}
+                      {!cli && <div style={{ fontSize: 11, color: C.espressoM, marginTop: 6 }}>Escolha um cliente da Gestão Empresarial ou cadastre um novo aqui — é obrigatório para pedir o contrato.</div>}
                     </Campo>
                     {/* #6703 (Edney/Pdois): ao escolher o cliente, traz os dados do cadastro — o CPF/CNPJ e o
                         responsável preenchem os campos abaixo; endereço/e-mail/telefone aparecem aqui para conferência. */}
