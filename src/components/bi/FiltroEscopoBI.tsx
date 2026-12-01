@@ -40,16 +40,16 @@ export type FiltroEscopoBIProps = {
 const campoEstilo: CSSProperties = {
   padding: '5px 8px',
   borderRadius: 'var(--ps-raio-campo, 8px)',
-  border: '1px solid var(--ps-borda, #ECE7E1)',
-  background: 'var(--ps-superficie, #FFFFFF)',
-  color: 'var(--ps-texto, #2A1E16)',
+  border: '1px solid var(--ps-borda)',
+  background: 'var(--ps-superficie)',
+  color: 'var(--ps-texto)',
   fontSize: 'var(--ps-fs-sm, 14px)',
   minHeight: 32,
   maxWidth: 200,
 }
 const rotuloEstilo: CSSProperties = {
   fontSize: 'var(--ps-fs-xs, 12px)',
-  color: 'var(--ps-texto-suave, #6B5D50)',
+  color: 'var(--ps-texto-suave)',
   whiteSpace: 'nowrap',
 }
 

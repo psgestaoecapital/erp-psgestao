@@ -216,7 +216,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
       }
       await carregar()
     } catch (e) {
-      setErro((e as Error).message || 'erro de rede')
+      setErro(erroAmigavel(e, 'Não foi possível sincronizar agora. Tente de novo.'))
     } finally {
       setSincronizando(false)
     }
@@ -282,7 +282,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
       }
       await carregar()
     } catch (e) {
-      setErro((e as Error).message || 'erro de rede')
+      setErro(erroAmigavel(e, 'Não foi possível sincronizar agora. Tente de novo.'))
     } finally {
       setSincronizandoDiario(false)
       setSincDiarioProg(null)
@@ -296,7 +296,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
     setErro(null); setOk(null)
     const { data, error } = await supabase.rpc('fn_compliance_projetar_de_ind_ponto', { p_company_id: empresaUnica })
     setImportando(false)
-    if (error) { setErro('Erro na importação: ' + error.message); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível importar os colaboradores para o EHS.')); return }
     const j = data as { criados?: number; atualizados?: number; ignorados_sem_cpf?: number; total_processados?: number } | null
     setOk(`IMPORTOU ${j?.total_processados ?? 0} colaboradores pro EHS · ${j?.criados ?? 0} novos · ${j?.atualizados ?? 0} atualizados${j?.ignorados_sem_cpf ? ` · ${j.ignorados_sem_cpf} sem CPF (ignorados)` : ''}`)
   }

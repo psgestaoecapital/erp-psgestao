@@ -20,10 +20,25 @@ import Modal from '@/components/ui/Modal'
 const ROTA = '/dashboard/produtividade/mapa'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura, #3D2314)',
+  espM: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 62%, transparent)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 42%, transparent)',
+  bg: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 8%, var(--ps-superficie))',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  goldD: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 80%, var(--ps-estrutura))',
+  goldBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie))',
+  green: 'var(--ps-verde, #166534)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))',
+  amber: 'var(--ps-amarelo, #BA7517)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo, #BA7517) 14%, var(--ps-superficie))',
+  red: 'var(--ps-vermelho, #B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))',
+  blue: 'var(--ps-azul, #2F5AA8)',
 }
 const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', width: 'auto' }
 const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })

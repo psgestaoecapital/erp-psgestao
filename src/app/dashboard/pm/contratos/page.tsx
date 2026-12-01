@@ -435,7 +435,9 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     const { data, error } = await supabase.rpc('fn_agency_contrato_item_salvar', { p_contrato_id: contrato.contrato_id, p_item, p_user: user?.id ?? null })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; campo?: string } | null
-    if (error || !r?.ok) { if (error && !r) { onToast('Não foi possível salvar agora.'); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
+    // CEO 01/12: erro do banco diz POR QUE não salvou (campo obrigatório, limite, permissão) via erroAmigavel,
+    // nunca o genérico "Não foi possível salvar agora". Mostra inline (setErro), onde o usuário lê o motivo.
+    if (error || !r?.ok) { if (error && !r) { setErro(erroAmigavel(error, 'Não foi possível salvar o item agora. Tente de novo.')); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
     const eraEdicao = editId != null
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
