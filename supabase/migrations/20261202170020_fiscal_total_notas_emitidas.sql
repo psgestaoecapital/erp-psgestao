@@ -123,6 +123,15 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[]) TO authenticated, service_role;
 
+-- conserto-main (gilberto-esteira): garante o subgrupo de menu 'fiscal_relatorios' ANTES de inseri-lo no
+-- module_catalog. A migration original referenciava o subgrupo sem cria-lo e a FK
+-- module_catalog_subgrupo_fkey (REFERENCES module_subgrupos) quebrava o deploy-migrations da main.
+-- Estrutura de menu global (nao e dado de cliente), aditivo e idempotente.
+INSERT INTO public.module_subgrupos (id, label, grupo, ordem, ativo)
+SELECT 'fiscal_relatorios', 'Relatórios', 'fiscal', 30, true
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_subgrupos')
+ON CONFLICT (id) DO NOTHING;
+
 -- ───────── tela no MENU (module_catalog) e em system_screens ─────────
 INSERT INTO public.module_catalog (id, nome, rota, ativo, grupo, layer, ordem, subgrupo, dependencies)
 SELECT 'fiscal_total_emitidas', 'Total de notas emitidas', '/dashboard/fiscal/total-emitidas', true, 'fiscal', '3_specific', 30, 'fiscal_relatorios', ARRAY['fiscal']::text[]
