@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { limparTudo } from '@/lib/agro/rebanhoOffline'
 import { APP_URL, canonicalHostname } from '@/lib/appUrl'
@@ -11,6 +12,13 @@ import { haFormSujo } from '@/lib/formSujo'
 // Renderiza (quando há versão nova) um aviso discreto; fora isso é invisível. Montado uma vez no layout.
 export default function PwaBootstrap() {
   const [novaVersao, setNovaVersao] = useState(false)
+  // causa6 (CEO 29/11): o aviso "Nova versão" ficava pra sempre e quem não clicava seguia no
+  // bundle velho. Agora, quando há versão nova, aplicamos sozinho na PRÓXIMA troca de tela —
+  // nunca por baixo de um formulário sujo. pendenteRef marca "há versão nova esperando"; o
+  // efeito do pathname aplica (o mesmo window.location.reload() do botão "Atualizar").
+  const pendenteRef = useRef(false)
+  const pathname = usePathname()
+  const primeiroPathRef = useRef(true)
 
   useEffect(() => {
     // GUARDA DE HOST canônico (RD-38): deployments de preview/hash da Vercel são IMUTÁVEIS e servem o
@@ -51,6 +59,7 @@ export default function PwaBootstrap() {
             return
           }
         } catch { /* qualquer erro → cai no aviso, nunca recarrega por baixo do formulário */ }
+        pendenteRef.current = true
         setNovaVersao(true)
       }
       navigator.serviceWorker.addEventListener('controllerchange', controllerHandler)
@@ -64,7 +73,7 @@ export default function PwaBootstrap() {
         navigator.serviceWorker.getRegistration()
           .then((reg) => {
             if (!reg) return
-            if (reg.waiting && navigator.serviceWorker.controller) { setNovaVersao(true); return }
+            if (reg.waiting && navigator.serviceWorker.controller) { pendenteRef.current = true; setNovaVersao(true); return }
             void reg.update().catch(() => { /* rede/instância — nunca quebra */ })
           })
           .catch(() => { /* sem registro ainda */ })
@@ -86,6 +95,20 @@ export default function PwaBootstrap() {
       if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler)
     }
   }, [])
+
+  // causa6: aplica a versão nova sozinho na próxima troca de tela. Pula o 1º render (a montagem
+  // não é "troca de tela"); só recarrega quando há versão pendente e NENHUM formulário sujo
+  // (o guard do #61) — senão espera a próxima troca, já sem formulário aberto. É o mesmo
+  // window.location.reload() do botão "Atualizar", agora disparado pela navegação.
+  useEffect(() => {
+    if (primeiroPathRef.current) { primeiroPathRef.current = false; return }
+    if (!pendenteRef.current) return
+    try {
+      if (haFormSujo()) return
+      pendenteRef.current = false
+      window.location.reload()
+    } catch { /* a aplicação da versão nunca pode quebrar a navegação */ }
+  }, [pathname])
 
   if (!novaVersao) return null
   return (

@@ -2,11 +2,17 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useEhEquipePS } from '@/lib/menu/equipe-ps'
 
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO  = '#C8941A'
-const BORDA    = '#E7DECF'
-const TEXTM    = '#6b5444'
+const ESPRESSO = 'var(--ps-estrutura)'
+// RD-106: cores só pelos tokens do kit (--ps-*), nada de hex cravado (sumia como cor resolvida no DOM).
+const OFFWHITE = 'var(--ps-fundo)'
+const DOURADO  = 'var(--ps-destaque)'
+const BORDA    = 'var(--ps-borda)'
+const TEXTM    = 'var(--ps-texto-suave)'
+const GOLD_DK   = 'color-mix(in srgb, var(--ps-destaque) 70%, var(--ps-estrutura))'
+const GOLD_TINT  = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))'
+const GOLD_TINT2 = 'color-mix(in srgb, var(--ps-destaque) 20%, var(--ps-superficie))'
+const GREEN_DK   = 'color-mix(in srgb, var(--ps-verde) 60%, var(--ps-estrutura))'
+const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 24%, var(--ps-superficie))'
 
 export type ModuloStatus = 'previsto' | 'em_breve' | 'pronto'
 
@@ -25,9 +31,9 @@ export interface ModuloPreviewProps {
 }
 
 const STATUS_CFG: Record<ModuloStatus, { l: string; bg: string; fg: string }> = {
-  previsto: { l: 'Previsto', bg: '#F0E9DE', fg: TEXTM },
-  em_breve: { l: 'Em breve', bg: '#FCE9C2', fg: '#7A5A0F' },
-  pronto:   { l: 'Pronto',   bg: '#DCEFD7', fg: '#1F5A1F' },
+  previsto: { l: 'Previsto', bg: GOLD_TINT, fg: TEXTM },
+  em_breve: { l: 'Em breve', bg: GOLD_TINT2, fg: GOLD_DK },
+  pronto:   { l: 'Pronto',   bg: GREEN_TINT, fg: GREEN_DK },
 }
 
 export default function ModuloPreview({
@@ -48,7 +54,7 @@ export default function ModuloPreview({
               <h1 className="text-2xl font-bold leading-tight">{titulo}</h1>
               {ps && <span style={{ ...statusChip, background: cfg.bg, color: cfg.fg }} data-testid="modulo-selo-estado">{cfg.l}</span>}
               {badge && (
-                <span style={{ ...statusChip, background: DOURADO, color: '#fff' }}>{badge}</span>
+                <span style={{ ...statusChip, background: DOURADO, color: 'var(--ps-superficie)' }}>{badge}</span>
               )}
             </div>
             <p className="text-sm" style={{ color: TEXTM }}>{subtitulo}</p>
@@ -111,7 +117,7 @@ function Sec({ titulo, children }: { titulo: string; children: ReactNode }) {
       <h2 className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: DOURADO, letterSpacing: 0.6 }}>
         {titulo}
       </h2>
-      <div className="rounded-xl p-4" style={{ background: '#fff', border: `1px solid ${BORDA}` }}>
+      <div className="rounded-xl p-4" style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}` }}>
         {children}
       </div>
     </section>
@@ -130,7 +136,7 @@ const statusChip: CSSProperties = {
 }
 const passoNum: CSSProperties = {
   flexShrink: 0, width: 24, height: 24, borderRadius: '50%',
-  background: DOURADO, color: '#fff', fontSize: 12, fontWeight: 700,
+  background: DOURADO, color: 'var(--ps-superficie)', fontSize: 12, fontWeight: 700,
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
 }
 const funcCard: CSSProperties = {
@@ -138,7 +144,7 @@ const funcCard: CSSProperties = {
   background: OFFWHITE,
 }
 const iaBox: CSSProperties = {
-  background: 'linear-gradient(135deg, #FAEEDA 0%, #FCE9C2 100%)',
+  background: `linear-gradient(135deg, ${GOLD_TINT} 0%, ${GOLD_TINT2} 100%)`,
   border: `1px solid ${DOURADO}`,
   borderLeft: `4px solid ${DOURADO}`,
   borderRadius: 12, padding: 16, marginBottom: 16,
