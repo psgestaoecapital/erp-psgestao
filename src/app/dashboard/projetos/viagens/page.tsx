@@ -59,6 +59,8 @@ export default function ViagensPage() {
   const [novaIntent, setNovaIntent] = useState<'normal' | 'lancar'>('normal')
   // abre o card "Quem vai" em edição assim que a viagem recém-criada é aberta (R2 da revisão #7248)
   const [quemVaiAutoEdit, setQuemVaiAutoEdit] = useState(false)
+  // "Lançar despesa" sem viagem aberta na tela: se a empresa já tem viagens abertas, escolher uma (não duplicar)
+  const [escolherLancar, setEscolherLancar] = useState(false)
   const [form, setForm] = useState<Record<string, string>>({})
   const [lf, setLf] = useState<LancamentoForm | null>(null)
   const [km, setKm] = useState({ ini: '', fim: '' })
@@ -226,11 +228,26 @@ export default function ViagensPage() {
         origem: form.origem || null, destino: form.destino || null, funcionario_id: respFunc, veiculo_id: form.veiculo_id || null, observacao: null }
       setNova(false); setForm({}); setNovaIntent('normal')
       await carregar(); await abrir(nv)
-      // já cria o participante "responsável" (a pessoa escolhida na criação)
-      if (respFunc) await supabase.rpc('fn_viagem_participantes_salvar', { p_viagem_id: nv.id, p_itens: [{ funcionario_id: respFunc, equipe_id: null, papel: 'responsavel', nome: respNome }] })
+      // já cria o participante "responsável" (a pessoa escolhida na criação). Confere o retorno: se falhar, avisa o motivo
+      // (a viagem já foi criada — o responsável se ajusta em "Quem vai"), em vez de falhar em silêncio.
+      if (respFunc) {
+        const { data: pd, error: pe } = await supabase.rpc('fn_viagem_participantes_salvar', { p_viagem_id: nv.id, p_itens: [{ funcionario_id: respFunc, equipe_id: null, papel: 'responsavel', nome: respNome }] })
+        const pr = pd as { ok?: boolean; erro?: string; erros?: string[] } | null
+        if (pe || !pr?.ok) {
+          const motivo = pe ? erroAmigavel(pe, '') : (pr?.erro ? codigoAmigavel(pr.erro, '') : (pr?.erros ?? []).join(' · '))
+          setMsg(`Viagem ${nv.numero} criada, mas não defini o responsável automaticamente${motivo ? `: ${motivo}` : ''}. Ajuste em “Quem vai”.`)
+        }
+      }
       if (intent === 'lancar') { setLf(vazio(nv.obra_id, nv.periodo_inicio)); setTimeout(() => document.getElementById('viagem-lancar-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }
       else setQuemVaiAutoEdit(true)   // abre o card "Quem vai" em edição (R2)
     }
+  }
+  // "Lançar despesa" numa viagem JÁ aberta da empresa (escolhida na lista) — abre a viagem e já o lançamento, sem duplicar
+  async function lancarEmViagem(v: Viagem) {
+    setEscolherLancar(false)
+    await abrir(v)
+    setLf(vazio(v.obra_id, v.periodo_inicio)); setAnexo('')
+    setTimeout(() => document.getElementById('viagem-lancar-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
   async function lancar() {
     if (!aberta || !lf) return
@@ -404,8 +421,8 @@ export default function ViagensPage() {
           {!podeGravar && <span className="rounded-full border bg-white px-2 py-0.5 opacity-80" style={{ borderColor: LINE }}>Perfil de consulta</span>}
         </div></div>
         {!aberta && podeGravar && !nova && <span className="flex items-center gap-2">
-          <span className="flex items-center gap-1"><button className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: GOLD, color: GOLD }} onClick={() => { setNova(true); setNovaIntent('lancar'); setMsg(''); setDesfazerViagem(null) }}>Lançar despesa</button><AjudaCampo chave="projetos.viagem.lancar_despesa" /></span>
-          <span className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={() => { setNova(true); setNovaIntent('normal'); setMsg(''); setDesfazerViagem(null) }}>Nova viagem</button><AjudaCampo chave="projetos.viagem.nova" /></span>
+          <span className="flex items-center gap-1"><button className="rounded-lg border px-3 py-2 text-sm font-medium" style={{ borderColor: GOLD, color: GOLD }} onClick={() => { setMsg(''); setDesfazerViagem(null); if (viagens.some((v) => v.status === 'aberta')) { setEscolherLancar(true) } else { setNova(true); setNovaIntent('lancar') } }}>Lançar despesa</button><AjudaCampo chave="projetos.viagem.lancar_despesa" /></span>
+          <span className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={() => { setNova(true); setNovaIntent('normal'); setEscolherLancar(false); setMsg(''); setDesfazerViagem(null) }}>Nova viagem</button><AjudaCampo chave="projetos.viagem.nova" /></span>
         </span>}
         {aberta && <span className="flex items-center gap-3">
           {aberta.status === 'aberta' && podeGravar && <span className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={novoLancamento}>Lançar despesa</button><AjudaCampo chave="projetos.viagem.lancar_despesa" /></span>}
@@ -414,6 +431,21 @@ export default function ViagensPage() {
       </div>
       {msg && <div role="alert" className="mb-3 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{msg}</div>}
       {aviso && <div role="status" className="mb-3 rounded-lg border border-green-300 bg-green-50 p-2 text-sm text-green-900">{aviso}</div>}
+      {escolherLancar && !aberta && !nova && (
+        <div className="mb-3 rounded-xl border bg-white p-3 text-sm" style={{ borderColor: GOLD }}>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="flex items-center font-medium">Lançar em qual viagem?<AjudaCampo chave="projetos.viagem.lancar_despesa" /></span>
+            <button className="text-xs underline opacity-70" onClick={() => setEscolherLancar(false)}>Cancelar</button>
+          </div>
+          <p className="mb-2 text-xs opacity-70">Já há viagem(ns) aberta(s). Escolha uma para lançar a despesa — ou abra uma nova (evita duplicar viagem).</p>
+          <ul className="space-y-1">{viagens.filter((v) => v.status === 'aberta').map((v) => (
+            <li key={v.id}><button type="button" className="flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left hover:bg-black/5" style={{ borderColor: LINE }} onClick={() => void lancarEmViagem(v)}>
+              <span className="min-w-0 break-words"><b>Viagem {v.numero}</b> · {v.colaborador_nome}</span>
+              <span className="shrink-0 text-xs opacity-60">{dt(v.periodo_inicio)}–{dt(v.periodo_fim)}</span>
+            </button></li>))}</ul>
+          <div className="mt-2"><button type="button" className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: ESP }} onClick={() => { setEscolherLancar(false); setNova(true); setNovaIntent('lancar') }}>+ Nova viagem</button></div>
+        </div>
+      )}
       {parceiroPrompt && (
         <div role="alertdialog" aria-label="Cadastrar parceiro do responsável" className="mb-3 rounded-lg border bg-white p-3 text-sm" style={{ borderColor: GOLD }}>
           <div className="mb-1 flex items-center font-medium">Cadastrar o parceiro do responsável?<AjudaCampo chave="projetos.viagem.ge_criar_parceiro" /></div>
