@@ -1,20 +1,25 @@
 "use client";
 // P&M · Relatório de Documentos (fee e orçamento; a PI entra com o PM-L). Só leitura (RLS por empresa); nada é lançado.
-// Colunas configuráveis (máx. 11), lembradas por pessoa neste navegador. Excel (CSV) e PDF (imprimir).
+// Colunas configuráveis (máx. 11), lembradas por pessoa neste navegador. Excel (CSV) e PDF (pdf-lib).
+// RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (padrão de tela no banco), sem hex/fonte solta e sem emoji.
+// Code: desenvolvedor_4_g.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { FileDown, FileSpreadsheet, Settings2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { COLUNAS, MAX_COLUNAS, colunasValidas, deContrato, dePropostas, filtrarDocs, linhasCsv, totais, type Documento, type FiltroDoc } from "@/lib/pm/relatorioDocumentos";
 
 const CHAVE = "pm-relatorio-documentos-colunas";
+const TEXTM = "var(--ps-texto-suave)";
 const brl = (n: number | null) => (n === null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
-const campo = "rounded-lg border border-[#E7DED3] bg-white px-2 py-2 text-[13px] text-[#3D2314] min-h-[40px]";
+const campo: CSSProperties = { borderRadius: "var(--ps-raio-campo)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)", padding: "8px", fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)", minHeight: 40 };
+const botao: CSSProperties = { ...campo, display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" };
 
 export default function RelatorioDocumentosPage() {
   const { companyIds, companies, loading: carregandoEmpresa } = useCompanyIds();
@@ -95,29 +100,30 @@ export default function RelatorioDocumentosPage() {
   };
 
   if (carregandoEmpresa || !empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companyIds.length > 0} tela="o Relatório de Documentos" />;
-  return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-[20px] font-semibold text-[#3D2314]">Relatório de Documentos</h1>
-          <p className="text-[12px] text-[#6b5444]">Fees e orçamentos. Valores do documento comercial; o realizado financeiro fica no Financeiro.</p>
-        </div>
-        <div className="flex items-center gap-2 print:hidden">
-          <button onClick={() => setConfig((v) => !v)} className={campo + " inline-flex items-center gap-1"}><Settings2 size={14} /> Colunas</button>
-          <AjudaCampo chave="pm.relatorio_documentos.acao_colunas" />
-          <button onClick={baixarExcel} className={campo + " inline-flex items-center gap-1"}><FileSpreadsheet size={14} /> Excel</button>
-          <AjudaCampo chave="pm.relatorio_documentos.acao_excel" />
-          <button onClick={baixarPdf} disabled={gerandoPdf} className={campo + " inline-flex items-center gap-1 disabled:opacity-50"}><FileDown size={14} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
-          <AjudaCampo chave="pm.relatorio_documentos.acao_pdf" />
-        </div>
-      </header>
 
+  const acoes = (
+    <div className="flex items-center print:hidden" style={{ gap: "var(--ps-space-2)" }}>
+      <button onClick={() => setConfig((v) => !v)} style={botao}><Settings2 size={14} strokeWidth={1.75} /> Colunas</button>
+      <AjudaCampo chave="pm.relatorio_documentos.acao_colunas" />
+      <button onClick={baixarExcel} style={botao}><FileSpreadsheet size={14} strokeWidth={1.75} /> Excel</button>
+      <AjudaCampo chave="pm.relatorio_documentos.acao_excel" />
+      <button onClick={baixarPdf} disabled={gerandoPdf} style={{ ...botao, opacity: gerandoPdf ? 0.5 : 1 }}><FileDown size={14} strokeWidth={1.75} /> {gerandoPdf ? "Gerando…" : "PDF"}</button>
+      <AjudaCampo chave="pm.relatorio_documentos.acao_pdf" />
+    </div>
+  );
+
+  return (
+    <PaginaPremium
+      titulo="Relatório de Documentos"
+      subtitulo="Fees e orçamentos. Valores do documento comercial; o realizado financeiro fica no Financeiro."
+      acaoPrincipal={acoes}
+    >
       {config && (
-        <div className="rounded-2xl border border-[#3D2314]/10 bg-white p-4 print:hidden">
-          <p className="mb-2 flex items-center text-[12px] text-[#6b5444]">Escolha até {MAX_COLUNAS} colunas ({colunas.length} marcadas).<AjudaCampo chave="pm.relatorio_documentos.colunas" /></p>
-          <div className="flex flex-wrap gap-3">
+        <div className="print:hidden" style={{ borderRadius: "var(--ps-raio-cartao)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)", padding: 16, marginBottom: "var(--ps-space-3)" }}>
+          <p className="flex items-center" style={{ marginBottom: 8, fontSize: "var(--ps-fs-xs)", color: TEXTM }}>Escolha até {MAX_COLUNAS} colunas ({colunas.length} marcadas).<AjudaCampo chave="pm.relatorio_documentos.colunas" /></p>
+          <div className="flex flex-wrap" style={{ gap: "var(--ps-space-3)" }}>
             {COLUNAS.map((c) => (
-              <label key={c.chave} className="flex items-center gap-1 text-[13px] text-[#3D2314]">
+              <label key={c.chave} className="flex items-center" style={{ gap: 4, fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)" }}>
                 <input type="checkbox" checked={colunas.includes(c.chave as string)} onChange={(e) => salvarColunas(e.target.checked ? [...colunas, c.chave as string] : colunas.filter((k) => k !== c.chave))} />
                 {c.rotulo}<AjudaCampo chave="pm.relatorio_documentos.colunas" />
               </label>
@@ -126,34 +132,37 @@ export default function RelatorioDocumentosPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 print:hidden">
-        <span className="inline-flex items-center"><select className={campo} value={filtro.tipo ?? ""} onChange={(e) => setFiltro({ ...filtro, tipo: (e.target.value || undefined) as FiltroDoc["tipo"] })} aria-label="Tipo">
+      <div className="flex flex-wrap print:hidden" style={{ gap: "var(--ps-space-2)", marginBottom: "var(--ps-space-3)" }}>
+        <span className="inline-flex items-center"><select style={campo} value={filtro.tipo ?? ""} onChange={(e) => setFiltro({ ...filtro, tipo: (e.target.value || undefined) as FiltroDoc["tipo"] })} aria-label="Tipo">
           <option value="">Fee e orçamento</option><option value="fee">Só fee</option><option value="orcamento">Só orçamento</option>
         </select><AjudaCampo chave="pm.relatorio_documentos.tipo" /></span>
-        <span className="inline-flex items-center"><select className={campo} value={filtro.clientes?.[0] ?? ""} onChange={(e) => setFiltro({ ...filtro, clientes: e.target.value ? [e.target.value] : undefined })} aria-label="Cliente">
+        <span className="inline-flex items-center"><select style={campo} value={filtro.clientes?.[0] ?? ""} onChange={(e) => setFiltro({ ...filtro, clientes: e.target.value ? [e.target.value] : undefined })} aria-label="Cliente">
           <option value="">Todos os clientes</option>
           {Object.entries(clientes).sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => <option key={id} value={id}>{n}</option>)}
         </select><AjudaCampo chave="pm.relatorio_documentos.cliente" /></span>
-        <span className="inline-flex items-center"><input type="date" className={campo} value={filtro.de ?? ""} onChange={(e) => setFiltro({ ...filtro, de: e.target.value || undefined })} aria-label="De" /><AjudaCampo chave="pm.relatorio_documentos.de" /></span>
-        <span className="inline-flex items-center"><input type="date" className={campo} value={filtro.ate ?? ""} onChange={(e) => setFiltro({ ...filtro, ate: e.target.value || undefined })} aria-label="Até" /><AjudaCampo chave="pm.relatorio_documentos.ate" /></span>
+        <span className="inline-flex items-center"><input type="date" style={campo} value={filtro.de ?? ""} onChange={(e) => setFiltro({ ...filtro, de: e.target.value || undefined })} aria-label="De" /><AjudaCampo chave="pm.relatorio_documentos.de" /></span>
+        <span className="inline-flex items-center"><input type="date" style={campo} value={filtro.ate ?? ""} onChange={(e) => setFiltro({ ...filtro, ate: e.target.value || undefined })} aria-label="Até" /><AjudaCampo chave="pm.relatorio_documentos.ate" /></span>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 text-[13px]">
+      <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", gap: "var(--ps-space-2)", marginBottom: "var(--ps-space-3)" }}>
         {([["Documentos", String(t.quantidade), "pm.relatorio_documentos.ind_documentos"], ["Valor", brl(t.valor), "pm.relatorio_documentos.ind_valor"], ["A faturar", brl(t.aFaturar), "pm.relatorio_documentos.ind_a_faturar"]] as const).map(([r, v, a]) => (
-          <div key={r} className="rounded-2xl border border-[#3D2314]/10 bg-white p-3"><div className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-[#3D2314]/60">{r}<AjudaCampo chave={a} /></div><div className="font-semibold text-[#3D2314]">{v}</div></div>
+          <div key={r} style={{ borderRadius: "var(--ps-raio-cartao)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)", padding: 12 }}>
+            <div className="flex items-center" style={{ gap: 4, fontSize: "var(--ps-fs-xs)", textTransform: "uppercase", letterSpacing: "0.04em", color: TEXTM }}>{r}<AjudaCampo chave={a} /></div>
+            <div style={{ fontWeight: 600, fontSize: "var(--ps-fs-md)", color: "var(--ps-texto)" }}>{v}</div>
+          </div>
         ))}
       </div>
 
-      {erro ? <p className="text-[13px] text-red-700">{erro}</p> : carregando ? <p className="text-[13px] text-[#6b5444]">Carregando…</p> : vis.length === 0 ? (
-        <p className="py-8 text-center text-[13px] text-[#6b5444]">Nenhum documento no filtro.</p>
+      {erro ? <p style={{ fontSize: "var(--ps-fs-sm)", color: "var(--ps-vermelho)" }}>{erro}</p> : carregando ? <p style={{ fontSize: "var(--ps-fs-sm)", color: TEXTM }}>Carregando…</p> : vis.length === 0 ? (
+        <p style={{ padding: "32px 0", textAlign: "center", fontSize: "var(--ps-fs-sm)", color: TEXTM }}>Nenhum documento no filtro.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[#3D2314]/10 bg-white">
-          <table className="w-full text-left text-[13px] text-[#3D2314]">
-            <thead><tr className="border-b border-[#E7DED3] text-[11px] uppercase tracking-wider text-[#3D2314]/60">{cols.map((c) => <th key={c.chave} className="px-3 py-2">{c.rotulo}</th>)}</tr></thead>
-            <tbody>{vis.map((d) => <tr key={d.tipo + d.id} className="border-b border-[#E7DED3]/60">{cols.map((c) => <td key={c.chave} className="px-3 py-2">{celula(d, c.chave as string)}</td>)}</tr>)}</tbody>
+        <div style={{ overflowX: "auto", borderRadius: "var(--ps-raio-cartao)", border: "1px solid var(--ps-borda)", background: "var(--ps-superficie)" }}>
+          <table style={{ width: "100%", textAlign: "left", fontSize: "var(--ps-fs-sm)", color: "var(--ps-texto)", borderCollapse: "collapse" }}>
+            <thead><tr style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <th key={c.chave} style={{ padding: "8px 12px", fontSize: "var(--ps-fs-xs)", textTransform: "uppercase", letterSpacing: "0.04em", color: TEXTM }}>{c.rotulo}</th>)}</tr></thead>
+            <tbody>{vis.map((d) => <tr key={d.tipo + d.id} style={{ borderBottom: "1px solid var(--ps-borda)" }}>{cols.map((c) => <td key={c.chave} style={{ padding: "8px 12px" }}>{celula(d, c.chave as string)}</td>)}</tr>)}</tbody>
           </table>
         </div>
       )}
-    </div>
+    </PaginaPremium>
   );
 }

@@ -16,6 +16,10 @@ export interface ProdutoSelecionado {
   preco_custo?: number | null
   preco_custo_medio?: number | null
   estoque_atual?: number | null
+  // #oficina: busca de peça por RPC (v2) traz também preço de venda, marca e status do estoque
+  preco_venda?: number | null
+  marca?: string | null
+  status_estoque?: string | null
 }
 
 interface Props {
@@ -41,6 +45,13 @@ interface Props {
   /** Contexto de uso: filtra a busca pelos produtos que fazem sentido ali (tela 143 · releitura 21/11).
    *  'venda' → só produtos marcados como "é vendido"; 'compra' → só "é comprado". Sem contexto = todos. */
   contexto?: 'venda' | 'compra'
+  /** #oficina: quando setado, busca pela RPC dada (ex.: 'fn_oficina_pecas_buscar_v2' — acento + descrição + preço de
+   *  venda), em vez da consulta direta a erp_produtos. A RPC recebe { p_company_id, p_termo } e devolve o array de peças. */
+  rpcBusca?: string
+  /** Mínimo de caracteres para disparar a busca (default 1). */
+  minChars?: number
+  /** #oficina: mostra o custo (interno) ao lado de cada resultado — só onde o custo pode aparecer (OS, gestão). */
+  mostrarCusto?: boolean
 }
 
 const BORDER = '#E0D8CC'
@@ -67,7 +78,11 @@ export default function ProdutoAutocomplete({
   colorMuted = ESPRESSO_M,
   colorBorder = BORDER,
   contexto,
+  rpcBusca,
+  minChars = 1,
+  mostrarCusto = false,
 }: Props) {
+  const brlCusto = (n: number | null | undefined) => (n != null ? Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null)
   const [busca, setBusca] = useState('')
   const [candidatos, setCandidatos] = useState<ProdutoSelecionado[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -80,11 +95,18 @@ export default function ProdutoAutocomplete({
   // Debounce 250ms · server-side · 2 queries paralelas (starts-with + contains) + dedup
   useEffect(() => {
     if (selecionado) { setCandidatos([]); return }
-    if (busca.trim().length < 1) { setCandidatos([]); setBuscando(false); return }
+    if (busca.trim().length < minChars) { setCandidatos([]); setBuscando(false); return }
     setBuscando(true)
     const t = busca.trim().replace(/[%,()]/g, '')
     const handle = window.setTimeout(async () => {
       try {
+        // #oficina: caminho por RPC (v2 — acento + descrição + preço de venda). Mapeia o jsonb no mesmo shape.
+        if (rpcBusca) {
+          const { data } = await supabase.rpc(rpcBusca, { p_company_id: companyId, p_termo: t })
+          const arr = (Array.isArray(data) ? data : []) as ProdutoSelecionado[]
+          setCandidatos(arr.slice(0, 50))
+          return
+        }
         const cols = 'id, codigo, nome, unidade, preco_custo, preco_custo_medio, estoque_atual'
         // Tela 143 · releitura 21/11: no contexto de venda/compra, só os produtos que fazem sentido ali.
         const usoCol = contexto === 'venda' ? 'uso_venda' : contexto === 'compra' ? 'uso_compra' : null
@@ -109,7 +131,7 @@ export default function ProdutoAutocomplete({
       }
     }, 250)
     return () => window.clearTimeout(handle)
-  }, [busca, selecionado, companyId])
+  }, [busca, selecionado, companyId, rpcBusca, minChars, contexto])
 
   if (selecionado) {
     return (
@@ -166,7 +188,7 @@ export default function ProdutoAutocomplete({
           ...inputStyle,
         }}
       />
-      {busca.trim().length >= 1 && (
+      {busca.trim().length >= minChars && (
         <div
           style={{
             marginTop: 6,
@@ -201,6 +223,8 @@ export default function ProdutoAutocomplete({
                 {p.codigo && (
                   <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted, fontFamily: 'monospace' }}>{p.codigo}</span>
                 )}
+                {/* #ajuste-custo-edicao · custo interno ao lado, só quando o contexto permite (mostrarCusto) */}
+                {mostrarCusto && (() => { const c = brlCusto(p.preco_custo_medio ?? p.preco_custo); return c ? <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }}>custo {c}</span> : null })()}
               </button>
             ))
           )}
