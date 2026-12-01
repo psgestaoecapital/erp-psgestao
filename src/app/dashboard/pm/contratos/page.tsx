@@ -21,6 +21,12 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 // Datas em dd/mm/aaaa e "começa em …" quando o início é futuro (CEO 25/11, go-live P&M, item 5).
 const dmy = (iso: string | null | undefined) => { const s = String(iso ?? '').slice(0, 10); const [y, m, d] = s.split('-'); return y && m && d ? `${d}/${m}/${y}` : (s || '') }
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+// Dias corridos desde uma data (America/Sao_Paulo), p/ "pedido parado há N dias" (req d4eab5b8). null se sem data/futuro.
+const diasDesde = (iso: string | null | undefined): number | null => {
+  const s = String(iso ?? '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const de = new Date(s + 'T00:00:00'); const hoje = new Date(hojeSP() + 'T00:00:00')
+  const d = Math.floor((hoje.getTime() - de.getTime()) / 86400000); return d >= 0 ? d : null
+}
 const inp: CSSProperties = { padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', border: `1px solid ${BORDA}`, borderRadius: 8, background: 'var(--ps-superficie)', color: ESPRESSO, outline: 'none' }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
@@ -52,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -81,7 +87,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -190,6 +196,12 @@ export default function ContratosPage() {
     for (const g of geContratos) m.set(g.id, g.status)
     return m
   }, [geContratos])
+  // Quando o pedido virou solicitação ao financeiro (created_at do contrato na GE), p/ "parado há N dias".
+  const erpCriadoById = useMemo(() => {
+    const m = new Map<string, string | null>()
+    for (const g of geContratos) m.set(g.id, g.created_at)
+    return m
+  }, [geContratos])
 
   const kpis = useMemo(() => ({
     ativos: contratos.filter((c) => c.status === 'ativo').length,
@@ -240,6 +252,7 @@ export default function ContratosPage() {
                 const exp = expand[c.contrato_id]
                 const feeMostrar = c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal
                 const erpSt = c.erp_contrato_id ? (erpStatusById.get(c.erp_contrato_id) ?? null) : null
+                const diasParado = c.erp_contrato_id && erpSt === 'solicitado' ? diasDesde(erpCriadoById.get(c.erp_contrato_id)) : null
                 return (
                   <div key={c.contrato_id} style={{ background: 'var(--ps-superficie)', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
                     <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -273,7 +286,7 @@ export default function ContratosPage() {
                         {c.erp_contrato_id && erpSt === 'solicitado' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-aguardando-financeiro">
                             <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-texto))', background: 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              Enviado ao financeiro — aguardando ativar a cobrança
+                              Enviado ao financeiro — aguardando ativar a cobrança{diasParado != null ? ` · parado há ${diasParado} ${diasParado === 1 ? 'dia' : 'dias'}` : ''}
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
