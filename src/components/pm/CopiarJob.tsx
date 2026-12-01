@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Copy, Filter, Paperclip, ListChecks, Search, Sparkles, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import {
@@ -288,7 +289,8 @@ function Previa({ empresa, job, responsaveis, onCopiado }: {
     });
     setOcupado(false);
     const r = (data ?? null) as ResultadoCopia | null;
-    if (error || !r?.ok) { setErro(error?.message ?? r?.mensagem ?? "Não foi possível copiar."); return; }
+    // CEO 01/12: prefere o texto da nossa RPC; o erro do banco passa por erroAmigavel — nunca error.message cru.
+    if (error || !r?.ok) { setErro(r?.mensagem ?? erroAmigavel(error, "Não foi possível copiar o job. Tente de novo.")); return; }
     onCopiado(r);
   }
 

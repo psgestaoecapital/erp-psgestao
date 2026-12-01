@@ -100,6 +100,27 @@ function autoteste(): void {
   if (erros.length) { console.error('✗ check:viagem-vinculos — ' + erros.join(' | ')); process.exit(1) }
 }
 
+// R1 da revisão #7248 · "salvar equipe preserva funcionario_id": o vínculo do integrante com a pessoa não pode sumir
+// ao salvar a equipe. Confere nas 3 pontas: (a) a listagem traz o funcionario_id; (b) o salvar grava o funcionario_id;
+// (c) a tela ENVIA o funcionario_id de cada membro SEM depender de origem==='pessoa' (senão apaga o vínculo carregado).
+function preservaEquipeFuncionarioId(): string[] {
+  const falta: string[] = []
+  const migs = (() => { try { return readdirSync(MIG_DIR).filter((f) => f.endsWith('_viagens_vinculos_tela_ajuda.sql')) } catch { return [] } })()
+  if (migs.length === 0) return falta   // migration da tela ainda não no repo
+  const sql = migs.map((f) => readFileSync(join(MIG_DIR, f), 'utf8')).join('\n').split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
+  const salvar = corpoFuncao(sql, 'fn_projetos_equipe_salvar')
+  if (!salvar || !/funcionario_id/i.test(salvar)) falta.push('fn_projetos_equipe_salvar não grava funcionario_id do integrante')
+  const listar = corpoFuncao(sql, 'fn_projetos_equipe_listar')
+  if (!listar || !/'funcionario_id'/i.test(listar)) falta.push('fn_projetos_equipe_listar não devolve funcionario_id do integrante')
+  // a tela precisa ENVIAR funcionario_id de cada membro sem gate por origem
+  const tela = join(process.cwd(), 'src', 'components', 'maoObra', 'MaoObraTela.tsx')
+  let tsx = ''
+  try { tsx = readFileSync(tela, 'utf8') } catch { return falta }
+  if (!/funcionario_id:\s*m\.funcionario_id/.test(tsx)) falta.push('MaoObraTela: o salvar da equipe não envia funcionario_id de cada membro (p_membros) — vínculo se perde')
+  if (/funcionario_id:\s*m\.origem\s*===\s*["']pessoa["']\s*\?/.test(tsx)) falta.push('MaoObraTela: funcionario_id ainda está gated por origem===pessoa (apaga o vínculo do membro carregado)')
+  return falta
+}
+
 function main(): void {
   autoteste()
   const arquivos = readdirSync(MIG_DIR).filter((f) => f.endsWith('_viagens_vinculos_banco.sql'))
@@ -108,9 +129,9 @@ function main(): void {
     process.exit(0)
   }
   const sql = arquivos.map((f) => readFileSync(join(MIG_DIR, f), 'utf8')).join('\n')
-  const falta = analisar(sql)
+  const falta = [...analisar(sql), ...preservaEquipeFuncionarioId()]
   for (const f of falta) ok(false, f)
-  if (falhas === 0) console.log(`✓ check:viagem-vinculos — invariantes do banco de viagens OK (${arquivos.length} migration).`)
+  if (falhas === 0) console.log(`✓ check:viagem-vinculos — invariantes do banco de viagens OK (${arquivos.length} migration) + equipe preserva funcionario_id.`)
   process.exit(falhas === 0 ? 0 : 1)
 }
 
