@@ -76,7 +76,8 @@ function Inner() {
       const { data, error } = await supabase.rpc('fn_prod_rateio_admin_get', { p_company_id: companyId, p_plant_id: plantId, p_competencia: compToDate(mes) })
       if (error) return
       const cfg = (data as { ok: boolean; config: Config } | null)?.config
-      if (cfg) { setBase(cfg.base_valor ? String(cfg.base_valor) : ''); setOrigem(cfg.base_origem ?? 'digitado'); setCriterio(cfg.criterio ?? 'horas_mo'); setObs(cfg.observacao ?? '') }
+      // 'financeiro' ainda não é uma origem disponível na tela: trata config antiga como base digitada.
+      if (cfg) { setBase(cfg.base_valor ? String(cfg.base_valor) : ''); setOrigem(cfg.base_origem === 'financeiro' ? 'digitado' : (cfg.base_origem ?? 'digitado')); setCriterio(cfg.criterio ?? 'horas_mo'); setObs(cfg.observacao ?? '') }
     })()
   }, [companyId, plantId, mes])
 
@@ -154,7 +155,6 @@ function Inner() {
             <label data-ajuda="prod.rateio.origem" style={{ fontSize: 12, color: C.espM }}>Origem da base<Aj k="prod.rateio.origem" />
               <select data-testid="rateio-origem" value={origem} onChange={(e) => setOrigem(e.target.value as Config['base_origem'])} style={inp}>
                 <option value="digitado">Digitada por mim</option>
-                <option value="financeiro">Puxar do financeiro (em breve)</option>
               </select>
             </label>
             <label data-ajuda="prod.rateio.criterio" style={{ fontSize: 12, color: C.espM }}>Critério de distribuição<Aj k="prod.rateio.criterio" />
@@ -166,11 +166,6 @@ function Inner() {
               <input data-testid="rateio-obs" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="opcional — o que entrou / ficou de fora da base" style={inp} />
             </label>
           </div>
-          {origem === 'financeiro' && (
-            <div style={{ fontSize: 11.5, color: C.amber, background: C.amberBg, borderRadius: 8, padding: '7px 10px', marginTop: 10 }}>
-              Puxar a base do financeiro da GE (somar as despesas administrativas do DRE) chega na próxima fatia. Por enquanto, informe o valor acima.
-            </div>
-          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
             <button data-testid="rateio-salvar" onClick={() => void salvar()} disabled={!podeSalvar} style={btn(podeSalvar)}>{salvando ? 'Salvando…' : 'Salvar e recalcular'}</button>
             <span style={{ fontSize: 11.5, color: C.espM }}>A soma das parcelas é sempre igual à despesa do mês.</span>

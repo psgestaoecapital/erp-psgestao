@@ -328,7 +328,7 @@ function Casca({ children }: { children: React.ReactNode }) {
       <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · RH</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Custo de mão de obra por setor e por pessoa, a partir da folha importada. Serve de base para o BI de Custo (centro de custo).</p>
         </header>
         {children}
