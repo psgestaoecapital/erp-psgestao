@@ -7,7 +7,7 @@
 // escolhido e os atalhos +15 min/+30 min/+1 h/+2 h gravam direto, sem digitar.
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (sem hex/fonte solta e sem emoji; cronômetro com ícone lucide).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Play, Square } from 'lucide-react'
+import { Play, Square, CalendarCheck, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
@@ -16,6 +16,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import Modal from '@/components/ui/Modal'
 
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
 const ESTRUT = 'var(--ps-texto)'; const SURF = 'var(--ps-superficie)'; const DOURADO = 'var(--ps-destaque)'
@@ -24,10 +25,21 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 
 type JobOpt = { id: string; titulo: string; numero: string | null }
 type MembroOpt = { id: string; nome: string; custo_hora: number | null }
-type Linha = { id: string; job_id: string | null; data: string; horas: number; descricao: string | null; custo_total: number | null; user_id: string | null; etapa_tipo?: string | null }
+type Linha = { id: string; job_id: string | null; data: string; horas: number; descricao: string | null; custo_total: number | null; user_id: string | null; etapa_tipo?: string | null; origem?: string | null; confianca?: string | null }
+// Relógio automático (fatia D): a procedência da hora lançada vira etiqueta na tabela. O rótulo é em
+// linguagem do usuário; a confiança (alta/media/baixa) vira dica no título da etiqueta. Fonte: colunas
+// agency_timesheet.origem/confianca (migration 20261130223145, já na main).
+const ORIGEM_ROTULO: Record<string, string> = { sistema: 'pelo sistema', conector: 'por conector', confirmada: 'confirmada', manual: 'manual' }
+const CONFIANCA_ROTULO: Record<string, string> = { alta: 'confiança alta', media: 'confiança média', baixa: 'confiança baixa' }
+const origemLabel = (o?: string | null) => ORIGEM_ROTULO[o ?? 'manual'] ?? (o ?? 'manual')
+const confiancaLabel = (c?: string | null) => CONFIANCA_ROTULO[c ?? 'alta'] ?? (c ?? 'alta')
 // Relógio automático (fatia A): tempo medido sem clique, origem = 'sistema' (fatia D).
 type AutoLinha = { pessoa_id: string | null; pessoa_nome: string | null; job_id: string | null; numero: string | null; titulo: string | null; horas: number; origem: string }
 type AutoDia = { total: number; linhas: AutoLinha[] }
+// Fechamento do dia (fatia C): jobs montados pelo sistema com as horas sugeridas; o que ainda não foi lançado vira
+// apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
+type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
+type Fechamento = { jobs: FechJob[]; total_sugerida: number }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -42,10 +54,13 @@ export default function ApontamentoHorasPage() {
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
   const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
+  const [excluirAlvo, setExcluirAlvo] = useState<Linha | null>(null)
   // mapa id→job p/ a tabela resolver o nome mesmo quando o job não está na lista do seletor (corte de 1000 do PostgREST)
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
+  const [fechamento, setFechamento] = useState<Fechamento | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -53,7 +68,7 @@ export default function ApontamentoHorasPage() {
     const [j, e, t, c] = await Promise.all([
       supabase.from('agency_jobs').select('id, titulo, numero').eq('company_id', empresa).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_equipe').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
-      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
+      supabase.from('agency_timesheet').select('id, job_id, data, horas, descricao, user_id, etapa_tipo, origem, confianca').eq('company_id', empresa).is('excluido_em', null).order('data', { ascending: false }).limit(50),
       carregarCustosEquipe(supabase, empresa),
     ])
     // LGPD (20261005180000): custo por apontamento é custo por pessoa — só quem vê salário recebe (fn_pm_timesheet_custos)
@@ -87,6 +102,11 @@ export default function ApontamentoHorasPage() {
     const cr = cron as { total_horas?: number | null; linhas?: AutoLinha[] } | null
     const linhasAuto = (cr?.linhas ?? []).map((l) => ({ ...l, horas: Number(l.horas ?? 0) })).filter((l) => l.horas > 0)
     setAutoDia(cr ? { total: Number(cr.total_horas ?? 0), linhas: linhasAuto } : null)
+    // Fechamento do dia (fatia C): o sistema monta o dia (fn_pm_dia_fechamento usa auth.uid() → só o próprio dia, LGPD).
+    // Dá o que CONFIRMAR como lançado com 1 toque (horas sugeridas ainda não lançadas).
+    const { data: fech } = await supabase.rpc('fn_pm_dia_fechamento', { p_company_id: empresa, p_user_id: null, p_data: null })
+    const f = fech as { jobs?: FechJob[]; total_sugerida?: number } | null
+    setFechamento(f ? { jobs: (f.jobs ?? []).map((j) => ({ ...j, horas_sugerida: Number(j.horas_sugerida ?? 0), ja_lancado: !!j.ja_lancado })), total_sugerida: Number(f.total_sugerida ?? 0) } : null)
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,6 +132,46 @@ export default function ApontamentoHorasPage() {
     }
     return Array.from(m.values()).sort((a, b) => b.horas - a.horas)
   }, [linhasVis, jobMap])
+
+  // Confiança das horas (fatia D · relógio automático): quanto das horas à vista foi MEDIDO/CONFIRMADO pelo
+  // sistema × digitado à mão. Usa a MESMA base dos totais (linhasVis), então o resumo é honesto com o que está
+  // na tela (RD-38). "Firme" = origem sistema/conector/confirmada; manual fica à parte — os painéis de custo e
+  // produtividade usam essa procedência para sinalizar o quanto confiar na margem.
+  const porOrigem = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of linhasVis) {
+      const o = l.origem ?? 'manual'
+      m.set(o, (m.get(o) ?? 0) + Number(l.horas ?? 0))
+    }
+    const ordem = ['sistema', 'conector', 'confirmada', 'manual']
+    const itens = Array.from(m.entries())
+      .map(([origem, horas]) => ({ origem, horas }))
+      .sort((a, b) => ordem.indexOf(a.origem) - ordem.indexOf(b.origem))
+    const total = itens.reduce((s, i) => s + i.horas, 0)
+    const firme = itens.filter((i) => i.origem !== 'manual').reduce((s, i) => s + i.horas, 0)
+    const pctFirme = total > 0 ? (firme / total) * 100 : 0
+    return { itens, total, pctFirme }
+  }, [linhasVis])
+
+  // Fechar o dia (fatia C write): só o que o sistema inferiu e a pessoa ainda não lançou entra como confirmado.
+  const aConfirmar = useMemo(() => {
+    const js = (fechamento?.jobs ?? []).filter((j) => !j.ja_lancado && Number(j.horas_sugerida ?? 0) > 0)
+    return { jobs: js.length, horas: js.reduce((s, j) => s + Number(j.horas_sugerida ?? 0), 0) }
+  }, [fechamento])
+
+  async function confirmarDia() {
+    if (!empresa || busy) return
+    setBusy(true)
+    // fn_pm_dia_confirmar grava as horas sugeridas ainda não lançadas com origem='confirmada'; nunca sobrescreve o
+    // que foi lançado à mão e não duplica se o dia já foi confirmado (idempotente). Só o PRÓPRIO dia (auth.uid()).
+    const { data, error } = await supabase.rpc('fn_pm_dia_confirmar', { p_company_id: empresa, p_data: null })
+    setBusy(false)
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível confirmar o dia. Tente de novo.')); return }
+    const r = data as { jobs_confirmados?: number; horas_confirmadas?: number } | null
+    const n = Number(r?.jobs_confirmados ?? 0)
+    setToast(n > 0 ? `Dia confirmado · ${n} job(s) · ${Number(r?.horas_confirmadas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h lançada(s)` : 'Dia já estava confirmado — nada novo a lançar.')
+    void carregar()
+  }
 
   function iniciar() {
     if (!jobSel) { setToast('Escolha o job.'); return }
@@ -150,15 +210,16 @@ export default function ApontamentoHorasPage() {
   }
 
   // Excluir um lançamento errado (RD-98 p4): soft-delete rastreável no servidor (excluido_em + quem + audit_log).
-  async function excluir(l: Linha) {
-    if (!empresa || busy) return
-    const h = Number(l.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
-    if (!window.confirm(`Excluir o lançamento de ${h}h? A exclusão fica registrada (quem e quando).`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(l: Linha) { if (!busy) setExcluirAlvo(l) }
+  async function confirmarExcluir() {
+    const l = excluirAlvo
+    if (!empresa || !l || busy) return
     setBusy(true)
     const { error } = await supabase.rpc('fn_pm_timesheet_excluir', { p_company_id: empresa, p_id: l.id })
     setBusy(false)
     if (error) { setToast(erroAmigavel(error, 'Não foi possível excluir o lançamento. Tente de novo.')); return }
-    setToast('Lançamento EXCLUÍDO'); void carregar()
+    setExcluirAlvo(null); setToast('Lançamento EXCLUÍDO'); void carregar()
   }
 
   const elapsed = rodando != null ? Math.floor((Date.now() - rodando) / 1000) : 0
@@ -249,6 +310,25 @@ export default function ApontamentoHorasPage() {
             ) : (
               <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nada medido ainda hoje. O relógio liga sozinho quando um job entra em produção e você age nele — sem precisar iniciar o cronômetro.</div>
             )}
+            {/* Fechar o dia (fatia C write): confirmar com 1 toque transforma o que o sistema mediu em horas lançadas. */}
+            <div style={{ borderTop: `1px solid ${BORDA}`, marginTop: 12, paddingTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }} data-testid="apont-fechar-dia">
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span>
+                  {aConfirmar.jobs > 0
+                    ? <>A confirmar como lançado: <b style={{ color: ESTRUT }}>{aConfirmar.jobs} job(s) · {aConfirmar.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b></>
+                    : <>Nada a confirmar: o que o sistema mediu já virou hora lançada.</>}
+                </span>
+                <AjudaCampo chave="pm.apontamento.fechar_dia" />
+              </span>
+              <button type="button" onClick={() => void confirmarDia()} disabled={busy || aConfirmar.jobs === 0}
+                data-testid="apont-confirmar-dia" style={{ ...btnPri, opacity: aConfirmar.jobs === 0 ? 0.5 : 1 }}>
+                <CalendarCheck size={14} strokeWidth={1.75} /> Confirmar o dia
+              </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+              <ShieldCheck size={12} strokeWidth={1.75} />
+              <span>Você vê e confirma só o seu próprio dia. O tempo é medido pela sua atividade no sistema — nunca por captura de tela ou teclas.</span>
+            </div>
           </section>
         )}
         {!loading && linhasVis.length > 0 && (
@@ -266,6 +346,34 @@ export default function ApontamentoHorasPage() {
                   <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
                     <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
                     {podeVerCusto && <span style={{ color: GREEN, fontWeight: 600 }}>{brl(g.custo)}</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {/* Confiança das horas (fatia D): resumo da procedência das horas à vista, com a parte firme (medida/confirmada
+            pelo sistema) × manual — para saber o quanto confiar no custo/produtividade antes de ler a margem. */}
+        {!loading && porOrigem.total > 0 && (
+          <section data-testid="apont-confianca-horas" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Confiança das horas (nestes lançamentos)</span>
+              <AjudaCampo chave="pm.apontamento.confianca_horas" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span data-testid="apont-confianca-pct" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: porOrigem.pctFirme >= 50 ? GREEN : ESTRUT, fontVariantNumeric: 'tabular-nums' }}>{porOrigem.pctFirme.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%</span>
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>das horas foram medidas ou confirmadas pelo sistema</span>
+            </div>
+            <div aria-hidden style={{ height: 8, borderRadius: 999, background: BORDA, overflow: 'hidden', marginBottom: 10 }}>
+              <div style={{ width: `${Math.min(100, Math.max(0, porOrigem.pctFirme))}%`, height: '100%', background: GREEN }} />
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {porOrigem.itens.map((g) => (
+                <div key={g.origem} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                  <span style={{ color: ESTRUT }}>{origemLabel(g.origem)}</span>
+                  <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
+                    <span style={{ color: TEXTM, width: 48, textAlign: 'right' }}>{porOrigem.total > 0 ? ((g.horas / porOrigem.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '0'}%</span>
                   </span>
                 </div>
               ))}
@@ -298,7 +406,7 @@ export default function ApontamentoHorasPage() {
           ) : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SURF }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 520 }}>
-                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
+                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th><Th><span style={THWRAP}>Origem <AjudaCampo chave="pm.apontamento.col_origem" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
                 <tbody>
                   {linhasVis.map((l) => {
                     const job = l.job_id ? jobMap.get(l.job_id) : undefined
@@ -311,6 +419,7 @@ export default function ApontamentoHorasPage() {
                         : <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 8px' }}>sem job vinculado</span>}</Td>
                       <Td>{l.etapa_tipo ?? '—'}</Td>
                       <Td>{Number(l.horas).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h{ruido && <span style={{ marginLeft: 6, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px dashed ${BORDA}`, borderRadius: 999, padding: '2px 7px' }}>ruído</span>}</Td>
+                      <Td><span title={confiancaLabel(l.confianca)} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{origemLabel(l.origem)}</span></Td>
                       {podeVerCusto && <Td style={{ color: GREEN, fontWeight: 600 }}>{brl(Number(l.custo_total ?? 0))}</Td>}
                       <Td style={{ color: TEXTM }}>{l.descricao ?? ''}</Td>
                       <Td><button type="button" onClick={() => void excluir(l)} disabled={busy} data-testid={`apont-excluir-${l.id}`} title="Excluir lançamento" style={btnDel}>Excluir</button></Td>
@@ -321,6 +430,22 @@ export default function ApontamentoHorasPage() {
               </table>
             </div>
           )}
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir o lançamento de ${Number(excluirAlvo?.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h?`}
+        subtitle="A exclusão fica registrada (quem e quando)."
+        footer={<>
+          <button type="button" disabled={busy} onClick={() => setExcluirAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" disabled={busy} onClick={() => void confirmarExcluir()} data-testid="apont-excluir-confirmar"
+            style={{ border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir lançamento</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          O lançamento sai da lista de horas. A ação fica no histórico de auditoria e pode ser recuperada pelo suporte.
+        </p>
+      </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
   )
@@ -337,10 +462,10 @@ function Th({ children }: { children?: React.ReactNode }) { return <th style={{ 
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESTRUT, ...style }}>{children}</td> }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: SURF, color: ESTRUT }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
-const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESTRUT, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', minHeight: 40 }
 const btnDel: CSSProperties = { border: `1px solid ${BORDA}`, color: RED, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
 // "?" (RD-95) nas colunas da tabela: rótulo + AjudaCampo lado a lado no cabeçalho.
 const THWRAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
