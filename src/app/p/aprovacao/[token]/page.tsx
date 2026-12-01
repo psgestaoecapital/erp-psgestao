@@ -75,7 +75,13 @@ export default function AprovacaoJobPage() {
       ) : resultado === 'ajustes' ? (
         <Estado emoji="✍️" titulo="Pedido de ajustes enviado" linha={`A ${j?.agencia ?? 'agência'} recebeu o seu pedido e vai revisar o job. Você receberá um novo link quando estiver pronto.`} />
       ) : !j?.disponivel ? (
-        <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        // Estado honesto (RD-98): se o cliente já pediu ajustes, diz isso em vez do genérico "não está aguardando".
+        j?.ajustes_em ? (
+          <Estado emoji="✍️" titulo="Você já pediu ajustes neste trabalho"
+            linha={`Recebemos o seu pedido em ${new Date(j.ajustes_em).toLocaleDateString('pt-BR')}. A ${j?.agencia ?? 'agência'} está revisando e vai lhe enviar um novo link quando estiver pronto.`} />
+        ) : (
+          <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        )
       ) : (
         <>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: C.esp, margin: '0 0 4px' }}>Olá{j?.cliente ? `, ${j.cliente}` : ''}!</h2>
