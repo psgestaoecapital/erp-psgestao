@@ -1,5 +1,8 @@
 'use client'
-// MARGEM POR JOB (P&M). valor_job − custo (Σ agency_timesheet.custo_total) → lucro/margem. Semáforo.
+// MARGEM POR JOB (P&M). valor_job − custo → lucro/margem. Semáforo.
+// Z2 item 3 (margem completa, decisão Eng. Chefe): o custo da coluna/semáforo/KPIs soma, além das HORAS medidas
+// (fn_pm_job_custos), os TERCEIROS por job — de evento e vinculados (fn_pm_job_margem.jobs #6625/#6590). Mídia (Z3)
+// fica fora até o PI autorizado existir (selo "dado não disponível"). O custo não vinculado do mês aparece no KPI.
 // CEO 01/10: sem custo/hora não há lucro — a tela pede para cadastrar o custo da hora (regra em src/lib/pm/margem.ts).
 // Auditoria P&M 31/10: quem vê salário cadastra o custo/hora da equipe SEM sair da tela (editor inline), para zerar os
 // jobs sem custo; e a coluna Margem diferencia PREJUÍZO REAL (custo apurado) de CUSTO ESTIMADO (ainda sem apontamento).
@@ -129,11 +132,23 @@ export default function MargemJobPage() {
   useEffect(() => { void carregar() }, [carregar])
 
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
+  // MARGEM COMPLETA: além das horas (ts = fn_pm_job_custos), soma os TERCEIROS por job (evento + vinculados, de
+  // fn_pm_job_margem.jobs). Injeta o terceiro como um apontamento de custo (horas 0, tem_custo=true) para a regra pura
+  // (margem.ts) somá-lo sem alterar a lógica compartilhada — e NÃO redobra as horas (só a parcela de terceiros entra).
+  // As horas seguem a régua estrita de fn_pm_job_custos (apontamento de baixa confiança não entra no custo).
+  const tsComTerceiros = useMemo<ApontamentoMargem[]>(() => {
+    const extra: ApontamentoMargem[] = []
+    for (const [jobId, cf] of Object.entries(custoPorJob)) {
+      const terceiros = (cf.terceiros_evento || 0) + (cf.terceiros_vinculados || 0)
+      if (terceiros > 0) extra.push({ job_id: jobId, horas: 0, custo_total: terceiros, tem_custo: true })
+    }
+    return extra.length ? [...ts, ...extra] : ts
+  }, [ts, custoPorJob])
   const linhas = useMemo(() => jobs.map((j) => {
-    const m = calcularMargem(j, ts)
+    const m = calcularMargem(j, tsComTerceiros)
     const tom = m.margem == null ? TEXTM : m.margem >= 50 ? VERDE : m.margem >= 25 ? AMBAR : VERMELHO
     return { j, ...m, tom }
-  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, ts])
+  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, tsComTerceiros])
 
   const tot = useMemo(() => totaisMargem(linhas), [linhas])
   // fee = contrato do job (fee_id; job antigo só tem contrato_id)
