@@ -329,6 +329,9 @@ BEGIN
     AND NOT (t.modulo_id = 'industrial_bi_planta' AND v_papel_slug IN ('industria_comercial','crm_vendedor'))
   ORDER BY COALESCE((SELECT aso.ordem FROM area_secao_ordem aso WHERE aso.area_slug = p_area_id AND aso.secao = t.secao AND aso.ativo = true), t.secao_ordem), t.ordem;
 END $function$;
+-- ACL preservada (check_fn_guards): SECURITY DEFINER só para authenticated/service_role, nunca anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) TO authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 5) LINK DIRETO: fn_pode_acessar_rota. Gate de categoria sensível ANTES dos fail-open (bloqueia o link); master não
@@ -442,6 +445,9 @@ BEGIN
   );
 END
 $function$;
+-- ACL preservada (check_fn_guards): SECURITY DEFINER só para authenticated/service_role, nunca anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_pode_acessar_rota(text, text, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pode_acessar_rota(text, text, uuid, uuid) TO authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 6) Selo na lista de pessoas: categorias sensíveis que cada pessoa VÊ, pela mesma decisão (fn_acesso_categoria_ok).
@@ -564,6 +570,9 @@ BEGIN
       'link', '/convite?code='||v_code, 'email_enviado', COALESCE((v_mail->>'ok')::boolean, false), 'email_erro', v_mail->>'erro');
   END IF;
 END; $function$;
+-- ACL preservada (check_fn_guards): SECURITY DEFINER só para authenticated/service_role, nunca anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_acessos_convidar_pessoa(uuid, text, text, text[], text, uuid[], jsonb, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_acessos_convidar_pessoa(uuid, text, text, text[], text, uuid[], jsonb, text, text) TO authenticated, service_role;
 
 -- fn_acessos_salvar_pessoa: corpo vivo + recusa de área vazia EXPLÍCITA (edição; NULL = não mexe nas áreas).
 CREATE OR REPLACE FUNCTION public.fn_acessos_salvar_pessoa(p_company_id uuid, p_user_id uuid, p_areas text[], p_role text, p_plantas uuid[], p_horario jsonb, p_nome text DEFAULT NULL::text, p_cargo text DEFAULT NULL::text, p_telefone text DEFAULT NULL::text, p_cpf text DEFAULT NULL::text, p_observacao text DEFAULT NULL::text, p_ativo boolean DEFAULT NULL::boolean, p_papel_slug text DEFAULT '<manter>'::text, p_vendedor_codigo text DEFAULT NULL::text)
@@ -685,4 +694,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'role', v_role_final, 'areas', to_jsonb(COALESCE(v_persist, p_areas)),
     'papel_slug', v_papel_final, 'vendedor_codigo', v_cod_final);
 END $function$;
+-- ACL preservada (check_fn_guards): SECURITY DEFINER só para authenticated/service_role, nunca anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_acessos_salvar_pessoa(uuid, uuid, text[], text, uuid[], jsonb, text, text, text, text, text, boolean, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_acessos_salvar_pessoa(uuid, uuid, text[], text, uuid[], jsonb, text, text, text, text, text, boolean, text, text) TO authenticated, service_role;
 
