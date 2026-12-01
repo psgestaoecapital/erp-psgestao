@@ -493,11 +493,11 @@ function JornadaModal({ pessoa, jornada, onClose, onSalvar }: { pessoa: Pessoa; 
 
 function Casca({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)' }}>
+    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif' }}>
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Recursos Humanos</p>
-          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
           <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Pessoa por CPF, cargo, setor, supervisor e salário — e o custo da folha por cargo, setor e supervisor. Base do custo/hora do cargo.</p>
         </header>
         {children}
