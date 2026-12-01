@@ -234,7 +234,7 @@ export default function IndicadoresEditorPage() {
           </p>
         </header>
 
-        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)'.5, background: msg.startsWith('Erro') ? '#FBEAEA' : '#EAF5EE', color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
+        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', background: msg.startsWith('Erro') ? '#FBEAEA' : '#EAF5EE', color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
 
         {vazio ? (
           <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
@@ -283,7 +283,7 @@ export default function IndicadoresEditorPage() {
                           style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px 10px 28px', cursor: 'pointer' }}>
                           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
                           <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP }}>{area.nome}</span>
-                          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)'.5, color: MUT, background: BG, borderRadius: 20, padding: '1px 7px' }}>{folhas.filter((f) => f.ativo).length}</span>
+                          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, background: BG, borderRadius: 20, padding: '1px 7px' }}>{folhas.filter((f) => f.ativo).length}</span>
                         </div>
 
                       {aberto && (
@@ -411,6 +411,6 @@ export default function IndicadoresEditorPage() {
 }
 
 const inp: React.CSSProperties = { fontSize: 'var(--ps-fs-sm, 14px)', padding: '6px 8px', border: `0.5px solid ${LINE}`, borderRadius: 6, background: '#FFF', color: ESP }
-const btnPrimary: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)'.5, fontWeight: 600, color: '#FFF', background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
-const btnGhost: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)'.5, fontWeight: 600, color: ESP, background: 'transparent', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', cursor: 'pointer' }
-const btnMini: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)'.5, fontWeight: 600, color: ESP, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }
+const btnPrimary: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: '#FFF', background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
+const btnGhost: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: 'transparent', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', cursor: 'pointer' }
+const btnMini: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }
