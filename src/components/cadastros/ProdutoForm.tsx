@@ -53,6 +53,9 @@ export interface Produto {
   uso_producao?: boolean | null
   controla_lote?: boolean | null
   controla_validade?: boolean | null
+  // Classificação do produto para o BOM da Hub (material/equipamento/ferramenta/epi). Filtra as abas do
+  // "Adicionar item ao BOM" (P0 FC Pisos · CEO 01/12). Coluna aditiva com default 'material'.
+  classificacao_bom?: string | null
   // marca da edição fiscal em massa (ex.: "regra provisória 30/09 — confirmar com o contador")
   fiscal_observacao?: string | null
 }
@@ -102,6 +105,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   const [fatorConv, setFatorConv] = useState(base?.fator_conversao != null ? String(base.fator_conversao) : '')
   const [controlaLote, setControlaLote] = useState(!!base?.controla_lote)
   const [controlaValidade, setControlaValidade] = useState(!!base?.controla_validade)
+  const [classificacaoBom, setClassificacaoBom] = useState(base?.classificacao_bom ?? 'material')
   // Tipo de uso · default: todo produto é vendido e comprado (não some de nenhuma tela), não é produzido.
   const [usoVenda, setUsoVenda] = useState(base?.uso_venda ?? true)
   const [usoCompra, setUsoCompra] = useState(base?.uso_compra ?? true)
@@ -186,6 +190,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         fator_conversao: numOuNulo(fatorConv),
         controla_lote: controlaLote,
         controla_validade: controlaValidade,
+        classificacao_bom: classificacaoBom || 'material',
         uso_venda: usoVenda,
         uso_compra: usoCompra,
         uso_producao: usoProducao,
@@ -321,6 +326,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoCompra} onChange={(e) => setUsoCompra(e.target.checked)} data-testid="produto-uso-compra" /> É comprado <AjudaCampo chave="cadastros.produtos.uso_compra" /></label>
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoProducao} onChange={(e) => setUsoProducao(e.target.checked)} data-testid="produto-uso-producao" /> É produzido internamente <AjudaCampo chave="cadastros.produtos.uso_producao" /></label>
                 </div>
+              </div>
+              <div data-testid="produto-classificacao-bom">
+                <Select
+                  label="Classificação para o BOM"
+                  value={classificacaoBom}
+                  onChange={setClassificacaoBom}
+                  options={[
+                    ['material', 'Material'],
+                    ['equipamento', 'Equipamento'],
+                    ['ferramenta', 'Ferramenta'],
+                    ['epi', 'EPI'],
+                  ]}
+                  ajuda="cadastros.produtos.classificacao_bom"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" ajuda="cadastros.produtos.localizacao" />
