@@ -23,8 +23,8 @@ export type Peca = { id: string; nome: string; antecedencia_dias: number | null 
 export type Usuario = { id: string; nome: string };
 export type PostRascunho = Omit<Post, "id" | "planejamento_id" | "cliente_id" | "job_id" | "ordem"> & { id?: string; job_id?: string | null };
 
-const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2.5 text-[14px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
+const inp = "w-full rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-2.5 text-[14px] text-[color:var(--ps-estrutura,#3D2314)] focus:border-[color:var(--ps-destaque,#C8941A)] focus:outline-none";
+const rot = "mb-1 flex items-center text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]";
 
 export const postVazio = (): PostRascunho => ({ assunto: "", publicar_em: null, redes: [], servico_id: null, arte: "", texto_arte: "", legenda: "", hashtags: "", responsavel_id: null, status: "nao_iniciada", legendas_por_rede: null });
 
@@ -136,12 +136,12 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 sm:items-start sm:overflow-y-auto sm:p-6" onClick={onCancelar}>
       <div className="flex w-full flex-col bg-[#FAF7F2] sm:my-6 sm:max-w-2xl sm:rounded-2xl sm:shadow-2xl" onClick={(e) => e.stopPropagation()} data-testid="post-form">
-        <div className="flex items-center justify-between border-b border-[#3D2314]/10 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] px-5 py-3.5">
           <div>
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]">Post</div>
-            <h2 className="text-[18px] font-medium text-[#3D2314]">{f.id ? "Editar post" : "Novo post"}</h2>
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque,#C8941A)]">Post</div>
+            <h2 className="text-[18px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">{f.id ? "Editar post" : "Novo post"}</h2>
           </div>
-          <button onClick={onCancelar} aria-label="fechar" className="rounded-full p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/6"><X size={18} /></button>
+          <button onClick={onCancelar} aria-label="fechar" className="rounded-full p-1.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_6%,transparent)]"><X size={18} /></button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -158,7 +158,7 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               </select></label>
           </div>
 
-          <div className="flex items-start gap-2 rounded-xl border border-[#C8941A]/30 bg-[#FFF8E7] px-3 py-2.5 text-[12.5px] text-[#6B4A0E]" data-testid="post-prazo-previsto">
+          <div className="flex items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_30%,transparent)] bg-[#FFF8E7] px-3 py-2.5 text-[12.5px] text-[#6B4A0E]" data-testid="post-prazo-previsto">
             <CalendarClock size={16} className="mt-0.5 shrink-0" />
             {prazo
               ? <span>Prazo do job: <b>{dataBR(prazo)}</b> — {peca?.antecedencia_dias ?? 2} dia(s) antes da publicação{temJob ? ". O job já existe: mudar a data move o prazo dele." : ", criado pelo botão Gerar job."}</span>
@@ -171,13 +171,13 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               {opcoesRedes.map((r) => {
                 const on = f.redes.includes(r.valor);
                 return (
-                  <label key={r.valor} data-ajuda="pm.post.redes" className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${on ? "border-[#3D2314] bg-[#3D2314] text-[#F5E6C8]" : "border-[#3D2314]/15 bg-white text-[#3D2314]"}`}>
+                  <label key={r.valor} data-ajuda="pm.post.redes" className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition ${on ? "border-[color:var(--ps-estrutura,#3D2314)] bg-[color:var(--ps-estrutura,#3D2314)] text-[#F5E6C8]" : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white text-[color:var(--ps-estrutura,#3D2314)]"}`}>
                     <input type="checkbox" className="sr-only" checked={on} onChange={(e) => setF({ ...f, redes: e.target.checked ? [...f.redes, r.valor] : f.redes.filter((x) => x !== r.valor) })} data-testid={`post-rede-${r.valor}`} />
                     {r.rotulo}
                   </label>
                 );
               })}
-              {!opcoesRedes.length && <span className="text-[12.5px] text-[#3D2314]/55">Nenhuma rede cadastrada — P&amp;M › Configurações › Listas › Redes sociais.</span>}
+              {!opcoesRedes.length && <span className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">Nenhuma rede cadastrada — P&amp;M › Configurações › Listas › Redes sociais.</span>}
             </div>
             {novasInvalidas.length > 0 && <div className="mt-1 text-[12px] text-[#791F1F]">Rede fora da lista da empresa: {novasInvalidas.join(", ")}.</div>}
           </div>
@@ -194,8 +194,8 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               </select></label>
           </div>
 
-          <div className="rounded-2xl border border-[#3D2314]/10 bg-white p-4">
-            <div className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#C8941A]"><Sparkles size={13} /> Briefing do post</div>
+          <div className="rounded-2xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white p-4">
+            <div className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--ps-destaque,#C8941A)]"><Sparkles size={13} /> Briefing do post</div>
             <div className="space-y-3">
               <label className="block"><span className={rot}>Arte<AjudaCampo chave="pm.post.arte" /></span>
                 <textarea rows={3} className={`${inp} resize-y`} value={f.arte ?? ""} onChange={(e) => setF({ ...f, arte: e.target.value })} placeholder="O que a imagem ou o vídeo mostra" data-testid="post-arte" /></label>
@@ -207,19 +207,19 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
                 <input className={inp} value={f.hashtags ?? ""} onChange={(e) => setF({ ...f, hashtags: e.target.value })} placeholder="#marca #campanha" data-testid="post-hashtags" /></label>
 
               {/* Gerar legenda por rede (PRIORIDADE 04/07): chamada + hashtags no tom do kit da marca; termo proibido nunca aparece; editável antes de aprovar. */}
-              <div className="rounded-xl border border-[#C8941A]/25 bg-[#FFFDF7] p-3" data-testid="post-legenda-por-rede">
+              <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_25%,transparent)] bg-[#FFFDF7] p-3" data-testid="post-legenda-por-rede">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold text-[#3D2314]">Gerar legenda por rede</span>
+                  <span className="text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]">Gerar legenda por rede</span>
                   <button type="button" disabled={!podeGerarLegenda || gerando} onClick={() => void gerarLegenda()}
                     title={!companyId || !clienteId ? "Abra o post por um planejamento com cliente" : !f.redes.length ? "Escolha ao menos uma rede" : !f.assunto.trim() ? "Informe o assunto" : undefined}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8941A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#8A5A00] disabled:opacity-40" data-testid="post-gerar-legenda">
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-destaque,#C8941A)] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#8A5A00] disabled:opacity-40" data-testid="post-gerar-legenda">
                     <Sparkles size={13} /> {gerando ? "Gerando…" : "Gerar legenda"}
                   </button>
                 </div>
-                <p className="mt-1 text-[11.5px] text-[#3D2314]/55">
+                <p className="mt-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">
                   {!f.redes.length ? "Escolha ao menos uma rede acima para gerar." : "A IA usa o tom de voz e os termos do kit da marca. Edite e clique em “Usar nesta legenda” para levar ao post."}
                 </p>
-                {avisoLeg && <div className="mt-2 rounded-lg border border-[#C8941A]/30 bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-legenda-aviso">{avisoLeg}</div>}
+                {avisoLeg && <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_30%,transparent)] bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-legenda-aviso">{avisoLeg}</div>}
                 {f.redes.some((r) => legendaDaRede(r)) && (
                   <div className="mt-3 space-y-3">
                     {f.redes.map((r) => {
@@ -227,11 +227,11 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
                       if (!g) return null;
                       const rotuloRede = redes.find((x) => x.valor === r)?.rotulo ?? r;
                       return (
-                        <div key={r} className="rounded-lg border border-[#3D2314]/10 bg-white p-2.5" data-testid={`post-legenda-rede-${r}`}>
+                        <div key={r} className="rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white p-2.5" data-testid={`post-legenda-rede-${r}`}>
                           <div className="mb-1.5 flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#C8941A]">{rotuloRede}</span>
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[color:var(--ps-destaque,#C8941A)]">{rotuloRede}</span>
                             <button type="button" onClick={() => { setF({ ...f, legenda: g.texto, hashtags: g.hashtags }); usarLegenda(); }}
-                              className="rounded-lg border border-[#3D2314]/15 bg-white px-2 py-1 text-[11.5px] text-[#3D2314]" data-testid={`post-legenda-usar-${r}`}>Usar nesta legenda</button>
+                              className="rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-2 py-1 text-[11.5px] text-[color:var(--ps-estrutura,#3D2314)]" data-testid={`post-legenda-usar-${r}`}>Usar nesta legenda</button>
                           </div>
                           <label className="block"><span className={rot}>Legenda<AjudaCampo chave="pm.post.legenda" /></span>
                             <textarea rows={3} className={`${inp} resize-y`} value={g.texto}
@@ -247,17 +247,17 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
               </div>
 
               {/* Conferir peça (PRIORIDADE 05/07): lista o que corrigir no texto antes de ir ao cliente, sem bloquear. */}
-              <div className="rounded-xl border border-[#3D2314]/12 bg-[#FBFAF7] p-3" data-testid="post-conferir-peca">
+              <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_12%,transparent)] bg-[#FBFAF7] p-3" data-testid="post-conferir-peca">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold text-[#3D2314]">Conferir peça</span>
+                  <span className="text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]">Conferir peça</span>
                   <button type="button" disabled={!podeConferir || conferindo} onClick={() => void conferirPeca()}
                     title={!companyId || !clienteId ? "Abra o post por um planejamento com cliente" : !textoDaPeca ? "Escreva a legenda antes de conferir" : undefined}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#3D2314]/20 bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#3D2314] disabled:opacity-40" data-testid="post-conferir-botao">
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_20%,transparent)] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)] disabled:opacity-40" data-testid="post-conferir-botao">
                     <ListChecks size={13} /> {conferindo ? "Conferindo…" : "Conferir peça"}
                   </button>
                 </div>
-                <p className="mt-1 text-[11.5px] text-[#3D2314]/55">Confere ortografia, termos proibidos/obrigatórios da marca e dado pessoal na legenda. A lista é só um aviso — você decide o que corrigir.</p>
-                {avisoConf && <div className="mt-2 rounded-lg border border-[#C8941A]/30 bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-conferir-aviso">{avisoConf}</div>}
+                <p className="mt-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">Confere ortografia, termos proibidos/obrigatórios da marca e dado pessoal na legenda. A lista é só um aviso — você decide o que corrigir.</p>
+                {avisoConf && <div className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_30%,transparent)] bg-[#FFF8E7] px-2.5 py-1.5 text-[12px] text-[#6B4A0E]" data-testid="post-conferir-aviso">{avisoConf}</div>}
                 {apontamentos && (apontamentos.length === 0
                   ? <div className="mt-2 rounded-lg border border-[#2F5A1F]/25 bg-[#EDF5E8] px-2.5 py-1.5 text-[12px] text-[#2F5A1F]" data-testid="post-conferir-ok">Nada a corrigir no texto — a peça está pronta para seguir.</div>
                   : <ul className="mt-2 space-y-1.5" data-testid="post-conferir-lista">
@@ -274,15 +274,15 @@ export function PostForm({ inicial, redes, pecas, usuarios, busy, erro, companyI
           {erro && <div className="rounded-xl border border-[#791F1F]/25 bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#791F1F]" data-testid="post-erro">{erro}</div>}
         </div>
 
-        <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-[#3D2314]/10 bg-[#FAF7F2] px-5 py-3">
-          <button onClick={onCancelar} className="rounded-xl border border-[#3D2314]/15 bg-white px-4 py-2.5 text-[13.5px] text-[#3D2314]">Cancelar</button>
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-[#FAF7F2] px-5 py-3">
+          <button onClick={onCancelar} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-4 py-2.5 text-[13.5px] text-[color:var(--ps-estrutura,#3D2314)]">Cancelar</button>
           {mostrarGerarJob && (
             <button disabled={busy || alterado} onClick={() => onGerarJob?.()} title={alterado ? "Salve o post antes de gerar o job" : undefined}
               className="mr-auto rounded-xl border border-[#2F5A1F] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#2F5A1F] disabled:opacity-40" data-testid="post-gerar-job">
               Gerar job{alterado ? " (salve antes)" : ""}
             </button>
           )}
-          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim(), legendas_por_rede: Object.keys(legGer).length ? legGer : (f.legendas_por_rede ?? null) })} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
+          <button disabled={!podeSalvar} onClick={() => onSalvar({ ...f, assunto: f.assunto.trim(), legendas_por_rede: Object.keys(legGer).length ? legGer : (f.legendas_por_rede ?? null) })} className="rounded-xl bg-[color:var(--ps-estrutura,#3D2314)] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="post-salvar">{busy ? "Salvando…" : "Salvar post"}</button>
         </div>
       </div>
     </div>
