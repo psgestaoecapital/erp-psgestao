@@ -29,6 +29,10 @@ async function main() {
   await pass("WITH pg AS (SELECT titulo_id, sum(valor) v FROM baixas GROUP BY titulo_id) SELECT * FROM pg WHERE v > 100")
   await pass("SELECT quem, acao, quando FROM historico_titulo ORDER BY quando DESC")
   await pass("SELECT date_trunc('month', vencimento) m, count(*) FROM titulos GROUP BY 1")
+  // notas fiscais (FC Pisos 01/12): emitidas/recebidas na camada + função date
+  await pass("SELECT tipo, status, sum(valor_total) FROM notas_emitidas WHERE status = 'autorizada' GROUP BY tipo, status")
+  await pass("SELECT numero, fornecedor, valor_total FROM notas_recebidas WHERE lancado_pagar = false")
+  await pass("SELECT date(data_emissao) d, count(*) FROM notas_emitidas GROUP BY 1")
 
   // BLOQUEIAM
   await bloqueia('SELECT * FROM public.erp_receber', 'tabela de public')
