@@ -22,6 +22,8 @@ export interface Produto {
   cfop_venda_interestadual?: string | null
   origem?: string | null
   cst_icms?: string | null
+  iat?: string | null
+  ippt?: string | null
   aliquota_icms?: number | null
   aliquota_ipi?: number | null
   cst_pis?: string | null
@@ -133,6 +135,11 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // COFINS 01 / alíquotas 18-1,65-7,6 e GRAVAVA isso em qualquer produto sem cadastro fiscal só por salvar a ficha.
   // Produto sem CSOSN/CST não emite NF-e (nfe-validator) — preencha aqui ou em "Edição fiscal em massa".
   const [cstIcms, setCstIcms] = useState(base?.cst_icms ?? '')
+  // PAF-NFC-e SC · F2 (Req VII/IX): IAT (arredondamento/truncamento) e IPPT (produção própria/terceiros).
+  // `A` só é SUGERIDO no produto NOVO (não clone, não edição). Em edição/clone, produto com iat NULL fica em
+  // branco — nunca gravamos 'A' em silêncio só porque a ficha foi aberta e salva (fn_produto_paf_incompleto cobra).
+  const [iat, setIat] = useState(base?.iat ?? (!produto && !clonarDe ? 'A' : ''))
+  const [ippt, setIppt] = useState(base?.ippt ?? '')
   const [aliquotaIcms, setAliquotaIcms] = useState(base?.aliquota_icms != null ? String(base.aliquota_icms) : '')
   const [aliquotaIpi, setAliquotaIpi] = useState(String(base?.aliquota_ipi ?? '0'))
   const [cstPis, setCstPis] = useState(base?.cst_pis ?? '')
@@ -197,6 +204,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         cfop_venda_interestadual: cfopVendaFora.trim() || null,
         origem,
         cst_icms: cstIcms.trim() || null,
+        iat: iat || null,
+        ippt: ippt || null,
         aliquota_icms: numOuNulo(aliquotaIcms),
         aliquota_ipi: parseFloat(aliquotaIpi) || 0,
         cst_pis: cstPis.trim() || null,
@@ -374,6 +383,13 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
               )}
               <Campo label="NCM * (8 digitos)" value={ncm} onChange={setNcm} placeholder="ex: 32091010" maxLength={8} mono ajuda="cadastros.produtos.ncm" />
               <Campo label="CEST" value={cest} onChange={setCest} placeholder="opcional (substituicao tributaria)" ajuda="cadastros.produtos.cest" />
+              {/* PAF-NFC-e SC · F2 (Req VII/IX): IAT e IPPT — obrigatórios para vender no cupom fiscal. */}
+              <div className="grid grid-cols-2 gap-3">
+                <Select label={!produto && !clonarDe ? 'IAT (fecho do imposto) · sugerido A' : 'IAT (fecho do imposto)'} value={iat} onChange={setIat}
+                  options={[['', '— escolher —'], ['A', 'A · Arredondamento'], ['T', 'T · Truncamento']]} ajuda="cadastros.produtos.iat" />
+                <Select label="IPPT (origem da produção)" value={ippt} onChange={setIppt}
+                  options={[['', '— escolher —'], ['P', 'P · Produção própria'], ['T', 'T · De terceiros']]} ajuda="cadastros.produtos.ippt" />
+              </div>
               <Campo label="CFOP venda dentro do estado" value={cfopVenda} onChange={setCfopVenda} placeholder="ex.: 5102 · 5405 (com ST)" ajuda="cadastros.produtos.cfop_dentro" />
               <Campo label="CFOP venda fora do estado" value={cfopVendaFora} onChange={setCfopVendaFora} placeholder="ex.: 6102 · 6404 (com ST)" ajuda="cadastros.produtos.cfop_fora" />
               <Select

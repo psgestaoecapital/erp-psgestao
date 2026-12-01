@@ -115,7 +115,11 @@ async function main() {
 
   // E) erroLegivel: timeout do Postgres → texto acionável (item 3).
   ok(/demorou demais/.test(erroLegivel('canceling statement due to statement timeout')), 'E) timeout → "a consulta demorou demais; tente de outro jeito"')
-  ok(erroLegivel('relação X não existe') === 'relação X não existe', 'E) erro comum é preservado')
+  // FC Pisos 01/12: o erro ao modelo/usuário NÃO repete jargão (nome de tabela/coluna/SQLSTATE). Erro técnico conhecido
+  // vira dica de correção sem jargão; erro desconhecido vira uma linha genérica (nunca o texto cru do banco).
+  ok(/relação não existe na camada/.test(erroLegivel('relação X não existe')), 'E) erro técnico de relação vira dica sem jargão')
+  ok(/coluna não existe/.test(erroLegivel('column "criado_em" does not exist')), 'E) coluna inexistente vira dica (use só o dicionário)')
+  ok(erroLegivel('algo cru e estranho do banco') === 'não foi possível concluir esta consulta; tente de outro jeito (outra relação ou outra ferramenta)', 'E) erro desconhecido vira linha genérica, sem jargão')
 
   // respostaMinima direta (sem divergência) → genérico honesto, não vazio.
   const generico = respostaMinima([{ nome: 'listagem', input: { tipo: 'receber' }, saida: { ok: true } } as ToolResult])
