@@ -10,7 +10,10 @@ import { fazerExecutarTool } from '@/lib/consultor/tools'
 // Dados minimizados vão ao modelo. Teto por empresa (US$1/dia) e global (US$2/dia · fn_ia_*_pode_gastar).
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-export const maxDuration = 90
+// 120 s de teto da função; a análise tem PRAZO_ANALISE_MS e uma trava de segurança antes do teto (ver abaixo).
+export const maxDuration = 120
+const PRAZO_ANALISE_MS = 85_000
+const TRAVA_SEGURANCA_MS = 105_000
 
 const FEATURE = 'consultor_ia'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -103,15 +106,24 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const enc = new TextEncoder()
-      const push = (o: unknown) => controller.enqueue(enc.encode(sse(o)))
+      let fechado = false
+      const push = (o: unknown) => { if (!fechado) controller.enqueue(enc.encode(sse(o))) }
+      const fechar = () => { if (!fechado) { fechado = true; controller.close() } }
+      const deadline = Date.now() + PRAZO_ANALISE_MS
+      // Trava de segurança: se por qualquer motivo a análise não fechou antes do teto da função, a tela recebe um fim
+      // explícito (tipo 'tempo') e roda o Raio-X — nunca fica em branco por a Vercel encerrar a função no meio.
+      const trava = setTimeout(() => {
+        push({ tipo: 'erro', codigo: 'tempo', mensagem: 'A análise passou do tempo. Trouxe abaixo o Raio-X dos seus dados; tente uma pergunta mais específica para o analista.' })
+        fechar()
+      }, TRAVA_SEGURANCA_MS)
       try {
         // trava de número embutida: roda o agente e, se citar valor fora das consultas, refaz UMA vez e avisa.
         const r = await analisarComTrava({
-          pergunta, historico,
+          pergunta, historico, deadline,
           onPasso: (texto) => push({ tipo: 'passo', texto }),
           rodar: (p) => rodarAgente({
             apiKey, modelo, empresaNome, empresaCnpj, dicionario, executarTool,
-            pergunta: p.pergunta, historico: p.historico, maxRounds: p.maxRounds,
+            pergunta: p.pergunta, historico: p.historico, maxRounds: p.maxRounds, prazoMs: p.prazoMs,
             onPasso: (texto) => push({ tipo: 'passo', texto }),
           }),
         })
@@ -145,9 +157,10 @@ export async function POST(req: NextRequest) {
         })
       } catch (e) {
         await registrarFalhaIA({ endpoint: 'consultor-ia', finalidade: 'consultor', modelo, status: null, erro: e instanceof Error ? e.message : String(e), companyId }).catch(() => {})
-        push({ tipo: 'erro', mensagem: 'Não consegui concluir a análise agora. Tente de novo ou use um atalho abaixo.' })
+        push({ tipo: 'erro', mensagem: 'Não consegui concluir a análise agora. Trouxe abaixo o Raio-X dos seus dados.' })
       } finally {
-        controller.close()
+        clearTimeout(trava)
+        fechar()
       }
     },
   })
