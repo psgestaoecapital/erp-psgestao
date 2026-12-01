@@ -10,6 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AbasRH, useAbaRH, type AbaRH } from '@/components/rh/AbasRH'
 import { EncargosTab } from './EncargosTab'
+import { Upload, Lock, Check, CheckCircle2 } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/folha'
 // Abas da Folha (CEO 25/11, RH em 5 itens) — a aba vive no ?aba= da URL; "?" por aba (RD-95).
@@ -18,9 +19,9 @@ const ABAS_FOLHA: AbaRH[] = [
   { chave: 'encargos', rotulo: 'Encargos', ajuda: 'industrial.rh.folha.aba.encargos' },
 ]
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', GOLD_D = '#A57A15'
-const LINE = '#E7DECF', CREAM = '#F2EBDF', MUT = 'rgba(61,35,20,0.55)'
-const RED = '#A32D2D', RED_BG = '#FCEBEB', GREEN = '#166534', GREEN_BG = '#DCFCE7'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
+const LINE = 'var(--ps-borda)', CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREEN_BG = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
@@ -137,11 +138,11 @@ function FolhaInner() {
 
       {aba === 'folha' && <>
       {erro && <div style={aviso(RED, RED_BG)}>{erro}</div>}
-      {ok && <div style={aviso(GREEN, GREEN_BG)}>✓ {ok}</div>}
+      {ok && <div style={{ ...aviso(GREEN, GREEN_BG), display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} aria-hidden /> {ok}</div>}
 
       {/* Upload */}
       <section style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8 }}>📤 Subir folha de pagamento</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Subir folha de pagamento</div>
         <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Planilha "Encargos da Empresa" — .xls ou .xlsx. Uma competência por arquivo (re-upload regrava).</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <AjudaCampo chave="industrial.folha.upload" rota={ROTA} />
@@ -153,9 +154,9 @@ function FolhaInner() {
             <div style={{ fontSize: 13, color: ESP }}>
               Competência <b>{fmtComp(preview.competencia)}</b> · <b>{preview.funcionarios}</b> funcionários · total <b>{brl(preview.total_geral)}</b>{preview.cnpj ? ` · CNPJ ${preview.cnpj}` : ''}
               {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
-              {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#854F0B', background: '#FAEEDA', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
+              {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', background: 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
             </div>
-            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1 }}>{busy ? 'Importando…' : '✓ Confirmar importação'}</button>
+            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Importando…' : (<><Check size={15} aria-hidden /> Confirmar importação</>)}</button>
           </div>
         )}
       </section>
@@ -172,10 +173,10 @@ function FolhaInner() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {competencias.map((c) => (
               <button key={c.competencia} onClick={() => { setConfirmExcluir(false); setCompSel(compSel === c.competencia ? null : c.competencia) }}
-                style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'rgba(200,148,26,0.10)' : '#FFF' }}>
+                style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : 'var(--ps-superficie)' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtComp(c.competencia)}</div>
                 <div style={{ fontSize: 11, color: MUT }}>{c.n} func · {brl(c.total)}</div>
-                {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? '#854F0B' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
+                {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
               </button>
             ))}
           </div>
@@ -191,7 +192,7 @@ function FolhaInner() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <AjudaCampo chave="industrial.folha.excluir" rota={ROTA} />
                 <button onClick={() => setConfirmExcluir(true)} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${RED}`, background: '#FFF', color: RED, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${RED}`, background: 'var(--ps-superficie)', color: RED, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
                   Excluir competência
                 </button>
               </div>
@@ -199,17 +200,17 @@ function FolhaInner() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: RED_BG, borderRadius: 8, padding: '8px 10px' }}>
                 <span style={{ fontSize: 12, color: RED, fontWeight: 600 }}>Excluir a folha {fmtComp(compSel)} ({compRowsSel.length} func · {brl(totalSel)})? É rastreável; reimporte para corrigir.</span>
                 <button onClick={() => void excluirCompetencia()} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: RED, color: '#FFF', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: RED, color: 'var(--ps-superficie)', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>
                   {excluindo ? 'Excluindo…' : 'Sim, excluir'}
                 </button>
                 <button onClick={() => setConfirmExcluir(false)} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                   Cancelar
                 </button>
               </div>
             )}
           </div>
-          <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
+          <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
             <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
@@ -267,7 +268,7 @@ function Casca({ children }: { children: React.ReactNode }) {
 }
 function Box({ children }: { children: React.ReactNode }) { return <div style={{ ...card, textAlign: 'center', padding: 28 }}>{children}</div> }
 function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boolean; ajuda?: string }) {
-  return <div style={{ background: destaque ? 'rgba(200,148,26,0.08)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+  return <div style={{ background: destaque ? 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
       <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{t}</span>
       {ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}
@@ -278,7 +279,7 @@ function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boole
 function Th({ children }: { children?: React.ReactNode }) { return <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>{children}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) { return <td style={{ padding: '10px 14px', color: ESP, fontVariantNumeric: 'tabular-nums', ...style }}>{children}</td> }
 const thAjuda: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
-const card: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const aviso = (fg: string, bg: string): React.CSSProperties => ({ background: bg, color: fg, padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 })
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOutline: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 13, fontWeight: 600, cursor: 'pointer' }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOutline: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 13, fontWeight: 600, cursor: 'pointer' }

@@ -11,13 +11,14 @@ export type ItemDiagOS = {
   id?: string | null; tipo?: string | null; servico_id?: string | null; produto_id?: string | null
   servico_fiscal_id?: string | null   // #centralizado · vínculo fiscal (erp_servicos) do item de serviço
   descricao?: string | null; quantidade?: number | string | null; preco?: number | string | null
+  custo_unitario?: number | string | null   // #ajuste-custo-edicao · custo interno (estoque), só p/ exibir na edição
   tempo_estimado_h?: number | string | null; severidade?: string | null; observacao?: string | null
   status_item?: string | null
 }
 
 // Linha da edição na ficha: item gravado (id) ou novo (sem id). Texto como o usuário digita ("1,5").
 // #centralizado: serviço pode ter vínculo fiscal (servico_fiscal_id + nome só p/ exibir). Texto livre = sem vínculo.
-export type EdicaoItemOS = { id?: string | null; chave: string; tipo: 'peca' | 'servico'; descricao: string; quantidade: string; preco: string; servico_fiscal_id?: string | null; servico_fiscal_nome?: string | null; produto_id?: string | null; produto_nome?: string | null; unidade?: string | null }
+export type EdicaoItemOS = { id?: string | null; chave: string; tipo: 'peca' | 'servico'; descricao: string; quantidade: string; preco: string; servico_fiscal_id?: string | null; servico_fiscal_nome?: string | null; produto_id?: string | null; produto_nome?: string | null; unidade?: string | null; custo_unitario?: number | null }
 
 export type DiagnosticoAtualOS = { diagnostico?: string | null; km?: number | string | null; itens: ItemDiagOS[] }
 
@@ -50,6 +51,7 @@ export function edicaoInicialOS(itens: ItemDiagOS[]): EdicaoItemOS[] {
     id: it.id, chave: String(it.id), tipo: it.tipo === 'servico' ? 'servico' : 'peca',
     descricao: txt(it.descricao), quantidade: txt(it.quantidade ?? 1), preco: txt(it.preco).replace('.', ','),
     servico_fiscal_id: it.servico_fiscal_id ?? null, produto_id: it.produto_id ?? null,
+    custo_unitario: it.custo_unitario != null && it.custo_unitario !== '' ? Number(it.custo_unitario) : null,   // #ajuste-custo-edicao
   }))
 }
 

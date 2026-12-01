@@ -164,7 +164,7 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
       </label>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <button type="button" onClick={salvar} disabled={salvando} style={{ ...btnAdd, background: GOLD, color: '#1a1a1a', borderColor: GOLD, fontWeight: 700, opacity: salvando ? 0.6 : 1 }}>
+        <button type="button" onClick={salvar} disabled={salvando} style={{ ...btnAdd, background: GOLD, color: 'var(--ps-estrutura)', borderColor: GOLD, fontWeight: 700, opacity: salvando ? 0.6 : 1 }}>
           <AjudaCampo chave="pm.marca.salvar" rota={ROTA} />{salvando ? 'Salvando…' : 'Salvar kit da marca'}
         </button>
         {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.tipo === 'ok' ? VERDE : VERM }}>{msg.texto}</span>}
@@ -175,8 +175,8 @@ export function MarcaDoCliente({ clienteId }: { clienteId: string }) {
 
 const bloco: React.CSSProperties = { display: 'grid', gap: 6 }
 const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: ESP, display: 'inline-flex', alignItems: 'center', gap: 4 }
-const inp: React.CSSProperties = { flex: 1, minWidth: 0, fontSize: 13, padding: '7px 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP }
+const inp: React.CSSProperties = { flex: 1, minWidth: 0, fontSize: 13, padding: '7px 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP }
 const area: React.CSSProperties = { ...inp, resize: 'vertical', fontFamily: 'inherit' }
 const linha: React.CSSProperties = { display: 'flex', gap: 8, alignItems: 'center' }
-const btnAdd: React.CSSProperties = { alignSelf: 'start', fontSize: 12.5, fontWeight: 600, padding: '7px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#FFF', color: ESP }
-const btnRemover: React.CSSProperties = { width: 30, height: 30, flex: '0 0 auto', borderRadius: 8, cursor: 'pointer', border: `1px solid ${LINE}`, background: '#FFF', color: MUT, fontSize: 18, lineHeight: 1 }
+const btnAdd: React.CSSProperties = { alignSelf: 'start', fontSize: 12.5, fontWeight: 600, padding: '7px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP }
+const btnRemover: React.CSSProperties = { width: 30, height: 30, flex: '0 0 auto', borderRadius: 8, cursor: 'pointer', border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: MUT, fontSize: 18, lineHeight: 1 }
