@@ -50,5 +50,16 @@ ok(/onSalvo:\s*\(novoId\?: string\)/.test(servForm) && /\.insert\(payload\)\.sel
 const prodForm = ler('src/components/cadastros/ProdutoForm.tsx')
 ok(/onSalvo:\s*\(cadastrarOutro\?: boolean, novoId\?: string\)/.test(prodForm) && /onSalvo\(cadastrarOutro, json\.id/.test(prodForm), 'ProdutoForm devolve o id salvo')
 
+// 5) AJUSTE #7254 · "Cadastrar e vincular" o item avulso do pedido ao cadastro, pela própria emissão
+const arqRpc = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().reverse()
+  .find((f) => readFileSync(join(dir, f), 'utf8').includes('FUNCTION public.fn_pedido_item_vincular_cadastro'))
+ok(!!arqRpc, `migration de fn_pedido_item_vincular_cadastro encontrada (${arqRpc ?? '—'})`)
+const rpc = arqRpc ? readFileSync(join(dir, arqRpc), 'utf8') : ''
+ok(/SECURITY DEFINER/.test(rpc) && /PERFORM public\.fn__guarda_empresa\(/.test(rpc), 'vincular: SECURITY DEFINER + fn__guarda_empresa')
+ok(/REVOKE ALL ON FUNCTION public\.fn_pedido_item_vincular_cadastro\([^)]*\) FROM PUBLIC, anon/.test(rpc), 'vincular: REVOKE anon')
+ok(/COALESCE\(v_item\.avulso, false\)/.test(rpc) && /Só um item avulso/.test(rpc), 'vincular: só item avulso, recusa com motivo')
+ok(/status = 'autorizada'/.test(rpc) && /já tem nota fiscal autorizada/.test(rpc), 'vincular: recusa pedido com DF-e autorizado, com motivo')
+ok(/data-testid="nfe-pedido-cadastrar-vincular"/.test(nfe) && /fn_pedido_item_vincular_cadastro/.test(nfe), 'NFeCard: botão "Cadastrar e vincular" chama a RPC e recarrega')
+
 if (falhas > 0) { console.error(`\n[check-orcamento-avulso-fiscal] ${falhas} verificação(ões) falharam`); process.exit(1) }
 console.log('\n[check-orcamento-avulso-fiscal] OK')
