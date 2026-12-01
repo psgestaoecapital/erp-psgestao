@@ -14,6 +14,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/apontamento'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
@@ -82,6 +83,8 @@ function Inner() {
   const [grid, setGrid] = useState<LinhaProd[]>([])
   const [lancamentos, setLancamentos] = useState<LancamentoCru[]>([])
   const [excluindoId, setExcluindoId] = useState<string | null>(null)
+  // Exclusão via modal do kit — nunca window.confirm (RD-106).
+  const [aExcluir, setAExcluir] = useState<LancamentoCru | null>(null)
   const [carregando, setCarregando] = useState(false)
 
   // formulário de lançamento
@@ -206,16 +209,18 @@ function Inner() {
   }
 
   // Excluir: exclusão rastreável por id (RD-98 p4) — registra em audit_log_global no backend
-  async function excluir(l: LancamentoCru) {
-    if (!companyId || !plantId) return
-    const qual = `${l.posto_numero ? `posto ${l.posto_numero}, ` : ''}${String(l.hora).padStart(2, '0')}h${l.produto_codigo ? `, ${l.produto_codigo}` : ''}`
-    if (!window.confirm(`Excluir o lançamento (${qual})? A exclusão fica registrada para auditoria.`)) return
+  const descreverLanc = (l: LancamentoCru) => `${l.posto_numero ? `posto ${l.posto_numero}, ` : ''}${String(l.hora).padStart(2, '0')}h${l.produto_codigo ? `, ${l.produto_codigo}` : ''}`
+
+  async function confirmarExcluir() {
+    const l = aExcluir
+    if (!l || !companyId || !plantId) return
     setExcluindoId(l.id)
     try {
       const { data: d, error } = await supabase.rpc('fn_prod_apontamento_excluir', { p_company_id: companyId, p_plant_id: plantId, p_id: l.id })
       if (error) { flashErr(erroAmigavel(error, 'Não foi possível excluir o lançamento. Tente de novo.')); return }
       const r = d as unknown as { ok: boolean; erro?: string } | null
       if (!r?.ok) { flashErr(r?.erro === 'nao_encontrado' ? 'Lançamento não encontrado — a lista pode estar desatualizada.' : 'Não foi possível excluir o lançamento.'); return }
+      setAExcluir(null)
       flash('Lançamento EXCLUÍDO')
       await carregarGrid()
     } finally {
@@ -412,7 +417,7 @@ function Inner() {
                       <Td center>
                         <div style={{ display: 'inline-flex', gap: 6 }}>
                           <button data-testid="apont-editar" onClick={() => editar(l)} style={{ padding: '5px 10px', fontSize: 12, fontWeight: 600, borderRadius: 7, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Editar</button>
-                          <button data-testid="apont-excluir" onClick={() => void excluir(l)} disabled={excluindoId === l.id} style={{ padding: '5px 10px', fontSize: 12, fontWeight: 600, borderRadius: 7, border: `1px solid ${C.redBg}`, background: C.redBg, color: C.red, cursor: excluindoId === l.id ? 'not-allowed' : 'pointer' }}>{excluindoId === l.id ? 'Excluindo…' : 'Excluir'}</button>
+                          <button data-testid="apont-excluir" onClick={() => setAExcluir(l)} disabled={excluindoId === l.id} style={{ padding: '5px 10px', fontSize: 12, fontWeight: 600, borderRadius: 7, border: `1px solid ${C.redBg}`, background: C.redBg, color: C.red, cursor: excluindoId === l.id ? 'not-allowed' : 'pointer' }}>{excluindoId === l.id ? 'Excluindo…' : 'Excluir'}</button>
                         </div>
                       </Td>
                     </tr>
@@ -423,6 +428,27 @@ function Inner() {
           )}
         </>
       )}
+
+      <Modal
+        open={!!aExcluir}
+        onClose={() => { if (!excluindoId) setAExcluir(null) }}
+        title='Excluir lançamento'
+        subtitle={aExcluir ? descreverLanc(aExcluir) : undefined}
+        footer={
+          <>
+            <button type='button' onClick={() => setAExcluir(null)} disabled={!!excluindoId}
+              style={{ padding: '8px 16px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer' }}>Voltar</button>
+            <button type='button' onClick={() => void confirmarExcluir()} disabled={!!excluindoId}
+              style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: C.red, color: C.white, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer', opacity: excluindoId ? 0.6 : 1 }}>
+              {excluindoId ? 'Excluindo…' : 'Excluir lançamento'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: 0, lineHeight: 1.5 }}>
+          A exclusão deste lançamento fica registrada para auditoria. Deseja continuar?
+        </p>
+      </Modal>
     </div>
   )
 }
