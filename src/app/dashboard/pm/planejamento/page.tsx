@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase } from "lucide-react";
+import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -453,6 +453,14 @@ export default function PlanejamentoPage() {
                             {p.status === "em_aprovacao" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "nao_iniciada")} className={btnSec}><Undo2 size={13} /> Não iniciada</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="post para a lixeira"><Trash2 size={14} /></button>
                           </div>
+                          {p.status === "publicado" && (p.link_publicado || p.publicado_em) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="post-publicacao">
+                              {p.publicado_em && <span>Publicado em {quandoBR(p.publicado_em)}</span>}
+                              {p.link_publicado && (
+                                <a href={p.link_publicado} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-[color:var(--ps-destaque)] hover:underline" data-testid="post-link-publicado"><ExternalLink size={12} /> Ver publicação ao vivo</a>
+                              )}
+                            </div>
+                          )}
                         </article>
                       );
                     })}
