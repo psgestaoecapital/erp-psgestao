@@ -6,7 +6,18 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-const C = { esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', border: '#E0D8CC', white: '#FFFFFF', green: '#166534', red: '#B42318', redBg: '#FCEBEB', gold: '#C8941A' }
+// RD-106: cores do design system (tokens --ps-* do banco ui_padrao_tela); fallback só para degradar sem o token.
+const C = {
+  esp: 'var(--ps-estrutura,#3D2314)',
+  espM: 'var(--ps-texto-suave,#6B5D4F)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, var(--ps-superficie,#FFFFFF))',
+  border: 'var(--ps-borda,#E0D8CC)',
+  white: 'var(--ps-superficie,#FFFFFF)',
+  green: 'var(--ps-verde,#166534)',
+  red: 'var(--ps-vermelho,#B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho,#B42318) 8%, var(--ps-superficie,#FFFFFF))',
+  gold: 'var(--ps-destaque,#C8941A)',
+}
 
 export type OpcaoCelula = { value: string; label: string }
 

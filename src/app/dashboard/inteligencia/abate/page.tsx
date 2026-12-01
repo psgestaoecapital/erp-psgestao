@@ -158,7 +158,7 @@ function DicaGrafico({ active, payload, label, linhas }: { active?: boolean; pay
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
-    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, boxShadow: '0 4px 14px rgba(61,35,20,.12)' }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, boxShadow: '0 4px 14px color-mix(in srgb, var(--ps-estrutura) 12%, transparent)' }}>
       <div style={{ fontWeight: 700, marginBottom: 4 }}>{label}</div>
       {linhas(d).map((l) => <div key={l}>{l}</div>)}
     </div>
@@ -232,7 +232,7 @@ function VisaoHora({ p }: { p: Painel }) {
                     {mapa.horas.map((h) => {
                       const v = mapa.val.get(`${d}|${h}`) ?? 0
                       const a = v ? 0.15 + 0.85 * (v / mapa.max) : 0
-                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', background: v ? `rgba(200,148,26,${a.toFixed(2)})` : C.off, color: a > 0.6 ? 'var(--ps-superficie)' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
+                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', background: v ? `color-mix(in srgb, var(--ps-destaque) ${(a * 100).toFixed(1)}%, transparent)` : C.off, color: a > 0.6 ? 'var(--ps-superficie)' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
                     })}
                   </tr>
                 ))}
