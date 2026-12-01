@@ -144,7 +144,7 @@ export default function BiFinanceiro() {
   )
 
   return (
-    <div style={{ background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
       <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Indústria · Inteligência · Financeiro</div>
