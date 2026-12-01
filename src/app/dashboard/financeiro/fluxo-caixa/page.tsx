@@ -210,7 +210,7 @@ export default function FluxoCaixaPage() {
         Visão diária do seu saldo · entradas e saídas
       </p>
 
-      <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'rgba(61,35,20,0.6)', marginBottom: 6 }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 6 }}>
         Período<AjudaCampo chave="ge.fluxo_caixa.periodo" rota={ROTA_AJUDA} />
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
@@ -231,7 +231,7 @@ export default function FluxoCaixaPage() {
       {/* Filtros: conta + categoria (RD-99). O seletor de conta usa o fn_fluxo_caixa_diario já corrigido por conta. */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
         <div data-ajuda="ge.fluxo_caixa.filtro_conta" style={{ flex: '1 1 180px', minWidth: 160 }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'rgba(61,35,20,0.6)', marginBottom: 6 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 6 }}>
             Conta<AjudaCampo chave="ge.fluxo_caixa.filtro_conta" rota={ROTA_AJUDA} />
           </div>
           <select value={contaId} onChange={(e) => setContaId(e.target.value)} style={selectStyle}>
@@ -240,7 +240,7 @@ export default function FluxoCaixaPage() {
           </select>
         </div>
         <div data-ajuda="ge.fluxo_caixa.filtro_categoria" style={{ flex: '1 1 180px', minWidth: 160 }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'rgba(61,35,20,0.6)', marginBottom: 6 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 6 }}>
             Categoria<AjudaCampo chave="ge.fluxo_caixa.filtro_categoria" rota={ROTA_AJUDA} />
           </div>
           <select value={categoria} onChange={(e) => setCategoria(e.target.value)} style={selectStyle}>
@@ -252,7 +252,7 @@ export default function FluxoCaixaPage() {
 
       {/* Ações: lançar movimentação direto e exportar (RD-98 pilar 2 / RD-99). */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'rgba(61,35,20,0.6)' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>
           Lançar<AjudaCampo chave="ge.fluxo_caixa.nova_movimentacao" rota={ROTA_AJUDA} />
         </div>
         <button onClick={() => router.push('/dashboard/financeiro/nova-receita')}
@@ -304,7 +304,7 @@ export default function FluxoCaixaPage() {
             Saldo dia a dia<AjudaCampo chave="ge.fluxo_caixa.grafico" rota={ROTA_AJUDA} />
           </p>
           {temPrevisto && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.7)', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <svg width="22" height="6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3" stroke={PSGC_COLORS.espresso} strokeWidth="2" /></svg>
                 Realizado
@@ -366,7 +366,7 @@ export default function FluxoCaixaPage() {
           <p style={{ color: PSGC_COLORS.espresso, fontWeight: 700, fontSize: 14, margin: 0 }}>
             Movimentações
           </p>
-          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <span><span style={{ color: ENTRADA }}>●</span> Entradas</span>
             <span><span style={{ color: SAIDA }}>●</span> Saídas</span>
             <span><span style={{ color: TRANSF_IN }}>●</span> Transf. entrada</span>
@@ -412,7 +412,7 @@ export default function FluxoCaixaPage() {
                     const futuro = !!d.eh_futuro
                     const ent = entradaDia(d)
                     const sai = saidaDia(d)
-                    const movCor = d.movimento_dia > 0 ? ENTRADA : d.movimento_dia < 0 ? SAIDA : 'rgba(61,35,20,0.5)'
+                    const movCor = d.movimento_dia > 0 ? ENTRADA : d.movimento_dia < 0 ? SAIDA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)'
                     const movPrefixo = d.movimento_dia > 0 ? '+' : d.movimento_dia < 0 ? '−' : ''
                     return (
                       <tr key={d.data} style={{ borderTop: '1px solid #f0ebe4', background: ehHoje ? '#FEF3C7' : 'transparent', fontStyle: futuro ? 'italic' : 'normal' }}>
@@ -420,16 +420,16 @@ export default function FluxoCaixaPage() {
                           {d.data.slice(8, 10)}/{d.data.slice(5, 7)}{ehHoje && ' (hoje)'}
                           {futuro && <span style={{ marginLeft: 6, fontSize: 9, fontStyle: 'normal', fontWeight: 700, color: PSGC_COLORS.dourado, border: `1px solid ${PSGC_COLORS.dourado}`, borderRadius: 4, padding: '1px 4px', verticalAlign: 'middle' }}>previsto</span>}
                         </td>
-                        <td style={{ ...td, textAlign: 'right', color: ent > 0 ? ENTRADA : 'rgba(61,35,20,0.45)' }}>
+                        <td style={{ ...td, textAlign: 'right', color: ent > 0 ? ENTRADA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>
                           {ent > 0 ? `+${brl(ent)}` : '—'}
                         </td>
-                        <td style={{ ...td, textAlign: 'right', color: sai > 0 ? SAIDA : 'rgba(61,35,20,0.45)' }}>
+                        <td style={{ ...td, textAlign: 'right', color: sai > 0 ? SAIDA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>
                           {sai > 0 ? `−${brl(sai)}` : '—'}
                         </td>
-                        <td style={{ ...td, textAlign: 'right', color: d.transferencias_entrada > 0 ? TRANSF_IN : 'rgba(61,35,20,0.45)' }}>
+                        <td style={{ ...td, textAlign: 'right', color: d.transferencias_entrada > 0 ? TRANSF_IN : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>
                           {d.transferencias_entrada > 0 ? `+${brl(d.transferencias_entrada)}` : '—'}
                         </td>
-                        <td style={{ ...td, textAlign: 'right', color: d.transferencias_saida > 0 ? TRANSF_OUT : 'rgba(61,35,20,0.45)' }}>
+                        <td style={{ ...td, textAlign: 'right', color: d.transferencias_saida > 0 ? TRANSF_OUT : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>
                           {d.transferencias_saida > 0 ? `−${brl(d.transferencias_saida)}` : '—'}
                         </td>
                         <td style={{ ...td, textAlign: 'right', color: movCor, fontWeight: 600 }}>
@@ -466,7 +466,7 @@ export default function FluxoCaixaPage() {
                     </td>
                     <td style={{
                       ...td, textAlign: 'right', fontWeight: 700,
-                      color: (dados?.movimento_liquido ?? 0) > 0 ? ENTRADA : (dados?.movimento_liquido ?? 0) < 0 ? SAIDA : 'rgba(61,35,20,0.5)',
+                      color: (dados?.movimento_liquido ?? 0) > 0 ? ENTRADA : (dados?.movimento_liquido ?? 0) < 0 ? SAIDA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)',
                     }}>
                       {(dados?.movimento_liquido ?? 0) > 0 ? '+' : (dados?.movimento_liquido ?? 0) < 0 ? '−' : ''}
                       {brl(Math.abs(dados?.movimento_liquido ?? 0))}
@@ -486,7 +486,7 @@ export default function FluxoCaixaPage() {
                 const futuro = !!d.eh_futuro
                 const ent = entradaDia(d)
                 const sai = saidaDia(d)
-                const movCor = d.movimento_dia > 0 ? ENTRADA : d.movimento_dia < 0 ? SAIDA : 'rgba(61,35,20,0.5)'
+                const movCor = d.movimento_dia > 0 ? ENTRADA : d.movimento_dia < 0 ? SAIDA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)'
                 const movPrefixo = d.movimento_dia > 0 ? '+' : d.movimento_dia < 0 ? '−' : ''
                 const temTransf = d.transferencias_entrada > 0 || d.transferencias_saida > 0
                 return (
@@ -514,7 +514,7 @@ export default function FluxoCaixaPage() {
                       </span>
                     </div>
                     {temTransf && (
-                      <div style={{ fontSize: 11, marginTop: 4, color: 'rgba(61,35,20,0.65)' }}>
+                      <div style={{ fontSize: 11, marginTop: 4, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                         Transf:
                         {d.transferencias_entrada > 0 && <span style={{ color: TRANSF_IN, marginLeft: 4 }}>↓ {brl(d.transferencias_entrada)}</span>}
                         {d.transferencias_saida > 0 && <span style={{ color: TRANSF_OUT, marginLeft: 4 }}>↑ {brl(d.transferencias_saida)}</span>}
@@ -529,7 +529,7 @@ export default function FluxoCaixaPage() {
               })}
             </div>
             {temPrevisto && (
-              <p style={{ color: 'rgba(61,35,20,0.6)', fontSize: 11, lineHeight: 1.5, marginTop: 10, marginBottom: 0 }}>
+              <p style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', fontSize: 11, lineHeight: 1.5, marginTop: 10, marginBottom: 0 }}>
                 Dias à frente de hoje (marcados <b>previsto</b>) são projeção pelos vencimentos dos
                 títulos em aberto — só entram/saem de fato quando forem pagos.
                 {(dados?.total_receber_vencido_aberto ?? 0) > 0 || (dados?.total_pagar_vencido_aberto ?? 0) > 0
@@ -581,18 +581,18 @@ function FluxoTooltip({ active, payload }: { active?: boolean; payload?: TipPayl
   const saldo = d.saldoReal ?? d.saldoPrevisto ?? 0
   const row = (label: string, valor: string, cor: string) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, fontSize: 12 }}>
-      <span style={{ color: 'rgba(61,35,20,0.7)' }}>{label}</span>
+      <span style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>{label}</span>
       <span style={{ color: cor, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{valor}</span>
     </div>
   )
   return (
-    <div style={{ background: '#fff', border: '1px solid #e7ddd2', borderRadius: 8, padding: '8px 10px', boxShadow: '0 4px 14px rgba(61,35,20,0.12)', minWidth: 150 }}>
+    <div style={{ background: '#fff', border: '1px solid #e7ddd2', borderRadius: 8, padding: '8px 10px', boxShadow: '0 4px 14px color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', minWidth: 150 }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: PSGC_COLORS.espresso, marginBottom: 4 }}>
         {d.data}{d.futuro ? ' (previsto)' : ''}
       </div>
       {d.entrada > 0 && row('Entradas', `+${brl(d.entrada)}`, ENTRADA)}
       {d.saida > 0 && row('Saídas', `−${brl(d.saida)}`, SAIDA)}
-      {row('Movimento', `${d.movimento > 0 ? '+' : d.movimento < 0 ? '−' : ''}${brl(Math.abs(d.movimento))}`, d.movimento > 0 ? ENTRADA : d.movimento < 0 ? SAIDA : 'rgba(61,35,20,0.6)')}
+      {row('Movimento', `${d.movimento > 0 ? '+' : d.movimento < 0 ? '−' : ''}${brl(Math.abs(d.movimento))}`, d.movimento > 0 ? ENTRADA : d.movimento < 0 ? SAIDA : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)')}
       <div style={{ borderTop: '1px solid #f0ebe4', marginTop: 4, paddingTop: 4 }}>
         {row(d.futuro ? 'Saldo previsto' : 'Saldo', brl(saldo), PSGC_COLORS.espresso)}
       </div>
@@ -662,7 +662,7 @@ function ModalMovimentosDia({
 
   return (
     <div onClick={onFechar} role="presentation"
-      style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 60, padding: 0 }}>
+      style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 60, padding: 0 }}>
       <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={titulo}
         style={{ background: '#fff', width: '100%', maxWidth: 560, maxHeight: '85vh', overflowY: 'auto', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
@@ -672,7 +672,7 @@ function ModalMovimentosDia({
           <button onClick={onFechar} aria-label="Fechar"
             style={{ border: 'none', background: 'transparent', fontSize: 22, lineHeight: 1, color: PSGC_COLORS.espresso, cursor: 'pointer', padding: 4 }}>×</button>
         </div>
-        <p style={{ margin: '0 0 14px', fontSize: 12, color: 'rgba(61,35,20,0.65)', display: 'inline-flex', alignItems: 'center' }}>
+        <p style={{ margin: '0 0 14px', fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', display: 'inline-flex', alignItems: 'center' }}>
           {dia.eh_futuro ? 'Projeção pelos vencimentos — só entra/sai de fato quando pago.' : 'Lançamentos já realizados neste dia.'}
           <AjudaCampo chave="ge.fluxo_caixa.movdia.origem" rota={ROTA_AJUDA} />
         </p>
@@ -697,11 +697,11 @@ function ModalMovimentosDia({
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, color: PSGC_COLORS.espresso, fontSize: 13.5, wordBreak: 'break-word' }}>{m.descricao}</div>
-                      {m.pessoa && <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.7)' }}>{m.pessoa}</div>}
+                      {m.pessoa && <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>{m.pessoa}</div>}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
                         <span style={{ fontSize: 10, fontWeight: 700, color: og.cor, background: og.bg, borderRadius: 4, padding: '1px 6px' }}>{og.txt}</span>
-                        {m.numero_documento && <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>Doc {m.numero_documento}</span>}
-                        {m.parcela && <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>Parc. {m.parcela}</span>}
+                        {m.numero_documento && <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>Doc {m.numero_documento}</span>}
+                        {m.parcela && <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>Parc. {m.parcela}</span>}
                       </div>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: 14, color: ent ? '#16A34A' : '#DC2626', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
@@ -709,7 +709,7 @@ function ModalMovimentosDia({
                     </div>
                   </div>
                   {ehTransf ? (
-                    <div style={{ marginTop: 8, fontSize: 11.5, color: 'rgba(61,35,20,0.6)' }}>
+                    <div style={{ marginTop: 8, fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>
                       Transferência entre contas — ajuste em <b>Financeiro › Transferências</b>.
                     </div>
                   ) : (
@@ -740,9 +740,9 @@ const selectStyle: React.CSSProperties = {
   width: '100%',
   padding: '9px 10px',
   borderRadius: 10,
-  border: '1px solid rgba(61,35,20,0.25)',
+  border: '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
   background: '#fff',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontSize: 13,
   fontWeight: 600,
   cursor: 'pointer',
@@ -753,7 +753,7 @@ const th: React.CSSProperties = {
   fontWeight: 700,
   textTransform: 'uppercase',
   letterSpacing: 0.5,
-  color: 'rgba(61,35,20,0.6)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)',
   padding: '8px 6px',
   textAlign: 'left',
   borderBottom: '1px solid #f0ebe4',

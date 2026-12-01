@@ -83,7 +83,47 @@ type FlutuacaoItem = {
 
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias','120 dias','150 dias','180 dias'];
 const FORMAS = ['PIX','Boleto','Transferência','Cartão Crédito','Cartão Débito','Dinheiro','Cheque','Múltiplas'];
-const FRETES = ['CIF (por conta do fornecedor)','FOB (por conta do cliente)','Retira','Incluso no valor','Combinar'];
+// frete_tipo é varchar(20) no banco: o VALOR gravado cabe em 20; o texto longo fica só no rótulo da opção.
+// (CEO 01/12: "CIF (por conta do fornecedor)" tem 29 letras e derrubava o "Criar orçamento" com erro sem motivo.)
+const FRETES: { valor: string; rotulo: string }[] = [
+  { valor: 'CIF · fornecedor', rotulo: 'CIF (por conta do fornecedor)' },
+  { valor: 'FOB · cliente', rotulo: 'FOB (por conta do cliente)' },
+  { valor: 'Retira', rotulo: 'Retira' },
+  { valor: 'Incluso no valor', rotulo: 'Incluso no valor' },
+  { valor: 'Combinar', rotulo: 'Combinar' },
+];
+// Tamanho máximo de cada campo de texto de erp_orcamentos (information_schema, 01/12) com o nome que o usuário vê.
+const LIMITES_ORC: { campo: string; rotulo: string; max: number; digitos?: boolean }[] = [
+  { campo: 'numero', rotulo: 'Número do orçamento', max: 20 },
+  { campo: 'cliente_telefone', rotulo: 'Telefone do cliente', max: 20 },
+  { campo: 'frete_tipo', rotulo: 'Frete', max: 20 },
+  { campo: 'status', rotulo: 'Situação', max: 20 },
+  { campo: 'cliente_cnpj', rotulo: 'CPF/CNPJ do cliente', max: 18, digitos: true },
+  { campo: 'forma_pagamento', rotulo: 'Forma de pagamento', max: 50 },
+  { campo: 'condicao_pagamento', rotulo: 'Condição de pagamento', max: 100 },
+  { campo: 'vendedor_nome', rotulo: 'Vendedor', max: 100 },
+  { campo: 'cliente_email', rotulo: 'E-mail do cliente', max: 150 },
+  { campo: 'cliente_nome', rotulo: 'Nome do cliente', max: 200 },
+];
+// Lista, em linguagem do usuário, os campos que passam do tamanho do banco (o aviso diz POR QUE não salva).
+function problemasTamanhoOrc(f: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const l of LIMITES_ORC) {
+    const bruto = f[l.campo];
+    if (bruto === null || bruto === undefined) continue;
+    const v = l.digitos ? String(bruto).replace(/\D/g, '') : String(bruto);
+    if (v.length > l.max) out.push(`${l.rotulo} tem ${v.length} caracteres (máximo ${l.max})`);
+  }
+  return out;
+}
+// Erro do banco → motivo claro. Texto longo aponta o campo; o resto usa a frase amigável (que já diz o campo/limite).
+function motivoErroOrc(error: unknown, f: Record<string, unknown>): string {
+  const p = problemasTamanhoOrc(f);
+  const code = (error as { code?: string } | null)?.code;
+  const msg = String((error as { message?: string } | null)?.message ?? '');
+  if ((code === '22001' || /value too long/i.test(msg)) && p.length) return p.join(' · ');
+  return erroAmigavel(error, 'confira os campos e tente de novo.');
+}
 
 const STATUS_CFG:Record<string,{cor:string;icon:string;label:string}> = {
   rascunho:    {cor:TXD,icon:"📝",label:"Rascunho"},
@@ -490,7 +530,8 @@ export default function OrcamentosPage(){
     setLogoBusy(parte);
     try{
       const ext=(file.name.split(".").pop()||"png").toLowerCase();
-      const path=`orcamentos/${cid}/${parte}-${Date.now()}.${ext}`;
+      // a política do bucket exige a EMPRESA como 1ª pasta (company-assets/<empresa>/...); 'orcamentos/<empresa>' era barrado pela RLS.
+      const path=`${cid}/orcamentos/${parte}-${Date.now()}.${ext}`;
       const up=await supabase.storage.from("company-assets").upload(path,file,{upsert:true,contentType:file.type});
       if(up.error){setMsg("❌ "+erroAmigavel(up.error,"Não foi possível enviar o logo."));return;}
       const pub=supabase.storage.from("company-assets").getPublicUrl(path);
@@ -678,6 +719,9 @@ export default function OrcamentosPage(){
     const companyIdOrc = editing?.company_id || clienteSel?.company_id || companyIdParaCadastro;
     
     if(!companyIdOrc){setMsg("❌ Não foi possível determinar a empresa.");return;}
+    // CEO 01/12: o aviso tem de dizer POR QUE não salva. Confere antes os campos com tamanho máximo no banco.
+    const problemas=problemasTamanhoOrc(form);
+    if(problemas.length){setMsg("❌ Não dá para salvar o orçamento: "+problemas.join(" · "));return;}
 
     const dadosOrc={
       company_id:companyIdOrc,
@@ -715,10 +759,10 @@ export default function OrcamentosPage(){
       const dadosUpd:Record<string,unknown>={...dadosOrc};
       if(somentePdfSemItens){delete dadosUpd.subtotal;delete dadosUpd.total;}
       const{error}=await supabase.from("erp_orcamentos").update(dadosUpd).eq("id",editing.id);
-      if(error){setMsg("Não foi possível salvar o orçamento. Tente novamente.");return;}
+      if(error){setMsg("❌ Não foi possível salvar o orçamento: "+motivoErroOrc(error,form));return;}
     }else{
       const{data,error}=await supabase.from("erp_orcamentos").insert(dadosOrc).select().single();
-      if(error){setMsg("Não foi possível salvar o orçamento. Tente novamente.");return;}
+      if(error){setMsg("❌ Não foi possível criar o orçamento: "+motivoErroOrc(error,form));return;}
       orcId=data.id;
     }
 
@@ -867,7 +911,7 @@ export default function OrcamentosPage(){
     const validadeDias=await getValidadeDias(o.company_id);
     const novoOrc={...o,id:undefined,numero,versao:(o.versao||1)+1,status:'rascunho',data_emissao:new Date().toISOString().slice(0,10),data_validade:addDias(validadeDias),data_aprovacao:null,data_recusa:null,pedido_id:null,convertido_em:null,created_at:undefined,updated_at:undefined};
     const{data:novo,error}=await supabase.from("erp_orcamentos").insert(novoOrc).select().single();
-    if(error){setMsg("Não foi possível duplicar o orçamento. Tente novamente.");return;}
+    if(error){setMsg("❌ Não foi possível duplicar o orçamento: "+motivoErroOrc(error,novoOrc));return;}
     // Copiar itens
     const{data:itensAnt}=await supabase.from("erp_orcamentos_itens").select("*").eq("orcamento_id",o.id);
     if(itensAnt&&itensAnt.length>0){
@@ -1394,7 +1438,8 @@ export default function OrcamentosPage(){
               <input value={form.vendedor_nome} onChange={e=>setForm({...form,vendedor_nome:e.target.value})} style={inp}/></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Frete</div>
               <select value={form.frete_tipo} onChange={e=>setForm({...form,frete_tipo:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{FRETES.map(f=><option key={f} value={f}>{f}</option>)}
+                <option value="">—</option>{FRETES.map(f=><option key={f.valor} value={f.valor}>{f.rotulo}</option>)}
+                {form.frete_tipo&&!FRETES.some(f=>f.valor===form.frete_tipo)&&<option value={form.frete_tipo}>{form.frete_tipo}</option>}
               </select></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Valor Frete (R$)<AjudaCampo chave="orcamentos.campo.frete_valor" rota="/dashboard/orcamentos"/></div>
               <CampoMoeda value={form.frete_valor?numeroParaMoeda(form.frete_valor):''} onChange={m=>setForm({...form,frete_valor:moedaParaNumero(m)??0})} placeholder="R$ 0,00" style={inp}/></div>

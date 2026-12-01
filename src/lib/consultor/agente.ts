@@ -120,6 +120,8 @@ export type ExecutarTool = (nome: string, input: Record<string, unknown>) => Pro
 // teto de geração por rodada. CEO 26/11: era 1500 — uma resposta "resposta/porquê/o que fazer" com evidências estourava
 // e o stop_reason voltava 'max_tokens' no meio de um tool_use, deixando a resposta vazia. 4000 cobre a redação completa.
 const MAX_TOKENS = 4000
+// folga reservada para a redação final (1 chamada sem ferramentas) dentro do prazo total.
+export const RESERVA_REDACAO_MS = 20_000
 
 export type RespostaApi = { content: AnthropicBlock[]; stop_reason: string; usage?: Record<string, number> }
 
@@ -146,8 +148,12 @@ export async function rodarAgente(opts: {
   chamarApi?: (body: Record<string, unknown>) => Promise<RespostaApi>
 }): Promise<ResultadoAgente> {
   const maxRounds = opts.maxRounds ?? 12
-  const prazoMs = opts.prazoMs ?? 90_000
+  // Prazo TOTAL desta execução (consultas + redação). Prod 01/12: o padrão era 90 s = o maxDuration da rota, o laço só
+  // conferia o prazo no INÍCIO da rodada e a redação final + a trava de número vinham depois → a Vercel matava a função
+  // no meio e a tela ficava sem resposta. Agora as consultas param com RESERVA_REDACAO_MS de folga para redigir.
+  const prazoMs = opts.prazoMs ?? 70_000
   const t0 = Date.now()
+  const restante = () => prazoMs - (Date.now() - t0)
 
   const system: SystemBlock[] = [
     { type: 'text', text: SYSTEM_BASE(opts.empresaNome, opts.empresaCnpj) },
@@ -168,11 +174,15 @@ export async function rodarAgente(opts: {
     tokens.cacheWrite += u.cache_creation_input_tokens ?? 0
   }
   const chamar = opts.chamarApi ?? (async (body: Record<string, unknown>) => {
+    // nenhuma chamada passa do prazo: aborta no que sobrou (mínimo 8 s, máximo 30 s por chamada).
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), Math.min(30_000, Math.max(8_000, restante())))
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': opts.apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify(body),
-    })
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer))
     if (!res.ok) {
       const txt = await res.text().catch(() => '')
       throw new Error(`messages api ${res.status}: ${txt.slice(0, 300)}`)
@@ -190,7 +200,8 @@ export async function rodarAgente(opts: {
 
   for (let i = 0; i < maxRounds; i++) {
     rounds = i + 1
-    if (Date.now() - t0 > prazoMs) { limiteTempo = true; fim = 'tempo'; encerrou = true; break }
+    // para de consultar quando só sobra a reserva da redação (a chamada final abaixo redige com o que já veio).
+    if (restante() < RESERVA_REDACAO_MS) { limiteTempo = true; fim = 'tempo'; encerrou = true; break }
 
     const resp = await chamar({ model: opts.modelo, max_tokens: MAX_TOKENS, system, tools: FERRAMENTAS, messages })
     acumularTokens(resp.usage)
@@ -226,6 +237,7 @@ export async function rodarAgente(opts: {
     encerrou = true
     break
   }
+  if (limiteTempo) opts.onPasso?.('Tempo de consulta esgotado — redigindo o diagnóstico com o que já foi apurado…')
   if (!encerrou && !limiteTempo) { limiteRodadas = true; fim = 'rodadas' }
 
   // ── item 1: NUNCA terminar vazio ────────────────────────────────────────────────────────────────────────────
@@ -339,15 +351,19 @@ function brl(v: number): string { return 'R$ ' + Number(v || 0).toLocaleString('
 // devolve os valores em `inventados` (a tela mostra o aviso "confira estes valores"). `rodar` é injetável (a rota passa
 // a chamada real à Messages API; o gate de CI passa um mock) — por isso esta função é testável sem rede.
 export async function analisarComTrava(opts: {
-  rodar: (p: { pergunta: string; historico: Mensagem[]; maxRounds?: number }) => Promise<ResultadoAgente>
+  rodar: (p: { pergunta: string; historico: Mensagem[]; maxRounds?: number; prazoMs?: number }) => Promise<ResultadoAgente>
   pergunta: string
   historico: Mensagem[]
   onPasso?: (texto: string) => void
+  // instante-limite (epoch ms) da análise inteira. Sem ele, comportamento antigo (sem teto).
+  deadline?: number
 }): Promise<{
   resposta: string; toolResults: ToolResult[]; custoUsd: number; inventados: string[]
   rounds: number; limiteTempo: boolean; limiteRodadas: boolean; refez: boolean; motivoFim: MotivoFim
 }> {
-  const r = await opts.rodar({ pergunta: opts.pergunta, historico: opts.historico })
+  const sobra = () => (opts.deadline ? opts.deadline - Date.now() : Infinity)
+  const r = await opts.rodar({ pergunta: opts.pergunta, historico: opts.historico,
+    prazoMs: opts.deadline ? Math.max(25_000, sobra()) : undefined })
   let resposta = r.resposta
   let toolResults = r.toolResults
   let custoUsd = r.custoUsd
@@ -355,7 +371,9 @@ export async function analisarComTrava(opts: {
   let inventados = numerosInventados(resposta, toolResults)
   let refez = false
 
-  if (inventados.length > 0) {
+  // A revisão só roda se ainda houver tempo para ela terminar; senão, a resposta sai com o aviso "confira estes valores"
+  // (a tela já mostra numeros_a_conferir) — nunca uma tela vazia por estourar o prazo da função.
+  if (inventados.length > 0 && sobra() >= 40_000) {
     refez = true
     opts.onPasso?.('Conferindo os números citados…')
     const r2 = await opts.rodar({
@@ -364,6 +382,7 @@ export async function analisarComTrava(opts: {
         `Revise sua resposta anterior. Estes valores citados NÃO apareceram em nenhuma consulta: ${inventados.map((n) => brl(Number(n))).join(', ')}. ` +
         `Refaça as consultas necessárias e reescreva a resposta usando SOMENTE valores que vierem dos dados. Se não conseguir confirmar um valor, não o cite.`,
       maxRounds: 6,
+      prazoMs: opts.deadline ? sobra() - 5_000 : undefined,
     })
     if (r2.resposta) { resposta = r2.resposta; motivoFim = r2.motivoFim }
     toolResults = [...toolResults, ...r2.toolResults]
