@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import CustoFolhaSetor from '@/components/inteligencia/CustoFolhaSetor'
+import { Briefcase, Users, Upload, Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/mao-obra'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
@@ -20,7 +21,7 @@ const LINE = 'var(--ps-borda)', CREAM = 'color-mix(in srgb, var(--ps-estrutura) 
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
-const ESPECIAL = (s: string) => s === '⚠️ SEM SETOR' || s.startsWith('PRÓ-LABORE')
+const ESPECIAL = (s: string) => s === 'SEM SETOR' || s.startsWith('PRÓ-LABORE')
 
 type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number }
 type PessoaRow = { matricula: number; setor: string | null; vinculo: string | null }
@@ -33,7 +34,7 @@ type AggRow = { competencia: string; setor: string; colaboradores: number; custo
 function setorDe(vinculo: string | null, setor: string | null): string {
   if ((vinculo ?? '').trim().toLowerCase() === 'prolabore') return 'PRÓ-LABORE (sócios)'
   const s = (setor ?? '').trim()
-  return s === '' ? '⚠️ SEM SETOR' : s
+  return s === '' ? 'SEM SETOR' : s
 }
 
 export function MaoObraCustoView() {
@@ -151,17 +152,17 @@ export function MaoObraCustoView() {
     return (
       <Casca>
         <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: ESP }}>
-          👔 Visão de <b>gestão</b>: custo de mão de obra <b>agregado por setor</b>. O salário por pessoa é dado sensível e fica visível só ao RH.
+          <Briefcase size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />Visão de <b>gestão</b>: custo de mão de obra <b>agregado por setor</b>. O salário por pessoa é dado sensível e fica visível só ao RH.
         </div>
         {aggComps.length === 0 ? (
           <Box>
-            <div style={{ fontSize: 34, marginBottom: 8 }}>👥</div>
+            <Users size={34} aria-hidden style={{ marginBottom: 8 }} />
             <b style={{ color: ESP, fontSize: 15 }}>Sem folha importada ainda</b>
             <div style={{ color: MUT, fontSize: 13, margin: '8px 0 16px', lineHeight: 1.5 }}>
               O custo por setor aparece assim que a folha de pagamento for importada. A importação é feita pelo RH, na tela da folha.
             </div>
             {/* RD-98 · estado vazio com ação: leva à tela da folha (as permissões de importação são aplicadas lá). */}
-            <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-block' }}>📤 Ir para a folha</Link>
+            <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Ir para a folha</Link>
           </Box>
         ) : (
           <>
@@ -224,13 +225,13 @@ export function MaoObraCustoView() {
       ) : competencias.length === 0 ? (
         // RD-98 · estado vazio diz o que fazer e tem o botão para fazer
         <Box>
-          <div style={{ fontSize: 34, marginBottom: 8 }}>👥</div>
+          <Users size={34} aria-hidden style={{ marginBottom: 8 }} />
           <b style={{ color: ESP, fontSize: 15 }}>Nenhuma folha importada ainda</b>
           <div style={{ color: MUT, fontSize: 13, margin: '8px 0 16px', lineHeight: 1.5 }}>
             O custo de mão de obra por setor é montado a partir da folha de pagamento importada. Importe a folha (planilha do
             sistema de origem) para ver o custo por setor e a lista de pessoas de cada setor.
           </div>
-          <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-block' }}>📤 Importar folha</Link>
+          <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Importar folha</Link>
         </Box>
       ) : (
         <>
@@ -243,7 +244,7 @@ export function MaoObraCustoView() {
                 style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }}>
                 {competencias.map((k) => <option key={k} value={k}>competência {fmtComp(k)}</option>)}
               </select>
-              <Link href="/dashboard/industrial/folha" style={{ ...btnOutline, textDecoration: 'none', marginLeft: 'auto' }}>📤 Importar / atualizar folha</Link>
+              <Link href="/dashboard/industrial/folha" style={{ ...btnOutline, textDecoration: 'none', marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Importar / atualizar folha</Link>
               <AjudaCampo chave="industrial.mao_obra.importar" rota={ROTA} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
@@ -271,7 +272,7 @@ export function MaoObraCustoView() {
               <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>Pessoas por setor</span>
               <AjudaCampo chave="industrial.mao_obra.pessoas_setor" rota={ROTA} />
             </div>
-            <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Dado sensível de RH (salário por pessoa). Visível só dentro da empresa; o BI expõe apenas o agregado.</div>
+            <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível de RH (salário por pessoa). Visível só dentro da empresa; o BI expõe apenas o agregado.</div>
             {grupos.length === 0 ? (
               <div style={{ padding: 28, textAlign: 'center', color: MUT, fontSize: 13, border: `1px dashed ${LINE}`, borderRadius: 10 }}>Sem pessoas na competência {compSel ? fmtComp(compSel) : ''}.</div>
             ) : (
@@ -327,7 +328,7 @@ function Casca({ children }: { children: React.ReactNode }) {
       <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · RH</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Custo de mão de obra por setor e por pessoa, a partir da folha importada. Serve de base para o BI de Custo (centro de custo).</p>
         </header>
         {children}

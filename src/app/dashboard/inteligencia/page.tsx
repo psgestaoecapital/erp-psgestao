@@ -78,7 +78,7 @@ const AREAS: Record<string, AreaCfg> = {
 
 export default function InteligenciaHubPage() {
   return (
-    <Suspense fallback={<div style={{ background: BG, minHeight: '100vh', padding: 40, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>}>
+    <Suspense fallback={<div style={{ background: BG, minHeight: '100vh', padding: 40, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>}>
       <Hub />
     </Suspense>
   )
@@ -123,11 +123,11 @@ function Hub() {
       <div style={{ background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
         <div style={{ maxWidth: 460, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
           <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><BarChart3 size={24} aria-hidden /></div>
-          <h1 style={{ fontSize: 22, fontWeight: 600, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
-          <p style={{ fontSize: 13, color: MUT, lineHeight: 1.5, margin: 0 }}>
+          <h1 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, lineHeight: 1.5, margin: 0 }}>
             A Análise de dados é <strong style={{ color: ESP }}>por empresa</strong>. No <strong style={{ color: ESP }}>seletor de empresa, no topo da tela</strong>, escolha uma empresa específica — não funciona com o consolidado nem com um grupo.
           </p>
-          <p style={{ fontSize: 12, color: MUT, lineHeight: 1.5, margin: '10px 0 0' }}>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, lineHeight: 1.5, margin: '10px 0 0' }}>
             Assim que selecionar, os cards dos indicadores da operação (industrial ou agro) aparecem aqui e acendem sozinhos conforme a empresa tem dado.
           </p>
         </div>
@@ -139,18 +139,18 @@ function Hub() {
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <h1 style={{ fontSize: 28, fontWeight: 600, color: ESP, margin: '2px 0 0' }}>Análise de dados</h1>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 600, color: ESP, margin: '2px 0 0' }}>Análise de dados</h1>
             <AjudaCampo chave="bi.hub_como_funciona" rota="/dashboard/inteligencia" />
           </div>
-          <p style={{ fontSize: 13, color: MUT, margin: '4px 0 0' }}>{cfg.subtitulo}</p>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, margin: '4px 0 0' }}>{cfg.subtitulo}</p>
         </header>
 
-        {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 8, fontSize: 12, marginBottom: 12 }}>{erro}</div>}
+        {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 12 }}>{erro}</div>}
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
+          <div style={{ padding: 40, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
         ) : (
           <>
             {cfg.secoes.filter((s) => (porSecao[s.key] ?? []).length > 0).map((s) => {
@@ -158,7 +158,7 @@ function Hub() {
               return (
                 <section key={s.key} style={{ marginBottom: 18, ...(faixa ? { background: SURF1, borderRadius: 12, padding: '14px 14px 4px' } : {}) }}>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 10 }}>
-                    <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.8, color: MUT, fontWeight: 700 }}>{s.label}</span>
+                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.8, color: MUT, fontWeight: 700 }}>{s.label}</span>
                     <AjudaCampo chave={`bi.secao.${area}.${s.key}`} rota="/dashboard/inteligencia" />
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(196px, 1fr))', gap: 12 }}>
@@ -167,7 +167,7 @@ function Hub() {
                 </section>
               )
             })}
-            <div style={{ marginTop: 8, fontSize: 11, color: MUT, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               ● card aceso = a fonte já tem dado (acende sozinho) · ○ em breve = aparece mas ainda sem dado
               <AjudaCampo chave="bi.card_estado" rota="/dashboard/inteligencia" />
             </div>
@@ -205,22 +205,22 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
         <div style={{ width: 34, height: 34, borderRadius: 9, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: t.tem_dado ? 1 : 0.55 }}>
           {(() => { const Ic = ICONE[t.icone ?? ''] ?? ICONE_DEFAULT; return <Ic size={19} aria-hidden /> })()}
         </div>
-        <span style={{ fontSize: 10, fontWeight: 700, color: pill.cor, background: pill.bg, padding: '2px 8px', borderRadius: 20 }}>{pill.txt}</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: pill.cor, background: pill.bg, padding: '2px 8px', borderRadius: 20 }}>{pill.txt}</span>
       </div>
-      <div style={{ marginTop: 10, fontSize: 14, fontWeight: 500, color: ESP }}>{t.nome}</div>
-      <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{t.subtitulo}</div>
-      <div style={{ marginTop: 'auto', paddingTop: 10, fontSize: 12, color: t.tem_dado ? VERDE : MUT, fontWeight: t.tem_dado ? 600 : 400 }}>{rodape}</div>
+      <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 500, color: ESP }}>{t.nome}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>{t.subtitulo}</div>
+      <div style={{ marginTop: 'auto', paddingTop: 10, fontSize: 'var(--ps-fs-xs, 12px)', color: t.tem_dado ? VERDE : MUT, fontWeight: t.tem_dado ? 600 : 400 }}>{rodape}</div>
       {!t.tem_dado && (
         origem ? (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onOrigem(origem.rota) }}
-            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 11, fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
           >
             ▸ Ativar: lançar em {origem.label} →
           </button>
         ) : (
-          <div style={{ marginTop: 8, fontSize: 11, color: MUT, lineHeight: 1.4 }}>
+          <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, lineHeight: 1.4 }}>
             Acende sozinho quando a operação for registrada no sistema.
           </div>
         )
