@@ -15,13 +15,12 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
-import { TarefasLeadModal, MinhasTarefasModal, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -475,18 +474,24 @@ export default function LeadsPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <PaginaPremium
-      titulo="Leads · CRM de entrada"
-      subtitulo="Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas."
-      acaoPrincipal={
-        <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
-      }
-      acoesSecundarias={[
-        { rotulo: `Minhas tarefas${minhas.length ? ` (${minhas.length})` : ''}${minhas.some(atrasada) ? ' · atrasadas' : ''}`, icone: <ListChecks size={15} aria-hidden />, onClick: () => setMinhasOpen(true) },
-        { rotulo: 'Configurar funil', icone: <Settings size={15} aria-hidden />, onClick: () => setCfgOpen(true) },
-        { rotulo: 'Origens do lead', icone: <Settings size={15} aria-hidden />, onClick: () => setOrigemCfgOpen(true) },
-      ]}
-    >
+    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+          <div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Comercial</div>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Leads · CRM de entrada</h1>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas.</p>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => setMinhasOpen(true)} style={{ ...btnGhost, borderColor: minhas.some(atrasada) ? RED : BORDA }} data-testid="minhas-tarefas-abrir" title="Tarefas a fazer que estão com você">
+              <ListChecks size={15} aria-hidden /> Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
+            </button>
+            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
+            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
+            <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
+          </div>
+        </header>
+
         <FaixaKpi
           carregando={loading}
           itens={[
@@ -538,7 +543,7 @@ export default function LeadsPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : etapas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie, #FFFFFF)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
+            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
               Nenhuma etapa configurada. <button onClick={() => setCfgOpen(true)} style={{ ...btnSec, display: 'inline-block', marginLeft: 6 }}>Configurar funil</button>
             </div>
           ) : (
@@ -608,9 +613,9 @@ export default function LeadsPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                                 {prox && (
                                   <button onClick={(e) => { e.stopPropagation(); setTarefasLead(l) }} data-testid="lead-tarefa-proxima"
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO }}>
-                                    {tipoTarefa(prox.tipo).i} {tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}
-                                    {prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}
+                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', textAlign: 'left' }}>
+                                    <IconeTarefa tipo={prox.tipo} size={12} />
+                                    <span>{tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}{prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}</span>
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
@@ -671,6 +676,7 @@ export default function LeadsPage() {
           />
           </>
         )}
+      </div>
 
       {novo && (
         <div style={overlay} onClick={() => setNovo(false)}>
@@ -682,7 +688,7 @@ export default function LeadsPage() {
               <div style={{ position: 'relative' }}>
                 <input style={{ ...inp, width: '100%' }} value={cliTermo || form.empresa} onChange={(e) => onCliTermo(e.target.value)} placeholder="Buscar cliente da GE ou digitar novo" data-testid="lead-cliente-busca" />
                 {(cliSug.length > 0 || cliBuscando || (cliTermo.trim().length >= 2 && !form.erp_cliente_id)) && (
-                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie, #FFFFFF)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
+                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
                     {cliBuscando && <div style={{ padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Buscando…</div>}
                     {cliSug.map((c) => (
                       <button key={c.id} type="button" onMouseDown={(e) => { e.preventDefault(); void escolherCliente(c) }}
@@ -784,7 +790,7 @@ export default function LeadsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
               {seletor.propostas.map((p) => (
                 <button key={p.id} onClick={() => { const id = p.id; setSeletor(null); abrirProposta(id) }}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'var(--ps-superficie, #FFFFFF)', cursor: 'pointer' }}>
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'var(--ps-superficie)', cursor: 'pointer' }}>
                   <span style={{ overflow: 'hidden' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}><FileText size={13} aria-hidden /> {p.titulo}</span>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginLeft: 8 }}>{p.status}</span>
@@ -853,7 +859,7 @@ export default function LeadsPage() {
         </label>
       </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
-    </PaginaPremium>
+    </div>
   )
 }
 
@@ -951,7 +957,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
                 onDragOver={(ev) => ev.preventDefault()} onDrop={() => void soltarSobre(e)}
                 style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? CREMA : SUP }}>
                 <span title="Arraste para reordenar" style={{ cursor: 'grab', color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)' }}>⋮⋮</span>
-                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie, #FFFFFF)', padding: 0, cursor: 'pointer' }} title="Cor" />
+                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
                 <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }} />
                 <select value={e.tipo_etapa} onChange={(ev) => { patch(e.id, { tipo_etapa: ev.target.value }); }} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }}>
                   {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
@@ -966,7 +972,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
 
         <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar etapa</div>
         <div style={{ display: 'grid', gridTemplateColumns: '30px 1fr 120px auto', gap: 6, alignItems: 'center' }}>
-          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie, #FFFFFF)', padding: 0, cursor: 'pointer' }} title="Cor" />
+          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
           <input value={novoRot} onChange={(e) => setNovoRot(e.target.value)} placeholder="Rótulo da etapa (ex.: Qualificação)" style={{ ...inp, minHeight: 34 }} />
           <select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value)} style={{ ...inp, minHeight: 34 }}>
             {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
@@ -1228,12 +1234,12 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
   )
 }
 
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', minHeight: 40, background: 'var(--ps-superficie, #FFFFFF)', color: ESPRESSO, boxSizing: 'border-box' }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', minHeight: 40, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 8 }
 const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
-const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
+const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
+const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: OVERLAY, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
-const modal: CSSProperties = { background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
+const modal: CSSProperties = { background: 'var(--ps-superficie)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }
