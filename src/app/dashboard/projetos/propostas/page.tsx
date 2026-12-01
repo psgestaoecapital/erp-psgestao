@@ -211,8 +211,9 @@ export default function PropostasHubPage() {
     setMsg(uid ? `${nome ?? 'Orçamentista'} agora é o orçamentista de ${l.numero ?? 'proposta'}.` : `Orçamentista removido de ${l.numero ?? 'proposta'}.`); setMsgErro(''); setTimeout(() => setMsg(''), 3000)
   }
 
-  // Só proposta que não virou negócio pode sair (o banco confere de novo)
-  const podeExcluir = (l: Proposta) => ['rascunho', 'enviado', 'visualizado', 'recusado', 'expirado'].includes(l.status) && !l.obra_id
+  // Pode tentar excluir toda proposta sem obra (inclui cancelada e a que virou pedido): o banco decide e, se o pedido
+  // ligado ainda estiver aberto ou com nota/título, devolve a mensagem exata do que fazer (CEO 01/12: tudo pelo sistema).
+  const podeExcluir = (l: Proposta) => !l.obra_id
   async function confirmarExclusao() {
     if (!excluir) return
     if (motivo.trim().length < 3) { setMsgErro('Informe o motivo da exclusão.'); return }
@@ -309,7 +310,7 @@ export default function PropostasHubPage() {
             <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>Sai da lista, mas não é apagada: ficam registrados quem excluiu, quando e o motivo.</div>
             <label style={{ display: 'block', marginTop: 10 }}>
               <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2, marginBottom: 3 }}>Motivo da exclusão<AjudaCampo chave="projetos.propostas.motivo_exclusao" /></span>
-              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
+              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: era um teste · proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
             </label>
             {msgErro && <div role="alert" style={{ color: '#B91C1C', fontSize: 12.5, marginTop: 8 }}>{msgErro}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
