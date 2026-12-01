@@ -28,10 +28,9 @@ type Visao = "semana" | "mes";
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
 const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]";
 // RD-106: cores de status do post pelos tokens do padrão de tela (--ps-*), sem hex solto.
-// em_producao usa #1F4E8C (azul): a marca PS ainda não tem token azul (--ps-azul); fica para a
-// fatia de design de status que define o token no ui_padrao_tela. Os demais já migram aqui.
-const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[#1F4E8C]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
-const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[#1F4E8C]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
+// em_producao = em andamento → âmbar do semáforo (--ps-amarelo), token vigente (a marca PS não tem azul).
+const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[color:var(--ps-amarelo)]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
+const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[color:var(--ps-amarelo)]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
 
 export default function CalendarioPage() {
   const { selInfo, companyIds } = useCompanyIds();
