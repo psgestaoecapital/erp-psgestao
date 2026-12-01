@@ -20,7 +20,12 @@ import { precoLitro, resumoTexto, validarKm, validarLancamento, rotuloTipoDespes
 import { RelatorioViagens } from './RelatorioViagens'
 
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
-type Viagem = { id: string; numero: number; colaborador_nome: string; obra_id: string; periodo_inicio: string; periodo_fim: string; adiantamento: number; status: string; km_inicial: number | null; km_final: number | null; placa: string | null; origem: string | null; destino: string | null; funcionario_id: string | null; observacao: string | null }
+type Viagem = { id: string; numero: number; colaborador_nome: string; obra_id: string; periodo_inicio: string; periodo_fim: string; adiantamento: number; status: string; km_inicial: number | null; km_final: number | null; placa: string | null; origem: string | null; destino: string | null; funcionario_id: string | null; veiculo_id: string | null; observacao: string | null }
+// quem vai (pessoas da Mão de obra / equipes) e veículo da Frota — PR2 das viagens amarradas (CEO 01/12)
+type Pessoa = { id: string; nome_completo: string }
+type Equipe = { id: string; nome: string }
+type Veic = { id: string; placa: string | null; modelo: string | null; km_inicial: number | null; km_informado: number | null }
+type Participante = { id: string; funcionario_id: string | null; equipe_id: string | null; nome: string; papel: string }
 type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null; tipo_despesa: string | null; rateio: boolean }
 // #viagem-rateio: obra do rateio da viagem (erp_viagem_obra) — a viagem atende várias obras e cada despesa "rateada"
 // se divide pelos pesos. Critério km/dias/percentual (percentual soma 100). Cupom não-rateado vai direto para a obra dele.
@@ -42,6 +47,10 @@ export default function ViagensPage() {
   const [viagens, setViagens] = useState<Viagem[]>([])
   const [obras, setObras] = useState<Obra[]>([])
   const [cats, setCats] = useState<Cat[]>([])
+  // PR2 viagens amarradas: pessoas da Mão de obra, equipes e veículos da Frota (para "quem vai" e o seletor de veículo)
+  const [pessoas, setPessoas] = useState<Pessoa[]>([])
+  const [equipes, setEquipes] = useState<Equipe[]>([])
+  const [veiculos, setVeiculos] = useState<Veic[]>([])
   const [aberta, setAberta] = useState<Viagem | null>(null)
   const [lancs, setLancs] = useState<Lanc[]>([])
   const [resumo, setResumo] = useState<Resumo | null>(null)
@@ -51,6 +60,8 @@ export default function ViagensPage() {
   const [km, setKm] = useState({ ini: '', fim: '' })
   const [msg, setMsg] = useState('')
   const [aviso, setAviso] = useState('')
+  // Lançar no GE: confirmação para cadastrar o parceiro (favorecido) do responsável quando ele ainda não existe
+  const [parceiroPrompt, setParceiroPrompt] = useState<{ id: string; nome: string; cpf: string; cpfMasc: string } | null>(null)
   // viagens já lançadas no GE (nº de títulos por viagem), lidas do vínculo erp_viagem_ge_titulo
   const [noGe, setNoGe] = useState<Record<string, number>>({})
   // títulos REAIS criados no contas a pagar quando a viagem foi lançada no GE (situação + valor), para o "Ver a conta"
@@ -92,16 +103,20 @@ export default function ViagensPage() {
 
   const carregar = useCallback(async () => {
     if (!empresa) return
-    const [v, o, c, g, t, lanc] = await Promise.all([
-      supabase.from('erp_viagem').select('id,numero,colaborador_nome,obra_id,periodo_inicio,periodo_fim,adiantamento,status,km_inicial,km_final,placa,origem,destino,funcionario_id,observacao').eq('company_id', empresa).is('excluido_em', null).order('periodo_inicio', { ascending: false }).limit(100),
+    const [v, o, c, g, t, lanc, p, eq, ve] = await Promise.all([
+      supabase.from('erp_viagem').select('id,numero,colaborador_nome,obra_id,periodo_inicio,periodo_fim,adiantamento,status,km_inicial,km_final,placa,origem,destino,funcionario_id,veiculo_id,observacao').eq('company_id', empresa).is('excluido_em', null).order('periodo_inicio', { ascending: false }).limit(100),
       supabase.from('projetos_obras').select('id,numero,nome').eq('company_id', empresa).order('numero'),
       supabase.from('erp_plano_contas').select('codigo,descricao').eq('company_id', empresa).eq('ativo', true).order('codigo'),
       supabase.rpc('fn_viagem_pode_gravar', { p_company_id: empresa }),
       supabase.from('erp_viagem_ge_titulo').select('viagem_id,situacao,valor').eq('company_id', empresa).order('valor', { ascending: false }).limit(5000),
       supabase.from('erp_viagem_lancamento').select('viagem_id,valor,categoria').eq('company_id', empresa).is('excluido_em', null).limit(20000),
+      supabase.from('compliance_funcionarios').select('id,nome_completo').eq('company_id', empresa).eq('ativo', true).order('nome_completo').limit(2000),
+      supabase.from('projetos_equipe').select('id,nome').eq('company_id', empresa).eq('ativo', true).order('nome').limit(1000),
+      supabase.from('erp_hub_frota_veiculo').select('id,placa,modelo,km_inicial,km_informado').eq('company_id', empresa).is('excluido_em', null).order('placa').limit(2000),
     ])
     if (v.error) setMsg(erroAmigavel(v.error, 'Não foi possível carregar as viagens. Tente de novo.'))
     setViagens((v.data ?? []) as Viagem[]); setObras((o.data ?? []) as Obra[]); setCats((c.data ?? []) as Cat[])
+    setPessoas((p.data ?? []) as Pessoa[]); setEquipes((eq.data ?? []) as Equipe[]); setVeiculos((ve.data ?? []) as Veic[])
     setPodeGravar(g.data === true)
     const ge: Record<string, number> = {}
     const gt: Record<string, { situacao: string; valor: number }[]> = {}
@@ -194,8 +209,17 @@ export default function ViagensPage() {
 
   async function criar() {
     if (!empresa) return
-    const d = await rpc('fn_viagem_salvar', { p_company_id: empresa, p_id: null, p_dados: { ...form, adiantamento: form.adiantamento || '0', origem_registro: 'administrativo' } })
-    if (d) { setNova(false); setForm({}); await carregar() }
+    const d = await rpc('fn_viagem_salvar', { p_company_id: empresa, p_id: null, p_dados: { ...form, adiantamento: form.adiantamento || '0', origem_registro: 'administrativo' } }) as { ok?: boolean; id?: string; numero?: number } | null
+    if (d?.id) {
+      // abre a viagem recém-criada JÁ no lançamento (CEO 01/12: "viagem nova abre direto no lançamento")
+      const nv: Viagem = { id: d.id, numero: d.numero ?? 0, colaborador_nome: form.colaborador_nome ?? '', obra_id: form.obra_id ?? '',
+        periodo_inicio: form.periodo_inicio ?? '', periodo_fim: form.periodo_fim ?? '', adiantamento: Number(form.adiantamento) || 0,
+        status: 'aberta', km_inicial: form.km_inicial ? Number(form.km_inicial) : null, km_final: null, placa: form.placa || null,
+        origem: form.origem || null, destino: form.destino || null, funcionario_id: null, veiculo_id: form.veiculo_id || null, observacao: null }
+      setNova(false); setForm({})
+      await carregar(); await abrir(nv)
+      setLf(vazio(nv.obra_id, nv.periodo_inicio))
+    }
   }
   async function lancar() {
     if (!aberta || !lf) return
@@ -211,6 +235,19 @@ export default function ViagensPage() {
       setLf(vazio(aberta.obra_id, lf.data)); setAnexo(''); await abrir(aberta)
     }
   }
+  // abre o formulário de lançamento (do botão do topo e do "Novo lançamento" abaixo do resumo) e rola até ele.
+  // Em abastecimento, sugere o hodômetro pelo maior km conhecido do veículo da viagem (CEO 01/12).
+  function novoLancamento() {
+    if (!aberta) return
+    const nv = vazio(aberta.obra_id, aberta.periodo_inicio)
+    setLf(nv); setAnexo(''); setMsg('')
+    setTimeout(() => document.getElementById('viagem-lancar-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
+  // maior km conhecido do veículo desta viagem (sugestão de hodômetro no abastecimento)
+  const kmSugeridoAbast = useCallback(() => {
+    const v = veiculos.find((x) => x.id === aberta?.veiculo_id)
+    return kmConhecido(v) ?? aberta?.km_final ?? aberta?.km_inicial ?? null
+  }, [veiculos, aberta])
   // #viagem-rateio: liga/desliga o rateio de um cupom já lançado (vai pelos pesos da viagem × obra específica do cupom).
   async function alternarRateioCupom(id: string, atual: boolean) {
     if (!aberta) return
@@ -231,7 +268,7 @@ export default function ViagensPage() {
     if (erros.length) { setMsg(erros.join(' · ')); return }
     const a = aberta
     const d = await rpc('fn_viagem_salvar', { p_company_id: empresa, p_id: a.id, p_dados: {
-      colaborador_nome: a.colaborador_nome, funcionario_id: a.funcionario_id ?? '', placa: a.placa ?? '', obra_id: a.obra_id,
+      colaborador_nome: a.colaborador_nome, funcionario_id: a.funcionario_id ?? '', veiculo_id: a.veiculo_id ?? '', placa: a.placa ?? '', obra_id: a.obra_id,
       periodo_inicio: a.periodo_inicio, periodo_fim: a.periodo_fim, origem: a.origem ?? '', destino: a.destino ?? '',
       adiantamento: String(a.adiantamento), observacao: a.observacao ?? '', km_inicial: km.ini.trim(), km_final: km.fim.trim() } })
     if (d) {
@@ -242,7 +279,7 @@ export default function ViagensPage() {
   function abrirEdicao() {
     if (!aberta) return
     const a = aberta
-    setEf({ colaborador_nome: a.colaborador_nome ?? '', placa: a.placa ?? '', obra_id: a.obra_id,
+    setEf({ colaborador_nome: a.colaborador_nome ?? '', veiculo_id: a.veiculo_id ?? '', placa: a.placa ?? '', obra_id: a.obra_id,
       periodo_inicio: a.periodo_inicio, periodo_fim: a.periodo_fim, adiantamento: String(a.adiantamento ?? ''),
       origem: a.origem ?? '', destino: a.destino ?? '' })
     setEditar(true); setMsg('')
@@ -256,7 +293,7 @@ export default function ViagensPage() {
       funcionario_id: a.funcionario_id ?? '', observacao: a.observacao ?? '',
       km_inicial: a.km_inicial != null ? String(a.km_inicial) : '', km_final: a.km_final != null ? String(a.km_final) : '' } })
     if (d) {
-      const nv: Viagem = { ...a, colaborador_nome: ef.colaborador_nome, placa: ef.placa.trim() || null, obra_id: ef.obra_id,
+      const nv: Viagem = { ...a, colaborador_nome: ef.colaborador_nome, veiculo_id: ef.veiculo_id?.trim() || null, placa: ef.placa.trim() || null, obra_id: ef.obra_id,
         periodo_inicio: ef.periodo_inicio, periodo_fim: ef.periodo_fim, adiantamento: Number(ef.adiantamento) || 0,
         origem: ef.origem.trim() || null, destino: ef.destino.trim() || null }
       setEditar(false); await carregar(); await abrir(nv)
@@ -282,7 +319,7 @@ export default function ViagensPage() {
   // abrir a viagem já em modo de edição direto do card da lista (edição sem precisar entrar e clicar de novo)
   function abrirParaEditar(v: Viagem) {
     void abrir(v)
-    setEf({ colaborador_nome: v.colaborador_nome ?? '', placa: v.placa ?? '', obra_id: v.obra_id,
+    setEf({ colaborador_nome: v.colaborador_nome ?? '', veiculo_id: v.veiculo_id ?? '', placa: v.placa ?? '', obra_id: v.obra_id,
       periodo_inicio: v.periodo_inicio, periodo_fim: v.periodo_fim, adiantamento: String(v.adiantamento ?? ''),
       origem: v.origem ?? '', destino: v.destino ?? '' })
     setEditar(true); setMsg('')
@@ -291,12 +328,40 @@ export default function ViagensPage() {
     if (!desfazerViagem) return
     if (await rpc('fn_viagem_restaurar', { p_id: desfazerViagem })) { setDesfazerViagem(null); await carregar() }
   }
+  // Lançar no GE: se o responsável (funcionário da viagem) ainda não é parceiro (favorecido) no financeiro — achado
+  // pelo CPF —, oferece criar (nome + CPF) com confirmação antes de lançar. CPF nunca aparece inteiro na tela (LGPD).
   async function lancarGe(id: string) {
+    if (!empresa) return
+    const v = viagens.find((x) => x.id === id)
+    if (v?.funcionario_id) {
+      const { data: f } = await supabase.from('compliance_funcionarios').select('nome_completo,cpf').eq('id', v.funcionario_id).maybeSingle()
+      const cpf = (f as { cpf?: string } | null)?.cpf ? String((f as { cpf?: string }).cpf).replace(/\D/g, '') : ''
+      const nome = (f as { nome_completo?: string } | null)?.nome_completo || v.colaborador_nome
+      if (cpf.length === 11) {
+        const { data: b } = await supabase.rpc('fn_fornecedor_buscar', { p_company_id: empresa, p_termo: cpf, p_limit: 1 })
+        const achou = (((b as { resultados?: unknown[] } | null)?.resultados) ?? []).length > 0
+        if (!achou) { setParceiroPrompt({ id, nome, cpf, cpfMasc: `•••.•••.${cpf.slice(6, 9)}-${cpf.slice(9)}` }); return }
+      }
+    }
+    await lancarGeReal(id)
+  }
+  async function lancarGeReal(id: string) {
     const d = await rpc('fn_viagem_lancar_ge', { p_viagem_id: id })
     if (!d) return
     const extra = [(d.reembolso_colaborador ?? 0) > 0 ? `reembolso ao colaborador ${brl(d.reembolso_colaborador)}` : '', (d.a_devolver ?? 0) > 0 ? `a devolver pelo colaborador ${brl(d.a_devolver)}` : ''].filter(Boolean).join(' · ')
     await carregar()
     setAviso(`Lançada no GE: ${d.titulos} título(s), ${brl(d.total)}${extra ? ` · ${extra}` : ''}.`)
+  }
+  // confirma a criação do parceiro do responsável (nome + CPF) e segue com o lançamento no GE
+  async function confirmarParceiro() {
+    if (!empresa || !parceiroPrompt) return
+    const { id, nome, cpf } = parceiroPrompt
+    setBusy(true)
+    const { error } = await supabase.rpc('fn_fornecedor_criar_inline', { p_company_id: empresa, p_nome: nome, p_cpf_cnpj: cpf })
+    setBusy(false)
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível cadastrar o parceiro do responsável')); return }
+    setParceiroPrompt(null)
+    await lancarGeReal(id)
   }
   async function fechar() {
     if (!aberta) return
@@ -316,16 +381,32 @@ export default function ViagensPage() {
           {!podeGravar && <span className="rounded-full border bg-white px-2 py-0.5 opacity-80" style={{ borderColor: LINE }}>Perfil de consulta</span>}
         </div></div>
         {!aberta && podeGravar && <span className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={() => { setNova(true); setMsg(''); setDesfazerViagem(null) }}>Nova viagem</button><AjudaCampo chave="projetos.viagem.nova" /></span>}
-        {aberta && <button className="text-sm underline" onClick={() => { setAberta(null); setMsg(''); setDesfazer(null); setEditar(false) }}>← Voltar à lista</button>}
+        {aberta && <span className="flex items-center gap-3">
+          {aberta.status === 'aberta' && podeGravar && <span className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={novoLancamento}>Lançar despesa</button><AjudaCampo chave="projetos.viagem.lancar_despesa" /></span>}
+          <button className="text-sm underline" onClick={() => { setAberta(null); setMsg(''); setDesfazer(null); setEditar(false) }}>← Voltar à lista</button>
+        </span>}
       </div>
       {msg && <div role="alert" className="mb-3 rounded-lg border border-red-300 bg-red-50 p-2 text-sm text-red-800">{msg}</div>}
       {aviso && <div role="status" className="mb-3 rounded-lg border border-green-300 bg-green-50 p-2 text-sm text-green-900">{aviso}</div>}
+      {parceiroPrompt && (
+        <div role="alertdialog" aria-label="Cadastrar parceiro do responsável" className="mb-3 rounded-lg border bg-white p-3 text-sm" style={{ borderColor: GOLD }}>
+          <div className="mb-1 flex items-center font-medium">Cadastrar o parceiro do responsável?<AjudaCampo chave="projetos.viagem.ge_criar_parceiro" /></div>
+          <p className="text-xs opacity-80"><b>{parceiroPrompt.nome}</b> ainda não é um parceiro (favorecido) no financeiro. Para o reembolso sair como conta a pagar nominal, vou cadastrar com o nome e o CPF <span className="tabular-nums">{parceiroPrompt.cpfMasc}</span>.</p>
+          <div className="mt-2 flex gap-2">
+            <button disabled={busy} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: GOLD }} onClick={confirmarParceiro}>Cadastrar e lançar no GE</button>
+            <button disabled={busy} className="text-sm underline" onClick={() => { const id = parceiroPrompt.id; setParceiroPrompt(null); void lancarGeReal(id) }}>Lançar sem cadastrar</button>
+            <button className="text-sm underline opacity-70" onClick={() => setParceiroPrompt(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
       {!aberta && desfazerViagem && <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm" style={{ borderColor: GOLD }}>Viagem excluída.<button disabled={busy} className="font-medium underline" onClick={restaurarViagem}>Desfazer</button><AjudaCampo chave="projetos.viagem.desfazer_exclusao_viagem" /></div>}
 
       {nova && !aberta && podeGravar && (
         <div className="mb-4 grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-3" style={{ borderColor: LINE }}>
-          <Campo rotulo="Colaborador" ajuda="projetos.viagem.colaborador"><input className={campo} placeholder="Colaborador" onChange={(e) => setForm({ ...form, colaborador_nome: e.target.value })} /></Campo>
-          <Campo rotulo="Placa" ajuda="projetos.viagem.placa"><input className={campo} placeholder="Placa" onChange={(e) => setForm({ ...form, placa: e.target.value })} /></Campo>
+          <Campo rotulo="Colaborador" ajuda="projetos.viagem.colaborador"><input className={campo} placeholder="Colaborador" value={form.colaborador_nome ?? ''} onChange={(e) => setForm({ ...form, colaborador_nome: e.target.value })} /></Campo>
+          <VeiculoSelect veiculos={veiculos} veiculoId={form.veiculo_id ?? ''} placa={form.placa ?? ''}
+            onChange={(vid, pl) => setForm((f) => ({ ...f, veiculo_id: vid, placa: pl }))}
+            onPick={(v) => setForm((f) => (f.km_inicial ? f : { ...f, km_inicial: String(kmConhecido(v) ?? '') }))} />
           <Campo rotulo="Obra principal" ajuda="projetos.viagem.obra_principal"><select className={campo} onChange={(e) => setForm({ ...form, obra_id: e.target.value })} value={form.obra_id ?? ''}><option value="">Obra principal…</option>{obras.map((o) => <option key={o.id} value={o.id}>{o.numero} · {o.nome}</option>)}</select></Campo>
           <Campo rotulo="Saída" ajuda="projetos.viagem.saida"><input type="date" className={campo} value={form.periodo_inicio ?? ''} onChange={(e) => setForm({ ...form, periodo_inicio: e.target.value })} /></Campo>
           <Campo rotulo="Volta" ajuda="projetos.viagem.volta"><input type="date" className={campo} value={form.periodo_fim ?? ''} onChange={(e) => setForm({ ...form, periodo_fim: e.target.value })} /></Campo>
@@ -460,11 +541,21 @@ export default function ViagensPage() {
               {!noGe[aberta.id] && <span className="flex items-center gap-1"><button disabled={busy} className="text-sm text-red-700 underline" onClick={excluirViagem}>Excluir viagem</button><AjudaCampo chave="projetos.viagem.excluir_viagem" /></span>}
             </div>}
           </div>
+          {/* Quem vai (pessoas/equipes, responsável e motorista) + Veículo da Frota (com "Ver na Frota") — PR2 CEO 01/12 */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <QuemVai empresa={empresa} viagem={aberta} pessoas={pessoas} equipes={equipes} podeGravar={podeGravar}
+              onSaved={async () => { const a = aberta; await carregar(); if (a) await abrir(a) }} />
+            <VeiculoCard viagem={aberta} veiculos={veiculos} />
+          </div>
+          {aberta.status === 'aberta' && podeGravar && !lf && !previa && (
+            <div className="flex items-center gap-1"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={novoLancamento}>Novo lançamento</button><AjudaCampo chave="projetos.viagem.novo_lancamento" /></div>
+          )}
           {aberta.obra_id && <MobilizacaoViagem empresa={empresa} obraId={aberta.obra_id} />}
           {editar && aberta.status === 'aberta' && podeGravar && (
             <div className="grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-3" style={{ borderColor: LINE }}>
               <Campo rotulo="Colaborador" ajuda="projetos.viagem.colaborador"><input className={campo} value={ef.colaborador_nome ?? ''} onChange={(e) => setEf({ ...ef, colaborador_nome: e.target.value })} /></Campo>
-              <Campo rotulo="Placa" ajuda="projetos.viagem.placa"><input className={campo} value={ef.placa ?? ''} onChange={(e) => setEf({ ...ef, placa: e.target.value })} /></Campo>
+              <VeiculoSelect veiculos={veiculos} veiculoId={ef.veiculo_id ?? ''} placa={ef.placa ?? ''}
+                onChange={(vid, pl) => setEf((f) => ({ ...f, veiculo_id: vid, placa: pl }))} />
               <Campo rotulo="Obra principal" ajuda="projetos.viagem.obra_principal"><select className={campo} value={ef.obra_id ?? ''} onChange={(e) => setEf({ ...ef, obra_id: e.target.value })}><option value="">Obra principal…</option>{obras.map((o) => <option key={o.id} value={o.id}>{o.numero} · {o.nome}</option>)}</select></Campo>
               <Campo rotulo="Saída" ajuda="projetos.viagem.saida"><input type="date" className={campo} value={ef.periodo_inicio ?? ''} onChange={(e) => setEf({ ...ef, periodo_inicio: e.target.value })} /></Campo>
               <Campo rotulo="Volta" ajuda="projetos.viagem.volta"><input type="date" className={campo} value={ef.periodo_fim ?? ''} onChange={(e) => setEf({ ...ef, periodo_fim: e.target.value })} /></Campo>
@@ -526,8 +617,8 @@ export default function ViagensPage() {
             </div>
           )}
           {aberta.status === 'aberta' && podeGravar && !previa && (lf ? (
-            <div className="grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-4" style={{ borderColor: LINE }}>
-              <Campo rotulo="Tipo do lançamento" ajuda="projetos.viagem.lanc_tipo"><select className={campo} value={lf.tipo} onChange={(e) => setLf({ ...lf, tipo: e.target.value as LancamentoForm['tipo'] })}><option value="despesa">Despesa</option><option value="abastecimento">Abastecimento</option></select></Campo>
+            <div id="viagem-lancar-form" className="grid gap-2 scroll-mt-4 rounded-xl border bg-white p-3 sm:grid-cols-4" style={{ borderColor: LINE }}>
+              <Campo rotulo="Tipo do lançamento" ajuda="projetos.viagem.lanc_tipo"><select className={campo} value={lf.tipo} onChange={(e) => { const tipo = e.target.value as LancamentoForm['tipo']; setLf({ ...lf, tipo, hodometro: tipo === 'abastecimento' && !lf.hodometro ? String(kmSugeridoAbast() ?? '') : lf.hodometro }) }}><option value="despesa">Despesa</option><option value="abastecimento">Abastecimento</option></select></Campo>
               {lf.tipo === 'despesa' && <Campo rotulo="Tipo de despesa" ajuda="projetos.viagem.lanc_tipo_despesa"><select className={campo} value={lf.tipo_despesa} onChange={(e) => setLf({ ...lf, tipo_despesa: e.target.value })}><option value="">— tipo de despesa —</option>{TIPOS_DESPESA_OPCOES.filter((t) => t.slug !== 'combustivel').map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}</select></Campo>}
               <Campo rotulo="Data do cupom" ajuda="projetos.viagem.lanc_data"><input type="date" className={campo} value={lf.data} onChange={(e) => setLf({ ...lf, data: e.target.value })} /></Campo>
               <Campo rotulo={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} ajuda="projetos.viagem.lanc_fornecedor"><input className={campo} placeholder={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} value={lf.fornecedor_nome} onChange={(e) => setLf({ ...lf, fornecedor_nome: e.target.value })} /></Campo>
@@ -548,7 +639,7 @@ export default function ViagensPage() {
               <div className="flex gap-2 sm:col-span-4"><button disabled={busy} className="rounded-lg px-3 py-1.5 text-sm text-white" style={{ background: ESP }} onClick={lancar}>Lançar e novo</button><button className="text-sm underline" onClick={() => setLf(null)}>Fechar formulário</button></div>
             </div>
           ) : (
-            <div className="flex items-center gap-2"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={() => setLf(vazio(aberta.obra_id, aberta.periodo_inicio))}>Novo lançamento</button><AjudaCampo chave="projetos.viagem.novo_lancamento" />
+            <div className="flex items-center gap-2"><button className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: GOLD }} onClick={novoLancamento}>Novo lançamento</button><AjudaCampo chave="projetos.viagem.novo_lancamento" />
               <button disabled={busy || lancs.length === 0} className="rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40" style={{ borderColor: ESP }} onClick={() => { setPrevia(true); setLf(null); setMsg('') }}>Fechar viagem</button><AjudaCampo chave="projetos.viagem.fechar" /></div>
           ))}
         </div>
@@ -562,6 +653,157 @@ export default function ViagensPage() {
 // todo campo do Hub tem o "?" (AjudaCampo) ao lado do rótulo — CEO 01/10; o gate check-ajuda-campo reprova campo sem ajuda
 function Campo({ rotulo, ajuda, children }: { rotulo: string; ajuda: string; children: React.ReactNode }) {
   return <label className="flex flex-col gap-1 text-xs"><span>{rotulo}<AjudaCampo chave={ajuda} /></span>{children}</label>
+}
+
+// maior km conhecido do veículo (hodômetro informado ou km inicial do cadastro) — sugestão do km de saída
+const kmConhecido = (v: Veic | undefined) => v ? (Math.max(Number(v.km_informado ?? 0), Number(v.km_inicial ?? 0)) || null) : null
+
+// Seletor do veículo: da Frota (placa · modelo) OU de terceiro/particular (só a placa). Grava form.veiculo_id e form.placa.
+// Ao escolher um veículo da frota, sugere o km de saída (maior km conhecido) via onPick, se o campo ainda estiver vazio.
+function VeiculoSelect({ veiculos, veiculoId, placa, onChange, onPick }: {
+  veiculos: Veic[]; veiculoId: string; placa: string;
+  onChange: (veiculoId: string, placa: string) => void; onPick?: (v: Veic) => void
+}) {
+  const [terceiro, setTerceiro] = useState(!veiculoId && !!placa)
+  const campoCls = 'w-full rounded-lg border px-2 py-1.5 text-sm'
+  return (
+    <Campo rotulo="Veículo" ajuda="projetos.viagem.veiculo">
+      <label data-ajuda="projetos.viagem.veiculo_terceiro" className="mb-1 flex items-center gap-1 text-xs">
+        <input type="checkbox" checked={terceiro} onChange={(e) => { setTerceiro(e.target.checked); onChange('', e.target.checked ? placa : '') }} />
+        Veículo de terceiro/particular<AjudaCampo chave="projetos.viagem.veiculo_terceiro" />
+      </label>
+      {terceiro
+        ? <input className={campoCls} placeholder="Placa (terceiro/particular)" value={placa} onChange={(e) => onChange('', e.target.value.toUpperCase())} />
+        : <select className={campoCls} value={veiculoId} onChange={(e) => {
+            const v = veiculos.find((x) => x.id === e.target.value)
+            onChange(e.target.value, v?.placa ?? '')
+            if (v && onPick) onPick(v)
+          }}>
+            <option value="">Escolha o veículo da frota…</option>
+            {veiculos.map((v) => <option key={v.id} value={v.id}>{(v.placa ?? 'sem placa')}{v.modelo ? ` · ${v.modelo}` : ''}</option>)}
+          </select>}
+    </Campo>
+  )
+}
+
+// Veículo da viagem (card): placa · modelo do veículo da Frota, ou a placa do de terceiro; link "Ver na Frota".
+function VeiculoCard({ viagem, veiculos }: { viagem: Viagem; veiculos: Veic[] }) {
+  const v = veiculos.find((x) => x.id === viagem.veiculo_id)
+  const temVeiculo = !!v || !!viagem.placa
+  return (
+    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: LINE }}>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="flex items-center text-xs font-medium opacity-70">Veículo<AjudaCampo chave="projetos.viagem.veiculo" /></span>
+        {v && <a href="/dashboard/projetos/frota" className="inline-flex items-center gap-1 text-xs font-medium underline" style={{ color: GOLD }}><ExternalLink size={11} aria-hidden />Ver na Frota<AjudaCampo chave="projetos.viagem.ver_na_frota" /></a>}
+      </div>
+      {temVeiculo
+        ? <div><b>{viagem.placa ?? v?.placa ?? 'sem placa'}</b>{v?.modelo ? <span className="opacity-70"> · {v.modelo}</span> : null}{!v && viagem.placa ? <span className="ml-1 rounded-full border px-1.5 py-0.5 text-[10px] opacity-70" style={{ borderColor: LINE }}>terceiro/particular</span> : null}</div>
+        : <div className="text-xs opacity-60">Sem veículo. Edite a viagem para escolher o veículo da Frota ou informar um de terceiro.</div>}
+    </div>
+  )
+}
+
+// Quem vai: pessoas da Mão de obra e/ou equipes; marca o responsável pelo acerto e o motorista. Grava pela RPC
+// fn_viagem_participantes_salvar (substitui o conjunto). Não mostra CPF (RD-69/LGPD) — só o nome.
+type ItemQuemVai = { funcionario_id: string | null; equipe_id: string | null; nome: string; papel: string }
+function QuemVai({ empresa, viagem, pessoas, equipes, podeGravar, onSaved }: {
+  empresa: string; viagem: Viagem; pessoas: Pessoa[]; equipes: Equipe[]; podeGravar: boolean; onSaved: () => Promise<void> | void
+}) {
+  const [itens, setItens] = useState<Participante[]>([])
+  const [edit, setEdit] = useState(false)
+  const [draft, setDraft] = useState<ItemQuemVai[]>([])
+  const [aba, setAba] = useState<'pessoas' | 'equipes'>('pessoas')
+  const [sel, setSel] = useState('')
+  const [erro, setErro] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const carregar = useCallback(async () => {
+    const { data } = await supabase.from('erp_viagem_participante').select('id,funcionario_id,equipe_id,nome,papel').eq('viagem_id', viagem.id).is('excluido_em', null).order('criado_em')
+    setItens((data ?? []) as Participante[])
+  }, [viagem.id])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- carga da lista de participantes da viagem
+  useEffect(() => { void carregar() }, [carregar])
+
+  const papelRotulo = (p: string) => p === 'responsavel' ? 'Responsável' : p === 'motorista' ? 'Motorista' : 'Vai na viagem'
+  function abrirEdicao() {
+    setDraft(itens.map((i) => ({ funcionario_id: i.funcionario_id, equipe_id: i.equipe_id, nome: i.nome, papel: i.papel })))
+    setErro(''); setEdit(true)
+  }
+  function addPessoa() {
+    const p = pessoas.find((x) => x.id === sel); if (!p) return
+    if (draft.some((d) => d.funcionario_id === p.id)) { setSel(''); return }
+    setDraft((xs) => [...xs, { funcionario_id: p.id, equipe_id: null, nome: p.nome_completo, papel: 'passageiro' }]); setSel('')
+  }
+  function addEquipe() {
+    const e = equipes.find((x) => x.id === sel); if (!e) return
+    if (draft.some((d) => d.equipe_id === e.id)) { setSel(''); return }
+    setDraft((xs) => [...xs, { funcionario_id: null, equipe_id: e.id, nome: e.nome, papel: 'passageiro' }]); setSel('')
+  }
+  function remover(idx: number) { setDraft((xs) => xs.filter((_, i) => i !== idx)) }
+  // só pessoa pode ser responsável/motorista; marcar um limpa o papel de quem tinha o mesmo papel (um de cada)
+  function setPapel(idx: number, papel: string) {
+    setDraft((xs) => xs.map((d, i) => i === idx ? { ...d, papel } : ((papel !== 'passageiro' && d.papel === papel) ? { ...d, papel: 'passageiro' } : d)))
+  }
+  async function salvar() {
+    setBusy(true); setErro('')
+    const { data, error } = await supabase.rpc('fn_viagem_participantes_salvar', { p_viagem_id: viagem.id, p_itens: draft.map((d) => ({ funcionario_id: d.funcionario_id, equipe_id: d.equipe_id, papel: d.papel, nome: d.nome })) })
+    setBusy(false)
+    const d = data as { ok?: boolean; erro?: string; erros?: string[] } | null
+    if (error || !d?.ok) { setErro(erroAmigavel(error, d?.erro || (d?.erros ?? []).join(' · ') || 'Não foi possível salvar quem vai')); return }
+    setEdit(false); await carregar(); await onSaved()
+  }
+
+  const opcoes = aba === 'pessoas'
+    ? pessoas.filter((p) => !draft.some((d) => d.funcionario_id === p.id))
+    : equipes.filter((e) => !draft.some((d) => d.equipe_id === e.id))
+  return (
+    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: LINE }}>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="flex items-center text-xs font-medium opacity-70">Quem vai<AjudaCampo chave="projetos.viagem.quem_vai" /></span>
+        {viagem.status === 'aberta' && podeGravar && !edit && <button type="button" className="text-xs underline" onClick={abrirEdicao}>{itens.length ? 'editar' : 'definir'}</button>}
+      </div>
+      {!edit ? (
+        itens.length === 0
+          ? <div className="text-xs opacity-60">Ninguém definido ainda. {viagem.status === 'aberta' && podeGravar ? 'Clique em “definir” para escolher pessoas ou equipes.' : ''}</div>
+          : <ul className="space-y-0.5">{itens.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 break-words">{i.nome}{i.equipe_id ? <span className="opacity-60"> · equipe</span> : null}</span>
+                {i.papel !== 'passageiro' && <span className="shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium" style={{ borderColor: GOLD, color: GOLD }}>{papelRotulo(i.papel)}</span>}
+              </li>))}</ul>
+      ) : (
+        <div className="space-y-2">
+          {erro && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-2 text-xs text-red-800">{erro}</div>}
+          <div className="flex gap-1 text-xs">
+            <button type="button" className={`rounded-lg border px-2 py-1 ${aba === 'pessoas' ? 'font-semibold' : 'opacity-60'}`} style={{ borderColor: aba === 'pessoas' ? GOLD : LINE }} onClick={() => { setAba('pessoas'); setSel('') }}>Pessoas<AjudaCampo chave="projetos.viagem.quem_vai_pessoa" /></button>
+            <button type="button" className={`rounded-lg border px-2 py-1 ${aba === 'equipes' ? 'font-semibold' : 'opacity-60'}`} style={{ borderColor: aba === 'equipes' ? GOLD : LINE }} onClick={() => { setAba('equipes'); setSel('') }}>Equipes<AjudaCampo chave="projetos.viagem.quem_vai_equipe" /></button>
+          </div>
+          <div data-ajuda="projetos.viagem.quem_vai" className="flex gap-1">
+            <select className={`${campo} text-xs`} value={sel} onChange={(e) => setSel(e.target.value)}>
+              <option value="">{aba === 'pessoas' ? 'Escolha a pessoa…' : 'Escolha a equipe…'}</option>
+              {aba === 'pessoas' ? (opcoes as Pessoa[]).map((p) => <option key={p.id} value={p.id}>{p.nome_completo}</option>) : (opcoes as Equipe[]).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
+            </select>
+            <button type="button" disabled={!sel} className="shrink-0 rounded-lg px-2 py-1 text-xs text-white disabled:opacity-40" style={{ background: ESP }} onClick={aba === 'pessoas' ? addPessoa : addEquipe}>Adicionar</button>
+          </div>
+          <ul className="space-y-1">{draft.map((d, idx) => (
+            <li key={`${d.funcionario_id ?? d.equipe_id}-${idx}`} className="flex items-center justify-between gap-2 rounded-lg border px-2 py-1" style={{ borderColor: LINE }}>
+              <span className="min-w-0 break-words text-xs">{d.nome}{d.equipe_id ? <span className="opacity-60"> · equipe</span> : null}</span>
+              <span data-ajuda="projetos.viagem.responsavel" className="flex shrink-0 items-center gap-1">
+                {d.funcionario_id && <select aria-label="Papel" className="rounded border px-1 py-0.5 text-[11px]" style={{ borderColor: LINE }} value={d.papel} onChange={(e) => setPapel(idx, e.target.value)}>
+                  <option value="passageiro">Vai na viagem</option><option value="responsavel">Responsável</option><option value="motorista">Motorista</option>
+                </select>}
+                <button type="button" aria-label="Remover" className="text-[11px] text-red-700 underline" onClick={() => remover(idx)}>remover</button>
+              </span>
+            </li>))}
+            {draft.length === 0 && <li className="text-xs opacity-60">Adicione pessoas (Mão de obra) ou equipes.</li>}</ul>
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1"><AjudaCampo chave="projetos.viagem.responsavel" /><span className="text-[11px] opacity-60">Responsável</span></span>
+            <span className="flex items-center gap-1"><AjudaCampo chave="projetos.viagem.motorista" /><span className="text-[11px] opacity-60">Motorista</span></span>
+          </div>
+          <div className="flex gap-2"><button type="button" disabled={busy} className="rounded-lg px-3 py-1.5 text-xs text-white" style={{ background: ESP }} onClick={salvar}>Salvar quem vai</button><button type="button" className="text-xs underline" onClick={() => setEdit(false)}>Cancelar</button></div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 // Mobilização: real × orçado (gap PDCA auditor_pdca_1 01/11). Dentro da viagem/ao fechar, mostra o custo REAL das viagens

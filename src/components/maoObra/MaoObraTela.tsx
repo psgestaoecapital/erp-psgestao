@@ -1159,7 +1159,8 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
   async function salvar() {
     if (nome.trim().length < 2) { setErro("Dê um nome à equipe (pelo menos 2 letras)."); return; }
     setSalvando(true); setErro(null);
-    const p_membros = membros.filter((m) => numBR(m.custo_hora) > 0).map((m, i) => ({ nome_pessoa: m.nome_pessoa.trim() || null, funcao_mao_obra_id: m.funcao_mao_obra_id || null, funcao_nome: m.funcao_nome.trim() || null, custo_hora: numBR(m.custo_hora), ordem: i }));
+    // integrante escolhido da lista de pessoas grava o funcionario_id (a viagem por equipe puxa as pessoas certas)
+    const p_membros = membros.filter((m) => numBR(m.custo_hora) > 0).map((m, i) => ({ nome_pessoa: m.nome_pessoa.trim() || null, funcionario_id: m.origem === "pessoa" ? (pessoasReais.find((p) => p.id === m.pessoa_key)?.funcionario_id ?? null) : null, funcao_mao_obra_id: m.funcao_mao_obra_id || null, funcao_nome: m.funcao_nome.trim() || null, custo_hora: numBR(m.custo_hora), ordem: i }));
     const salvarRes = await supabase.rpc("fn_projetos_equipe_salvar", { p_company_id: companyId, p_equipe: { nome: nome.trim(), descricao: descricao.trim() || null }, p_membros, p_id: eq?.id ?? null });
     if (salvarRes.error || (salvarRes.data as { ok?: boolean } | null)?.ok === false) {
       setErro(salvarRes.error ? erroAmigavel(salvarRes.error, "Não foi possível salvar a equipe.") : codigoAmigavel((salvarRes.data as { erro?: string }).erro, "Não foi possível salvar a equipe.")); setSalvando(false); return;

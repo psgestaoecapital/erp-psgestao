@@ -665,7 +665,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
           </div>
         )}
 
-        {aba === "custos" && veic && <AbaCustos companyId={companyId} veiculo={veic} />}
+        {aba === "custos" && veic && <><ViagensDoVeiculo companyId={companyId} veiculo={veic} /><AbaCustos companyId={companyId} veiculo={veic} /></>}
         {aba === "documentos" && veic && <AbaDocumentos companyId={companyId} veiculo={veic} onFeito={onSalvo} />}
         {aba === "manutencoes" && veic && <AbaManutencoes companyId={companyId} veiculo={veic} />}
       </div>
@@ -754,6 +754,56 @@ function ExcluirVeiculo({ id, onFeito }: { id: string; onFeito: () => void }) {
       </label>
       <button onClick={excluir} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: COR.vermelho, color: COR.vermelho }}>Excluir veículo</button>
       {erro && <span role="alert" className="text-xs text-red-700">{erro}</span>}
+    </div>
+  );
+}
+
+// Viagens feitas com este veículo + os abastecimentos de cada uma (origem "viagem Nº") — PR2 CEO 01/12.
+// Carrega por veiculo_id (vínculo da viagem com a Frota). Só leitura; a baixa/edição é na tela de Viagens.
+function ViagensDoVeiculo({ companyId, veiculo }: { companyId: string; veiculo: Veiculo }) {
+  type VG = { id: string; numero: number; colaborador_nome: string; periodo_inicio: string; periodo_fim: string; km_inicial: number | null; km_final: number | null };
+  type AB = { data: string; litros: number | null; valor: number; fornecedor_nome: string };
+  const [viagens, setViagens] = useState<VG[]>([]);
+  const [abast, setAbast] = useState<Record<string, AB[]>>({});
+  const [carregou, setCarregou] = useState(false);
+  const d = (s: string) => (s ? s.split("-").reverse().join("/") : "");
+  const brl = (n: number) => (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const vg = await supabase.from("erp_viagem").select("id,numero,colaborador_nome,periodo_inicio,periodo_fim,km_inicial,km_final").eq("company_id", companyId).eq("veiculo_id", veiculo.id).is("excluido_em", null).order("periodo_inicio", { ascending: false }).limit(100);
+      const rows = (vg.data ?? []) as VG[];
+      const la: Record<string, AB[]> = {};
+      if (rows.length) {
+        const l = await supabase.from("erp_viagem_lancamento").select("viagem_id,data,litros,valor,fornecedor_nome,tipo,tipo_despesa").in("viagem_id", rows.map((r) => r.id)).is("excluido_em", null);
+        for (const x of (l.data ?? []) as { viagem_id: string; data: string; litros: number | null; valor: number; fornecedor_nome: string; tipo: string; tipo_despesa: string | null }[]) {
+          if (x.tipo === "abastecimento" || x.tipo_despesa === "combustivel") (la[x.viagem_id] ??= []).push({ data: x.data, litros: x.litros, valor: Number(x.valor ?? 0), fornecedor_nome: x.fornecedor_nome });
+        }
+      }
+      if (!vivo) return;
+      setViagens(rows); setAbast(la); setCarregou(true);
+    })();
+    return () => { vivo = false; };
+  }, [companyId, veiculo.id]);
+  if (!carregou) return null;
+  return (
+    <div className="mb-3 rounded-xl border bg-white p-3 text-sm" style={{ borderColor: BD }}>
+      <div className="mb-1 flex items-center text-xs font-medium opacity-70">Viagens do veículo<AjudaCampo chave="projetos.frota.viagens_do_veiculo" rota={ROTA} /></div>
+      {viagens.length === 0 ? (
+        <div className="text-xs opacity-60">Nenhuma viagem com este veículo ainda. As viagens ligadas a este veículo (e seus abastecimentos) aparecem aqui.</div>
+      ) : (
+        <ul className="space-y-1">{viagens.map((v) => {
+          const km = v.km_inicial != null && v.km_final != null && v.km_final >= v.km_inicial ? v.km_final - v.km_inicial : null;
+          const ab = abast[v.id] ?? [];
+          return (
+            <li key={v.id} className="rounded-lg border px-2 py-1" style={{ borderColor: BD }}>
+              <div className="flex items-center justify-between gap-2"><span className="min-w-0 break-words"><b>Viagem {v.numero}</b> · {v.colaborador_nome}</span><span className="shrink-0 text-xs opacity-60">{d(v.periodo_inicio)}–{d(v.periodo_fim)}{km != null ? ` · ${km.toLocaleString("pt-BR")} km` : ""}</span></div>
+              {ab.length > 0 && <ul className="mt-0.5 space-y-0.5 pl-2 text-xs opacity-80">{ab.map((a, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-2"><span className="min-w-0 break-words">abastecimento · {d(a.data)} · {a.fornecedor_nome}{a.litros ? ` · ${a.litros} L` : ""} <span className="opacity-60">· origem: viagem {v.numero}</span></span><span className="shrink-0 tabular-nums">{brl(a.valor)}</span></li>))}</ul>}
+            </li>
+          );
+        })}</ul>
+      )}
     </div>
   );
 }
