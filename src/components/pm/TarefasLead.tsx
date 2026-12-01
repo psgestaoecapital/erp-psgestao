@@ -74,24 +74,24 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={(e) => e.stopPropagation()} data-testid="tarefas-lead">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Tarefas · {lead.empresa || lead.nome}</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Tarefas · {lead.empresa || lead.nome}</h2>
           {wa && <a href={wa} target="_blank" rel="noopener noreferrer" data-testid="tarefas-whatsapp" style={{ ...waBtn, display: 'inline-flex', alignItems: 'center', gap: 4 }}><MessageCircle size={13} /> WhatsApp</a>}
           <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost, display: 'inline-flex', alignItems: 'center' }} aria-label="Fechar"><X size={16} /></button>
         </div>
 
         {ordenadas.length === 0
-          ? <p style={{ fontSize: 13, color: TEXTM }}>Nenhuma tarefa ainda. Crie a primeira abaixo.</p>
+          ? <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nenhuma tarefa ainda. Crie a primeira abaixo.</p>
           : (
             <div style={{ display: 'grid', gap: 6, marginBottom: 12, maxHeight: 260, overflowY: 'auto' }}>
               {ordenadas.map((t) => {
                 const tp = tipoTarefa(t.tipo)
                 return (
                   <div key={t.id} data-testid={`tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: t.situacao === 'a_fazer' ? 'var(--ps-superficie)' : OFFWHITE, opacity: t.situacao === 'cancelada' ? 0.6 : 1 }}>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
                       <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
-                      <span style={{ marginLeft: 'auto', fontSize: 11.5, color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
+                      <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
                     </div>
-                    <div style={{ fontSize: 11.5, color: TEXTM, marginTop: 2 }}>
+                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
                       resp: {t.responsavel_id ? (respMap[t.responsavel_id] ?? t.responsavel_nome ?? '—') : (t.responsavel_nome ?? '—')}
                       {' · '}{t.situacao === 'a_fazer' ? 'a fazer' : t.situacao === 'feita' ? 'feita' : 'cancelada'}
                       {t.resultado && <> · resultado: {t.resultado}</>}
@@ -117,7 +117,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
           )}
 
         <div style={{ borderTop: `1px solid ${BORDA}`, paddingTop: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{edit ? 'Editar tarefa' : 'Nova tarefa'}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, marginBottom: 6 }}>{edit ? 'Editar tarefa' : 'Nova tarefa'}</div>
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
             {TIPOS_TAREFA.map((t) => (
               <button key={t.v} type="button" onClick={() => setTipo(t.v)} data-testid={`tarefa-tipo-${t.v}`}
@@ -155,22 +155,22 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={(e) => e.stopPropagation()} data-testid="minhas-tarefas">
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Minhas tarefas</h2>
-          <span style={{ marginLeft: 8, fontSize: 12, color: TEXTM }}>{lista.length} a fazer</span>
+          <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><ListChecks size={18} /> Minhas tarefas</h2>
+          <span style={{ marginLeft: 8, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{lista.length} a fazer</span>
           <button onClick={onClose} style={{ marginLeft: 'auto', ...ghost, display: 'inline-flex', alignItems: 'center' }} aria-label="Fechar"><X size={16} /></button>
         </div>
-        {lista.length === 0 && <p style={{ fontSize: 13, color: TEXTM }}>Nada pendente com você.</p>}
+        {lista.length === 0 && <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Nada pendente com você.</p>}
         <div style={{ display: 'grid', gap: 6, maxHeight: 420, overflowY: 'auto' }}>
           {lista.map((t) => {
             const tp = tipoTarefa(t.tipo); const l = t.lead_id ? leads[t.lead_id] : undefined
             const wa = whatsappHref(l?.contato_telefone)
             return (
               <div key={t.id} data-testid={`minha-tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: 'var(--ps-superficie)' }}>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
                   <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
-                  <span style={{ marginLeft: 'auto', fontSize: 11.5, color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
+                  <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
                 </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 12, color: TEXTM }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
                   {l ? <span>{l.empresa || l.nome}</span> : <span>—</span>}
                   {wa && <a href={wa} target="_blank" rel="noopener noreferrer" style={{ ...waBtn, display: 'inline-flex', alignItems: 'center', gap: 4 }}><MessageCircle size={13} /> WhatsApp</a>}
                   {l && <button onClick={() => onAbrirLead(l)} style={{ ...mini(DOURADO), marginLeft: 'auto' }}>Abrir tarefas do lead</button>}
@@ -186,9 +186,9 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
 
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(30,20,10,.45)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
 const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px rgba(0,0,0,.2)' }
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 38, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
-const lbl: CSSProperties = { display: 'grid', gap: 3, fontSize: 11.5, color: TEXTM }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 38, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
+const lbl: CSSProperties = { display: 'grid', gap: 3, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
 const pri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontWeight: 700 }
 const ghost: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 9, padding: '6px 10px', cursor: 'pointer' }
-const waBtn: CSSProperties = { fontSize: 11.5, fontWeight: 700, color: 'var(--ps-contraste)', background: GREEN, borderRadius: 7, padding: '3px 8px', textDecoration: 'none' }
-const mini = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '3px 8px', fontSize: 11.5, cursor: 'pointer', fontWeight: 600 })
+const waBtn: CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-contraste)', background: GREEN, borderRadius: 7, padding: '3px 8px', textDecoration: 'none' }
+const mini = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '3px 8px', fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', fontWeight: 600 })
