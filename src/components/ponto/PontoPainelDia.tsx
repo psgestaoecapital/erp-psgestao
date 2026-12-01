@@ -16,6 +16,7 @@
 //   L3 fn_ponto_bi_marcacoes       → as batidas de um colaborador num dia
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, CalendarDays, AlertTriangle, Camera } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
@@ -126,9 +127,9 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
       {/* Controles: mês + busca */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 4 }}>
-          <button type="button" onClick={() => mudaMes(-1)} style={navBtn} aria-label="Mês anterior">‹</button>
+          <button type="button" onClick={() => mudaMes(-1)} style={navBtn} aria-label="Mês anterior"><ChevronLeft size={16} /></button>
           <span style={{ fontSize: 13, fontWeight: 700, color: ESP, minWidth: 92, textAlign: 'center' }}>{MESES[mes - 1]} {ano}</span>
-          <button type="button" onClick={() => mudaMes(1)} style={navBtn} aria-label="Próximo mês">›</button>
+          <button type="button" onClick={() => mudaMes(1)} style={navBtn} aria-label="Próximo mês"><ChevronRight size={16} /></button>
         </div>
         <select value={depto} onChange={(e) => { setDepto(e.target.value); setAberto(null) }} style={{ ...inp, minWidth: 170 }}>
           <option value="">Todos os setores</option>
@@ -150,7 +151,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
         <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '32px 20px', textAlign: 'center' }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: ESP, marginBottom: 6 }}>Sem batidas em {MESES[mes - 1]}/{ano}</div>
           <div style={{ fontSize: 13, color: MUT, maxWidth: 480, margin: '0 auto' }}>
-            A granularidade por dia ainda não foi puxada pra este mês. Clique em <b>📅 Sincronizar dia a dia</b> acima
+            A granularidade por dia ainda não foi puxada pra este mês. Clique em <b><CalendarDays size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Sincronizar dia a dia</b> acima
             (ou aguarde o sync automático das 05h) pra popular horas, extras, infrações e batidas.
           </div>
         </div>
@@ -249,7 +250,7 @@ function CardColaborador({ companyId, ano, mes, colab, aberto, onToggle }: {
           <Chip label="banco" valor={h1(colab.banco_horas)} cor={colab.banco_horas < 0 ? RED : undefined} />
           <Chip label="infrações" valor={String(colab.dias_infracao)} cor={temInfracao ? RED : undefined} forte={temInfracao} />
           <Chip label="faltas" valor={String(colab.faltas_estimadas)} />
-          <span style={{ fontSize: 14, color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>›</span>
+          <span style={{ display: 'inline-flex', color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><ChevronRight size={16} /></span>
         </div>
       </button>
 
@@ -316,12 +317,12 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
         <span style={{ fontSize: 11, color: MUT }}>{dia.batidas} batidas</span>
         {dia.infracao && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-            <Badge cor={RED} bg={RED_BG}>⚠ infração</Badge>
+            <Badge cor={RED} bg={RED_BG}><AlertTriangle size={9} style={{ display: 'inline', verticalAlign: '-1px' }} /> infração</Badge>
             {dia.motivo_infracao && <span style={{ fontSize: 11, color: RED, fontWeight: 600 }}>{dia.motivo_infracao}</span>}
           </span>
         )}
         {dia.tem_ajuste && <Badge cor={ESP} bg="#F1E9DA">ajustado</Badge>}
-        <span style={{ marginLeft: 'auto', fontSize: 13, color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>›</span>
+        <span style={{ marginLeft: 'auto', display: 'inline-flex', color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><ChevronRight size={16} /></span>
       </button>
 
       {/* L3 — batidas do dia */}
@@ -339,7 +340,7 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
                   <div style={{ fontSize: 10, color: MUT, marginTop: 2 }}>{b.origin || b.method || 'registro'}</div>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                     {b.is_adjusted && <Badge cor={ESP} bg="#F1E9DA">ajuste</Badge>}
-                    {b.has_audit_photo && <Badge cor={ESP} bg="#F1E9DA">📷</Badge>}
+                    {b.has_audit_photo && <Badge cor={ESP} bg="#F1E9DA"><Camera size={10} style={{ display: 'inline', verticalAlign: '-1px' }} /> foto</Badge>}
                   </div>
                 </div>
               ))}
@@ -425,4 +426,4 @@ function Badge({ children, cor, bg }: { children: React.ReactNode; cor: string; 
 }
 
 const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF', boxSizing: 'border-box' }
-const navBtn: React.CSSProperties = { width: 28, height: 28, borderRadius: 6, border: 'none', background: 'transparent', color: ESP, fontSize: 18, fontWeight: 700, cursor: 'pointer', lineHeight: 1 }
+const navBtn: React.CSSProperties = { width: 28, height: 28, borderRadius: 6, border: 'none', background: 'transparent', color: ESP, cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
