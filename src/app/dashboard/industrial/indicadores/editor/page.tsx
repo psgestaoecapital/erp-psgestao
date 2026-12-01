@@ -12,13 +12,20 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const VERDE = '#2E8B57'
-const VERM = '#A32D2D'
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado. Mapa igual ao padrão-referência
+// src/app/dashboard/produtividade/page.tsx (paleta C). Nada muda visualmente além do tema do kit.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const MUT = 'var(--ps-texto-suave)'
+const VERDE = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const VERM = 'var(--ps-vermelho)'
+const WHITE = 'var(--ps-superficie)'
+const CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))'
+const GOLDBG = 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))'
+const REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
+const GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))'
 
 type Indicador = {
   id: string; company_id: string; codigo: string; pai_codigo: string | null; nivel: number
@@ -47,9 +54,9 @@ function rotuloRecorte(tipo: string, ref: string | null, unidades: { id: string;
 }
 
 function corRegra(r: string | null): string {
-  if (r === 'soma') return '#2E6B8B'
-  if (r === 'media') return '#7A5A9E'
-  if (r === 'media_ponderada') return '#B06A1A'
+  if (r === 'soma') return 'var(--ps-grafico-1)'
+  if (r === 'media') return 'var(--ps-grafico-2)'
+  if (r === 'media_ponderada') return 'var(--ps-grafico-3)'
   if (r === 'taxa_recalculada') return VERDE
   return MUT
 }
@@ -213,7 +220,7 @@ export default function IndicadoresEditorPage() {
   if (!podeVer) {
     return (
       <div style={{ background: BG, minHeight: '100vh', padding: 32 }}>
-        <div style={{ maxWidth: 560, margin: '40px auto', background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+        <div style={{ maxWidth: 560, margin: '40px auto', background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
           <div><Lock size={30} color={MUT} aria-hidden /></div>
           <h2 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
           <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT }}>Você não tem a permissão <b>Ver indicadores</b> nesta empresa. Peça ao gestor master para conceder o acesso na tela de Acessos.</p>
@@ -235,10 +242,10 @@ export default function IndicadoresEditorPage() {
           </p>
         </header>
 
-        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', background: msg.startsWith('Erro') ? '#FBEAEA' : '#EAF5EE', color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
+        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', background: msg.startsWith('Erro') ? REDBG : GREENBG, color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
 
         {vazio ? (
-          <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+          <div style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
             <div><Sprout size={26} color={MUT} aria-hidden /></div>
             <h3 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
             <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, marginBottom: 14 }}>Semeie a partir do modelo global de indicadores. Tudo fica editável depois — nada nasce travado.</p>
@@ -265,9 +272,9 @@ export default function IndicadoresEditorPage() {
               const nLeaves = areasB.reduce((acc, a) => acc + (folhasPor[a.codigo]?.filter((f) => f.ativo).length ?? 0), 0)
               const blocoAberto = abertos[bloco.codigo] ?? true
               return (
-                <div key={bloco.id} style={{ marginBottom: 12, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, overflow: 'hidden' }}>
+                <div key={bloco.id} style={{ marginBottom: 12, background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, overflow: 'hidden' }}>
                   <div onClick={() => setAbertos((s) => ({ ...s, [bloco.codigo]: !blocoAberto }))}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', cursor: 'pointer', background: '#FBF7EF', borderBottom: blocoAberto ? `0.5px solid ${LINE}` : 'none' }}>
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', cursor: 'pointer', background: CREAM, borderBottom: blocoAberto ? `0.5px solid ${LINE}` : 'none' }}>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, transform: blocoAberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
                     <span style={{ fontSize: 'var(--ps-fs-base, 16px)', color: ESP }}>{bloco.nome}</span>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, background: BG, borderRadius: 20, padding: '2px 8px' }}>{nLeaves} indicadores</span>
@@ -310,7 +317,7 @@ export default function IndicadoresEditorPage() {
                                   {fMetas.length > 0 && (
                                     <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                       {fMetas.map((m) => (
-                                        <span key={m.id} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#FBF4E4', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
+                                        <span key={m.id} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: GOLDBG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
                                           {rotuloRecorte(m.recorte_tipo, m.recorte_ref, unidades)} · meta {m.periodo_ano}{m.periodo_mes ? '/' + String(m.periodo_mes).padStart(2, '0') : ''}: <b>{m.meta_valor}</b>
                                         </span>
                                       ))}
@@ -411,7 +418,7 @@ export default function IndicadoresEditorPage() {
   )
 }
 
-const inp: React.CSSProperties = { fontSize: 'var(--ps-fs-sm, 14px)', padding: '6px 8px', border: `0.5px solid ${LINE}`, borderRadius: 6, background: '#FFF', color: ESP }
-const btnPrimary: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: '#FFF', background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
+const inp: React.CSSProperties = { fontSize: 'var(--ps-fs-sm, 14px)', padding: '6px 8px', border: `0.5px solid ${LINE}`, borderRadius: 6, background: WHITE, color: ESP }
+const btnPrimary: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: WHITE, background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
 const btnGhost: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: 'transparent', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', cursor: 'pointer' }
 const btnMini: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }
