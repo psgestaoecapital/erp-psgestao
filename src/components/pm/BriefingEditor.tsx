@@ -38,23 +38,23 @@ export function BriefingEditor({ value, onChange, rotulo = "Briefing", ajuda, pl
     if (!url) return;
     aplicar((t) => `[${t}](${linkSeguro(url)})`, "texto do link");
   }
-  const b = "inline-flex h-8 w-8 items-center justify-center rounded-md text-[#3D2314]/75 hover:bg-[#3D2314]/8";
+  const b = "inline-flex h-8 w-8 items-center justify-center rounded-md text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_75%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)]";
   return (
     <label className="block" data-testid={testid}>
-      <span className="mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]">{rotulo}<AjudaCampo chave={ajuda} /></span>
-      <div className="overflow-hidden rounded-xl border border-[#3D2314]/15 bg-white focus-within:border-[#C8941A]">
-        <div className="flex flex-wrap items-center gap-0.5 border-b border-[#3D2314]/10 bg-[#FAF7F2] px-1.5 py-1">
+      <span className="mb-1 flex items-center text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]">{rotulo}<AjudaCampo chave={ajuda} /></span>
+      <div className="overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white focus-within:border-[color:var(--ps-destaque,#C8941A)]">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-[#FAF7F2] px-1.5 py-1">
           <button type="button" className={b} onClick={() => aplicar((t) => `**${t}**`, "texto")} title="Negrito" aria-label="negrito"><Bold size={15} /></button>
           <button type="button" className={b} onClick={() => aplicar((t) => `_${t}_`, "texto")} title="Itálico" aria-label="itálico"><Italic size={15} /></button>
           <button type="button" className={b} onClick={() => prefixar(() => "- ")} title="Lista" aria-label="lista"><List size={15} /></button>
           <button type="button" className={b} onClick={() => prefixar((i) => `${i + 1}. `)} title="Lista numerada" aria-label="lista numerada"><ListOrdered size={15} /></button>
           <button type="button" className={b} onClick={link} title="Link" aria-label="link" data-testid={`${testid}-link`}><Link2 size={15} /></button>
           <button type="button" onClick={() => setVer(!ver)} aria-pressed={ver} data-testid={`${testid}-ver`}
-            className="ml-auto rounded-md px-2 py-1 text-[12px] font-medium text-[#3D2314]/75 hover:bg-[#3D2314]/8">{ver ? "Escrever" : "Ver formatado"}</button>
+            className="ml-auto rounded-md px-2 py-1 text-[12px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_75%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)]">{ver ? "Escrever" : "Ver formatado"}</button>
         </div>
         {ver ? <div className="min-h-[120px] px-3 py-2.5"><BriefingTexto texto={value} vazio="Nada escrito ainda." testid={`${testid}-formatado`} /></div> : <textarea ref={ref} value={value} onChange={(e) => onChange(e.target.value)} rows={linhas}
           placeholder={placeholder ?? "Contexto · mensagem principal · entregáveis e formatos · prazos · o que evitar"}
-          className="block w-full resize-y border-0 px-3 py-2.5 text-[13.5px] leading-relaxed text-[#3D2314] focus:outline-none" data-testid={`${testid}-texto`} />}
+          className="block w-full resize-y border-0 px-3 py-2.5 text-[13.5px] leading-relaxed text-[color:var(--ps-estrutura,#3D2314)] focus:outline-none" data-testid={`${testid}-texto`} />}
       </div>
     </label>
   );

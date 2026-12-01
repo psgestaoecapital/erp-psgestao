@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { Truck, Radio } from 'lucide-react'
+import { Truck, Radio, ArrowLeft } from 'lucide-react'
 
 const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f' }
 const ROTA = '/dashboard/inteligencia/logistica'
@@ -224,10 +224,10 @@ function BiLogistica() {
   const k = painel?.kpis
 
   return (
-    <div style={{ background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 16 }}>
-        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, justifySelf: 'start' }}>
-          ← Análise de dados
+        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, justifySelf: 'start', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <ArrowLeft size={14} aria-hidden /> Análise de dados
         </button>
         <header style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', justifyContent: 'space-between' }}>
           <div>

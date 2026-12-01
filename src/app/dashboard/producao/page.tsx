@@ -1387,7 +1387,7 @@ const tableWrap: CSSProperties = {
 }
 const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)' }
 const overlay: CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)',
+  position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 45%, transparent)',
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
   padding: 16, zIndex: 50, overflow: 'auto',
 }
