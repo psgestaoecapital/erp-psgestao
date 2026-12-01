@@ -54,7 +54,7 @@ export default function IndustrialCEOPage() {
   const criticos = alertas.filter(a => a.urgencia === 'critico' || a.urgencia === 'alto')
 
   return (
-    <div className='p-6 max-w-7xl mx-auto space-y-6'>
+    <div className='p-6 mx-auto space-y-6' style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
       {/* Header */}
       <div className='flex items-center justify-between flex-wrap gap-3'>
         <div>
