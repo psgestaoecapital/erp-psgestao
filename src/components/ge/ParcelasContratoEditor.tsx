@@ -41,11 +41,12 @@ interface Props {
   onSaved?: (n: number) => void
 }
 
+// RD-106: paleta derivada dos tokens do design system (var(--ps-*)), sem hex cravado.
 const C = {
-  espresso: '#3D2314', espressoM: '#6B5D4F', white: '#FFFFFF', cream: '#F0ECE3',
-  border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#10B981', greenBg: '#ECFDF5', red: '#EF4444', redBg: '#FEE2E2',
-  amber: '#C88A1A', amberBg: '#FFF8E1',
+  espresso: 'var(--ps-estrutura)', espressoM: 'var(--ps-texto-suave)', white: 'var(--ps-superficie)', cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'var(--ps-verde)', greenBg: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))',
+  amber: 'color-mix(in srgb, var(--ps-destaque) 88%, var(--ps-estrutura))', amberBg: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))',
 }
 const fmtBRL = (v: number) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
