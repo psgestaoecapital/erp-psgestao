@@ -15,6 +15,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { parseNumBR } from '@/lib/num'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap, Link2, Users, type LucideIcon } from 'lucide-react'
 
 // ROTA = chave de rota da AJUDA (RD-95): as chaves desta View ficam em erp_ajuda_campo sob este rota, igual às
 // outras Views extraídas que mantêm a própria ROTA (ex.: MaoObraCustoView). NÃO é a URL de navegação (a View
@@ -216,12 +217,12 @@ export function RhHubView() {
   useEffect(() => { if (sub === 'remun') void carregarRv() }, [sub, carregarRv])
 
   const subcards = useMemo(() => ([
-    { key: 'quadro' as SubKey, icone: '📋', nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
-    { key: 'remun' as SubKey, icone: '📈', nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
-    { key: 'folha' as SubKey, icone: '💰', nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
-    { key: 'ponto' as SubKey, icone: '⏱️', nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
-    { key: 'indic' as SubKey, icone: '📊', nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
-    { key: 'nr' as SubKey, icone: '🎓', nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'quadro' as SubKey, Icone: ClipboardList as LucideIcon, nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
+    { key: 'remun' as SubKey, Icone: TrendingUp as LucideIcon, nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
+    { key: 'folha' as SubKey, Icone: Wallet as LucideIcon, nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
+    { key: 'ponto' as SubKey, Icone: Clock as LucideIcon, nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
+    { key: 'indic' as SubKey, Icone: BarChart3 as LucideIcon, nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'nr' as SubKey, Icone: GraduationCap as LucideIcon, nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
   ]), [counts])
 
   function clicarSub(sc: (typeof subcards)[number]) {
@@ -256,7 +257,7 @@ export function RhHubView() {
     <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>👥 Inteligência · Industrial</div>
+          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Users size={13} aria-hidden /> Inteligência · Industrial</div>
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Recursos Humanos</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '4px 0 0' }}>
             Planejamento de lotação e remuneração variável × folha realizada. Folha e Ponto abrem as telas existentes.
@@ -272,10 +273,10 @@ export function RhHubView() {
                 <button type="button" onClick={() => clicarSub(sc)} disabled={sc.tipo === 'breve'}
                   style={{ width: '100%', textAlign: 'left', background: ativo ? '#FBF3DE' : '#fff', border: `1px solid ${ativo ? GOLD : LINE}`, borderRadius: 12,
                     padding: '12px 14px', cursor: sc.tipo === 'breve' ? 'default' : 'pointer', opacity: sc.tipo === 'breve' ? 0.6 : 1, color: ESP }}>
-                  <div style={{ fontSize: 20, marginBottom: 4 }}>{sc.icone}</div>
+                  <div style={{ marginBottom: 4, color: ESP }}><sc.Icone size={20} aria-hidden /></div>
                   <div style={{ fontSize: 13, fontWeight: 700 }}>{sc.nome}</div>
-                  <div style={{ fontSize: 10.5, marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600 }}>
-                    {sc.tipo === 'link' && sc.aceso ? '🔗 ' : ''}{sc.badge}
+                  <div style={{ fontSize: 10.5, marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {sc.tipo === 'link' && sc.aceso ? <Link2 size={12} aria-hidden /> : null}{sc.badge}
                   </div>
                 </button>
                 <span style={{ position: 'absolute', top: 8, right: 8 }}><AjudaCampo chave={sc.aj} rota={ROTA} /></span>
