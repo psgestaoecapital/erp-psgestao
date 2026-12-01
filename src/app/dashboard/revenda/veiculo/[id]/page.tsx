@@ -258,11 +258,13 @@ function Inner() {
   // #9787 · emite a NF-e de ENTRADA (transmite) pelo fluxo normal — igual à venda. Sem gate: o ambiente fiscal
   // configurado (homologação × produção) é o que define se a nota vale; teste primeiro em homologação.
   const [emitEntBusy, setEmitEntBusy] = useState(false)
+  // #entrada-fix · confirmação em MODAL PRÓPRIO (RD-96). window.confirm/alert nativo trava o renderer (congela o clique
+  // e não emite) — trocado por um modal com AjudaCampo "?" e botões Cancelar/Confirmar.
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; texto: string; rotulo: string; acao: () => void } | null>(null)
   async function emitirEntradaAutorizada() {
     if (!v) return
     const operacao = OP_ENTRADA_POR_ORIGEM[v.origem ?? '']
     if (!operacao) return
-    if (!window.confirm('Emitir a NF-e de ENTRADA? Isso TRANSMITE a nota no ambiente fiscal configurado — teste primeiro em homologação. Confirmar?')) return
     setErro(null); setMsg(null); setEmitEntBusy(true)
     try {
       const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, entradaVeiculoId: id, operacaoEntrada: operacao, apenasPrevia: false }) })
@@ -280,7 +282,6 @@ function Inner() {
   const [retBusy, setRetBusy] = useState(false)
   async function devolverAoConsignante() {
     if (!v) return
-    if (!window.confirm('Emitir a NF-e de DEVOLUÇÃO ao consignante? Isso TRANSMITE a nota no ambiente fiscal configurado — teste primeiro em homologação. Confirmar?')) return
     setErro(null); setMsg(null); setRetBusy(true)
     try {
       const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, consignacaoRetornoVeiculoId: id, apenasPrevia: false }) })
@@ -501,7 +502,7 @@ function Inner() {
               {previaEnt?.loading ? 'Montando…' : 'Prévia da nota de entrada'}
             </button>
             {/* #9787 · emissão autorizada (transmite). Gated no perfil fiscal (emite_nfe_autorizada) — a rota bloqueia com mensagem se a operação não estiver liberada. */}
-            <button onClick={() => void emitirEntradaAutorizada()} disabled={emitEntBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: emitEntBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: emitEntBusy ? 'wait' : 'pointer' }}>
+            <button onClick={() => setConfirmacao({ titulo: 'Emitir NF-e de entrada', rotulo: 'Emitir', texto: 'Isso TRANSMITE a NF-e de ENTRADA no ambiente fiscal configurado (homologação ou produção). Teste primeiro em homologação. Deseja emitir agora?', acao: () => void emitirEntradaAutorizada() })} disabled={emitEntBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: emitEntBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: emitEntBusy ? 'wait' : 'pointer' }}>
               {emitEntBusy ? 'Emitindo…' : 'Emitir NF-e de entrada'}
             </button>
           </div>
@@ -515,7 +516,7 @@ function Inner() {
           <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
             Emite a NF-e de <b>saída</b> (devolução) do veículo não vendido ao consignante. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_retorno</code>); o valor espelha a aquisição (entrada em consignação). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
           </div>
-          <button onClick={() => void devolverAoConsignante()} disabled={retBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: retBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: retBusy ? 'wait' : 'pointer' }}>
+          <button onClick={() => setConfirmacao({ titulo: 'Devolver ao consignante', rotulo: 'Emitir devolução', texto: 'Isso TRANSMITE a NF-e de DEVOLUÇÃO (saída) ao consignante no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void devolverAoConsignante() })} disabled={retBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: retBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: retBusy ? 'wait' : 'pointer' }}>
             {retBusy ? 'Emitindo…' : 'Devolver ao consignante (NF-e)'}
           </button>
         </Bloco>
@@ -626,6 +627,17 @@ function Inner() {
         </Modal>
       )}
 
+      {confirmacao && (
+        <Modal titulo={confirmacao.titulo} onClose={() => setConfirmacao(null)} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div>{confirmacao.texto}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setConfirmacao(null)} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => { const a = confirmacao.acao; setConfirmacao(null); a() }} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer' }}>{confirmacao.rotulo}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {lancarPagar && <LancarPagarModal custo={lancarPagar} onClose={() => setLancarPagar(null)} onSaved={(venc) => { setLancarPagar(null); setMsg(`Conta a pagar lançada (vencimento ${brDate(venc)}).`); void carregar() }} onErro={setErro} />}
       {modal === 'reserva' && v && <ReservaModal companyId={v.company_id} veiculoId={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg('Veículo reservado.'); void carregar() }} onErro={setErro} />}
       {modal === 'venda' && v && <VendaModal companyId={v.company_id} veiculoId={id} custoTotal={custoAcumulado} margemAlvo={margem} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg('Venda registrada.'); void carregar() }} onErro={setErro} />}
