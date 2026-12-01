@@ -26,13 +26,18 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 // industrial, onde a chave está cadastrada.
 const ROTA_AJUDA = '/dashboard/industrial/ponto'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const RED = '#A32D2D'
-const RED_BG = '#FCEBEB'
+// RD-106: cores só por token do design system (mesmas expressões da PontoView,
+// que compartilha esta tela). Cremes de badge usam color-mix de tokens
+// existentes enquanto não há token de creme próprio no design system.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const RED = 'var(--ps-vermelho)'
+const RED_BG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
+const SUP = 'var(--ps-superficie)'
+const CREME = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))'
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 const h1 = (n: number) => `${Number(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h`
@@ -126,7 +131,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
     <section>
       {/* Controles: mês + busca */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 4 }}>
           <button type="button" onClick={() => mudaMes(-1)} style={navBtn} aria-label="Mês anterior"><ChevronLeft size={16} /></button>
           <span style={{ fontSize: 13, fontWeight: 700, color: ESP, minWidth: 92, textAlign: 'center' }}>{MESES[mes - 1]} {ano}</span>
           <button type="button" onClick={() => mudaMes(1)} style={navBtn} aria-label="Próximo mês"><ChevronRight size={16} /></button>
@@ -148,7 +153,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
       {loading ? (
         <div style={{ padding: 32, textAlign: 'center', fontSize: 13, color: MUT }}>Carregando painel…</div>
       ) : !data?.tem_dados ? (
-        <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '32px 20px', textAlign: 'center' }}>
+        <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '32px 20px', textAlign: 'center' }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: ESP, marginBottom: 6 }}>Sem batidas em {MESES[mes - 1]}/{ano}</div>
           <div style={{ fontSize: 13, color: MUT, maxWidth: 480, margin: '0 auto' }}>
             A granularidade por dia ainda não foi puxada pra este mês. Clique em <b><CalendarDays size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Sincronizar dia a dia</b> acima
@@ -228,7 +233,7 @@ function CardColaborador({ companyId, ano, mes, colab, aberto, onToggle }: {
   const temInfracao = colab.dias_infracao > 0
 
   return (
-    <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderLeft: `3px solid ${temInfracao ? RED : GOLD}`, borderRadius: 10, overflow: 'hidden' }}>
+    <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderLeft: `3px solid ${temInfracao ? RED : GOLD}`, borderRadius: 10, overflow: 'hidden' }}>
       {/* Cabeçalho clicável */}
       <button
         type="button"
@@ -304,7 +309,7 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
   }, [aberto, batidas, cpf, companyId, dia.data])
 
   return (
-    <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 8, overflow: 'hidden' }}>
+    <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, overflow: 'hidden' }}>
       <button
         type="button"
         onClick={onToggle}
@@ -321,7 +326,7 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
             {dia.motivo_infracao && <span style={{ fontSize: 11, color: RED, fontWeight: 600 }}>{dia.motivo_infracao}</span>}
           </span>
         )}
-        {dia.tem_ajuste && <Badge cor={ESP} bg="#F1E9DA">ajustado</Badge>}
+        {dia.tem_ajuste && <Badge cor={ESP} bg={CREME}>ajustado</Badge>}
         <span style={{ marginLeft: 'auto', display: 'inline-flex', color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}><ChevronRight size={16} /></span>
       </button>
 
@@ -335,12 +340,12 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {batidas.map((b, i) => (
-                <div key={i} style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 10px', minWidth: 96 }}>
+                <div key={i} style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 10px', minWidth: 96 }}>
                   <div style={{ fontSize: 15, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{b.hora ?? '—'}</div>
                   <div style={{ fontSize: 10, color: MUT, marginTop: 2 }}>{b.origin || b.method || 'registro'}</div>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                    {b.is_adjusted && <Badge cor={ESP} bg="#F1E9DA">ajuste</Badge>}
-                    {b.has_audit_photo && <Badge cor={ESP} bg="#F1E9DA"><Camera size={10} style={{ display: 'inline', verticalAlign: '-1px' }} /> foto</Badge>}
+                    {b.is_adjusted && <Badge cor={ESP} bg={CREME}>ajuste</Badge>}
+                    {b.has_audit_photo && <Badge cor={ESP} bg={CREME}><Camera size={10} style={{ display: 'inline', verticalAlign: '-1px' }} /> foto</Badge>}
                   </div>
                 </div>
               ))}
@@ -361,7 +366,7 @@ function InfracaoPorMotivo({ total, porMotivo, porSetor, limiteH }: {
 }) {
   const fmt = (n: number) => Number(n ?? 0).toLocaleString('pt-BR')
   return (
-    <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '14px 16px', marginBottom: 16 }}>
+    <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '14px 16px', marginBottom: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Infrações de jornada por motivo</span>
         <AjudaCampo chave="ponto.infra.por_motivo" rota={ROTA_AJUDA} />
@@ -407,7 +412,7 @@ function InfracaoPorMotivo({ total, porMotivo, porSetor, limiteH }: {
 // ── Peças ──────────────────────────────────────────────────────────────
 function Resumo({ label, valor, destaque }: { label: string; valor: string; destaque?: string }) {
   return (
-    <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '12px 14px' }}>
+    <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '12px 14px' }}>
       <div style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }}>{label}</div>
       <div style={{ fontSize: 20, fontWeight: 600, color: destaque ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{valor}</div>
     </div>
@@ -425,5 +430,5 @@ function Badge({ children, cor, bg }: { children: React.ReactNode; cor: string; 
   return <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: bg, color: cor, letterSpacing: 0.3 }}>{children}</span>
 }
 
-const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF', boxSizing: 'border-box' }
+const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura) 25%, transparent)', borderRadius: 6, fontSize: 13, color: ESP, background: SUP, boxSizing: 'border-box' }
 const navBtn: React.CSSProperties = { width: 28, height: 28, borderRadius: 6, border: 'none', background: 'transparent', color: ESP, cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
