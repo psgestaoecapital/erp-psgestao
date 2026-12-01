@@ -29,7 +29,12 @@ function carregar(rota: string): Promise<Dados> {
   return p;
 }
 
-export function AjudaCampo({ chave, rota, alinhar }: { chave: string; rota?: string; alinhar?: "fim" }) {
+// `testid` (opcional): quando a MESMA `chave` aparece mais de uma vez na tela (ex.: um filtro e o mesmo campo no painel),
+// cada "?" precisa de um data-testid único para o strict-mode do Playwright (getByTestId acha exatamente 1). Passe um
+// `testid` distinto por instância (a chave do banco continua sendo `chave`, que é quem busca o texto da ajuda). Sem o
+// prop, o comportamento é idêntico ao de antes (`ajuda-<chave>` / `ajuda-cartao-<chave>`), então nenhum chamador quebra.
+export function AjudaCampo({ chave, rota, alinhar, testid }: { chave: string; rota?: string; alinhar?: "fim"; testid?: string }) {
+  const tid = testid ?? chave;
   const pathname = usePathname();
   const tela = rota ?? pathname ?? "";
   const { sel } = useCompanyIds();
@@ -84,7 +89,7 @@ export function AjudaCampo({ chave, rota, alinhar }: { chave: string; rota?: str
   const artigo = t?.artigo_id ? dados?.artigos[t.artigo_id] : undefined;
 
   const corpo = (
-    <div ref={cartao} role="dialog" aria-label={t ? `Ajuda: ${t.rotulo}` : "Ajuda do campo"} data-testid={`ajuda-cartao-${chave}`}
+    <div ref={cartao} role="dialog" aria-label={t ? `Ajuda: ${t.rotulo}` : "Ajuda do campo"} data-testid={`ajuda-cartao-${tid}`}
       onClick={(e) => e.stopPropagation()}
       className={celular
         ? "fixed inset-x-0 bottom-0 z-[130] max-h-[75vh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-6 pt-3 shadow-2xl text-[#3D2314]"
@@ -120,7 +125,7 @@ export function AjudaCampo({ chave, rota, alinhar }: { chave: string; rota?: str
 
   return (
     <>
-      <button ref={botao} type="button" onClick={abrir} aria-label="Ajuda deste campo" aria-expanded={aberto} data-testid={`ajuda-${chave}`}
+      <button ref={botao} type="button" onClick={abrir} aria-label="Ajuda deste campo" aria-expanded={aberto} data-testid={`ajuda-${tid}`}
         className="ml-1 inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border border-[#C8941A] align-middle text-[10px] font-semibold leading-none text-[#8A5A00] hover:bg-[#FAEEDA]">
         ?
       </button>
