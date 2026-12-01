@@ -16,12 +16,12 @@ const ROTA = '/dashboard/produtividade/rateio'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))',
 }
-const inp: React.CSSProperties = { padding: '8px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', width: '100%' }
-const btn = (on = true): React.CSSProperties => ({ padding: '9px 16px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
+const inp: React.CSSProperties = { padding: '8px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', width: '100%' }
+const btn = (on = true): React.CSSProperties => ({ padding: '9px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
 
 type Plant = { id: string; nome_planta: string }
 type Config = { id: string | null; competencia: string; base_valor: number; base_origem: 'digitado' | 'financeiro'; criterio: 'horas_mo' | 'kg' | 'pessoas'; observacao: string | null }
@@ -123,59 +123,59 @@ function Inner() {
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px clamp(14px, 4vw, 40px) 60px', color: C.esp }}>
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Custeio por kg</div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Rateio administrativo</h1>
-        <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 4px', lineHeight: 1.5, maxWidth: 680 }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Custeio por kg</div>
+        <h1 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '2px 0 0' }}>Rateio administrativo</h1>
+        <p style={{ color: C.espM, fontSize: 'var(--ps-fs-sm)', margin: '6px 0 4px', lineHeight: 1.5, maxWidth: 680 }}>
           Distribua a despesa administrativa do mês entre os postos. O resultado é o <b>R$/h administrativo</b> de cada posto — que entra no custo do posto e, na próxima fatia, no custo por kg do produto final.
         </p>
-        <div style={{ fontSize: 12.5, margin: '2px 0 14px' }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', margin: '2px 0 14px' }}>
           <Link href="/dashboard/produtividade/custos-posto" style={{ color: C.goldD, fontWeight: 700, textDecoration: 'none' }}>← Custos do posto</Link>
         </div>
 
-        {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{msg}</div>}
-        {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
+        {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{msg}</div>}
+        {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{erro}</div>}
 
         {/* Base do mês */}
         <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, padding: '16px 16px 18px', marginBottom: 18 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 12 }}>Base do mês</div>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 12 }}>Base do mês</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
             {plants.length > 1 && (
-              <label data-ajuda="prod.rateio.planta" style={{ fontSize: 12, color: C.espM }}>Planta
+              <label data-ajuda="prod.rateio.planta" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Planta
                 <select value={plantId ?? ''} onChange={(e) => setPlantId(e.target.value)} style={inp}>
                   {plants.map((p) => <option key={p.id} value={p.id}>{p.nome_planta}</option>)}
                 </select>
               </label>
             )}
-            <label data-ajuda="prod.rateio.competencia" style={{ fontSize: 12, color: C.espM }}>Mês de referência<Aj k="prod.rateio.competencia" />
+            <label data-ajuda="prod.rateio.competencia" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Mês de referência<Aj k="prod.rateio.competencia" />
               <input data-testid="rateio-mes" type="month" value={mes} onChange={(e) => setMes(e.target.value || mesAtual())} style={inp} />
             </label>
-            <label data-ajuda="prod.rateio.base" style={{ fontSize: 12, color: C.espM }}>Despesa administrativa do mês (R$)<Aj k="prod.rateio.base" />
+            <label data-ajuda="prod.rateio.base" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Despesa administrativa do mês (R$)<Aj k="prod.rateio.base" />
               <input data-testid="rateio-base" inputMode="decimal" value={base} onChange={(e) => setBase(e.target.value)} placeholder="ex.: 48.000,00" style={inp} />
             </label>
-            <label data-ajuda="prod.rateio.origem" style={{ fontSize: 12, color: C.espM }}>Origem da base<Aj k="prod.rateio.origem" />
+            <label data-ajuda="prod.rateio.origem" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Origem da base<Aj k="prod.rateio.origem" />
               <select data-testid="rateio-origem" value={origem} onChange={(e) => setOrigem(e.target.value as Config['base_origem'])} style={inp}>
                 <option value="digitado">Digitada por mim</option>
               </select>
             </label>
-            <label data-ajuda="prod.rateio.criterio" style={{ fontSize: 12, color: C.espM }}>Critério de distribuição<Aj k="prod.rateio.criterio" />
+            <label data-ajuda="prod.rateio.criterio" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Critério de distribuição<Aj k="prod.rateio.criterio" />
               <select data-testid="rateio-criterio" value={criterio} onChange={(e) => setCriterio(e.target.value as Config['criterio'])} style={inp}>
                 {(Object.keys(CRIT) as Config['criterio'][]).map((c) => <option key={c} value={c}>{CRIT[c]}</option>)}
               </select>
             </label>
-            <label data-ajuda="prod.rateio.observacao" style={{ fontSize: 12, color: C.espM, gridColumn: '1 / -1' }}>Observação<Aj k="prod.rateio.observacao" />
+            <label data-ajuda="prod.rateio.observacao" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, gridColumn: '1 / -1' }}>Observação<Aj k="prod.rateio.observacao" />
               <input data-testid="rateio-obs" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="opcional — o que entrou / ficou de fora da base" style={inp} />
             </label>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
             <button data-testid="rateio-salvar" onClick={() => void salvar()} disabled={!podeSalvar} style={btn(podeSalvar)}>{salvando ? 'Salvando…' : 'Salvar e recalcular'}</button>
-            <span style={{ fontSize: 11.5, color: C.espM }}>A soma das parcelas é sempre igual à despesa do mês.</span>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>A soma das parcelas é sempre igual à despesa do mês.</span>
           </div>
         </div>
 
         {/* Distribuição */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px' }}>
-          <div style={{ fontSize: 13, fontWeight: 700 }}>Rateio por posto<Aj k="prod.rateio.resultado" /></div>
-          {carregando && <span style={{ fontSize: 12, color: C.espM }}>calculando…</span>}
+          <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>Rateio por posto<Aj k="prod.rateio.resultado" /></div>
+          {carregando && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>calculando…</span>}
         </div>
 
         {baseZerada ? (
@@ -183,7 +183,7 @@ function Inner() {
             Informe a <b style={{ color: C.esp }}>despesa administrativa do mês</b> acima e salve para ver a distribuição por posto.
           </div>
         ) : semPeso ? (
-          <div data-testid="rateio-sem-peso" style={{ background: C.amberBg, border: `1px solid ${C.amber}44`, borderRadius: 12, padding: '18px 16px', color: C.esp, fontSize: 13 }}>
+          <div data-testid="rateio-sem-peso" style={{ background: C.amberBg, border: `1px solid color-mix(in srgb, ${C.amber} 27%, transparent)`, borderRadius: 12, padding: '18px 16px', color: C.esp, fontSize: 'var(--ps-fs-sm)' }}>
             Nenhum posto tem <b>{CRIT[criterio].toLowerCase()}</b> neste mês, então não dá para distribuir por esse critério. Escolha outro critério (ex.: nº de pessoas) ou cadastre as horas / o apontamento do mês.
           </div>
         ) : (dist?.postos?.length ?? 0) === 0 ? (
@@ -192,7 +192,7 @@ function Inner() {
           </div>
         ) : (
           <div style={{ overflowX: 'auto', background: C.white, border: `1px solid ${C.border}`, borderRadius: 12 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 640 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 640 }}>
               <thead>
                 <tr style={{ background: C.cream, color: C.espM, textAlign: 'left' }}>
                   <Th>Posto</Th><Th right>Pessoas</Th><Th right>Horas/mês</Th><Th right>Kg/mês</Th>
@@ -227,9 +227,9 @@ function Inner() {
 }
 
 function Th({ children, right }: { children?: React.ReactNode; right?: boolean }) {
-  return <th style={{ padding: '9px 12px', fontWeight: 700, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 0.4, textAlign: right ? 'right' : 'left', whiteSpace: 'nowrap' }}>{children}</th>
+  return <th style={{ padding: '9px 12px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, textAlign: right ? 'right' : 'left', whiteSpace: 'nowrap' }}>{children}</th>
 }
 function Td({ children, right }: { children?: React.ReactNode; right?: boolean }) {
   return <td style={{ padding: '9px 12px', textAlign: right ? 'right' : 'left', whiteSpace: 'nowrap' }}>{children}</td>
 }
-function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 14 }}>{texto}</div> }
+function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>{texto}</div> }
