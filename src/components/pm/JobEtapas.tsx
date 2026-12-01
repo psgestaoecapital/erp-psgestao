@@ -25,13 +25,13 @@ type Etapa = {
 };
 type Resp = { ok?: boolean; etapas?: Etapa[]; erro?: string; mensagem?: string };
 
-const cartao = "rounded-xl border border-[#3D2314]/10 bg-gradient-to-b from-white to-[#FAF7F2] p-3";
+const cartao = "rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-gradient-to-b from-white to-[#FAF7F2] p-3";
 const btn =
-  "inline-flex items-center gap-1 rounded-lg border border-[#3D2314]/15 bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40";
+  "inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[color:var(--ps-estrutura,#3D2314)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_5%,transparent)] disabled:opacity-40";
 
 const SITUACAO: Record<Etapa["situacao"], { rotulo: string; cor: string }> = {
-  nao_iniciada: { rotulo: "Não iniciada", cor: "bg-[#3D2314]/8 text-[#3D2314]/70" },
-  em_andamento: { rotulo: "Em andamento", cor: "bg-[#C8941A]/15 text-[#8A6A12]" },
+  nao_iniciada: { rotulo: "Não iniciada", cor: "bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]" },
+  em_andamento: { rotulo: "Em andamento", cor: "bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_15%,transparent)] text-[#8A6A12]" },
   concluida: { rotulo: "Concluída", cor: "bg-[#1F6B3B]/12 text-[#1F6B3B]" },
 };
 
@@ -86,7 +86,7 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
 
   return (
     <div className={`${cartao} mt-3`} data-testid="job-etapas">
-      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[#3D2314]">
+      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">
         <ListChecks size={15} /> Etapas do job
         <AjudaCampo chave="pm.pauta.job_etapas" />
       </div>
@@ -94,7 +94,7 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
       {erro && <p className="mb-2 text-[12px] text-[#791F1F]">{erro}</p>}
 
       {etapas.length === 0 ? (
-        <p className="text-[12.5px] text-[#3D2314]/65">
+        <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_65%,transparent)]">
           Este serviço ainda não tem etapas-modelo. Defina as etapas do serviço no{" "}
           <Link href="/dashboard/pm/servicos" className="font-medium text-[#8A6A12] underline-offset-2 hover:underline">
             Catálogo de Serviços
@@ -107,17 +107,17 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
             const st = SITUACAO[e.situacao];
             const dur = e.situacao !== "nao_iniciada" ? duracao(e.iniciada_em, e.concluida_em) : null;
             return (
-              <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[#3D2314]/8 bg-white px-2.5 py-1.5">
-                <span className="text-[12.5px] font-medium text-[#3D2314]">{e.nome}</span>
+              <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)] bg-white px-2.5 py-1.5">
+                <span className="text-[12.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">{e.nome}</span>
                 <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${st.cor}`}>{st.rotulo}</span>
                 {e.medir_tempo && dur && (
-                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[#3D2314]/55">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">
                     <Clock size={12} /> {dur}
                     {e.situacao === "em_andamento" ? " (em curso)" : ""}
                   </span>
                 )}
                 {e.iniciada_em && (
-                  <span className="text-[11px] text-[#3D2314]/45">
+                  <span className="text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]">
                     início {dataHora(e.iniciada_em)}{e.concluida_em ? ` · fim ${dataHora(e.concluida_em)}` : ""}
                   </span>
                 )}
