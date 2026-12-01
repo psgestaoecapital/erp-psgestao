@@ -37,6 +37,9 @@ export default function PmBiPage() {
   const [serie, setSerie] = useState<Serie | null>(null)
   // fees no vermelho (margem do mês < meta), por fn_pm_fee_sinal; null = indisponível (RD-38: nunca zero silencioso)
   const [feesVermelho, setFeesVermelho] = useState<number | null>(0)
+  // MRA por cliente (3 meses) · Z2 item 05: média das margens reais por cliente + nº abaixo da meta.
+  // null = indisponível (sem acesso a margem ou erro); nunca vira zero falso (RD-38).
+  const [mraCarteira, setMraCarteira] = useState<{ media: number | null; abaixo: number; meta: number; n: number } | null>(null)
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -46,12 +49,18 @@ export default function PmBiPage() {
     let alive = true
     void (async () => {
       setLoading(true); setErro(null)
-      const [k, i, s, feesRes] = await Promise.all([
+      // janela da MRA por cliente: últimos 3 meses (1º dia do mês 2 meses atrás até hoje), em data local
+      const hoje = new Date()
+      const ini3m = new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1)
+      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const [k, i, s, feesRes, rentRes] = await Promise.all([
         supabase.rpc('fn_pm_bi_kpis', { p_company_ids: ids }),
         supabase.rpc('fn_pm_bi_indicadores', { p_company_ids: ids }),
         supabase.rpc('fn_pm_bi_series', { p_company_ids: ids }),
         // fn_pm_fee_sinal é por empresa; soma os fees no vermelho das empresas selecionadas (carteira da agência)
         Promise.all(ids.map((id) => supabase.rpc('fn_pm_fee_sinal', { p_company_id: id }))),
+        // rentabilidade por cliente (item 04), por empresa, nos últimos 3 meses — agrega a carteira da agência
+        Promise.all(ids.map((id) => supabase.rpc('fn_pm_rentabilidade_cliente', { p_company_id: id, p_ini: ymd(ini3m), p_fim: ymd(hoje) }))),
       ])
       if (!alive) return
       if (k.error || i.error || s.error) { setErro((k.error || i.error || s.error)?.message ?? 'erro'); setLoading(false); return }
@@ -59,7 +68,25 @@ export default function PmBiPage() {
       const feesVerm = feesRes.some((r) => r.error)
         ? null
         : feesRes.reduce((acc, r) => acc + Number((r.data as { resumo?: { vermelho?: number } } | null)?.resumo?.vermelho ?? 0), 0)
-      setKpis(k.data as Kpis); setInds((i.data ?? []) as Ind[]); setSerie(s.data as Serie); setFeesVermelho(feesVerm); setLoading(false)
+      // MRA por cliente: meta = a mesma do indicador MRA do moat (área config), padrão 30%
+      const metaMra = Number(((i.data ?? []) as Ind[]).find((x) => x.sigla === 'MRA')?.meta_numerica ?? 30)
+      let mraIndispon = rentRes.some((r) => r.error)
+      const pcts: number[] = []
+      let abaixo = 0
+      if (!mraIndispon) {
+        for (const r of rentRes) {
+          const d = r.data as { ok?: boolean; clientes?: { margem_pct: number | null }[] } | null
+          if (!d || d.ok === false) { mraIndispon = true; break }
+          for (const c of (d.clientes ?? [])) {
+            if (c.margem_pct == null) continue // sem receita no período → "em cálculo", não entra
+            pcts.push(Number(c.margem_pct))
+            if (Number(c.margem_pct) < metaMra) abaixo++
+          }
+        }
+      }
+      const mediaMra = (!mraIndispon && pcts.length > 0) ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null
+      setKpis(k.data as Kpis); setInds((i.data ?? []) as Ind[]); setSerie(s.data as Serie); setFeesVermelho(feesVerm)
+      setMraCarteira(mraIndispon ? null : { media: mediaMra, abaixo, meta: metaMra, n: pcts.length }); setLoading(false)
     })()
     return () => { alive = false }
   }, [key])
@@ -102,6 +129,24 @@ export default function PmBiPage() {
               { rotulo: 'Horas no mês', valor: nf(kpis!.horas_mes ?? 0), ajudaChave: 'pm.painel.kpi_horas_mes' },
               { rotulo: 'Comissão a pagar', valor: fmtR(kpis!.comissao_pagar ?? 0), ajudaChave: 'pm.painel.kpi_comissao_pagar' },
               { rotulo: 'A receber vencido', valor: fmtR(kpis!.receber_vencido ?? 0), apoio: (kpis!.receber_vencido ?? 0) > 0 ? 'há títulos vencidos' : 'em dia', ajudaChave: 'pm.painel.kpi_receber_vencido' },
+            ]} />
+
+            {/* Faixa 1b — Rentabilidade real por cliente (Z2 item 05): MRA da carteira nos últimos 3 meses.
+                Diferente do indicador MRA do moat (mês corrente, agregado): aqui é a média das margens POR cliente. */}
+            <SecTitle>Rentabilidade real por cliente (3 meses)</SecTitle>
+            <FaixaKpi itens={[
+              {
+                rotulo: 'MRA média da carteira',
+                valor: mraCarteira === null ? '—' : mraCarteira.media === null ? 'em cálculo' : `${nf(mraCarteira.media)}%`,
+                apoio: mraCarteira === null ? 'indisponível' : 'média das margens por cliente',
+                ajudaChave: 'pm.painel.kpi_mra_carteira',
+              },
+              {
+                rotulo: 'Clientes abaixo da meta',
+                valor: mraCarteira === null ? '—' : String(mraCarteira.abaixo),
+                apoio: mraCarteira === null ? 'indisponível' : `meta ${nf(mraCarteira.meta)}%`,
+                ajudaChave: 'pm.painel.kpi_clientes_abaixo_meta',
+              },
             ]} />
 
             {/* Faixa 2 — Indicadores do moat */}
