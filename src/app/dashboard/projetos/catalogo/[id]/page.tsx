@@ -16,6 +16,8 @@ import {
   Package,
   HardHat,
   Wrench,
+  ShieldCheck,
+  Hammer,
   Settings2,
 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/authFetch";
@@ -50,6 +52,8 @@ interface Servico {
   custo_material: number | null;
   custo_mao_obra: number | null;
   custo_equipamento: number | null;
+  custo_epi: number | null;
+  custo_ferramentas: number | null;
   qtd_itens_bom: number | null;
 }
 
@@ -216,10 +220,12 @@ export default function ServicoEditorPage({
   const custoMaterial = servico?.custo_material ?? 0;
   const custoMaoObra = servico?.custo_mao_obra ?? 0;
   const custoEquipamento = servico?.custo_equipamento ?? 0;
+  const custoEpi = servico?.custo_epi ?? 0;
+  const custoFerramentas = servico?.custo_ferramentas ?? 0;
   const custoTotal =
     preview?.custo_total ??
     servico?.custo_unitario_total ??
-    custoMaterial + custoMaoObra + custoEquipamento;
+    custoMaterial + custoMaoObra + custoEquipamento + custoEpi + custoFerramentas;
 
   // BDI autoritativo = o que a RPC calculou (preview.bdi_pct). Só cai pro config
   // se o preview faltar — nunca troca por um número de outra fonte em silêncio (RD-51).
@@ -642,16 +648,17 @@ export default function ServicoEditorPage({
               equipePessoas={servico.equipe_pessoas}
               jornadaHorasDia={servico.jornada_horas_dia}
               onProdutividadeServico={async (v) => {
-                // CEO 26/11: o card grava os valores no serviço (fonte única) → ao reabrir, pré-preenche;
-                // e o formulário do serviço reflete os mesmos valores.
+                // #catalogo-calculo-salvo: os inputs do card já ficam POR LINHA no BOM (via fn_bom_item_calculo_salvar).
+                // Este update é só o ESPELHO LEGADO no serviço — e agora com checagem de erro, nunca silencioso (causa #1).
                 if (!servico) return;
                 const supabase = supabaseBrowser();
-                await supabase.from("projetos_servicos").update({
+                const { error } = await supabase.from("projetos_servicos").update({
                   produtividade_pessoa: v.produtividade_pessoa,
                   produtividade_base: v.produtividade_base,
                   equipe_pessoas: v.equipe_pessoas,
                   jornada_horas_dia: v.jornada_horas_dia,
                 }).eq("id", servico.id);
+                if (error) { setErro(erroAmigavel(error, "Não foi possível espelhar a produtividade no serviço.")); return; }
                 await carregar({ soft: true });
               }}
             />
@@ -693,6 +700,22 @@ export default function ServicoEditorPage({
                   valor={custoEquipamento}
                   pct={pctOf(custoEquipamento, custoTotal)}
                   chave="projetos.catalogo.cpu.custo_equipamento"
+                />
+                <LinhaComposicao
+                  icon={ShieldCheck}
+                  cor="amber"
+                  label="EPI"
+                  valor={custoEpi}
+                  pct={pctOf(custoEpi, custoTotal)}
+                  chave="projetos.catalogo.cpu.custo_epi"
+                />
+                <LinhaComposicao
+                  icon={Hammer}
+                  cor="slate"
+                  label="Ferramentas"
+                  valor={custoFerramentas}
+                  pct={pctOf(custoFerramentas, custoTotal)}
+                  chave="projetos.catalogo.cpu.custo_ferramentas"
                 />
               </div>
               <div className="mt-3 border-t border-[#3D2314]/8 pt-3">
@@ -800,7 +823,7 @@ function LinhaComposicao({
   chave,
 }: {
   icon: typeof Package;
-  cor: "emerald" | "blue" | "purple";
+  cor: "emerald" | "blue" | "purple" | "amber" | "slate";
   label: string;
   valor: number;
   pct: number;
@@ -811,9 +834,21 @@ function LinhaComposicao({
       ? "bg-emerald-50 text-emerald-700"
       : cor === "blue"
         ? "bg-blue-50 text-blue-700"
-        : "bg-purple-50 text-purple-700";
+        : cor === "purple"
+          ? "bg-purple-50 text-purple-700"
+          : cor === "amber"
+            ? "bg-amber-50 text-amber-700"
+            : "bg-slate-100 text-slate-700";
   const corBarra =
-    cor === "emerald" ? "bg-emerald-500" : cor === "blue" ? "bg-blue-500" : "bg-purple-500";
+    cor === "emerald"
+      ? "bg-emerald-500"
+      : cor === "blue"
+        ? "bg-blue-500"
+        : cor === "purple"
+          ? "bg-purple-500"
+          : cor === "amber"
+            ? "bg-amber-500"
+            : "bg-slate-500";
   return (
     <div>
       <div className="flex items-center justify-between text-sm">
