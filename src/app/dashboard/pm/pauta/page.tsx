@@ -448,6 +448,20 @@ export default function PautaPage() {
           </select>
           <AjudaCampo chave="pm.pauta.barra.atendimento" />
         </span>
+        <span className="inline-flex shrink-0 items-center gap-1" data-testid="pauta-barra-periodo">
+          <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Período</span>
+          <select className={btn} aria-label="Tipo de data do período" data-testid="pauta-barra-periodo-tipo"
+            value={filtros.data_tipo ?? "prazo"}
+            onChange={(e) => aplicar({ ...filtros, data_tipo: e.target.value as FiltrosPauta["data_tipo"] })}>
+            <option value="prazo">prazo</option><option value="criacao">criação</option><option value="entrega">entrega</option><option value="conclusao">conclusão</option>
+          </select>
+          <input type="date" className={btn} aria-label="Período: de" data-testid="pauta-barra-periodo-de"
+            value={filtros.data_de ?? ""} onChange={(e) => aplicar({ ...filtros, data_de: e.target.value || undefined })} />
+          <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">até</span>
+          <input type="date" className={btn} aria-label="Período: até" data-testid="pauta-barra-periodo-ate"
+            value={filtros.data_ate ?? ""} onChange={(e) => aplicar({ ...filtros, data_ate: e.target.value || undefined })} />
+          <AjudaCampo chave="pm.pauta.barra.periodo" />
+        </span>
         {(filtros.responsaveis ?? []).map((id) => (
           <span key={`barra-r-${id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
             {equipe.find((p) => p.id === id)?.nome ?? (id === userId ? "Eu" : "responsável")}
@@ -466,6 +480,12 @@ export default function PautaPage() {
             <button onClick={() => aplicar({ ...filtros, atendimentos: (filtros.atendimentos ?? []).filter((x) => x !== id) })} aria-label="tirar atendimento do filtro"><X size={12} /></button>
           </span>
         ))}
+        {(filtros.data_de || filtros.data_ate) && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
+            {`${filtros.data_de ? filtros.data_de.split("-").reverse().join("/") : "…"} a ${filtros.data_ate ? filtros.data_ate.split("-").reverse().join("/") : "…"}`}
+            <button onClick={() => aplicar({ ...filtros, data_de: undefined, data_ate: undefined })} aria-label="tirar período do filtro"><X size={12} /></button>
+          </span>
+        )}
         {(nFiltros > 0 || aba !== "todas") && (
           <button className={`${btn} ml-auto shrink-0`} onClick={mostrarTodos} data-testid="pauta-barra-limpar">Limpar</button>
         )}
