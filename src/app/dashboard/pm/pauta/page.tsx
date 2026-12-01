@@ -111,8 +111,8 @@ export default function PautaPage() {
   // #12649: o job abre em tela maior por padrão (ocupa ~90vw, máx. 1200px); a pessoa pode trocar para o painel
   // lateral e a escolha fica lembrada no próprio navegador (conveniência por pessoa, não é dado do sistema).
   const [jobTelaCheia, setJobTelaCheia] = useState(true);
-  useEffect(() => { try { const v = localStorage.getItem("pm.pauta.job_tela_cheia"); if (v !== null) setJobTelaCheia(v === "1"); } catch { /* navegador sem storage: fica no padrão */ } }, []);
-  const trocarTelaCheia = () => setJobTelaCheia((v) => { const n = !v; try { localStorage.setItem("pm.pauta.job_tela_cheia", n ? "1" : "0"); } catch { /* ignora */ } return n; });
+  useEffect(() => { try { const v = localStorage.getItem("ps_pauta_job_tela_cheia"); if (v !== null) setJobTelaCheia(v === "1"); } catch { /* navegador sem storage: fica no padrão */ } }, []);
+  const trocarTelaCheia = () => setJobTelaCheia((v) => { const n = !v; try { localStorage.setItem("ps_pauta_job_tela_cheia", n ? "1" : "0"); } catch { /* ignora */ } return n; });
   // Alerta amarelo "contratado ultrapassado" ao MOVER o job na Pauta (Eng. Chefe 14:40 · auditor_pdca_2 · Z1):
   // nunca bloqueia; some ao abrir/fechar/trocar o job (efeito abaixo keyed em aberto?.id).
   const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
@@ -416,7 +416,7 @@ export default function PautaPage() {
       {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — Responsável e Cliente aplicam na hora e
           ficam guardados por pessoa (o botão "Filtro" segue para os demais critérios). Cada filtro ativo vira um
           chip com X; "Limpar" volta a mostrar todos. No celular, a barra rola na horizontal. (Atendimento: #12648, via fn__pauta_filtrar.
-          O "?" da barra só aparece com o painel fechado — o painel usa as mesmas chaves, e dois "?" iguais no DOM derrubam o @pos.) */}
+          A barra usa chaves de ajuda próprias (pm.pauta.barra.*), diferentes das do painel: nunca há dois "?" com o mesmo data-testid.) */}
       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-3 py-2 print:hidden sm:flex-wrap" data-testid="pauta-barra-filtros">
         <span className="shrink-0 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Filtrar por</span>
         <span className="inline-flex shrink-0 items-center">
@@ -427,7 +427,7 @@ export default function PautaPage() {
             {userId && <option value={userId}>Eu</option>}
             {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
-          {!painel && <AjudaCampo chave="pm.pauta.filtro.responsavel" />}
+          <AjudaCampo chave="pm.pauta.barra.responsavel" />
         </span>
         <span className="inline-flex shrink-0 items-center">
           <select className={btn} aria-label="Cliente" data-testid="pauta-barra-cliente"
@@ -436,7 +436,7 @@ export default function PautaPage() {
             <option value="">Cliente: todos</option>
             {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
           </select>
-          {!painel && <AjudaCampo chave="pm.pauta.filtro.cliente" />}
+          <AjudaCampo chave="pm.pauta.barra.cliente" />
         </span>
         <span className="inline-flex shrink-0 items-center">
           <select className={btn} aria-label="Atendimento" data-testid="pauta-barra-atendimento"
@@ -446,7 +446,7 @@ export default function PautaPage() {
             <option value={SEM_ATENDIMENTO}>Sem atendimento</option>
             {atendimentos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
-          {!painel && <AjudaCampo chave="pm.pauta.filtro.atendimento" />}
+          <AjudaCampo chave="pm.pauta.barra.atendimento" />
         </span>
         {(filtros.responsaveis ?? []).map((id) => (
           <span key={`barra-r-${id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
