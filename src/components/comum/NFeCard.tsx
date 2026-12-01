@@ -28,6 +28,8 @@ interface NFeDados {
   valor_produtos?: number
   ja_emitida?: boolean
   nfe_existente?: { id: string; numero: string | null; status: string; danfe_url: string | null } | null
+  // CEO 01/12 · itens do pedido (fn_pedido_nfe_dados já os devolve): o item AVULSO vem com produto_id null e ncm vazio.
+  itens?: Array<{ produto_id?: string | null; descricao?: string | null; ncm?: string | null }>
   erro?: string
 }
 
@@ -155,6 +157,13 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
       setErro(`As informações complementares passam do limite de ${previa?.limite} caracteres. Encurte o texto antes de emitir.`)
       return
     }
+    // CEO 01/12 · item avulso (sem cadastro) não tem NCM: a SEFAZ rejeita. Pede o cadastro ANTES de transmitir —
+    // não bloqueia o pedido, só a emissão da nota. O caminho é "Salvar no catálogo" no orçamento (NCM + CFOP).
+    const semNcm = (dados?.itens ?? []).filter((i) => !i.produto_id && !String(i.ncm ?? '').trim())
+    if (semNcm.length > 0) {
+      setErro(`Item avulso sem NCM: ${semNcm.map((i) => i.descricao || 'item').join(', ')}. Cadastre-o pelo botão "Salvar no catálogo" no orçamento, informando o NCM e o CFOP, e emita a NF-e depois.`)
+      return
+    }
     // FEAT-NFE-PRODUTO-3-PRODUCAO-v1
     // Trava de confirmacao (Pilar 1) quando NAO e homologacao · evita
     // emissao acidental com valor fiscal real
@@ -212,6 +221,9 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   }
 
   if (!dados || !dados.tem_produto) return null
+
+  // CEO 01/12 · itens avulsos (sem cadastro) sem NCM — a NF-e pede o NCM/CFOP antes de emitir.
+  const avulsoSemFiscal = (dados.itens ?? []).filter((i) => !i.produto_id && !String(i.ncm ?? '').trim())
 
   const status = ultima?.status
   const eAutorizada = status === 'autorizada'
@@ -334,6 +346,14 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
     </div>
   )
 
+  // CEO 01/12 · aviso + "?" quando há item avulso sem NCM (pede o cadastro via "Salvar no catálogo"; não bloqueia o pedido).
+  const avisoAvulso = avulsoSemFiscal.length > 0 ? (
+    <div data-testid="nfe-pedido-avulso-sem-ncm" style={{ padding: '8px 10px', borderRadius: 6, background: C.goldBg, color: C.goldD, fontSize: 11.5, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+      <span>Item avulso sem NCM: <strong>{avulsoSemFiscal.map((i) => i.descricao || 'item').join(', ')}</strong>. Cadastre-o pelo “Salvar no catálogo” no orçamento (informando NCM e CFOP) antes de emitir a NF-e — o pedido não é bloqueado.</span>
+      <AjudaCampo chave="otc.nfe.produto_avulso" rota="/dashboard/commerce/otc" />
+    </div>
+  ) : null
+
   const linkArq = (href: string, rotulo: string, tid: string) => (
     <a
       href={href}
@@ -417,11 +437,12 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
               {ultima.motivo_rejeicao}
             </p>
           )}
+          {avisoAvulso}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
             data-testid="nfe-pedido-reemitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
@@ -442,11 +463,12 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
           <p style={{ fontSize: 12, color: C.espressoM, margin: 0 }}>
             Valor: <strong style={{ color: C.gold }}>{fmtBRL(dados.valor_produtos)}</strong>
           </p>
+          {avisoAvulso}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
             data-testid="nfe-pedido-emitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
