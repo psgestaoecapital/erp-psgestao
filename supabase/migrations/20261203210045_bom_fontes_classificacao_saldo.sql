@@ -56,14 +56,21 @@ BEGIN
     GROUP BY produto_id
   ) t;
 
-  -- Saldo por (produto, local): último saldo conhecido (quantidade_depois do movimento mais recente).
+  -- Saldo por (produto, local): regra CANÔNICA de fn_estoque_saldo_por_local (soma por tipo de
+  -- movimento: entrada/ajuste_positivo somam, saida/venda/ajuste_negativo subtraem). NÃO usa
+  -- quantidade_depois do último movimento (que ignora movimentos posteriores de outros locais).
   SELECT COALESCE(jsonb_object_agg(produto_id, locais_saldo), '{}'::jsonb) INTO v_saldo_local FROM (
     SELECT produto_id, jsonb_object_agg(local_id, saldo) AS locais_saldo
     FROM (
-      SELECT DISTINCT ON (produto_id, local_id) produto_id, local_id, quantidade_depois AS saldo
+      SELECT produto_id, local_id,
+             SUM(CASE
+                   WHEN tipo IN ('entrada', 'ajuste_positivo') THEN quantidade
+                   WHEN tipo IN ('saida', 'venda', 'ajuste_negativo') THEN -quantidade
+                   ELSE 0
+                 END)::numeric AS saldo
       FROM public.erp_estoque_movimentacoes
       WHERE company_id = p_company_id AND produto_id IS NOT NULL AND local_id IS NOT NULL
-      ORDER BY produto_id, local_id, created_at DESC
+      GROUP BY produto_id, local_id
     ) x
     GROUP BY produto_id
   ) y;
