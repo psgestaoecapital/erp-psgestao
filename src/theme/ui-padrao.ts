@@ -46,7 +46,7 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
     graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
     // RD-106 (Eng. Chefe 30/11): azul informativo + 6 séries categóricas. Valores CLAROS, contraste AA sobre #FFFFFF
     // (a superfície real do --ps). Paleta escura fica registrada na migration (cores.serie_escuro) para quando a
-    // superfície --ps trocar com o modo. Espelha o seed v2 (migration 20261203120045).
+    // superfície --ps trocar com o modo. Espelha o seed v2 (migration 20261203000045).
     azul: '#2F5AA8',
     serie: ['#5A3A24', '#8B6914', '#4F7A68', '#4A6FA5', '#A65A3C', '#6B5B73'],
   },
