@@ -16,12 +16,12 @@ import { AssinaturaAcerto } from './AssinaturaAcerto'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { IndicadoresViagem } from './IndicadoresViagem'
 import { PreviaFechamento } from './PreviaFechamento'
-import { precoLitro, resumoTexto, validarKm, validarLancamento, type LancamentoForm } from '@/lib/viagem/tela'
+import { precoLitro, resumoTexto, validarKm, validarLancamento, rotuloTipoDespesa, TIPOS_DESPESA_OPCOES, type LancamentoForm } from '@/lib/viagem/tela'
 import { RelatorioViagens } from './RelatorioViagens'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
 type Viagem = { id: string; numero: number; colaborador_nome: string; obra_id: string; periodo_inicio: string; periodo_fim: string; adiantamento: number; status: string; km_inicial: number | null; km_final: number | null; placa: string | null; origem: string | null; destino: string | null; funcionario_id: string | null; observacao: string | null }
-type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null }
+type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null; tipo_despesa: string | null }
 type Resumo = { total: number; adiantamento: number; pago_colaborador: number; saldo: number; km_rodado: number | null; custo_km: number | null; litros: number | null; media_km_l: number | null }
 type Obra = { id: string; numero: string; nome: string }
 type Cat = { codigo: string; descricao: string }
@@ -30,7 +30,7 @@ const dt = (s: string) => s.split('-').reverse().join('/')
 // rótulo em linguagem do usuário para a situação do título no GE (erp_viagem_ge_titulo.situacao)
 const situacaoGe = (s: string) => ({ pago_empresa: 'Pago pela empresa', a_prazo: 'A prazo (em aberto)', coberto_adiantamento: 'Coberto pelo adiantamento', reembolso_colaborador: 'Reembolso ao colaborador' } as Record<string, string>)[s] ?? s
 const campo = 'w-full rounded-lg border px-2 py-1.5 text-sm'
-const vazio = (obra: string, ini: string): LancamentoForm => ({ tipo: 'despesa', data: ini, fornecedor_nome: '', categoria: '', forma_pagamento: 'dinheiro', valor: '', obra_id: obra, pago_colaborador: true, litros: '', hodometro: '', tanque_cheio: true })
+const vazio = (obra: string, ini: string): LancamentoForm => ({ tipo: 'despesa', data: ini, fornecedor_nome: '', categoria: '', forma_pagamento: 'dinheiro', valor: '', obra_id: obra, pago_colaborador: true, litros: '', hodometro: '', tanque_cheio: true, tipo_despesa: '' })
 
 export default function ViagensPage() {
   // Empresa ESCOLHIDA no topo (não a primeira da lista): usuário com várias empresas via a da tela, como na Frota.
@@ -131,7 +131,7 @@ export default function ViagensPage() {
   const abrir = useCallback(async (v: Viagem) => {
     setAberta(v); setLf(null); setAnexo(''); setPrevia(false); setEditar(false); setKm({ ini: v.km_inicial?.toString() ?? '', fim: v.km_final?.toString() ?? '' })
     const [l, r] = await Promise.all([
-      supabase.from('erp_viagem_lancamento').select('id,tipo,data,fornecedor_nome,categoria,forma_pagamento,valor,obra_id,pago_colaborador,litros,hodometro,anexo_path').eq('viagem_id', v.id).is('excluido_em', null).order('data'),
+      supabase.from('erp_viagem_lancamento').select('id,tipo,data,fornecedor_nome,categoria,forma_pagamento,valor,obra_id,pago_colaborador,litros,hodometro,anexo_path,tipo_despesa').eq('viagem_id', v.id).is('excluido_em', null).order('data'),
       supabase.rpc('fn_viagem_resumo', { p_viagem_id: v.id }),
     ])
     setLancs((l.data ?? []) as Lanc[]); setResumo((r.data as Resumo) ?? null)
@@ -189,7 +189,9 @@ export default function ViagensPage() {
     if (!aberta || !lf) return
     const erros = validarLancamento(lf, aberta.periodo_inicio, aberta.periodo_fim)
     if (erros.length) { setMsg(erros.join(' · ')); return }
-    const d = await rpc('fn_viagem_lancamento_salvar', { p_viagem_id: aberta.id, p_id: null, p_dados: { ...lf, anexo_path: anexo } })
+    // abastecimento é sempre combustível; despesa leva o tipo escolhido (#viagem-despesas)
+    const tipoDespesa = lf.tipo === 'abastecimento' ? 'combustivel' : (lf.tipo_despesa || null)
+    const d = await rpc('fn_viagem_lancamento_salvar', { p_viagem_id: aberta.id, p_id: null, p_dados: { ...lf, tipo_despesa: tipoDespesa, anexo_path: anexo } })
     if (d) { setLf(vazio(aberta.obra_id, lf.data)); setAnexo(''); await abrir(aberta) }
   }
   // hodômetro da saída e da volta: regrava a viagem inteira pelo fn_viagem_salvar (ele substitui todos os campos)
@@ -276,7 +278,7 @@ export default function ViagensPage() {
   return (
     // pb-40: folga no rodapé para o conteúdo (valor/ações do último card) não ficar sob o comunicador
     // flutuante (ChatWidget, fixed bottom-right) — bug do auditor PDCA "valor cortado atrás do botão de chat".
-    <div className="mx-auto max-w-5xl px-4 pt-4 pb-40" style={{ background: BG, color: ESP }}>
+    <div className="mx-auto px-4 pt-4 pb-40" style={{ background: BG, color: ESP, maxWidth: 'var(--ps-pagina-max)' }}>
       <div className="mb-3 flex items-center justify-between">
         <div><h1 className="text-2xl font-semibold tracking-tight">Viagens</h1><div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="inline-flex items-center rounded-full border bg-white px-2 py-0.5" style={{ borderColor: LINE }}><b className="mr-1">{totalViagens}</b> aberta(s)<AjudaCampo chave="projetos.viagem.contador_abertas" /></span>
@@ -355,7 +357,7 @@ export default function ViagensPage() {
                   <div className="flex items-start gap-1 text-xs font-medium" style={{ color: ESP }}><MapPin size={12} aria-hidden className="mt-0.5 shrink-0" style={{ color: GOLD }} /><span className="min-w-0 break-words">{obraNome(v.obra_id)}</span></div>
                   <div className="text-xs opacity-60">{dt(v.periodo_inicio)} a {dt(v.periodo_fim)}{(kmTxt || rota) ? ` · ${[rota, kmTxt].filter(Boolean).join(' · ')}` : ''}</div>
                 </button>
-                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[10px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: '#FBF3E0' } : { borderColor: LINE, color: ESP, background: '#FFFFFF' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : '#B9AC94' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
+                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[10px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' } : { borderColor: LINE, color: ESP, background: 'var(--ps-superficie)' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
                   {conta.length > 0 && <span className="flex items-center gap-0.5"><button type="button" aria-expanded={verConta === v.id} className="whitespace-nowrap text-[11px] underline opacity-70" onClick={() => setVerConta(verConta === v.id ? null : v.id)}>{verConta === v.id ? 'Ocultar a conta' : 'Ver a conta'}</button><AjudaCampo chave="projetos.viagem.composicao_custo" /></span>}</span>
               </div>
               {podeGravar && v.status === 'aberta' && !noGe[v.id] && (
@@ -451,7 +453,7 @@ export default function ViagensPage() {
           )}
           <ul className="space-y-1">{lancs.map((l) => (
             <li key={l.id} className="flex items-center justify-between rounded-lg border bg-white px-3 py-2 text-sm" style={{ borderColor: LINE }}>
-              <span>{dt(l.data)} · {l.fornecedor_nome} <span className="text-xs opacity-60">· {l.categoria} · {obraNome(l.obra_id)}{l.tipo === 'abastecimento' ? ` · ${l.litros} L` : ''}</span>{l.tipo === 'abastecimento' && precoLitro(l.valor, l.litros) != null && <span className="text-xs opacity-60"> · {brl(precoLitro(l.valor, l.litros))}/L<AjudaCampo chave="projetos.viagem.lanc_preco_litro" /></span>}</span>
+              <span>{dt(l.data)} · {l.fornecedor_nome} <span className="text-xs opacity-60">{l.tipo_despesa ? `· ${rotuloTipoDespesa(l.tipo_despesa)} ` : ''}· {l.categoria} · {obraNome(l.obra_id)}{l.tipo === 'abastecimento' ? ` · ${l.litros} L` : ''}</span>{l.tipo === 'abastecimento' && precoLitro(l.valor, l.litros) != null && <span className="text-xs opacity-60"> · {brl(precoLitro(l.valor, l.litros))}/L<AjudaCampo chave="projetos.viagem.lanc_preco_litro" /></span>}</span>
               <span>{brl(l.valor)}{l.anexo_path && <VerComprovante path={l.anexo_path} />} {aberta.status === 'aberta' && podeGravar && <><button aria-label="Excluir lançamento" className="ml-2 text-xs underline" onClick={() => excluir(l.id)}>excluir</button><AjudaCampo chave="projetos.viagem.excluir_lancamento" /></>}</span></li>))}
             {lancs.length === 0 && <li className="text-sm opacity-60">Sem lançamentos.</li>}</ul>
           {desfazer && aberta.status === 'aberta' && <div role="status" className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm" style={{ borderColor: GOLD }}>Lançamento excluído.<button disabled={busy} className="font-medium underline" onClick={restaurar}>Desfazer</button><AjudaCampo chave="projetos.viagem.desfazer_exclusao" /></div>}
@@ -461,6 +463,7 @@ export default function ViagensPage() {
           {aberta.status === 'aberta' && podeGravar && !previa && (lf ? (
             <div className="grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-4" style={{ borderColor: LINE }}>
               <Campo rotulo="Tipo do lançamento" ajuda="projetos.viagem.lanc_tipo"><select className={campo} value={lf.tipo} onChange={(e) => setLf({ ...lf, tipo: e.target.value as LancamentoForm['tipo'] })}><option value="despesa">Despesa</option><option value="abastecimento">Abastecimento</option></select></Campo>
+              {lf.tipo === 'despesa' && <Campo rotulo="Tipo de despesa" ajuda="projetos.viagem.lanc_tipo_despesa"><select className={campo} value={lf.tipo_despesa} onChange={(e) => setLf({ ...lf, tipo_despesa: e.target.value })}><option value="">— tipo de despesa —</option>{TIPOS_DESPESA_OPCOES.filter((t) => t.slug !== 'combustivel').map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}</select></Campo>}
               <Campo rotulo="Data do cupom" ajuda="projetos.viagem.lanc_data"><input type="date" className={campo} value={lf.data} onChange={(e) => setLf({ ...lf, data: e.target.value })} /></Campo>
               <Campo rotulo={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} ajuda="projetos.viagem.lanc_fornecedor"><input className={campo} placeholder={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} value={lf.fornecedor_nome} onChange={(e) => setLf({ ...lf, fornecedor_nome: e.target.value })} /></Campo>
               <Campo rotulo="Valor" ajuda="projetos.viagem.lanc_valor"><input inputMode="decimal" className={campo} placeholder="Valor" value={lf.valor} onChange={(e) => setLf({ ...lf, valor: e.target.value.replace(',', '.') })} /></Campo>
@@ -518,7 +521,7 @@ function MobilizacaoViagem({ empresa, obraId }: { empresa: string; obraId: strin
   if (!obraId || !carregou) return null
   const acima = o?.mobilizacao_alerta === true
   return (
-    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: acima ? '#B42318' : LINE, background: acima ? '#FEF2F2' : '#FFFFFF' }}>
+    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: acima ? 'var(--ps-vermelho)' : LINE, background: acima ? 'color-mix(in srgb, var(--ps-vermelho) 8%, var(--ps-superficie))' : 'var(--ps-superficie)' }}>
       <div className="mb-1 flex items-center text-xs font-medium opacity-70">Mobilização: real × orçado do contrato<AjudaCampo chave="projetos.viagem.ind_mobilizacao" /></div>
       {o == null || o.preco_mobilizacao == null ? (
         <div className="text-xs opacity-60">Sem verba de mobilização no contrato do cliente — cadastre na tabela de preços para comparar o custo real com o previsto.</div>
@@ -530,11 +533,11 @@ function MobilizacaoViagem({ empresa, obraId }: { empresa: string; obraId: strin
           </div>
           <div className="mt-0.5 flex flex-wrap items-baseline justify-between gap-2">
             <span className="opacity-80">Custo real das viagens da obra</span>
-            <b className="shrink-0 tabular-nums" style={{ color: acima ? '#B42318' : ESP }}>{brl(o.custo_viagens)}</b>
+            <b className="shrink-0 tabular-nums" style={{ color: acima ? 'var(--ps-vermelho)' : ESP }}>{brl(o.custo_viagens)}</b>
           </div>
           {o.mobilizacao_pct != null && (
             <div className="mt-1 flex items-center justify-between border-t pt-1 text-xs" style={{ borderColor: LINE }}>
-              <span className="inline-flex items-center font-medium" style={{ color: acima ? '#B42318' : GOLD }}>{acima ? '⚠ ' : ''}real {o.mobilizacao_pct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}% do previsto{acima ? ' — o excesso sai da margem' : ''}<AjudaCampo chave="projetos.viagem.ind_mob_pct" /></span>
+              <span className="inline-flex items-center font-medium" style={{ color: acima ? 'var(--ps-vermelho)' : GOLD }}>{acima ? '⚠ ' : ''}real {o.mobilizacao_pct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}% do previsto{acima ? ' — o excesso sai da margem' : ''}<AjudaCampo chave="projetos.viagem.ind_mob_pct" /></span>
             </div>
           )}
         </>

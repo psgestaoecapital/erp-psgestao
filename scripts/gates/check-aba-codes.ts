@@ -138,9 +138,9 @@ async function main() {
 
   const msg = (id: string, para: string, status: string, criado: number, extra: Partial<Mensagem> = {}): Mensagem =>
     ({ id, para, assunto: id, status, pr_numero: null, resposta: null, arquivada: false, criado_em: min(criado), atualizado_em: min(criado), ...extra })
-  const msgs = [msg('m2', 'jordana-code', 'nova', 10), msg('m1', 'jordana-code', 'nova', 50), msg('m3', 'jordana-code', 'em_andamento', 5),
-    msg('m4', 'jordana-code', 'nova', 70, { arquivada: true }), msg('m5', 'jordana-code', 'recebida', 30)]
-  ok(fila(msgs, 'jordana-code').map((m) => m.id).join(',') === 'm1,m5,m2', 'fila: novas/recebidas não arquivadas, da mais antiga para a mais nova')
+  const msgs = [msg('m2', 'desenvolvedor_5_g', 'nova', 10), msg('m1', 'desenvolvedor_5_g', 'nova', 50), msg('m3', 'desenvolvedor_5_g', 'em_andamento', 5),
+    msg('m4', 'desenvolvedor_5_g', 'nova', 70, { arquivada: true }), msg('m5', 'desenvolvedor_5_g', 'recebida', 30)]
+  ok(fila(msgs, 'desenvolvedor_5_g').map((m) => m.id).join(',') === 'm1,m5,m2', 'fila: novas/recebidas não arquivadas, da mais antiga para a mais nova')
 
   const ent = (id: number, pr: number, evento: Entrega['evento'], m: number, code = 'gilberto-desenv'): Entrega =>
     ({ id, pr_numero: pr, titulo: `PR ${pr}`, code, evento, via: 'rapida', sha: `s${id}`, url: null, ocorrido_em: min(m) })
@@ -158,13 +158,13 @@ async function main() {
   const trinta = faixa({ entregas: [ent(9, 16, 'publicada', 45), ent(10, 17, 'pronta', 10)], msgs: [], leases, agora })
   ok(trinta.cor === 'vermelha' && /^Nada publicado há 45 min/.test(trinta.frase), `faixa: 45 min sem publicar já é vermelha (${trinta.frase})`)
   const parado = faixa({ entregas: ents, msgs, leases, agora })
-  ok(parado.cor === 'vermelha' && /^jordana-code parado com 3 tarefas na fila$/.test(parado.frase), `faixa VERMELHA: Code parado com fila (${parado.frase})`)
-  const ativo = faixa({ entregas: ents, msgs, leases: [...leases, lease('jordana-code', 40, 1)], agora })
+  ok(parado.cor === 'vermelha' && /^desenvolvedor_5_g parado com 3 tarefas na fila$/.test(parado.frase), `faixa VERMELHA: Code parado com fila (${parado.frase})`)
+  const ativo = faixa({ entregas: ents, msgs, leases: [...leases, lease('desenvolvedor_5_g', 40, 1)], agora })
   ok(ativo.cor === 'verde', 'Code com fila mas com sessão ativa não trava a faixa')
   ok(intervaloDia('2026-10-07').de === '2026-10-07T03:00:00.000Z' && intervaloDia('2026-10-07').ate === '2026-10-08T03:00:00.000Z',
     'filtro por data: o dia de São Paulo (00:00−03:00 a 24:00−03:00)')
-  ok(CODES_PRINCIPAIS.join(',') === 'gilberto-esteira,gilberto-revisor,dev7claudeps,desenvolvedor_4_g,code-desenvolvedor-3,auditor_pdca_1,auditor_pdca_2,aud8claudeps,rodrigo-code,jordana-code'
-    && CODES_LINHA_FINAL.length === 0, 'cartões: só os 10 Codes rodando (CEO 06/11: esteira, revisor, 3 devs, 3 auditores, sócios); os pausados ficam ocultos, não apagados')
+  ok(CODES_PRINCIPAIS.join(',') === 'desenvolvedor_4_g,auditor_pdca_1,code-desenvolvedor-3,auditor_pdca_2,desenvolvedor_5_g,aud8claudeps,gilberto-revisor,gilberto-esteira'
+    && CODES_LINHA_FINAL.length === 0, 'cartões: só os 8 Codes ativos (CEO 29/11: Dev 1..6, Revisor, Esteira — erp_agente_papel.pausado=false); os pausados ficam ocultos, não apagados')
 
   // ── (5) tela e AGENTS.md ────────────────────────────────────────────────────────────────────────────────────────
   const painel = ler('src/components/dev/PainelCodes.tsx')

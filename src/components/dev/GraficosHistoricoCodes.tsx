@@ -86,7 +86,7 @@ export default function GraficosHistoricoCodes({ periodo }: { periodo: Periodo }
           </BarChart>
         </ResponsiveContainer>
       </Cartao>
-      <Cartao testid="grafico-mensagens" chave="dev.codes.graficos.mensagens" titulo="Mensagens abertas por Code" resumo="Tarefas ainda não concluídas na caixa de cada Code, agora">
+      <Cartao testid="grafico-mensagens" chave="dev.codes.graficos.mensagens" titulo="Em andamento por Code" resumo="Tarefas ainda não concluídas (recebida + em andamento + demais status não terminais) na caixa de cada Code, agora">
         <ResponsiveContainer>
           <BarChart data={d.msgs} layout="vertical" margin={{ top: 4, right: 4, left: 30, bottom: 0 }}>
             <CartesianGrid stroke={BD} horizontal={false} />

@@ -9,9 +9,10 @@ import { COLUNAS_EQUIPE } from '@/lib/pm/equipeCustos'
 import { SITUACOES_FIM } from '@/lib/pm/painel'
 import { cargaEquipe, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga } from '@/lib/pm/cargaEquipe'
 
-const ESPRESSO = '#3D2314'; const DOURADO = '#C8941A'; const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const RED = '#7A1F1F'; const VERDE = '#2F6B3A'
+const ESPRESSO = 'var(--ps-estrutura)'; const DOURADO = 'var(--ps-destaque)'; const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const VERDE = 'var(--ps-verde)'
 const JANELAS = [{ d: 7, l: 'Esta semana' }, { d: 14, l: '2 semanas' }, { d: 28, l: '4 semanas' }]
-const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: DOURADO, ok: VERDE, folga: '#4A6FA5' }
+// semáforo pelos tokens de semáforo. 'folga' usa um azul calmo sem token PS equivalente (decisão de token azul pendente, igual à da tela de leads).
+const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: 'var(--ps-amarelo)', ok: VERDE, folga: 'var(--ps-grafico-4, #A8865A)' }
 const ROTULO: Record<Situacao, string> = { sobrecarga: 'acima da capacidade', atencao: 'perto do limite', ok: 'equilibrado', folga: 'com folga' }
 const h = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`
 const fimISO = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
@@ -69,38 +70,38 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
   const r = useMemo(() => (dados ? cargaEquipe({ ...dados, dias }) : null), [dados, dias])
 
   return (
-    <section data-testid="carga-equipe" style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, padding: 16, marginBottom: 16 }}>
+    <section data-testid="carga-equipe" style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 14, padding: 16, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-        <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Carga × capacidade<AjudaCampo chave="pm.equipe.carga" /></h2>
+        <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Carga × capacidade<AjudaCampo chave="pm.equipe.carga" /></h2>
         <div role="group" aria-label="Período" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {JANELAS.map((w) => (
             <button key={w.d} type="button" onClick={() => setDias(w.d)} aria-pressed={dias === w.d}
-              style={{ ...chip, ...(dias === w.d ? { background: ESPRESSO, color: '#fff', borderColor: ESPRESSO } : {}) }}>{w.l}</button>
+              style={{ ...chip, ...(dias === w.d ? { background: ESPRESSO, color: 'var(--ps-contraste)', borderColor: ESPRESSO } : {}) }}>{w.l}</button>
           ))}
           <AjudaCampo chave="pm.equipe.carga_periodo" />
         </div>
       </div>
-      {erro ? <p role="alert" style={{ color: RED, fontSize: 13 }}>{erro}</p>
-        : !r ? <p style={{ color: TEXTM, fontSize: 13 }}>Carregando…</p> : (
+      {erro ? <p role="alert" style={{ color: RED, fontSize: 'var(--ps-fs-sm)' }}>{erro}</p>
+        : !r ? <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</p> : (
           <>
-            <p style={{ fontSize: 12, color: TEXTM, margin: '0 0 10px' }}>De {fimISO(r.de)} a {fimISO(r.ate)} · {r.diasUteis} dia(s) útil(eis)</p>
+            <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 10px' }}>De {fimISO(r.de)} a {fimISO(r.ate)} · {r.diasUteis} dia(s) útil(eis)</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px,1fr))', gap: 8, marginBottom: 12 }}>
               <Indicador l="Capacidade" v={h(r.capacidade)} ajuda="pm.equipe.carga_capacidade" />
               <Indicador l="Comprometido" v={h(r.comprometido)} ajuda="pm.equipe.carga_comprometido" />
               <Indicador l="Previsão" v={h(r.previsao.propostas + r.previsao.fees)} sub={`propostas ${h(r.previsao.propostas)} · fees ${h(r.previsao.fees)}`} ajuda="pm.equipe.carga_previsao" />
               <Indicador l="Livre" v={h(r.livre)} cor={r.livre < 0 ? RED : VERDE} ajuda="pm.equipe.carga_livre" />
             </div>
-            {r.linhas.length === 0 ? <p style={{ fontSize: 13, color: TEXTM }}>Cadastre a equipe com a jornada (h/dia) para ver a capacidade.</p> : (
+            {r.linhas.length === 0 ? <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Cadastre a equipe com a jornada (h/dia) para ver a capacidade.</p> : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
                 {r.linhas.map((l) => {
                   const pct = l.pct == null ? null : Math.round(l.pct * 100)
                   return (
                     <li key={l.chave} data-situacao={l.situacao} style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                        <span style={{ fontWeight: 700 }}>{l.nome}{!l.naEquipe && <span style={{ color: RED, fontWeight: 400, fontSize: 11 }}> · fora da equipe (sem jornada)</span>}{l.jornadaPadrao && <span style={{ color: TEXTM, fontWeight: 400, fontSize: 11 }}> · jornada padrão 8 h</span>}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
+                        <span style={{ fontWeight: 700 }}>{l.nome}{!l.naEquipe && <span style={{ color: RED, fontWeight: 400, fontSize: 'var(--ps-fs-xs)' }}> · fora da equipe (sem jornada)</span>}{l.jornadaPadrao && <span style={{ color: TEXTM, fontWeight: 400, fontSize: 'var(--ps-fs-xs)' }}> · jornada padrão 8 h</span>}</span>
                         <span style={{ color: COR[l.situacao], fontWeight: 700 }}>{h(l.comprometido)} de {h(l.capacidade)}{pct != null ? ` · ${pct}%` : ''} · {ROTULO[l.situacao]}</span>
                       </div>
-                      <div aria-hidden style={{ height: 8, background: '#F3EEE7', borderRadius: 99, marginTop: 6, overflow: 'hidden' }}>
+                      <div aria-hidden style={{ height: 8, background: 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))', borderRadius: 99, marginTop: 6, overflow: 'hidden' }}>
                         <div style={{ width: `${Math.min(100, pct ?? 100)}%`, height: '100%', background: COR[l.situacao] }} />
                       </div>
                     </li>
@@ -108,7 +109,7 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
                 })}
               </ul>
             )}
-            {r.semDono > 0 && <p style={{ fontSize: 12, color: RED, margin: '10px 0 0' }}>{h(r.semDono)} de trabalho aberto sem responsável — defina quem faz para entrar na carga de alguém.</p>}
+            {r.semDono > 0 && <p style={{ fontSize: 'var(--ps-fs-xs)', color: RED, margin: '10px 0 0' }}>{h(r.semDono)} de trabalho aberto sem responsável — defina quem faz para entrar na carga de alguém.</p>}
           </>
         )}
     </section>
@@ -118,10 +119,10 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
 function Indicador({ l, v, sub, cor, ajuda }: { l: string; v: string; sub?: string; cor?: string; ajuda: string }) {
   return (
     <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}<AjudaCampo chave={ajuda} /></div>
-      <div style={{ fontSize: 20, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-      {sub && <div style={{ fontSize: 11, color: TEXTM }}>{sub}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}<AjudaCampo chave={ajuda} /></div>
+      <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
+      {sub && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{sub}</div>}
     </div>
   )
 }
-const chip: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
+const chip: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 40 }

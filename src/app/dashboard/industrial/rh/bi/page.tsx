@@ -26,7 +26,7 @@ function PainelRhInner() {
   return (
     <div style={{ background: CASCA_RH_BG, minHeight: '100vh' }}>
       <div style={{ padding: '16px clamp(14px, 4vw, 40px) 0' }}>
-        <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+        <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
           <AbasRH abas={ABAS} atual={aba} rota={ROTA} />
         </div>
       </div>

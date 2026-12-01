@@ -257,7 +257,7 @@ export default function EquipePage() {
                     <span style={rot}>A folha{fmtComp(s.competencia) ? ` de ${fmtComp(s.competencia)}` : ''} indica <strong style={{ color: TEXTO }}>{brl(s.custoHora)}/h</strong> para esta pessoa.<AjudaCampo chave="pm.equipe.custo_folha" /></span>
                   </span>
                   {jaIgual
-                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-verde, #2f855a)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={3} aria-hidden /> em uso</span>
+                    ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-verde)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={3} aria-hidden /> em uso</span>
                     : <button type="button" onClick={() => setCustoHoraTxt(numeroParaMoeda(s.custoHora))} style={btnSec}>Usar valor da folha</button>}
                 </div>
               )
@@ -333,9 +333,9 @@ export default function EquipePage() {
                       <div key={u.id} role="button" tabIndex={0} onClick={() => toggleSel(u.id)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSel(u.id) } }}
                         style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', padding: '10px 12px', cursor: 'pointer',
-                          border: `1px solid ${on ? DESTAQUE : BORDA}`, background: on ? 'rgba(200,148,26,0.10)' : SUPERF, borderRadius: 'var(--ps-raio-campo)' }}>
+                          border: `1px solid ${on ? DESTAQUE : BORDA}`, background: on ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : SUPERF, borderRadius: 'var(--ps-raio-campo)' }}>
                         <span aria-hidden style={{ width: 20, height: 20, borderRadius: 6, border: `2px solid ${on ? DESTAQUE : BORDA}`,
-                          background: on ? DESTAQUE : SUPERF, color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on ? <Check size={13} strokeWidth={3} /> : null}</span>
+                          background: on ? DESTAQUE : SUPERF, color: 'var(--ps-contraste, var(--ps-fundo))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on ? <Check size={13} strokeWidth={3} /> : null}</span>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, color: TEXTO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.full_name?.trim() || u.email || 'Sem nome'}</div>
                           {u.email && u.full_name && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{u.email}</div>}
@@ -363,11 +363,11 @@ const rot: CSSProperties = { display: 'inline-flex', alignItems: 'center' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: SUPERF, color: TEXTO }
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
-const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontWeight: 600, minHeight: 42 }
 const btnSec: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 40 }
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 40 }
-const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70, overflow: 'auto' }
-const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 460, marginTop: 40, boxShadow: 'var(--ps-sombra)' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70, overflow: 'auto' }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', marginTop: 40, boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
