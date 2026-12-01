@@ -29,3 +29,9 @@ AS $function$
      AND (f.ultima_sync_em IS NULL
           OR f.ultima_sync_em < now() - make_interval(mins => greatest(coalesce(f.cadencia_min, 30) - 5, 1)));
 $function$;
+
+-- Segurança (RD · guarda das funções): helper só do cron/serviço, nunca chamado
+-- por quem não está logado. O CREATE OR REPLACE preserva a ACL, mas reafirmamos o
+-- fechamento para o gate check-fn-guards e para que a régua não dependa do estado
+-- anterior do objeto (idempotente).
+REVOKE ALL ON FUNCTION public.fn_manut_conector_empresas_devidas() FROM anon, public;
