@@ -219,7 +219,7 @@ export default function BiPlanta() {
 
   return (
     <div style={{ background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
-      <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 12, color: C.m }}>Indústria · BI da Planta · Entrada do gado e abate</div>
           <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontWeight: 600 }}>Do produtor ao abate</h1>
