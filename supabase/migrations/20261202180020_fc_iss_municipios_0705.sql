@@ -20,6 +20,9 @@ DECLARE
   v_fc  constant uuid := 'b202b50f-37cb-462e-accf-126869de49f0';
   v_ini constant date := DATE '2026-11-30';
 BEGIN
+  -- conserto-main: pula quando a FC não existe (vagas do banco de testes têm o schema sem as empresas reais; sem isto
+  -- o seed grava/casa dado de empresa inexistente e o check-migration-empresa-real-guarda reprova — main gates vermelho).
+  IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id = v_fc) THEN RETURN; END IF;
   CREATE TEMP TABLE _fc_iss(ibge text, aliq numeric, notas text) ON COMMIT DROP;
   INSERT INTO _fc_iss(ibge, aliq, notas) VALUES
     ('2910727', 5.00, '101'),            -- Eunápolis/BA
