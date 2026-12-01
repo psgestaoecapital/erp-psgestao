@@ -1,7 +1,10 @@
 'use client'
 
+import { Building2 } from 'lucide-react'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import ListagemPagarReceberView from '@/components/financeiro/ListagemPagarReceberView'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 
 export default function Page() {
   const { companyIds } = useCompanyIds()
@@ -16,28 +19,12 @@ export default function Page() {
 
 function SelecioneEmpresa({ titulo }: { titulo: string }) {
   return (
-    <div
-      style={{
-        padding: 32,
-        color: 'rgba(61,35,20,0.7)',
-        background: '#FAF7F2',
-        minHeight: '100vh',
-      }}
-    >
-      <div
-        style={{
-          fontSize: 11,
-          color: 'rgba(61,35,20,0.55)',
-          textTransform: 'uppercase',
-          letterSpacing: 1,
-          marginBottom: 6,
-        }}
-      >
-        {titulo}
-      </div>
-      <div style={{ fontSize: 14 }}>
-        Selecione uma empresa pra ver a listagem (sem modo consolidado/grupo).
-      </div>
-    </div>
+    <PaginaPremium titulo={titulo}>
+      <EstadoVazio
+        titulo="Selecione uma empresa"
+        descricao="Escolha uma empresa no topo para ver a listagem. Esta tela não tem modo consolidado nem de grupo."
+        icone={<Building2 size={28} strokeWidth={1.75} />}
+      />
+    </PaginaPremium>
   )
 }
