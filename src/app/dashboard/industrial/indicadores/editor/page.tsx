@@ -6,6 +6,7 @@
 // global (area_indicadores_mestres) via fn_ind_semear_catalogo. Realizado fica para a F3 (aqui só
 // catálogo + metas). RD-30: desativar é soft-delete; RD-51: nada é inventado, tudo vem do banco.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Lock, Target, Sprout } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
@@ -213,7 +214,7 @@ export default function IndicadoresEditorPage() {
     return (
       <div style={{ background: BG, minHeight: '100vh', padding: 32 }}>
         <div style={{ maxWidth: 560, margin: '40px auto', background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-          <div style={{ fontSize: 30 }}>🔒</div>
+          <div><Lock size={30} color={MUT} aria-hidden /></div>
           <h2 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
           <p style={{ fontSize: 13, color: MUT }}>Você não tem a permissão <b>Ver indicadores</b> nesta empresa. Peça ao gestor master para conceder o acesso na tela de Acessos.</p>
         </div>
@@ -227,7 +228,7 @@ export default function IndicadoresEditorPage() {
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 1040, margin: '0 auto' }}>
         <header style={{ marginBottom: 18 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>🎯 Plano de Indicadores</div>
+          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}><Target size={12} style={{ verticalAlign: '-1px', marginRight: 5 }} aria-hidden />Plano de Indicadores</div>
           <h1 style={{ fontSize: 28, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>{selInfo.nome}</h1>
           <p style={{ fontSize: 13, color: MUT, margin: '4px 0 0' }}>
             Catálogo editável tipo plano de contas. {podeEditar ? 'Você pode editar o catálogo e definir metas.' : 'Você tem acesso somente de leitura.'}
@@ -238,7 +239,7 @@ export default function IndicadoresEditorPage() {
 
         {vazio ? (
           <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-            <div style={{ fontSize: 26 }}>🌱</div>
+            <div><Sprout size={26} color={MUT} aria-hidden /></div>
             <h3 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
             <p style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>Semeie a partir do modelo global de indicadores. Tudo fica editável depois — nada nasce travado.</p>
             {podeEditar
