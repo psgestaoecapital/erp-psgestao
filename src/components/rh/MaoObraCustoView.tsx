@@ -16,8 +16,8 @@ import CustoFolhaSetor from '@/components/inteligencia/CustoFolhaSetor'
 import { Briefcase, Users, Upload, Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/mao-obra'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', GOLD_D = '#A57A15'
-const LINE = '#E7DECF', CREAM = '#F2EBDF', MUT = 'rgba(61,35,20,0.55)', NEU = '#B9A88C'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
+const LINE = 'var(--ps-borda)', CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)', NEU = 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
@@ -151,7 +151,7 @@ export function MaoObraCustoView() {
     const aggSetores = aggLinhas.filter((r) => !ESPECIAL(r.setor)).length
     return (
       <Casca>
-        <div style={{ background: 'rgba(200,148,26,0.08)', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: ESP }}>
+        <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: ESP }}>
           <Briefcase size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />Visão de <b>gestão</b>: custo de mão de obra <b>agregado por setor</b>. O salário por pessoa é dado sensível e fica visível só ao RH.
         </div>
         {aggComps.length === 0 ? (
@@ -171,7 +171,7 @@ export function MaoObraCustoView() {
                 <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Competência</span>
                 <AjudaCampo chave="industrial.mao_obra.competencia" rota={ROTA} />
                 <select value={aggCompSel ?? ''} onChange={(e) => setAggCompSel(e.target.value)}
-                  style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF' }}>
+                  style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }}>
                   {aggComps.map((k) => <option key={k} value={k}>competência {fmtComp(k)}</option>)}
                 </select>
               </div>
@@ -218,7 +218,7 @@ export function MaoObraCustoView() {
 
   return (
     <Casca>
-      {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 }}>{erro}</div>}
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', color: 'var(--ps-vermelho)', padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 }}>{erro}</div>}
 
       {loading ? (
         <Box><span style={{ color: MUT, fontSize: 13 }}>Carregando folha…</span></Box>
@@ -241,7 +241,7 @@ export function MaoObraCustoView() {
               <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Competência</span>
               <AjudaCampo chave="industrial.mao_obra.competencia" rota={ROTA} />
               <select value={compSel ?? ''} onChange={(e) => setCompSel(e.target.value)}
-                style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF' }}>
+                style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }}>
                 {competencias.map((k) => <option key={k} value={k}>competência {fmtComp(k)}</option>)}
               </select>
               <Link href="/dashboard/industrial/folha" style={{ ...btnOutline, textDecoration: 'none', marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Importar / atualizar folha</Link>
@@ -282,7 +282,7 @@ export function MaoObraCustoView() {
                   return (
                     <div key={g.setor} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, overflow: 'hidden' }}>
                       <button onClick={() => setAbertos((s) => ({ ...s, [g.setor]: !aberto }))}
-                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: aberto ? 'rgba(200,148,26,0.07)' : '#FFF', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: aberto ? 'color-mix(in srgb, var(--ps-destaque) 7%, var(--ps-superficie))' : 'var(--ps-superficie)', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
                         <span style={{ fontSize: 13, fontWeight: g.especial ? 700 : 600, color: g.especial ? MUT : ESP, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.especial ? g.setor : g.setor}</span>
                         <span style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap' }}>{g.pessoas.length}p</span>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: g.especial ? NEU : ESP, fontVariantNumeric: 'tabular-nums', minWidth: 104, textAlign: 'right' }}>{brl(g.custo)}</span>
@@ -339,7 +339,7 @@ function Casca({ children }: { children: React.ReactNode }) {
 function Box({ children }: { children: React.ReactNode }) { return <div style={{ ...card, textAlign: 'center', padding: 28 }}>{children}</div> }
 function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boolean; ajuda?: string }) {
   return (
-    <div style={{ background: destaque ? 'rgba(200,148,26,0.08)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+    <div style={{ background: destaque ? 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
         <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{t}</span>
         {ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}
@@ -348,7 +348,7 @@ function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boole
     </div>
   )
 }
-const card: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const th: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOutline: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOutline: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }

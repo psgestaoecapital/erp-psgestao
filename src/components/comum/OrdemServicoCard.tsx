@@ -356,13 +356,16 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   function ligarPecaEstoque(chave: string, p: ProdutoSelecionado | null) {
     setEdItens((pr) => (pr ?? []).map((e) => {
       if (e.chave !== chave) return e
-      if (!p) return { ...e, produto_id: null, produto_nome: null, unidade: null }
+      if (!p) return { ...e, produto_id: null, produto_nome: null, unidade: null, custo_unitario: null }
       const precoVenda = p.preco_venda != null && Number(p.preco_venda) > 0 ? String(p.preco_venda).replace('.', ',') : ''
+      // #ajuste-custo-edicao · mostra o custo já na seleção, com a MESMA prioridade da gravação (preco_custo_medio → preco_custo)
+      const custo = p.preco_custo_medio ?? p.preco_custo ?? null
       return {
         ...e,
         produto_id: p.id,
         produto_nome: p.nome,
         unidade: p.unidade ?? null,
+        custo_unitario: custo != null ? Number(custo) : null,
         descricao: e.descricao.trim() ? e.descricao : p.nome,
         preco: e.preco.trim() ? e.preco : precoVenda,   // sem preço_venda → vazio (aviso); nunca 0
       }
@@ -1188,13 +1191,15 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       {pecaPickerChave === e.chave ? (
                         <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
                           </div>
                           <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
                         </div>
                       ) : e.produto_id ? (
                         <>
                           <span>📦 Estoque: <b style={{ color: C.espresso }}>{e.produto_nome ?? 'vinculado'}</b>{e.unidade ? <span style={{ color: C.espressoL }}> · {e.unidade}</span> : null}</span>
+                          {/* #ajuste-custo-edicao · custo interno já na seleção (mesmo valor que grava em custo_unitario). Nulo → "—". Não vai p/ cliente/NF. */}
+                          <span data-testid={`os-item-ed-custo-${i}`} style={{ color: C.espressoL, display: 'inline-flex', alignItems: 'center' }}>Custo un.: <b style={{ color: C.espresso, marginLeft: 3 }}>{e.custo_unitario != null ? fmtBRL(Number(e.custo_unitario)) : '—'}</b><AjudaCampo chave="os.item_custo" rota="/dashboard/os" /></span>
                           {!e.preco.trim() && (<span style={{ color: C.red }}>⚠ produto sem preço de venda no estoque — informe o valor</span>)}
                           <button type="button" onClick={() => ligarPecaEstoque(e.chave, null)} style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontSize: 11 }}>remover</button>
                           <AjudaCampo chave="oficina.os.peca_estoque" rota="/dashboard/os" />
