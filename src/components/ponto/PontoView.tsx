@@ -670,7 +670,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
           </div>
           {colabs.length === 0 ? (
             <div style={{ padding: 32, textAlign: 'center', fontSize: 'var(--ps-fs-sm)', color: MUT }}>
-              Nenhum colaborador sincronizado ainda. Clique em <b>⟳ Sincronizar</b> acima pra puxar do provider.
+              Nenhum colaborador sincronizado ainda. Clique em <b><RefreshCw size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Sincronizar</b> acima pra puxar do provider.
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
