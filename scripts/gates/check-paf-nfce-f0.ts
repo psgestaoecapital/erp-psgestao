@@ -23,7 +23,7 @@ ok(/ADD COLUMN IF NOT EXISTS sc_vinculada_sat\s+boolean NOT NULL DEFAULT false/.
 
 // 3) trava: SC + credenciamento + vínculo
 const fn = mig.slice(mig.indexOf('FUNCTION public.fn_paf_nfce_producao_bloqueada'), mig.indexOf('$fn$;', mig.indexOf('fn_paf_nfce_producao_bloqueada')))
-ok(/uf_fiscal.*<> 'SC'.*THEN false/s.test(fn), '3) fora de SC nunca bloqueia')
+ok(/uf_fiscal[\s\S]*<> 'SC'[\s\S]*THEN false/.test(fn), '3) fora de SC nunca bloqueia')
 ok(/numero_credenciamento FROM public\.paf_desenvolvedora WHERE id = 1\) IS NOT NULL/.test(fn) && /sc_vinculada_sat FROM public\.erp_fiscal_provider_config/.test(fn), '3) SC exige credenciamento + vínculo')
 ok(/ELSE true\s*END/.test(fn), '3) sem as duas condições → bloqueia (true)')
 
