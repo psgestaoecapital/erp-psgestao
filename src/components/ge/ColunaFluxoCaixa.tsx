@@ -36,10 +36,10 @@ export default function ColunaFluxoCaixa({ companyId }: { companyId: string }) {
   if (!data || data.sem_plano) return null
 
   const go = () => data.rota_acao && router.push(data.rota_acao)
-  const corHero = data.kpi_principal?.positivo ? '#3B6D11' : '#A32D2D'
+  const corHero = data.kpi_principal?.positivo ? 'var(--ps-verde, #3B6D11)' : 'var(--ps-vermelho, #A32D2D)'
 
   return (
-    <div style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }} onClick={go} role="link" tabIndex={0}
+    <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }} onClick={go} role="link" tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go() } }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
@@ -72,7 +72,7 @@ export default function ColunaFluxoCaixa({ companyId }: { companyId: string }) {
               {data.kpis_secundarios.map((k, i) => (
                 <div key={`${k.label}-${i}`} style={{ background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, transparent)', borderRadius: 6, padding: 8 }}>
                   <div style={{ fontSize: 9, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 2 }}>{k.label}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: k.critico ? '#A32D2D' : 'var(--ps-estrutura, #3D2314)', fontVariantNumeric: 'tabular-nums' }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: k.critico ? 'var(--ps-vermelho, #A32D2D)' : 'var(--ps-estrutura, #3D2314)', fontVariantNumeric: 'tabular-nums' }}>
                     {k.valor_formatado ?? k.valor}
                     {k.critico && <AlertCircle size={11} style={{ marginLeft: 4, verticalAlign: 'middle' }} aria-hidden />}
                   </div>
@@ -103,11 +103,12 @@ function Sparkline({ pontos, positivo }: { pontos: Array<{ data: string; saldo: 
   const stepX = w / (pontos.length - 1)
   const norm = (v: number) => h - ((v - min) / range) * h
   const path = pontos.map((p, i) => `${i === 0 ? 'M' : 'L'} ${(i * stepX).toFixed(2)} ${norm(p.saldo).toFixed(2)}`).join(' ')
-  const stroke = positivo ? '#3B6D11' : '#C8941A'
+  // var() resolve só em propriedade CSS (style), não em atributo de apresentação do SVG (fill="…"/stroke="…").
+  const stroke = positivo ? 'var(--ps-verde, #3B6D11)' : 'var(--ps-destaque, #C8941A)'
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" width="100%" height={h} aria-hidden>
-      <path d={`${path} L ${w} ${h} L 0 ${h} Z`} fill={stroke} fillOpacity={0.08} />
-      <path d={path} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={`${path} L ${w} ${h} L 0 ${h} Z`} fillOpacity={0.08} style={{ fill: stroke }} />
+      <path d={path} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" style={{ fill: 'none', stroke }} />
     </svg>
   )
 }
