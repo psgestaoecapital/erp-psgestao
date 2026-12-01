@@ -148,7 +148,7 @@ export default function CalendarioPage() {
             <div className="inline-flex w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-borda)] p-0.5" role="radiogroup">
               {(["semana", "mes"] as Visao[]).map((v) => (
                 <button key={v} role="radio" aria-checked={visao === v} onClick={() => { setVisao(v); setDiaSel(ref); }} data-testid={`calendario-visao-${v}`}
-                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-white" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
+                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
               ))}
             </div>
           </div>
@@ -243,7 +243,7 @@ export default function CalendarioPage() {
                       const lista = porDia[d] ?? [];
                       const fora = d.slice(0, 7) !== ref.slice(0, 7);
                       return (
-                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-white" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
+                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
                           {Number(d.slice(8, 10))}
                           <span className="mt-0.5 flex h-1.5 gap-0.5">{lista.slice(0, 3).map((p) => <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${PONTO[p.status]}`} />)}</span>
                         </button>
