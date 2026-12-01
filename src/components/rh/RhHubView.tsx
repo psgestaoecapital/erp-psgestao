@@ -15,6 +15,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { parseNumBR } from '@/lib/num'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap, Link2, Users, Inbox, Truck, Lock, type LucideIcon } from 'lucide-react'
 
 // ROTA = chave de rota da AJUDA (RD-95): as chaves desta View ficam em erp_ajuda_campo sob este rota, igual às
 // outras Views extraídas que mantêm a própria ROTA (ex.: MaoObraCustoView). NÃO é a URL de navegação (a View
@@ -224,12 +225,12 @@ export function RhHubView() {
   useEffect(() => { if (sub === 'remun') void carregarRv() }, [sub, carregarRv])
 
   const subcards = useMemo(() => ([
-    { key: 'quadro' as SubKey, icone: '📋', nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
-    { key: 'remun' as SubKey, icone: '📈', nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
-    { key: 'folha' as SubKey, icone: '💰', nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
-    { key: 'ponto' as SubKey, icone: '⏱️', nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
-    { key: 'indic' as SubKey, icone: '📊', nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
-    { key: 'nr' as SubKey, icone: '🎓', nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'quadro' as SubKey, Icone: ClipboardList as LucideIcon, nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
+    { key: 'remun' as SubKey, Icone: TrendingUp as LucideIcon, nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
+    { key: 'folha' as SubKey, Icone: Wallet as LucideIcon, nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
+    { key: 'ponto' as SubKey, Icone: Clock as LucideIcon, nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
+    { key: 'indic' as SubKey, Icone: BarChart3 as LucideIcon, nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'nr' as SubKey, Icone: GraduationCap as LucideIcon, nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
   ]), [counts])
 
   function clicarSub(sc: (typeof subcards)[number]) {
@@ -264,7 +265,7 @@ export function RhHubView() {
     <div style={{ padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>👥 Inteligência · Industrial</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Users size={13} aria-hidden /> Inteligência · Industrial</div>
           <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Recursos Humanos</h1>
           <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, margin: '4px 0 0' }}>
             Planejamento de lotação e remuneração variável × folha realizada. Folha e Ponto abrem as telas existentes.
@@ -280,10 +281,10 @@ export function RhHubView() {
                 <button type="button" onClick={() => clicarSub(sc)} disabled={sc.tipo === 'breve'}
                   style={{ width: '100%', textAlign: 'left', background: ativo ? GOLDBG : WHITE, border: `1px solid ${ativo ? GOLD : LINE}`, borderRadius: 12,
                     padding: '12px 14px', cursor: sc.tipo === 'breve' ? 'default' : 'pointer', opacity: sc.tipo === 'breve' ? 0.6 : 1, color: ESP }}>
-                  <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', marginBottom: 4 }}>{sc.icone}</div>
+                  <div style={{ marginBottom: 4, color: ESP }}><sc.Icone size={20} aria-hidden /></div>
                   <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}>{sc.nome}</div>
-                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600 }}>
-                    {sc.tipo === 'link' && sc.aceso ? '🔗 ' : ''}{sc.badge}
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {sc.tipo === 'link' && sc.aceso ? <Link2 size={12} aria-hidden /> : null}{sc.badge}
                   </div>
                 </button>
                 <span style={{ position: 'absolute', top: 8, right: 8 }}><AjudaCampo chave={sc.aj} rota={ROTA} /></span>
@@ -298,7 +299,7 @@ export function RhHubView() {
           : erro ? <div style={{ background: REDBG, border: `0.5px solid ${RED}`, color: RED, padding: '10px 14px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)' }}>{erro}</div>
           : (quadro?.kpis.postos_ativos ?? 0) === 0 ? (
             <div style={{ background: WHITE, border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-              <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', marginBottom: 8 }}>🗂️</div>
+              <div style={{ marginBottom: 8, color: MUT }}><Inbox size={34} aria-hidden /></div>
               <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, marginBottom: 4 }}>Quadro aguardando importação</div>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, maxWidth: 520, margin: '0 auto' }}>
                 Os postos ainda não foram importados. Rode a importação da planilha de lotação (perfil RH/sócio) —
@@ -321,7 +322,7 @@ export function RhHubView() {
                   </div>
                 ))}
               </div>
-              {!quadro!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12 }}>🔒 Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+              {!quadro!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
               {porSetor.map(([setor, linhas]) => (
                 <div key={setor} style={{ marginBottom: 16 }}>
                   <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GOLD, marginBottom: 6 }}>{setor} · {linhas.length} posto(s)</div>
@@ -377,7 +378,7 @@ export function RhHubView() {
               <button type="button" onClick={exportarRv} disabled={!rv?.lista?.length}
                 style={{ background: WHITE, color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>⬇ Exportar</button>
               {compFechada ? (
-                <span style={{ marginLeft: 'auto', background: LOCKBG, color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700 }}>🔒 Competência fechada · enviada à folha (GE)</span>
+                <span style={{ marginLeft: 'auto', background: LOCKBG, color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Competência fechada · enviada à folha (GE)</span>
               ) : (
                 <button type="button" onClick={() => void fecharCompetencia()} disabled={fechando || !rv?.lista?.length}
                   style={{ marginLeft: 'auto', background: REDDARK, color: WHITE, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>
@@ -391,7 +392,7 @@ export function RhHubView() {
             {rvLoading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
             : (rv?.lista?.length ?? 0) === 0 ? (
               <div style={{ background: WHITE, border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-                <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', marginBottom: 8 }}>🚚</div>
+                <div style={{ marginBottom: 8, color: MUT }}><Truck size={34} aria-hidden /></div>
                 <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, marginBottom: 4 }}>Nenhum motorista no plano ainda</div>
                 <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, maxWidth: 520, margin: '0 auto' }}>
                   Clique em <strong>Participantes</strong> para incluir os motoristas/ajudantes no plano. Depois use
@@ -413,7 +414,7 @@ export function RhHubView() {
                     </div>
                   ))}
                 </div>
-                {!rv!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12 }}>🔒 Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+                {!rv!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
                   {rv!.lista.map((r) => (
                     <div key={r.funcionario_id} style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
