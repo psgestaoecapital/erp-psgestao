@@ -10,7 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -244,6 +244,9 @@ export default function AprovacaoPage() {
                             <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoLembrete(j, links[j.id])}</div>
                             <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
                               <button onClick={() => void copiarLembrete(textoLembrete(j, links[j.id]))} style={btnLink} data-testid={`aprovacao-lembrete-copiar-${j.id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar lembrete</button>
+                              {/* Abrir no WhatsApp: wa.me text-share oficial (sem número) abre o WhatsApp com o lembrete pronto
+                                  e o gestor escolhe o contato do cliente — "copiar ou abrir" sem copiar/colar à mão (fatia c). */}
+                              <a href={`https://wa.me/?text=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-whatsapp-${j.id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
                               <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
                               <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
                             </div>
