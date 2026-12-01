@@ -93,14 +93,14 @@ export function TabelaRankingBI<T>({
     } catch { /* sem download disponível */ }
   }
 
-  const cabCor = 'var(--ps-texto-suave, #6B5D50)'
+  const cabCor = 'var(--ps-texto-suave)'
   const alinhar = (a?: 'inicio' | 'fim'): 'left' | 'right' => (a === 'fim' ? 'right' : 'left')
 
   return (
     <div
       style={{
-        background: 'var(--ps-superficie, #FFFFFF)',
-        border: '1px solid var(--ps-borda, #ECE7E1)',
+        background: 'var(--ps-superficie)',
+        border: '1px solid var(--ps-borda)',
         borderRadius: 'var(--ps-raio-cartao, 12px)',
         padding: 'var(--ps-space-4, 16px)',
         boxShadow: 'var(--ps-sombra, 0 1px 3px rgba(42,30,22,0.08))',
@@ -111,14 +111,14 @@ export function TabelaRankingBI<T>({
         <div className="flex items-center justify-between" style={{ gap: 'var(--ps-space-2, 8px)', marginBottom: 'var(--ps-space-3, 12px)' }}>
           <div className="flex items-center gap-1" style={{ minWidth: 0 }}>
             {titulo ? (
-              <span style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>{titulo}</span>
+              <span style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: 'var(--ps-texto)' }}>{titulo}</span>
             ) : null}
             {ajudaChave ? <AjudaCampo chave={ajudaChave} rota={ajudaRota} /> : null}
           </div>
           {nomeCSV ? (
             <button
               type="button" onClick={exportarCSV} aria-label="Exportar CSV" className="inline-flex items-center"
-              style={{ gap: 'var(--ps-space-1, 4px)', padding: '5px 10px', minHeight: 32, borderRadius: 'var(--ps-raio-campo, 8px)', border: '1px solid var(--ps-borda, #ECE7E1)', background: 'var(--ps-superficie, #FFFFFF)', color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+              style={{ gap: 'var(--ps-space-1, 4px)', padding: '5px 10px', minHeight: 32, borderRadius: 'var(--ps-raio-campo, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
               <Download size={14} strokeWidth={2} aria-hidden /> CSV
             </button>
@@ -138,7 +138,7 @@ export function TabelaRankingBI<T>({
                   const Icone = !ativo ? ChevronsUpDown : ord?.dir === 'asc' ? ArrowUp : ArrowDown
                   const podeOrdenar = col.ordenavel !== false
                   return (
-                    <th key={col.chave} style={{ textAlign: alinhar(col.alinhar), padding: '8px 10px', borderBottom: '1px solid var(--ps-borda, #ECE7E1)', color: cabCor, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    <th key={col.chave} style={{ textAlign: alinhar(col.alinhar), padding: '8px 10px', borderBottom: '1px solid var(--ps-borda)', color: cabCor, fontWeight: 600, whiteSpace: 'nowrap' }}>
                       <span className="inline-flex items-center gap-1" style={{ justifyContent: col.alinhar === 'fim' ? 'flex-end' : 'flex-start' }}>
                         {podeOrdenar ? (
                           <button type="button" onClick={() => clicarCabecalho(col)} className="inline-flex items-center gap-1" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', font: 'inherit', padding: 0 }} aria-label={`Ordenar por ${col.rotulo}`}>
@@ -161,7 +161,7 @@ export function TabelaRankingBI<T>({
                     const total = col.participacao ? totais[col.chave] : 0
                     const part = col.participacao && total && typeof bruto === 'number' ? (100 * bruto / total) : null
                     return (
-                      <td key={col.chave} style={{ textAlign: alinhar(col.alinhar), padding: '8px 10px', borderBottom: '1px solid var(--ps-borda, #ECE7E1)', color: 'var(--ps-texto, #2A1E16)', whiteSpace: 'nowrap' }}>
+                      <td key={col.chave} style={{ textAlign: alinhar(col.alinhar), padding: '8px 10px', borderBottom: '1px solid var(--ps-borda)', color: 'var(--ps-texto)', whiteSpace: 'nowrap' }}>
                         {col.formatar ? col.formatar(linha) : (bruto ?? '—')}
                         {part != null ? <span style={{ color: cabCor, fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 6 }}>{part.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span> : null}
                       </td>
@@ -177,7 +177,7 @@ export function TabelaRankingBI<T>({
       {temMais ? (
         <button
           type="button" onClick={() => setVerTodos((v) => !v)}
-          style={{ marginTop: 'var(--ps-space-2, 8px)', padding: '5px 10px', minHeight: 32, borderRadius: 'var(--ps-raio-campo, 8px)', border: '1px solid var(--ps-borda, #ECE7E1)', background: 'var(--ps-superficie, #FFFFFF)', color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer' }}
+          style={{ marginTop: 'var(--ps-space-2, 8px)', padding: '5px 10px', minHeight: 32, borderRadius: 'var(--ps-raio-campo, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer' }}
         >
           {verTodos ? 'Ver menos' : `Ver todos (${ordenados.length})`}
         </button>
