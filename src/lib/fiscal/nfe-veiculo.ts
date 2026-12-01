@@ -328,6 +328,8 @@ export interface ItemVeiculoEntradaMontado {
   item: NFeProdutoItem
   observacoes: string
   naturezaOperacao: string
+  // #6890 · totais da reforma (IBS/CBS) da entrada, para o build agregar no total da NF-e (igual à venda).
+  ibsCbsTotais?: { baseCalculo: number; cbsValor: number; ibsUfValor: number; ibsMunValor: number; ibsValor: number }
   avisos: string[]
 }
 
@@ -374,12 +376,30 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
     avisos.push('PIS/COFINS da entrada não configurados no perfil fiscal (CST) — a nota usa o padrão tributável (01); confirme a tributação da entrada com o contador.')
   }
 
+  // #6890 · grupo IBS/CBS (reforma) da ENTRADA — ESPELHA a venda: valores de teste 2026 pela base, CST + cClassTrib da
+  // operação do perfil. GRUPO COMPLETO OU NADA: sem os dois (CST e cClassTrib) a nota sai sem reforma + aviso (nunca
+  // classificação sem CST). Sem isto a SEFAZ rejeita a entrada com "IBS/CBS não informado".
+  const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
+  const ibsUfValor = round2(valor * IBS_UF_ALIQUOTA_TESTE_2026 / 100)
+  const ibsMunValor = round2(valor * IBS_MUN_ALIQUOTA_TESTE_2026 / 100)
+  const ibsValor = round2(ibsUfValor + ibsMunValor)
+  const temIbsCbs = !!op.ibsCbsCst && !!op.ibsCbsCClassTrib
+  if (!temIbsCbs) avisos.push('Perfil sem IBS/CBS (CST + cClassTrib) na operação de entrada — a nota sai sem o grupo da reforma.')
+
   const item: NFeProdutoItem = {
     codigo: d.veiculo.placa || d.veiculo.chassi,
     descricao: nomeVeic || 'Veículo',
     ncm, cfop, unidade: 'UN', quantidade: 1, valorUnitario: valor, valorTotal: valor,
     origem: '0', icms,
     ...pisCofinsDoPerfil(op),
+    ...(temIbsCbs ? {
+      ibsCbs: {
+        cst: op.ibsCbsCst as string, cClassTrib: op.ibsCbsCClassTrib as string, baseCalculo: valor,
+        cbsAliquota: CBS_ALIQUOTA_TESTE_2026, cbsValor,
+        ibsUfAliquota: IBS_UF_ALIQUOTA_TESTE_2026, ibsUfValor,
+        ibsMunAliquota: IBS_MUN_ALIQUOTA_TESTE_2026, ibsMunValor, ibsValorTotal: ibsValor,
+      },
+    } : {}),
     ...(d.perfil.veicprodObrigatorioUsado ? { veiculo } : {}),
   }
 
@@ -387,6 +407,7 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
     item,
     observacoes: infComplementarVeiculo(d.veiculo, op.infComplementar, fraseReducaoBaseIcms(cst, op.reducaoBasePct)),
     naturezaOperacao: natureza,
+    ibsCbsTotais: { baseCalculo: temIbsCbs ? valor : 0, cbsValor: temIbsCbs ? cbsValor : 0, ibsUfValor: temIbsCbs ? ibsUfValor : 0, ibsMunValor: temIbsCbs ? ibsMunValor : 0, ibsValor: temIbsCbs ? ibsValor : 0 },
     avisos,
   }
 }
