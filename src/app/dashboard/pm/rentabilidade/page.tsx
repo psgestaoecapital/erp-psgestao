@@ -1,5 +1,5 @@
 'use client'
-// RENTABILIDADE POR CLIENTE (P&M) — Z2 margem completa por cliente (tarefa 04/06, Blueprint P&M §3/§6).
+// RENTABILIDADE POR CLIENTE (P&M) — Z2 margem completa por cliente (tarefa 04/06) + semáforo da margem vs meta (05/06).
 // Mostra, por cliente, a MARGEM COMPLETA do período: receita − custo direto (horas medidas × custo/hora real da
 // folha) − despesas indiretas da GE rateadas. É a rentabilidade real do cliente, não só a base das indiretas (RD-38).
 // Somente leitura: consome a RPC fn_pm_rentabilidade_cliente (guarda de margem, SECURITY DEFINER). Escopo por
@@ -19,8 +19,17 @@ import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 
 const ROTA = '/dashboard/pm/rentabilidade'
 const TEXTM = 'var(--ps-texto-suave)'
-const VERDE = 'var(--ps-verde)'; const VERMELHO = 'var(--ps-vermelho)'
+const VERDE = 'var(--ps-verde)'; const VERMELHO = 'var(--ps-vermelho)'; const AMARELO = 'var(--ps-amarelo)'
 const FONTE_EIXO = 12 // SVG do recharts precisa de número; não é texto de tela.
+
+// Semáforo da margem vs meta (Z2 item 05): meta de margem padrão da carteira; abaixo dela o cliente entra no alerta.
+const META_MARGEM_PCT = 30
+type Sinal = 'verde' | 'amarelo' | 'vermelho'
+// verde ≥ meta; amarelo até 10 pontos abaixo da meta; vermelho abaixo disso.
+const sinalMargem = (margemPct: number): Sinal =>
+  margemPct >= META_MARGEM_PCT ? 'verde' : margemPct >= META_MARGEM_PCT - 10 ? 'amarelo' : 'vermelho'
+const COR_SINAL: Record<Sinal, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO }
+const ROTULO_SINAL: Record<Sinal, string> = { verde: 'Na meta', amarelo: 'Perto da meta', vermelho: 'Abaixo da meta' }
 
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
@@ -94,7 +103,8 @@ export default function RentabilidadePage() {
     const receita = clientes.reduce((s, c) => s + (c.receita ?? 0), 0)
     const margem = clientes.reduce((s, c) => s + (c.margem ?? 0), 0)
     const margemMediaPct = receita > 0 ? (margem / receita) * 100 : 0
-    return { receita, margem, margemMediaPct }
+    const abaixoMeta = clientes.filter(c => (c.margem_pct ?? 0) < META_MARGEM_PCT).length
+    return { receita, margem, margemMediaPct, abaixoMeta }
   }, [clientes])
 
   const ordenados = useMemo(() => {
@@ -117,7 +127,15 @@ export default function RentabilidadePage() {
     { chave: 'custo_direto', titulo: 'Custo direto', ajudaChave: 'pm.rentab.custo_direto', alinhar: 'fim', render: (c) => brl(c.custo_direto) },
     { chave: 'indiretas', titulo: 'Indiretas rateadas', ajudaChave: 'pm.rentab.indiretas_rateadas', alinhar: 'fim', render: (c) => brl(c.indiretas) },
     { chave: 'margem', titulo: 'Margem (R$)', ajudaChave: 'pm.rentab.margem', alinhar: 'fim', render: (c) => <strong style={{ color: c.margem < 0 ? VERMELHO : VERDE }}>{brl(c.margem)}</strong> },
-    { chave: 'margem_pct', titulo: 'Margem %', ajudaChave: 'pm.rentab.margem_pct', alinhar: 'fim', render: (c) => <span style={{ color: c.margem_pct < 0 ? VERMELHO : VERDE }}>{pct(c.margem_pct)}</span> },
+    { chave: 'margem_pct', titulo: 'Margem %', ajudaChave: 'pm.rentab.margem_pct', alinhar: 'fim', render: (c) => {
+      const s = sinalMargem(c.margem_pct ?? 0)
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, color: COR_SINAL[s] }} title={ROTULO_SINAL[s]}>
+          <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: COR_SINAL[s], display: 'inline-block' }} />
+          {pct(c.margem_pct)}
+        </span>
+      )
+    } },
   ]
 
   const label: CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4 }
@@ -131,7 +149,7 @@ export default function RentabilidadePage() {
   return (
     <PaginaPremium
       titulo="Rentabilidade por cliente"
-      subtitulo="Margem real de cada cliente no período: receita menos o custo direto das horas e menos as despesas indiretas da empresa rateadas. A visão por serviço entra num próximo passo."
+      subtitulo={`Margem real de cada cliente no período: receita menos o custo direto das horas e menos as despesas indiretas da empresa rateadas. O semáforo compara a margem % com a meta da carteira (${META_MARGEM_PCT}%): verde na meta, amarelo até 10 pontos abaixo, vermelho abaixo disso.`}
     >
       {/* Filtros */}
       <div className="flex flex-wrap items-end" style={{ gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-4)' }}>
@@ -179,6 +197,11 @@ export default function RentabilidadePage() {
                 valor: <span style={{ color: totais.margemMediaPct < 0 ? VERMELHO : VERDE }}>{pct(totais.margemMediaPct)}</span>,
                 ajudaChave: 'pm.rentab.margem_media',
               },
+              {
+                rotulo: `Clientes abaixo da meta (${META_MARGEM_PCT}%)`,
+                valor: <span style={{ color: totais.abaixoMeta > 0 ? VERMELHO : VERDE }}>{totais.abaixoMeta}</span>,
+                ajudaChave: 'pm.rentab.abaixo_meta',
+              },
             ]}
           />
 
@@ -198,7 +221,7 @@ export default function RentabilidadePage() {
                       <YAxis type="category" dataKey="nome" width={150} tick={{ fontSize: FONTE_EIXO }} />
                       <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)}%`, 'Margem']} />
                       <Bar dataKey="valor" radius={[0, 4, 4, 0]}>
-                        {grafico.map((g, i) => <Cell key={i} fill={g.valor < 0 ? VERMELHO : VERDE} />)}
+                        {grafico.map((g, i) => <Cell key={i} fill={COR_SINAL[sinalMargem(g.valor)]} />)}
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
