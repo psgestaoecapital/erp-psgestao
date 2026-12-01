@@ -34,9 +34,12 @@ const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie)
 const RED = 'var(--ps-vermelho)'
 const RED_TINT = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
 const DOURADO_TINT = 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)'
+const SUP = 'var(--ps-superficie)'
+const CREMA = 'color-mix(in srgb, var(--ps-destaque) 6%, var(--ps-superficie))' // tinta dourada clara (hover/selecionado)
+const CREMA_MUTE = 'color-mix(in srgb, var(--ps-texto-suave) 8%, var(--ps-superficie))' // linha inativa
 const OVERLAY = 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)'
-// Azul de destaque (#2F5AA8) segue cravado por ora: a marca PS ainda não tem token azul (--ps-azul);
-// entra na fatia de design de status que define o token no ui_padrao_tela (mesmo pendente da Agenda/Calendário).
+// Ações secundárias (entrar na reunião / ver na agenda / editar) usam o token de destaque da marca
+// (--ps-destaque, DOURADO). A marca PS não tem token azul; RD-106 exige cor só por token.
 const TIPO_FUNIL = 'leads'
 
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -596,7 +599,7 @@ export default function LeadsPage() {
                               </button>
                               {reunioesMap[l.id]?.link && (
                                 <a href={reunioesMap[l.id]!.link!} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: '#2F5AA8', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><Play size={10} aria-hidden /> entrar</a>
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: DOURADO, borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><Play size={10} aria-hidden /> entrar</a>
                               )}
                               {reunioesMap[l.id]?.local && <span style={{ color: TEXTM }}>· {reunioesMap[l.id]!.local}</span>}
                             </div>
@@ -627,7 +630,7 @@ export default function LeadsPage() {
                             const aprovada = propMap[l.id]!.some((p) => p.status === 'aprovada')
                             return (
                               <button onClick={(e) => { e.stopPropagation(); void proposta(l) }} disabled={busy} title="Abrir proposta vinculada"
-                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? GREEN_TINT : '#FBF6EA', cursor: 'pointer', color: ESPRESSO, fontSize: 'var(--ps-fs-xs, 12px)' }}>
+                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? GREEN_TINT : CREMA, cursor: 'pointer', color: ESPRESSO, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                                 <FileText size={13} aria-hidden style={{ flexShrink: 0 }} />
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
                                 <span style={{ color: aprovada ? GREEN : DOURADO, fontWeight: 700, marginLeft: 'auto', whiteSpace: 'nowrap' }}>{n > 1 ? `+${n - 1}` : brl(Number(p0.valor_total ?? 0))}</span>
@@ -655,7 +658,7 @@ export default function LeadsPage() {
                               {ct
                                 ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={13} aria-hidden /> Ver contrato · {situacaoContrato(ct.status)}</button>
                                 : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={13} aria-hidden /> Solicitar contrato</button>}
-                              <button onClick={() => setEditando(l)} style={chip('#2F5AA8')}><Pencil size={13} aria-hidden /> Editar</button>
+                              <button onClick={() => setEditando(l)} style={chip(DOURADO)}><Pencil size={13} aria-hidden /> Editar</button>
                               <button onClick={() => setMenuLead(menuLead === l.id ? null : l.id)} title="Mais ações" style={{ ...chip(TEXTM), fontWeight: 700 }}>⋯</button>
                               {menuLead === l.id && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', width: '100%', marginTop: 2 }}>
@@ -685,7 +688,7 @@ export default function LeadsPage() {
               <div style={{ position: 'relative' }}>
                 <input style={{ ...inp, width: '100%' }} value={cliTermo || form.empresa} onChange={(e) => onCliTermo(e.target.value)} placeholder="Buscar cliente da GE ou digitar novo" data-testid="lead-cliente-busca" />
                 {(cliSug.length > 0 || cliBuscando || (cliTermo.trim().length >= 2 && !form.erp_cliente_id)) && (
-                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie, #FFFFFF)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: '0 6px 16px rgba(61,35,20,.12)', maxHeight: 200, overflowY: 'auto' }}>
+                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie, #FFFFFF)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
                     {cliBuscando && <div style={{ padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Buscando…</div>}
                     {cliSug.map((c) => (
                       <button key={c.id} type="button" onMouseDown={(e) => { e.preventDefault(); void escolherCliente(c) }}
@@ -952,7 +955,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
             return (
               <div key={e.id} draggable onDragStart={() => setDrag(e.id)} onDragEnd={() => setDrag(null)}
                 onDragOver={(ev) => ev.preventDefault()} onDrop={() => void soltarSobre(e)}
-                style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? '#FBF6EA' : '#fff' }}>
+                style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? CREMA : SUP }}>
                 <span title="Arraste para reordenar" style={{ cursor: 'grab', color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)' }}>⋮⋮</span>
                 <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie, #FFFFFF)', padding: 0, cursor: 'pointer' }} title="Cor" />
                 <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }} />
@@ -1053,7 +1056,7 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
           {rows.map((o) => {
             const n = contagem(o.chave)
             return (
-              <div key={o.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: o.ativo ? '#fff' : '#F6F1E8' }}>
+              <div key={o.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: o.ativo ? SUP : CREMA_MUTE }}>
                 <input value={o.nome} onChange={(ev) => patch(o.id, { nome: ev.target.value })} onBlur={() => void salvar(o)} style={{ ...inp, minHeight: 34 }} />
                 <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
                 <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} title={o.ativo ? 'Desativar' : 'Ativar'} style={{ ...btnSec, minHeight: 34, color: o.ativo ? GREEN : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
@@ -1095,7 +1098,7 @@ function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: 
           {info?.link && (
             <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: GREEN, color: 'var(--ps-contraste)', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
           )}
-          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#2F5AA8', color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
+          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: DOURADO, color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
           <button onClick={onReagendar} style={btnGhost}>Reagendar</button>
         </div>
         {!info?.link && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 10 }}>Sem link de reunião. Use &quot;Reagendar&quot; para adicionar o link do Meet/Zoom.</div>}
