@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { FileUp, Sparkles } from 'lucide-react'
 
 const C = { espresso: '#3D2314', espressoM: '#6B5D4F', espressoD: '#9C8E80', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF', danger: '#B4452F' }
 
@@ -477,14 +478,16 @@ export default function ContratosModelosPanel({ companyId }: { companyId: string
                 onChange={(e) => { const fl = e.target.files?.[0]; if (fl) void extrairTextoDoArquivo(fl) }}
               />
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={extraindoPdf} style={{ ...btnSec, cursor: extraindoPdf ? 'wait' : 'pointer' }}>
-                  {extraindoPdf ? 'Lendo o arquivo…' : '📄 Subir modelo (PDF ou Word)'}
+                <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={extraindoPdf} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: extraindoPdf ? 'wait' : 'pointer' }}>
+                  <FileUp size={15} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0 }} />
+                  {extraindoPdf ? 'Lendo o arquivo…' : 'Subir modelo (PDF ou Word)'}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.subir_arquivo" /></span>
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <button type="button" onClick={() => void sugerirCamposIA()} disabled={sugerindoIA} style={{ ...btnSec, borderColor: C.gold, cursor: sugerindoIA ? 'wait' : 'pointer' }}>
-                  {sugerindoIA ? 'Analisando o texto…' : '✨ Sugerir campos com IA'}
+                <button type="button" onClick={() => void sugerirCamposIA()} disabled={sugerindoIA} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: C.gold, cursor: sugerindoIA ? 'wait' : 'pointer' }}>
+                  <Sparkles size={15} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0 }} />
+                  {sugerindoIA ? 'Analisando o texto…' : 'Sugerir campos com IA'}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.sugerir_ia" /></span>
               </span>
