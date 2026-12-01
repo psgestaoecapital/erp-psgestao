@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
@@ -218,7 +219,7 @@ export function QuadroPessoalView() {
           </label>
           {pode && <button style={btnGold} onClick={() => void salvarParam()}>Salvar parâmetros</button>}
         </div>
-        {!pode && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10 }}>🔒 Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
+        {!pode && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
       </div>
 
       {/* Abas */}
@@ -282,7 +283,7 @@ export function QuadroPessoalView() {
         </div>
       ) : (
         <div style={card}>
-          {!custoPor?.pode_detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 10 }}>🔒 Grupos com menos de 3 pessoas aparecem somados em “Apoio (menos de 3 pessoas)” (LGPD).</div>}
+          {!custoPor?.pode_detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Grupos com menos de 3 pessoas aparecem somados em “Apoio (menos de 3 pessoas)” (LGPD).</div>}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
               <thead style={{ background: BG }}>
@@ -364,9 +365,9 @@ function LinhaPessoa({ p, pode, cargos, setores, onSalvar, onRemover, jornada, o
         {pode && <button style={{ ...btnOut, padding: '3px 8px', fontSize: 'var(--ps-fs-xs)', marginLeft: 6 }} onClick={onEditarJornada}>{jornada ? 'Editar' : 'Definir'}</button>}
       </td>
       <td style={td}>{pode ? <input style={{ ...inp, minWidth: 90 }} inputMode="decimal" value={sal} onChange={(e) => setSal(e.target.value)} /> : brl(p.salario)}</td>
-      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pode ? brl(p.custo_mensal) : '🔒'}</td>
+      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pode ? brl(p.custo_mensal) : <Lock size={13} aria-label="Restrito (LGPD)" style={{ color: MUT }} />}</td>
       <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: GOLD, fontWeight: 700 }}>
-        {pode ? brl(p.custo_hora) : '🔒'}
+        {pode ? brl(p.custo_hora) : <Lock size={13} aria-label="Restrito (LGPD)" style={{ color: MUT }} />}
         {pode && mudou && <button style={{ ...btnGold, padding: '4px 8px', fontSize: 'var(--ps-fs-xs)', marginLeft: 6 }} onClick={() => onSalvar(p.cpf ?? '', { cargo_id: cargo, setor_id: setor, supervisor_nome: sup, salario_base: sal, matricula: p.matricula ?? '' })}>Salvar</button>}
       </td>
       {pode && (

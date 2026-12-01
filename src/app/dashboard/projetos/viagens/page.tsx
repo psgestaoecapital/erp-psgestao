@@ -16,12 +16,15 @@ import { AssinaturaAcerto } from './AssinaturaAcerto'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { IndicadoresViagem } from './IndicadoresViagem'
 import { PreviaFechamento } from './PreviaFechamento'
-import { precoLitro, resumoTexto, validarKm, validarLancamento, type LancamentoForm } from '@/lib/viagem/tela'
+import { precoLitro, resumoTexto, validarKm, validarLancamento, rotuloTipoDespesa, TIPOS_DESPESA_OPCOES, type LancamentoForm } from '@/lib/viagem/tela'
 import { RelatorioViagens } from './RelatorioViagens'
 
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
 type Viagem = { id: string; numero: number; colaborador_nome: string; obra_id: string; periodo_inicio: string; periodo_fim: string; adiantamento: number; status: string; km_inicial: number | null; km_final: number | null; placa: string | null; origem: string | null; destino: string | null; funcionario_id: string | null; observacao: string | null }
-type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null }
+type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null; tipo_despesa: string | null; rateio: boolean }
+// #viagem-rateio: obra do rateio da viagem (erp_viagem_obra) — a viagem atende várias obras e cada despesa "rateada"
+// se divide pelos pesos. Critério km/dias/percentual (percentual soma 100). Cupom não-rateado vai direto para a obra dele.
+type RateioObra = { obra_id: string; peso: string }
 type Resumo = { total: number; adiantamento: number; pago_colaborador: number; saldo: number; km_rodado: number | null; custo_km: number | null; litros: number | null; media_km_l: number | null }
 type Obra = { id: string; numero: string; nome: string }
 type Cat = { codigo: string; descricao: string }
@@ -30,7 +33,7 @@ const dt = (s: string) => s.split('-').reverse().join('/')
 // rótulo em linguagem do usuário para a situação do título no GE (erp_viagem_ge_titulo.situacao)
 const situacaoGe = (s: string) => ({ pago_empresa: 'Pago pela empresa', a_prazo: 'A prazo (em aberto)', coberto_adiantamento: 'Coberto pelo adiantamento', reembolso_colaborador: 'Reembolso ao colaborador' } as Record<string, string>)[s] ?? s
 const campo = 'w-full rounded-lg border px-2 py-1.5 text-sm'
-const vazio = (obra: string, ini: string): LancamentoForm => ({ tipo: 'despesa', data: ini, fornecedor_nome: '', categoria: '', forma_pagamento: 'dinheiro', valor: '', obra_id: obra, pago_colaborador: true, litros: '', hodometro: '', tanque_cheio: true })
+const vazio = (obra: string, ini: string): LancamentoForm => ({ tipo: 'despesa', data: ini, fornecedor_nome: '', categoria: '', forma_pagamento: 'dinheiro', valor: '', obra_id: obra, pago_colaborador: true, litros: '', hodometro: '', tanque_cheio: true, tipo_despesa: '', ratear: false })
 
 export default function ViagensPage() {
   // Empresa ESCOLHIDA no topo (não a primeira da lista): usuário com várias empresas via a da tela, como na Frota.
@@ -82,6 +85,10 @@ export default function ViagensPage() {
   // foto cortava o 3º card (valor "R$ 2.460,3…" e ações do Rafael). Recolhido, a lista sobe e as 3 viagens cabem na foto;
   // o botão mostra quantos filtros estão ativos para o filtro recolhido não ficar "escondido".
   const [filtroAberto, setFiltroAberto] = useState(false)
+  // #viagem-rateio: rateio da viagem aberta — obras + peso de cada + critério; e se a seção está em edição.
+  const [rateioObras, setRateioObras] = useState<RateioObra[]>([])
+  const [rateioCriterio, setRateioCriterio] = useState<string>('percentual')
+  const [rateioEdit, setRateioEdit] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!empresa) return
@@ -129,12 +136,17 @@ export default function ViagensPage() {
   }, [podeGravar, obras])
 
   const abrir = useCallback(async (v: Viagem) => {
-    setAberta(v); setLf(null); setAnexo(''); setPrevia(false); setEditar(false); setKm({ ini: v.km_inicial?.toString() ?? '', fim: v.km_final?.toString() ?? '' })
-    const [l, r] = await Promise.all([
-      supabase.from('erp_viagem_lancamento').select('id,tipo,data,fornecedor_nome,categoria,forma_pagamento,valor,obra_id,pago_colaborador,litros,hodometro,anexo_path').eq('viagem_id', v.id).is('excluido_em', null).order('data'),
+    setAberta(v); setLf(null); setAnexo(''); setPrevia(false); setEditar(false); setRateioEdit(false); setKm({ ini: v.km_inicial?.toString() ?? '', fim: v.km_final?.toString() ?? '' })
+    const [l, r, ro] = await Promise.all([
+      supabase.from('erp_viagem_lancamento').select('id,tipo,data,fornecedor_nome,categoria,forma_pagamento,valor,obra_id,pago_colaborador,litros,hodometro,anexo_path,tipo_despesa,rateio').eq('viagem_id', v.id).is('excluido_em', null).order('data'),
       supabase.rpc('fn_viagem_resumo', { p_viagem_id: v.id }),
+      // #viagem-rateio: obras que a viagem atende + peso de cada (erp_viagem_obra)
+      supabase.from('erp_viagem_obra').select('obra_id,peso,criterio').eq('viagem_id', v.id).is('excluido_em', null),
     ])
     setLancs((l.data ?? []) as Lanc[]); setResumo((r.data as Resumo) ?? null)
+    const rows = (ro.data ?? []) as { obra_id: string; peso: number; criterio: string }[]
+    setRateioObras(rows.map((x) => ({ obra_id: x.obra_id, peso: String(x.peso) })))
+    setRateioCriterio(rows[0]?.criterio ?? 'percentual')
   }, [])
 
   const rpc = async (fn: string, args: Record<string, unknown>) => {
@@ -189,8 +201,28 @@ export default function ViagensPage() {
     if (!aberta || !lf) return
     const erros = validarLancamento(lf, aberta.periodo_inicio, aberta.periodo_fim)
     if (erros.length) { setMsg(erros.join(' · ')); return }
-    const d = await rpc('fn_viagem_lancamento_salvar', { p_viagem_id: aberta.id, p_id: null, p_dados: { ...lf, anexo_path: anexo } })
-    if (d) { setLf(vazio(aberta.obra_id, lf.data)); setAnexo(''); await abrir(aberta) }
+    // abastecimento é sempre combustível; despesa leva o tipo escolhido (#viagem-despesas)
+    const tipoDespesa = lf.tipo === 'abastecimento' ? 'combustivel' : (lf.tipo_despesa || null)
+    // #viagem-rateio: "ratear" não vai no p_dados (o salvar não lê); aplico depois pela fn própria, com o id devolvido.
+    const { ratear, ...lfBase } = lf
+    const d = await rpc('fn_viagem_lancamento_salvar', { p_viagem_id: aberta.id, p_id: null, p_dados: { ...lfBase, tipo_despesa: tipoDespesa, anexo_path: anexo } }) as { ok?: boolean; id?: string } | null
+    if (d) {
+      if (ratear && d.id) await supabase.rpc('fn_viagem_lancamento_rateio', { p_id: d.id, p_rateio: true })
+      setLf(vazio(aberta.obra_id, lf.data)); setAnexo(''); await abrir(aberta)
+    }
+  }
+  // #viagem-rateio: liga/desliga o rateio de um cupom já lançado (vai pelos pesos da viagem × obra específica do cupom).
+  async function alternarRateioCupom(id: string, atual: boolean) {
+    if (!aberta) return
+    const d = await rpc('fn_viagem_lancamento_rateio', { p_id: id, p_rateio: !atual })
+    if (d) await abrir(aberta)
+  }
+  // #viagem-rateio: salva as obras + pesos da viagem (erp_viagem_obra). Só pesos > 0 entram.
+  async function salvarRateio() {
+    if (!aberta) return
+    const obras = rateioObras.filter((o) => o.obra_id && Number(o.peso) > 0).map((o) => ({ obra_id: o.obra_id, peso: Number(o.peso) }))
+    const d = await rpc('fn_viagem_rateio_salvar', { p_viagem_id: aberta.id, p_dados: { criterio: rateioCriterio, obras } })
+    if (d) { setRateioEdit(false); await abrir(aberta) }
   }
   // hodômetro da saída e da volta: regrava a viagem inteira pelo fn_viagem_salvar (ele substitui todos os campos)
   async function salvarKm() {
@@ -451,23 +483,65 @@ export default function ViagensPage() {
           )}
           <ul className="space-y-1">{lancs.map((l) => (
             <li key={l.id} className="flex items-center justify-between rounded-lg border bg-white px-3 py-2 text-sm" style={{ borderColor: LINE }}>
-              <span>{dt(l.data)} · {l.fornecedor_nome} <span className="text-xs opacity-60">· {l.categoria} · {obraNome(l.obra_id)}{l.tipo === 'abastecimento' ? ` · ${l.litros} L` : ''}</span>{l.tipo === 'abastecimento' && precoLitro(l.valor, l.litros) != null && <span className="text-xs opacity-60"> · {brl(precoLitro(l.valor, l.litros))}/L<AjudaCampo chave="projetos.viagem.lanc_preco_litro" /></span>}</span>
-              <span>{brl(l.valor)}{l.anexo_path && <VerComprovante path={l.anexo_path} />} {aberta.status === 'aberta' && podeGravar && <><button aria-label="Excluir lançamento" className="ml-2 text-xs underline" onClick={() => excluir(l.id)}>excluir</button><AjudaCampo chave="projetos.viagem.excluir_lancamento" /></>}</span></li>))}
+              <span>{dt(l.data)} · {l.fornecedor_nome} <span className="text-xs opacity-60">{l.tipo_despesa ? `· ${rotuloTipoDespesa(l.tipo_despesa)} ` : ''}· {l.categoria} · {l.rateio ? 'rateado entre as obras' : obraNome(l.obra_id)}{l.tipo === 'abastecimento' ? ` · ${l.litros} L` : ''}</span>{l.tipo === 'abastecimento' && precoLitro(l.valor, l.litros) != null && <span className="text-xs opacity-60"> · {brl(precoLitro(l.valor, l.litros))}/L<AjudaCampo chave="projetos.viagem.lanc_preco_litro" /></span>}</span>
+              <span>{brl(l.valor)}{l.anexo_path && <VerComprovante path={l.anexo_path} />} {aberta.status === 'aberta' && podeGravar && <>{rateioObras.length > 0 && <button aria-label="Alternar rateio" className="ml-2 text-xs underline" onClick={() => alternarRateioCupom(l.id, l.rateio)}>{l.rateio ? 'não ratear' : 'ratear'}</button>}<button aria-label="Excluir lançamento" className="ml-2 text-xs underline" onClick={() => excluir(l.id)}>excluir</button><AjudaCampo chave="projetos.viagem.excluir_lancamento" /></>}</span></li>))}
             {lancs.length === 0 && <li className="text-sm opacity-60">Sem lançamentos.</li>}</ul>
           {desfazer && aberta.status === 'aberta' && <div role="status" className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm" style={{ borderColor: GOLD }}>Lançamento excluído.<button disabled={busy} className="font-medium underline" onClick={restaurar}>Desfazer</button><AjudaCampo chave="projetos.viagem.desfazer_exclusao" /></div>}
           {previa && aberta.status === 'aberta' && podeGravar && resumo && <PreviaFechamento viagemId={aberta.id} total={resumo.total} saldoTexto={resumo.saldo ? `${resumoTexto(resumo.saldo)}: ${brl(Math.abs(resumo.saldo))}` : resumoTexto(resumo.saldo)} obraNome={obraNome} busy={busy} onConfirmar={fechar} onCancelar={() => setPrevia(false)} />}
           {aberta.placa && <ConsumoVeiculo key={lancs.length} empresa={empresa} placa={aberta.placa} />}
           {lancs.length > 0 && <AssinaturaAcerto viagemId={aberta.id} colaborador={aberta.colaborador_nome} podeGravar={podeGravar} versao={`${lancs.map((l) => `${l.id}:${l.valor}:${l.obra_id}:${l.pago_colaborador}`).join('|')}|${resumo?.adiantamento ?? ''}`} />}
+          {/* #viagem-rateio: obras que a viagem atende + peso de cada; cupom "rateado" se divide por esses pesos */}
+          {aberta.status === 'aberta' && podeGravar && (
+            <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: LINE }}>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="flex items-center font-medium">Rateio entre obras<AjudaCampo chave="projetos.viagem.lanc_rateio" /></span>
+                {!rateioEdit && <button className="text-xs underline" onClick={() => setRateioEdit(true)}>{rateioObras.length ? 'editar' : 'definir'}</button>}
+              </div>
+              {!rateioEdit ? (
+                rateioObras.length
+                  ? <div className="text-xs opacity-70">{rateioObras.map((o) => `${obraNome(o.obra_id)} (${o.peso})`).join(' · ')} — critério: {rateioCriterio}</div>
+                  : <div className="text-xs opacity-60">Sem rateio: cada cupom vai para a obra escolhida nele. Defina quando a viagem atender várias obras.</div>
+              ) : (
+                <div data-ajuda="projetos.viagem.lanc_rateio" className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs"><span>Critério</span>
+                    <select className={`${campo} w-auto`} value={rateioCriterio} onChange={(e) => setRateioCriterio(e.target.value)}><option value="percentual">percentual (soma 100)</option><option value="km">km</option><option value="dias">dias</option></select></div>
+                  <div className="max-h-40 space-y-1 overflow-y-auto">
+                    {obras.map((o) => {
+                      const cur = rateioObras.find((r) => r.obra_id === o.id)
+                      return (
+                        <div key={o.id} className="flex items-center gap-2 text-xs">
+                          <span className="flex-1 truncate">{o.numero} · {o.nome}</span>
+                          <input inputMode="decimal" placeholder="peso" className={`${campo} w-20 text-right`} value={cur?.peso ?? ''} onChange={(e) => {
+                            const v = e.target.value.replace(',', '.')
+                            setRateioObras((xs) => { const out = xs.filter((r) => r.obra_id !== o.id); if (v.trim() !== '') out.push({ obra_id: o.id, peso: v }); return out })
+                          }} />
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {rateioCriterio === 'percentual' && <div className="text-xs opacity-70">Soma dos pesos: {rateioObras.reduce((s, r) => s + (Number(r.peso) || 0), 0)} (deve ser 100)</div>}
+                  <div className="flex gap-2"><button disabled={busy} className="rounded-lg px-3 py-1.5 text-xs text-white" style={{ background: ESP }} onClick={salvarRateio}>Salvar rateio</button><button className="text-xs underline" onClick={() => { setRateioEdit(false); void abrir(aberta) }}>Cancelar</button></div>
+                </div>
+              )}
+            </div>
+          )}
           {aberta.status === 'aberta' && podeGravar && !previa && (lf ? (
             <div className="grid gap-2 rounded-xl border bg-white p-3 sm:grid-cols-4" style={{ borderColor: LINE }}>
               <Campo rotulo="Tipo do lançamento" ajuda="projetos.viagem.lanc_tipo"><select className={campo} value={lf.tipo} onChange={(e) => setLf({ ...lf, tipo: e.target.value as LancamentoForm['tipo'] })}><option value="despesa">Despesa</option><option value="abastecimento">Abastecimento</option></select></Campo>
+              {lf.tipo === 'despesa' && <Campo rotulo="Tipo de despesa" ajuda="projetos.viagem.lanc_tipo_despesa"><select className={campo} value={lf.tipo_despesa} onChange={(e) => setLf({ ...lf, tipo_despesa: e.target.value })}><option value="">— tipo de despesa —</option>{TIPOS_DESPESA_OPCOES.filter((t) => t.slug !== 'combustivel').map((t) => <option key={t.slug} value={t.slug}>{t.label}</option>)}</select></Campo>}
               <Campo rotulo="Data do cupom" ajuda="projetos.viagem.lanc_data"><input type="date" className={campo} value={lf.data} onChange={(e) => setLf({ ...lf, data: e.target.value })} /></Campo>
               <Campo rotulo={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} ajuda="projetos.viagem.lanc_fornecedor"><input className={campo} placeholder={lf.tipo === 'abastecimento' ? 'Posto' : 'Fornecedor'} value={lf.fornecedor_nome} onChange={(e) => setLf({ ...lf, fornecedor_nome: e.target.value })} /></Campo>
               <Campo rotulo="Valor" ajuda="projetos.viagem.lanc_valor"><input inputMode="decimal" className={campo} placeholder="Valor" value={lf.valor} onChange={(e) => setLf({ ...lf, valor: e.target.value.replace(',', '.') })} /></Campo>
               <Campo rotulo="Categoria" ajuda="projetos.viagem.lanc_categoria"><select className={campo} value={lf.categoria} onChange={(e) => setLf({ ...lf, categoria: e.target.value })}><option value="">Categoria…</option>{cats.map((c) => <option key={c.codigo} value={c.codigo}>{c.codigo} · {c.descricao}</option>)}</select></Campo>
               <Campo rotulo="Forma de pagamento" ajuda="projetos.viagem.lanc_forma"><select className={campo} value={lf.forma_pagamento} onChange={(e) => setLf({ ...lf, forma_pagamento: e.target.value })}>{FORMAS_PAGAMENTO_VIAGEM.map((f) => <option key={f.codigo} value={f.codigo}>{f.rotulo}</option>)}</select></Campo>
               <CampoComprovante key={lancs.length} empresa={empresa} viagemId={aberta.id} valor={anexo} onChange={setAnexo} />
-              <Campo rotulo="Obra deste cupom" ajuda="projetos.viagem.lanc_obra"><select className={campo} value={lf.obra_id} onChange={(e) => setLf({ ...lf, obra_id: e.target.value })}>{obras.map((o) => <option key={o.id} value={o.id}>{o.numero} · {o.nome}</option>)}</select></Campo>
+              {/* #viagem-rateio: ratear entre as obras da viagem (pelos pesos) OU escolher a obra do cupom */}
+              <Campo rotulo="Obra do cupom / rateio" ajuda="projetos.viagem.lanc_rateio">
+                <label data-ajuda="projetos.viagem.lanc_rateio" className="mb-1 flex items-center gap-1 text-xs"><input type="checkbox" checked={lf.ratear} disabled={rateioObras.length === 0} onChange={(e) => setLf({ ...lf, ratear: e.target.checked })} />Ratear entre as obras da viagem{rateioObras.length === 0 ? ' (defina o rateio abaixo)' : ''}</label>
+                {lf.ratear
+                  ? <div className="text-xs opacity-60">Dividido entre {rateioObras.length} obra(s) pelos pesos da viagem.</div>
+                  : <select className={campo} value={lf.obra_id} onChange={(e) => setLf({ ...lf, obra_id: e.target.value })}>{obras.map((o) => <option key={o.id} value={o.id}>{o.numero} · {o.nome}</option>)}</select>}
+              </Campo>
               <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={lf.pago_colaborador} onChange={(e) => setLf({ ...lf, pago_colaborador: e.target.checked })} />Pago pelo colaborador<AjudaCampo chave="projetos.viagem.lanc_pago_colaborador" /></label>
               {lf.tipo === 'abastecimento' && <><Campo rotulo="Litros" ajuda="projetos.viagem.lanc_litros"><input inputMode="decimal" className={campo} placeholder="Litros" value={lf.litros} onChange={(e) => setLf({ ...lf, litros: e.target.value.replace(',', '.') })} /></Campo><Campo rotulo="Hodômetro" ajuda="projetos.viagem.lanc_hodometro"><input inputMode="decimal" className={campo} placeholder="Hodômetro" value={lf.hodometro} onChange={(e) => setLf({ ...lf, hodometro: e.target.value.replace(',', '.') })} /></Campo>
                 <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={lf.tanque_cheio} onChange={(e) => setLf({ ...lf, tanque_cheio: e.target.checked })} />Tanque cheio<AjudaCampo chave="projetos.viagem.cons_tanque_cheio" /></label></>}

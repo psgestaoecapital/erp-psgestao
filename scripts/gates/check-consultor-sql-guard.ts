@@ -5,6 +5,7 @@
  * função fora da allowlist. É a 1ª das 5 travas (a 2ª é o papel consultor_leitor no banco).
  *   npm run gates -- consultor-sql-guard
  */
+import { readFileSync } from 'node:fs'
 import { validarSqlConsultor } from '../../src/lib/consultor/sqlGuard'
 
 let falhas = 0
@@ -50,6 +51,17 @@ async function main() {
   await bloqueia('TABLE erp_receber', 'TABLE de relação fora da camada')
   // TABLE <view> == SELECT * FROM <view>: leitura legítima de relação permitida
   await pass('TABLE titulos')
+
+  // Produção (01/12): o parser rodava aqui no gate (Node puro) mas quebrava no deploy — o Turbopack bundlava o
+  // libpg-query e o .wasm sumia ("ENOENT /ROOT/node_modules/libpg-query/wasm/libpg-query.wasm"). Trava a config.
+  const cfg = readFileSync('next.config.ts', 'utf8')
+  const ext = /serverExternalPackages:\s*\[([^\]]*)\]/.exec(cfg)?.[1] ?? ''
+  for (const pkg of ['pgsql-parser', 'libpg-query']) {
+    if (!ext.includes(`'${pkg}'`)) { falhas++; console.error(`✘ next.config.ts: '${pkg}' fora de serverExternalPackages (o .wasm do parser não chega no deploy)`) }
+    else console.log(`✓ next.config: ${pkg} externo`)
+  }
+  if (!/'\/api\/consultor-ia':\s*\[[^\]]*libpg-query\/wasm/.test(cfg)) { falhas++; console.error("✘ next.config.ts: outputFileTracingIncludes sem '/api/consultor-ia' → libpg-query/wasm") }
+  else console.log('✓ next.config: .wasm do parser incluído na rota /api/consultor-ia')
 
   if (falhas > 0) { console.error(`\n[check-consultor-sql-guard] ${falhas} caso(s) falharam`); process.exit(1) }
   console.log('\n[check-consultor-sql-guard] OK')
