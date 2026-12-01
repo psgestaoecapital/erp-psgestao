@@ -132,8 +132,8 @@ export default function CombateIncendioPage() {
       if (error) throw error
       setRegistros((data || []) as Equipamento[])
     } catch (e: any) {
-      console.error('[combate-incendio] carregar', e)
-      setErro('Não foi possível carregar os equipamentos agora. Verifique sua conexão e tente novamente.')
+      console.error('[ehs/combate-incendio] carregar equipamentos', e)
+      setErro('Não foi possível carregar os equipamentos agora. Tente novamente em instantes.')
     } finally {
       setLoading(false)
     }
@@ -170,8 +170,8 @@ export default function CombateIncendioPage() {
       if (error) throw error
       carregar()
     } catch (err: any) {
-      console.error('[combate-incendio] desativar', err)
-      alert('Não foi possível desativar o equipamento. Tente novamente em instantes.')
+      console.error('[ehs/combate-incendio] desativar equipamento', err)
+      alert('Não foi possível desativar o equipamento. Tente novamente.')
     }
   }
 
@@ -365,7 +365,7 @@ function EquipamentoFormModal({ companyId, equipamento, onClose, onSaved }: { co
       }
       onSaved()
     } catch (e: any) {
-      console.error('[combate-incendio] salvar', e)
+      console.error('[ehs/combate-incendio] salvar equipamento', e)
       setErro('Não foi possível salvar o equipamento. Confira os dados e tente novamente.')
       setSalvando(false)
     }

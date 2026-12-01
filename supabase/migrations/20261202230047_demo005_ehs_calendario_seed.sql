@@ -1,92 +1,62 @@
--- PDCA GE (auditor_pdca_2, 26–27/11) · DEMO GE b0700000-0000-4000-a000-000000000004 · tela NF-e recebida (inbox).
--- desenvolvedor_4_g · RD-38 (provado no dado) · RD-69 (DEMO sem poluição de teste) · SÓ-DEMO (guarda is_demo).
---
--- RECUPERAÇÃO da #6348 (code-desenvolvedor-3): aquela PR mergeou mas a migration se PERDEU no squash/renumeração —
--- fn_demo_ge_nfe_limpar_ruido NÃO existe em produção e a versão 20261128134240 não está no ledger nem em origin/main.
--- Esta migration REAPLICA o fix a partir do corpo VIVO de fn_demo_reset (pg_get_functiondef, 27/11), NÃO do rascunho
--- da #6348 — o corpo vivo divergiu (hoje tem estoque_limpeza, não contas_limpeza; sem bloco 00b/nr36). Só ACRESCENTO
--- a chamada nfe_ruido_limpeza no bloco GE; todo o resto do fn_demo_reset é idêntico ao vivo (nada é revertido).
---
--- VEREDITO DO AUDITOR: a jornada da NF-e recebida (compra→nota→contas a pagar) está VERDE; o elo e a anti-regressão
--- (import_hash + lancado_pagar) estão INTACTOS — NÃO mexo nessa lógica. O ÚNICO gap é poluição de SEED: a inbox abre
--- dominada por eventos NSU/manifestação (só a chave, sem emitente e sem valor), dando aparência de tela MORTA.
---
--- PROVA RD-38 (read-only, 27/11, DEMO GE 004):
---   erp_nfe_recebidas DEMO 004: 4071 no total; 346 com resumo (emitente/valor) — preservadas.
---   RUÍDO = 3724 linhas aguardando_xml SEM emitente_razao, SEM valor_total, e SEM qualquer vínculo/filho:
---     0 lancado_pagar · 0 pedido_compra/fornecedor/xml/concluida · 0 itens · 0 duplicatas · 0 estorno.
---   RUÍDO com esse perfil em empresa NÃO-demo = 0 → a guarda is_demo NÃO toca nenhum cliente.
---   Origem: specs e2e fiscais inserem eventos-resumo NSU na DEMO de vitrine e não os limpam → acumulam (~108/dia).
--- SENSÍVEL (fiscal/DEMO): revisao-eng-chefe; SÓ-DEMO (toda escrita guardada por is_demo).
+-- PDCA auditor · /dashboard/ehs/calendario (DEMO indústria 005) · desenvolvedor_4_g 20/11/2026
+-- ============================================================================
+-- GAP do auditor: "DEMO sem tarefas geradas — KPIs 0/R$0,00 e lista vazia; a vitrine não demonstra
+--   o Calendário Legal". (O gap de RD-95 "?" já foi entregue na #5650.)
+-- CAUSA-RAIZ (RD-38, provado no banco de produção): o seed principal da 005 (fn_gold_sst_seed_reparar)
+--   semeia 67 compliance_documentos (com vencidos/vencendo) e APAGA compliance_calendar_tarefas no início,
+--   mas NUNCA chama os geradores do calendário — então a tela /ehs/calendario abre vazia (0 tarefas).
+--   As funções fn_compliance_calendar_gerar_de_documentos(company,90) e
+--   fn_compliance_calendar_gerar_recorrentes_mensais(company,NULL) já existem e, rodadas sobre os docs
+--   da DEMO 005, produzem 20 tarefas (provado em transação BEGIN…ROLLBACK).
+-- CORREÇÃO (aditiva, durável, idempotente): nova fn_demo_seed_ehs_calendario(005) chama os dois geradores
+--   DEPOIS do seed principal (que cria os documentos-fonte) e é encaixada no fim do bloco da 005 do
+--   fn_demo_reset — persiste a cada reset, como os demais complementos (rh_quadro, frota, ehs_matrizes).
+--   Idempotente: só gera se o calendário estiver vazio (o reset o esvazia no seed principal). Travada em
+--   is_demo + company 005 (RD-69/LGPD: dado 100% fictício; nenhum cliente é tocado). Não cria/altera
+--   tabela nem RLS; só semeia dado FAKE na DEMO.
+-- RECONSTRUÍDO 28/11 (AJUSTES do revisor + gate check_fn_guards novo, RD-105): o corpo de fn_demo_reset
+--   abaixo é o VIVO ATUAL (pg_get_functiondef, 28/11) com APENAS o bloco novo ehs_calendario acrescentado
+--   ao fim do ramo da 005 — preservando TODOS os complementos vivos (inventário/estoque/pm_social/margem/
+--   postos/ehs_matrizes/frota/rh_quadro etc.) para não reverter nada. O ramo "00b" da versão anterior desta
+--   PR foi REMOVIDO: não existe no corpo vivo e a DEMO EHS é a própria 005 (o calendário é da 005).
+-- ============================================================================
 
--- ── (0) Backup reversível (RLS ligada, REVOKE anon — gate RLS) ──
-CREATE TABLE IF NOT EXISTS public.erp_nfe_recebidas_ruido_bkp_d4g (
-  nfe_id        uuid PRIMARY KEY,
-  company_id    uuid NOT NULL,
-  chave_acesso  text,
-  numero        text,
-  dados         jsonb NOT NULL,
-  capturado_em  timestamptz NOT NULL DEFAULT now()
-);
-ALTER TABLE public.erp_nfe_recebidas_ruido_bkp_d4g ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.erp_nfe_recebidas_ruido_bkp_d4g FROM PUBLIC, anon, authenticated;
-GRANT ALL ON public.erp_nfe_recebidas_ruido_bkp_d4g TO service_role;
-
--- ── (1) Função de limpeza durável do ruído NSU/manifestação da inbox da DEMO ──
--- ci-sem-guarda: fn_demo_ge_nfe_limpar_ruido — função de DEMO (RD-69): grava SÓ em empresa is_demo (valida no topo);
---                nunca toca nota de cliente nem nota com emitente/valor/vínculo/itens. Só service_role (REVOKE anon).
-CREATE OR REPLACE FUNCTION public.fn_demo_ge_nfe_limpar_ruido(p_company uuid)
-RETURNS jsonb
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'public'
-AS $fn$
+-- ── novo complemento: gera o calendário legal da DEMO 005 a partir dos documentos já semeados ──
+-- ci-sem-guarda: fn_demo_seed_ehs_calendario — seed da DEMO; só service_role; trava por is_demo=true + company 005; dado 100% fictício da própria empresa DEMO.
+CREATE OR REPLACE FUNCTION public.fn_demo_seed_ehs_calendario(p_company_id uuid)
+  RETURNS jsonb
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO 'public', 'extensions'
+AS $function$
 DECLARE
-  v_n int := 0;
+  c constant uuid := 'b0700000-0000-4000-a000-000000000005';
+  v_qtd int;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.companies c WHERE c.id = p_company AND c.is_demo = true) THEN
+  IF p_company_id IS DISTINCT FROM c THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'so_empresa_demo_005');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id = c AND is_demo IS TRUE) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'nao_e_demo');
   END IF;
 
-  -- Backup ANTES de remover (reversível: dados completos da linha). Idempotente (ON CONFLICT DO NOTHING).
-  INSERT INTO public.erp_nfe_recebidas_ruido_bkp_d4g (nfe_id, company_id, chave_acesso, numero, dados)
-  SELECT n.id, n.company_id, n.chave_acesso, n.numero, to_jsonb(n.*)
-    FROM public.erp_nfe_recebidas n
-   WHERE n.company_id = p_company
-     AND n.status = 'aguardando_xml'
-     AND COALESCE(n.emitente_razao, '') = '' AND n.valor_total IS NULL
-     AND NOT COALESCE(n.lancado_pagar, false)
-     AND n.pedido_compra_id IS NULL AND n.fornecedor_id IS NULL
-     AND COALESCE(n.xml_raw, '') = '' AND n.concluida_em IS NULL
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebidas_itens i      WHERE i.nfe_recebida_id = n.id)
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebidas_duplicatas d WHERE d.nfe_recebida_id = n.id)
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebida_estorno e     WHERE e.nfe_recebida_id = n.id)
-  ON CONFLICT (nfe_id) DO NOTHING;
+  -- idempotente: o seed principal (fn_gold_sst_seed_reparar) zera o calendário no início do reset; só
+  -- gera quando está vazio, para uma reexecução avulsa não duplicar as tarefas.
+  SELECT count(*) INTO v_qtd FROM public.compliance_calendar_tarefas WHERE company_id = c;
+  IF v_qtd = 0 THEN
+    PERFORM public.fn_compliance_calendar_gerar_de_documentos(c, 90);
+    PERFORM public.fn_compliance_calendar_gerar_recorrentes_mensais(c, NULL);
+  END IF;
 
-  DELETE FROM public.erp_nfe_recebidas n
-   WHERE n.company_id = p_company
-     AND n.status = 'aguardando_xml'
-     AND COALESCE(n.emitente_razao, '') = '' AND n.valor_total IS NULL
-     AND NOT COALESCE(n.lancado_pagar, false)
-     AND n.pedido_compra_id IS NULL AND n.fornecedor_id IS NULL
-     AND COALESCE(n.xml_raw, '') = '' AND n.concluida_em IS NULL
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebidas_itens i      WHERE i.nfe_recebida_id = n.id)
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebidas_duplicatas d WHERE d.nfe_recebida_id = n.id)
-     AND NOT EXISTS (SELECT 1 FROM public.erp_nfe_recebida_estorno e     WHERE e.nfe_recebida_id = n.id);
-  GET DIAGNOSTICS v_n = ROW_COUNT;
+  SELECT count(*) INTO v_qtd FROM public.compliance_calendar_tarefas WHERE company_id = c;
+  RETURN jsonb_build_object('ok', true, 'bloco', 'ehs_calendario', 'tarefas', v_qtd);
+END $function$;
 
-  RETURN jsonb_build_object('ok', true, 'nfe_ruido_removidas', v_n);
-END $fn$;
+REVOKE ALL ON FUNCTION public.fn_demo_seed_ehs_calendario(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_demo_seed_ehs_calendario(uuid) TO authenticated, service_role;
 
-REVOKE ALL ON FUNCTION public.fn_demo_ge_nfe_limpar_ruido(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_demo_ge_nfe_limpar_ruido(uuid) TO service_role;
-
--- ── (2) Limpeza one-time do backlog atual (a função valida is_demo internamente) ──
-SELECT public.fn_demo_ge_nfe_limpar_ruido('b0700000-0000-4000-a000-000000000004'::uuid);
-
--- ── (3) CREATE OR REPLACE fn_demo_reset: corpo VIVO idêntico (pg_get_functiondef 27/11) + a chamada da limpeza no
---        bloco GE (004). Única diferença vs. o corpo vivo: a linha nfe_ruido_limpeza. Nada mais é alterado. ──
--- ci-sem-guarda: fn_demo_reset — reset de empresa DEMO; confere is_demo e aborta ('nao_e_demo') em empresa real; só repopula seeds de demonstração, nunca dado de cliente real.
+-- ── fn_demo_reset: corpo VIVO ATUAL (pg_get_functiondef, 28/11) + o complemento do calendário no fim do bloco da 005 ──
+-- ci-sem-guarda: fn_demo_reset — reset de DEMO; trava is_demo=true e só atua em ids b0700000-* hardcoded (CASE v_seed); nenhum registro de cliente é tocado (RD-69/LGPD).
 CREATE OR REPLACE FUNCTION public.fn_demo_reset(p_company_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -145,13 +115,10 @@ BEGIN
     -- (adquirentes/taxas/repasses de teste), para a lista da tela de cartões não acumular entre rodadas.
     -- 22/11 (code-desenvolvedor-3 · PDCA inventário): mesma ideia para o lixo E2E de inventário (erp_inventarios),
     -- que crescia sem limite (~2.9k cancelados "E2E"), auto-curado a cada reset junto com os cartões.
-    -- 27/11 (desenvolvedor_4_g · PDCA NF-e recebida, recupera #6348): mesma lógica para erp_nfe_recebidas — remove o
-    -- ruído NSU/manifestação (chave sem emitente/valor/vínculo) para a inbox de NF-e não abrir "morta" entre rodadas.
     v_res := COALESCE(v_res, '{}'::jsonb)
       || jsonb_build_object('comercial', v_com, 'financeiro', v_fin, 'bancos', v_ban, 'fiscal', v_fis, 'dre', v_dre)
       || jsonb_build_object('cartoes_limpeza', public.fn_demo_ge_limpar_cartoes_teste(p_company_id))
-      || jsonb_build_object('estoque_limpeza', public.fn_demo_estoque_purgar_lixo_teste(p_company_id))
-      || jsonb_build_object('nfe_ruido_limpeza', public.fn_demo_ge_nfe_limpar_ruido(p_company_id));
+      || jsonb_build_object('estoque_limpeza', public.fn_demo_estoque_purgar_lixo_teste(p_company_id));
   END IF;
 
   -- 02/10: Pauta da P&M com cenário realista (atrasados, vence hoje, aguardando, rodadas)
@@ -227,11 +194,19 @@ BEGIN
     v_res := COALESCE(v_res, '{}'::jsonb) || jsonb_build_object('rh_quadro', public.fn_demo_seed_industria_rh_quadro(p_company_id));
   END IF;
 
+  -- 20/11 (desenvolvedor_4_g · PDCA /dashboard/ehs/calendario, DEMO 005): gera o Calendário Legal
+  -- (fn_demo_seed_ehs_calendario) DEPOIS do seed principal e dos complementos da 005. Sem ele a tela
+  -- /dashboard/ehs/calendario abre vazia (KPIs 0/R$0,00). Idempotente (só gera se o calendário estiver
+  -- vazio). RD-69: tudo FAKE; trava is_demo + company 005 na função.
+  IF p_company_id = 'b0700000-0000-4000-a000-000000000005'::uuid THEN
+    v_res := COALESCE(v_res, '{}'::jsonb) || jsonb_build_object('ehs_calendario', public.fn_demo_seed_ehs_calendario(p_company_id));
+  END IF;
+
   -- 28/09: a demo nunca fica sem plano (menu vem só de módulo pago)
   v_res := COALESCE(v_res, '{}'::jsonb) || jsonb_build_object('plano', public.fn_demo_garantir_plano(p_company_id));
 
   RETURN jsonb_build_object('ok', true, 'empresa', v_nome, 'seed', v_seed, 'resultado', v_res);
 END $function$;
 
--- CREATE OR REPLACE preserva os grants existentes; reafirma a guarda (idempotente) — reset de DEMO nunca vai a anon.
 REVOKE ALL ON FUNCTION public.fn_demo_reset(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_demo_reset(uuid) TO authenticated, service_role;

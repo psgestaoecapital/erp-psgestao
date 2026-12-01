@@ -543,7 +543,7 @@ function DrillPanel({ companyId, de, ate, vendedor, item, aba, onClose }: { comp
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div>
             <div style={{ fontSize: 10.5, color: MUT, textTransform: 'uppercase', letterSpacing: 0.4, fontWeight: 700 }}>{porCidade ? 'Cidade' : 'Cliente'}</div>
-            <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 19, color: ESP }}>{rot}</div>
+            <div style={{ fontSize: 19, color: ESP }}>{rot}</div>
             <div style={{ fontSize: 11.5, color: MUT }}>{brl(item.faturamento)} · {nf(item.kg, 0)} kg · R$/kg {item.rpkg != null ? brl(item.rpkg) : '—'} · flex <span style={{ color: flexCor(item.flex_pct), fontWeight: 700 }}>{flexTxt(item.flex_pct)}</span></div>
           </div>
           <button onClick={onClose} aria-label="Fechar" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: ESP, fontSize: 16 }}>×</button>
@@ -778,7 +778,7 @@ function Shell({ children, area, router }: { children: React.ReactNode; area: st
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <span style={{ width: 40, height: 40, borderRadius: 12, background: '#F3E6C9', color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><TrendingUp size={20} /></span>
           <div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, color: ESP, margin: 0 }}>Comercial</h1>
+            <h1 style={{ fontSize: 22, fontWeight: 400, color: ESP, margin: 0 }}>Comercial</h1>
             <div style={{ fontSize: 11.5, color: MUT }}>Faturamento · volume · clientes · vendedores · cidades · produtos · flex — dados ATAK ao vivo</div>
           </div>
         </div>
