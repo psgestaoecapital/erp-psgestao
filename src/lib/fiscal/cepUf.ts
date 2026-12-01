@@ -8,8 +8,14 @@ export type EnderecoPorCep = { uf: string | null; cidade: string | null; ibge: s
 export async function enderecoPorCep(cep: string | null | undefined): Promise<EnderecoPorCep | null> {
   const d = (cep ?? '').replace(/\D/g, '')
   if (d.length !== 8) return null
+  // TIMEOUT OBRIGATÓRIO (regressão 502): esta função roda DENTRO da rota de emissão (carregarEntradaVeiculo).
+  // Um fetch sem timeout que pendura o ViaCEP trava a função até o limite da plataforma → HTTP 502, sem registro.
+  // AbortController com 3s + catch garante que a derivação NUNCA derruba a emissão: em falha/lentidão devolve null
+  // e quem chama segue (sem UF derivada → cai no erro limpo "falta UF", nunca 502).
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 3000)
   try {
-    const r = await fetch(`https://viacep.com.br/ws/${d}/json/`, { next: { revalidate: 86400 } })
+    const r = await fetch(`https://viacep.com.br/ws/${d}/json/`, { signal: ctrl.signal, next: { revalidate: 86400 } })
     if (!r.ok) return null
     const j = (await r.json()) as { erro?: boolean; uf?: string; localidade?: string; ibge?: string }
     if (j.erro) return null
@@ -19,6 +25,8 @@ export async function enderecoPorCep(cep: string | null | undefined): Promise<En
       ibge: (j.ibge ?? '').trim() || null,
     }
   } catch {
-    return null
+    return null // timeout/abort/rede/CEP inválido → não deriva; nunca derruba a emissão
+  } finally {
+    clearTimeout(timer)
   }
 }
