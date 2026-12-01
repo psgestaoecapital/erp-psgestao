@@ -195,9 +195,10 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
         <ResponsiveContainer>
           <AreaChart data={pontos} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
             <defs>
+              {/* stop-color por style (propriedade CSS) — var() não resolve em atributo de apresentação do SVG. */}
               <linearGradient id="gradFluxoGE" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={corLinha} stopOpacity={0.22} />
-                <stop offset="100%" stopColor={corLinha} stopOpacity={0.02} />
+                <stop offset="0%" style={{ stopColor: corLinha, stopOpacity: 0.22 }} />
+                <stop offset="100%" style={{ stopColor: corLinha, stopOpacity: 0.02 }} />
               </linearGradient>
             </defs>
             <CartesianGrid stroke={COR.borda} vertical={false} />
