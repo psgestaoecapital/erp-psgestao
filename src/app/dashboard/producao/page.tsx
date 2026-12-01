@@ -16,7 +16,7 @@ import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { Esqueleto } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Clock, MoreHorizontal, X } from 'lucide-react'
 
 // Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
 // fallback só de segurança. Troca de fundo bege por superfície única e habilita
@@ -562,6 +562,7 @@ function ProducaoPageInner() {
           onEtapas={abrirEtapas}
           onEditar={abrirEdicaoJob}
           onExcluir={(j) => excluir('agency_jobs', j.id)}
+          onApontar={(j) => { setForm({ job_id: j.id, data: new Date().toISOString().slice(0, 10) }); setEditId(null); setShowForm('timesheet') }}
           onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
         />
       )}
@@ -873,7 +874,7 @@ function ProducaoPageInner() {
 // ─────────────────────────────────────────────────────────────
 function KanbanBoard({
   jobs, clientes, dragId, hoverCol, movendoId,
-  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir,
+  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir, onApontar,
 }: {
   jobs: Job[]; clientes: Cliente[]; dragId: string | null; hoverCol: string | null; movendoId: string | null
   onDragStart: (e: DragEvent<HTMLDivElement>, id: string) => void
@@ -885,6 +886,7 @@ function KanbanBoard({
   onAdd: () => void
   onEditar: (job: Job) => void
   onExcluir: (job: Job) => void
+  onApontar: (job: Job) => void
 }) {
   const cliNome = (id: string) => {
     const c = clientes.find((x) => x.id === id)
@@ -988,11 +990,22 @@ function KanbanBoard({
                               </option>
                             ))}
                           </select>
-                          <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
-                            <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
-                          </div>
+                          {/* req 0377bab7: 1 ação principal à vista (Apontar hora em 1 toque); o resto no "⋯" */}
+                          <button onClick={() => onApontar(j)} style={apontarBtn} data-testid="job-apontar-hora">
+                            <Clock size={14} aria-hidden /> Apontar hora
+                          </button>
+                          <details style={{ width: '100%' }}>
+                            <summary style={maisSummary} aria-label={`Mais ações do job ${j.titulo}`}>
+                              <MoreHorizontal size={16} aria-hidden /> Mais
+                            </summary>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                              <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
+                                <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
+                              </div>
+                            </div>
+                          </details>
                         </div>
                       </div>
                     )
@@ -1474,6 +1487,18 @@ const ordBtn: CSSProperties = {
 const etapasBtn: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 36,
+}
+// Ação principal do card (req 0377bab7): apontar hora em 1 toque, no tom destaque do token (sem cor cravada).
+const apontarBtn: CSSProperties = {
+  width: '100%', border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 8,
+  padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 40,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+}
+// Gatilho "⋯" do resto das ações. display:inline-flex remove o marcador nativo do <summary> (sem CSS externo).
+const maisSummary: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, width: '100%',
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM, borderRadius: 8,
+  padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32, listStyle: 'none',
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
