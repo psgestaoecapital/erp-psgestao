@@ -34,11 +34,14 @@ BEGIN
     SELECT p.id, p.numero::text AS numero, COALESCE(p.data_pedido, p.created_at::date) AS dt,
            p.cliente_nome::text AS cliente_nome, p.cliente_cnpj::text AS cliente_cnpj,
            p.total, d.modelo, d.numero AS dfe_num, d.chave,
+           -- Req VI.III (Anexo II): SÓ 3 situações. DF-e autorizado define "associado" ANTES do status do pedido —
+           -- faturamento emite o DF-e, então faturado-com-NF-e é "associado", não "baixado".
            CASE
-             WHEN p.status IN ('cancelado','revertido') THEN 'cancelado'
-             WHEN p.status = 'faturado'                  THEN 'baixado'     -- venda consumada → DAV baixado
-             WHEN d.pedido_id IS NOT NULL                THEN 'associado'   -- DF-e autorizado, ainda não baixado
-             ELSE 'aberto'                                                  -- pré-venda sem DF-e
+             WHEN d.pedido_id IS NOT NULL
+                  THEN 'associado'   -- houve DF-e autorizado associado (qualquer status do pedido)
+             WHEN p.status IN ('cancelado','revertido','faturado')
+                  THEN 'baixado'     -- encerrado SEM DF-e (cancelado/revertido, ou faturado sem documento fiscal)
+             ELSE 'aberto'           -- o resto (pré-venda em aberto)
            END AS sit
     FROM public.erp_pedidos p
     LEFT JOIN dfe d ON d.pedido_id = p.id
@@ -48,7 +51,7 @@ BEGIN
   FROM base b
   WHERE (p_de  IS NULL OR b.dt >= p_de)
     AND (p_ate IS NULL OR b.dt <= p_ate)
-    AND (v_sit = 'todos' OR b.sit = v_sit)   -- 'cancelado' só aparece em 'todos'
+    AND (v_sit = 'todos' OR b.sit = v_sit)   -- 3 situações do Req VI.III: aberto | associado | baixado
   ORDER BY b.dt DESC, b.numero DESC;
 END $fn$;
 REVOKE ALL ON FUNCTION public.fn_dav_controle(uuid,date,date,text) FROM PUBLIC, anon;

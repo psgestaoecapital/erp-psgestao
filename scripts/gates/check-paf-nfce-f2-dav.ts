@@ -13,7 +13,12 @@ ok(/FUNCTION public\.fn_dav_controle\(\s*\n?\s*p_company_id uuid/.test(mig), 'fn
 ok(/p_situacao text DEFAULT 'todos'/.test(mig), 'parâmetro p_situacao (filtro Req VI.III b)')
 // as três situações exigidas pelo Req VI.III
 for (const s of ['aberto', 'associado', 'baixado']) ok(new RegExp(`'${s}'`).test(mig), `situação "${s}" classificada`)
-ok(/status\s*=\s*'faturado'[^\n]*'baixado'|'baixado'/.test(mig) && /d\.pedido_id IS NOT NULL\s*THEN 'associado'/.test(mig), 'baixado = faturado · associado = DF-e autorizado')
+// Req VI.III: DF-e autorizado define "associado" ANTES do status; baixado = encerrado sem DF-e (faturado/cancelado/revertido)
+const caseSit = mig.slice(mig.indexOf('CASE', mig.indexOf('AS sit') - 600), mig.indexOf('END AS sit') + 10)
+ok(/d\.pedido_id IS NOT NULL\s*\n?\s*THEN 'associado'/.test(caseSit), 'associado = DF-e autorizado (testado antes do status)')
+ok(caseSit.indexOf("'associado'") < caseSit.indexOf("'baixado'"), 'ordem: associado é avaliado ANTES de baixado (faturado-com-NF-e vira associado)')
+ok(/status IN \('cancelado','revertido','faturado'\)\s*\n?\s*THEN 'baixado'/.test(caseSit), 'baixado = encerrado sem DF-e (cancelado/revertido/faturado)')
+ok(!/THEN 'cancelado'/.test(caseSit), 'sem 4ª situação "cancelado" (só as 3 do Req VI.III)')
 ok(/status\s*=\s*'autorizada'/.test(mig), 'só DF-e AUTORIZADO conta como associado')
 ok(/NOT IN \('todos','aberto','associado','baixado'\)/.test(mig), 'situação inválida recusada')
 ok(/PERFORM public\.fn__guarda_empresa\(p_company_id\)/.test(mig), 'guarda de empresa (isolamento por estabelecimento)')
