@@ -133,25 +133,38 @@ export default function BriefingsPage() {
       setAtendOpts(((data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
     })()
   }, [empresa])
-  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente (CEO 28/10, V30 §00-F).
+  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente,
+  // nascido pré-preenchido com o escopo do fee (Z1 · req e65d58a6; CEO 28/10, V30 §00-F).
   useEffect(() => {
     if (!empresa) return
     let feeId: string | null = null
     try { feeId = new URLSearchParams(window.location.search).get('fee') } catch { return }
     if (!feeId) return
     void (async () => {
-      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
+      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, proposta_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
       if (!f) return
-      const fee = f as { id: string; cliente_id: string | null; responsavel_id: string | null }
+      const fee = f as { id: string; cliente_id: string | null; proposta_id: string | null; responsavel_id: string | null }
       let nome = ''
       if (fee.cliente_id) {
         const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia').eq('id', fee.cliente_id).maybeSingle()
         const c = cl as { nome: string; nome_fantasia: string | null } | null
         nome = c ? (c.nome_fantasia || c.nome) : ''
       }
+      // Escopo herdado do fee: vem do contrato da proposta, pela mesma fonte do botão "Iniciar briefing"
+      // (fn_pm_briefing_disponiveis, SECURITY DEFINER com guarda de empresa). Sem escopo → campos vazios.
+      let objetivo = ''; let descricao = ''
+      if (fee.proposta_id) {
+        const { data: disp } = await supabase.rpc('fn_pm_briefing_disponiveis', { p_company_id: empresa })
+        const match = ((disp ?? []) as Disponivel[]).find((d) => d.proposta_id === fee.proposta_id)
+        if (match) {
+          objetivo = (match.objeto || match.escopo || '').slice(0, 2000)
+          descricao = match.condicoes ? `Escopo do fee: ${match.condicoes}`.slice(0, 2000) : ''
+        }
+      }
       const mes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-      // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar)
-      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
+      // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar).
+      // Z1 · e65d58a6: nasce pré-preenchido com o escopo do fee (objetivo/descrição herdados da proposta).
+      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
