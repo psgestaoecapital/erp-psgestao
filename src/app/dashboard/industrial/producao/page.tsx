@@ -164,7 +164,7 @@ export default function ProducaoIndustrialPage() {
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>
               Industrial · {especie[0].toUpperCase() + especie.slice(1)} · {planta?.nome ?? '—'}
             </div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Inteligência de Produção</h1>
+            <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Inteligência de Produção</h1>
           </div>
           {frescor && (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 12px', fontSize: 11, color: MUT }}>
@@ -235,7 +235,7 @@ function Card({ titulo, valor, sub }: { titulo: string; valor: string; sub?: str
   return (
     <div style={CARD}>
       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 600 }}>{titulo}</div>
-      <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, color: ESP, marginTop: 4 }}>{valor}</div>
+      <div style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 26, color: ESP, marginTop: 4 }}>{valor}</div>
       {sub && <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{sub}</div>}
     </div>
   )
