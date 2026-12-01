@@ -1,21 +1,30 @@
 'use client'
-// MARGEM POR JOB (P&M). valor_job − custo (Σ agency_timesheet.custo_total) → lucro/margem. Semáforo.
+// MARGEM POR JOB (P&M). valor_job − custo → lucro/margem. Semáforo.
+// Z2 item 3 (margem completa, decisão Eng. Chefe): o custo da coluna/semáforo/KPIs soma, além das HORAS medidas
+// (fn_pm_job_custos), os TERCEIROS por job — de evento e vinculados (fn_pm_job_margem.jobs #6625/#6590). Mídia (Z3)
+// fica fora até o PI autorizado existir (selo "dado não disponível"). O custo não vinculado do mês aparece no KPI.
 // CEO 01/10: sem custo/hora não há lucro — a tela pede para cadastrar o custo da hora (regra em src/lib/pm/margem.ts).
 // Auditoria P&M 31/10: quem vê salário cadastra o custo/hora da equipe SEM sair da tela (editor inline), para zerar os
 // jobs sem custo; e a coluna Margem diferencia PREJUÍZO REAL (custo apurado) de CUSTO ESTIMADO (ainda sem apontamento).
-// Onda 1 da P&M da Pdois (mapeamento do SIGA, Parte S): a mesma margem vista por job, cliente, serviço ou fee (contrato) —
-// regra em agruparMargem (src/lib/pm/margem.ts). Escopo por company_id (RD-45). Tema Espresso.
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+// Onda 1 da P&M da Pdois (Parte S): a mesma margem vista por job, cliente, serviço ou fee (contrato) —
+// regra em agruparMargem (src/lib/pm/margem.ts). Escopo por company_id (RD-45).
+// RD-106 (CEO 28/11): casco PaginaPremium + kit + tokens --ps-* (padrão de tela no banco), sem hex/fonte solta e sem
+// emoji como ícone. Code: desenvolvedor_4_g.
+import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { calcularMargem, totaisMargem, agruparMargem, type ApontamentoMargem, type DimensaoMargem } from '@/lib/pm/margem'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { FormularioLateral } from '@/components/comum/FormularioLateral'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
 import { parseNumBR } from '@/lib/num'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const YELLOW = '#7A5A0F'; const RED = '#7A1F1F'
+const TEXTM = 'var(--ps-texto-suave)'
+const VERDE = 'var(--ps-verde)', AMBAR = 'var(--ps-amarelo)', VERMELHO = 'var(--ps-vermelho)'
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // Perda maior que o próprio valor do job (margem <= -100%) vira rótulo "Prejuízo" em vez de um
 // número extremo tipo -2042% (auditoria P&M 31/10). O lucro em R$ (negativo) segue mostrado ao lado.
@@ -27,9 +36,32 @@ type Contrato = { id: string; cliente_id: string | null; tipo: string | null; st
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 // custo_hora por pessoa só para quem vê salário (fn_pm_equipe_custos, LGPD 03/10); os demais veem só os totais
 type Membro = { id: string; nome: string; custo_hora: number | null }
+// custo do mês por fonte (fn_pm_job_margem #6625): o que falta vincular + a mídia que aguarda a Z3 (RD-38)
+type CustoFonte = {
+  nao_vinculado_mes: { n: number; valor: number; periodo: { ini: string; fim: string } }
+  midia: { disponivel: boolean; motivo: string }
+}
+// composição do custo MEDIDO por job (fn_pm_job_margem.jobs): horas apontadas + terceiros de evento + terceiros
+// vinculados (#6590). A mídia (PI/Z3) ainda não entra — mostra o selo "dado não disponível". Detalhe de leitura:
+// abre a composição de onde vem o custo real do job, sem mexer no cálculo da coluna Custo.
+type JobFonte = { horas: number; custo_horas: number; terceiros_evento: number; terceiros_vinculados: number; custo_total: number }
+// #6703: título a pagar do mês sem vínculo a job (candidato a "vincular ao job" no drawer). A P&M só LÊ o título da GE.
+type NaoVincItem = { pagar_id: string; descricao: string | null; fornecedor_nome: string | null; numero_documento: string | null; valor: number; data_vencimento: string | null; status: string | null }
+// erro cru da rpc fn_pm_job_custo_vincular → linguagem do usuário (RD-95 'f'). rateio_excede_titulo é tratado à parte (traz valores).
+const ERRO_VINC: Record<string, string> = {
+  sem_acesso: 'Sem acesso a esta empresa.',
+  job_invalido: 'Escolha um job válido.',
+  titulo_invalido: 'Título não encontrado.',
+  valor_invalido: 'Informe um valor maior que zero.',
+}
 
 // onde se cadastra o custo da hora: tela Equipe do P&M (custo/hora por pessoa)
 const ROTA_CUSTO_HORA = '/dashboard/pm/equipe'
+// onde se enxergam os títulos a pagar do mês para ligar ao job (vínculo custo → job, #6590)
+const ROTA_PAGAR = '/dashboard/financeiro/pagar'
+const MESES_BR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+// 'YYYY-MM-DD' → 'nov/2026' sem passar por Date (evita deslocamento de fuso no limite do mês)
+const mesBR = (iso: string) => { const [y, m] = (iso || '').split('-'); const i = Number(m) - 1; return i >= 0 && i < 12 ? `${MESES_BR[i]}/${y}` : (iso || '') }
 
 const DIMENSOES: { v: DimensaoMargem; l: string }[] = [
   { v: 'job', l: 'Job' }, { v: 'cliente', l: 'Cliente' }, { v: 'servico', l: 'Serviço' }, { v: 'fee', l: 'Fee' },
@@ -49,11 +81,25 @@ export default function MargemJobPage() {
   const [custoEdit, setCustoEdit] = useState<Record<string, string>>({})
   const [salvando, setSalvando] = useState(false)
   const [msgSalvar, setMsgSalvar] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [custoFonte, setCustoFonte] = useState<CustoFonte | null>(null)
+  // composição do custo medido por job (fn_pm_job_margem.jobs) e quais linhas estão com a composição aberta
+  const [custoPorJob, setCustoPorJob] = useState<Record<string, JobFonte>>({})
+  const [midiaMotivo, setMidiaMotivo] = useState<string>('aguardando PI autorizado (Z3)')
+  const [abertos, setAbertos] = useState<Set<string>>(new Set())
+  const alternar = useCallback((id: string) => setAbertos((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n }), [])
+  // drawer "Vincular ao job": lista os títulos sem vínculo (fn_pm_custo_nao_vinculado_lista #6703) e vincula cada um ao job (#6590)
+  const [vincAberto, setVincAberto] = useState(false)
+  const [vincItens, setVincItens] = useState<NaoVincItem[] | null>(null)
+  const [vincLoading, setVincLoading] = useState(false)
+  const [vincJob, setVincJob] = useState<Record<string, string>>({})      // pagar_id → job escolhido
+  const [vincValor, setVincValor] = useState<Record<string, string>>({})  // pagar_id → valor a vincular (texto mascarado)
+  const [vincSalvando, setVincSalvando] = useState<string | null>(null)   // pagar_id em gravação
+  const [vincMsg, setVincMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string; id?: string } | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [j, t, c, m, custos, sv, co] = await Promise.all([
+    const [j, t, c, m, custos, sv, co, jm] = await Promise.all([
       supabase.from('agency_jobs').select('id, titulo, numero, valor_job, custo_estimado, status, cliente_id, servico_id, fee_id, contrato_id').eq('company_id', empresa).is('excluido_em', null).order('created_at', { ascending: false }).limit(1000), // RD-98 (exclusão rastreável): não mostra job soft-deleted. PostgREST corta em 1000: sem ordem, o job mais novo some quando a empresa passa disso
       supabase.rpc('fn_pm_job_custos', { p_company_id: empresa }), // agregado por job; ninguém lê custo/hora por pessoa direto (LGPD)
       supabase.from('agency_clientes').select('id, nome, nome_fantasia').eq('company_id', empresa),
@@ -61,8 +107,22 @@ export default function MargemJobPage() {
       carregarCustosEquipe(supabase, empresa),
       supabase.from('agency_servico').select('id, nome').eq('company_id', empresa),
       supabase.from('agency_contratos').select('id, cliente_id, tipo, status').eq('company_id', empresa),
+      supabase.rpc('fn_pm_job_margem', { p_company_id: empresa }), // #6625: custo do mês por fonte (não vinculado + mídia Z3)
     ])
     setServicos((sv.data ?? []) as Nome[]); setContratos((co.data ?? []) as Contrato[])
+    const jmd = (jm.data ?? null) as (CustoFonte & { ok?: boolean; jobs?: (JobFonte & { job_id: string })[] }) | null
+    setCustoFonte(jmd && jmd.ok !== false && jmd.nao_vinculado_mes ? jmd : null)
+    // mapa job_id → composição medida (horas + terceiros). RD-38: só o que a função devolve; mídia fica como selo.
+    const mapa: Record<string, JobFonte> = {}
+    for (const r of (jmd?.jobs ?? [])) {
+      mapa[r.job_id] = {
+        horas: Number(r.horas) || 0, custo_horas: Number(r.custo_horas) || 0,
+        terceiros_evento: Number(r.terceiros_evento) || 0, terceiros_vinculados: Number(r.terceiros_vinculados) || 0,
+        custo_total: Number(r.custo_total) || 0,
+      }
+    }
+    setCustoPorJob(mapa)
+    setMidiaMotivo(jmd?.midia?.motivo ?? 'aguardando PI autorizado (Z3)')
     setJobs((j.data ?? []) as Job[]); setTs(((t.data ?? []) as { job_id: string; horas: number; tem_custo: boolean; custo_total: number }[]).map((r) => ({ job_id: r.job_id, horas: Number(r.horas), tem_custo: r.tem_custo, custo_total: Number(r.custo_total) })) as ApontamentoMargem[]); setClientes((c.data ?? []) as Cli[])
     setPodeVer(custos.podeVer)
     setMembros(((m.data ?? []) as { id: string; nome: string }[]).map((x) => ({ ...x, custo_hora: custos.custos.get(x.id) ?? null })))
@@ -72,11 +132,23 @@ export default function MargemJobPage() {
   useEffect(() => { void carregar() }, [carregar])
 
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
+  // MARGEM COMPLETA: além das horas (ts = fn_pm_job_custos), soma os TERCEIROS por job (evento + vinculados, de
+  // fn_pm_job_margem.jobs). Injeta o terceiro como um apontamento de custo (horas 0, tem_custo=true) para a regra pura
+  // (margem.ts) somá-lo sem alterar a lógica compartilhada — e NÃO redobra as horas (só a parcela de terceiros entra).
+  // As horas seguem a régua estrita de fn_pm_job_custos (apontamento de baixa confiança não entra no custo).
+  const tsComTerceiros = useMemo<ApontamentoMargem[]>(() => {
+    const extra: ApontamentoMargem[] = []
+    for (const [jobId, cf] of Object.entries(custoPorJob)) {
+      const terceiros = (cf.terceiros_evento || 0) + (cf.terceiros_vinculados || 0)
+      if (terceiros > 0) extra.push({ job_id: jobId, horas: 0, custo_total: terceiros, tem_custo: true })
+    }
+    return extra.length ? [...ts, ...extra] : ts
+  }, [ts, custoPorJob])
   const linhas = useMemo(() => jobs.map((j) => {
-    const m = calcularMargem(j, ts)
-    const tom = m.margem == null ? TEXTM : m.margem >= 50 ? GREEN : m.margem >= 25 ? YELLOW : RED
+    const m = calcularMargem(j, tsComTerceiros)
+    const tom = m.margem == null ? TEXTM : m.margem >= 50 ? VERDE : m.margem >= 25 ? AMBAR : VERMELHO
     return { j, ...m, tom }
-  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, ts])
+  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, tsComTerceiros])
 
   const tot = useMemo(() => totaisMargem(linhas), [linhas])
   // fee = contrato do job (fee_id; job antigo só tem contrato_id)
@@ -119,171 +191,375 @@ export default function MargemJobPage() {
     }
   }, [empresa, custoEdit, carregar])
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  // carrega a lista de títulos sem vínculo (mesma régua/condição do nao_vinculado_mes de fn_pm_job_margem).
+  // RD-38 honesto: a função ainda pode não estar em produção → lista vazia com estado-vazio explicativo, nunca erro cru.
+  const recarregarNaoVinc = useCallback(async () => {
+    if (!empresa) return
+    setVincLoading(true)
+    const { data, error } = await supabase.rpc('fn_pm_custo_nao_vinculado_lista', { p_company_id: empresa })
+    const d = (data ?? null) as { ok?: boolean; itens?: NaoVincItem[] } | null
+    if (error || !d || d.ok === false) { setVincItens([]) }
+    else {
+      const itens = (d.itens ?? []).map((r) => ({ ...r, valor: Number(r.valor) || 0 }))
+      setVincItens(itens)
+      // valor padrão = valor cheio do título (rateio total); o usuário pode baixar para ratear só parte
+      setVincValor((prev) => { const n = { ...prev }; for (const it of itens) if (n[it.pagar_id] === undefined) n[it.pagar_id] = brl(it.valor); return n })
+    }
+    setVincLoading(false)
+  }, [empresa])
+
+  const abrirVincular = useCallback(() => { setVincAberto(true); setVincMsg(null); void recarregarNaoVinc() }, [recarregarNaoVinc])
+
+  const vincular = useCallback(async (it: NaoVincItem) => {
+    if (!empresa) return
+    const jobId = vincJob[it.pagar_id]
+    if (!jobId) { setVincMsg({ tipo: 'erro', texto: 'Escolha o job deste título.', id: it.pagar_id }); return }
+    const txt = vincValor[it.pagar_id]
+    const valor = txt && txt.trim() !== '' ? (parseNumBR(txt) ?? NaN) : it.valor // aceita "R$ 3.200,00" (parseNumBR, #5660/#6874)
+    if (!Number.isFinite(valor) || valor <= 0) { setVincMsg({ tipo: 'erro', texto: 'Informe um valor maior que zero.', id: it.pagar_id }); return }
+    setVincSalvando(it.pagar_id); setVincMsg(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_job_custo_vincular', { p_company_id: empresa, p_job_id: jobId, p_pagar_id: it.pagar_id, p_valor_rateado: valor })
+      if (error) throw error
+      const d = (data ?? null) as { ok?: boolean; erro?: string; titulo?: number; ja_rateado?: number } | null
+      if (!d || d.ok === false) {
+        const texto = d?.erro === 'rateio_excede_titulo'
+          ? `O rateio ultrapassa o valor do título (${brl(Number(d.titulo) || 0)}). Já vinculado a outros jobs: ${brl(Number(d.ja_rateado) || 0)}.`
+          : (ERRO_VINC[d?.erro ?? ''] ?? 'Não foi possível vincular este título.')
+        setVincMsg({ tipo: 'erro', texto, id: it.pagar_id }); return
+      }
+      // sucesso: o título sai da lista e a margem recarrega (entra em "Terceiros vinculados" do job)
+      setVincItens((prev) => (prev ?? []).filter((x) => x.pagar_id !== it.pagar_id))
+      setVincMsg({ tipo: 'ok', texto: 'Título vinculado — já entra no custo do job.' })
+      await carregar()
+    } catch (e) {
+      setVincMsg({ tipo: 'erro', texto: `Não foi possível vincular: ${(e as { message?: string })?.message ?? 'erro'}.`, id: it.pagar_id })
+    } finally {
+      setVincSalvando(null)
+    }
+  }, [empresa, vincJob, vincValor, carregar])
+
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Margem por Job" subtitulo="Valor − custo das horas apontadas." ajudaChave="pm.margem.tela">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver a margem dos jobs." />
+      </PaginaPremium>
+    )
+  }
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0', display: 'inline-flex', alignItems: 'center' }}>Margem por Job<AjudaCampo chave="pm.margem.tela" /></h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Valor − custo (horas apontadas × custo/hora). Custo estimado quando não há apontamento.</p>
-        </header>
+    <PaginaPremium
+      titulo="Margem por Job"
+      subtitulo="Valor − custo (horas apontadas × custo/hora). Custo estimado quando não há apontamento."
+      ajudaChave="pm.margem.tela"
+    >
+      {(tot.semCustoHora > 0 || semCustoHora.length > 0) && (
+        <div data-testid="margem-aviso-custo-hora" style={{ background: 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 'var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)' }}>
+          <div className="inline-flex items-center"><b>Cadastre o custo da hora da equipe.</b><AjudaCampo chave="pm.equipe.custo_hora" /></div>{' '}
+          {tot.semCustoHora > 0
+            ? <>Há {tot.semCustoHora === 1 ? '1 job com horas apontadas' : `${tot.semCustoHora} jobs com horas apontadas`} por quem não tem custo/hora — sem isso o lucro sairia igual ao valor do job.</>
+            : <>Sem custo/hora, as horas apontadas por essas pessoas não entram no custo do job.</>}
 
-        {(tot.semCustoHora > 0 || semCustoHora.length > 0) && (
-          <div data-testid="margem-aviso-custo-hora" style={{ background: '#FFF7E6', border: `1px solid ${DOURADO}`, borderRadius: 12, padding: '12px 14px', marginBottom: 14, fontSize: 13 }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center' }}><b>Cadastre o custo da hora da equipe.</b><AjudaCampo chave="pm.equipe.custo_hora" /></div>{' '}
-            {tot.semCustoHora > 0
-              ? <>Há {tot.semCustoHora === 1 ? '1 job com horas apontadas' : `${tot.semCustoHora} jobs com horas apontadas`} por quem não tem custo/hora — sem isso o lucro sairia igual ao valor do job.</>
-              : <>Sem custo/hora, as horas apontadas por essas pessoas não entram no custo do job.</>}
-
-            {/* editor inline: quem vê salário informa o custo/hora de cada pessoa sem sair da tela (auditoria 31/10) */}
-            {podeVer && semCustoHoraMembros.length > 0 ? (
-              <div data-testid="margem-custo-inline" style={{ marginTop: 10, background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px' }}>
-                <div style={{ fontSize: 12, color: TEXTM, marginBottom: 8 }}>Informe o custo/hora de cada pessoa sem custo cadastrado:</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {semCustoHoraMembros.map((m) => (
-                    <label key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ flex: '1 1 160px', minWidth: 140, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>{m.nome}<AjudaCampo chave="pm.equipe.custo_hora" /></span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        {/* #6874 · máscara R$ ao digitar (antes era <input type="number"> cru); parseNumBR já aceita "R$ 12,50" no salvar */}
-                        <CampoMoeda
-                          testId={`margem-custo-input-${m.id}`}
-                          value={custoEdit[m.id] ?? ''}
-                          onChange={(mascarado) => setCustoEdit((prev) => ({ ...prev, [m.id]: mascarado }))}
-                          placeholder="R$ 0,00"
-                          style={{ width: 120, minHeight: 40, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 10px', fontSize: 14 }}
-                        />
-                        <span style={{ color: TEXTM, fontSize: 12 }}>/h</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-                  <button type="button" onClick={() => void salvarCustos()} disabled={salvando} data-testid="margem-custo-salvar"
-                    style={{ background: ESPRESSO, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, fontSize: 13, cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
-                    {salvando ? 'Salvando…' : 'Salvar custo/hora'}
-                  </button>
-                  <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ color: ESPRESSO, fontWeight: 700, fontSize: 12, textDecoration: 'underline' }}>
-                    Abrir a tela Equipe →
-                  </a>
-                  {msgSalvar && <span data-testid="margem-custo-msg" style={{ fontSize: 12, fontWeight: 600, color: msgSalvar.tipo === 'ok' ? GREEN : RED }}>{msgSalvar.texto}</span>}
-                </div>
+          {/* editor inline: quem vê salário informa o custo/hora de cada pessoa sem sair da tela (auditoria 31/10) */}
+          {podeVer && semCustoHoraMembros.length > 0 ? (
+            <div data-testid="margem-custo-inline" style={{ marginTop: 10, background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>Informe o custo/hora de cada pessoa sem custo cadastrado:</div>
+              <div className="flex flex-col" style={{ gap: 8 }}>
+                {semCustoHoraMembros.map((m) => (
+                  <label key={m.id} className="flex items-center flex-wrap" style={{ gap: 8 }}>
+                    <span className="inline-flex items-center" style={{ flex: '1 1 160px', minWidth: 140, fontWeight: 600 }}>{m.nome}<AjudaCampo chave="pm.equipe.custo_hora" /></span>
+                    <span className="inline-flex items-center" style={{ gap: 4 }}>
+                      {/* #6874 · máscara R$ ao digitar; parseNumBR já aceita "R$ 12,50" no salvar */}
+                      <CampoMoeda
+                        testId={`margem-custo-input-${m.id}`}
+                        value={custoEdit[m.id] ?? ''}
+                        onChange={(mascarado) => setCustoEdit((prev) => ({ ...prev, [m.id]: mascarado }))}
+                        placeholder="R$ 0,00"
+                        style={{ width: 120, minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)' }}
+                      />
+                      <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>/h</span>
+                    </span>
+                  </label>
+                ))}
               </div>
-            ) : (
-              <>
-                {semCustoHora.length > 0 && <div style={{ color: TEXTM, marginTop: 4 }}>Sem custo/hora: {semCustoHora.join(', ')}.</div>}
-                <div style={{ marginTop: 8 }}>
-                  <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: ESPRESSO, color: '#fff', borderRadius: 8, padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
-                    Cadastrar custo da hora →
-                  </a>
-                  <span style={{ color: TEXTM, marginLeft: 8, fontSize: 12 }}>Tela Equipe: em cada pessoa, campo &quot;Custo/hora (R$)&quot;.</span>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 6 }}>
-          <Kpi l="Valor total" v={brl(tot.valor)} ajuda="pm.margem.kpi_valor" />
-          <Kpi l="Custo total" v={brl(tot.custo)} ajuda="pm.margem.kpi_custo" />
-          <Kpi l="Lucro" v={brl(tot.lucro)} cor={tot.lucro >= 0 ? GREEN : RED} ajuda="pm.margem.kpi_lucro" />
-          <Kpi l="Margem geral" v={`${tot.margem.toFixed(1)}%`} cor={tot.margem >= 50 ? GREEN : tot.margem >= 25 ? YELLOW : RED} ajuda="pm.margem.kpi_margem" />
-        </div>
-        {(tot.semCustoHora + tot.semCusto) > 0 && (
-          <div style={{ fontSize: 12, color: TEXTM, marginBottom: 6 }} data-testid="margem-fora-do-total">
-            {tot.semCustoHora + tot.semCusto} job(s) sem custo completo não entram no lucro nem na margem acima.
-          </div>
-        )}
-        {/* legenda: distingue a margem apurada (custo real) da estimada (custo previsto, ainda sem apontamento) */}
-        <div style={{ fontSize: 12, color: TEXTM, marginBottom: 14, display: 'inline-flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }} data-testid="margem-legenda">
-          <span style={{ display: 'inline-flex', alignItems: 'center' }}><span style={{ color: GREEN, fontWeight: 700, marginRight: 4 }}>●</span>margem apurada (custo real)</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center' }}><span style={{ color: YELLOW, fontWeight: 700, marginRight: 4 }}>◍</span>estimada (custo previsto, sem apontamento)<AjudaCampo chave="pm.margem.col_custo" /></span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10, flexWrap: 'wrap' }} data-testid="margem-ver-por">
-          <span style={{ fontSize: 12, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>Ver margem por<AjudaCampo chave="pm.margem.ver_por" /></span>
-          {DIMENSOES.map((d) => (
-            <button key={d.v} type="button" onClick={() => setDim(d.v)} data-testid={`margem-dim-${d.v}`} aria-pressed={dim === d.v}
-              style={{ border: `1px solid ${dim === d.v ? ESPRESSO : BORDA}`, background: dim === d.v ? ESPRESSO : '#fff', color: dim === d.v ? '#fff' : ESPRESSO, borderRadius: 999, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
-              {d.l}
-            </button>
-          ))}
-        </div>
-
-        {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : linhas.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Sem jobs ainda.</div>
-          : dim !== 'job' ? (
-            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: '#fff' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 620 }}>
-                <thead style={{ background: OFFWHITE }}><tr><Th chave="pm.margem.col_dimensao">{DIMENSOES.find((d) => d.v === dim)?.l}</Th><Th chave="pm.margem.col_jobs">Jobs</Th><Th chave="pm.margem.col_valor">Valor</Th><Th chave="pm.margem.col_custo">Custo</Th><Th chave="pm.margem.col_lucro">Lucro</Th><Th chave="pm.margem.grupo">Margem</Th></tr></thead>
-                <tbody>
-                  {grupos.map((g) => {
-                    const tom = g.margem == null ? TEXTM : g.margem >= 50 ? GREEN : g.margem >= 25 ? YELLOW : RED
-                    return (
-                      <tr key={g.chave ?? 'sem'} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`margem-grupo-${g.chave ?? 'sem'}`}>
-                        <Td><b>{nomeGrupo(g.chave)}</b></Td>
-                        <Td style={{ color: TEXTM }}>{g.jobs}{g.pendentes > 0 && <span style={{ fontSize: 11, color: YELLOW }}> · {g.pendentes} sem custo</span>}</Td>
-                        {g.margem == null ? (
-                          <Td colSpan={4} style={{ color: TEXTM }}>Sem custo lançado nos jobs deste grupo</Td>
-                        ) : (<>
-                          <Td>{brl(g.valor)}</Td>
-                          <Td>{brl(g.custo)}</Td>
-                          <Td style={{ color: g.lucro >= 0 ? GREEN : RED, fontWeight: 700 }}>{brl(g.lucro)}</Td>
-                          <Td><span style={{ fontWeight: 700, color: tom }}>● {fmtMargem(g.margem)}</span></Td>
-                        </>)}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-3)', marginTop: 10 }}>
+                <button type="button" onClick={() => void salvarCustos()} disabled={salvando} data-testid="margem-custo-salvar"
+                  style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
+                  {salvando ? 'Salvando…' : 'Salvar custo/hora'}
+                </button>
+                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
+                  Abrir a tela Equipe →
+                </a>
+                {msgSalvar && <span data-testid="margem-custo-msg" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: msgSalvar.tipo === 'ok' ? VERDE : VERMELHO }}>{msgSalvar.texto}</span>}
+              </div>
             </div>
           ) : (
-            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: '#fff' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 620 }}>
-                <thead style={{ background: OFFWHITE }}><tr><Th chave="pm.margem.col_job">Job</Th><Th chave="pm.margem.col_cliente">Cliente</Th><Th chave="pm.margem.col_valor">Valor</Th><Th chave="pm.margem.col_custo">Custo</Th><Th chave="pm.margem.col_lucro">Lucro</Th><Th chave="pm.margem.grupo">Margem</Th></tr></thead>
-                <tbody>
-                  {linhas.map((l) => (
-                    <tr key={l.j.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`margem-job-${l.j.id}`}>
-                      <Td><b>{l.j.titulo}</b></Td>
-                      <Td style={{ color: TEXTM }}>{nomeCli(l.j.cliente_id)}</Td>
-                      <Td>{brl(l.valor)}</Td>
-                      {l.situacao === 'ok' ? (<>
-                        <Td>{brl(l.custo)}{l.estimado && <span style={{ fontSize: 10, color: YELLOW }}> (est.)</span>}</Td>
-                        <Td style={{ color: l.estimado ? YELLOW : ((l.lucro ?? 0) >= 0 ? GREEN : RED), fontWeight: 700 }}>{brl(l.lucro ?? 0)}</Td>
-                        {l.estimado ? (
-                          <Td data-testid={`margem-estimado-${l.j.id}`}>
-                            <span style={{ fontWeight: 700, color: YELLOW }} title="Custo estimado (previsto no job): ainda não há horas apontadas com custo/hora. O número fecha quando o custo real entrar.">
-                              ◍ {(l.margem ?? 0) < 0 ? 'Prejuízo' : fmtMargem(l.margem ?? 0)} · estimado
-                            </span>
-                          </Td>
-                        ) : (
-                          <Td><span style={{ fontWeight: 700, color: l.tom }} title="Margem apurada pelo custo real das horas apontadas.">● {fmtMargem(l.margem ?? 0)}</span></Td>
-                        )}
-                      </>) : l.situacao === 'sem_custo_hora' ? (
-                        <Td colSpan={3} style={{ color: YELLOW }}>
-                          <a href={ROTA_CUSTO_HORA} style={{ color: YELLOW, fontWeight: 700 }}>Cadastre o custo da hora da equipe</a>
-                          {' '}— {l.horasSemCusto.toLocaleString('pt-BR')} h apontada(s) sem custo/hora
+            <>
+              {semCustoHora.length > 0 && <div style={{ color: TEXTM, marginTop: 4 }}>Sem custo/hora: {semCustoHora.join(', ')}.</div>}
+              <div style={{ marginTop: 8 }}>
+                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
+                  Cadastrar custo da hora →
+                </a>
+                <span style={{ color: TEXTM, marginLeft: 8, fontSize: 'var(--ps-fs-xs)' }}>Tela Equipe: em cada pessoa, campo &quot;Custo/hora (R$)&quot;.</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <FaixaKpi
+        itens={[
+          { rotulo: 'Valor total', valor: brl(tot.valor), ajudaChave: 'pm.margem.kpi_valor' },
+          { rotulo: 'Custo total', valor: brl(tot.custo), ajudaChave: 'pm.margem.kpi_custo' },
+          { rotulo: 'Lucro', valor: <span style={{ color: tot.lucro >= 0 ? VERDE : VERMELHO }}>{brl(tot.lucro)}</span>, ajudaChave: 'pm.margem.kpi_lucro' },
+          { rotulo: 'Margem geral', valor: <span style={{ color: tot.margem >= 50 ? VERDE : tot.margem >= 25 ? AMBAR : VERMELHO }}>{`${tot.margem.toFixed(1)}%`}</span>, ajudaChave: 'pm.margem.kpi_margem' },
+        ]}
+      />
+      {(tot.semCustoHora + tot.semCusto) > 0 && (
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 6 }} data-testid="margem-fora-do-total">
+          {tot.semCustoHora + tot.semCusto} job(s) sem custo completo não entram no lucro nem na margem acima.
+        </div>
+      )}
+      {/* legenda: distingue a margem apurada (custo real) da estimada (custo previsto, ainda sem apontamento) */}
+      <div className="inline-flex items-center flex-wrap" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 'var(--ps-space-3)', gap: 14 }} data-testid="margem-legenda">
+        <span className="inline-flex items-center"><span style={{ color: VERDE, fontWeight: 700, marginRight: 4 }}>●</span>margem apurada (custo real)</span>
+        <span className="inline-flex items-center"><span style={{ color: AMBAR, fontWeight: 700, marginRight: 4 }}>◍</span>estimada (custo previsto, sem apontamento)<AjudaCampo chave="pm.margem.col_custo" /></span>
+      </div>
+
+      {/* Custo do mês por fonte (fn_pm_job_margem #6625): o que falta vincular + a mídia que aguarda a Z3 (RD-38).
+          Painel só de leitura, aditivo à margem acima — não altera o cálculo da tabela. */}
+      {custoFonte && (
+        <div data-testid="margem-custo-fonte" className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px,1fr))', gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-3)' }}>
+          <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px' }}>
+            <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>
+              Custo de terceiros não vinculado no mês<AjudaCampo chave="pm.margem.nao_vinculado" />
+            </div>
+            {custoFonte.nao_vinculado_mes.n > 0 ? (
+              <>
+                <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', marginTop: 2 }} data-testid="margem-nao-vinculado-valor">{brl(custoFonte.nao_vinculado_mes.valor)}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+                  {custoFonte.nao_vinculado_mes.n} {custoFonte.nao_vinculado_mes.n === 1 ? 'título' : 'títulos'} de {mesBR(custoFonte.nao_vinculado_mes.periodo.ini)} ainda sem job — fora da margem até vincular.
+                </div>
+                <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginTop: 8 }}>
+                  <button type="button" onClick={abrirVincular} data-testid="margem-vincular-abrir"
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
+                    Vincular ao job
+                  </button>
+                  <a href={ROTA_PAGAR} data-testid="margem-nao-vinculado-link" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
+                    Ver títulos a pagar →
+                  </a>
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 'var(--ps-fs-sm)', color: VERDE, fontWeight: 600, marginTop: 6 }} data-testid="margem-nao-vinculado-zero">Tudo vinculado: nenhum título de {mesBR(custoFonte.nao_vinculado_mes.periodo.ini)} ficou fora da margem.</div>
+            )}
+          </div>
+          <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px' }}>
+            <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>
+              Custo de mídia (PI)<AjudaCampo chave="pm.margem.midia" />
+            </div>
+            {custoFonte.midia.disponivel ? (
+              <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginTop: 6 }}>Incluído no custo do job.</div>
+            ) : (
+              <div data-testid="margem-midia-selo" style={{ marginTop: 6 }}>
+                <span style={{ display: 'inline-block', border: '1px solid var(--ps-amarelo)', color: AMBAR, borderRadius: 999, padding: '3px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
+                  Dado ainda não disponível
+                </span>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>{custoFonte.midia.motivo}. Não estimado e não zerado: entra na margem quando o PI autorizado passar a gerar o custo.</div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-3)' }} data-testid="margem-ver-por">
+        <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Ver margem por<AjudaCampo chave="pm.margem.ver_por" /></span>
+        {DIMENSOES.map((d) => {
+          const ativo = dim === d.v
+          return (
+            <button key={d.v} type="button" onClick={() => setDim(d.v)} data-testid={`margem-dim-${d.v}`} aria-pressed={ativo}
+              style={{ border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : 'var(--ps-texto)', borderRadius: 999, padding: '6px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
+              {d.l}
+            </button>
+          )
+        })}
+      </div>
+
+      {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM }}>Carregando…</div>
+        : linhas.length === 0 ? <EstadoVazio titulo="Sem jobs ainda" descricao="Quando houver jobs com valor e custo, a margem de cada um aparece aqui." />
+        : dim !== 'job' ? (
+          <div style={{ overflowX: 'auto', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', background: 'var(--ps-superficie)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 620 }}>
+              <thead style={{ background: 'var(--ps-fundo)' }}><tr><Th chave="pm.margem.col_dimensao">{DIMENSOES.find((d) => d.v === dim)?.l}</Th><Th chave="pm.margem.col_jobs">Jobs</Th><Th chave="pm.margem.col_valor">Valor</Th><Th chave="pm.margem.col_custo">Custo</Th><Th chave="pm.margem.col_lucro">Lucro</Th><Th chave="pm.margem.grupo">Margem</Th></tr></thead>
+              <tbody>
+                {grupos.map((g) => {
+                  const tom = g.margem == null ? TEXTM : g.margem >= 50 ? VERDE : g.margem >= 25 ? AMBAR : VERMELHO
+                  return (
+                    <tr key={g.chave ?? 'sem'} style={{ borderTop: '1px solid var(--ps-borda)' }} data-testid={`margem-grupo-${g.chave ?? 'sem'}`}>
+                      <Td><b>{nomeGrupo(g.chave)}</b></Td>
+                      <Td style={{ color: TEXTM }}>{g.jobs}{g.pendentes > 0 && <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBAR }}> · {g.pendentes} sem custo</span>}</Td>
+                      {g.margem == null ? (
+                        <Td colSpan={4} style={{ color: TEXTM }}>Sem custo lançado nos jobs deste grupo</Td>
+                      ) : (<>
+                        <Td>{brl(g.valor)}</Td>
+                        <Td>{brl(g.custo)}</Td>
+                        <Td style={{ color: g.lucro >= 0 ? VERDE : VERMELHO, fontWeight: 700 }}>{brl(g.lucro)}</Td>
+                        <Td><span style={{ fontWeight: 700, color: tom }}>● {fmtMargem(g.margem)}</span></Td>
+                      </>)}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', background: 'var(--ps-superficie)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 620 }}>
+              <thead style={{ background: 'var(--ps-fundo)' }}><tr><Th chave="pm.margem.col_job">Job</Th><Th chave="pm.margem.col_cliente">Cliente</Th><Th chave="pm.margem.col_valor">Valor</Th><Th chave="pm.margem.col_custo">Custo</Th><Th chave="pm.margem.col_lucro">Lucro</Th><Th chave="pm.margem.grupo">Margem</Th></tr></thead>
+              <tbody>
+                {linhas.map((l) => {
+                  const cf = custoPorJob[l.j.id]
+                  // composição só quando a função mediu alguma fonte de custo real desse job (horas ou terceiros)
+                  const temComp = !!cf && (cf.custo_horas > 0 || cf.terceiros_evento > 0 || cf.terceiros_vinculados > 0)
+                  const aberto = abertos.has(l.j.id)
+                  return (
+                  <Fragment key={l.j.id}>
+                  <tr style={{ borderTop: '1px solid var(--ps-borda)' }} data-testid={`margem-job-${l.j.id}`}>
+                    <Td><b>{l.j.titulo}</b></Td>
+                    <Td style={{ color: TEXTM }}>{nomeCli(l.j.cliente_id)}</Td>
+                    <Td>{brl(l.valor)}</Td>
+                    {l.situacao === 'ok' ? (<>
+                      <Td>
+                        <span className="inline-flex items-center" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {brl(l.custo)}{l.estimado && <span style={{ fontSize: 'var(--ps-fs-xs)', color: AMBAR }}>(est.)</span>}
+                          {temComp && (
+                            <button type="button" onClick={() => alternar(l.j.id)} data-testid={`margem-custo-abrir-${l.j.id}`}
+                              aria-expanded={aberto} title="Ver de onde vem o custo medido do job (horas + terceiros)"
+                              style={{ border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: TEXTM, borderRadius: 999, padding: '1px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', lineHeight: 1.6 }}>
+                              {aberto ? 'ocultar fontes' : 'ver fontes'}
+                            </button>
+                          )}
+                        </span>
+                      </Td>
+                      <Td style={{ color: l.estimado ? AMBAR : ((l.lucro ?? 0) >= 0 ? VERDE : VERMELHO), fontWeight: 700 }}>{brl(l.lucro ?? 0)}</Td>
+                      {l.estimado ? (
+                        <Td data-testid={`margem-estimado-${l.j.id}`}>
+                          <span style={{ fontWeight: 700, color: AMBAR }} title="Custo estimado (previsto no job): ainda não há horas apontadas com custo/hora. O número fecha quando o custo real entrar.">
+                            ◍ {(l.margem ?? 0) < 0 ? 'Prejuízo' : fmtMargem(l.margem ?? 0)} · estimado
+                          </span>
                         </Td>
                       ) : (
-                        <Td colSpan={3} style={{ color: TEXTM }}>Sem custo lançado — aponte as horas do job ou informe o custo estimado</Td>
+                        <Td><span style={{ fontWeight: 700, color: l.tom }} title="Margem apurada pelo custo real das horas apontadas.">● {fmtMargem(l.margem ?? 0)}</span></Td>
                       )}
+                    </>) : l.situacao === 'sem_custo_hora' ? (
+                      <Td colSpan={3} style={{ color: AMBAR }}>
+                        <a href={ROTA_CUSTO_HORA} style={{ color: AMBAR, fontWeight: 700 }}>Cadastre o custo da hora da equipe</a>
+                        {' '}— {l.horasSemCusto.toLocaleString('pt-BR')} h apontada(s) sem custo/hora
+                      </Td>
+                    ) : (
+                      <Td colSpan={3} style={{ color: TEXTM }}>Sem custo lançado — aponte as horas do job ou informe o custo estimado</Td>
+                    )}
+                  </tr>
+                  {temComp && aberto && cf && (
+                    <tr data-testid={`margem-custo-fontes-${l.j.id}`} style={{ background: 'var(--ps-fundo)' }}>
+                      <Td colSpan={6} style={{ padding: '10px 16px' }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, marginBottom: 6 }}>Composição do custo medido</div>
+                        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 'var(--ps-space-2)' }}>
+                          <FonteCusto rotulo="Horas apontadas" valor={cf.custo_horas} detalhe={`${cf.horas.toLocaleString('pt-BR')} h`} />
+                          <FonteCusto rotulo="Terceiros de evento" valor={cf.terceiros_evento} />
+                          <FonteCusto rotulo="Terceiros vinculados" valor={cf.terceiros_vinculados} />
+                          <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Mídia (PI)</div>
+                            <span data-testid={`margem-custo-fontes-midia-${l.j.id}`} style={{ display: 'inline-block', marginTop: 4, border: '1px solid var(--ps-amarelo)', color: AMBAR, borderRadius: 999, padding: '2px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
+                              Dado ainda não disponível
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }}>
+                          Soma medida: <b style={{ color: 'var(--ps-texto)' }}>{brl(cf.custo_total)}</b>. {midiaMotivo} — a mídia entra quando o PI autorizado passar a gerar o custo (Z3).
+                        </div>
+                      </Td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-      </div>
-    </div>
+                  )}
+                  </Fragment>
+                )})}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+      {/* Drawer "Vincular ao job" (#6703 lista + #6590 vincular) — liga cada título a pagar sem job ao job que o gerou.
+          Front-only: usa RPCs já em produção/autorizadas; enquanto a lista não existir em prod, estado-vazio honesto (RD-38). */}
+      <FormularioLateral
+        aberto={vincAberto}
+        aoFechar={() => setVincAberto(false)}
+        titulo="Vincular custos ao job"
+        subtitulo="Ligue cada título a pagar do mês ao job que o gerou — ele passa a compor o custo real do job."
+        ajudaChave="pm.margem.nao_vinculado"
+        rodape={
+          <button type="button" onClick={() => setVincAberto(false)} data-testid="margem-vincular-fechar"
+            style={{ border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', minHeight: 40 }}>
+            Fechar
+          </button>
+        }
+      >
+        {vincLoading ? (
+          <div style={{ color: TEXTM, textAlign: 'center', padding: 'var(--ps-space-4)' }}>Carregando títulos…</div>
+        ) : !vincItens || vincItens.length === 0 ? (
+          <EstadoVazio titulo="Nenhum título a vincular" descricao="Todos os títulos a pagar do mês já estão ligados a um job ou evento. Novos títulos de fornecedor sem job aparecem aqui para você vincular." />
+        ) : (
+          <div className="flex flex-col" style={{ gap: 'var(--ps-space-3)' }}>
+            {vincMsg && !vincMsg.id && (
+              <div data-testid="margem-vincular-msg" style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: vincMsg.tipo === 'ok' ? VERDE : VERMELHO }}>{vincMsg.texto}</div>
+            )}
+            {vincItens.map((it) => (
+              <div key={it.pagar_id} data-testid={`margem-vincular-item-${it.pagar_id}`} style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', background: 'var(--ps-superficie)' }}>
+                <div style={{ fontWeight: 700, color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm)' }}>{it.descricao || it.fornecedor_nome || 'Título a pagar'}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+                  {[it.fornecedor_nome, it.numero_documento, it.data_vencimento ? `venc. ${mesBR(it.data_vencimento)}` : null].filter(Boolean).join(' · ')} — <b style={{ color: 'var(--ps-texto)' }}>{brl(it.valor)}</b>
+                </div>
+                <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 'var(--ps-space-2)', marginTop: 10 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Job<AjudaCampo chave="pm.margem.col_job" /></span>
+                    <select data-testid={`margem-vincular-job-${it.pagar_id}`} value={vincJob[it.pagar_id] ?? ''} onChange={(e) => setVincJob((prev) => ({ ...prev, [it.pagar_id]: e.target.value }))}
+                      style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)' }}>
+                      <option value="">Escolha o job…</option>
+                      {jobs.map((j) => <option key={j.id} value={j.id}>{j.numero ? `${j.numero} · ` : ''}{j.titulo}</option>)}
+                    </select>
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Valor a vincular<AjudaCampo chave="pm.margem.col_valor" /></span>
+                    <CampoMoeda testId={`margem-vincular-valor-${it.pagar_id}`} value={vincValor[it.pagar_id] ?? ''} onChange={(m) => setVincValor((prev) => ({ ...prev, [it.pagar_id]: m }))} placeholder="R$ 0,00"
+                      style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', width: '100%' }} />
+                  </label>
+                </div>
+                {vincMsg && vincMsg.id === it.pagar_id && (
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: vincMsg.tipo === 'ok' ? VERDE : VERMELHO, marginTop: 6 }}>{vincMsg.texto}</div>
+                )}
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" onClick={() => void vincular(it)} disabled={vincSalvando === it.pagar_id} data-testid={`margem-vincular-salvar-${it.pagar_id}`}
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: vincSalvando === it.pagar_id ? 'default' : 'pointer', opacity: vincSalvando === it.pagar_id ? 0.6 : 1, minHeight: 40 }}>
+                    {vincSalvando === it.pagar_id ? 'Vinculando…' : 'Vincular ao job'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </FormularioLateral>
+    </PaginaPremium>
   )
 }
 
-function Kpi({ l, v, cor, ajuda }: { l: string; v: string; cor?: string; ajuda?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-  </div>
+function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{chave ? <span className="inline-flex items-center">{children}<AjudaCampo chave={chave} /></span> : children}</th> }
+function Td({ children, style, colSpan }: { children?: ReactNode; style?: CSSProperties; colSpan?: number }) { return <td colSpan={colSpan} style={{ padding: '8px 12px', color: 'var(--ps-texto)', ...style }}>{children}</td> }
+// cartão de uma fonte de custo na composição (só leitura): rótulo + valor em R$ + detalhe opcional (ex.: horas)
+function FonteCusto({ rotulo, valor, detalhe }: { rotulo: string; valor: number; detalhe?: string }) {
+  return (
+    <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{rotulo}</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-texto)', marginTop: 2 }}>{(valor ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
+      {detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)', marginTop: 2 }}>{detalhe}</div>}
+    </div>
+  )
 }
-function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{chave ? <span style={{ display: 'inline-flex', alignItems: 'center' }}>{children}<AjudaCampo chave={chave} /></span> : children}</th> }
-function Td({ children, style, colSpan }: { children?: React.ReactNode; style?: CSSProperties; colSpan?: number }) { return <td colSpan={colSpan} style={{ padding: '8px 12px', color: ESPRESSO, ...style }}>{children}</td> }
