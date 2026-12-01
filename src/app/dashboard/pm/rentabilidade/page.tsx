@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -82,7 +83,7 @@ export default function RentabilidadePage() {
       const { data, error } = await supabase.rpc('fn_pm_rentabilidade_cliente', {
         p_company_id: empresa, p_ini: ini, p_fim: fim,
       })
-      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null); return }
+      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro(erroAmigavel(error, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null); return }
       const r = data as Resposta
       if (!r?.ok) {
         setErro(r?.erro === 'sem_acesso'
@@ -91,7 +92,7 @@ export default function RentabilidadePage() {
         setDados(null); return
       }
       setDados(r)
-    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null) }
+    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro(erroAmigavel(e, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null) }
     finally { setLoading(false) }
   }, [empresa, ini, fim])
 
