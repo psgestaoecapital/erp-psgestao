@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -106,6 +106,11 @@ export default function PautaPage() {
   const [aviso, setAviso] = useState<{ texto: string; lote?: string } | null>(null);
   const [massa, setMassa] = useState(false);
   const [aberto, setAberto] = useState<ItemPauta | null>(null);
+  // #12649: o job abre em tela maior por padrão (ocupa ~90vw, máx. 1200px); a pessoa pode trocar para o painel
+  // lateral e a escolha fica lembrada no próprio navegador (conveniência por pessoa, não é dado do sistema).
+  const [jobTelaCheia, setJobTelaCheia] = useState(true);
+  useEffect(() => { try { const v = localStorage.getItem("pm.pauta.job_tela_cheia"); if (v !== null) setJobTelaCheia(v === "1"); } catch { /* navegador sem storage: fica no padrão */ } }, []);
+  const trocarTelaCheia = () => setJobTelaCheia((v) => { const n = !v; try { localStorage.setItem("pm.pauta.job_tela_cheia", n ? "1" : "0"); } catch { /* ignora */ } return n; });
   // Alerta amarelo "contratado ultrapassado" ao MOVER o job na Pauta (Eng. Chefe 14:40 · auditor_pdca_2 · Z1):
   // nunca bloqueia; some ao abrir/fechar/trocar o job (efeito abaixo keyed em aberto?.id).
   const [avisoContratado, setAvisoContratado] = useState<string | null>(null);
@@ -394,6 +399,48 @@ export default function PautaPage() {
         </div>
       </header>
 
+      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — Responsável e Cliente aplicam na hora e
+          ficam guardados por pessoa (o botão "Filtro" segue para os demais critérios). Cada filtro ativo vira um
+          chip com X; "Limpar" volta a mostrar todos. No celular, a barra rola na horizontal. (Atendimento fica para
+          quando o banco filtrar por atendimento_id — hoje fn__pauta_filtrar não suporta e não há dado para provar.) */}
+      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-3 py-2 print:hidden sm:flex-wrap" data-testid="pauta-barra-filtros">
+        <span className="shrink-0 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Filtrar por</span>
+        <span className="inline-flex shrink-0 items-center">
+          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
+            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
+            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Responsável: todos</option>
+            {userId && <option value={userId}>Eu</option>}
+            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          </select>
+          <AjudaCampo chave="pm.pauta.filtro.responsavel" />
+        </span>
+        <span className="inline-flex shrink-0 items-center">
+          <select className={btn} aria-label="Cliente" data-testid="pauta-barra-cliente"
+            value={filtros.clientes?.length === 1 ? filtros.clientes[0] : ""}
+            onChange={(e) => aplicar({ ...filtros, clientes: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Cliente: todos</option>
+            {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+          <AjudaCampo chave="pm.pauta.filtro.cliente" />
+        </span>
+        {(filtros.responsaveis ?? []).map((id) => (
+          <span key={`barra-r-${id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
+            {equipe.find((p) => p.id === id)?.nome ?? (id === userId ? "Eu" : "responsável")}
+            <button onClick={() => aplicar({ ...filtros, responsaveis: (filtros.responsaveis ?? []).filter((x) => x !== id) })} aria-label="tirar responsável do filtro"><X size={12} /></button>
+          </span>
+        ))}
+        {(filtros.clientes ?? []).map((id) => (
+          <span key={`barra-c-${id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
+            {clientes.find((c) => c.id === id)?.nome ?? nomesCli[id] ?? "cliente"}
+            <button onClick={() => aplicar({ ...filtros, clientes: (filtros.clientes ?? []).filter((x) => x !== id) })} aria-label="tirar cliente do filtro"><X size={12} /></button>
+          </span>
+        ))}
+        {(nFiltros > 0 || aba !== "todas") && (
+          <button className={`${btn} ml-auto shrink-0`} onClick={mostrarTodos} data-testid="pauta-barra-limpar">Limpar</button>
+        )}
+      </div>
+
       {/* visão em uso + link para mandar à equipe (PM-B) */}
       {visaoAtual && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-gradient-to-r from-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] to-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] print:hidden" data-testid="pauta-visao-atual">
@@ -629,14 +676,27 @@ export default function PautaPage() {
 
       {/* job aberto (resumo; a edição completa continua em Jobs) */}
       {aberto && (
-        <div className="fixed inset-0 z-[120] flex justify-end bg-black/30 print:hidden" onClick={() => setAberto(null)}>
-          <div className="h-full w-full overflow-y-auto bg-[var(--ps-superficie)] p-4 sm:w-[480px]" onClick={(e) => e.stopPropagation()} data-testid="pauta-job">
-            <div className="mb-2 flex items-center justify-between"><h2 className="text-[length:var(--ps-fs-base)] font-medium">{aberto.codigo} · {aberto.titulo}</h2><span className="flex items-center gap-2"><button className={btn} onClick={() => void copiarLinkJob(aberto.id)} data-testid="pauta-job-copiar-link"><Link2 size={13} /> Copiar link do job</button><button onClick={() => setAberto(null)} aria-label="fechar"><X size={16} /></button></span></div>
+        <div className={`fixed inset-0 z-[120] flex bg-black/30 print:hidden ${jobTelaCheia ? "sm:justify-center" : "justify-end"}`} onClick={() => setAberto(null)}>
+          <div className={`h-full w-full overflow-y-auto bg-[var(--ps-superficie)] p-4 ${jobTelaCheia ? "sm:my-6 sm:h-[calc(100%-3rem)] sm:w-[90vw] sm:max-w-[1200px] sm:rounded-2xl sm:p-6" : "sm:w-[480px]"}`} onClick={(e) => e.stopPropagation()} data-testid="pauta-job">
+            {/* #12649: cabeçalho em destaque — cliente · peça, título grande, e prazo/responsável/situação à vista */}
+            <div className="mb-3 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">{aberto.cliente ?? "—"}{(aberto.servico ?? aberto.tipo) ? ` · ${aberto.servico ?? aberto.tipo}` : ""}</div>
+                <h2 className="text-[length:var(--ps-fs-lg)] font-medium" data-testid="pauta-job-titulo">{aberto.codigo} · {aberto.titulo}</h2>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+                  <span className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>Prazo {aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</span>
+                  <span>{aberto.responsavel ?? "sem responsável"}</span>
+                  <span>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}</span>
+                </div>
+              </div>
+              <span className="flex shrink-0 items-center gap-2">
+                <button className={`${btn} hidden sm:inline-flex`} onClick={trocarTelaCheia} data-testid="pauta-job-tela-cheia">{jobTelaCheia ? <><Minimize2 size={13} /> Painel lateral</> : <><Maximize2 size={13} /> Tela cheia</>}</button>
+                <button className={btn} onClick={() => void copiarLinkJob(aberto.id)} data-testid="pauta-job-copiar-link"><Link2 size={13} /> Copiar link do job</button>
+                <button onClick={() => setAberto(null)} aria-label="fechar"><X size={16} /></button>
+              </span>
+            </div>
             <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-[length:var(--ps-fs-sm)]">
-              <dt className="text-[color:var(--ps-texto-suave)]">Cliente</dt><dd>{aberto.cliente ?? "—"}</dd>
-              <dt className="text-[color:var(--ps-texto-suave)]">Responsável</dt><dd>{aberto.responsavel ?? "—"}</dd>
-              <dt className="text-[color:var(--ps-texto-suave)]">Situação</dt><dd>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}{aberto.status === "aguardando" ? ` · ${textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}` : ""}</dd>
-              <dt className="text-[color:var(--ps-texto-suave)]">Prazo</dt><dd className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>{aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</dd>
+              {aberto.status === "aguardando" && <><dt className="text-[color:var(--ps-texto-suave)]">Aguardando</dt><dd>{textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}</dd></>}
               <dt className="text-[color:var(--ps-texto-suave)]">Tipo de peça</dt><dd>{aberto.servico ?? aberto.tipo ?? "—"}</dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Escopo</dt><dd>{seloEscopo(aberto) ?? "sem limite de ajustes"}</dd>
               {lista?.pode_ver_margem && <><dt className="text-[color:var(--ps-texto-suave)]">Valor · margem</dt><dd>{brl(aberto.valor_job)} · {brl(aberto.margem)}</dd></>}
@@ -647,7 +707,7 @@ export default function PautaPage() {
               {briefingJob === null
                 ? <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">carregando briefing…</div>
                 : briefingJob
-                  ? <pre className="whitespace-pre-wrap font-sans text-[length:var(--ps-fs-sm)] leading-relaxed text-[color:var(--ps-texto)]">{briefingJob.replace(/\*\*/g, "")}</pre>
+                  ? <pre className="whitespace-pre-wrap font-sans text-[length:var(--ps-fs-base)] leading-relaxed text-[color:var(--ps-texto)]">{briefingJob.replace(/\*\*/g, "")}</pre>
                   : <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Este job não tem briefing.</div>}
             </div>
             {userId && empresa && <div className="mt-3"><Cronometro key={`c-${aberto.id}`} empresa={empresa} userId={userId} jobFixo={{ id: aberto.id, codigo: aberto.codigo, titulo: aberto.titulo }} /></div>}
