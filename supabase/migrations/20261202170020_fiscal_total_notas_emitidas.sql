@@ -125,13 +125,13 @@ GRANT EXECUTE ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text
 
 -- ───────── tela no MENU (module_catalog) e em system_screens ─────────
 INSERT INTO public.module_catalog (id, nome, rota, ativo, grupo, layer, ordem, subgrupo, dependencies)
-SELECT 'fiscal_total_emitidas', 'Total de notas emitidas', '/dashboard/fiscal/total-emitidas', true, 'fiscal', '3_specific', 30, 'fiscal_relatorios', ARRAY['fiscal']::text[]
+SELECT 'fiscal_total_emitidas', 'Total de notas emitidas', '/dashboard/fiscal/total-emitidas', true, 'gestao_empresarial', '3_specific', 30, 'notas_fiscais', ARRAY['fiscal']::text[]
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_catalog')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.system_screens (area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
-SELECT 'fiscal', '/dashboard/fiscal/total-emitidas', 'fiscal_total_emitidas', 'Total de notas emitidas',
-       ARRAY['fn_fiscal_total_emitidas']::text[], ARRAY['erp_nfe_emitidas','erp_nfse_emitidas']::text[], 'completo', true, 'media'
+INSERT INTO public.system_screens (id, area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
+SELECT 'dashboard.fiscal.total_emitidas', 'gestao_empresarial', '/dashboard/fiscal/total-emitidas', 'fiscal', 'Total de notas emitidas',
+       ARRAY['fn_fiscal_total_emitidas']::text[], ARRAY['erp_nfe_emitidas','erp_nfse_emitidas']::text[], 'pronto', true, 'media'
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='system_screens')
   AND NOT EXISTS (SELECT 1 FROM public.system_screens WHERE rota = '/dashboard/fiscal/total-emitidas');
 
