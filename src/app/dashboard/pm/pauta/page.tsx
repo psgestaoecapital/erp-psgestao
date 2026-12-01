@@ -721,14 +721,14 @@ export default function PautaPage() {
 
       {/* impressão: pauta por responsável, A4, preto e branco, agrupada por prazo */}
       <div className="hidden print:block" data-testid="pauta-impressao">
-        <h1 className="text-[14pt] font-semibold">Pauta de Jobs · {selInfo.nome} · {new Date().toLocaleDateString("pt-BR")}</h1>
+        <h1 className="text-[length:var(--ps-fs-lg)] font-semibold">Pauta de Jobs · {selInfo.nome} · {new Date().toLocaleDateString("pt-BR")}</h1>
         {agrupar([...itens].sort((a, b) => (a.responsavel ?? "").localeCompare(b.responsavel ?? "")), "responsavel").map((g) => (
           <section key={g.grupo} className="mt-3 break-inside-avoid">
-            <h2 className="border-b border-black text-[11pt] font-semibold">{g.grupo}</h2>
+            <h2 className="border-b border-black text-[length:var(--ps-fs-base)] font-semibold">{g.grupo}</h2>
             {agrupar(g.itens, "prazo").map((p) => (
               <div key={p.grupo} className="mt-1">
-                <div className="text-[9.5pt] font-semibold">{p.grupo}</div>
-                {p.itens.map((it) => <div key={it.id} className="text-[9.5pt]">☐ {it.codigo} · {it.titulo} · {it.cliente ?? ""}</div>)}
+                <div className="text-[length:var(--ps-fs-sm)] font-semibold">{p.grupo}</div>
+                {p.itens.map((it) => <div key={it.id} className="text-[length:var(--ps-fs-sm)]">☐ {it.codigo} · {it.titulo} · {it.cliente ?? ""}</div>)}
               </div>
             ))}
           </section>
