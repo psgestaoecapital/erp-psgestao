@@ -198,7 +198,7 @@ export default function PlanejamentoPage() {
   async function salvarPost(p: PostRascunho) {
     if (!empresa || !aberto) return;
     setBusy(true); setPostErro(null);
-    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status, legendas_por_rede: p.legendas_por_rede ?? null };
+    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status, legendas_por_rede: p.legendas_por_rede ?? {} };
     const r = p.id
       ? await supabase.from("agency_posts").update(campos).eq("id", p.id).select("*").single()
       : await supabase.from("agency_posts").insert({ ...campos, company_id: empresa, planejamento_id: aberto.id, cliente_id: aberto.cliente_id, ordem: posts.length + 1 }).select("*").single();
