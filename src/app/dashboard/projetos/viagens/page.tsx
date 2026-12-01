@@ -19,7 +19,7 @@ import { PreviaFechamento } from './PreviaFechamento'
 import { precoLitro, resumoTexto, validarKm, validarLancamento, type LancamentoForm } from '@/lib/viagem/tela'
 import { RelatorioViagens } from './RelatorioViagens'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
 type Viagem = { id: string; numero: number; colaborador_nome: string; obra_id: string; periodo_inicio: string; periodo_fim: string; adiantamento: number; status: string; km_inicial: number | null; km_final: number | null; placa: string | null; origem: string | null; destino: string | null; funcionario_id: string | null; observacao: string | null }
 type Lanc = { id: string; tipo: string; data: string; fornecedor_nome: string; categoria: string; forma_pagamento: string; valor: number; obra_id: string; pago_colaborador: boolean; litros: number | null; hodometro: number | null; anexo_path: string | null }
 type Resumo = { total: number; adiantamento: number; pago_colaborador: number; saldo: number; km_rodado: number | null; custo_km: number | null; litros: number | null; media_km_l: number | null }
@@ -276,7 +276,7 @@ export default function ViagensPage() {
   return (
     // pb-40: folga no rodapé para o conteúdo (valor/ações do último card) não ficar sob o comunicador
     // flutuante (ChatWidget, fixed bottom-right) — bug do auditor PDCA "valor cortado atrás do botão de chat".
-    <div className="mx-auto max-w-5xl px-4 pt-4 pb-40" style={{ background: BG, color: ESP }}>
+    <div className="mx-auto px-4 pt-4 pb-40" style={{ background: BG, color: ESP, maxWidth: 'var(--ps-pagina-max)' }}>
       <div className="mb-3 flex items-center justify-between">
         <div><h1 className="text-2xl font-semibold tracking-tight">Viagens</h1><div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="inline-flex items-center rounded-full border bg-white px-2 py-0.5" style={{ borderColor: LINE }}><b className="mr-1">{totalViagens}</b> aberta(s)<AjudaCampo chave="projetos.viagem.contador_abertas" /></span>
@@ -355,7 +355,7 @@ export default function ViagensPage() {
                   <div className="flex items-start gap-1 text-xs font-medium" style={{ color: ESP }}><MapPin size={12} aria-hidden className="mt-0.5 shrink-0" style={{ color: GOLD }} /><span className="min-w-0 break-words">{obraNome(v.obra_id)}</span></div>
                   <div className="text-xs opacity-60">{dt(v.periodo_inicio)} a {dt(v.periodo_fim)}{(kmTxt || rota) ? ` · ${[rota, kmTxt].filter(Boolean).join(' · ')}` : ''}</div>
                 </button>
-                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[10px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: '#FBF3E0' } : { borderColor: LINE, color: ESP, background: '#FFFFFF' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : '#B9AC94' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
+                <span className="flex min-w-fit shrink-0 flex-col items-end gap-1.5 text-right"><b className="whitespace-nowrap text-sm tabular-nums" style={{ color: ESP }}>{brl(totais[v.id] ?? 0)}</b><span className="flex flex-wrap items-center justify-end gap-1 text-[10px] font-medium leading-none"><span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 capitalize" style={v.status === 'aberta' ? { borderColor: GOLD, color: GOLD, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' } : { borderColor: LINE, color: ESP, background: 'var(--ps-superficie)' }}><span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: v.status === 'aberta' ? GOLD : 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))' }} />{v.status}</span>{noGe[v.id] ? <span className="shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5" style={{ borderColor: GOLD, color: GOLD }}>no GE</span> : null}</span>
                   {conta.length > 0 && <span className="flex items-center gap-0.5"><button type="button" aria-expanded={verConta === v.id} className="whitespace-nowrap text-[11px] underline opacity-70" onClick={() => setVerConta(verConta === v.id ? null : v.id)}>{verConta === v.id ? 'Ocultar a conta' : 'Ver a conta'}</button><AjudaCampo chave="projetos.viagem.composicao_custo" /></span>}</span>
               </div>
               {podeGravar && v.status === 'aberta' && !noGe[v.id] && (
@@ -518,7 +518,7 @@ function MobilizacaoViagem({ empresa, obraId }: { empresa: string; obraId: strin
   if (!obraId || !carregou) return null
   const acima = o?.mobilizacao_alerta === true
   return (
-    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: acima ? '#B42318' : LINE, background: acima ? '#FEF2F2' : '#FFFFFF' }}>
+    <div className="rounded-xl border bg-white p-3 text-sm" style={{ borderColor: acima ? 'var(--ps-vermelho)' : LINE, background: acima ? 'color-mix(in srgb, var(--ps-vermelho) 8%, var(--ps-superficie))' : 'var(--ps-superficie)' }}>
       <div className="mb-1 flex items-center text-xs font-medium opacity-70">Mobilização: real × orçado do contrato<AjudaCampo chave="projetos.viagem.ind_mobilizacao" /></div>
       {o == null || o.preco_mobilizacao == null ? (
         <div className="text-xs opacity-60">Sem verba de mobilização no contrato do cliente — cadastre na tabela de preços para comparar o custo real com o previsto.</div>
@@ -530,11 +530,11 @@ function MobilizacaoViagem({ empresa, obraId }: { empresa: string; obraId: strin
           </div>
           <div className="mt-0.5 flex flex-wrap items-baseline justify-between gap-2">
             <span className="opacity-80">Custo real das viagens da obra</span>
-            <b className="shrink-0 tabular-nums" style={{ color: acima ? '#B42318' : ESP }}>{brl(o.custo_viagens)}</b>
+            <b className="shrink-0 tabular-nums" style={{ color: acima ? 'var(--ps-vermelho)' : ESP }}>{brl(o.custo_viagens)}</b>
           </div>
           {o.mobilizacao_pct != null && (
             <div className="mt-1 flex items-center justify-between border-t pt-1 text-xs" style={{ borderColor: LINE }}>
-              <span className="inline-flex items-center font-medium" style={{ color: acima ? '#B42318' : GOLD }}>{acima ? '⚠ ' : ''}real {o.mobilizacao_pct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}% do previsto{acima ? ' — o excesso sai da margem' : ''}<AjudaCampo chave="projetos.viagem.ind_mob_pct" /></span>
+              <span className="inline-flex items-center font-medium" style={{ color: acima ? 'var(--ps-vermelho)' : GOLD }}>{acima ? '⚠ ' : ''}real {o.mobilizacao_pct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}% do previsto{acima ? ' — o excesso sai da margem' : ''}<AjudaCampo chave="projetos.viagem.ind_mob_pct" /></span>
             </div>
           )}
         </>
