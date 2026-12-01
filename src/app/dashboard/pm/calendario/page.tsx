@@ -11,11 +11,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight, Briefcase } from "lucide-react";
+import { ChevronLeft, ChevronRight, Briefcase } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { SocialNav } from "@/components/pm/social/SocialNav";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import {
   DIAS_SEMANA, STATUS_POST, dataBR, diaSP, diasDaSemana, gradeDoMes, hojeSP, inicioDoMes, intervaloISO, partesSP, rotuloMes,
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
@@ -126,19 +127,21 @@ export default function CalendarioPage() {
     );
   };
 
-  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>;
+  if (!empresa) return (
+    <PaginaPremium titulo="Calendário">
+      <div className="p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+    </PaginaPremium>
+  );
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-20 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="calendario-page">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarDays size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Calendário</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Tudo o que vai ao ar, de todos os clientes — e o job de cada post.</p>
-          </div>
+    <PaginaPremium
+      titulo="Calendário"
+      subtitulo="Tudo o que vai ao ar, de todos os clientes — e o job de cada post."
+    >
+      <div className="pb-4" data-testid="calendario-page">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <SocialNav ativo="calendario" />
-        </header>
+        </div>
 
         <div className="mb-3 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 md:grid-cols-4">
           <div>
@@ -264,6 +267,6 @@ export default function CalendarioPage() {
           </div>
         )}
       </div>
-    </div>
+    </PaginaPremium>
   );
 }
