@@ -10,6 +10,7 @@
 // o próximo slice. RD-95: "?" (AjudaCampo) em cada campo/filtro/ação. RLS por company_id nas RPCs.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { FileUp, Sparkles } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -488,13 +489,13 @@ export default function ContratosModelosPanel({ companyId }: { companyId: string
               />
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <button type="button" onClick={() => pdfInputRef.current?.click()} disabled={extraindoPdf} style={{ ...btnSec, cursor: extraindoPdf ? 'wait' : 'pointer' }}>
-                  {extraindoPdf ? 'Lendo o arquivo…' : '📄 Subir modelo (PDF ou Word)'}
+                  {extraindoPdf ? 'Lendo o arquivo…' : (<><FileUp size={14} strokeWidth={1.75} aria-hidden /> Subir modelo (PDF ou Word)</>)}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.subir_arquivo" /></span>
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <button type="button" onClick={() => void sugerirCamposIA()} disabled={sugerindoIA} style={{ ...btnSec, borderColor: C.gold, cursor: sugerindoIA ? 'wait' : 'pointer' }}>
-                  {sugerindoIA ? 'Analisando o texto…' : '✨ Sugerir campos com IA'}
+                  {sugerindoIA ? 'Analisando o texto…' : (<><Sparkles size={14} strokeWidth={1.75} aria-hidden /> Sugerir campos com IA</>)}
                 </button>
                 <span style={{ marginLeft: 6, display: 'inline-flex', verticalAlign: 'middle' }}><AjudaCampo chave="ge.contrato.modelo.sugerir_ia" /></span>
               </span>
