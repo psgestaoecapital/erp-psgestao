@@ -20,7 +20,7 @@ import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
-import { TarefasLeadModal, MinhasTarefasModal, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -613,9 +613,9 @@ export default function LeadsPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                                 {prox && (
                                   <button onClick={(e) => { e.stopPropagation(); setTarefasLead(l) }} data-testid="lead-tarefa-proxima"
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO }}>
-                                    {tipoTarefa(prox.tipo).i} {tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}
-                                    {prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}
+                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', textAlign: 'left' }}>
+                                    <IconeTarefa tipo={prox.tipo} size={12} />
+                                    <span>{tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}{prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}</span>
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
