@@ -31,6 +31,7 @@ export type PrSimulada = {
   sqlMigration?: string        // SQL da migration da PR (lote de migrations independentes, CEO 16/10); padrão: select 1;
   autorCode?: string           // Code autor em erp_dev_entrega (para o acionamento automático do @pos, Parte 2)
   mergeavel?: boolean          // pulls/<n>.mergeable (CEO 22/10, vazão): atrás-mas-limpa (true) mergeia sem update; false/null = update-first
+  okSocio?: 'atual' | 'antigo' // OK de sócio no banco (fn_pr_aprovacao_valida): 'atual' casa com o patch-id atual; 'antigo' é de versão vencida (CEO 30/11)
 }
 // Estado do @pos-migration da main (janela da linha-de-base, CEO 15/10). Com conclusion='failure', a fila lê o log do
 // job falho e compara os specs com a linha-de-base (FILA_POS_BASELINE).
@@ -82,6 +83,7 @@ echo "$m $url $data" >> "$FX/curl.log"
 case "$url" in
   *rest/v1/erp_dev_entrega*) pr=$(sed -nE 's/.*pr_numero=eq\\.([0-9]+).*/\\1/p' <<< "$url"); [ -f "$FX/autor_$pr.json" ] && cat "$FX/autor_$pr.json" || echo '[]';;
   *rpc/fn_agente_mensagem_enviar*) echo '{"ok":true,"id":"00000000-0000-0000-0000-000000000000"}';;
+  *rpc/fn_pr_aprovacao_valida*) pr=$(sed -nE 's/.*"p_pr"[^0-9]*([0-9]+).*/\\1/p' <<< "$data"); [ -f "$FX/aprovacao_$pr.json" ] && cat "$FX/aprovacao_$pr.json" || echo '[]';;
   *) echo '{}';;
 esac
 `)
@@ -119,6 +121,7 @@ esac
         put(`${R}/compare/main...${sha[p.n]}`, { behind_by: p.atras ?? 0 })
         put(`${R}/compare/${main0}...${sha[p.n]}`, { behind_by: p.atras ?? 0 })   // a fila compara contra MAIN0 (constante na rodada)
         if (p.autorCode) put(`autor_${p.n}`, [{ code: p.autorCode }])   // vira autor_N.json no fx (lido pelo curl simulado)
+        if (p.okSocio) put(`aprovacao_${p.n}`, [{ patch_id: p.okSocio === 'atual' ? pid[p.n] : 'f'.repeat(40), aprovado_nome: 'Rodrigo', aprovado_em: '2026-11-30T18:00:00Z' }])  // OK de sócio (fn_pr_aprovacao_valida)
         const acc = p.aceitacao ?? 'in_progress'
         const accCompleta = acc === 'success' || acc === 'failure'
         // regra do teste próprio (CEO 16/10): aceitação falha com specs → o check aponta p/ um run cujas anotações têm os specs
