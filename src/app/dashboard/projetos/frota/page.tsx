@@ -209,6 +209,19 @@ export default function FrotaPage() {
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // Link "Ver na Frota" da tela de Viagens (?veiculo=<id>): abre o veículo direto na aba Custos, uma vez.
+  const [deepLinkFeito, setDeepLinkFeito] = useState(false);
+  useEffect(() => {
+    if (deepLinkFeito || veiculos.length === 0) return;
+    const id = new URLSearchParams(window.location.search).get("veiculo");
+    if (id && veiculos.some((v) => v.id === id)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- abre o veículo do deep-link uma vez, quando a lista carrega
+      setAbaInicial("custos"); setAberto(id);
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- marca o deep-link como consumido (só na 1ª vez)
+    setDeepLinkFeito(true);
+  }, [veiculos, deepLinkFeito]);
+
   const nomeEmpresa = companies.find((c) => c.id === companyId)?.nome_fantasia ?? "";
   const veic = useMemo(() => veiculos.find((v) => v.id === aberto) ?? null, [veiculos, aberto]);
 

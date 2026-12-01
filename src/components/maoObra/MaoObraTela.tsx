@@ -34,7 +34,7 @@ type ItemEquipe = {
 type Encerrada = { id: string; grupo_id: string; tipo: "pessoa" | "perfil"; nome: string; funcao: string; vinculo: string; vigencia_inicio: string; vigencia_fim: string; motivo: string | null; quantidade_pessoas: number; ajuste_por_nome: string | null };
 type Lista = { pode_ver_individual: boolean; encargos: Encargos & { fonte: string; vigencia_inicio: string | null }; funcoes: Funcao[]; equipe: ItemEquipe[]; encerradas: Encerrada[] };
 // Equipes de mão de obra (CEO 18/11): grupos com custo médio/h calculado e efetivo editável.
-type EquipeMembro = { id?: string; nome_pessoa: string | null; funcao_mao_obra_id: string | null; funcao_nome?: string | null; custo_hora: number; ordem?: number };
+type EquipeMembro = { id?: string; nome_pessoa: string | null; funcionario_id?: string | null; funcao_mao_obra_id: string | null; funcao_nome?: string | null; custo_hora: number; ordem?: number };
 type EquipeRow = { id: string; nome: string; descricao: string | null; custo_medio_hora: number | null; custo_hora_efetivo: number | null; qtd_pessoas: number; ajustado: boolean; ativo: boolean; membros: EquipeMembro[] };
 // Custo/dia (CEO 24/11): não há escala/jornada por equipe no cadastro do Hub → usa a jornada padrão (8h/dia), explícita
 // na tela (ajuda do indicador). custo total/h = soma do custo_hora de todas as pessoas da equipe.
@@ -1105,18 +1105,24 @@ function ModalHistorico({ item, onClose }: { item: ItemEquipe; onClose: () => vo
 }
 
 function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClose, onConcluido }: { companyId: string; eq?: EquipeRow; funcoes: Funcao[]; pessoas: ItemEquipe[]; podeVerIndividual: boolean; onClose: () => void; onConcluido: () => void }) {
-  type LinhaM = { origem: "pessoa" | "manual"; pessoa_key: string; nome_pessoa: string; funcao_sel_id: string; funcao_mao_obra_id: string; funcao_nome: string; custo_hora: string };
+  type LinhaM = { origem: "pessoa" | "manual"; pessoa_key: string; nome_pessoa: string; funcionario_id: string | null; funcao_sel_id: string; funcao_mao_obra_id: string; funcao_nome: string; custo_hora: string };
   // pessoas reais da empresa (cadastro da aba Equipe); perfis anônimos ficam de fora do seletor (vão no manual)
   const pessoasReais = useMemo(() => pessoas.filter((p) => p.tipo === "pessoa" && p.ativo), [pessoas]);
   const funcCusto = (f: Funcao): number | null => f.custo?.custo_hora ?? f.custo_hora_manual ?? null;
   const [nome, setNome] = useState(eq?.nome ?? "");
   const [descricao, setDescricao] = useState(eq?.descricao ?? "");
-  const [membros, setMembros] = useState<LinhaM[]>(() => (eq?.membros ?? []).map((m) => ({
-    origem: "manual", pessoa_key: "", nome_pessoa: m.nome_pessoa ?? "",
-    funcao_sel_id: funcoes.find((f) => f.nome === m.funcao_nome)?.id ?? "",
-    funcao_mao_obra_id: m.funcao_mao_obra_id ?? "", funcao_nome: m.funcao_nome ?? "",
-    custo_hora: m.custo_hora != null ? txt(Number(m.custo_hora)) : "",
-  })));
+  // Carrega o membro JÁ ligado à pessoa: com funcionario_id e pessoa na lista → abre como "pessoa" pré-selecionada;
+  // pessoa inativa/fora da lista → fica "manual" (mostra o nome) mas PRESERVA o funcionario_id para não perder o vínculo.
+  const [membros, setMembros] = useState<LinhaM[]>(() => (eq?.membros ?? []).map((m) => {
+    const pr = m.funcionario_id ? pessoasReais.find((p) => p.funcionario_id === m.funcionario_id) : undefined;
+    return {
+      origem: pr ? "pessoa" : "manual", pessoa_key: pr?.id ?? "", nome_pessoa: m.nome_pessoa ?? "",
+      funcionario_id: m.funcionario_id ?? null,
+      funcao_sel_id: funcoes.find((f) => f.nome === m.funcao_nome)?.id ?? "",
+      funcao_mao_obra_id: m.funcao_mao_obra_id ?? "", funcao_nome: m.funcao_nome ?? "",
+      custo_hora: m.custo_hora != null ? txt(Number(m.custo_hora)) : "",
+    };
+  }));
   const [efetivo, setEfetivo] = useState(eq?.ajustado && eq.custo_hora_efetivo != null ? txt(Number(eq.custo_hora_efetivo)) : "");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -1124,14 +1130,14 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
   const custos = membros.map((m) => numBR(m.custo_hora)).filter((n) => n > 0);
   const medio = custos.length ? custos.reduce((s, n) => s + n, 0) / custos.length : null;
 
-  const addMembro = () => setMembros((ms) => [...ms, { origem: "pessoa", pessoa_key: "", nome_pessoa: "", funcao_sel_id: "", funcao_mao_obra_id: "", funcao_nome: "", custo_hora: "" }]);
+  const addMembro = () => setMembros((ms) => [...ms, { origem: "pessoa", pessoa_key: "", nome_pessoa: "", funcionario_id: null, funcao_sel_id: "", funcao_mao_obra_id: "", funcao_nome: "", custo_hora: "" }]);
   const removeMembro = (i: number) => setMembros((ms) => ms.filter((_, k) => k !== i));
   const mudar = (i: number, patch: Partial<LinhaM>) => setMembros((ms) => ms.map((m, k) => (k === i ? { ...m, ...patch } : m)));
 
   // Escolher a PESSOA do cadastro → traz nome, função e custo/hora dela (custo só se o usuário pode ver — LGPD).
   const escolherPessoa = (i: number, key: string) => {
-    if (key === "__manual__") { mudar(i, { origem: "manual", pessoa_key: "", nome_pessoa: "" }); return; }
-    if (key === "") { mudar(i, { origem: "pessoa", pessoa_key: "", nome_pessoa: "" }); return; }
+    if (key === "__manual__") { mudar(i, { origem: "manual", pessoa_key: "", nome_pessoa: "", funcionario_id: null }); return; }
+    if (key === "") { mudar(i, { origem: "pessoa", pessoa_key: "", nome_pessoa: "", funcionario_id: null }); return; }
     const p = pessoasReais.find((x) => x.id === key);
     if (!p) return;
     const f = funcoes.find((x) => x.id === p.funcao_id);
@@ -1139,7 +1145,7 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
     const custoFunc = f ? funcCusto(f) : null;
     const custo = custoPessoa ?? custoFunc;
     mudar(i, {
-      origem: "pessoa", pessoa_key: key, nome_pessoa: p.nome,
+      origem: "pessoa", pessoa_key: key, nome_pessoa: p.nome, funcionario_id: p.funcionario_id ?? null,
       funcao_sel_id: f?.id ?? "", funcao_nome: p.funcao ?? f?.nome ?? "", funcao_mao_obra_id: f?.migrada_de ?? "",
       custo_hora: custo != null ? txt(Number(custo)) : membros[i].custo_hora,
     });
@@ -1160,7 +1166,9 @@ function ModalEquipe({ companyId, eq, funcoes, pessoas, podeVerIndividual, onClo
     if (nome.trim().length < 2) { setErro("Dê um nome à equipe (pelo menos 2 letras)."); return; }
     setSalvando(true); setErro(null);
     // integrante escolhido da lista de pessoas grava o funcionario_id (a viagem por equipe puxa as pessoas certas)
-    const p_membros = membros.filter((m) => numBR(m.custo_hora) > 0).map((m, i) => ({ nome_pessoa: m.nome_pessoa.trim() || null, funcionario_id: m.origem === "pessoa" ? (pessoasReais.find((p) => p.id === m.pessoa_key)?.funcionario_id ?? null) : null, funcao_mao_obra_id: m.funcao_mao_obra_id || null, funcao_nome: m.funcao_nome.trim() || null, custo_hora: numBR(m.custo_hora), ordem: i }));
+    // envia o funcionario_id SEMPRE que o membro o tiver (carregado, inativo ou escolhido) — nunca gated só por "pessoa",
+    // senão o salvar apaga o vínculo de quem já estava ligado (regressão GRAVE da revisão #7248).
+    const p_membros = membros.filter((m) => numBR(m.custo_hora) > 0).map((m, i) => ({ nome_pessoa: m.nome_pessoa.trim() || null, funcionario_id: m.funcionario_id ?? null, funcao_mao_obra_id: m.funcao_mao_obra_id || null, funcao_nome: m.funcao_nome.trim() || null, custo_hora: numBR(m.custo_hora), ordem: i }));
     const salvarRes = await supabase.rpc("fn_projetos_equipe_salvar", { p_company_id: companyId, p_equipe: { nome: nome.trim(), descricao: descricao.trim() || null }, p_membros, p_id: eq?.id ?? null });
     if (salvarRes.error || (salvarRes.data as { ok?: boolean } | null)?.ok === false) {
       setErro(salvarRes.error ? erroAmigavel(salvarRes.error, "Não foi possível salvar a equipe.") : codigoAmigavel((salvarRes.data as { erro?: string }).erro, "Não foi possível salvar a equipe.")); setSalvando(false); return;

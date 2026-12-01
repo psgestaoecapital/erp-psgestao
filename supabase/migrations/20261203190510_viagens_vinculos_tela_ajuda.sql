@@ -57,12 +57,10 @@ VALUES
   ('projetos.frota.viagens_do_veiculo', '/dashboard/projetos/frota', 'Custos', 'Viagens do veículo',
    'A lista das viagens feitas com este veículo e os abastecimentos de cada uma (origem "viagem Nº").',
    'Mostra de onde vêm o km e o combustível do veículo — rastreável até a viagem que gerou.',
-   'Viagem 12 · 15/11 · 2 abastecimentos', 'Procurar aqui um gasto que não é de viagem: esses ficam na lista de custos abaixo.', 'hub_construcao', 11, 'publicado'),
-  ('cadastros.mao_obra.equipe_membro_pessoa', '/dashboard/cadastros/mao-de-obra', 'Equipes', 'Pessoa do integrante',
-   'Escolha o integrante da equipe na lista de pessoas da Mão de obra (em vez de digitar o nome).',
-   'Vincula o integrante à pessoa cadastrada: a viagem por equipe puxa as pessoas certas.',
-   'João Carlos da Silva', 'Digitar o nome à mão: a equipe não liga o integrante à pessoa.', 'hub_construcao', 1, 'publicado')
+   'Viagem 12 · 15/11 · 2 abastecimentos', 'Procurar aqui um gasto que não é de viagem: esses ficam na lista de custos abaixo.', 'hub_construcao', 11, 'publicado')
 ON CONFLICT (chave) DO NOTHING;
+-- O "?" do integrante da equipe já usa a chave existente projetos.mao_obra.equipes.membro_pessoa
+-- (rota /dashboard/projetos/mao-obra); não cadastramos chave nova para isso.
 
 COMMIT;
 
@@ -135,3 +133,48 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.fn_projetos_equipe_salvar(uuid, jsonb, jsonb, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_projetos_equipe_salvar(uuid, jsonb, jsonb, uuid) TO authenticated, service_role;
+
+-- (4) a listagem das equipes passa a trazer o funcionario_id de cada integrante, para a tela recarregar o membro
+--     JÁ ligado à pessoa (sem isso, ao reabrir a equipe o integrante voltava "manual" e o salvar apagava o vínculo).
+--     Só acrescenta a chave funcionario_id ao jsonb do membro; resto idêntico ao corpo vivo.
+CREATE OR REPLACE FUNCTION public.fn_projetos_equipe_listar(p_company_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_interno boolean := coalesce(current_setting('request.jwt.claims', true), '') = '';
+  v_out     jsonb;
+BEGIN
+  IF NOT (v_interno OR is_admin() OR p_company_id IN (SELECT get_user_company_ids())) THEN
+    RAISE EXCEPTION 'sem acesso a esta empresa' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY e.ativo DESC, lower(e.nome)), '[]'::jsonb) INTO v_out
+  FROM (
+    SELECT eq.id, eq.nome, eq.descricao, eq.custo_medio_hora, eq.custo_hora_efetivo,
+           eq.qtd_pessoas, eq.ajustado, eq.ativo,
+           coalesce((
+             SELECT jsonb_agg(jsonb_build_object(
+                      'id', m.id,
+                      'nome_pessoa', m.nome_pessoa,
+                      'funcionario_id', m.funcionario_id,
+                      'funcao_mao_obra_id', m.funcao_mao_obra_id,
+                      'funcao_nome', coalesce(m.funcao_nome, mo.funcao),
+                      'custo_hora', m.custo_hora,
+                      'ordem', m.ordem
+                    ) ORDER BY m.ordem, m.created_at)
+             FROM public.projetos_equipe_membro m
+             LEFT JOIN public.projetos_mao_obra mo ON mo.id = m.funcao_mao_obra_id
+             WHERE m.equipe_id = eq.id
+           ), '[]'::jsonb) AS membros
+    FROM public.projetos_equipe eq
+    WHERE eq.company_id = p_company_id
+  ) e;
+
+  RETURN jsonb_build_object('ok', true, 'equipes', v_out);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.fn_projetos_equipe_listar(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_projetos_equipe_listar(uuid) TO authenticated, service_role;
