@@ -15,7 +15,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { parseNumBR } from '@/lib/num'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap, Link2, Users, type LucideIcon } from 'lucide-react'
+import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap, Link2, Users, Inbox, Truck, Lock, type LucideIcon } from 'lucide-react'
 
 // ROTA = chave de rota da AJUDA (RD-95): as chaves desta View ficam em erp_ajuda_campo sob este rota, igual às
 // outras Views extraídas que mantêm a própria ROTA (ex.: MaoObraCustoView). NÃO é a URL de navegação (a View
@@ -291,7 +291,7 @@ export function RhHubView() {
           : erro ? <div style={{ background: '#FCEBEB', border: `0.5px solid ${RED}`, color: RED, padding: '10px 14px', borderRadius: 8, fontSize: 12.5 }}>{erro}</div>
           : (quadro?.kpis.postos_ativos ?? 0) === 0 ? (
             <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-              <div style={{ fontSize: 34, marginBottom: 8 }}>🗂️</div>
+              <div style={{ marginBottom: 8, color: MUT }}><Inbox size={34} aria-hidden /></div>
               <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Quadro aguardando importação</div>
               <div style={{ fontSize: 12.5, color: MUT, maxWidth: 520, margin: '0 auto' }}>
                 Os postos ainda não foram importados. Rode a importação da planilha de lotação (perfil RH/sócio) —
@@ -314,7 +314,7 @@ export function RhHubView() {
                   </div>
                 ))}
               </div>
-              {!quadro!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+              {!quadro!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
               {porSetor.map(([setor, linhas]) => (
                 <div key={setor} style={{ marginBottom: 16 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: GOLD, marginBottom: 6 }}>{setor} · {linhas.length} posto(s)</div>
@@ -370,7 +370,7 @@ export function RhHubView() {
               <button type="button" onClick={exportarRv} disabled={!rv?.lista?.length}
                 style={{ background: '#fff', color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>⬇ Exportar</button>
               {compFechada ? (
-                <span style={{ marginLeft: 'auto', background: '#EDE4D3', color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700 }}>🔒 Competência fechada · enviada à folha (GE)</span>
+                <span style={{ marginLeft: 'auto', background: '#EDE4D3', color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Competência fechada · enviada à folha (GE)</span>
               ) : (
                 <button type="button" onClick={() => void fecharCompetencia()} disabled={fechando || !rv?.lista?.length}
                   style={{ marginLeft: 'auto', background: '#7A1F1F', color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>
@@ -384,7 +384,7 @@ export function RhHubView() {
             {rvLoading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
             : (rv?.lista?.length ?? 0) === 0 ? (
               <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-                <div style={{ fontSize: 34, marginBottom: 8 }}>🚚</div>
+                <div style={{ marginBottom: 8, color: MUT }}><Truck size={34} aria-hidden /></div>
                 <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Nenhum motorista no plano ainda</div>
                 <div style={{ fontSize: 12.5, color: MUT, maxWidth: 520, margin: '0 auto' }}>
                   Clique em <strong>Participantes</strong> para incluir os motoristas/ajudantes no plano. Depois use
@@ -406,7 +406,7 @@ export function RhHubView() {
                     </div>
                   ))}
                 </div>
-                {!rv!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+                {!rv!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
                   {rv!.lista.map((r) => (
                     <div key={r.funcionario_id} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
