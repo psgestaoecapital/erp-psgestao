@@ -15,7 +15,7 @@ const ATALHOS: Array<{ Icone: LucideIcon; label: string; rota: string }> = [
 export default function AtalhosRapidos() {
   const router = useRouter()
   return (
-    <div style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+    <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
       {ATALHOS.map((a) => (
         <button
           key={a.label}
