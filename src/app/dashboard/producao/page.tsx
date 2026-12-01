@@ -145,6 +145,8 @@ function ProducaoPageInner() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
+  const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
   const [responsaveis, setResponsaveis] = useState<Array<{ id: string; email: string | null; full_name?: string | null }>>([])
   // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
@@ -284,6 +286,15 @@ function ProducaoPageInner() {
     const mrr = ((ac.data ?? []) as ContratoMrr[])
       .filter((c) => c.status === 'ativo' && c.tipo === 'recorrente')
       .reduce((s, c) => s + Number((c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal) ?? 0), 0)
+    // Fees ativos para o seletor do job (Z1 · tela 113): job de fee nasce do planejamento, não aqui.
+    type ContratoOp = { contrato_id: string; cliente_nome?: string | null; erp_cliente_id?: string | null; tipo?: string; fee_mensal?: number | null; status?: string }
+    setFees(((ac.data ?? []) as ContratoOp[])
+      .filter((c) => c.status === 'ativo')
+      .map((c) => ({
+        id: c.contrato_id,
+        cliente_id: c.erp_cliente_id ?? null,
+        label: [c.cliente_nome || 'Cliente', c.tipo === 'projeto' ? 'projeto' : 'fee', c.fee_mensal ? brl(c.fee_mensal) : ''].filter(Boolean).join(' · '),
+      })))
     // FALLBACK local (raro: usuário sem acesso à empresa → BI devolve empty_state). A soma no navegador pode
     // subcontar por teto de linhas; por isso o caminho normal usa o BI (agregado no servidor).
     const horasMesLocal = ((tsMes.data ?? []) as Array<{ horas?: number | string }>).reduce((s, t) => s + Number(t.horas ?? 0), 0)
@@ -724,7 +735,13 @@ function ProducaoPageInner() {
             {maisDetalhesJob ? '▾' : '▸'} Mais detalhes
           </button>
           {maisDetalhesJob && (
+            <>
             <div style={grid2}>
+              {fees.length > 0 && (
+                <Select label="Fee (contrato)" ajuda="pm.job.fee" testId="job-fee" v={(form.fee_id as string) ?? ''}
+                  on={(v) => { const f = fees.find((x) => x.id === v); setForm({ ...form, fee_id: v || null, cliente_id: (v && f?.cliente_id) ? f.cliente_id : form.cliente_id }) }}
+                  opts={[['', '— nenhum (job avulso) —'], ...fees.map((f) => [f.id, f.label] as [string, string])]} />
+              )}
               {servicos.length > 0 && (
                 <Select label="Serviço (catálogo)" v={(form.servico_id as string) ?? ''}
                   on={(v) => {
@@ -751,6 +768,13 @@ function ProducaoPageInner() {
               <Field label="Horas estimadas" decimal v={form.horas_estimadas} on={(v) => setForm({ ...form, horas_estimadas: parseFloat(v) || 0 })} />
               <Field label="% Comissão (preview)" decimal v={form.percentual_comissao} on={(v) => setForm({ ...form, percentual_comissao: v === '' ? null : parseFloat(v) })} />
             </div>
+            {form.fee_id ? (
+              <div data-testid="job-aviso-fee-planejamento" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}>O <b>job de um fee nasce do Planejamento do mês</b>: gere o mês a partir do fee em <a href="/dashboard/pm/planejamento" style={{ color: YELLOW, fontWeight: 600, textDecoration: 'underline' }}>Planejamento</a> e use <b>Gerar job</b> em cada post — assim ele conta contra o escopo contratado. <b>Você pode criar o job avulso mesmo assim.</b></span>
+              </div>
+            ) : null}
+            </>
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
