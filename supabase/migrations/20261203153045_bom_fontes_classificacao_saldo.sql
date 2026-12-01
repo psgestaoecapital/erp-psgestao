@@ -72,3 +72,7 @@ BEGIN
                             'produto_locais', v_mapa, 'saldo_por_local', v_saldo_local);
 END;
 $function$;
+
+-- Guarda (check:fn-guards Regra 1): SECURITY DEFINER nova sem acesso anônimo/público.
+REVOKE ALL ON FUNCTION public.fn_bom_estoque_fontes(uuid) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_bom_estoque_fontes(uuid) TO authenticated, service_role;
