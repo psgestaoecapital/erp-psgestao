@@ -133,7 +133,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 4 }}>
           <button type="button" onClick={() => mudaMes(-1)} style={navBtn} aria-label="Mês anterior"><ChevronLeft size={16} /></button>
-          <span style={{ fontSize: 13, fontWeight: 700, color: ESP, minWidth: 92, textAlign: 'center' }}>{MESES[mes - 1]} {ano}</span>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP, minWidth: 92, textAlign: 'center' }}>{MESES[mes - 1]} {ano}</span>
           <button type="button" onClick={() => mudaMes(1)} style={navBtn} aria-label="Próximo mês"><ChevronRight size={16} /></button>
         </div>
         <select value={depto} onChange={(e) => { setDepto(e.target.value); setAberto(null) }} style={{ ...inp, minWidth: 170 }}>
@@ -148,14 +148,14 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
         />
       </div>
 
-      {erro && <div style={{ background: RED_BG, color: RED, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 13 }}>{erro}</div>}
+      {erro && <div style={{ background: RED_BG, color: RED, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 'var(--ps-fs-sm, 14px)' }}>{erro}</div>}
 
       {loading ? (
-        <div style={{ padding: 32, textAlign: 'center', fontSize: 13, color: MUT }}>Carregando painel…</div>
+        <div style={{ padding: 32, textAlign: 'center', fontSize: 'var(--ps-fs-sm, 14px)', color: MUT }}>Carregando painel…</div>
       ) : !data?.tem_dados ? (
         <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '32px 20px', textAlign: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: ESP, marginBottom: 6 }}>Sem batidas em {MESES[mes - 1]}/{ano}</div>
-          <div style={{ fontSize: 13, color: MUT, maxWidth: 480, margin: '0 auto' }}>
+          <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, color: ESP, marginBottom: 6 }}>Sem batidas em {MESES[mes - 1]}/{ano}</div>
+          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, maxWidth: 480, margin: '0 auto' }}>
             A granularidade por dia ainda não foi puxada pra este mês. Clique em <b><CalendarDays size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Sincronizar dia a dia</b> acima
             (ou aguarde o sync automático das 05h) pra popular horas, extras, infrações e batidas.
           </div>
@@ -170,7 +170,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
             <Resumo label="Infrações de jornada" valor={String(totais.infracoes)} destaque={totais.infracoes > 0 ? RED : undefined} />
             <Resumo label="Faltas estimadas" valor={String(totais.faltas)} />
           </div>
-          <p style={{ fontSize: 11, color: MUT, margin: '-6px 0 16px', fontStyle: 'italic' }}>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, margin: '-6px 0 16px', fontStyle: 'italic' }}>
             &quot;Além da escala&quot; = worked − escala do turno (operacional, por dia). A HE-CLT oficial (por faixa, adicional,
             DSR) está no fechamento do provedor, em Inteligência → Sala de Comando.
           </p>
@@ -185,7 +185,7 @@ export default function PontoPainelDia({ companyId }: { companyId: string }) {
 
           {/* Lista de colaboradores (card premium) */}
           {colabs.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: MUT }}>Nenhum colaborador bate com o filtro.</div>
+            <div style={{ padding: 24, textAlign: 'center', fontSize: 'var(--ps-fs-sm, 14px)', color: MUT }}>Nenhum colaborador bate com o filtro.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {colabs.map((c) => (
@@ -243,8 +243,8 @@ function CardColaborador({ companyId, ano, mes, colab, aberto, onToggle }: {
       >
         {/* Identificador é a estrela */}
         <div style={{ flex: 1, minWidth: 180 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: ESP, lineHeight: 1.2 }}>{colab.nome ?? '—'}</div>
-          <div style={{ fontSize: 11, color: MUT, marginTop: 2 }}>
+          <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESP, lineHeight: 1.2 }}>{colab.nome ?? '—'}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>
             {colab.matricula ? `Matr. ${colab.matricula}` : 'sem matrícula'}{colab.departamento ? ` · ${colab.departamento}` : ''} · {colab.dias_trabalhados} dias
           </div>
         </div>
@@ -263,9 +263,9 @@ function CardColaborador({ companyId, ano, mes, colab, aberto, onToggle }: {
       {aberto && (
         <div style={{ borderTop: `0.5px solid ${LINE}`, background: BG, padding: '4px 8px 8px' }}>
           {carregandoDias ? (
-            <div style={{ padding: 16, fontSize: 12, color: MUT }}>Carregando dias…</div>
+            <div style={{ padding: 16, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Carregando dias…</div>
           ) : !dias || dias.length === 0 ? (
-            <div style={{ padding: 16, fontSize: 12, color: MUT }}>Sem dias registrados neste mês.</div>
+            <div style={{ padding: 16, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Sem dias registrados neste mês.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 6 }}>
               {dias.map((d) => (
@@ -316,14 +316,14 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
         aria-expanded={aberto}
         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', flexWrap: 'wrap' }}
       >
-        <span style={{ fontSize: 13, fontWeight: 600, color: ESP, minWidth: 118, textTransform: 'capitalize' }}>{fmtDia(dia.data)}</span>
-        <span style={{ fontSize: 12, color: ESP }}>{h1(dia.horas)}</span>
-        {dia.extras > 0 && <span style={{ fontSize: 11, color: GOLD, fontWeight: 600 }}>+{h1(dia.extras)} além</span>}
-        <span style={{ fontSize: 11, color: MUT }}>{dia.batidas} batidas</span>
+        <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP, minWidth: 118, textTransform: 'capitalize' }}>{fmtDia(dia.data)}</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP }}>{h1(dia.horas)}</span>
+        {dia.extras > 0 && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: GOLD, fontWeight: 600 }}>+{h1(dia.extras)} além</span>}
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{dia.batidas} batidas</span>
         {dia.infracao && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
             <Badge cor={RED} bg={RED_BG}><AlertTriangle size={9} style={{ display: 'inline', verticalAlign: '-1px' }} /> infração</Badge>
-            {dia.motivo_infracao && <span style={{ fontSize: 11, color: RED, fontWeight: 600 }}>{dia.motivo_infracao}</span>}
+            {dia.motivo_infracao && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED, fontWeight: 600 }}>{dia.motivo_infracao}</span>}
           </span>
         )}
         {dia.tem_ajuste && <Badge cor={ESP} bg={CREME}>ajustado</Badge>}
@@ -334,15 +334,15 @@ function DiaLinha({ companyId, cpf, dia, aberto, onToggle }: {
       {aberto && (
         <div style={{ borderTop: `0.5px solid ${LINE}`, padding: '8px 12px 10px', background: BG }}>
           {carregando ? (
-            <div style={{ fontSize: 12, color: MUT }}>Carregando batidas…</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Carregando batidas…</div>
           ) : !batidas || batidas.length === 0 ? (
-            <div style={{ fontSize: 12, color: MUT }}>Sem batidas registradas neste dia.</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Sem batidas registradas neste dia.</div>
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {batidas.map((b, i) => (
                 <div key={i} style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 10px', minWidth: 96 }}>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{b.hora ?? '—'}</div>
-                  <div style={{ fontSize: 10, color: MUT, marginTop: 2 }}>{b.origin || b.method || 'registro'}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{b.hora ?? '—'}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>{b.origin || b.method || 'registro'}</div>
                   <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                     {b.is_adjusted && <Badge cor={ESP} bg={CREME}>ajuste</Badge>}
                     {b.has_audit_photo && <Badge cor={ESP} bg={CREME}><Camera size={10} style={{ display: 'inline', verticalAlign: '-1px' }} /> foto</Badge>}
@@ -368,22 +368,22 @@ function InfracaoPorMotivo({ total, porMotivo, porSetor, limiteH }: {
   return (
     <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '14px 16px', marginBottom: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Infrações de jornada por motivo</span>
+        <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP }}>Infrações de jornada por motivo</span>
         <AjudaCampo chave="ponto.infra.por_motivo" rota={ROTA_AJUDA} />
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: total > 0 ? RED : MUT, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+        <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs, 12px)', color: total > 0 ? RED : MUT, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
           {fmt(total)} no mês
         </span>
       </div>
       {total === 0 ? (
-        <div style={{ fontSize: 12, color: MUT }}>Nenhuma infração de jornada neste mês{typeof limiteH === 'number' ? ` (limite de ${limiteH}h/dia)` : ''}.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Nenhuma infração de jornada neste mês{typeof limiteH === 'number' ? ` (limite de ${limiteH}h/dia)` : ''}.</div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
           {/* Geral por motivo */}
           <div>
-            <div style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Por motivo (geral)</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Por motivo (geral)</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {porMotivo.map((m) => (
-                <div key={m.motivo} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                <div key={m.motivo} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                   <span style={{ width: 8, height: 8, borderRadius: 2, background: RED, flexShrink: 0 }} />
                   <span style={{ color: ESP, flex: 1 }}>{m.motivo}</span>
                   <span style={{ color: RED, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(m.qtd)}</span>
@@ -393,10 +393,10 @@ function InfracaoPorMotivo({ total, porMotivo, porSetor, limiteH }: {
           </div>
           {/* Por setor */}
           <div>
-            <div style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Por setor</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Por setor</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 180, overflowY: 'auto' }}>
               {porSetor.map((s) => (
-                <div key={s.setor} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                <div key={s.setor} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)' }}>
                   <span style={{ color: ESP, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.setor}>{s.setor}</span>
                   <span style={{ color: RED, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(s.qtd)}</span>
                 </div>
@@ -413,22 +413,22 @@ function InfracaoPorMotivo({ total, porMotivo, porSetor, limiteH }: {
 function Resumo({ label, valor, destaque }: { label: string; valor: string; destaque?: string }) {
   return (
     <div style={{ background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 600, color: destaque ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{valor}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: destaque ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{valor}</div>
     </div>
   )
 }
 function Chip({ label, valor, cor, forte }: { label: string; valor: string; cor?: string; forte?: boolean }) {
   return (
     <div style={{ textAlign: 'right', minWidth: 52 }}>
-      <div style={{ fontSize: 14, fontWeight: forte ? 800 : 700, color: cor ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{valor}</div>
-      <div style={{ fontSize: 9, color: MUT, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: forte ? 800 : 700, color: cor ?? ESP, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{valor}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
     </div>
   )
 }
 function Badge({ children, cor, bg }: { children: React.ReactNode; cor: string; bg: string }) {
-  return <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: bg, color: cor, letterSpacing: 0.3 }}>{children}</span>
+  return <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: bg, color: cor, letterSpacing: 0.3 }}>{children}</span>
 }
 
-const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura) 25%, transparent)', borderRadius: 6, fontSize: 13, color: ESP, background: SUP, boxSizing: 'border-box' }
+const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura) 25%, transparent)', borderRadius: 6, fontSize: 'var(--ps-fs-sm, 14px)', color: ESP, background: SUP, boxSizing: 'border-box' }
 const navBtn: React.CSSProperties = { width: 28, height: 28, borderRadius: 6, border: 'none', background: 'transparent', color: ESP, cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
