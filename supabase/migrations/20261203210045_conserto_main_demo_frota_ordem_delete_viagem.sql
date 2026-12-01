@@ -15,6 +15,9 @@
 -- Idempotente (CREATE OR REPLACE do seed); re-rodável. Mantém o corpo original intacto, só muda a ordem/escopo
 -- das limpezas no topo.
 
+-- ci-sem-guarda: fn_demo_seed_industria_frota — seed de manutenção da DEMO, não é escrita por usuário: trava
+-- hard no ÚNICO tenant DEMO de indústria (p_company_id = c fixo; só companies.is_demo) e é chamada só pelo
+-- fn_demo_reset (service_role); nenhum company_id de registro vem do chamador, logo não há empresa a conferir.
 CREATE OR REPLACE FUNCTION public.fn_demo_seed_industria_frota(p_company_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -139,3 +142,7 @@ BEGIN
     'viagens',    (SELECT count(*) FROM public.erp_viagem WHERE company_id = c AND origem_registro = 'demo_frota' AND excluido_em IS NULL),
     'abastecimentos', (SELECT count(*) FROM public.erp_viagem_lancamento WHERE company_id = c AND origem_registro = 'demo_frota' AND excluido_em IS NULL));
 END $function$;
+
+-- Mesma superfície de permissão da definição anterior (20261116121345): seed só pelo service_role via fn_demo_reset.
+REVOKE ALL ON FUNCTION public.fn_demo_seed_industria_frota(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_demo_seed_industria_frota(uuid) TO service_role;
