@@ -4,16 +4,27 @@
 // SEGURANÇA: o webhook é um SEGREDO — guardado no cofre (vault) pela RPC fn_pm_bot_conectar, nunca em tabela/log.
 // Aqui a tela só lê o estado (fn_pm_bot_config_obter), conecta (fn_pm_bot_conectar), salva eventos
 // (fn_pm_bot_eventos_salvar) e desconecta (fn_pm_bot_desconectar). Envio e histórico chegam na Fatia 2 (motor de envio).
-// Tema Espresso (RD-99). "?" RD-95 em todo campo/indicador/ação. Mobile-first (390px). Code: dev7claudeps
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto); ícones lucide (0 emoji); desconexão por
+// modal (nada de window.confirm). SÓ apresentação — as RPCs do cofre/eventos ficam intactas. Mobile-first (390px).
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { MessageSquare, Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/bot'
-
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const CARD = '#FFFFFF'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+const FUNDO = 'var(--ps-fundo)'
+const DESTAQUE = 'var(--ps-destaque)'
+const ESTRUT = 'var(--ps-estrutura)'
+const ICONE = 'var(--ps-icone)'
+const VERDE = 'var(--ps-verde)'
+const VERMELHO = 'var(--ps-vermelho)'
 
 type EvKey = 'novo_job' | 'aprovacao_pendente' | 'prazo_24h' | 'job_atrasado' | 'estouro_horas'
 type Eventos = Record<EvKey, boolean>
@@ -21,10 +32,11 @@ type Config = { conectado: boolean; canal_nome: string | null; eventos: Eventos;
 type EnvioStatus = 'enfileirado' | 'enviado' | 'falhou'
 type Envio = { id: string; evento: string; titulo: string | null; texto: string | null; status: EnvioStatus; http_status: number | null; erro: string | null; criado_em: string; enviado_em: string | null }
 
+// Selo de status do envio: fg = token de semáforo, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_UI: Record<EnvioStatus, { rotulo: string; bg: string; fg: string }> = {
-  enviado: { rotulo: 'Enviada', bg: '#DCEFD7', fg: '#1F5A1F' },
-  falhou: { rotulo: 'Falhou', bg: '#F6DADA', fg: '#9B2222' },
-  enfileirado: { rotulo: 'Na fila', bg: '#EFE6D3', fg: '#8A6D1A' },
+  enviado: { rotulo: 'Enviada', bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', fg: VERDE },
+  falhou: { rotulo: 'Falhou', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', fg: VERMELHO },
+  enfileirado: { rotulo: 'Na fila', bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', fg: DESTAQUE },
 }
 
 const EVENTOS_DEF: { key: EvKey; chave: string; titulo: string; descricao: string }[] = [
@@ -56,6 +68,7 @@ export default function BotSlackPage() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  const [confirmDesc, setConfirmDesc] = useState(false) // desconexão por modal (RD-106: sem window.confirm)
 
   // formulário de conexão
   const [webhook, setWebhook] = useState('')
@@ -66,8 +79,9 @@ export default function BotSlackPage() {
   const [historico, setHistorico] = useState<Envio[]>([])
   const [testando, setTestando] = useState(false)
   // Empresa de demonstração (companies.is_demo): na DEMO a entrega ao Slack é ENCENADA com sucesso
-  // (fn_pm_bot_disparar, branch is_demo), então o histórico mostra "Enviada". Sem isso, o texto honesto
-  // de produção ("ainda sendo ativada / na fila") contradiz o que o usuário vê logo abaixo.
+  // (fn_pm_bot_disparar, branch is_demo), então o histórico mostra "Enviada". Em empresa real, a entrega
+  // está NO AR: fn_pm_bot_disparar chama net.http_post -> edge pm-bot-enviar (ACTIVE) -> webhook do canal,
+  // e o cron pm-bot-envio-reaper reprocessa envios que falharam.
   const [demo, setDemo] = useState(false)
 
   const carregarHistorico = useCallback(async () => {
@@ -110,7 +124,7 @@ export default function BotSlackPage() {
     }
     setWebhook(''); setToast(demo
       ? 'Canal conectado. Os avisos marcados são detectados e, nesta demonstração, a entrega ao Slack é simulada — veja no histórico abaixo cada aviso como "Enviada".'
-      : 'Canal conectado. Os avisos marcados são detectados e entram na fila; a entrega ao Slack ainda está sendo ativada.')
+      : 'Canal conectado. Os avisos marcados são detectados e enviados automaticamente ao seu canal no Slack; acompanhe cada envio no histórico abaixo.')
     await carregar()
   }
 
@@ -146,7 +160,7 @@ export default function BotSlackPage() {
 
   const desconectar = async () => {
     if (!empresa) return
-    if (!window.confirm('Desconectar o canal do Slack? O webhook será removido do cofre e os avisos param.')) return
+    setConfirmDesc(false)
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_desconectar', { p_company_id: empresa })
     setBusy(false)
@@ -154,89 +168,89 @@ export default function BotSlackPage() {
     setToast('Canal desconectado.'); await carregar()
   }
 
-  // ---- estilos ----
-  const page: CSSProperties = { maxWidth: 720, margin: '0 auto', padding: '20px 16px 64px', color: ESPRESSO }
-  const card: CSSProperties = { background: CARD, border: `1px solid ${BORDA}`, borderRadius: 16, padding: 18, marginTop: 16, boxShadow: '0 1px 2px rgba(61,35,20,0.04)' }
-  const h1: CSSProperties = { fontSize: 24, fontWeight: 800, letterSpacing: '-0.01em', margin: 0 }
-  const sub: CSSProperties = { color: TEXTM, marginTop: 6, fontSize: 14, lineHeight: 1.5 }
-  const label: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, marginBottom: 6 }
-  const input: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${BORDA}`, borderRadius: 10, fontSize: 15, background: OFFWHITE, color: ESPRESSO, boxSizing: 'border-box' }
-  const btn: CSSProperties = { padding: '12px 18px', borderRadius: 12, border: 'none', background: ESPRESSO, color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer', width: '100%' }
-  const btnGhost: CSSProperties = { padding: '10px 16px', borderRadius: 12, border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, fontWeight: 700, fontSize: 14, cursor: 'pointer' }
-
-  if (loadingEmpresa || loading) return <div style={page}><p style={{ color: TEXTM }}>Carregando…</p></div>
-  if (!empresa) return (
-    <div style={page}>
-      <h1 style={h1}>Bot no Slack</h1>
-      <div style={card}><p style={{ color: TEXTM, margin: 0 }}>Selecione uma empresa no topo para configurar o bot do Slack dela.</p></div>
-    </div>
-  )
+  if (loadingEmpresa || loading) {
+    return <PaginaPremium titulo="Bot no Slack" ajudaChave="pm.bot.tela"><p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</p></PaginaPremium>
+  }
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Bot no Slack" ajudaChave="pm.bot.tela">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para configurar o bot do Slack dela." />
+      </PaginaPremium>
+    )
+  }
 
   const conectado = !!cfg?.conectado
 
   return (
-    <div style={page}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-        <span aria-hidden style={{ fontSize: 26 }}>💬</span>
-        <div>
-          <h1 style={h1}>Bot no Slack <AjudaCampo chave="pm.bot.tela" rota={ROTA} /></h1>
-          <p style={sub}>Receba os avisos da agência (novo job, aprovação, prazo) direto num canal do Slack — sem abrir o sistema. Grátis, pelo Slack.</p>
-        </div>
+    <PaginaPremium
+      titulo="Bot no Slack"
+      ajudaChave="pm.bot.tela"
+      subtitulo="Receba os avisos da agência (novo job, aprovação, prazo) direto num canal do Slack — sem abrir o sistema. Grátis, pelo Slack."
+      estreito
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--ps-space-2)' }}>
+        <MessageSquare size={22} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
+        <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Notificações da agência no seu canal do Slack.</span>
       </div>
 
       {/* Situação */}
       <div style={card}>
-        <div style={{ ...label }}>Situação do bot <AjudaCampo chave="pm.bot.status" rota={ROTA} /></div>
+        <div style={label}>Situação do bot <AjudaCampo chave="pm.bot.status" rota={ROTA} /></div>
         {conectado ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-            <span style={{ background: '#DCEFD7', color: GREEN, padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: 13 }}>● Conectado</span>
-            <span style={{ color: TEXTM, fontSize: 14 }}>
-              Canal <strong style={{ color: ESPRESSO }}>{cfg?.canal_nome || '(sem apelido)'}</strong> · desde {sFmt(cfg?.conectado_em ?? null)}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--ps-space-3)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', color: VERDE, padding: '4px 12px', borderRadius: 999, fontWeight: 700, fontSize: 'var(--ps-fs-xs)' }}>
+              <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: VERDE, display: 'inline-block' }} />Conectado
             </span>
-            <button style={{ ...btnGhost, marginLeft: 'auto' }} onClick={desconectar} disabled={busy}>
-              Desconectar
-            </button>
+            <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>
+              Canal <strong style={{ color: TEXTO }}>{cfg?.canal_nome || '(sem apelido)'}</strong> · desde {sFmt(cfg?.conectado_em ?? null)}
+            </span>
+            <button style={{ ...btnGhost, marginLeft: 'auto' }} onClick={() => setConfirmDesc(true)} disabled={busy}>Desconectar</button>
             <AjudaCampo chave="pm.bot.desconectar" rota={ROTA} />
           </div>
         ) : (
-          <p style={{ color: TEXTM, margin: 0, fontSize: 14 }}>Nenhum canal conectado ainda. Conecte um canal do Slack abaixo para começar a receber os avisos.</p>
+          <p style={{ color: TEXTM, margin: 0, fontSize: 'var(--ps-fs-sm)' }}>Nenhum canal conectado ainda. Conecte um canal do Slack abaixo para começar a receber os avisos.</p>
         )}
       </div>
 
       {/* Conectar (só quando desconectado) */}
       {!conectado && (
         <div style={card}>
-          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>Conectar canal do Slack</div>
-          <p style={{ color: TEXTM, fontSize: 13, marginTop: 0, lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 800, fontSize: 'var(--ps-fs-base)', marginBottom: 4, color: TEXTO }}>Conectar canal do Slack</div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', marginTop: 0, lineHeight: 1.5 }}>
             No Slack, abra <strong>Apps → Incoming Webhooks</strong>, escolha o canal e copie o endereço gerado (começa com <code>https://hooks.slack.com/…</code>).
           </p>
 
-          <div style={{ marginTop: 12 }}>
-            <div style={label}>Nome do canal (apelido) <AjudaCampo chave="pm.bot.canal_nome" rota={ROTA} /></div>
-            <input style={input} value={canal} onChange={(e) => setCanal(e.target.value)} placeholder="#jobs-agencia" inputMode="text" />
+          {/* RD-95: o campo fica DENTRO de uma <label> para a régua associar o "?" ao controle. */}
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            <label>
+              <div style={label}>Nome do canal (apelido) <AjudaCampo chave="pm.bot.canal_nome" rota={ROTA} /></div>
+              <input style={input} value={canal} onChange={(e) => setCanal(e.target.value)} placeholder="#jobs-agencia" inputMode="text" />
+            </label>
           </div>
 
-          <div style={{ marginTop: 12 }}>
-            <div style={label}>Endereço do webhook <AjudaCampo chave="pm.bot.webhook" rota={ROTA} /></div>
-            <input style={input} value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://hooks.slack.com/services/…" inputMode="url" autoComplete="off" />
-            <p style={{ color: TEXTM, fontSize: 12, marginTop: 6 }}>🔒 Guardado em cofre criptografado. Não aparece de novo depois de salvo.</p>
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            <label>
+              <div style={label}>Endereço do webhook <AjudaCampo chave="pm.bot.webhook" rota={ROTA} /></div>
+              <input style={input} value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://hooks.slack.com/services/…" inputMode="url" autoComplete="off" />
+            </label>
+            <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', marginTop: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={13} strokeWidth={1.75} aria-hidden /> Guardado em cofre criptografado. Não aparece de novo depois de salvo.</p>
           </div>
 
-          <div style={{ marginTop: 16 }}>
+          <div style={{ marginTop: 'var(--ps-space-4)' }}>
             <div style={label}>Quais avisos receber <AjudaCampo chave="pm.bot.conectar" rota={ROTA} /></div>
             {EVENTOS_DEF.map((ev) => (
               <label key={ev.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 0', borderTop: `1px solid ${BORDA}`, cursor: 'pointer' }}>
-                <input type="checkbox" checked={evForm[ev.key]} onChange={() => setEvForm((s) => ({ ...s, [ev.key]: !s[ev.key] }))} style={{ marginTop: 3, width: 18, height: 18, accentColor: DOURADO }} />
+                <input type="checkbox" checked={evForm[ev.key]} onChange={() => setEvForm((s) => ({ ...s, [ev.key]: !s[ev.key] }))} style={{ marginTop: 3, width: 18, height: 18, accentColor: DESTAQUE }} />
                 <span style={{ flex: 1 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>{ev.titulo} <AjudaCampo chave={ev.chave} rota={ROTA} /></span>
-                  <span style={{ color: TEXTM, fontSize: 13 }}>{ev.descricao}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>{ev.titulo} <AjudaCampo chave={ev.chave} rota={ROTA} /></span>
+                  <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{ev.descricao}</span>
                 </span>
               </label>
             ))}
           </div>
 
-          {erro && <p style={{ color: '#9B2222', fontSize: 14, marginTop: 12 }}>{erro}</p>}
-          <button style={{ ...btn, marginTop: 16, opacity: busy ? 0.6 : 1 }} onClick={conectar} disabled={busy}>
+          {erro && <p style={{ color: VERMELHO, fontSize: 'var(--ps-fs-sm)', marginTop: 'var(--ps-space-3)' }}>{erro}</p>}
+          <button style={{ ...btn, marginTop: 'var(--ps-space-4)', opacity: busy ? 0.6 : 1 }} onClick={conectar} disabled={busy}>
             {busy ? 'Conectando…' : 'Conectar canal'}
           </button>
         </div>
@@ -245,20 +259,20 @@ export default function BotSlackPage() {
       {/* Eventos (quando conectado) */}
       {conectado && cfg && (
         <div style={card}>
-          <div style={{ ...label }}>Avisos que este canal recebe <AjudaCampo chave="pm.bot.conectar" rota={ROTA} /></div>
-          <p style={{ color: TEXTM, fontSize: 13, marginTop: 0 }}>Ligue ou desligue cada aviso. A mudança é salva na hora.</p>
+          <div style={label}>Avisos que este canal recebe <AjudaCampo chave="pm.bot.conectar" rota={ROTA} /></div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', marginTop: 0 }}>Ligue ou desligue cada aviso. A mudança é salva na hora.</p>
           {EVENTOS_DEF.map((ev) => (
             <div key={ev.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 0', borderTop: `1px solid ${BORDA}` }}>
               <span style={{ flex: 1 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>{ev.titulo} <AjudaCampo chave={ev.chave} rota={ROTA} /></span>
-                <span style={{ color: TEXTM, fontSize: 13 }}>{ev.descricao}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>{ev.titulo} <AjudaCampo chave={ev.chave} rota={ROTA} /></span>
+                <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{ev.descricao}</span>
               </span>
               <button
                 role="switch" aria-checked={cfg.eventos[ev.key]} aria-label={ev.titulo}
                 onClick={() => toggleConectado(ev.key)} disabled={busy}
-                style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DOURADO : '#D8CEC2', transition: 'background .15s' }}
+                style={{ width: 46, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0, background: cfg.eventos[ev.key] ? DESTAQUE : 'color-mix(in srgb, var(--ps-texto-suave) 30%, transparent)', transition: 'background .15s' }}
               >
-                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: 'left .15s' }} />
+                <span style={{ position: 'absolute', top: 3, left: cfg.eventos[ev.key] ? 23 : 3, width: 20, height: 20, borderRadius: '50%', background: 'var(--ps-contraste, var(--ps-fundo))', transition: 'left .15s' }} />
               </button>
             </div>
           ))}
@@ -268,8 +282,8 @@ export default function BotSlackPage() {
       {/* Testar envio (quando conectado) */}
       {conectado && (
         <div style={card}>
-          <div style={{ ...label }}>Testar envio <AjudaCampo chave="pm.bot.testar" rota={ROTA} /></div>
-          <p style={{ color: TEXTM, fontSize: 13, marginTop: 0, lineHeight: 1.5 }}>
+          <div style={label}>Testar envio <AjudaCampo chave="pm.bot.testar" rota={ROTA} /></div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', marginTop: 0, lineHeight: 1.5 }}>
             Manda uma mensagem de teste para o canal conectado agora. Use para confirmar que o Slack está recebendo.
           </p>
           <button style={{ ...btn, opacity: testando ? 0.6 : 1 }} onClick={testar} disabled={testando || busy}>
@@ -283,31 +297,29 @@ export default function BotSlackPage() {
         <div style={card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div style={{ ...label, marginBottom: 0 }}>Histórico de envios <AjudaCampo chave="pm.bot.historico" rota={ROTA} /></div>
-            <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarHistorico()}>
-              Atualizar
-            </button>
+            <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarHistorico()}>Atualizar</button>
           </div>
           {historico.length === 0 ? (
-            <p style={{ color: TEXTM, fontSize: 14, margin: '12px 0 0' }}>
+            <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>
               Nenhuma mensagem enviada ainda. Toque em <strong>Enviar mensagem de teste</strong> acima para ver o histórico aparecer aqui.
             </p>
           ) : (
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: 'var(--ps-space-3)' }}>
               {historico.map((h) => {
                 const ui = STATUS_UI[h.status] ?? STATUS_UI.enfileirado
                 return (
                   <div key={h.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 0', borderTop: `1px solid ${BORDA}` }}>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ fontWeight: 700, fontSize: 14, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {h.titulo || h.evento}
                       </span>
-                      <span style={{ color: TEXTM, fontSize: 12 }}>{dhFmt(h.enviado_em || h.criado_em)}</span>
+                      <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{dhFmt(h.enviado_em || h.criado_em)}</span>
                       {h.status === 'falhou' && h.erro && (
-                        <span style={{ color: '#9B2222', fontSize: 12, display: 'block', marginTop: 2 }}>{h.erro}</span>
+                        <span style={{ color: VERMELHO, fontSize: 'var(--ps-fs-xs)', display: 'block', marginTop: 2 }}>{h.erro}</span>
                       )}
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                      <span style={{ background: ui.bg, color: ui.fg, padding: '3px 10px', borderRadius: 999, fontWeight: 700, fontSize: 12 }}>{ui.rotulo}</span>
+                      <span style={{ background: ui.bg, color: ui.fg, padding: '3px 10px', borderRadius: 999, fontWeight: 700, fontSize: 'var(--ps-fs-xs)' }}>{ui.rotulo}</span>
                       {historico.indexOf(h) === 0 && <AjudaCampo chave="pm.bot.envio_status" rota={ROTA} />}
                     </span>
                   </div>
@@ -319,9 +331,9 @@ export default function BotSlackPage() {
       )}
 
       {/* O que o bot já faz (honesto, RD-38/RD-98) */}
-      <div style={{ ...card, background: OFFWHITE }}>
-        <div style={{ ...label }}>O que o bot já faz <AjudaCampo chave="pm.bot.proximo" rota={ROTA} /></div>
-        <p style={{ color: TEXTM, fontSize: 14, margin: 0, lineHeight: 1.6 }}>
+      <div style={{ ...card, background: FUNDO }}>
+        <div style={label}>O que o bot já faz <AjudaCampo chave="pm.bot.proximo" rota={ROTA} /></div>
+        <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: 0, lineHeight: 1.6 }}>
           Já funciona: conectar o canal, escolher os avisos e a
           <strong> detecção automática por evento</strong> — novo job, aprovação pendente,
           prazo em 24h, job atrasado e estouro de horas entram na fila sozinhos quando o fato acontece.
@@ -334,19 +346,42 @@ export default function BotSlackPage() {
             </>
           ) : (
             <>
-              {' '}A <strong>entrega ao Slack está sendo ativada</strong>: por enquanto os avisos ficam
-              <strong> na fila</strong> e o <strong>histórico</strong> abaixo mostra cada um (o envio de teste
-              também fica registrado ali). Assim que a entrega estiver no ar, as mensagens passam a sair sozinhas.
+              {' '}A <strong>entrega ao Slack está no ar</strong>: assim que você conecta o webhook do seu
+              canal, cada aviso marcado é <strong>enviado automaticamente</strong> ao Slack e aparece no
+              <strong> histórico</strong> abaixo com o status de envio (o envio de teste também). Se um envio
+              falhar, o sistema <strong>tenta de novo sozinho</strong>.
             </>
           )}
         </p>
       </div>
 
+      {confirmDesc && (
+        <div role="dialog" aria-modal="true" aria-label="Desconectar canal do Slack" style={overlay} onClick={() => setConfirmDesc(false)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>Desconectar o canal do Slack?</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>O webhook será removido do cofre e os avisos param. Você pode reconectar depois.</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+              <button disabled={busy} onClick={() => setConfirmDesc(false)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy} onClick={() => void desconectar()} style={btnDelSolido} data-testid="bot-desconectar-confirmar">Desconectar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '12px 18px', borderRadius: 12, fontSize: 14, boxShadow: '0 6px 20px rgba(0,0,0,.2)', maxWidth: 'calc(100vw - 32px)', zIndex: 50 }}>
+        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', fontSize: 'var(--ps-fs-sm)', boxShadow: 'var(--ps-sombra)', maxWidth: 'calc(100vw - 32px)', zIndex: 80 }}>
           {toast}
         </div>
       )}
-    </div>
+    </PaginaPremium>
   )
 }
+
+const card: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 18, marginTop: 'var(--ps-space-4)' }
+const label: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', marginBottom: 6, color: TEXTO }
+const input: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', fontSize: 'var(--ps-fs-base)', background: FUNDO, color: TEXTO, boxSizing: 'border-box' }
+const btn: CSSProperties = { padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-base)', cursor: 'pointer', width: '100%' }
+const btnGhost: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
+const btnDelSolido: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }

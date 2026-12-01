@@ -13,14 +13,15 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import CustoFolhaSetor from '@/components/inteligencia/CustoFolhaSetor'
+import { Briefcase, Users, Upload, Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/mao-obra'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', GOLD_D = '#A57A15'
-const LINE = '#E7DECF', CREAM = '#F2EBDF', MUT = 'rgba(61,35,20,0.55)', NEU = '#B9A88C'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
+const LINE = 'var(--ps-borda)', CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)', NEU = 'color-mix(in srgb, var(--ps-estrutura) 35%, var(--ps-superficie))'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
-const ESPECIAL = (s: string) => s === '⚠️ SEM SETOR' || s.startsWith('PRÓ-LABORE')
+const ESPECIAL = (s: string) => s === 'SEM SETOR' || s.startsWith('PRÓ-LABORE')
 
 type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number }
 type PessoaRow = { matricula: number; setor: string | null; vinculo: string | null }
@@ -33,7 +34,7 @@ type AggRow = { competencia: string; setor: string; colaboradores: number; custo
 function setorDe(vinculo: string | null, setor: string | null): string {
   if ((vinculo ?? '').trim().toLowerCase() === 'prolabore') return 'PRÓ-LABORE (sócios)'
   const s = (setor ?? '').trim()
-  return s === '' ? '⚠️ SEM SETOR' : s
+  return s === '' ? 'SEM SETOR' : s
 }
 
 export function MaoObraCustoView() {
@@ -150,18 +151,18 @@ export function MaoObraCustoView() {
     const aggSetores = aggLinhas.filter((r) => !ESPECIAL(r.setor)).length
     return (
       <Casca>
-        <div style={{ background: 'rgba(200,148,26,0.08)', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: ESP }}>
-          👔 Visão de <b>gestão</b>: custo de mão de obra <b>agregado por setor</b>. O salário por pessoa é dado sensível e fica visível só ao RH.
+        <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: ESP }}>
+          <Briefcase size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />Visão de <b>gestão</b>: custo de mão de obra <b>agregado por setor</b>. O salário por pessoa é dado sensível e fica visível só ao RH.
         </div>
         {aggComps.length === 0 ? (
           <Box>
-            <div style={{ fontSize: 34, marginBottom: 8 }}>👥</div>
+            <Users size={34} aria-hidden style={{ marginBottom: 8 }} />
             <b style={{ color: ESP, fontSize: 15 }}>Sem folha importada ainda</b>
             <div style={{ color: MUT, fontSize: 13, margin: '8px 0 16px', lineHeight: 1.5 }}>
               O custo por setor aparece assim que a folha de pagamento for importada. A importação é feita pelo RH, na tela da folha.
             </div>
             {/* RD-98 · estado vazio com ação: leva à tela da folha (as permissões de importação são aplicadas lá). */}
-            <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-block' }}>📤 Ir para a folha</Link>
+            <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Ir para a folha</Link>
           </Box>
         ) : (
           <>
@@ -170,7 +171,7 @@ export function MaoObraCustoView() {
                 <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Competência</span>
                 <AjudaCampo chave="industrial.mao_obra.competencia" rota={ROTA} />
                 <select value={aggCompSel ?? ''} onChange={(e) => setAggCompSel(e.target.value)}
-                  style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF' }}>
+                  style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }}>
                   {aggComps.map((k) => <option key={k} value={k}>competência {fmtComp(k)}</option>)}
                 </select>
               </div>
@@ -217,20 +218,20 @@ export function MaoObraCustoView() {
 
   return (
     <Casca>
-      {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 }}>{erro}</div>}
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', color: 'var(--ps-vermelho)', padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 }}>{erro}</div>}
 
       {loading ? (
         <Box><span style={{ color: MUT, fontSize: 13 }}>Carregando folha…</span></Box>
       ) : competencias.length === 0 ? (
         // RD-98 · estado vazio diz o que fazer e tem o botão para fazer
         <Box>
-          <div style={{ fontSize: 34, marginBottom: 8 }}>👥</div>
+          <Users size={34} aria-hidden style={{ marginBottom: 8 }} />
           <b style={{ color: ESP, fontSize: 15 }}>Nenhuma folha importada ainda</b>
           <div style={{ color: MUT, fontSize: 13, margin: '8px 0 16px', lineHeight: 1.5 }}>
             O custo de mão de obra por setor é montado a partir da folha de pagamento importada. Importe a folha (planilha do
             sistema de origem) para ver o custo por setor e a lista de pessoas de cada setor.
           </div>
-          <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-block' }}>📤 Importar folha</Link>
+          <Link href="/dashboard/industrial/folha" style={{ ...btnGold, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Importar folha</Link>
         </Box>
       ) : (
         <>
@@ -240,10 +241,10 @@ export function MaoObraCustoView() {
               <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Competência</span>
               <AjudaCampo chave="industrial.mao_obra.competencia" rota={ROTA} />
               <select value={compSel ?? ''} onChange={(e) => setCompSel(e.target.value)}
-                style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF' }}>
+                style={{ padding: '8px 11px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }}>
                 {competencias.map((k) => <option key={k} value={k}>competência {fmtComp(k)}</option>)}
               </select>
-              <Link href="/dashboard/industrial/folha" style={{ ...btnOutline, textDecoration: 'none', marginLeft: 'auto' }}>📤 Importar / atualizar folha</Link>
+              <Link href="/dashboard/industrial/folha" style={{ ...btnOutline, textDecoration: 'none', marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Importar / atualizar folha</Link>
               <AjudaCampo chave="industrial.mao_obra.importar" rota={ROTA} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
@@ -271,7 +272,7 @@ export function MaoObraCustoView() {
               <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>Pessoas por setor</span>
               <AjudaCampo chave="industrial.mao_obra.pessoas_setor" rota={ROTA} />
             </div>
-            <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Dado sensível de RH (salário por pessoa). Visível só dentro da empresa; o BI expõe apenas o agregado.</div>
+            <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível de RH (salário por pessoa). Visível só dentro da empresa; o BI expõe apenas o agregado.</div>
             {grupos.length === 0 ? (
               <div style={{ padding: 28, textAlign: 'center', color: MUT, fontSize: 13, border: `1px dashed ${LINE}`, borderRadius: 10 }}>Sem pessoas na competência {compSel ? fmtComp(compSel) : ''}.</div>
             ) : (
@@ -281,7 +282,7 @@ export function MaoObraCustoView() {
                   return (
                     <div key={g.setor} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, overflow: 'hidden' }}>
                       <button onClick={() => setAbertos((s) => ({ ...s, [g.setor]: !aberto }))}
-                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: aberto ? 'rgba(200,148,26,0.07)' : '#FFF', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: aberto ? 'color-mix(in srgb, var(--ps-destaque) 7%, var(--ps-superficie))' : 'var(--ps-superficie)', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
                         <span style={{ fontSize: 13, fontWeight: g.especial ? 700 : 600, color: g.especial ? MUT : ESP, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.especial ? g.setor : g.setor}</span>
                         <span style={{ fontSize: 11, color: MUT, whiteSpace: 'nowrap' }}>{g.pessoas.length}p</span>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: g.especial ? NEU : ESP, fontVariantNumeric: 'tabular-nums', minWidth: 104, textAlign: 'right' }}>{brl(g.custo)}</span>
@@ -327,7 +328,7 @@ function Casca({ children }: { children: React.ReactNode }) {
       <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · RH</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Mão de Obra</h1>
           <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Custo de mão de obra por setor e por pessoa, a partir da folha importada. Serve de base para o BI de Custo (centro de custo).</p>
         </header>
         {children}
@@ -338,7 +339,7 @@ function Casca({ children }: { children: React.ReactNode }) {
 function Box({ children }: { children: React.ReactNode }) { return <div style={{ ...card, textAlign: 'center', padding: 28 }}>{children}</div> }
 function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boolean; ajuda?: string }) {
   return (
-    <div style={{ background: destaque ? 'rgba(200,148,26,0.08)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+    <div style={{ background: destaque ? 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
         <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{t}</span>
         {ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}
@@ -347,7 +348,7 @@ function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boole
     </div>
   )
 }
-const card: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const th: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOutline: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOutline: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
