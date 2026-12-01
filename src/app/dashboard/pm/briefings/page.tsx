@@ -11,7 +11,7 @@
 // status — não são tocados aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { FileText, Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
+import { Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -20,6 +20,7 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
 import { BriefingContexto } from '@/components/pm/BriefingContexto'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 
 // RD-106: selos de status pelos tokens (color-mix sobre o semáforo e a estrutura), sem hex cravado.
 // Mesmo idioma dos selos da tela Contratado x realizado (de-hex ja publicado): fundo = tinta leve do token, texto = token.
@@ -253,19 +254,22 @@ export default function BriefingsPage() {
     setToast({ texto: 'Briefing excluído.' }); void carregar()
   }
 
-  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+  if (!empresa) return (
+    <PaginaPremium titulo="Briefings">
+      <div className="p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+    </PaginaPremium>
+  )
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] p-4 text-[color:var(--ps-texto)] md:p-6" data-testid="briefings-page">
-      <div className="mx-auto max-w-[var(--ps-pagina-max)]">
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><FileText size={13} /> P&amp;M · Atendimento</div>
-            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Briefings</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">O pedido do cliente, registrado do jeito certo — e transformado em job com um toque.</p>
-          </div>
-          <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
-        </header>
+    <>
+    <PaginaPremium
+      titulo="Briefings"
+      subtitulo="O pedido do cliente, registrado do jeito certo — e transformado em job com um toque."
+      acaoPrincipal={
+        <span className="inline-flex items-center"><button onClick={() => setNovo(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="briefing-novo"><Plus size={15} /> Novo briefing</button><AjudaCampo chave="pm.briefing.novo" /></span>
+      }
+    >
+      <div className="pb-20" data-testid="briefings-page">
 
         <FaixaKpi
           carregando={loading}
@@ -355,6 +359,7 @@ export default function BriefingsPage() {
             </div>
           )}
       </div>
+    </PaginaPremium>
 
       {novo && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-0 sm:p-4" onClick={fechar}>
@@ -446,6 +451,6 @@ export default function BriefingsPage() {
           <AjudaCampo chave="pm.briefing.alerta_contratado" />
         </div>
       )}
-    </div>
+    </>
   )
 }
