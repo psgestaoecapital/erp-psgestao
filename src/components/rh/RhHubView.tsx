@@ -15,6 +15,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { parseNumBR } from '@/lib/num'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap } from 'lucide-react'
 
 // ROTA = chave de rota da AJUDA (RD-95): as chaves desta View ficam em erp_ajuda_campo sob este rota, igual às
 // outras Views extraídas que mantêm a própria ROTA (ex.: MaoObraCustoView). NÃO é a URL de navegação (a View
@@ -216,12 +217,12 @@ export function RhHubView() {
   useEffect(() => { if (sub === 'remun') void carregarRv() }, [sub, carregarRv])
 
   const subcards = useMemo(() => ([
-    { key: 'quadro' as SubKey, icone: '📋', nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
-    { key: 'remun' as SubKey, icone: '📈', nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
-    { key: 'folha' as SubKey, icone: '💰', nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
-    { key: 'ponto' as SubKey, icone: '⏱️', nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
-    { key: 'indic' as SubKey, icone: '📊', nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
-    { key: 'nr' as SubKey, icone: '🎓', nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'quadro' as SubKey, Icone: ClipboardList, nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
+    { key: 'remun' as SubKey, Icone: TrendingUp, nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
+    { key: 'folha' as SubKey, Icone: Wallet, nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
+    { key: 'ponto' as SubKey, Icone: Clock, nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
+    { key: 'indic' as SubKey, Icone: BarChart3, nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'nr' as SubKey, Icone: GraduationCap, nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
   ]), [counts])
 
   function clicarSub(sc: (typeof subcards)[number]) {
@@ -272,7 +273,7 @@ export function RhHubView() {
                 <button type="button" onClick={() => clicarSub(sc)} disabled={sc.tipo === 'breve'}
                   style={{ width: '100%', textAlign: 'left', background: ativo ? '#FBF3DE' : '#fff', border: `1px solid ${ativo ? GOLD : LINE}`, borderRadius: 12,
                     padding: '12px 14px', cursor: sc.tipo === 'breve' ? 'default' : 'pointer', opacity: sc.tipo === 'breve' ? 0.6 : 1, color: ESP }}>
-                  <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', marginBottom: 4 }}>{sc.icone}</div>
+                  <div style={{ marginBottom: 4, lineHeight: 0 }}><sc.Icone size={20} aria-hidden /></div>
                   <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}>{sc.nome}</div>
                   <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600 }}>
                     {sc.tipo === 'link' && sc.aceso ? '🔗 ' : ''}{sc.badge}
