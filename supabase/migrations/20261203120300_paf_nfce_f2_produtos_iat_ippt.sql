@@ -22,6 +22,8 @@ DECLARE p record; faltam text[] := '{}';
 BEGIN
   SELECT * INTO p FROM public.erp_produtos WHERE id = p_produto_id;
   IF NOT FOUND THEN RETURN ARRAY['produto não encontrado']; END IF;
+  -- SECURITY DEFINER: só pode consultar produto da PRÓPRIA empresa (senão vaza existência/checagem de outra empresa).
+  PERFORM public.fn__guarda_empresa(p.company_id);
   IF COALESCE(btrim(p.codigo), '') = '' THEN faltam := array_append(faltam, 'código'); END IF;
   IF COALESCE(btrim(p.nome), '') = '' THEN faltam := array_append(faltam, 'descrição/nome'); END IF;
   IF COALESCE(btrim(p.unidade), '') = '' THEN faltam := array_append(faltam, 'unidade de medida'); END IF;

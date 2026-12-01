@@ -25,6 +25,8 @@ for (const [campo, rot] of [['ncm', 'NCM'], ['iat', 'IAT'], ['ippt', 'IPPT'], ['
   ok(new RegExp(`p\\.${campo}`).test(fv) && fv.includes(rot), `validação cobra ${rot}`)
 }
 ok(/REVOKE ALL ON FUNCTION public\.fn_produto_paf_incompleto\(uuid\) FROM PUBLIC, anon/.test(mig), 'fn_produto_paf_incompleto: REVOKE anon (check_fn_guards)')
+// SECURITY DEFINER: guarda de empresa (não vaza produto de outra empresa pelo id) — prova negativa roda no banco (corpo da PR)
+ok(/fn__guarda_empresa\(p\.company_id\)/.test(fv), 'fn_produto_paf_incompleto: guarda de empresa (fn__guarda_empresa)')
 
 // ajuda "?" dos campos novos (RD-95)
 ok(/\('cadastros\.produtos\.iat',/.test(mig) && /\('cadastros\.produtos\.ippt',/.test(mig), 'ajuda cadastrada para IAT e IPPT')
@@ -32,6 +34,8 @@ ok(/\('cadastros\.produtos\.iat',/.test(mig) && /\('cadastros\.produtos\.ippt',/
 // tela: campos IAT/IPPT no formulário de produto
 ok(/ajuda="cadastros\.produtos\.iat"/.test(form) && /ajuda="cadastros\.produtos\.ippt"/.test(form), 'ProdutoForm: selects IAT e IPPT com "?"')
 ok(/iat: iat \|\| null/.test(form) && /ippt: ippt \|\| null/.test(form), 'ProdutoForm: IAT/IPPT no payload de salvar')
+// IAT nunca grava 'A' em silêncio: só sugere no produto NOVO; em edição/clone de ficha antiga (iat NULL) fica em branco
+ok(/base\?\.iat \?\? \(!produto && !clonarDe \? 'A' : ''\)/.test(form), "ProdutoForm: IAT sugere 'A' só no produto novo (edição com NULL fica em branco)")
 
 if (falhas) { console.error(`\n${falhas} falha(s) — PAF-NFC-e F2 (produtos)`); process.exit(1) }
 console.log('\nPAF-NFC-e F2 (produtos) ok')
