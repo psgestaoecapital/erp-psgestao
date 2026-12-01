@@ -12,7 +12,7 @@ import { cargaEquipe, type FeeCarga, type JobCarga, type MembroCarga, type Propo
 const ESPRESSO = 'var(--ps-estrutura)'; const DOURADO = 'var(--ps-destaque)'; const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const VERDE = 'var(--ps-verde)'
 const JANELAS = [{ d: 7, l: 'Esta semana' }, { d: 14, l: '2 semanas' }, { d: 28, l: '4 semanas' }]
 // semáforo pelos tokens de semáforo. 'folga' usa um azul calmo sem token PS equivalente (decisão de token azul pendente, igual à da tela de leads).
-const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: 'var(--ps-amarelo)', ok: VERDE, folga: '#4A6FA5' }
+const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: 'var(--ps-amarelo)', ok: VERDE, folga: 'var(--ps-serie-4, #4A6FA5)' }
 const ROTULO: Record<Situacao, string> = { sobrecarga: 'acima da capacidade', atencao: 'perto do limite', ok: 'equilibrado', folga: 'com folga' }
 const h = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`
 const fimISO = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
