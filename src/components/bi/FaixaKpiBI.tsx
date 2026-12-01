@@ -22,7 +22,7 @@ export type FaixaKpiBIProps = {
 function Comparativo({ variacao, semBase, quedaEhBoa }: { variacao: number | null; semBase?: boolean; quedaEhBoa?: boolean }) {
   if (semBase) {
     return (
-      <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', fontWeight: 500 }}>
+      <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', fontWeight: 500 }}>
         sem base
       </span>
     )
@@ -33,10 +33,10 @@ function Comparativo({ variacao, semBase, quedaEhBoa }: { variacao: number | nul
   // cor pela direção do negócio (quedaEhBoa inverte); semáforo FIXO (RD-106)
   const bom = quedaEhBoa ? !sobe : sobe
   const cor = neutro
-    ? 'var(--ps-texto-suave, #6B5D50)'
+    ? 'var(--ps-texto-suave)'
     : bom
-    ? 'var(--ps-verde, #34D399)'
-    : 'var(--ps-vermelho, #F87171)'
+    ? 'var(--ps-verde)'
+    : 'var(--ps-vermelho)'
   const Icone = sobe ? ArrowUpRight : ArrowDownRight
   return (
     <span className="inline-flex items-center gap-1" style={{ color: cor, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600 }}>
@@ -66,8 +66,8 @@ export function FaixaKpiBI({ itens, carregando }: FaixaKpiBIProps) {
             key={i}
             role="listitem"
             style={{
-              background: 'var(--ps-superficie, #FFFFFF)',
-              border: '1px solid var(--ps-borda, #ECE7E1)',
+              background: 'var(--ps-superficie)',
+              border: '1px solid var(--ps-borda)',
               borderRadius: 'var(--ps-raio-cartao, 12px)',
               padding: 'var(--ps-space-4, 16px)',
               boxShadow: 'var(--ps-sombra, 0 1px 3px rgba(42,30,22,0.08))',
@@ -78,7 +78,7 @@ export function FaixaKpiBI({ itens, carregando }: FaixaKpiBIProps) {
             }}
           >
             <div className="flex items-center gap-1" style={{ minWidth: 0 }}>
-              <span className="truncate" style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)', fontWeight: 500 }}>
+              <span className="truncate" style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', fontWeight: 500 }}>
                 {k.rotulo}
               </span>
               {k.ajudaChave ? <AjudaCampo chave={k.ajudaChave} /> : null}
@@ -91,7 +91,7 @@ export function FaixaKpiBI({ itens, carregando }: FaixaKpiBIProps) {
                   height: 'var(--ps-fs-xl, 28px)',
                   width: '60%',
                   borderRadius: 'var(--ps-raio-campo, 8px)',
-                  background: 'var(--ps-borda, #ECE7E1)',
+                  background: 'var(--ps-borda)',
                   opacity: 0.6,
                 }}
               />
@@ -101,7 +101,7 @@ export function FaixaKpiBI({ itens, carregando }: FaixaKpiBIProps) {
                   fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
                   fontSize: 'var(--ps-fs-xl, 28px)',
                   fontWeight: 600,
-                  color: 'var(--ps-texto, #2A1E16)',
+                  color: 'var(--ps-texto)',
                   lineHeight: 1.1,
                 }}
               >
@@ -114,7 +114,7 @@ export function FaixaKpiBI({ itens, carregando }: FaixaKpiBIProps) {
                   <Comparativo variacao={k.comparativo!.variacao} semBase={k.comparativo!.semBase} quedaEhBoa={k.quedaEhBoa} />
                 ) : null}
                 {k.apoio ? (
-                  <span className="truncate" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
+                  <span className="truncate" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>
                     {k.apoio}
                   </span>
                 ) : null}
