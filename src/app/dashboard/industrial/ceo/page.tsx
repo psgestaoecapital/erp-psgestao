@@ -1,6 +1,6 @@
 'use client'
 import React, { useState, useEffect, useCallback } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
 
 interface KpiDiario {
   data: string
@@ -78,9 +78,9 @@ export default function IndustrialCEOPage() {
               {p==='today'?'Hoje':p==='week'?'7 dias':'Mês'}
             </button>
           ))}
-          <button onClick={carregar} disabled={loading}
-            className='px-3 py-1.5 text-sm border rounded hover:bg-muted disabled:opacity-50'>
-            {loading ? '...' : '↻'}
+          <button onClick={carregar} disabled={loading} aria-label='Atualizar'
+            className='px-3 py-1.5 text-sm border rounded hover:bg-muted disabled:opacity-50 inline-flex items-center'>
+            <RefreshCw size={16} aria-hidden className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
       </div>

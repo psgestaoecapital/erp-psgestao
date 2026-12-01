@@ -10,9 +10,22 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA = '/dashboard/produtividade/indicadores'
-const C = { esp: '#3D2314', espM: '#6B5D4F', bg: '#FAF7F2', white: '#FFFFFF', line: '#E0D8CC', gold: '#C8941A', green: '#166534', amber: '#92400E', amberBg: '#FEF6E7', red: '#B42318', mut: 'rgba(61,35,20,0.55)' }
+// RD-106: cores do design system (tokens --ps-* do banco ui_padrao_tela); fallback só para degradar sem o token.
+const C = {
+  esp: 'var(--ps-estrutura,#3D2314)',
+  espM: 'var(--ps-texto-suave,#6B5D4F)',
+  bg: 'var(--ps-fundo,#FAF7F2)',
+  white: 'var(--ps-superficie,#FFFFFF)',
+  line: 'var(--ps-borda,#E0D8CC)',
+  gold: 'var(--ps-destaque,#C8941A)',
+  green: 'var(--ps-verde,#166534)',
+  amber: 'var(--ps-amarelo,#92400E)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo,#92400E) 10%, var(--ps-superficie,#FFFFFF))',
+  red: 'var(--ps-vermelho,#B42318)',
+  mut: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
+}
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
-const inp: React.CSSProperties = { padding: '6px 8px', fontSize: 13, border: `1px solid ${C.line}`, borderRadius: 7, background: '#fff', color: C.esp }
+const inp: React.CSSProperties = { padding: '6px 8px', fontSize: 13, border: `1px solid ${C.line}`, borderRadius: 7, background: C.white, color: C.esp }
 const th: React.CSSProperties = { textAlign: 'right', fontSize: 11.5, color: C.mut, fontWeight: 600, padding: '7px 9px', whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { textAlign: 'right', fontSize: 13, color: C.esp, padding: '8px 9px', borderTop: `0.5px solid ${C.line}`, whiteSpace: 'nowrap' }
 
@@ -118,7 +131,7 @@ export default function ProdutividadeMixPanel({ companyId }: { companyId: string
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 680 }}>
               <thead>
-                <tr style={{ background: '#FBF8F3' }}>
+                <tr style={{ background: 'var(--ps-fundo,#FBF8F3)' }}>
                   <th style={{ ...th, textAlign: 'left' }}>Posto</th>
                   <th style={th}>Horas padrão <Aj k="prod.produtividade.horas_padrao" /></th>
                   <th style={th}>Horas reais <Aj k="prod.produtividade.horas_reais" /></th>
