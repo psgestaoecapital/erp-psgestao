@@ -6,7 +6,7 @@
 // RD-95: "?" no campo. RD-96/100: desenho próprio, sem nome de terceiro. Mobile.
 
 import { useEffect, useRef, useState } from "react";
-import { Search, Loader2 } from "lucide-react";
+import { Search, Loader2, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import type { ServicoSelecionado } from "@/components/comum/ServicoAutocomplete";
@@ -30,10 +30,12 @@ const SELO: Record<ResultadoBusca["tipo"], { label: string; cor: string; bg: str
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-export default function BuscaItemUnificada({ companyId, produtos, onPick }: {
+export default function BuscaItemUnificada({ companyId, produtos, onPick, onAvulso }: {
   companyId: string | null | undefined;
   produtos: ProdutoBusca[];
   onPick: (r: ResultadoBusca) => void;
+  // CEO 01/12 · 2º caminho para o item avulso: usar o texto digitado como descrição de um item livre.
+  onAvulso?: (termo: string) => void;
 }) {
   const [termo, setTermo] = useState("");
   const [open, setOpen] = useState(false);
@@ -113,7 +115,7 @@ export default function BuscaItemUnificada({ companyId, produtos, onPick }: {
         <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#fff", border: "1px solid var(--ps-border,#E0D8CC)", borderRadius: 8, marginTop: 3, zIndex: 30, maxHeight: 280, overflowY: "auto", boxShadow: "0 8px 24px rgba(61,35,20,0.12)" }}>
           {resultados.length === 0 && !busy && (
             <div style={{ padding: "12px 14px", fontSize: 12, color: "#6B5D4F" }}>
-              Nada encontrado para “{termo}”. Para um custo avulso, use <b>+ Despesa/Omisso</b>.
+              Nada encontrado para “{termo}”.{onAvulso ? " Você pode usá-lo como item avulso (texto livre) abaixo." : ""}
             </div>
           )}
           {resultados.map((r, i) => {
@@ -134,6 +136,15 @@ export default function BuscaItemUnificada({ companyId, produtos, onPick }: {
               </div>
             );
           })}
+          {/* CEO 01/12 · última opção: criar item avulso com o texto digitado (serviço/produto sem cadastro) */}
+          {onAvulso && termo.trim().length >= 1 && (
+            <div data-testid="orc-busca-avulso"
+              onClick={() => { onAvulso(termo.trim()); setTermo(""); setResultados([]); setOpen(false); }}
+              style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 12px", cursor: "pointer", borderTop: "1px solid var(--ps-border,#E0D8CC)", background: "var(--ps-info-bg,#E8F1FB)", color: "var(--ps-info,#0B6BCB)", fontSize: 12, fontWeight: 600 }}
+              onMouseEnter={(e) => (e.currentTarget.style.filter = "brightness(0.97)")} onMouseLeave={(e) => (e.currentTarget.style.filter = "none")}>
+              <Plus size={13} /> Usar “{termo.trim()}” como item avulso
+            </div>
+          )}
         </div>
       )}
     </div>
