@@ -178,7 +178,7 @@ export default function OportunidadeFichaPage() {
     if (!op?.company_id) return
     // Usuários via RPC SECURITY DEFINER (users tem RLS: join direto vem vazio p/ não-admin).
     supabase
-      .rpc('fn_usuarios_da_empresa', { p_company_id: op.company_id })
+      .rpc('fn_pessoas_do_cliente', { p_company_id: op.company_id })
       .then(({ data }) => {
         setUsers((data ?? []) as UserOpt[])
       })
