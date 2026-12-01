@@ -11,9 +11,22 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { Truck, Radio } from 'lucide-react'
+import { Truck, Radio, ArrowLeft } from 'lucide-react'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f' }
+// RD-106: cores do design system (tokens --ps-*). Status "parado"/rota do mapa (azul) → paleta --ps-grafico-*
+// (marca sem azul); semáforo e tons via color-mix sobre os tokens da marca. Sem hex cravado.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  bd: 'var(--ps-borda)',
+  m: 'var(--ps-texto-suave)',
+  ok: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))',
+  warn: 'color-mix(in srgb, var(--ps-amarelo) 70%, var(--ps-estrutura))',
+  bad: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  azul: 'var(--ps-grafico-1)',
+}
 const ROTA = '/dashboard/inteligencia/logistica'
 
 type Situacao = 'em_movimento' | 'ligado_parado' | 'parado' | 'sem_sinal'
@@ -68,11 +81,11 @@ const mesRot = (s: string) => { const [a, m] = s.slice(0, 7).split('-'); return 
 const dataBR = (s: string) => { const [a, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${a}` }
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }
 const grade = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
-const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : '#fff', color: on ? '#fff' : C.esp })
-const btn = (prim: boolean, off = false): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, padding: '9px 16px', borderRadius: 10, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.6 : 1, border: prim ? 'none' : `1px solid ${C.bd}`, background: prim ? C.gold : '#fff', color: C.esp })
-const inp: CSSProperties = { font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '9px 12px', borderRadius: 10, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, minWidth: 0 }
+const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : 'var(--ps-superficie)', color: on ? 'var(--ps-superficie)' : C.esp })
+const btn = (prim: boolean, off = false): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, padding: '9px 16px', borderRadius: 10, cursor: off ? 'not-allowed' : 'pointer', opacity: off ? 0.6 : 1, border: prim ? 'none' : `1px solid ${C.bd}`, background: prim ? C.gold : 'var(--ps-superficie)', color: C.esp })
+const inp: CSSProperties = { font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '9px 12px', borderRadius: 10, border: `1px solid ${C.bd}`, background: 'var(--ps-superficie)', color: C.esp, minWidth: 0 }
 
 function Titulo({ t, nota, ajuda }: { t: string; nota?: ReactNode; ajuda: string }) {
   return (
@@ -224,10 +237,10 @@ function BiLogistica() {
   const k = painel?.kpis
 
   return (
-    <div style={{ background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: C.off, minHeight: '100vh', padding: '24px 16px', color: C.esp }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 16 }}>
-        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, justifySelf: 'start' }}>
-          ← Análise de dados
+        <button onClick={() => router.push('/dashboard/inteligencia?area=industrial')} style={{ background: 'transparent', border: 'none', color: C.m, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, justifySelf: 'start', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <ArrowLeft size={14} aria-hidden /> Análise de dados
         </button>
         <header style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', justifyContent: 'space-between' }}>
           <div>
@@ -396,7 +409,7 @@ function BiLogistica() {
                     {lista.length === 0 && <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>Nenhum veículo com esse filtro.</div>}
                     {lista.map((v) => (
                       <button key={v.imei} onClick={() => setSelImei(v.imei === selImei ? null : v.imei)}
-                        style={{ font: 'inherit', textAlign: 'left', cursor: 'pointer', border: `1px solid ${v.imei === selImei ? C.gold : C.bg2}`, background: v.imei === selImei ? 'rgba(200,148,26,0.08)' : '#fff', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 3, color: C.esp }}>
+                        style={{ font: 'inherit', textAlign: 'left', cursor: 'pointer', border: `1px solid ${v.imei === selImei ? C.gold : C.bg2}`, background: v.imei === selImei ? 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))' : 'var(--ps-superficie)', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 3, color: C.esp }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                           <b style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{v.rotulo}</b>
                           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: SIT[v.situacao].cor }}>● {SIT[v.situacao].rot}</span>
