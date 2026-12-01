@@ -137,7 +137,7 @@ export function ComposicaoCpu({
             Composição de Preço Unitário (CPU)
           </h2>
           <p className="text-xs text-[#3D2314]/60">
-            Padrão de mercado (SINAPI/TCPO) · coeficiente = consumo por unidade do serviço · custo do estoque
+            Padrão de mercado (SINAPI/TCPO) · coeficiente = consumo base por unidade (a perda entra na coluna ao lado e já está no custo) · custo do estoque
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -205,6 +205,7 @@ export function ComposicaoCpu({
                   <th className="py-2 pr-3 font-medium">Item</th>
                   <th className="py-2 pr-3 font-medium">Un</th>
                   <th className="py-2 pr-3 text-right font-medium">Coeficiente</th>
+                  <th className="py-2 pr-3 text-right font-medium">Perda</th>
                   <th className="py-2 pr-3 text-right font-medium">Custo unit. (estoque)</th>
                   <th className="py-2 pr-3 text-right font-medium">Custo no serviço</th>
                   {verImpostos && (
@@ -232,10 +233,10 @@ export function ComposicaoCpu({
                       <td className="py-2 pr-3 text-[#3D2314]">{it.descricao || "—"}</td>
                       <td className="py-2 pr-3 text-[#3D2314]/70">{it.unidade || "—"}</td>
                       <td className="py-2 pr-3 text-right font-mono text-[#3D2314]">
-                        {num(it.coeficiente, 3)}
-                        {it.perda_pct > 0 && (
-                          <span className="ml-1 text-[10px] text-[#3D2314]/45">+{it.perda_pct}%</span>
-                        )}
+                        {num(it.coeficiente / (1 + (it.perda_pct ?? 0) / 100), 3)}
+                      </td>
+                      <td className="py-2 pr-3 text-right font-mono text-[#3D2314]/70">
+                        {it.perda_pct > 0 ? pct(it.perda_pct) : "—"}
                       </td>
                       <td className="py-2 pr-3 text-right font-mono text-[#3D2314]/80">
                         {it.tipo !== "mao_obra" && (it.custo_unitario ?? 0) <= 0 ? (
