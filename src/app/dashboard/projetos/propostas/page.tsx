@@ -188,11 +188,13 @@ export default function PropostasHubPage() {
     return () => { vivo = false }
   }, [linhas])
   // #3270/#3271 — orçamentistas da empresa, para ATRIBUIR na própria linha da lista do Hub (mesma fonte/update de /dashboard/orcamentos, sem sair do Hub)
+  // P0 FC Pisos (item 2): fn_pessoas_do_cliente em vez de fn_usuarios_da_empresa — tira a equipe PS (system_role PS_*)
+  // do seletor de pessoa do cliente, salvo quem tem papel ativo (user_scope) na própria empresa.
   useEffect(() => {
     if (!companyIds?.length) return
     let vivo = true
     Promise.all(companyIds.map(async cid => {
-      const { data } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: cid })
+      const { data } = await supabase.rpc('fn_pessoas_do_cliente', { p_company_id: cid })
       return [cid, ((data || []) as { id: string; full_name: string | null; email: string | null; is_active?: boolean }[]).filter(u => u.is_active !== false)] as const
     })).then(r => { if (vivo) setUsuariosPorEmpresa(Object.fromEntries(r)) }).catch(() => {})
     return () => { vivo = false }
