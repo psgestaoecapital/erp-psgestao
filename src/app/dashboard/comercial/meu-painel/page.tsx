@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Smartphone, BarChart3, AlertTriangle, Lightbulb, CheckCircle2 } from 'lucide-react'
 import {
   calcularModelo, estadoPadrao, exclusaoPadrao, gruposProduto, resumo, venAnalise,
   type BaseV5, type DevFiltro, type EstadoV5, type GrupoProduto, type ModeloV5,
@@ -532,7 +533,7 @@ export default function MeuPainelV6() {
             <span style={pill}>
               <a href="/dashboard/comercial/instalar-app" aria-label="Abrir o painel no celular"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', minHeight: 32, borderRadius: 999, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, fontSize: 13, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                📱 No celular
+                <Smartphone size={14} aria-hidden /> No celular
               </a>
               <AjudaCampo chave="com.painel.app_celular" rota={ROTA} />
             </span>
@@ -575,7 +576,7 @@ export default function MeuPainelV6() {
 
       {modelo && semVendas && (
         <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: '36px 24px', textAlign: 'center', color: C.m }}>
-          <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 10 }} aria-hidden>📊</div>
+          <div style={{ lineHeight: 1, marginBottom: 10, color: C.m }} aria-hidden><BarChart3 size={40} strokeWidth={1.5} /></div>
           <div style={{ fontSize: 16, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Nenhuma venda neste período</div>
           <div style={{ fontSize: 14, lineHeight: 1.5, maxWidth: 460, margin: '0 auto 18px' }}>
             Não encontramos vendas{base ? ` entre ${dataBR(base.de)} e ${dataBR(base.ate)}` : ' no período'}{(estado && estado.ven !== 'todos') || (estado && estado.lin !== 'todas') || nFora ? ', com os filtros atuais' : ''}. Amplie o período ou limpe os filtros para ver o histórico de vendas.
@@ -622,9 +623,9 @@ export default function MeuPainelV6() {
           <div style={{ background: C.esp, color: C.off, borderRadius: 12, padding: 16, marginBottom: 16 }}>
             <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4, color: C.gold2 }}>Diagnóstico do período<AjudaCampo chave="com.painel.visao" rota={ROTA} /></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
-              {([['⚠️ Riscos', diagnostico.riscos], ['💡 Oportunidades', diagnostico.oport], ['✅ Ações', diagnostico.acoes]] as [string, string[]][]).map(([titulo, itens]) => (
+              {([[AlertTriangle, 'Riscos', diagnostico.riscos], [Lightbulb, 'Oportunidades', diagnostico.oport], [CheckCircle2, 'Ações', diagnostico.acoes]] as [typeof AlertTriangle, string, string[]][]).map(([Icone, titulo, itens]) => (
                 <div key={titulo}>
-                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2 }}>{titulo}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2, display: 'flex', alignItems: 'center', gap: 4 }}><Icone size={14} aria-hidden />{titulo}</div>
                   {itens.length ? (
                     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.5 }}>
                       {itens.map((t, i) => <li key={i}>{t}</li>)}
