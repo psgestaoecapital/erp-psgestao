@@ -914,7 +914,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         const providerRef = (err.details as { providerReference?: string } | undefined)?.providerReference ?? `nfse-rej-${Date.now()}`
         try {
           if (ehRejeicao) {
-            await supabaseAdmin.rpc('fn_registrar_nfse_emitida', {
+            const { data: rejId } = await supabaseAdmin.rpc('fn_registrar_nfse_emitida', {
               p_company_id: body.companyId,
               p_erp_receber_id: body.erpReceberId ?? null,
               p_provider_reference: providerRef,
@@ -941,6 +941,14 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
               },
               p_provider_raw: (err.details as { body?: unknown } | undefined)?.body ?? null,
             })
+            // #bug NFS-e · vínculo de ORIGEM também na nota REJEITADA: a ficha do veículo lista a tentativa
+            // (status + payload p/ depurar). Sem isto, nota rejeitada de intermediação some da ficha (origem NULL).
+            // Mesmo vínculo do caminho de sucesso (service role; nunca derruba a resposta de erro).
+            if (rejId && typeof body.origemTipo === 'string' && body.origemTipo && typeof body.origemId === 'string' && body.origemId) {
+              await supabaseAdmin.from('erp_nfse_emitidas')
+                .update({ origem_tipo: body.origemTipo, origem_id: body.origemId })
+                .eq('id', rejId).eq('company_id', body.companyId)
+            }
           }
         } catch { /* nunca deixar a persistência do log derrubar a resposta de erro */ }
         await registrarTentativaFiscal({

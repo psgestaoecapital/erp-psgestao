@@ -14,6 +14,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CelulaEditavel } from '@/components/produtividade/CelulaEditavel'
 import { ClipboardList, PlugZap } from 'lucide-react'
 import { parseNumBR } from '@/lib/num'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/produtos'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
@@ -105,6 +106,9 @@ function Inner() {
   const [expandido, setExpandido] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // Arquivar produto pelo Modal do kit — nunca window.confirm (RD-106).
+  const [arquivarAlvo, setArquivarAlvo] = useState<Produto | null>(null)
+  const [arquivando, setArquivando] = useState(false)
 
   const flash = useCallback((m: string) => { setMsg(m); setErro(null); window.setTimeout(() => setMsg(null), 3500) }, [])
   const flashErr = useCallback((m: string) => { setErro(m); try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch { /* */ } window.setTimeout(() => setErro(null), 6000) }, [])
@@ -156,11 +160,15 @@ function Inner() {
     flash(`ALTEROU ${rotulo}.`); await carregar(); return null
   }
 
-  async function arquivar(prod: Produto) {
-    if (!companyId) return
-    if (!window.confirm(`Arquivar o produto "${prod.codigo} — ${prod.nome}"?\n\nEle sai da lista, mas o histórico não é apagado.`)) return
+  function arquivar(prod: Produto) { setArquivarAlvo(prod) }
+  async function confirmarArquivar() {
+    if (!companyId || !arquivarAlvo) return
+    const prod = arquivarAlvo
+    setArquivando(true)
     const { error } = await supabase.rpc('fn_prod_produto_arquivar', { p_company_id: companyId, p_id: prod.id, p_ativo: false })
+    setArquivando(false)
     if (error) { flashErr(erroAmigavel(error, 'Não foi possível arquivar o produto. Tente de novo.')); return }
+    setArquivarAlvo(null)
     flash(`EXCLUIU ${prod.codigo} da lista (arquivado).`); await carregar()
   }
 
@@ -266,6 +274,25 @@ function Inner() {
           onClose={() => setImportarAberto(false)}
           onGravou={(n) => { setImportarAberto(false); flash(`${n} produto(s) importado(s) do sistema vinculado.`); void carregar() }} />
       )}
+
+      <Modal
+        open={!!arquivarAlvo}
+        onClose={() => { if (!arquivando) setArquivarAlvo(null) }}
+        title="Arquivar produto"
+        subtitle={arquivarAlvo ? `${arquivarAlvo.codigo} — ${arquivarAlvo.nome}` : undefined}
+        footer={
+          <>
+            <button type="button" disabled={arquivando} onClick={() => setArquivarAlvo(null)} data-testid="prod-produto-arquivar-voltar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={arquivando} onClick={() => void confirmarArquivar()} data-testid="prod-produto-arquivar-confirmar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: arquivando ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: arquivando ? 0.6 : 1 }}>
+              {arquivando ? 'Arquivando…' : 'Arquivar produto'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>O produto sai da lista, mas o histórico não é apagado. Deseja continuar?</p>
+      </Modal>
     </div>
   )
 }
