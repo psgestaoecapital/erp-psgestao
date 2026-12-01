@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Briefcase } from "lucide-react";
+import { ChevronLeft, ChevronRight, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -22,7 +22,7 @@ import {
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
 } from "@/lib/pm/social";
 
-type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null };
+type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null; link_publicado: string | null };
 type Visao = "semana" | "mes";
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
@@ -75,7 +75,7 @@ export default function CalendarioPage() {
     if (!empresa || !dias.length) { setLoading(false); return; }
     setLoading(true);
     const { de, ate } = intervaloISO(dias[0], dias[dias.length - 1]);
-    let q = supabase.from("agency_posts").select("id, planejamento_id, cliente_id, assunto, publicar_em, redes, servico_id, status, job_id")
+    let q = supabase.from("agency_posts").select("id, planejamento_id, cliente_id, assunto, publicar_em, redes, servico_id, status, job_id, link_publicado")
       .eq("company_id", empresa).is("excluido_em", null).gte("publicar_em", de).lt("publicar_em", ate).order("publicar_em");
     if (cliente) q = q.eq("cliente_id", cliente);
     if (status) q = q.eq("status", status);
@@ -119,6 +119,7 @@ export default function CalendarioPage() {
             {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color:color-mix(in_srgb,var(--ps-texto)_70%,transparent)]">{siglaRede(r)}</span>)}
             <span className={`rounded-full px-1.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
             {p.servico_id && <span className="truncate text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_50%,transparent)]">{pecas[p.servico_id]}</span>}
+            {p.link_publicado && <span title="Publicado ao vivo" aria-label="publicado ao vivo" className="inline-flex items-center text-[color:var(--ps-destaque)]" data-testid="calendario-post-publicado"><ExternalLink size={11} /></span>}
           </div>
         )}
         {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-verde)]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
