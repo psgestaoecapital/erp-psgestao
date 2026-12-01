@@ -16,6 +16,7 @@ import { Archive, FileCheck2, ExternalLink, Sparkles } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/authFetch";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
 import type { ApontamentoImagem } from "@/lib/pm/conferePecaImagem";
 
 type Peca = {
@@ -32,7 +33,7 @@ type Resp = { ok?: boolean; pecas?: Peca[]; erro?: string };
 // resultado da conferência por imagem, por peça
 type Conf = { carregando?: boolean; feito?: boolean; apontamentos?: ApontamentoImagem[]; aviso?: string; erro?: string };
 
-const cartao = "rounded-xl border border-[#3D2314]/10 bg-gradient-to-b from-white to-[#FAF7F2] p-3";
+const cartao = "rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-gradient-to-b from-white to-[#FAF7F2] p-3";
 
 const dataBR = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—";
@@ -62,6 +63,8 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
 
   const conferirImagem = useCallback(async (peca: Peca) => {
     if (!clienteId || !companyId || !peca.link_nuvem) return;
+    // Início da sessão de IA de conferência (a9d6ca83): vira hora do job ao concluir. jobId sempre existe aqui.
+    const inicio = new Date().toISOString();
     setConf((c) => ({ ...c, [peca.id]: { carregando: true } }));
     try {
       const res = await authFetch("/api/pm/conferir-imagem", {
@@ -74,10 +77,12 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
         return;
       }
       setConf((c) => ({ ...c, [peca.id]: { feito: true, apontamentos: d.apontamentos ?? [] } }));
+      // registra o tempo da conferência por imagem no job (fire-and-forget, nunca atrapalha; só quando há job/empresa)
+      if (companyId && jobId) void registrarSessaoIA({ companyId, jobId, tipo: "conferencia", inicioEm: inicio, fimEm: new Date().toISOString() });
     } catch {
       setConf((c) => ({ ...c, [peca.id]: { erro: "Falha ao conferir a imagem. Tente de novo." } }));
     }
-  }, [clienteId, companyId]);
+  }, [clienteId, companyId, jobId]);
 
   if (pecas === null) return null; // carregando: não pisca o bloco
 
@@ -85,7 +90,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
 
   return (
     <div className={`${cartao} mt-3`} data-testid="job-pecas-finais">
-      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[#3D2314]">
+      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">
         <Archive size={15} /> Peças finais
         <AjudaCampo chave="pm.pauta.pecas_finais" />
       </div>
@@ -93,7 +98,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
       {erro && <p className="mb-2 text-[12px] text-[#791F1F]">{erro}</p>}
 
       {pecas.length === 0 ? (
-        <p className="text-[12.5px] text-[#3D2314]/65">
+        <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_65%,transparent)]">
           Nenhuma peça final neste job ainda. Quando uma arte for aprovada, ela entra aqui como v1; a próxima vira
           v2, v3… sem apagar as anteriores.
         </p>
@@ -104,16 +109,16 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
             return (
             <li
               key={p.id}
-              className="flex flex-col gap-1.5 rounded-lg border border-[#3D2314]/8 bg-white px-2.5 py-1.5"
+              className="flex flex-col gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)] bg-white px-2.5 py-1.5"
               data-testid={`peca-final-${p.id}`}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-md bg-[#1F6B3B]/12 px-1.5 py-0.5 text-[11px] font-semibold text-[#1F6B3B]">
                   <FileCheck2 size={12} /> v{p.versao}
                 </span>
-                <span className="text-[12.5px] font-medium text-[#3D2314]">{p.titulo}</span>
-                {p.descricao && <span className="text-[11.5px] text-[#3D2314]/55">{p.descricao}</span>}
-                <span className="text-[11px] text-[#3D2314]/45">
+                <span className="text-[12.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">{p.titulo}</span>
+                {p.descricao && <span className="text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{p.descricao}</span>}
+                <span className="text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]">
                   {p.aprovado_por ? `aprovou ${p.aprovado_por} · ` : ""}{dataBR(p.aprovado_em)}
                 </span>
                 <span className="ml-auto inline-flex items-center gap-2">
@@ -123,7 +128,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                         type="button"
                         onClick={() => void conferirImagem(p)}
                         disabled={c?.carregando}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#C8941A]/40 px-1.5 py-0.5 text-[11.5px] font-medium text-[#8A6A12] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] px-1.5 py-0.5 text-[11.5px] font-medium text-[#8A6A12] disabled:opacity-50"
                         data-testid={`peca-final-conferir-${p.id}`}
                       >
                         <Sparkles size={12} /> {c?.carregando ? "Conferindo…" : "Conferir imagem"}

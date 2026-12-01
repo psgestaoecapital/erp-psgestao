@@ -238,11 +238,11 @@ export default function ExtratoPage() {
           ← Painel Gestão Empresarial
         </button>
 
-        <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
+        <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: 'var(--ps-estrutura,#3D2314)', margin: '0 0 6px' }}>
           Extrato Conta Corrente
         </h1>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
-          <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0 }}>
+          <p style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', fontSize: 13, margin: 0 }}>
             {extrato ? `${fmtDate(extrato.periodo.inicio)} a ${fmtDate(extrato.periodo.fim)} · ${totalLinhas} lançamentos` : 'Carregando…'}
           </p>
           {/* #3281: movimentação de todas as contas do período, em Excel, sem esperar na tela */}
@@ -251,9 +251,9 @@ export default function ExtratoPage() {
           )}
         </div>
 
-        <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#FAF7F2', padding: '8px 0 16px', marginBottom: 16, borderBottom: '0.5px solid rgba(61,35,20,0.08)' }}>
+        <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#FAF7F2', padding: '8px 0 16px', marginBottom: 16, borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Período rápido<AjudaCampo chave="ge.extrato.acao.periodo_rapido" rota={ROTA_AJUDA} /></span>
+            <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Período rápido<AjudaCampo chave="ge.extrato.acao.periodo_rapido" rota={ROTA_AJUDA} /></span>
             <button type="button" onClick={() => { setDataInicio(isoToday()); setDataFim(isoToday()) }} style={quickBtn}>Hoje</button>
             <button type="button" onClick={() => { setDataInicio(isoMinus(7)); setDataFim(isoToday()) }} style={quickBtn}>7 dias</button>
             <button type="button" onClick={() => { setDataInicio(isoMinus(30)); setDataFim(isoToday()) }} style={quickBtn}>30 dias</button>
@@ -300,7 +300,7 @@ export default function ExtratoPage() {
             label="Saldo inicial do período"
             ajudaChave="ge.extrato.kpi.saldo_inicial"
             valor={`R$ ${fmt(total?.saldo_anterior)}`}
-            cor="rgba(61,35,20,0.55)"
+            cor="color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)"
             sub={extrato ? `antes de ${fmtDate(extrato.periodo.inicio)}` : '—'}
           />
           <Card label="Entradas (período)" ajudaChave="ge.extrato.kpi.entradas" valor={`+ R$ ${fmt(total?.total_entradas)}`} cor="#3B6D11" />
@@ -317,16 +317,16 @@ export default function ExtratoPage() {
         )}
 
         {loading ? (
-          <div style={{ ...emptyBox, color: 'rgba(61,35,20,0.55)' }}>Carregando lançamentos…</div>
+          <div style={{ ...emptyBox, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Carregando lançamentos…</div>
         ) : erro ? (
           <div style={emptyBox}>
             <div style={{ fontSize: 14, color: '#A32D2D', marginBottom: 6, fontWeight: 600 }}>Não foi possível carregar o extrato</div>
-            <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>{erro}</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>{erro}</div>
           </div>
         ) : semPlano ? (
           <div style={emptyBox}>
-            <div style={{ fontSize: 14, color: '#3D2314', marginBottom: 6, fontWeight: 600 }}>Extrato indisponível para esta empresa</div>
-            <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)', marginBottom: 16 }}>
+            <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, fontWeight: 600 }}>Extrato indisponível para esta empresa</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 16 }}>
               O Extrato Conta Corrente faz parte da Gestão Empresarial, que ainda não está ativa nesta empresa. Fale com o responsável pelo plano para liberar.
             </div>
             <button onClick={() => router.push('/dashboard/gestao-empresarial')} style={primaryBtn}>
@@ -335,8 +335,8 @@ export default function ExtratoPage() {
           </div>
         ) : totalLinhas === 0 ? (
           <div style={emptyBox}>
-            <div style={{ fontSize: 14, color: '#3D2314', marginBottom: 6, fontWeight: 600 }}>Nenhum movimento no período</div>
-            <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', marginBottom: 16 }}>
+            <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, fontWeight: 600 }}>Nenhum movimento no período</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 16 }}>
               Importe seu extrato ou aguarde primeiros lançamentos.
             </div>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -348,10 +348,10 @@ export default function ExtratoPage() {
           </div>
         ) : (
           <>
-            <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, overflow: 'auto' }}>
+            <div style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, overflow: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: 'rgba(61,35,20,0.04)' }}>
+                  <tr style={{ background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 4%, transparent)' }}>
                     <th style={th}>Data<AjudaCampo chave="ge.extrato.col.data" rota={ROTA_AJUDA} /></th>
                     <th style={th}>Descrição<AjudaCampo chave="ge.extrato.col.descricao" rota={ROTA_AJUDA} /></th>
                     <th style={th}>Categoria<AjudaCampo chave="ge.extrato.col.categoria" rota={ROTA_AJUDA} /></th>
@@ -367,13 +367,13 @@ export default function ExtratoPage() {
                     const parcelaVisivel = l.parcela && l.parcela.trim() !== '' && l.parcela !== '1/1' && l.parcela !== '001/001'
                     const categoriaCor = l.categoria ? hashColor(l.categoria) : null
                     return (
-                    <tr key={l.id} style={{ borderTop: '0.5px solid rgba(61,35,20,0.08)', background: idx % 2 ? 'rgba(61,35,20,0.015)' : 'transparent' }}>
+                    <tr key={l.id} style={{ borderTop: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)', background: idx % 2 ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 1.5%, transparent)' : 'transparent' }}>
                       <td style={td}>{fmtDate(l.data)}</td>
                       <td style={td}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span>{l.descricao ?? '—'}</span>
                           {parcelaVisivel && (
-                            <span style={{ fontSize: 10, fontWeight: 600, color: 'rgba(61,35,20,0.65)', background: 'rgba(61,35,20,0.06)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
+                            <span style={{ fontSize: 10, fontWeight: 600, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 6%, transparent)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
                               parcela {l.parcela}
                             </span>
                           )}
@@ -386,16 +386,16 @@ export default function ExtratoPage() {
                           </span>
                         ) : (
                           // Sem categoria classificada: mostra a natureza do movimento em vez de "—" (RD-98 p1), sem inventar categoria.
-                          <span style={{ fontSize: 11, fontWeight: 500, color: 'rgba(61,35,20,0.5)', background: 'rgba(61,35,20,0.05)', padding: '2px 8px', borderRadius: 4, whiteSpace: 'nowrap', fontStyle: 'italic' }} title="Lançamento sem categoria classificada">
+                          <span style={{ fontSize: 11, fontWeight: 500, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 5%, transparent)', padding: '2px 8px', borderRadius: 4, whiteSpace: 'nowrap', fontStyle: 'italic' }} title="Lançamento sem categoria classificada">
                             {l.sinal < 0 ? 'Despesa' : 'Receita'}
                           </span>
                         )}
                       </td>
-                      <td style={{ ...td, color: 'rgba(61,35,20,0.85)', fontSize: 12 }}>{l.nome_pessoa ?? '—'}</td>
+                      <td style={{ ...td, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 85%, transparent)', fontSize: 12 }}>{l.nome_pessoa ?? '—'}</td>
                       <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: l.sinal < 0 ? '#A32D2D' : '#3B6D11', fontWeight: 600 }}>
                         {l.sinal < 0 ? '−' : '+'} R$ {fmt(Math.abs(l.sinal))}
                       </td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: '#3D2314' }}>R$ {fmt(l.saldo_acumulado)}</td>
+                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: 'var(--ps-estrutura,#3D2314)' }}>R$ {fmt(l.saldo_acumulado)}</td>
                       <td style={td}>
                         <span style={statusBadge(l.status)}>{l.status}</span>
                       </td>
@@ -413,13 +413,13 @@ export default function ExtratoPage() {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 12 }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Por página:<AjudaCampo chave="ge.extrato.filtro.por_pagina" rota={ROTA_AJUDA} /></span>
+                <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Por página:<AjudaCampo chave="ge.extrato.filtro.por_pagina" rota={ROTA_AJUDA} /></span>
                 <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPagina(1) }} style={{ ...input, width: 80 }}>
                   <option value={50}>50</option>
                   <option value={100}>100</option>
                   <option value={200}>200</option>
                 </select>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)' }}>
+                <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                   {(paginaAtual - 1) * pageSize + 1}–{Math.min(paginaAtual * pageSize, totalLinhas)} de {totalLinhas}
                 </span>
               </div>
@@ -443,28 +443,28 @@ function Card({ label, valor, cor, destaque, sub, ajudaChave }: { label: string;
   return (
     <div style={{
       background: destaque ? '#FFF8E7' : '#FFFFFF',
-      border: '0.5px solid rgba(61,35,20,0.12)',
+      border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
       borderLeft: `3px solid ${cor}`,
       borderRadius: 8,
       padding: '14px 16px',
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
         {label}
         {ajudaChave && <AjudaCampo chave={ajudaChave} rota={ROTA_AJUDA} />}
       </div>
       <div style={{ fontSize: 18, fontWeight: 600, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-      {sub && <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>{sub}</div>}
     </div>
   )
 }
 
 const input: React.CSSProperties = {
   background: '#FFFFFF',
-  border: '0.5px solid rgba(61,35,20,0.2)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
   borderRadius: 6,
   padding: '8px 10px',
   fontSize: 13,
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
   width: '100%',
   boxSizing: 'border-box',
@@ -481,7 +481,7 @@ const campoCaption: React.CSSProperties = {
   alignItems: 'center',
   fontSize: 10.5,
   fontWeight: 600,
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   textTransform: 'uppercase',
   letterSpacing: 0.6,
 }
@@ -490,7 +490,7 @@ const th: React.CSSProperties = {
   textAlign: 'left',
   padding: '12px 14px',
   fontSize: 11,
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   textTransform: 'uppercase',
   letterSpacing: 0.8,
   fontWeight: 600,
@@ -499,13 +499,13 @@ const th: React.CSSProperties = {
 
 const td: React.CSSProperties = {
   padding: '10px 14px',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   whiteSpace: 'nowrap',
 }
 
 const primaryBtn: React.CSSProperties = {
-  background: '#C8941A',
-  color: '#3D2314',
+  background: 'var(--ps-destaque,#C8941A)',
+  color: 'var(--ps-estrutura,#3D2314)',
   border: 'none',
   padding: '10px 18px',
   borderRadius: 6,
@@ -516,8 +516,8 @@ const primaryBtn: React.CSSProperties = {
 
 const quickBtn: React.CSSProperties = {
   background: 'transparent',
-  color: '#3D2314',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  color: 'var(--ps-estrutura,#3D2314)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
   padding: '6px 12px',
   borderRadius: 4,
   fontSize: 12,
@@ -529,7 +529,7 @@ const quickBtn: React.CSSProperties = {
 const pencilBtn: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   fontSize: 14,
   cursor: 'pointer',
   padding: '2px 6px',
@@ -539,8 +539,8 @@ const pencilBtn: React.CSSProperties = {
 function secondaryBtn(disabled: boolean): React.CSSProperties {
   return {
     background: 'transparent',
-    color: disabled ? 'rgba(61,35,20,0.3)' : '#3D2314',
-    border: '0.5px solid rgba(61,35,20,0.2)',
+    color: disabled ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 30%, transparent)' : 'var(--ps-estrutura,#3D2314)',
+    border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
     padding: '8px 14px',
     borderRadius: 6,
     fontSize: 13,
@@ -554,7 +554,7 @@ function statusBadge(status: string): React.CSSProperties {
     recebido: { fg: '#3B6D11', bg: '#EAF3DE' },
     aberto: { fg: '#BA7517', bg: '#FAEEDA' },
   }
-  const tone = map[status] ?? { fg: 'rgba(61,35,20,0.65)', bg: 'rgba(61,35,20,0.08)' }
+  const tone = map[status] ?? { fg: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', bg: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' }
   return {
     background: tone.bg,
     color: tone.fg,
@@ -570,7 +570,7 @@ function statusBadge(status: string): React.CSSProperties {
 const backLink: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   fontSize: 12,
   cursor: 'pointer',
   padding: 0,
@@ -580,7 +580,7 @@ const backLink: React.CSSProperties = {
 const loadingBox: React.CSSProperties = {
   padding: 40,
   textAlign: 'center',
-  color: 'rgba(61,35,20,0.65)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)',
   background: '#FAF7F2',
   minHeight: '100vh',
 }
@@ -589,12 +589,12 @@ const infoBox: React.CSSProperties = {
   padding: 40,
   background: '#FAF7F2',
   minHeight: '100vh',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
 }
 
 const emptyBox: React.CSSProperties = {
   background: '#FFFFFF',
-  border: '0.5px solid rgba(61,35,20,0.12)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
   borderRadius: 8,
   padding: 48,
   textAlign: 'center',

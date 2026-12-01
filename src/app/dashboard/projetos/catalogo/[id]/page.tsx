@@ -642,16 +642,17 @@ export default function ServicoEditorPage({
               equipePessoas={servico.equipe_pessoas}
               jornadaHorasDia={servico.jornada_horas_dia}
               onProdutividadeServico={async (v) => {
-                // CEO 26/11: o card grava os valores no serviço (fonte única) → ao reabrir, pré-preenche;
-                // e o formulário do serviço reflete os mesmos valores.
+                // #catalogo-calculo-salvo: os inputs do card já ficam POR LINHA no BOM (via fn_bom_item_calculo_salvar).
+                // Este update é só o ESPELHO LEGADO no serviço — e agora com checagem de erro, nunca silencioso (causa #1).
                 if (!servico) return;
                 const supabase = supabaseBrowser();
-                await supabase.from("projetos_servicos").update({
+                const { error } = await supabase.from("projetos_servicos").update({
                   produtividade_pessoa: v.produtividade_pessoa,
                   produtividade_base: v.produtividade_base,
                   equipe_pessoas: v.equipe_pessoas,
                   jornada_horas_dia: v.jornada_horas_dia,
                 }).eq("id", servico.id);
+                if (error) { setErro(erroAmigavel(error, "Não foi possível espelhar a produtividade no serviço.")); return; }
                 await carregar({ soft: true });
               }}
             />

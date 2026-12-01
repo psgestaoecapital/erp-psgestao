@@ -49,6 +49,7 @@ type Cliente = {
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
   prioridade: string; cliente_id: string; responsavel_id: string; responsavel_nome: string | null
+  atendimento_id?: string | null
   data_inicio: string | null; data_prazo: string; valor_job: number; horas_estimadas: number; horas_realizadas: number
   percentual_comissao: number | null; descricao: string | null; created_at: string
   briefing_id?: string | null
@@ -146,6 +147,8 @@ function ProducaoPageInner() {
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
   const [responsaveis, setResponsaveis] = useState<Array<{ id: string; email: string | null; full_name?: string | null }>>([])
+  // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
+  const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
 
   const [showForm, setShowForm] = useState<'cliente' | 'job' | 'timesheet' | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
@@ -246,13 +249,14 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, ct, sv, ac, clAtivos, bi] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
       // Somatório do mês (FALLBACK): só a coluna horas, filtrado por data no servidor.
       supabase.from('agency_timesheet').select('horas').eq('company_id', sel).is('excluido_em', null).gte('data', inicioMes).lt('data', inicioProxMes).limit(20000),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: sel }),
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: sel }),  // #12648
       supabase.from('erp_contratos').select('id,numero,nome,valor_mensal,status').eq('company_id', sel).order('numero', { ascending: false }),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: sel }),
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: sel }),
@@ -268,6 +272,7 @@ function ProducaoPageInner() {
     setTimesheets((ts.data ?? []) as Timesheet[])
     type U = { id: string; email: string | null; full_name?: string | null }
     setResponsaveis((us.data ?? []) as U[])
+    setAtendOpts(((at.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))  // #12648
     setContratos((ct.data ?? []) as ContratoOpt[])
     setServicos(((sv.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
 
@@ -318,6 +323,7 @@ function ProducaoPageInner() {
     setForm({
       titulo: j.titulo, tipo: j.tipo, status: j.status, prioridade: j.prioridade,
       cliente_id: j.cliente_id, responsavel_id: j.responsavel_id, responsavel_nome: j.responsavel_nome,
+      atendimento_id: j.atendimento_id ?? null,
       data_inicio: j.data_inicio, data_prazo: j.data_prazo, valor_job: j.valor_job,
       horas_estimadas: j.horas_estimadas, percentual_comissao: j.percentual_comissao,
       descricao: j.descricao, briefing_id: j.briefing_id ?? null,
@@ -687,6 +693,9 @@ function ProducaoPageInner() {
             <Field label="Prazo" type="date" testId="job-prazo" v={form.data_prazo} on={(v) => setForm({ ...form, data_prazo: v })} />
             <Select label="Responsável" ajuda="pm.job.responsavel" testId="job-responsavel" v={(form.responsavel_id as string) ?? ''} on={(v) => setForm({ ...form, responsavel_id: v || null, responsavel_nome: v ? null : (form.responsavel_nome ?? null) })}
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
+            {/* #12648: quem cuida da conta do cliente (atendimento), separado do responsável pela execução */}
+            <Select label="Atendimento" ajuda="pm.job.atendimento" testId="job-atendimento" v={(form.atendimento_id as string) ?? ''} on={(v) => setForm({ ...form, atendimento_id: v || null })}
+              opts={[['', '—'], ...atendOpts.map((u) => [u.id, u.nome] as [string, string])]} />
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
@@ -1387,7 +1396,7 @@ const tableWrap: CSSProperties = {
 }
 const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)' }
 const overlay: CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)',
+  position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 45%, transparent)',
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
   padding: 16, zIndex: 50, overflow: 'auto',
 }
