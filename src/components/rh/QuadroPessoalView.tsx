@@ -75,6 +75,7 @@ export function QuadroPessoalView() {
   const [cargos, setCargos] = useState<Opcao[]>([])
   const [setores, setSetores] = useState<Opcao[]>([])
   const [busca, setBusca] = useState('')
+  const [pagina, setPagina] = useState(1)
   const [aba, setAba] = useState<Aba>('quadro')
   const [custoPor, setCustoPor] = useState<CustoPor | null>(null)
   const [loteAberto, setLoteAberto] = useState(false)
@@ -133,6 +134,15 @@ export function QuadroPessoalView() {
     if (!t) return list
     return list.filter((p) => (p.nome ?? '').toLowerCase().includes(t) || (p.cpf ?? '').includes(t.replace(/\D/g, '')) || (p.funcao ?? '').toLowerCase().includes(t))
   }, [quadro, busca])
+  const POR_PAGINA = 50
+  const totalPaginas = Math.max(1, Math.ceil(pessoasFiltradas.length / POR_PAGINA))
+  // Mantém a página dentro do intervalo quando a busca/competência encolhe a lista.
+  useEffect(() => { setPagina(1) }, [busca, competencia])
+  const paginaAtual = Math.min(pagina, totalPaginas)
+  const pessoasPagina = useMemo(
+    () => pessoasFiltradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA),
+    [pessoasFiltradas, paginaAtual],
+  )
 
   async function salvarParam() {
     if (!empresa) return
@@ -249,7 +259,7 @@ export function QuadroPessoalView() {
                 </tr>
               </thead>
               <tbody>
-                {pessoasFiltradas.map((p) => (
+                {pessoasPagina.map((p) => (
                   <LinhaPessoa key={p.cpf || p.matricula || (p.nome ?? '')} p={p} pode={pode} cargos={cargos} setores={setores} onSalvar={salvarPessoa} onRemover={removerPessoa}
                     jornada={acharJornada(jornadas, p.cpf, p.matricula)} onEditarJornada={() => setJornadaEdit(p)} />
                 ))}
@@ -257,6 +267,18 @@ export function QuadroPessoalView() {
               </tbody>
             </table>
           </div>
+          {totalPaginas > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>
+                {(paginaAtual - 1) * POR_PAGINA + 1}–{Math.min(paginaAtual * POR_PAGINA, pessoasFiltradas.length)} de {pessoasFiltradas.length}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button style={{ ...btnOut, opacity: paginaAtual <= 1 ? 0.5 : 1, cursor: paginaAtual <= 1 ? 'default' : 'pointer' }} disabled={paginaAtual <= 1} onClick={() => setPagina((n) => Math.max(1, n - 1))}>Anterior</button>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, fontWeight: 600 }}>Página {paginaAtual} de {totalPaginas}</span>
+                <button style={{ ...btnOut, opacity: paginaAtual >= totalPaginas ? 0.5 : 1, cursor: paginaAtual >= totalPaginas ? 'default' : 'pointer' }} disabled={paginaAtual >= totalPaginas} onClick={() => setPagina((n) => Math.min(totalPaginas, n + 1))}>Próxima</button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div style={card}>
