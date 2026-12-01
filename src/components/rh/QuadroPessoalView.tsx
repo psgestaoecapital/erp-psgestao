@@ -75,6 +75,7 @@ export function QuadroPessoalView() {
   const [cargos, setCargos] = useState<Opcao[]>([])
   const [setores, setSetores] = useState<Opcao[]>([])
   const [busca, setBusca] = useState('')
+  const [pagina, setPagina] = useState(1)
   const [aba, setAba] = useState<Aba>('quadro')
   const [custoPor, setCustoPor] = useState<CustoPor | null>(null)
   const [loteAberto, setLoteAberto] = useState(false)
@@ -133,6 +134,15 @@ export function QuadroPessoalView() {
     if (!t) return list
     return list.filter((p) => (p.nome ?? '').toLowerCase().includes(t) || (p.cpf ?? '').includes(t.replace(/\D/g, '')) || (p.funcao ?? '').toLowerCase().includes(t))
   }, [quadro, busca])
+  const POR_PAGINA = 50
+  const totalPaginas = Math.max(1, Math.ceil(pessoasFiltradas.length / POR_PAGINA))
+  // Mantém a página dentro do intervalo quando a busca/competência encolhe a lista.
+  useEffect(() => { setPagina(1) }, [busca, competencia])
+  const paginaAtual = Math.min(pagina, totalPaginas)
+  const pessoasPagina = useMemo(
+    () => pessoasFiltradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA),
+    [pessoasFiltradas, paginaAtual],
+  )
 
   async function salvarParam() {
     if (!empresa) return
@@ -249,7 +259,7 @@ export function QuadroPessoalView() {
                 </tr>
               </thead>
               <tbody>
-                {pessoasFiltradas.map((p) => (
+                {pessoasPagina.map((p) => (
                   <LinhaPessoa key={p.cpf || p.matricula || (p.nome ?? '')} p={p} pode={pode} cargos={cargos} setores={setores} onSalvar={salvarPessoa} onRemover={removerPessoa}
                     jornada={acharJornada(jornadas, p.cpf, p.matricula)} onEditarJornada={() => setJornadaEdit(p)} />
                 ))}
@@ -257,6 +267,18 @@ export function QuadroPessoalView() {
               </tbody>
             </table>
           </div>
+          {totalPaginas > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>
+                {(paginaAtual - 1) * POR_PAGINA + 1}–{Math.min(paginaAtual * POR_PAGINA, pessoasFiltradas.length)} de {pessoasFiltradas.length}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button style={{ ...btnOut, opacity: paginaAtual <= 1 ? 0.5 : 1, cursor: paginaAtual <= 1 ? 'default' : 'pointer' }} disabled={paginaAtual <= 1} onClick={() => setPagina((n) => Math.max(1, n - 1))}>Anterior</button>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, fontWeight: 600 }}>Página {paginaAtual} de {totalPaginas}</span>
+                <button style={{ ...btnOut, opacity: paginaAtual >= totalPaginas ? 0.5 : 1, cursor: paginaAtual >= totalPaginas ? 'default' : 'pointer' }} disabled={paginaAtual >= totalPaginas} onClick={() => setPagina((n) => Math.min(totalPaginas, n + 1))}>Próxima</button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div style={card}>
@@ -471,11 +493,11 @@ function JornadaModal({ pessoa, jornada, onClose, onSalvar }: { pessoa: Pessoa; 
 
 function Casca({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)' }}>
+    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif' }}>
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Recursos Humanos</p>
-          <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
           <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Pessoa por CPF, cargo, setor, supervisor e salário — e o custo da folha por cargo, setor e supervisor. Base do custo/hora do cargo.</p>
         </header>
         {children}

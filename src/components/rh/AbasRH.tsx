@@ -6,7 +6,8 @@
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)', BG = '#FAF7F2'
+// RD-106: cores só por token do design system (mesmas expressões das views de RH).
+const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)', BG = 'var(--ps-fundo)', SUP = 'var(--ps-superficie)'
 
 export type AbaRH = { chave: string; rotulo: string; ajuda?: string }
 
@@ -30,7 +31,7 @@ export function AbasRH({ abas, atual, rota }: { abas: AbaRH[]; atual: string; ro
           <div key={a.chave} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
             <button role="tab" aria-selected={on} type="button" onClick={() => irPara(a.chave)}
               style={{
-                appearance: 'none', cursor: 'pointer', background: on ? '#FFF' : 'transparent',
+                appearance: 'none', cursor: 'pointer', background: on ? SUP : 'transparent',
                 border: `1px solid ${on ? LINE : 'transparent'}`, borderBottom: on ? `2px solid ${GOLD}` : '2px solid transparent',
                 borderRadius: '10px 10px 0 0', padding: '9px 14px', fontSize: 13, fontWeight: on ? 700 : 600,
                 color: on ? ESP : MUT, marginBottom: -1,
