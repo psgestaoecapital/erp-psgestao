@@ -138,7 +138,7 @@ export default function BiFinanceiro() {
   const kpi = (rot: string, chave: string, valor: string, sub: ReactNode, cor?: string) => (
     <div style={{ ...card, gap: 2 }}>
       <div style={{ fontSize: 12, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-      <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      <div style={{ fontWeight: 600, fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ fontSize: 12, color: C.m }}>{sub}</div>
     </div>
   )
@@ -148,7 +148,7 @@ export default function BiFinanceiro() {
       <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 12, color: C.m }}>Indústria · Inteligência · Financeiro</div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontFamily: 'Georgia, serif', fontWeight: 400 }}>BI Financeiro da Diretoria</h1>
+          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontWeight: 600 }}>BI Financeiro da Diretoria</h1>
           {ok && r && <p style={{ margin: 0, fontSize: 15, color: C.m, maxWidth: '86ch' }}>{fraseResumo(ok)}</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', fontSize: 12, color: C.m }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: C.bg2, borderRadius: 999, padding: '3px 10px', color: C.esp }}>
@@ -296,7 +296,7 @@ export default function BiFinanceiro() {
                 nota={<>Subconjunto da despesa, pela classificação dos títulos a pagar. {ok.impostos.status !== 'validada' && <b style={{ color: C.warn }}>Regra em proposta: aguarda validação do contador.</b>}</>} />
               <div style={grade(300)}>
                 <div style={{ display: 'grid', gap: 6 }}>
-                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 26 }}>{brl(ok.impostos.total)} <span style={{ fontSize: 13, color: C.m }}>({pct(ok.impostos.pct_despesa, 2)} da despesa)</span></div>
+                  <div style={{ fontWeight: 600, fontSize: 26 }}>{brl(ok.impostos.total)} <span style={{ fontSize: 13, color: C.m }}>({pct(ok.impostos.pct_despesa, 2)} da despesa)</span></div>
                   <BarrasH cor={C.bad} fmt={(v) => brl(v)} dados={ok.impostos.por_tipo.map((x) => ({ rot: x.tipo, v: x.valor }))} />
                   {ok.impostos.credores.length > 0 && <div style={{ fontSize: 12, color: C.m }}>Credores: {ok.impostos.credores.map((x) => `${cap(x.credor)} (${brl(x.valor)})`).join(' · ')}</div>}
                 </div>
