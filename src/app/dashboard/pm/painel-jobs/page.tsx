@@ -24,6 +24,14 @@ type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
 // Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
 const FS_TICK = 11;
+// RD-106: o recharts, sem cor explícita, pinta eixos/ticks/tooltip nas cores PADRÃO da biblioteca (cinza nos eixos,
+// branco/cinza-claro no tooltip), que o navegador renderiza como cor cravada. Fixamos tudo nos tokens do padrão de
+// tela (--ps-*), sem cor solta.
+const EIXO_STROKE = "var(--ps-borda)";
+const TICK_ESTILO = { fontSize: FS_TICK, fill: "var(--ps-texto-suave)" } as const;
+const TOOLTIP_ESTILO = { background: "var(--ps-superficie)", border: "1px solid var(--ps-borda)", borderRadius: "var(--ps-raio-campo)", fontSize: "var(--ps-fs-sm)" } as const;
+const TOOLTIP_TEXTO = { color: "var(--ps-texto)" } as const;
+const TOOLTIP_CURSOR = { fill: "color-mix(in srgb, var(--ps-texto) 6%, transparent)" } as const;
 const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
 const rotulo = "mb-1 block text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
@@ -53,10 +61,10 @@ function GraficoBarras({ titulo, dados, cor, ajuda }: { titulo: string; dados: B
     <CardGrafico titulo={titulo} ajudaChave={ajuda} vazio={dados.length === 0} mensagemVazio="Sem dados no filtro." altura={Math.max(160, dados.length * 28 + 30)}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda)" horizontal={false} />
-          <XAxis type="number" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
-          <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: FS_TICK }} />
-          <Tooltip />
+          <CartesianGrid strokeDasharray="3 3" stroke={EIXO_STROKE} horizontal={false} />
+          <XAxis type="number" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+          <YAxis type="category" dataKey="nome" width={120} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+          <Tooltip cursor={TOOLTIP_CURSOR} contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} />
           <Bar dataKey="valor" fill={cor ?? corSerie(0)} radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
@@ -302,8 +310,10 @@ export default function PainelJobsPage() {
               <GraficoBarras titulo="Peças (por serviço)" dados={gr.pecas} ajuda="pm.painel_jobs.graf_pecas" />
               <CardGrafico titulo="Classificação (situação dos jobs)" ajudaChave="pm.painel_jobs.graf_classificacao" altura={220} vazio={gr.classificacao.length === 0} mensagemVazio="Sem dados no filtro.">
                 <ResponsiveContainer width="100%" height="100%">
-                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
-                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip /></PieChart>
+                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80}
+                    labelLine={{ stroke: EIXO_STROKE }}
+                    label={(p: any) => <text x={p.x} y={p.y} fill="var(--ps-texto)" fontSize={FS_TICK} textAnchor={p.textAnchor} dominantBaseline="central">{`${p.name}: ${p.value}`}</text>}>
+                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} /></PieChart>
                 </ResponsiveContainer>
               </CardGrafico>
               <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor={corSerie(1)} ajuda="pm.painel_jobs.graf_motivos" />
@@ -311,11 +321,11 @@ export default function PainelJobsPage() {
               <CardGrafico titulo="Jobs × alterações por cliente" ajudaChave="pm.painel_jobs.graf_dispersao" altura={240} vazio={gr.dispersao.length === 0} mensagemVazio="Sem dados no filtro.">
                 <ResponsiveContainer width="100%" height="100%">
                   <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
-                    <CartesianGrid stroke="var(--ps-borda)" />
-                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
-                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <CartesianGrid stroke={EIXO_STROKE} />
+                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
                     <ZAxis range={[60, 60]} />
-                    <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
+                    <Tooltip cursor={{ strokeDasharray: "3 3", stroke: EIXO_STROKE }} contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
                     <Scatter data={gr.dispersao} fill={corSerie(0)} />
                   </ScatterChart>
                 </ResponsiveContainer>
