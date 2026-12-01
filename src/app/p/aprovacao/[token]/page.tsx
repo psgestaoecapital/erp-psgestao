@@ -56,8 +56,12 @@ export default function AprovacaoJobPage() {
   }
   const pedirAjustes = async () => {
     if (enviando) return
-    setEnviando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes || null, p_nome: nome || null, p_ip: null, p_user_agent: ua })
+    setErro(null)
+    // Valida ANTES de enviar e diz o motivo (CEO 01/12): sem texto, a agência recebe um pedido
+    // em branco e não sabe o que mudar. Nome do campo como o cliente o vê ("O que você gostaria de ajustar?").
+    if (!ajustes.trim()) { setErro('Conte o que você gostaria de ajustar no campo "O que você gostaria de ajustar?" antes de enviar — assim a agência sabe o que revisar.'); return }
+    setEnviando(true)
+    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes.trim(), p_nome: nome || null, p_ip: null, p_user_agent: ua })
     const r = data as { ok?: boolean; erro?: string } | null
     setEnviando(false)
     if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
