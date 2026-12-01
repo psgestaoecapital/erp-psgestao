@@ -9,8 +9,8 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import HistoricoPagamentosPanel from './HistoricoPagamentosPanel'
 import type { TipoTitulo } from '@/lib/financeiro/historicoPagamentos'
 
-const ESP = '#3D2314'
-const GOLD = '#C8941A'
+const ESP = 'var(--ps-estrutura, #3D2314)'
+const GOLD = 'var(--ps-destaque, #C8941A)'
 
 export default function FichaTituloAbas({ tipo, editarId, children }: { tipo: TipoTitulo; editarId?: string; children: React.ReactNode }) {
   const [aba, setAba] = useState<'ficha' | 'historico'>('ficha')
@@ -25,7 +25,7 @@ export default function FichaTituloAbas({ tipo, editarId, children }: { tipo: Ti
       onClick={() => setAba(id)}
       style={{
         background: 'transparent', border: 'none', cursor: 'pointer', padding: '12px 4px', fontSize: 14,
-        fontWeight: aba === id ? 700 : 500, color: aba === id ? ESP : 'rgba(61,35,20,0.6)',
+        fontWeight: aba === id ? 700 : 500, color: aba === id ? ESP : 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 60%, transparent)',
         borderBottom: `2px solid ${aba === id ? GOLD : 'transparent'}`,
       }}
     >
@@ -35,7 +35,7 @@ export default function FichaTituloAbas({ tipo, editarId, children }: { tipo: Ti
 
   return (
     <>
-      <div role="tablist" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '0 24px', borderBottom: '1px solid #E7DECF', position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 2 }}>
+      <div role="tablist" style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '0 24px', borderBottom: '1px solid var(--ps-borda, #E7DECF)', position: 'sticky', top: 0, background: 'var(--ps-superficie, #FFFFFF)', zIndex: 2 }}>
         {botao('ficha', 'Dados do lançamento', 'aba-ficha-titulo')}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           {botao('historico', tipo === 'receber' ? 'Histórico de recebimentos' : 'Histórico de pagamentos', 'aba-historico-pagamentos')}
