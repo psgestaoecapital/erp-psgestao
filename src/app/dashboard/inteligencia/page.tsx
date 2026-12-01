@@ -14,7 +14,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import {
   Truck, Milestone, Factory, ClipboardCheck, Trophy, Snowflake, Ruler, Package, PackageCheck,
   ShoppingCart, ShieldCheck, Users, Zap, Wrench, CircleDollarSign, Tag, BarChart3, GitCompareArrows,
-  Sparkles, TrendingUp, HeartPulse, Pill, Building2, Banknote, Landmark, type LucideIcon,
+  Sparkles, TrendingUp, HeartPulse, Pill, Building2, Banknote, Landmark, ArrowRight, type LucideIcon,
 } from 'lucide-react'
 
 // RD-106: cores do design system (tokens --ps-*). Tons intermediários via color-mix sobre os tokens da marca
@@ -217,9 +217,9 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onOrigem(origem.rota) }}
-            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
-            ▸ Ativar: lançar em {origem.label} →
+            <ArrowRight size={13} aria-hidden /> Ativar: lançar em {origem.label}
           </button>
         ) : (
           <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, lineHeight: 1.4 }}>
