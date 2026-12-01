@@ -214,7 +214,7 @@ export default function IndicadoresEditorPage() {
       <div style={{ background: BG, minHeight: '100vh', padding: 32 }}>
         <div style={{ maxWidth: 560, margin: '40px auto', background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
           <div style={{ fontSize: 'var(--ps-fs-xl, 28px)' }}>🔒</div>
-          <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
+          <h2 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
           <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT }}>Você não tem a permissão <b>Ver indicadores</b> nesta empresa. Peça ao gestor master para conceder o acesso na tela de Acessos.</p>
         </div>
       </div>
@@ -228,7 +228,7 @@ export default function IndicadoresEditorPage() {
       <div style={{ maxWidth: 1040, margin: '0 auto' }}>
         <header style={{ marginBottom: 18 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>🎯 Plano de Indicadores</div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 400, color: ESP, margin: '2px 0 0' }}>{selInfo.nome}</h1>
+          <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 400, color: ESP, margin: '2px 0 0' }}>{selInfo.nome}</h1>
           <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, margin: '4px 0 0' }}>
             Catálogo editável tipo plano de contas. {podeEditar ? 'Você pode editar o catálogo e definir metas.' : 'Você tem acesso somente de leitura.'}
           </p>
@@ -239,7 +239,7 @@ export default function IndicadoresEditorPage() {
         {vazio ? (
           <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
             <div style={{ fontSize: 'var(--ps-fs-xl, 28px)' }}>🌱</div>
-            <h3 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
+            <h3 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
             <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, marginBottom: 14 }}>Semeie a partir do modelo global de indicadores. Tudo fica editável depois — nada nasce travado.</p>
             {podeEditar
               ? <button onClick={semear} disabled={salvando} style={btnPrimary}>{salvando ? 'Semeando…' : 'Semear catálogo do modelo'}</button>
@@ -268,7 +268,7 @@ export default function IndicadoresEditorPage() {
                   <div onClick={() => setAbertos((s) => ({ ...s, [bloco.codigo]: !blocoAberto }))}
                     style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', cursor: 'pointer', background: '#FBF7EF', borderBottom: blocoAberto ? `0.5px solid ${LINE}` : 'none' }}>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, transform: blocoAberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
-                    <span style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 'var(--ps-fs-base, 16px)', color: ESP }}>{bloco.nome}</span>
+                    <span style={{ fontSize: 'var(--ps-fs-base, 16px)', color: ESP }}>{bloco.nome}</span>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, background: BG, borderRadius: 20, padding: '2px 8px' }}>{nLeaves} indicadores</span>
                   </div>
 
