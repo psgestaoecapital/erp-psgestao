@@ -8,6 +8,8 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 
@@ -198,26 +200,27 @@ export default function ContratosPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Fees</div>
-          <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Fees</h1>
-          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue <b>Briefing → Planejamento do mês → Jobs</b>, e aqui você vê o contratado × realizado por serviço.</p>
-          {/* #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE) */}
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 10 }}>
-            <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
-              Solicitar / elaborar contrato de fee →
-            </a>
-            <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
-          </span>
-        </header>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Contratos ativos" v={String(kpis.ativos)} chave="pm.contratos.kpi_ativos" />
-          <Kpi l="MRR (fee da GE)" v={brl(kpis.mrr)} cor={DOURADO} chave="pm.contratos.kpi_mrr" />
-          {kpis.semGe > 0 && <Kpi l="Sem contrato na GE" v={String(kpis.semGe)} cor={RED} chave="pm.contratos.kpi_sem_ge" />}
-        </div>
+    <PaginaPremium
+      titulo="Fees"
+      subtitulo="Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue Briefing → Planejamento do mês → Jobs, e aqui você vê o contratado × realizado por serviço."
+      acaoPrincipal={
+        // #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE)
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+            Solicitar / elaborar contrato de fee →
+          </a>
+          <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
+        </span>
+      }
+    >
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Contratos ativos', valor: String(kpis.ativos), ajudaChave: 'pm.contratos.kpi_ativos' },
+            { rotulo: 'MRR (fee da GE)', valor: brl(kpis.mrr), ajudaChave: 'pm.contratos.kpi_mrr' },
+            ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
+          ]}
+        />
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
@@ -375,12 +378,11 @@ export default function ContratosPage() {
             </div>
           )}
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 14, fontStyle: 'italic' }}>Conta o job CRIADO (compromisso contra o contrato); "Entregues" = publicado. Passar do contrato avisa, não bloqueia.</p>
-      </div>
 
       {editEscopo && <EscopoModal contrato={editEscopo} servicos={servicos} onClose={() => setEditEscopo(null)} onChanged={() => { void carregar() }} onToast={setToast} />}
       {vincular && <VincularModal contrato={vincular} geContratos={geContratos} onClose={() => setVincular(null)} onDone={() => { setVincular(null); setToast('Contrato vinculado à GE.'); void carregar() }} onToast={setToast} />}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -573,12 +575,6 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
       </div>
     </div>
   )
-}
-function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{chave && <AjudaCampo chave={chave} />}</div>
-    <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-  </div>
 }
 const campoLbl: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40 }
