@@ -5,6 +5,7 @@
 // real (Produção/RH industrial), oferece o atalho. Área-aware no botão "voltar".
 import { Suspense } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { Construction } from 'lucide-react'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
 
@@ -37,8 +38,8 @@ function TemaDetalhe() {
         </button>
 
         <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-          <div style={{ fontSize: 36 }}>🏗️</div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, color: ESP, margin: '10px 0 6px', textTransform: 'capitalize' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', color: GOLD, marginBottom: 2 }}><Construction size={36} strokeWidth={1.5} aria-hidden /></div>
+          <h1 style={{ fontSize: 22, fontWeight: 400, color: ESP, margin: '10px 0 6px', textTransform: 'capitalize' }}>
             {tema.replace(/[-_]/g, ' ') || 'Tema'}
           </h1>
           <p style={{ fontSize: 13, color: MUT, margin: 0, lineHeight: 1.5 }}>

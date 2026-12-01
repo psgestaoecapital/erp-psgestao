@@ -8,13 +8,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarRange, Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase } from "lucide-react";
+import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
 import { FaixaKpi } from "@/components/comum/FaixaKpi";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
 import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
@@ -198,7 +199,7 @@ export default function PlanejamentoPage() {
   async function salvarPost(p: PostRascunho) {
     if (!empresa || !aberto) return;
     setBusy(true); setPostErro(null);
-    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status, legendas_por_rede: p.legendas_por_rede ?? null };
+    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status, legendas_por_rede: p.legendas_por_rede ?? {} };
     const r = p.id
       ? await supabase.from("agency_posts").update(campos).eq("id", p.id).select("*").single()
       : await supabase.from("agency_posts").insert({ ...campos, company_id: empresa, planejamento_id: aberto.id, cliente_id: aberto.cliente_id, ordem: posts.length + 1 }).select("*").single();
@@ -275,23 +276,26 @@ export default function PlanejamentoPage() {
   const nomeRede = (v: string) => redes.find((r) => r.valor === v)?.rotulo ?? v;
   const nomePeca = (id: string | null) => pecas.find((p) => p.id === id)?.nome ?? "sem peça";
 
-  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>;
+  if (!empresa) return (
+    <PaginaPremium titulo="Planejamento">
+      <div className="p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+    </PaginaPremium>
+  );
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-24 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="planejamento-page">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarRange size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Planejamento</h1>
-            <p className="max-w-xl text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SocialNav ativo="planejamento" />
-            <RascunhoProximoMes empresa={empresa} onCriado={() => void carregar()} />
-            <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
-          </div>
-        </header>
+    <>
+    <PaginaPremium
+      titulo="Planejamento"
+      subtitulo="O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação."
+      acaoPrincipal={
+        <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
+      }
+    >
+      <div className="pb-20" data-testid="planejamento-page">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <SocialNav ativo="planejamento" />
+          <RascunhoProximoMes empresa={empresa} onCriado={() => void carregar()} />
+        </div>
 
         <div className="mb-4 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 sm:flex sm:flex-wrap sm:items-end">
           <Campo texto="Mês" ajuda="pm.planejamento.filtro_mes">
@@ -352,6 +356,7 @@ export default function PlanejamentoPage() {
             </div>
           )}
       </div>
+    </PaginaPremium>
 
       {form && (
         <div className="fixed inset-0 z-40 flex justify-end bg-black/35" onClick={fechar}>
@@ -472,6 +477,6 @@ export default function PlanejamentoPage() {
           {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
         </div>
       )}
-    </div>
+    </>
   );
 }
