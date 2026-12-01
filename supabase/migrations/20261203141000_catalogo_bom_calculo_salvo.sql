@@ -90,6 +90,8 @@ BEGIN
   );
 END;
 $function$;
+REVOKE ALL ON FUNCTION public.fn_projetos_servico_completo(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_projetos_servico_completo(uuid) TO authenticated, service_role;
 
 -- 3) RPC única de gravação do cálculo da LINHA (substitui o update silencioso). SD + guarda de empresa + REVOKE anon.
 --    Grava os inputs (calculo_params), o texto livre (memoria_calculo), a quantidade e a observação (o texto que o
