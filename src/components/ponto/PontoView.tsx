@@ -735,10 +735,10 @@ export default function PontoView({ lente }: { lente: Lente }) {
 
 function Casca({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px' }}>
+    <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px', fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif' }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max)', margin: '0 auto' }}>
         <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>{rotulo}</p>
-        <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 4px' }}>Ponto Eletrônico</h1>
+        <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 4px' }}>Ponto Eletrônico</h1>
         <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '0 0 18px' }}>
           {/* RD-100: sem nome de terceiro em texto visível — o fornecedor é escolhido na Central de Conectores. */}
           Colaboradores e horas do seu fornecedor de ponto conectado — mesma fonte pra Industrial e EHS.
