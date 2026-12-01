@@ -99,7 +99,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
                     {t.situacao === 'a_fazer' && (
                       <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
                         <button onClick={() => { setConcluindo({ t, sit: 'feita' }); setResultado('') }} style={{ ...mini(GREEN), display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`tarefa-feita-${t.id}`}><Check size={13} /> Feita</button>
-                        <button onClick={() => editar(t)} style={{ ...mini('#2F5AA8'), display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pencil size={12} /> Editar</button>
+                        <button onClick={() => editar(t)} style={{ ...mini('var(--ps-azul, #2F5AA8)'), display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pencil size={12} /> Editar</button>
                         <button onClick={() => { setConcluindo({ t, sit: 'cancelada' }); setResultado('') }} style={mini(RED)}>Cancelar</button>
                       </div>
                     )}
