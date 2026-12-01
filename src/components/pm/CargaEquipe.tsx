@@ -3,14 +3,16 @@
 // Só leitura e só horas (nunca custo). Escopo por empresa (RLS + company_id).
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { COLUNAS_EQUIPE } from '@/lib/pm/equipeCustos'
 import { SITUACOES_FIM } from '@/lib/pm/painel'
 import { cargaEquipe, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga } from '@/lib/pm/cargaEquipe'
 
-const ESPRESSO = '#3D2314'; const DOURADO = '#C8941A'; const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const RED = '#7A1F1F'; const VERDE = '#2F6B3A'
+const ESPRESSO = 'var(--ps-estrutura)'; const DOURADO = 'var(--ps-destaque)'; const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const VERDE = 'var(--ps-verde)'
 const JANELAS = [{ d: 7, l: 'Esta semana' }, { d: 14, l: '2 semanas' }, { d: 28, l: '4 semanas' }]
-const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: DOURADO, ok: VERDE, folga: '#4A6FA5' }
+// semáforo pelos tokens de semáforo. 'folga' usa um azul calmo sem token PS equivalente (decisão de token azul pendente, igual à da tela de leads).
+const COR: Record<Situacao, string> = { sobrecarga: RED, atencao: 'var(--ps-amarelo)', ok: VERDE, folga: '#4A6FA5' }
 const ROTULO: Record<Situacao, string> = { sobrecarga: 'acima da capacidade', atencao: 'perto do limite', ok: 'equilibrado', folga: 'com folga' }
 const h = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`
 const fimISO = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
@@ -40,8 +42,10 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         supabase.from('agency_contratos').select('id, status, tipo, proposta_id').eq('company_id', empresa).eq('status', 'ativo').limit(2000),
       ])
       if (!vivo) return
+      // RD-74/critério e (PDCA aud8): nunca mostrar o erro cru do banco (ex.: "permission denied for table
+      // agency_equipe"). erroAmigavel traduz para linguagem do usuário (permissão → frase de acesso).
       const falha = eq.error ?? j.error ?? t.error
-      if (falha) { setErro(falha.message); return }
+      if (falha) { setErro(erroAmigavel(falha, 'Não foi possível carregar a carga da equipe. Tente de novo.')); return }
       setErro(null)
       // horas estimadas das propostas (as abertas e as que deram origem a um fee ativo), numa consulta só
       const contratos = (c.data ?? []) as { id: string; status: string; tipo: string | null; proposta_id: string | null }[]
@@ -66,13 +70,13 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
   const r = useMemo(() => (dados ? cargaEquipe({ ...dados, dias }) : null), [dados, dias])
 
   return (
-    <section data-testid="carga-equipe" style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, padding: 16, marginBottom: 16 }}>
+    <section data-testid="carga-equipe" style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 14, padding: 16, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Carga × capacidade<AjudaCampo chave="pm.equipe.carga" /></h2>
         <div role="group" aria-label="Período" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {JANELAS.map((w) => (
             <button key={w.d} type="button" onClick={() => setDias(w.d)} aria-pressed={dias === w.d}
-              style={{ ...chip, ...(dias === w.d ? { background: ESPRESSO, color: '#fff', borderColor: ESPRESSO } : {}) }}>{w.l}</button>
+              style={{ ...chip, ...(dias === w.d ? { background: ESPRESSO, color: 'var(--ps-contraste)', borderColor: ESPRESSO } : {}) }}>{w.l}</button>
           ))}
           <AjudaCampo chave="pm.equipe.carga_periodo" />
         </div>
@@ -97,7 +101,7 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
                         <span style={{ fontWeight: 700 }}>{l.nome}{!l.naEquipe && <span style={{ color: RED, fontWeight: 400, fontSize: 11 }}> · fora da equipe (sem jornada)</span>}{l.jornadaPadrao && <span style={{ color: TEXTM, fontWeight: 400, fontSize: 11 }}> · jornada padrão 8 h</span>}</span>
                         <span style={{ color: COR[l.situacao], fontWeight: 700 }}>{h(l.comprometido)} de {h(l.capacidade)}{pct != null ? ` · ${pct}%` : ''} · {ROTULO[l.situacao]}</span>
                       </div>
-                      <div aria-hidden style={{ height: 8, background: '#F3EEE7', borderRadius: 99, marginTop: 6, overflow: 'hidden' }}>
+                      <div aria-hidden style={{ height: 8, background: 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))', borderRadius: 99, marginTop: 6, overflow: 'hidden' }}>
                         <div style={{ width: `${Math.min(100, pct ?? 100)}%`, height: '100%', background: COR[l.situacao] }} />
                       </div>
                     </li>
@@ -121,4 +125,4 @@ function Indicador({ l, v, sub, cor, ajuda }: { l: string; v: string; sub?: stri
     </div>
   )
 }
-const chip: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
+const chip: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
