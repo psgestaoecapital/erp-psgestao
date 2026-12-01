@@ -38,8 +38,8 @@ const SUP = 'var(--ps-superficie)'
 const CREMA = 'color-mix(in srgb, var(--ps-destaque) 6%, var(--ps-superficie))' // tinta dourada clara (hover/selecionado)
 const CREMA_MUTE = 'color-mix(in srgb, var(--ps-texto-suave) 8%, var(--ps-superficie))' // linha inativa
 const OVERLAY = 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)'
-// Azul de destaque (#2F5AA8) segue cravado por ora: a marca PS ainda não tem token azul (--ps-azul);
-// entra na fatia de design de status que define o token no ui_padrao_tela (mesmo pendente da Agenda/Calendário).
+// Ações secundárias (entrar na reunião / ver na agenda / editar) usam o token de destaque da marca
+// (--ps-destaque, DOURADO). A marca PS não tem token azul; RD-106 exige cor só por token.
 const TIPO_FUNIL = 'leads'
 
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -599,7 +599,7 @@ export default function LeadsPage() {
                               </button>
                               {reunioesMap[l.id]?.link && (
                                 <a href={reunioesMap[l.id]!.link!} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: '#2F5AA8', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><Play size={10} aria-hidden /> entrar</a>
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: DOURADO, borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><Play size={10} aria-hidden /> entrar</a>
                               )}
                               {reunioesMap[l.id]?.local && <span style={{ color: TEXTM }}>· {reunioesMap[l.id]!.local}</span>}
                             </div>
@@ -658,7 +658,7 @@ export default function LeadsPage() {
                               {ct
                                 ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={13} aria-hidden /> Ver contrato · {situacaoContrato(ct.status)}</button>
                                 : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={13} aria-hidden /> Solicitar contrato</button>}
-                              <button onClick={() => setEditando(l)} style={chip('#2F5AA8')}><Pencil size={13} aria-hidden /> Editar</button>
+                              <button onClick={() => setEditando(l)} style={chip(DOURADO)}><Pencil size={13} aria-hidden /> Editar</button>
                               <button onClick={() => setMenuLead(menuLead === l.id ? null : l.id)} title="Mais ações" style={{ ...chip(TEXTM), fontWeight: 700 }}>⋯</button>
                               {menuLead === l.id && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', width: '100%', marginTop: 2 }}>
@@ -1098,7 +1098,7 @@ function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: 
           {info?.link && (
             <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: GREEN, color: 'var(--ps-contraste)', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
           )}
-          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#2F5AA8', color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
+          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: DOURADO, color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
           <button onClick={onReagendar} style={btnGhost}>Reagendar</button>
         </div>
         {!info?.link && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 10 }}>Sem link de reunião. Use &quot;Reagendar&quot; para adicionar o link do Meet/Zoom.</div>}
