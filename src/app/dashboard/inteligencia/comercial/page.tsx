@@ -773,7 +773,7 @@ function DescarteCard({ d }: { d: Descarte | undefined }) {
 function Shell({ children, area, router }: { children: React.ReactNode; area: string; router: ReturnType<typeof useRouter> }) {
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)' }}>
-      <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <button onClick={() => router.push(`/dashboard/inteligencia?area=${area}`)} style={{ background: 'transparent', border: 'none', color: MUT, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, marginBottom: 12 }}>← Análise de dados</button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <span style={{ width: 40, height: 40, borderRadius: 12, background: '#F3E6C9', color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><TrendingUp size={20} /></span>
