@@ -24,7 +24,10 @@ export default function ApontamentoPage() {
     receita_turno: '',
   })
   const [loading, setLoading] = useState(false)
-  const [msg, setMsg] = useState('')
+  // Aviso com TIPO explícito (ok/erro/info) — sem glifo no texto (RD-106: nada de emoji como ícone)
+  // e sem inferir a cor por prefixo do texto.
+  const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'erro' | 'info' } | null>(null)
+  const avisar = (texto: string, tipo: 'ok' | 'erro' | 'info' = 'info') => setAviso({ texto, tipo })
   const [unidades, setUnidades] = useState<Unidade[]>([])
   const [carregandoUni, setCarregandoUni] = useState(false)
   const [turnos, setTurnos] = useState<Turno[]>([])
@@ -52,7 +55,7 @@ export default function ApontamentoPage() {
   // Carrega um turno salvo no formulário para CORRIGIR (o POST faz upsert por unidade+data+turno).
   const corrigir = (t: Turno) => {
     setForm(f => ({ ...f, unidade_id: t.unidade_id, data: t.data, turno: t.turno }))
-    setMsg('✎ Corrigindo o turno '+t.turno+' de '+t.data.split('-').reverse().join('/')+' — revise os números e clique em Registrar para substituir.')
+    avisar('Corrigindo o turno '+t.turno+' de '+t.data.split('-').reverse().join('/')+' — revise os números e clique em Registrar para substituir.', 'info')
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -78,7 +81,7 @@ export default function ApontamentoPage() {
       const d = await r.json().catch(() => ({}))
       if (!r.ok || d?.error) { setErroExclusao(erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
       setExcluirTurno(null)
-      setMsg(`Turno ${t.turno} de ${quando} excluído.`)
+      avisar(`Turno ${t.turno} de ${quando} excluído.`, 'ok')
       recarregarTurnos()
     } finally { setExcluindo(false) }
   }
@@ -108,10 +111,10 @@ export default function ApontamentoPage() {
   // Cadastro rápido da unidade no próprio estado vazio (critério d do PDCA): quem ainda não tem planta
   // cadastrada cria uma aqui mesmo e já libera o apontamento, sem precisar sair da tela procurar onde cadastrar.
   async function criarUnidade() {
-    if (!companyId) { setMsg('✗ Escolha uma empresa específica no topo antes de cadastrar a unidade.'); return }
+    if (!companyId) { avisar('Escolha uma empresa específica no topo antes de cadastrar a unidade.', 'erro'); return }
     const nome = novaUnidadeNome.trim()
-    if (!nome) { setMsg('✗ Dê um nome para a unidade/planta antes de cadastrar.'); return }
-    setCriandoUnidade(true); setMsg('')
+    if (!nome) { avisar('Dê um nome para a unidade/planta antes de cadastrar.', 'erro'); return }
+    setCriandoUnidade(true); setAviso(null)
     try {
       const r = await fetch('/api/industrial/unidades', {
         method: 'POST', credentials: 'include',
@@ -124,15 +127,15 @@ export default function ApontamentoPage() {
       setUnidades(us => [...us, nova].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))
       setForm(f => ({ ...f, unidade_id: nova.id }))
       setNovaUnidadeNome('')
-      setMsg('✓ Unidade “' + nova.nome + '” cadastrada. Já pode apontar a produção do turno.')
+      avisar('Unidade “' + nova.nome + '” cadastrada. Já pode apontar a produção do turno.', 'ok')
     } catch (e: any) {
-      setMsg('✗ ' + erroAmigavel(e, 'Não foi possível cadastrar a unidade agora.'))
+      avisar(erroAmigavel(e, 'Não foi possível cadastrar a unidade agora.'), 'erro')
     } finally { setCriandoUnidade(false) }
   }
 
   async function salvar() {
-    if (!form.unidade_id) { setMsg('✗ Escolha a unidade/planta antes de registrar o turno.'); return }
-    setLoading(true); setMsg('')
+    if (!form.unidade_id) { avisar('Escolha a unidade/planta antes de registrar o turno.', 'erro'); return }
+    setLoading(true); setAviso(null)
     try {
       const payload = { ...form }
       Object.keys(payload).forEach(k => {
@@ -145,10 +148,10 @@ export default function ApontamentoPage() {
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error)
-      setMsg('✓ Turno registrado! Custo/kg: R$ '+d.custo_kg?.toFixed(4))
+      avisar('Turno registrado! Custo/kg: R$ '+d.custo_kg?.toFixed(4), 'ok')
       recarregarTurnos()
       setTimeout(()=>router.push('/dashboard/industrial/ceo'), 1500)
-    } catch(e:any) { setMsg('✗ '+erroAmigavel(e, 'Não foi possível registrar o turno agora.')) } finally { setLoading(false) }
+    } catch(e:any) { avisar(erroAmigavel(e, 'Não foi possível registrar o turno agora.'), 'erro') } finally { setLoading(false) }
   }
 
   const campo = (k: string, l: string, t='number', obrig=false) => (
@@ -165,7 +168,12 @@ export default function ApontamentoPage() {
   return (
     <div className='p-6 max-w-2xl mx-auto space-y-6'>
       <h1 className='text-xl font-bold'>Apontamento de Produção — Bovinos</h1>
-      {msg && <div className='p-3 rounded text-sm' style={{ background: msg.startsWith('✓') ? 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' : 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: msg.startsWith('✓') ? 'var(--ps-verde)' : 'var(--ps-vermelho)' }}>{msg}</div>}
+      {aviso && (
+        <div className='p-3 rounded text-sm' style={{
+          background: `color-mix(in srgb, var(--ps-${aviso.tipo === 'ok' ? 'verde' : aviso.tipo === 'erro' ? 'vermelho' : 'amarelo'}) 12%, transparent)`,
+          color: aviso.tipo === 'info' ? 'var(--ps-texto)' : `var(--ps-${aviso.tipo === 'ok' ? 'verde' : 'vermelho'})`,
+        }}>{aviso.texto}</div>
+      )}
 
       {semEmpresa && (
         <div className='p-3 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-texto)' }}>
@@ -251,7 +259,7 @@ export default function ApontamentoPage() {
 
       <button onClick={salvar} disabled={loading || !form.unidade_id}
         className='w-full bg-primary text-primary-foreground py-3 rounded font-medium disabled:opacity-50'>
-        {loading ? 'Salvando...' : 'Registrar Turno →'}
+        {loading ? 'Salvando…' : 'Registrar Turno'}
       </button>
 
       {!!companyId && (
