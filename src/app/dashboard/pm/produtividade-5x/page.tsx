@@ -1,0 +1,187 @@
+'use client'
+// P&M · Painel 5× (fatia 1: produtividade por PESSOA). Meta do CEO: 5× a linha de base.
+// Só leitura. Fonte: fn_pm_produtividade_pessoa (base, LGPD por linha: a pessoa vê só a si, o gestor vê todos)
+// + fn_pm_produtividade_pessoa_custo (custo/hora real da folha, liberado só por fn__pode_ver_folha — #6582/#6583).
+// O backend faz TODA a guarda: a tela só mostra o que a RPC devolve (sem custo → sem a coluna de custo).
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto); FaixaKpi no kit.
+// PRÓXIMA FATIA (07/07): índice vs fn_pm_tempo_padrao_entrega, visão por função, tendência de 8 semanas e a meta 5×.
+import { useEffect, useMemo, useState } from 'react'
+import { supabase } from '@/lib/supabase'
+import { useCompanyIds } from '@/lib/useCompanyIds'
+import { fmtR } from '@/lib/psgc-tokens'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
+import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
+import EmpresaNaoResolvida from '@/components/pm/EmpresaNaoResolvida'
+
+const ROTA = '/dashboard/pm/produtividade-5x'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+
+type Pessoa = {
+  user_id: string
+  pessoa: string | null
+  cargo: string | null
+  setor: string | null
+  entregas_concluidas: number
+  horas_confirmadas: number
+  horas_faturavel: number
+  pct_faturavel: number | null
+  entregas_por_hora: number | null
+}
+type Custo = { user_id: string; custo_total: number | null; custo_hora: number | null }
+type Linha = Pessoa & { custo_hora: number | null }
+
+// Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
+type Preset = { k: string; rot: string; dias: number | 'mes' }
+const PRESETS: Preset[] = [
+  { k: '30', rot: '30 dias', dias: 30 },
+  { k: 'mes', rot: 'Este mês', dias: 'mes' },
+  { k: '90', rot: '90 dias', dias: 90 },
+  { k: '365', rot: '12 meses', dias: 365 },
+]
+
+function intervalo(p: Preset): { desde: string; ate: string } {
+  const hoje = new Date()
+  const ate = hoje.toISOString().slice(0, 10)
+  if (p.dias === 'mes') {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth(), 1)
+    return { desde: d.toISOString().slice(0, 10), ate }
+  }
+  const d = new Date(hoje)
+  d.setDate(d.getDate() - p.dias)
+  return { desde: d.toISOString().slice(0, 10), ate }
+}
+
+const num = (n: number | null | undefined, casas = 0) =>
+  n === null || n === undefined ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: casas })
+
+export default function Produtividade5xPage() {
+  const { selInfo, companyIds, loading: carregandoEmpresa, companies } = useCompanyIds()
+  const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+
+  const [preset, setPreset] = useState<Preset>(PRESETS[2]) // 90 dias
+  const [linhas, setLinhas] = useState<Linha[]>([])
+  const [podeVerCusto, setPodeVerCusto] = useState(false)
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!empresa) { setCarregando(false); return }
+    let vivo = true
+    setCarregando(true); setErro(null)
+    const { desde, ate } = intervalo(preset)
+    void (async () => {
+      const [pes, cus] = await Promise.all([
+        supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
+        // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
+        supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
+      ])
+      if (!vivo) return
+      if (pes.error) {
+        setErro('Não foi possível carregar a produtividade agora. Tente de novo em instantes.')
+        setCarregando(false); return
+      }
+      const pessoas = ((pes.data ?? []) as Pessoa[])
+      const custos = (!cus.error ? (cus.data ?? []) : []) as Custo[]
+      const mapaCusto = new Map(custos.map((c) => [c.user_id, c.custo_hora]))
+      const temCusto = custos.length > 0
+      const fundidas: Linha[] = pessoas
+        .map((p) => ({ ...p, custo_hora: temCusto ? (mapaCusto.get(p.user_id) ?? null) : null }))
+        .sort((a, b) => (b.entregas_concluidas - a.entregas_concluidas) || (Number(b.horas_confirmadas) - Number(a.horas_confirmadas)))
+      setLinhas(fundidas)
+      setPodeVerCusto(temCusto)
+      setCarregando(false)
+    })()
+    return () => { vivo = false }
+  }, [empresa, preset])
+
+  const kpis = useMemo<KpiBloco[]>(() => {
+    const entregas = linhas.reduce((s: number, l: Linha) => s + (l.entregas_concluidas || 0), 0)
+    const horas = linhas.reduce((s: number, l: Linha) => s + Number(l.horas_confirmadas || 0), 0)
+    const faturavel = linhas.reduce((s: number, l: Linha) => s + Number(l.horas_faturavel || 0), 0)
+    const pctFat = horas > 0 ? (faturavel / horas) * 100 : null
+    const base: KpiBloco[] = [
+      { rotulo: 'Pessoas', valor: num(linhas.length), apoio: 'com horas no período' },
+      { rotulo: 'Entregas concluídas', valor: num(entregas) },
+      { rotulo: 'Horas confirmadas', valor: num(horas, 1), apoio: 'no período' },
+      { rotulo: '% faturável', valor: pctFat === null ? '—' : `${num(pctFat, 1)}%`, apoio: 'horas faturáveis ÷ confirmadas' },
+    ]
+    if (podeVerCusto) {
+      const custoTotal = linhas.reduce((s: number, l: Linha) => s + (l.custo_hora ? Number(l.custo_hora) * Number(l.horas_confirmadas || 0) : 0), 0)
+      base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real' })
+    }
+    return base
+  }, [linhas, podeVerCusto])
+
+  if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="o Painel 5×" />
+
+  return (
+    <PaginaPremium titulo="Produtividade 5×" subtitulo="Por pessoa: entregas, horas e aproveitamento no período">
+      <div style={{ display: 'grid', gap: 'var(--ps-space-4, 18px)' }}>
+        {/* Período — botões (sem formulário, sem "?" de campo) */}
+        <div role="group" aria-label="Período" style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
+          {PRESETS.map((p) => {
+            const on = p.k === preset.k
+            return (
+              <button key={p.k} type="button" onClick={() => setPreset(p)} aria-pressed={on}
+                style={{
+                  font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 14px', borderRadius: 999, cursor: 'pointer',
+                  border: `1px solid ${on ? TEXTO : BORDA}`, background: on ? TEXTO : SUPERF, color: on ? 'var(--ps-contraste, #fff)' : TEXTO,
+                }}>
+                {p.rot}
+              </button>
+            )
+          })}
+        </div>
+
+        <FaixaKpi itens={kpis} carregando={carregando} />
+
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: 0 }}>
+          Cada pessoa vê só os próprios números; o gestor vê todos. O custo da hora aparece apenas para quem tem permissão de ver a folha.
+        </p>
+
+        {erro ? (
+          <ErroAmigavel descricao={erro} />
+        ) : !carregando && linhas.length === 0 ? (
+          <EstadoVazio
+            titulo="Ainda não há produtividade para medir"
+            descricao="Confirme seu dia (horas e entregas) para o painel começar a medir."
+          />
+        ) : (
+          <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
+              <thead>
+                <tr>
+                  {['Pessoa', 'Entregas', 'Horas confirmadas', '% faturável', 'Entregas/hora', ...(podeVerCusto ? ['Custo/hora'] : [])].map((h, i) => (
+                    <th key={h} style={{
+                      textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
+                      fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap', position: 'sticky', top: 0, background: SUPERF,
+                    }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {linhas.map((l) => (
+                  <tr key={l.user_id}>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}` }}>
+                      <div style={{ fontWeight: 600 }}>{l.pessoa || 'Sem nome'}</div>
+                      {l.cargo && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{l.cargo}</div>}
+                    </td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.entregas_concluidas)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.horas_confirmadas, 1)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.pct_faturavel === null ? '—' : `${num(l.pct_faturavel, 1)}%`}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.entregas_por_hora, 3)}</td>
+                    {podeVerCusto && <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.custo_hora === null ? '—' : fmtR(Number(l.custo_hora))}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </PaginaPremium>
+  )
+}
