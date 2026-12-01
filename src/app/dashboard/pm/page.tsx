@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { fmtR } from '@/lib/psgc-tokens'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -63,7 +64,7 @@ export default function PmBiPage() {
         Promise.all(ids.map((id) => supabase.rpc('fn_pm_rentabilidade_cliente', { p_company_id: id, p_ini: ymd(ini3m), p_fim: ymd(hoje) }))),
       ])
       if (!alive) return
-      if (k.error || i.error || s.error) { setErro((k.error || i.error || s.error)?.message ?? 'erro'); setLoading(false); return }
+      if (k.error || i.error || s.error) { setErro(erroAmigavel(k.error || i.error || s.error, 'Não foi possível carregar o painel da agência. Tente de novo.')); setLoading(false); return }
       // resiliente: erro em QUALQUER empresa → indisponível (não mascara como zero); senão soma resumo.vermelho
       const feesVerm = feesRes.some((r) => r.error)
         ? null

@@ -240,14 +240,14 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
                 <tr key={i.id} className="border-b border-[#3D2314]/5" data-testid={`mao-obra-linha-${i.grupo_id}`}>
                   <td className="py-2 pr-2">{i.nome}{i.tipo === "perfil" && <span className="ml-1 text-[11px] text-[#3D2314]/60">· perfil × {i.quantidade_pessoas}</span>}</td>
                   <td className="pr-2">{i.funcao}</td>
-                  <td className="pr-2 text-[11.5px]">{rotVinculo(i.vinculo)}{i.custo?.alertas?.includes("diarista_mais_8_dias") && <span className="ml-1 text-[#791F1F]" title="Diarista com mais de 8 dias no mês: risco trabalhista" data-testid="mao-obra-alerta-diarista">⚠</span>}</td>
+                  <td className="pr-2 text-[11.5px]">{rotVinculo(i.vinculo)}{i.custo?.alertas?.includes("diarista_mais_8_dias") && <span className="ml-1 text-[#791F1F]" title="Diarista com mais de 8 dias no mês: risco trabalhista" data-testid="mao-obra-alerta-diarista"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span>}</td>
                   <td className="pr-2 text-right tabular-nums">{i.horas_produtivas_mes}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-custo-mensal">{pode ? (i.custo?.custo_mensal != null ? brl(i.custo.custo_mensal) : semCusto(i.custo?.custo_unidade != null)) : <Lock size={12} className="inline" />}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-custo-hora">{pode ? (i.custo?.custo_hora != null ? brl(i.custo.custo_hora) : semCusto(i.custo?.custo_unidade != null)) : <Lock size={12} className="inline" />}</td>
                   <td className="pr-2 text-right tabular-nums" data-testid="mao-obra-custo-unidade">{pode ? (i.custo?.custo_unidade != null ? `${brl(i.custo.custo_unidade)}/${i.custo.unidade === "m2" ? "m²" : i.custo.unidade ?? "un."}` : semUnidade) : <Lock size={12} className="inline" />}</td>
                   <td className="pr-2">
                     {i.conferido
-                      ? <span className="text-[#2F5A1F]" data-testid="mao-obra-conferido">✓ Conferido</span>
+                      ? <span className="text-[#2F5A1F] inline-flex items-center gap-1" data-testid="mao-obra-conferido"><CheckCircle2 size={12} aria-hidden /> Conferido</span>
                       : <span className="text-[#8A5A00]" data-testid="mao-obra-nao-conferido">Não conferido · fora do custo</span>}
                   </td>
                   <td className="text-right whitespace-nowrap">
@@ -1284,7 +1284,7 @@ function PessoasDoPonto({ pessoas, pode, setorFiltro, setSetorFiltro, sel2, setS
             {pessoas !== null && visiveis.length === 0 && <tr><td colSpan={11} className="py-6 text-center text-[#3D2314]/60" data-testid="mao-obra-ponto-vazia">Ninguém do ponto sem ficha. Traga as funções do ponto e, se faltar gente, importe o ponto primeiro.</td></tr>}
             {visiveis.map((p) => (
               <tr key={p.funcionario_id} className="border-b border-[#3D2314]/5" data-testid={`mao-obra-ponto-linha-${p.funcionario_id}`}>
-                {pode && <td className="px-2">{p.alerta_folha ? <span title={p.alerta_folha} className="text-[#8A5A00]" data-testid="mao-obra-ponto-sem-lote">⚠</span> : <input type="checkbox" checked={sel2.has(p.funcionario_id)} onChange={() => toggle(p.funcionario_id)} data-testid="mao-obra-ponto-sel" aria-label={`Selecionar ${p.nome}`} />}</td>}
+                {pode && <td className="px-2">{p.alerta_folha ? <span title={p.alerta_folha} className="text-[#8A5A00]" data-testid="mao-obra-ponto-sem-lote"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span> : <input type="checkbox" checked={sel2.has(p.funcionario_id)} onChange={() => toggle(p.funcionario_id)} data-testid="mao-obra-ponto-sel" aria-label={`Selecionar ${p.nome}`} />}</td>}
                 <td className="py-2 pr-2">{p.nome}{p.cpf && <span className="block text-[10.5px] text-[#3D2314]/50">CPF {p.cpf}</span>}</td>
                 <td className="pr-2 tabular-nums">{p.matricula ?? "—"}</td>
                 <td className="pr-2">{p.funcao_ponto ?? "—"}</td>
@@ -1300,7 +1300,7 @@ function PessoasDoPonto({ pessoas, pode, setorFiltro, setSetorFiltro, sel2, setS
           </tbody>
         </table>
       </div>
-      <p className="text-[11.5px] text-[#3D2314]/60">A sugestão vem da última folha de cada pessoa (remuneração + adicionais) e da escala do ponto (jornada). Toda ficha nasce <b>não conferida</b> — confira antes de entrar no custo. “Criar ficha” abre a ficha completa já preenchida; “Criar fichas em lote” salva as selecionadas de uma vez. Quem aparece com <span className="text-[#8A5A00]">⚠ “matrícula da folha com outro nome”</span> fica fora do lote — só ficha manual, para você conferir o salário.</p>
+      <p className="text-[11.5px] text-[#3D2314]/60">A sugestão vem da última folha de cada pessoa (remuneração + adicionais) e da escala do ponto (jornada). Toda ficha nasce <b>não conferida</b> — confira antes de entrar no custo. “Criar ficha” abre a ficha completa já preenchida; “Criar fichas em lote” salva as selecionadas de uma vez. Quem aparece com <span className="text-[#8A5A00] inline-flex items-center gap-1"><AlertTriangle size={11} aria-hidden /> “matrícula da folha com outro nome”</span> fica fora do lote — só ficha manual, para você conferir o salário.</p>
     </div>
   );
 }
