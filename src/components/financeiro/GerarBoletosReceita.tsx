@@ -19,9 +19,10 @@ type Provider = 'sicoob' | 'sicredi' | 'bradesco' | 'bb'
 const EMISSORES = ['sicoob', 'sicredi', 'bradesco', 'bb']
 type EstadoItem = { id: string; status: 'pendente' | 'gerando' | 'ok' | 'erro'; msg?: string }
 
+// RD-106: estrutura/destaque vêm do design system (token do banco), com fallback ao hex atual → render idêntico onde o token não está definido
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', border: '#E0D8CC', white: '#FFFFFF',
-  gold: '#C8941A', goldD: '#A87810', green: '#166534', greenBg: '#DCFCE7',
+  esp: 'var(--ps-estrutura, #3D2314)', espM: '#6B5D4F', border: '#E0D8CC', white: '#FFFFFF',
+  gold: 'var(--ps-destaque, #C8941A)', goldD: 'var(--ps-gold-d, #A87810)', green: '#166534', greenBg: '#DCFCE7',
   amber: '#B45309', amberBg: '#FEF3E2', red: '#991B1B', redBg: '#FEF2F2', offWhite: '#FAF7F2',
 }
 
