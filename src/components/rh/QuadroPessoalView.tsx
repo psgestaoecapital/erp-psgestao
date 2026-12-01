@@ -214,7 +214,7 @@ export function QuadroPessoalView() {
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {([['quadro', 'Quadro'], ['cargo', 'Por cargo'], ['setor', 'Por setor'], ['supervisor', 'Por supervisor']] as [Aba, string][]).map(([k, label]) => (
-          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
+          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' : 'var(--ps-superficie)', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
             {label}{k !== 'quadro' && <AjudaCampo chave={`rh.quadro.aba_${k}`} rota={ROTA} />}
           </button>
         ))}
