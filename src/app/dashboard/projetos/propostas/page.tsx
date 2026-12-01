@@ -69,6 +69,7 @@ export default function PropostasHubPage() {
   const [excluir, setExcluir] = useState<Proposta | null>(null)
   const [motivo, setMotivo] = useState('')
   const [excluindo, setExcluindo] = useState(false)
+  const [criandoObra, setCriandoObra] = useState<string | null>(null)
   const [totalBanco, setTotalBanco] = useState(0)
   const [mostrar, setMostrar] = useState(POR_PAGINA)
   const [msg, setMsg] = useState('')
@@ -223,6 +224,19 @@ export default function PropostasHubPage() {
     if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível excluir a proposta.')); return }
     setMsg(`Proposta ${excluir.numero ?? ''} excluída (fica guardada na auditoria).`)
     setExcluir(null); setMotivo(''); void carregar()
+  }
+
+  // P0 FC Pisos (item 4) — proposta "aprovada sem obra": cria a obra a partir do orçamento.
+  // fn_obra_criar_de_orcamento é idempotente (herda cliente, valor_previsto e os itens do escopo) e só roda com o clique.
+  async function criarObra(l: Proposta) {
+    if (criandoObra) return
+    setCriandoObra(l.id); setMsgErro('')
+    const { data, error } = await supabase.rpc('fn_obra_criar_de_orcamento', { p_orcamento_id: l.id })
+    setCriandoObra(null)
+    if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível criar a obra desta proposta.')); return }
+    const obra = data as { numero?: string | null } | null
+    setMsg(`Obra ${obra?.numero ?? ''} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    void carregar()
   }
 
   // Editar o número do orçamento (auto-gerado no nascimento, editável depois) via RPC guardada com rastro.
@@ -559,7 +573,15 @@ export default function PropostasHubPage() {
                             <span style={{ fontWeight: 600 }}>{so.obra.numero}{so.obra.nome ? ` · ${so.obra.nome}` : ''}</span>
                             {so.obra.status && <span style={{ color: MUT }}>{OBRA_STATUS[so.obra.status] ?? so.obra.status}</span>}
                           </Link>
-                        ) : so.tipo === 'sem_obra' ? <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                        ) : so.tipo === 'sem_obra' ? (
+                          <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                              <button data-testid="hub-proposta-criar-obra" disabled={criandoObra === l.id} onClick={() => criarObra(l)} style={{ color: ESP, fontWeight: 600, fontSize: 12, background: 'none', border: 0, cursor: criandoObra === l.id ? 'default' : 'pointer', padding: 0, opacity: criandoObra === l.id ? 0.6 : 1 }}>{criandoObra === l.id ? 'Criando…' : 'Criar obra'}</button>
+                              <AjudaCampo chave="projetos.propostas.criar_obra" />
+                            </span>
+                          </span>
+                        )
                           : so.tipo === 'nao_e_obra' ? <span style={{ color: MUT }}>não é obra</span>
                           : <span style={{ color: MUT }}>vira obra ao aprovar</span>}
                       </td>
