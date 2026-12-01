@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, ArrowRight } from 'lucide-react'
 
 function fmt(n: number | null | undefined): string {
   return Number(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -23,7 +23,7 @@ export default function CardConciliacoesPendentes({ qtd, valorEstimado }: Props)
       onClick={() => router.push('/dashboard/financeiro/conciliacao')}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push('/dashboard/financeiro/conciliacao') } }}
       style={{
-        background: '#FFF8E7',
+        background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 10%, var(--ps-superficie, #FFFFFF))',
         border: '1px solid var(--ps-destaque, #C8941A)',
         borderLeft: '4px solid var(--ps-destaque, #C8941A)',
         borderRadius: 12,
@@ -53,8 +53,12 @@ export default function CardConciliacoesPendentes({ qtd, valorEstimado }: Props)
         fontSize: 12,
         fontWeight: 600,
         whiteSpace: 'nowrap',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
       }}>
-        Conciliar agora →
+        Conciliar agora
+        <ArrowRight size={14} strokeWidth={1.75} aria-hidden />
       </div>
     </div>
   )
