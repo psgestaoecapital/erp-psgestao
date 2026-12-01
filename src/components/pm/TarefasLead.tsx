@@ -184,8 +184,8 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
   )
 }
 
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(30,20,10,.45)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
-const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px rgba(0,0,0,.2)' }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 45%, transparent)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px color-mix(in srgb, var(--ps-texto, #2A1E16) 20%, transparent)' }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 38, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'grid', gap: 3, fontSize: 11.5, color: TEXTM }
 const pri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontWeight: 700 }
