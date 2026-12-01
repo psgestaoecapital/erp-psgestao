@@ -217,9 +217,15 @@ export default function RentabilidadePage() {
                 <CardGrafico titulo="Margem % por cliente" ajudaChave="pm.rentab.graf_margem" altura={Math.max(220, grafico.length * 46)}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={grafico} layout="vertical" margin={{ left: 8, right: 24 }}>
-                      <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: FONTE_EIXO }} />
-                      <YAxis type="category" dataKey="nome" width={150} tick={{ fontSize: FONTE_EIXO }} />
-                      <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)}%`, 'Margem']} />
+                      <XAxis type="number" tickFormatter={(v) => `${v}%`} stroke="var(--ps-borda)" tick={{ fontSize: FONTE_EIXO, fill: 'var(--ps-texto-suave)' }} />
+                      <YAxis type="category" dataKey="nome" width={150} stroke="var(--ps-borda)" tick={{ fontSize: FONTE_EIXO, fill: 'var(--ps-texto-suave)' }} />
+                      <Tooltip
+                        formatter={(v: any) => [`${Number(v).toFixed(2)}%`, 'Margem']}
+                        cursor={{ fill: 'color-mix(in srgb, var(--ps-texto) 6%, transparent)' }}
+                        contentStyle={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', fontSize: 'var(--ps-fs-sm)' }}
+                        labelStyle={{ color: 'var(--ps-texto)' }}
+                        itemStyle={{ color: 'var(--ps-texto)' }}
+                      />
                       <Bar dataKey="valor" radius={[0, 4, 4, 0]}>
                         {grafico.map((g, i) => <Cell key={i} fill={COR_SINAL[sinalMargem(g.valor)]} />)}
                       </Bar>
