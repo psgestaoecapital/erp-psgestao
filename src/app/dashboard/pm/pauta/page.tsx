@@ -28,7 +28,7 @@ import { lerCronometroAberto, totalHorasDoJob } from "@/lib/pm/cronometroGlobal"
 import { exportarExcel, type Coluna } from "@/lib/export/relatorioLista";
 import {
   agrupar, atalhosVisiveis, contarFiltros, descreverFiltros, limparFiltros, linkVisao, prazoAprovacao, seloEscopo, textoAguardando, textoAtraso, visaoDaUrl,
-  AGRUPAMENTOS, PRIORIDADES, POR_PAGINA, type Agrupar, type Atalho, type FiltrosPauta, type ItemPauta,
+  AGRUPAMENTOS, PRIORIDADES, POR_PAGINA, SEM_ATENDIMENTO, type Agrupar, type Atalho, type FiltrosPauta, type ItemPauta,
 } from "@/lib/pm/pauta";
 
 type Opcao = { valor: string; rotulo: string };
@@ -82,6 +82,8 @@ export default function PautaPage() {
   const [prazos, setPrazos] = useState<Record<string, string>>({});
   const [clientes, setClientes] = useState<Nome[]>([]);
   const [equipe, setEquipe] = useState<Nome[]>([]);
+  // #12648: equipe para o seletor de Atendimento (quem tem papel de atendimento vem primeiro — fn_pm_equipe_atendimento)
+  const [atendimentos, setAtendimentos] = useState<Nome[]>([]);
   const [grupos, setGrupos] = useState<Nome[]>([]);
   const [campanhas, setCampanhas] = useState<Nome[]>([]);
   const [fees, setFees] = useState<Nome[]>([]);
@@ -136,11 +138,13 @@ export default function PautaPage() {
     void (async () => {
       const { data: { session } } = await supabase.auth.getSession();
       const uid = session?.user?.id ?? null;
-      const [op, cl, eq, gr, ca, co, sv, vi, pg, pr] = await Promise.all([
+      const [op, cl, eq, at, gr, ca, co, sv, vi, pg, pr] = await Promise.all([
         supabase.rpc("fn_pauta_opcoes", { p_company_id: empresa }),
         supabase.from("agency_clientes").select("id, nome, nome_fantasia, grupo_id").eq("company_id", empresa).order("nome").limit(1000),
         // Bloco 1 (CEO 02/10): responsáveis = usuários ativos da empresa (agency_equipe da Pdois não tem usuário ligado)
         supabase.rpc("fn_usuarios_da_empresa", { p_company_id: empresa }),
+        // #12648: equipe com atendimento primeiro (papel pm_atendimento / pm_gestor_contas), para o seletor de Atendimento
+        supabase.rpc("fn_pm_equipe_atendimento", { p_company_id: empresa }),
         supabase.from("agency_grupos_clientes").select("id, nome").eq("company_id", empresa).order("nome"),
         supabase.from("agency_campanhas").select("id, nome, cliente_id").eq("company_id", empresa).order("nome"),
         supabase.from("agency_contratos").select("id, cliente_id, tipo, status").eq("company_id", empresa).limit(1000),
@@ -162,6 +166,8 @@ export default function PautaPage() {
       setEquipe(((eq.data ?? []) as { id: string; full_name: string | null; email: string | null; is_active: boolean }[])
         .filter((u) => u.is_active).map((u) => ({ id: u.id, nome: u.full_name || u.email || "usuário" }))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
+      // #12648: já vem ordenada do banco (atendimento primeiro, depois nome)
+      setAtendimentos(((at.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || "usuário" })));
       setGrupos((gr.data ?? []) as Nome[]);
       setCampanhas((ca.data ?? []) as Nome[]);
       const nomeCli = new Map(cls.map((c) => [c.id, c.nome]));
@@ -226,6 +232,13 @@ export default function PautaPage() {
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
   // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
   useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
+  // #12648 (detalhe da #7123): Esc fecha o job aberto (antes só o X fechava).
+  useEffect(() => {
+    if (!aberto) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAberto(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [aberto]);
 
   // /dashboard/pm/pauta?job=<id> ("abrir o job" do Briefing e link do Meu Dia) abre o job direto, sem mexer no filtro da pessoa
   const jobDoLink = useRef(false);
@@ -363,6 +376,7 @@ export default function PautaPage() {
   const nFiltros = contarFiltros(filtros);
   const nomesFiltro = {
     clientes: Object.fromEntries(clientes.map((c) => [c.id, c.nome])), responsaveis: Object.fromEntries(equipe.map((c) => [c.id, c.nome])),
+    atendimentos: { ...Object.fromEntries(atendimentos.map((c) => [c.id, c.nome])), [SEM_ATENDIMENTO]: "Sem atendimento" },
     grupos: Object.fromEntries(grupos.map((c) => [c.id, c.nome])), campanhas: Object.fromEntries(campanhas.map((c) => [c.id, c.nome])),
     fees: Object.fromEntries(fees.map((c) => [c.id, c.nome])), servicos: Object.fromEntries(servicos.map((c) => [c.id, c.nome])),
   };
@@ -551,7 +565,7 @@ export default function PautaPage() {
                       <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{it.servico ?? it.tipo ?? ""}</span>
                     </span>
                     <span className={it.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>{it.cliente ?? "—"}</span>
-                    <span>{it.responsavel ?? "—"}</span>
+                    <span>{it.responsavel ?? "—"}{it.atendimento && <span className="block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid={`pauta-atendimento-${it.numero}`}>at.: {it.atendimento}</span>}</span>
                     <span className="text-right text-[length:var(--ps-fs-xs)]">{lista?.pode_ver_margem && it.margem != null ? <span className={it.margem < 0 ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-verde)]"} title="margem do job">{brl(it.margem)}</span> : null}</span>
                     {empresa && <BotaoPlay empresa={empresa} userId={userId} jobId={it.id} rotulo={it.codigo} />}
                   </div>
@@ -586,6 +600,8 @@ export default function PautaPage() {
                 )}
               </div>
               <Multi texto="Responsável" ajuda="pm.pauta.filtro.responsavel" itens={equipe.filter((p) => p.id !== userId)} primeiro={userId ? { id: userId, nome: "Eu" } : undefined} valor={r.responsaveis ?? []} onChange={(v) => setR({ responsaveis: v })} testid="pauta-f-responsavel" />
+              {/* #12648: filtro por Atendimento, com "Sem atendimento" para achar os jobs ainda sem atendimento atribuído */}
+              <Multi texto="Atendimento" ajuda="pm.pauta.filtro.atendimento" itens={atendimentos} primeiro={{ id: SEM_ATENDIMENTO, nome: "Sem atendimento" }} valor={r.atendimentos ?? []} onChange={(v) => setR({ atendimentos: v })} testid="pauta-f-atendimento" />
               <Campo texto="Situação do job" ajuda="pm.pauta.filtro.situacao">
                 <select className={inp} value={aba} onChange={(e) => trocarAba(e.target.value)} data-testid="pauta-f-situacao">
                   <option value="todas">Por abas</option>{situacoes.map((s) => <option key={s.valor} value={s.valor}>{s.rotulo}</option>)}
@@ -635,6 +651,7 @@ export default function PautaPage() {
             <dl className="grid grid-cols-[110px_1fr] gap-y-1 text-[length:var(--ps-fs-sm)]">
               <dt className="text-[color:var(--ps-texto-suave)]">Cliente</dt><dd>{aberto.cliente ?? "—"}</dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Responsável</dt><dd>{aberto.responsavel ?? "—"}</dd>
+              <dt className="text-[color:var(--ps-texto-suave)]">Atendimento</dt><dd data-testid="pauta-job-atendimento">{aberto.atendimento ?? "—"}</dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Situação</dt><dd>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}{aberto.status === "aguardando" ? ` · ${textoAguardando(aberto.aguardando_de, aberto.aguardando_dias, motivos.find((m) => m.valor === aberto.aguardando_motivo)?.rotulo)}` : ""}</dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Prazo</dt><dd className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>{aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</dd>
               <dt className="text-[color:var(--ps-texto-suave)]">Tipo de peça</dt><dd>{aberto.servico ?? aberto.tipo ?? "—"}</dd>
@@ -710,7 +727,7 @@ export default function PautaPage() {
           </Campo>
           {podeGerir && (
             <Campo texto="Compartilhamento" ajuda="pm.pauta.visao_compartilhar">
-              <label className="flex items-center gap-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">
+              <label data-ajuda="pm.pauta.visao_compartilhar" className="flex items-center gap-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">
                 <input type="checkbox" checked={visaoCompart} onChange={(e) => setVisaoCompart(e.target.checked)} data-testid="pauta-visao-compartilhar" />
                 Compartilhar com a equipe (quem é da equipe abre a pauta já filtrada)
               </label>
