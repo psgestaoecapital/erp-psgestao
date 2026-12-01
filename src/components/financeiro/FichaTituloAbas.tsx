@@ -9,8 +9,9 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import HistoricoPagamentosPanel from './HistoricoPagamentosPanel'
 import type { TipoTitulo } from '@/lib/financeiro/historicoPagamentos'
 
-const ESP = '#3D2314'
-const GOLD = '#C8941A'
+// RD-106: estrutura/destaque vêm do design system (token do banco), com fallback ao hex atual → render idêntico onde o token não está definido
+const ESP = 'var(--ps-estrutura, #3D2314)'
+const GOLD = 'var(--ps-destaque, #C8941A)'
 
 export default function FichaTituloAbas({ tipo, editarId, children }: { tipo: TipoTitulo; editarId?: string; children: React.ReactNode }) {
   const [aba, setAba] = useState<'ficha' | 'historico'>('ficha')

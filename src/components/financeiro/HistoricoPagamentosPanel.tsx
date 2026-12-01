@@ -12,10 +12,11 @@ import { montarHistoricoPagamentos, type BaixaBruta, type HistoricoPagamentos, t
 
 // rota única dos textos do "?" deste painel (aparece em Receitas e em Despesas)
 const ROTA_AJUDA = '/dashboard/financeiro/historico-pagamentos'
-const ESP = '#3D2314'
+// RD-106: estrutura/destaque vêm do design system (token do banco), com fallback ao hex atual → render idêntico onde o token não está definido
+const ESP = 'var(--ps-estrutura, #3D2314)'
 const ESP60 = 'rgba(61,35,20,0.6)'
 const LINE = '#E7DECF'
-const GOLD = '#C8941A'
+const GOLD = 'var(--ps-destaque, #C8941A)'
 
 const fmtBRL = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtDia = (iso: string | null) => {
