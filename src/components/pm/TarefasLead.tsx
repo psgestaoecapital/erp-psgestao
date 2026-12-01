@@ -4,7 +4,7 @@
 // do banco (fn_lead_tarefa_salvar / fn_lead_tarefa_situacao): a tarefa entra na agenda do responsável e, quando atribuída
 // por outra pessoa, chega no sino dele. WhatsApp abre o wa.me com o número do lead (sem integração paga, RD-42).
 import { useState, type CSSProperties } from 'react'
-import { ListChecks, MessageCircle, X, Check, Pencil } from 'lucide-react'
+import { ListChecks, MessageCircle, X, Check, Pencil, Phone, Users, MapPin, Mail, Circle, type LucideIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 
 const ESPRESSO = 'var(--ps-estrutura)'
@@ -18,6 +18,15 @@ const RED = 'var(--ps-vermelho)'
 import { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, hoje, type Tarefa, type TarefaTipo, type TarefaSituacao, type LeadRef } from '@/lib/pm/tarefas'
 export { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, SELECT_TAREFA } from '@/lib/pm/tarefas'
 export type { Tarefa, TarefaTipo, TarefaSituacao, LeadRef } from '@/lib/pm/tarefas'
+
+// Ícone (lucide, traço fino) do tipo de tarefa — substitui o emoji antigo (RD-95/96/106).
+const ICONE_TAREFA: Record<TarefaTipo, LucideIcon> = {
+  ligar: Phone, whatsapp: MessageCircle, reuniao: Users, visita: MapPin, email: Mail, outro: Circle,
+}
+export function IconeTarefa({ tipo, size = 14 }: { tipo: TarefaTipo; size?: number }) {
+  const I = ICONE_TAREFA[tipo] ?? Circle
+  return <I size={size} strokeWidth={1.5} aria-hidden style={{ flex: '0 0 auto' }} />
+}
 
 type Rpc = { ok?: boolean; erro?: string; mensagem?: string }
 
@@ -88,7 +97,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
                 return (
                   <div key={t.id} data-testid={`tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: t.situacao === 'a_fazer' ? 'var(--ps-superficie)' : OFFWHITE, opacity: t.situacao === 'cancelada' ? 0.6 : 1 }}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
-                      <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
+                      <IconeTarefa tipo={t.tipo} /><strong>{tp.l}</strong><span>— {t.titulo}</span>
                       <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
                     </div>
                     <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
@@ -121,7 +130,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
             {TIPOS_TAREFA.map((t) => (
               <button key={t.v} type="button" onClick={() => setTipo(t.v)} data-testid={`tarefa-tipo-${t.v}`}
-                style={{ ...mini(tipo === t.v ? DOURADO : TEXTM), background: tipo === t.v ? 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))' : 'var(--ps-superficie)' }}>{t.i} {t.l}</button>
+                style={{ ...mini(tipo === t.v ? DOURADO : TEXTM), background: tipo === t.v ? 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))' : 'var(--ps-superficie)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><IconeTarefa tipo={t.v} size={13} />{t.l}</button>
             ))}
           </div>
           <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="O que precisa ser feito (ex.: ligar para apresentar a proposta)"
@@ -167,7 +176,7 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
             return (
               <div key={t.id} data-testid={`minha-tarefa-${t.id}`} style={{ border: `1px solid ${atrasada(t) ? RED : BORDA}`, borderRadius: 8, padding: '7px 9px', background: 'var(--ps-superficie)' }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
-                  <span>{tp.i}</span><strong>{tp.l}</strong><span>— {t.titulo}</span>
+                  <IconeTarefa tipo={t.tipo} /><strong>{tp.l}</strong><span>— {t.titulo}</span>
                   <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', color: atrasada(t) ? RED : TEXTM, fontWeight: atrasada(t) ? 700 : 400 }}>{quando(t)}{atrasada(t) ? ' · atrasada' : ''}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
@@ -184,8 +193,8 @@ export function MinhasTarefasModal({ tarefas, leads, onAbrirLead, onClose }: {
   )
 }
 
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(30,20,10,.45)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
-const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px rgba(0,0,0,.2)' }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 45%, transparent)', zIndex: 60, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 14, padding: 16, width: '100%', maxWidth: 620, boxShadow: '0 10px 40px color-mix(in srgb, var(--ps-texto, #2A1E16) 20%, transparent)' }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 38, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'grid', gap: 3, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
 const pri: CSSProperties = { border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 9, padding: '8px 14px', cursor: 'pointer', fontWeight: 700 }
