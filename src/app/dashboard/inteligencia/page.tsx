@@ -120,7 +120,7 @@ function Hub() {
 
   if (!companyId) {
     return (
-      <div style={{ background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
+      <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
         <div style={{ maxWidth: 460, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
           <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><BarChart3 size={24} aria-hidden /></div>
           <h1 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
@@ -136,7 +136,7 @@ function Hub() {
   }
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
