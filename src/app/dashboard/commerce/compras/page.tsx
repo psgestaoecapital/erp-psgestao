@@ -128,6 +128,9 @@ type Compra = {
   status: string
   total: number | null
   nf_numero: string | null
+  nf_chave: string | null
+  nf_data_emissao: string | null
+  nf_valor: number | null
   estoque_baixado: boolean | null
   titulos_gerados: boolean | null
   frete_tipo?: string | null
@@ -281,12 +284,8 @@ function ComprasInner() {
     flash('Status atualizado.')
   }
 
-  async function receberCompra(compraId: string) {
-    if (!confirm('Receber esta compra? O estoque vai ser atualizado e o custo médio recalculado.')) return
-    const { data, error } = await supabase.rpc('fn_compra_receber', { p_compra_id: compraId })
-    if (error) { flashErr(erroAmigavel(error)); return }
-    const resp = data as { ok?: boolean; qtd_itens?: number } | null
-    flash(`Mercadoria recebida · estoque atualizado em ${resp?.qtd_itens ?? 0} itens.`)
+  // Entrada de estoque é SÓ pela NF de compra (Documentos Recebidos) — o botão "Receber" saiu daqui (pedido Jordana).
+  async function recarregarCompra(compraId: string) {
     await carregar()
     if (compSel?.id === compraId) {
       const fresh = (await supabase.from('erp_compras').select('*').eq('id', compraId).single()).data as Compra | null
@@ -432,8 +431,8 @@ function ComprasInner() {
           cotacaoOrigem={compSel.cotacao_origem_id ? cotacoes.find((c) => c.id === compSel.cotacao_origem_id) : null}
           onClose={() => setCompSel(null)}
           onAvancar={(novoStatus) => avancarCompra(compSel.id, novoStatus)}
-          onReceber={() => receberCompra(compSel.id)}
           onGerarTitulos={() => gerarTitulosCompra(compSel.id)}
+          onRecarregar={() => recarregarCompra(compSel.id)}
           onCondicoes={(cond) => {
             setCompras((prev) => prev.map((c) => (c.id === compSel.id ? { ...c, ...cond } : c)))
             setCompSel({ ...compSel, ...cond })
@@ -673,7 +672,7 @@ function DrawerCotacao({ cotacao, onClose, onEnviar, onCancelar, onCompare }: {
   )
 }
 
-function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, onGerarTitulos, onCondicoes }: { compra: Compra; cotacaoOrigem: Cotacao | null | undefined; onClose: () => void; onAvancar: (s: string) => void; onReceber: () => void; onGerarTitulos: () => void; onCondicoes: (c: CondicoesOF) => void }) {
+function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onGerarTitulos, onCondicoes, onRecarregar }: { compra: Compra; cotacaoOrigem: Cotacao | null | undefined; onClose: () => void; onAvancar: (s: string) => void; onGerarTitulos: () => void; onCondicoes: (c: CondicoesOF) => void; onRecarregar: () => void | Promise<void> }) {
   const [itens, setItens] = useState<{ id: string; produto_nome: string; produto_codigo: string | null; unidade: string | null; quantidade: number; quantidade_recebida: number | null; preco_unitario: number | null; subtotal: number | null }[]>([])
 
   useEffect(() => {
@@ -745,20 +744,12 @@ function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, on
             onSalvo={onCondicoes}
           />
 
-          <Card titulo="Recebimento & NF">
-            {compra.nf_numero && (
-              <Row label="NF do fornecedor" value={<strong style={{ color: C.green }}>{compra.nf_numero}</strong>} />
-            )}
-            {compra.estoque_baixado && <Row label="Estoque" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Atualizado pela compra</span>} />}
-            {compra.titulos_gerados && <Row label="Financeiro" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Títulos gerados em Contas a pagar</span>} />}
-          </Card>
+          {/* Recebimento & NF — a entrada de estoque é feita pela NF de compra (Documentos Recebidos), não aqui. */}
+          <PainelVincularNF compra={compra} onMudou={onRecarregar} />
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
             {compra.status === 'aberta' && (
               <button onClick={() => onAvancar('aguardando_entrega')} style={btnSec}><Truck size={14} /> Aguardando entrega</button>
-            )}
-            {!compra.estoque_baixado && ['aberta', 'aguardando_entrega', 'recebida_parcial'].includes(compra.status) && (
-              <button onClick={onReceber} data-testid="commerce-receber" style={{ ...btnPri, background: C.green }}><CheckCircle2 size={14} /> Receber (atualiza estoque)</button>
             )}
             {!compra.titulos_gerados && compra.estoque_baixado && (
               <button onClick={onGerarTitulos} data-testid="commerce-gerar-titulos" style={btnPri}><FileText size={14} /> Gerar financeiro</button>
@@ -770,6 +761,163 @@ function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, on
         </div>
       </aside>
     </div>
+  )
+}
+
+// ════════════════════════════════════════════════════════════
+// Recebimento & NF — a entrada de estoque vem da NF de compra (Documentos Recebidos); aqui só se VINCULA a NF.
+// ════════════════════════════════════════════════════════════
+type NFVinculo = {
+  id: string; numero: string | null; serie: string | null; chave_acesso: string | null
+  data_emissao: string | null; valor_total: number | null; estoque_status: string | null; lancado_pagar: boolean | null
+}
+type NFCandidata = NFVinculo & { emitente_razao: string | null; emitente_cnpj: string | null; sugerida: boolean }
+
+const ESTOQUE_ROTULO: Record<string, { t: string; cor: string }> = {
+  completo: { t: 'Completo', cor: C.green },
+  parcial: { t: 'Parcial', cor: C.amber },
+  pendente: { t: 'Pendente', cor: C.espressoM },
+  nao_aplicavel: { t: 'Não aplicável', cor: C.espressoL },
+}
+const fmtMoeda = (v: number | null | undefined) =>
+  v == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
+const fmtDataBR = (iso: string | null) => { if (!iso) return '—'; try { return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR') } catch { return '—' } }
+
+function PainelVincularNF({ compra, onMudou }: { compra: Compra; onMudou: () => void | Promise<void> }) {
+  const [nf, setNf] = useState<NFVinculo | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const [escolhendo, setEscolhendo] = useState(false)
+  const [candidatas, setCandidatas] = useState<NFCandidata[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const carregarVinculo = useCallback(async () => {
+    setCarregando(true)
+    const { data } = await supabase.from('erp_nfe_recebidas')
+      .select('id, numero, serie, chave_acesso, data_emissao, valor_total, estoque_status, lancado_pagar')
+      .eq('pedido_compra_id', compra.id).maybeSingle()
+    setNf((data as NFVinculo | null) ?? null)
+    setCarregando(false)
+  }, [compra.id])
+  useEffect(() => { void carregarVinculo() }, [carregarVinculo])
+
+  async function abrirCandidatas() {
+    setEscolhendo(true); setCandidatas(null); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_nfe_candidatas', { p_compra_id: compra.id })
+    if (error) { setMsg(erroAmigavel(error)); setCandidatas([]); return }
+    const r = data as { ok?: boolean; candidatas?: NFCandidata[] } | null
+    setCandidatas(r?.ok ? (r.candidatas ?? []) : [])
+  }
+  async function vincular(nfeId: string) {
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_vincular_nfe', { p_compra_id: compra.id, p_nfe_recebida_id: nfeId })
+    setBusy(false)
+    if (error) { setMsg(erroAmigavel(error)); return }
+    const r = data as { ok?: boolean; aviso?: string | null } | null
+    if (r?.ok === false) { setMsg(r?.aviso ?? 'Não foi possível vincular a NF.'); return }
+    setEscolhendo(false); setMsg(r?.aviso ?? null)
+    await carregarVinculo(); await onMudou()
+  }
+  async function desvincular() {
+    if (!nf) return
+    if (!confirm('Desvincular esta NF da compra?')) return
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_desvincular_nfe', { p_compra_id: compra.id, p_nfe_recebida_id: nf.id })
+    setBusy(false)
+    if (error) { setMsg(erroAmigavel(error)); return }
+    const r = data as { ok?: boolean; aviso?: string | null } | null
+    if (r?.ok === false) { setMsg(r?.aviso ?? 'Não foi possível desvincular.'); return }
+    await carregarVinculo(); await onMudou()
+  }
+
+  const est = nf?.estoque_status ? (ESTOQUE_ROTULO[nf.estoque_status] ?? { t: nf.estoque_status, cor: C.espressoM }) : null
+  const semEntrada = !nf?.estoque_status || ['pendente', 'nao_aplicavel'].includes(nf.estoque_status)
+  const valorDifere = nf?.valor_total != null && compra.total != null && Math.abs(nf.valor_total - compra.total) > 0.01
+
+  return (
+    <Card titulo="Recebimento & NF" ajuda="commerce.compras.vincular_nfe">
+      {carregando ? (
+        <span style={{ fontSize: 12, color: C.espressoM }}>Carregando…</span>
+      ) : nf ? (
+        <>
+          <Row label="NF do fornecedor" value={<strong style={{ color: C.green }}>{nf.numero ?? '—'}{nf.serie ? `/${nf.serie}` : ''}</strong>} />
+          <Row label="Emissão" value={fmtDataBR(nf.data_emissao)} />
+          <Row label="Valor da NF" value={fmtMoeda(nf.valor_total)} />
+          {nf.chave_acesso && <Row label="Chave" value={<span style={{ fontFamily: 'monospace', fontSize: 10.5, wordBreak: 'break-all' }}>{nf.chave_acesso}</span>} />}
+          <Row label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Estoque da NF<AjudaCampo chave="commerce.compras.nfe_estoque" rota={ROTA_AJUDA} /></span>}
+            value={<span style={{ color: est?.cor, fontWeight: 600 }}>{est?.t ?? '—'}</span>} />
+          {compra.titulos_gerados && <Row label="Financeiro" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Contas a pagar pela NF</span>} />}
+          {valorDifere && (
+            <div style={{ fontSize: 11, color: C.amber, background: C.amberBg, border: `1px solid ${C.amber}40`, borderRadius: 6, padding: '6px 8px' }}>
+              ⚠ O valor da NF ({fmtMoeda(nf.valor_total)}) difere do total da compra ({fmtMoeda(compra.total)}).
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+            <a href="/dashboard/compras/documentos-recebidos" data-testid="compra-entrada-nf-link" style={{ ...btnMini, textDecoration: 'none' }}>
+              Dar entrada na NF<AjudaCampo chave="commerce.compras.nfe_entrada_link" rota={ROTA_AJUDA} />
+            </a>
+            {semEntrada && (
+              <button type="button" onClick={() => void desvincular()} disabled={busy} data-testid="compra-desvincular-nfe" style={btnSec}>
+                <X size={13} /> Desvincular<AjudaCampo chave="commerce.compras.nfe_desvincular" rota={ROTA_AJUDA} />
+              </button>
+            )}
+          </div>
+          {msg && <div style={{ fontSize: 11, color: C.espressoM, marginTop: 2 }}>{msg}</div>}
+        </>
+      ) : escolhendo ? (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 11, color: C.espressoM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Escolha a NF recebida<AjudaCampo chave="commerce.compras.nfe_candidata" rota={ROTA_AJUDA} /></span>
+            <button type="button" onClick={() => setEscolhendo(false)} style={{ ...btnSec, padding: '4px 10px' }}><X size={12} /> Fechar</button>
+          </div>
+          {candidatas == null ? (
+            <span style={{ fontSize: 12, color: C.espressoM }}>Carregando…</span>
+          ) : candidatas.length === 0 ? (
+            <div style={{ fontSize: 12, color: C.espressoM, background: C.offWhite, border: `1px dashed ${C.border}`, borderRadius: 8, padding: 12 }}>
+              Nenhuma NF-e recebida disponível nesta empresa. Quando a nota do fornecedor entrar em{' '}
+              <a href="/dashboard/compras/documentos-recebidos" style={{ color: C.goldD }}>Documentos Recebidos</a>, ela aparece aqui.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+              {candidatas.map((c) => {
+                const ce = c.estoque_status ? (ESTOQUE_ROTULO[c.estoque_status] ?? { t: c.estoque_status, cor: C.espressoM }) : null
+                return (
+                  <div key={c.id} style={{ border: `1px solid ${c.sugerida ? C.gold : C.border}`, background: c.sugerida ? C.goldBg : C.white, borderRadius: 8, padding: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, color: C.espresso, fontWeight: 600 }}>
+                        NF {c.numero ?? '—'}{c.serie ? `/${c.serie}` : ''} · {fmtMoeda(c.valor_total)}
+                        {c.sugerida && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: C.goldD, background: C.white, border: `1px solid ${C.gold}`, borderRadius: 999, padding: '1px 6px' }}>sugerida</span>}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: C.espressoM, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {c.emitente_razao ?? 'fornecedor'} · {fmtDataBR(c.data_emissao)} · estoque {ce?.t ?? '—'}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => void vincular(c.id)} disabled={busy} data-testid="compra-vincular-nfe-item" style={{ ...btnPri, padding: '6px 12px' }}>Vincular</button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {msg && <div style={{ fontSize: 11, color: C.red, marginTop: 2 }}>{msg}</div>}
+        </>
+      ) : (
+        <>
+          <span style={{ fontSize: 12, color: C.espressoM }}>A entrada de estoque e o financeiro vêm da nota fiscal de compra.</span>
+          {compra.estoque_baixado ? (
+            <div style={{ fontSize: 11, color: C.espressoM, background: C.offWhite, border: `1px dashed ${C.border}`, borderRadius: 8, padding: 10, marginTop: 4 }}>
+              Esta compra teve entrada pelo processo antigo — não recebe NF vinculada.
+            </div>
+          ) : ['cancelada'].includes(compra.status) ? (
+            <span style={{ fontSize: 11, color: C.espressoM }}>Compra cancelada.</span>
+          ) : (
+            <button type="button" onClick={() => void abrirCandidatas()} data-testid="compra-vincular-nfe" style={{ ...btnPri, marginTop: 4 }}>
+              <FileText size={14} /> Vincular NF de compra
+            </button>
+          )}
+          {msg && <div style={{ fontSize: 11, color: C.red, marginTop: 2 }}>{msg}</div>}
+        </>
+      )}
+    </Card>
   )
 }
 
@@ -1424,7 +1572,7 @@ function Card({ titulo, children, ajuda }: { titulo: string; children: React.Rea
     </section>
   )
 }
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
+function Row({ label, value }: { label: React.ReactNode; value: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12 }}>
       <span style={{ color: C.espressoM }}>{label}</span>
