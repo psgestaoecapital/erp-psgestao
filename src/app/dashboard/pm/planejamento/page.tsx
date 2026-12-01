@@ -56,6 +56,21 @@ function mensagemGerarJob(erro?: string): string {
   }
 }
 
+// Fee para "nascer do fee" (Z1 · e65d58a6): fee ativo do cliente escolhido.
+type FeeOpc = { id: string; rotulo: string };
+const brl = (v: number | null) => (v == null ? "" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v));
+// Mensagens da RPC fn_pm_planejamento_do_fee — RD-104/CEO 01/12: o aviso diz POR QUE não deu.
+function mensagemFeePlan(erro?: string): string {
+  switch (erro) {
+    case "fee_nao_encontrado": return "Fee não encontrado. Recarregue a tela e escolha de novo.";
+    case "fee_nao_ativo": return "Este fee não está ativo; só fee ativo gera o mês.";
+    case "fee_sem_cliente": return "Este fee ainda não está ligado a um cliente do cadastro. Ligue o cliente ao fee antes de gerar o mês.";
+    case "mes_obrigatorio": return "Escolha o mês antes de gerar o planejamento do fee.";
+    case "planejamento_de_outro_fee": return "Já existe um planejamento deste cliente e mês ligado a outro fee. Use outra campanha ou abra o planejamento existente.";
+    default: return "Não foi possível gerar o mês a partir do fee. Tente de novo.";
+  }
+}
+
 export default function PlanejamentoPage() {
   const { selInfo, companyIds } = useCompanyIds();
   const empresa = selInfo.tipo === "empresa" && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null);
@@ -80,6 +95,9 @@ export default function PlanejamentoPage() {
   const [busy, setBusy] = useState(false);
   const [erroPlan, setErroPlan] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null);
+  // Nascer do fee (Z1 · e65d58a6): fees ativos do cliente escolhido no novo planejamento.
+  const [feesCliente, setFeesCliente] = useState<FeeOpc[]>([]);
+  const [feeSel, setFeeSel] = useState("");
 
   // listas da empresa: redes (semeadas no 1º uso), peças do catálogo, usuários ativos
   useEffect(() => {
@@ -163,7 +181,40 @@ export default function PlanejamentoPage() {
   }
   function novo() {
     setAberto(null); setPosts([]); setJobs({}); setErroPlan(null);
+    setFeesCliente([]); setFeeSel("");
     setForm({ cliente_id: "", cliente_nome: "", mes, campanha: "", titulo: "", status: "rascunho", responsavel_id: "", observacoes: "" });
+  }
+
+  // Fees ativos do cliente escolhido (filtro pelo cliente, Z1 · e65d58a6). RLS já limita à empresa.
+  const carregarFeesCliente = useCallback(async (erpClienteId: string) => {
+    setFeesCliente([]); setFeeSel("");
+    if (!empresa || !erpClienteId) return;
+    const { data } = await supabase.from("agency_contratos")
+      .select("id, tipo, fee_mensal, valor_projeto, data_inicio")
+      .eq("company_id", empresa).eq("erp_cliente_id", erpClienteId).eq("status", "ativo");
+    const opcoes = ((data ?? []) as { id: string; tipo: string | null; fee_mensal: number | null; valor_projeto: number | null; data_inicio: string | null }[])
+      .map((f) => {
+        const valor = f.fee_mensal != null ? `${brl(f.fee_mensal)}/mês` : f.valor_projeto != null ? brl(f.valor_projeto) : "";
+        const tipo = f.tipo === "recorrente" ? "Fee recorrente" : f.tipo === "projeto" ? "Projeto" : "Fee";
+        return { id: f.id, rotulo: [tipo, valor].filter(Boolean).join(" · ") };
+      });
+    setFeesCliente(opcoes);
+  }, [empresa]);
+
+  // Gera o mês a partir do fee: nasce pré-preenchido com a quantidade contratada em linhas (fn_pm_planejamento_do_fee).
+  async function gerarMesDoFee() {
+    if (!empresa || !form || !feeSel) return;
+    setBusy(true); setErroPlan(null);
+    const { data, error } = await supabase.rpc("fn_pm_planejamento_do_fee", {
+      p_fee_id: feeSel, p_mes: `${form.mes}-01`, p_campanha: form.campanha.trim() || null,
+    });
+    setBusy(false);
+    const r = data as { ok?: boolean; erro?: string; planejamento_id?: string; itens?: number; ja_existia?: boolean } | null;
+    if (error || !r?.ok || !r.planejamento_id) { setErroPlan(error ? mensagemErro(error) : mensagemFeePlan(r?.erro)); return; }
+    const { data: pd } = await supabase.from("agency_planejamentos").select("*").eq("id", r.planejamento_id).is("excluido_em", null).maybeSingle();
+    const p = pd as Planejamento | null;
+    setToast({ texto: r.ja_existia ? "Já havia um planejamento deste cliente e mês — abrindo o existente." : `Mês gerado a partir do fee — ${r.itens ?? 0} item(ns) nas linhas. Ajuste e aprove.` });
+    if (p) { if (p.mes.slice(0, 7) !== mes) setMes(p.mes.slice(0, 7)); else void carregar(); void abrir(p); }
   }
 
   async function salvarPlano() {
@@ -376,8 +427,23 @@ export default function PlanejamentoPage() {
               <section className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4">
                 <div className="space-y-3">
                   <ClienteErpBusca empresa={empresa} valorNome={form.cliente_nome} ajuda="pm.planejamento.cliente" testId="planejamento-cliente"
-                    onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome: nome, titulo: form.titulo || `${nome} · redes sociais de ${rotuloMes(`${form.mes}-01`).split(" de ")[0]}` })}
-                    onLimpar={() => setForm({ ...form, cliente_id: "", cliente_nome: "" })} />
+                    onEscolher={(id, nome) => { setForm({ ...form, cliente_id: id, cliente_nome: nome, titulo: form.titulo || `${nome} · redes sociais de ${rotuloMes(`${form.mes}-01`).split(" de ")[0]}` }); if (!form.id) void carregarFeesCliente(id); }}
+                    onLimpar={() => { setForm({ ...form, cliente_id: "", cliente_nome: "" }); setFeesCliente([]); setFeeSel(""); }} />
+                  {!form.id && form.cliente_id && feesCliente.length > 0 && (
+                    <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_10%,var(--ps-superficie))] p-3" data-testid="planejamento-do-fee">
+                      <div className="mb-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Gerar o mês a partir de um fee do cliente — nasce pré-preenchido com a quantidade contratada.</div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="block min-w-0 flex-1">
+                          <span className={rot}>Fee do cliente<AjudaCampo chave="pm.fee.planejar" /></span>
+                          <select className={inp} value={feeSel} onChange={(e) => setFeeSel(e.target.value)} data-testid="planejamento-fee-select">
+                            <option value="">Escolha um fee…</option>
+                            {feesCliente.map((f) => <option key={f.id} value={f.id}>{f.rotulo}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" disabled={busy || !feeSel} onClick={() => void gerarMesDoFee()} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" data-testid="planejamento-gerar-fee"><Megaphone size={15} /> {busy ? "Gerando…" : "Gerar o mês do fee"}</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Campo texto="Mês *" ajuda="pm.planejamento.mes">
                       <input type="month" className={inp} value={form.mes} onChange={(e) => e.target.value && setForm({ ...form, mes: e.target.value })} data-testid="planejamento-mes" />
