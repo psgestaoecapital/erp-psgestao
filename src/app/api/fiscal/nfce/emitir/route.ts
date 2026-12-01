@@ -95,6 +95,20 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     // Régua: NFC-e nasce em homologação (só produção se explicitamente pedido)
     const svc = await createFiscalService(body.companyId, { ambienteOverride: body.ambiente ?? 'homologacao' })
+
+    // PAF-NFC-e SC · F0 (Ato DIAT 54/2026): em empresa de SC a NFC-e em PRODUÇÃO só sai com o sistema credenciado
+    // na SEF/SC (paf_desenvolvedora.numero_credenciamento) e a empresa vinculada no SAT (config.sc_vinculada_sat).
+    // Fora disso, só homologação. Não afeta NF-e(55)/NFS-e nem empresas fora de SC.
+    if (svc.ambiente === 'producao') {
+      const { data: bloqueada } = await supabaseAdmin.rpc('fn_paf_nfce_producao_bloqueada', { p_company_id: body.companyId })
+      if (bloqueada === true) {
+        return NextResponse.json(
+          { ok: false, codigo: 'PAF_NFCE_NAO_CREDENCIADO', mensagem: 'Cupom fiscal (NFC-e) em produção será liberado após o credenciamento do sistema na Fazenda de SC.' },
+          { status: 403 }
+        )
+      }
+    }
+
     let resposta
     try {
       resposta = await svc.emitirNFCe(nfceReq)
