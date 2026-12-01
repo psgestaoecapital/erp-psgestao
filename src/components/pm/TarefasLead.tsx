@@ -6,6 +6,7 @@
 import { useState, type CSSProperties } from 'react'
 import { ListChecks, MessageCircle, X, Check, Pencil, Phone, Users, MapPin, Mail, Circle, type LucideIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ESPRESSO = 'var(--ps-estrutura)'
 const OFFWHITE = 'var(--ps-fundo)'
@@ -60,7 +61,9 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
         p_dados: { tipo, titulo: titulo.trim(), data, hora: hora || null, responsavel_id: resp || null, lead_id: lead.id },
       })
       const rr = r as Rpc | null
-      if (error || !rr?.ok) { setToast('Não salvou: ' + (rr?.mensagem ?? error?.message ?? rr?.erro ?? 'falhou')); return }
+      // CEO 01/12: o aviso diz POR QUE não salvou. Preferimos o texto da nossa RPC (rr.mensagem, já em português);
+      // o erro do banco passa por erroAmigavel (campo obrigatório, limite, permissão) — nunca error.message cru.
+      if (error || !rr?.ok) { setToast('Não salvou: ' + (rr?.mensagem ?? erroAmigavel(error, rr?.erro ?? 'confira os campos e tente de novo'))); return }
       setToast(edit ? 'Tarefa alterada.' : resp && resp !== uid ? 'Tarefa criada e atribuída — o responsável foi avisado.' : 'Tarefa criada.')
       limpar(); onSaved()
     } finally { setBusy(false) }
@@ -72,7 +75,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
     try {
       const { data: r, error } = await supabase.rpc('fn_lead_tarefa_situacao', { p_id: concluindo.t.id, p_situacao: concluindo.sit, p_resultado: resultado.trim() || null })
       const rr = r as Rpc | null
-      if (error || !rr?.ok) { setToast('Não salvou: ' + (error?.message ?? rr?.erro ?? 'falhou')); return }
+      if (error || !rr?.ok) { setToast('Não salvou: ' + erroAmigavel(error, rr?.erro ?? 'não foi possível concluir a tarefa, tente de novo')); return }
       setToast(concluindo.sit === 'feita' ? 'Tarefa feita.' : 'Tarefa cancelada.')
       setConcluindo(null); setResultado(''); onSaved()
     } finally { setBusy(false) }
