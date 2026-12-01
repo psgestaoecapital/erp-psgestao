@@ -57,6 +57,8 @@ AS $function$
             random()
    LIMIT 1;
 $function$;
+-- SECURITY DEFINER só do serviço/roteador: fecha anon e PUBLIC (live já estava sem; CREATE OR REPLACE preserva ACL).
+REVOKE ALL ON FUNCTION public.fn_dev_mais_vazio() FROM anon, PUBLIC;
 
 -- ───────────────────────────────────────────────────────────────────────────────
 -- 3) fn_chamados_rotear: + bloco de decisão de produto/CEO (0b), + exclusão de pausa no
@@ -316,3 +318,7 @@ BEGIN
                             'decisao_produto', v_decisao, 'sem_dev_vivo', v_sem, 'em', now());
 END;
 $function$;
+-- ci-sem-guarda: fn_chamados_rotear roteador GLOBAL do cron/serviço — opera cross-empresa (fila única de chamados),
+--   não há company única a conferir; bloqueia qualquer chamada logada (RAISE se auth.uid() não for NULL).
+-- SECURITY DEFINER só do serviço/roteador: fecha anon e PUBLIC (live já estava sem; CREATE OR REPLACE preserva ACL).
+REVOKE ALL ON FUNCTION public.fn_chamados_rotear(integer) FROM anon, PUBLIC;
