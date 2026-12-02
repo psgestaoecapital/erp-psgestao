@@ -73,6 +73,18 @@ function intervalo(p: Preset): { desde: string; ate: string } {
 const num = (n: number | null | undefined, casas = 0) =>
   n === null || n === undefined ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: casas })
 
+// f45e761d (tela 134): mapa de alavancas por etapa — onde a hora ainda é manual e qual recurso de IA a reduz.
+// A economia por etapa (horas e R$/mês) depende de apontamento POR ETAPA; hoje o apontamento é por job
+// (agency_timesheet.etapa_tipo só tem 'job'), então a economia fica em estado honesto até existir essa quebra.
+const ALAVANCAS: { etapa: string; manual: string; ia: string }[] = [
+  { etapa: 'Briefing', manual: 'Coletar e organizar o pedido do cliente e o resumo da reunião.', ia: 'Roteiro de briefing e resumo automático da conversa.' },
+  { etapa: 'Planejamento', manual: 'Montar o calendário e dividir as tarefas do mês.', ia: 'Sugestão de cronograma e do melhor horário por rede.' },
+  { etapa: 'Criação', manual: 'Produzir cada peça do zero e adaptar para cada formato.', ia: 'Peça-mestre com variações e redimensionamento automático.' },
+  { etapa: 'Revisão', manual: 'Conferir texto, tom da marca e termos proibidos.', ia: 'Checagem do tom da marca e aviso de palavras bloqueadas.' },
+  { etapa: 'Publicação', manual: 'Postar manualmente em cada rede, uma a uma.', ia: 'Publicação pela API oficial com a credencial do próprio cliente.' },
+  { etapa: 'Relatório', manual: 'Juntar as métricas e escrever o resumo do mês.', ia: 'Relatório mensal gerado e enviado para aprovação.' },
+]
+
 export default function Produtividade5xPage() {
   const { selInfo, companyIds, loading: carregandoEmpresa, companies } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -338,6 +350,42 @@ export default function Produtividade5xPage() {
             </table>
           </div>
         )}
+
+        {/* f45e761d — Mapa de alavancas por etapa: onde a hora ainda é manual e qual recurso de IA a reduz.
+            Economia por etapa (horas e R$/mês) fica em estado honesto até existir apontamento POR ETAPA (RD-38). */}
+        <section aria-label="Mapa de alavancas por etapa" style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Mapa de alavancas por etapa</h2>
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              Em cada etapa do trabalho, onde a hora ainda é manual e qual recurso de IA a reduz. A meta é multiplicar a
+              produtividade por pessoa (4–5×) tirando a hora manual onde ela ainda pesa.
+            </p>
+          </div>
+          <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+            {ALAVANCAS.map((a) => (
+              <article key={a.etapa} style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 8 }}>
+                <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, fontWeight: 700 }}>{a.etapa}</div>
+                <div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Hora manual hoje</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>{a.manual}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Recurso de IA que reduz</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>{a.ia}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600 }}>Economia no mês</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Sem base por etapa ainda</div>
+                </div>
+              </article>
+            ))}
+          </div>
+          <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+            A economia em horas e R$ por etapa aparece aqui quando o apontamento de horas registrar a etapa de cada
+            lançamento. Hoje as horas estão lançadas na etapa genérica do job, sem essa quebra — então o número por etapa
+            ainda não pode ser medido (nada é estimado sem base).
+          </p>
+        </section>
       </div>
     </PaginaPremium>
   )
