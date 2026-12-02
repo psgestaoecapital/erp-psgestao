@@ -8,6 +8,7 @@ import { Search, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { termoBusca } from "@/lib/pm/briefing";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 
 export type ErpCliente = { id: string; nome_fantasia: string | null; razao_social: string | null; cpf_cnpj: string | null; cnpj_cpf: string | null; cidade: string | null; ativo?: boolean | null };
 export const nomeErp = (c: Pick<ErpCliente, "nome_fantasia" | "razao_social">) => (c.nome_fantasia?.trim() || c.razao_social?.trim() || "Cliente sem nome");
@@ -52,7 +53,7 @@ export function ClienteBusca({ empresa, valorNome, onEscolher, onLimpar, modo = 
       onEscolher(id, nome);
     } else {
       const { data, error } = await supabase.rpc("fn_pm_cliente_garantir", { p_company_id: empresa, p_erp_cliente_id: c.id });
-      if (error || !data) { setErro(error?.message ?? "Não foi possível usar este cliente."); setOcupado(false); return; }
+      if (error || !data) { setErro(erroAmigavel(error, "Não foi possível usar este cliente.")); setOcupado(false); return; }
       onEscolher(data as string, nome);
     }
     setOcupado(false); setAberto(false); setQ("");

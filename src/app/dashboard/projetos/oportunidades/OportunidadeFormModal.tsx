@@ -134,7 +134,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
   useEffect(() => {
     // Usuários via RPC SECURITY DEFINER (users tem RLS: join direto vem vazio p/ não-admin).
     supabase
-      .rpc('fn_usuarios_da_empresa', { p_company_id: companyId })
+      .rpc('fn_pessoas_do_cliente', { p_company_id: companyId })
       .then(({ data }) => {
         setUsers((data ?? []) as UserOpt[])
       })
@@ -529,7 +529,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
           </label>
           <label style={lbl}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Responsável <AjudaCampo chave="projetos.oportunidade.form.responsavel" rota="/dashboard/projetos/oportunidades" /></span>
-            {/* FIX 3 · seletor de usuários do tenant (fn_usuarios_da_empresa). Grava responsavel_id +
+            {/* FIX 3 · seletor de pessoas do cliente (fn_pessoas_do_cliente — sem a equipe PS). Grava responsavel_id +
                 responsavel_nome (full_name). Sem mais prefixo de e-mail / responsavel_id nulo. */}
             <SeletorUsuario
               users={users}

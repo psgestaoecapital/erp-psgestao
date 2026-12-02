@@ -37,7 +37,7 @@ export type CardGraficoBIProps = {
   legenda?: boolean
 }
 
-const eixoEstilo = { fontSize: 12, fill: 'var(--ps-texto-suave, #6B5D50)' }
+const eixoEstilo = { fontSize: 12, fill: 'var(--ps-texto-suave)' }
 
 export function CardGraficoBI({
   titulo, subtitulo, ajudaChave, tipo, dados, chaveX, series, chaveZ,
@@ -45,10 +45,10 @@ export function CardGraficoBI({
 }: CardGraficoBIProps) {
   const vazio = !carregando && (!dados || dados.length === 0 || series.length === 0)
 
-  const grid = <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda, #ECE7E1)" />
-  const eixoX = <XAxis dataKey={chaveX} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda, #ECE7E1)' }} />
-  const eixoY = <YAxis tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda, #ECE7E1)' }} width={64} />
-  const tooltip = <Tooltip contentStyle={{ fontSize: 13, borderRadius: 8, border: '1px solid var(--ps-borda, #ECE7E1)' }} />
+  const grid = <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda)" />
+  const eixoX = <XAxis dataKey={chaveX} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda)' }} />
+  const eixoY = <YAxis tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda)' }} width={64} />
+  const tooltip = <Tooltip contentStyle={{ fontSize: 13, borderRadius: 8, border: '1px solid var(--ps-borda)' }} />
   const leg = legenda ? <Legend wrapperStyle={{ fontSize: 12 }} /> : null
 
   return (
@@ -74,8 +74,8 @@ export function CardGraficoBI({
         ) : (
           <ScatterChart margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             {grid}
-            <XAxis type="number" dataKey={chaveX} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda, #ECE7E1)' }} />
-            <YAxis type="number" dataKey={series[0]?.chave} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda, #ECE7E1)' }} width={64} />
+            <XAxis type="number" dataKey={chaveX} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda)' }} />
+            <YAxis type="number" dataKey={series[0]?.chave} tick={eixoEstilo} tickLine={false} axisLine={{ stroke: 'var(--ps-borda)' }} width={64} />
             {tooltip}{leg}
             <Scatter name={series[0]?.rotulo ?? ''} data={dados} fill={corSerie(0)} {...(chaveZ ? { dataKey: chaveZ } : {})} />
           </ScatterChart>

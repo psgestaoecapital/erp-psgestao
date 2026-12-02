@@ -2,7 +2,7 @@
 // só tem uma, nem lista vazia calada. Três casos: ainda carregando; usuário sem empresa ligada; mais de uma empresa e
 // nenhuma escolhida no seletor.
 export default function EmpresaNaoResolvida({ carregando, temEmpresa, tela }: { carregando: boolean; temEmpresa: boolean; tela: string }) {
-  if (carregando) return <div className="p-6 text-[13px] text-[#3D2314]/70" data-testid="pm-empresa-carregando">Carregando a sua empresa…</div>
+  if (carregando) return <div className="p-6 text-[13px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]" data-testid="pm-empresa-carregando">Carregando a sua empresa…</div>
   if (!temEmpresa) {
     return (
       <div className="m-6 rounded-xl border border-[#791F1F]/25 bg-[#F7E1E1] p-4 text-[13.5px] text-[#791F1F]" role="alert" data-testid="pm-sem-empresa">
@@ -12,5 +12,5 @@ export default function EmpresaNaoResolvida({ carregando, temEmpresa, tela }: { 
       </div>
     )
   }
-  return <div className="p-6 text-[13px] text-[#3D2314]/70" data-testid="pm-escolha-empresa">Escolha uma empresa no seletor do topo para ver {tela}.</div>
+  return <div className="p-6 text-[13px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]" data-testid="pm-escolha-empresa">Escolha uma empresa no seletor do topo para ver {tela}.</div>
 }

@@ -49,7 +49,7 @@ export default function DashboardRico({ companyId, companyName, userName }: Prop
   }, [companyId])
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh' }}>
+    <div style={{ background: 'var(--ps-fundo, #FAF7F2)', minHeight: '100vh' }}>
       <FaixaAlertas companyId={companyId} />
 
       <HeaderGE companyId={companyId} companyName={companyName} userName={userName} />

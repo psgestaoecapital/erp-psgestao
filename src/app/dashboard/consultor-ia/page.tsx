@@ -84,6 +84,8 @@ export default function ConsultorIAPage() {
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = "";
+      let deuErro = false;
+      let fim = false; // recebeu 'resposta' ou 'erro'? Se o fluxo fechar sem nenhum dos dois, cai no Raio-X (nunca tela vazia).
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -97,16 +99,32 @@ export default function ConsultorIAPage() {
           try { ev = JSON.parse(linha.slice(5).trim()); } catch { continue; }
           if (empresaRef.current !== alvo) continue;
           if (ev.tipo === "passo") setPassos((ps) => [...ps, String(ev.texto)]);
-          else if (ev.tipo === "erro") setErro(String(ev.mensagem || "Não consegui concluir a análise."));
+          else if (ev.tipo === "erro") { fim = true; deuErro = true; setErro(String(ev.mensagem || "Não consegui concluir a análise.")); }
           else if (ev.tipo === "resposta") {
+            fim = true;
             const a = ev as unknown as Agente;
             setAgente(a);
             historicoRef.current = [...historicoRef.current, { role: "user" as const, content: q }, { role: "assistant" as const, content: a.resposta }].slice(-10);
           }
         }
       }
-    } catch { setErro("Falha de conexão. Tente de novo em instantes."); }
+      if (!fim && empresaRef.current === alvo) setErro("A análise foi interrompida antes do fim. Trouxe abaixo o Raio-X dos seus dados.");
+      if ((!fim || deuErro) && empresaRef.current === alvo) await carregarRaiox(alvo);
+    } catch {
+      setErro("A conexão caiu durante a análise. Trouxe abaixo o Raio-X dos seus dados.");
+      await carregarRaiox(alvo);
+    }
     setLoading(false);
+  }
+
+  // Raio-X como rede de segurança do analista: qualquer fim sem resposta mostra o diagnóstico gratuito (sem custo de IA).
+  async function carregarRaiox(alvo: string) {
+    try {
+      const { data, error } = await supabase.rpc("fn_consultor_raiox", { p_company_id: alvo });
+      if (empresaRef.current !== alvo || error) return;
+      const r = data as Raiox;
+      if (r && r.ok !== false) setRaiox(r);
+    } catch { /* o aviso já está na tela */ }
   }
 
   async function enviarFeedback(util: boolean) {
