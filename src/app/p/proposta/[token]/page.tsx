@@ -6,6 +6,7 @@
 // Toda a conversa com o banco passa pela rota de servidor /api/proposta-aceite/[token] (IP real).
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { FileQuestion, CheckCircle2, CalendarX2, Clock, Check, type LucideIcon } from 'lucide-react'
 
 const C = { esp: '#3D2314', espM: '#6B5D4F', off: '#FAF7F2', gold: '#C8941A',
   border: '#E0D8CC', green: '#1F7A3D', redSoft: '#FEE2E2', muted: 'rgba(61,35,20,0.55)' }
@@ -70,18 +71,18 @@ export default function AceitePropostaPage() {
       {loading ? (
         <p style={{ textAlign: 'center', color: C.muted, fontSize: 14 }}>Carregando a proposta…</p>
       ) : erro && !p ? (
-        <Estado emoji="🔍" titulo="Proposta não encontrada" linha="Confira o link com a agência — ele pode ter sido digitado errado ou já não estar disponível." />
+        <Estado Icon={FileQuestion} titulo="Proposta não encontrada" linha="Confira o link com a agência — ele pode ter sido digitado errado ou já não estar disponível." />
       ) : aceito ? (
-        <Estado emoji="✅" titulo="Proposta aceita!" cor={C.green}
+        <Estado Icon={CheckCircle2} titulo="Proposta aceita!" cor={C.green}
           linha={`Obrigado${p?.aceite_por ? `, ${p.aceite_por}` : ''}! A ${p?.agencia ?? 'agência'} recebeu o seu aceite${p?.aceite_em ? ` em ${new Date(p.aceite_em).toLocaleString('pt-BR')}` : ''} e vai dar sequência. Pode fechar esta página.`} />
       ) : p?.vencida ? (
-        <Estado emoji="⏳" titulo="Esta proposta está vencida" linha="A validade da proposta passou. Fale com a agência para receber uma versão atualizada." />
+        <Estado Icon={CalendarX2} titulo="Esta proposta está vencida" linha="A validade da proposta passou. Fale com a agência para receber uma versão atualizada." />
       ) : !p?.disponivel ? (
-        <Estado emoji="⏳" titulo="Esta proposta não está disponível para aceite" linha="Pode ser que ela ainda não tenha sido enviada ou já tenha sido tratada. Fale com a agência se tiver dúvida." />
+        <Estado Icon={Clock} titulo="Esta proposta não está disponível para aceite" linha="Pode ser que ela ainda não tenha sido enviada ou já tenha sido tratada. Fale com a agência se tiver dúvida." />
       ) : (
         <>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: C.esp, margin: '0 0 4px' }}>Olá{p?.cliente ? `, ${p.cliente}` : ''}!</h2>
-          <p style={{ color: C.espM, fontSize: 14, margin: '0 0 18px' }}>A {p?.agencia ?? 'agência'} enviou esta proposta para o seu aceite. Dê uma olhada e, se estiver tudo certo, é só confirmar. 👇</p>
+          <p style={{ color: C.espM, fontSize: 14, margin: '0 0 18px' }}>A {p?.agencia ?? 'agência'} enviou esta proposta para o seu aceite. Dê uma olhada e, se estiver tudo certo, é só confirmar.</p>
 
           <div style={card}>
             <div style={cardTit}>Proposta{p?.numero ? ` · nº ${p.numero}` : ''}</div>
@@ -105,8 +106,8 @@ export default function AceitePropostaPage() {
           {erro && <div style={{ background: C.redSoft, color: '#991B1B', padding: '10px 12px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
 
           <button onClick={() => void aceitar()} disabled={!consent || enviando}
-            style={{ width: '100%', minHeight: 54, borderRadius: 12, border: 'none', background: (consent && !enviando) ? C.green : C.border, color: '#fff', fontSize: 16, fontWeight: 800, cursor: (consent && !enviando) ? 'pointer' : 'not-allowed' }}>
-            {enviando ? 'Registrando…' : '✓ Aceitar proposta'}
+            style={{ width: '100%', minHeight: 54, borderRadius: 12, border: 'none', background: (consent && !enviando) ? C.green : C.border, color: '#fff', fontSize: 16, fontWeight: 800, cursor: (consent && !enviando) ? 'pointer' : 'not-allowed', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            {enviando ? 'Registrando…' : (<><Check size={18} aria-hidden /> Aceitar proposta</>)}
           </button>
         </>
       )}
@@ -131,10 +132,10 @@ function Shell({ children, agencia }: { children: React.ReactNode; agencia?: str
   )
 }
 
-function Estado({ emoji, titulo, linha, cor }: { emoji: string; titulo: string; linha: string; cor?: string }) {
+function Estado({ Icon, titulo, linha, cor }: { Icon: LucideIcon; titulo: string; linha: string; cor?: string }) {
   return (
     <div style={{ textAlign: 'center', padding: 20 }}>
-      <div style={{ fontSize: 56, marginBottom: 12 }}>{emoji}</div>
+      <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'center' }}><Icon size={52} strokeWidth={1.5} color={cor || C.gold} aria-hidden /></div>
       <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 24, color: cor || C.esp, margin: '0 0 8px' }}>{titulo}</h2>
       <p style={{ color: C.espM, fontSize: 14, margin: 0, lineHeight: 1.5 }}>{linha}</p>
     </div>
