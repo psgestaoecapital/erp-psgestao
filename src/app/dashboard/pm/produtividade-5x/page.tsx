@@ -47,7 +47,7 @@ type LinhaFuncao = {
   entregas_por_hora: number | null
   custo_hora: number | null // custo/hora médio ponderado pelas horas confirmadas (null quando sem permissão de folha)
 }
-type Visao = 'pessoa' | 'funcao'
+type Visao = 'pessoa' | 'funcao' | 'etapa'
 
 // Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
 type Preset = { k: string; rot: string; dias: number | 'mes' }
@@ -219,7 +219,7 @@ export default function Produtividade5xPage() {
 
         {/* Visão: por pessoa ou por função — botões (ação, sem "?" de campo) */}
         <div role="group" aria-label="Visão" style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
-          {([{ k: 'pessoa', rot: 'Por pessoa' }, { k: 'funcao', rot: 'Por função' }] as { k: Visao; rot: string }[]).map((v) => {
+          {([{ k: 'pessoa', rot: 'Por pessoa' }, { k: 'funcao', rot: 'Por função' }, { k: 'etapa', rot: 'Por etapa' }] as { k: Visao; rot: string }[]).map((v) => {
             const on = v.k === visao
             return (
               <button key={v.k} type="button" onClick={() => setVisao(v.k)} aria-pressed={on}
@@ -241,6 +241,14 @@ export default function Produtividade5xPage() {
 
         {erro ? (
           <ErroAmigavel descricao={erro} />
+        ) : visao === 'etapa' ? (
+          // Por etapa: estado honesto. Hoje as horas são apontadas na etapa genérica "job" (sem quebra por etapa de
+          // produção), então ainda não há etapas distintas para comparar peças por hora. A visão preenche sozinha
+          // quando o apontamento passar a registrar a etapa de cada lançamento. Nada de número inventado (RD-38).
+          <EstadoVazio
+            titulo="A produtividade por etapa ainda não pode ser medida"
+            descricao={'Para comparar peças por hora em cada etapa (briefing, criação, revisão, entrega), o apontamento de horas precisa registrar a etapa de produção de cada lançamento. Hoje as horas estão lançadas na etapa genérica do job, sem essa quebra — então não há etapas distintas para comparar. Assim que o apontamento por etapa estiver ativo, cada etapa mostrará peças por hora e a linha de base, como nas visões por pessoa e por função.'}
+          />
         ) : !carregando && linhas.length === 0 ? (
           <EstadoVazio
             titulo="Ainda não há produtividade para medir"
