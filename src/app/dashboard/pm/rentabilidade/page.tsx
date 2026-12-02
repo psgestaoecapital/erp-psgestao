@@ -5,10 +5,16 @@
 // Somente leitura: consome a RPC fn_pm_rentabilidade_cliente (guarda de margem, SECURITY DEFINER). Escopo por
 // company_id. "?" em tudo (RD-95). RD-106: casco PaginaPremium + kit (FaixaKpi, CardGrafico, TabelaPremium) + tokens
 // --ps-* (padrão de tela no banco), sem hex/fonte solta e sem emoji. A visão "Por serviço" entra num próximo slice
-// (depende da receita por entrega). Code: code-desenvolvedor-3.
+// (depende da receita por entrega).
+// Tela 114 · R3 (doc V32 · PM-R R3): além do semáforo, a coluna "Ação sugerida" traduz a margem em DECISÃO
+// (manter / ampliar / reajustar / reduzir escopo) com a SIMULAÇÃO do reajuste — a receita-alvo para atingir a meta
+// mantendo o custo atual, e quanto isso representa em R$ e %. Derivação de leitura dos números já na tela (não grava
+// nada, a P&M só lê a GE). A mesma régua cobre a dimensão fee quando o custo real por fee estiver semeado na DEMO.
+// Code: code-desenvolvedor-3.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -32,12 +38,48 @@ const sinalMargem = (margemPct: number): Sinal =>
 const COR_SINAL: Record<Sinal, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO }
 const ROTULO_SINAL: Record<Sinal, string> = { verde: 'Na meta', amarelo: 'Perto da meta', vermelho: 'Abaixo da meta' }
 
+// meta de margem como fração (0,30) para a simulação do reajuste (R3)
+const META_MARGEM_FRAC = META_MARGEM_PCT / 100
+// acima da meta por 20 pontos (≥ 50%): folga para ampliar o escopo/fee em vez de só manter
+const FOLGA_AMPLIAR_PCT = META_MARGEM_PCT + 20
+
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: number) => (v ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
 // Células da tabela "Receita por entrega" — tokens --ps-* (RD-106, sem hex/fonte solta).
 const th = (alinhar: 'left' | 'right' = 'left'): CSSProperties => ({ textAlign: alinhar, padding: 'var(--ps-space-2) var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: TEXTM, whiteSpace: 'nowrap' })
 const td = (alinhar: 'left' | 'right' = 'left'): CSSProperties => ({ textAlign: alinhar, padding: 'var(--ps-space-2) var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' })
+// % com sinal e 1 casa, para o delta do reajuste (ex.: "+6,6%")
+const pctDelta = (v: number) => `${v >= 0 ? '+' : ''}${(v ?? 0).toFixed(1)}%`
+const brlDelta = (v: number) => `${v >= 0 ? '+' : ''}${brl(v)}`
+
+// R3 — da margem para a DECISÃO: recomendação (manter / ampliar / reajustar / reduzir escopo) e a SIMULAÇÃO do
+// reajuste. Receita-alvo = custo total ÷ (1 − meta): a receita que, mantido o custo atual, levaria o cliente à meta.
+// Só leitura; não altera nenhum dado (a P&M lê a GE). Mesma lógica vale para o fee quando houver custo real por fee.
+type AcaoSugerida = { acao: string; tom: string; detalhe: string }
+function acaoSugeridaCliente(c: ClienteMargem): AcaoSugerida {
+  const receita = c.receita ?? 0
+  if (receita <= 0) {
+    return { acao: 'Sem receita', tom: TEXTM, detalhe: 'Sem receita no período: fature as entregas na Gestão Empresarial para avaliar a margem.' }
+  }
+  const mp = c.margem_pct ?? 0
+  const custoTotal = (c.custo_direto ?? 0) + (c.indiretas ?? 0)
+  // receita que atingiria a meta mantendo o custo; só faz sentido com meta < 100%
+  const receitaAlvo = META_MARGEM_FRAC < 1 ? custoTotal / (1 - META_MARGEM_FRAC) : receita
+  const reajuste = receitaAlvo - receita
+  const reajustePct = receita > 0 ? (reajuste / receita) * 100 : 0
+  const alvoTxt = `Para ${META_MARGEM_PCT}% de margem: receita de ${brl(receitaAlvo)} (${brlDelta(reajuste)} · ${pctDelta(reajustePct)}).`
+  if (mp >= FOLGA_AMPLIAR_PCT) {
+    return { acao: 'Ampliar', tom: VERDE, detalhe: `Margem ${pct(mp)}, bem acima da meta (${META_MARGEM_PCT}%): há folga para ampliar o escopo ou o fee.` }
+  }
+  if (mp >= META_MARGEM_PCT) {
+    return { acao: 'Manter', tom: VERDE, detalhe: `Margem ${pct(mp)}, na meta (${META_MARGEM_PCT}%). Sem reajuste necessário.` }
+  }
+  if (mp >= META_MARGEM_PCT - 10) {
+    return { acao: 'Reajustar', tom: AMARELO, detalhe: alvoTxt }
+  }
+  return { acao: 'Reajustar ou reduzir escopo', tom: VERMELHO, detalhe: `${alvoTxt} Alternativa: reduzir o custo direto das horas ou o escopo do atendimento.` }
+}
 
 type ClienteMargem = {
   cliente_id: string
@@ -126,7 +168,7 @@ export default function RentabilidadePage() {
       const { data, error } = await supabase.rpc('fn_pm_rentabilidade_cliente', {
         p_company_id: empresa, p_ini: ini, p_fim: fim,
       })
-      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null); return }
+      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro(erroAmigavel(error, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null); return }
       const r = data as Resposta
       if (!r?.ok) {
         setErro(r?.erro === 'sem_acesso'
@@ -135,7 +177,7 @@ export default function RentabilidadePage() {
         setDados(null); return
       }
       setDados(r)
-    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null) }
+    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro(erroAmigavel(e, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null) }
     finally { setLoading(false) }
   }, [empresa, ini, fim])
 
@@ -200,6 +242,18 @@ export default function RentabilidadePage() {
           <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: COR_SINAL[s], display: 'inline-block' }} />
           {pct(c.margem_pct)}
         </span>
+      )
+    } },
+    { chave: 'acao_sugerida', titulo: 'Ação sugerida', ajudaChave: 'pm.rentab.acao_sugerida', render: (c) => {
+      const a = acaoSugeridaCliente(c)
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 180 }} data-testid={`rentab-acao-${c.cliente_id}`}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: a.tom }}>
+            <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: a.tom, display: 'inline-block' }} />
+            {a.acao}
+          </span>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{a.detalhe}</span>
+        </div>
       )
     } },
   ]

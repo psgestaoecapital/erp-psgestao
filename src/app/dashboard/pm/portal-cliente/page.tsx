@@ -2,7 +2,9 @@
 // P&M · Portal e relatório ao cliente (tela 119) — FATIA 1 (CEO 30/11, pedido da Pdois · sugestão 5456:
 // "o cliente acompanha as produções"). Antes era "em breve"; agora o portal mostra, SÓ LEITURA, os jobs do
 // cliente e as peças já entregues, para ele acompanhar o andamento e o que já saiu. As próximas fatias trazem
-// o acesso por link do próprio cliente, o saldo do fee e o relatório mensal.
+// o acesso por link do próprio cliente e o relatório mensal.
+// Saldo do fee (fatia 2): KPI do mês com o escopo contratado × produzido dos fees recorrentes, lido da RPC já
+// existente da tela de Fees (fn_pm_fee_queima) — leitura pura, uma chamada, RLS por empresa.
 // Leitura pura: nenhuma ação altera dado (a aprovação de job continua em /dashboard/pm/aprovacao). RLS por empresa.
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
@@ -10,7 +12,7 @@ import { LayoutDashboard, ExternalLink, Hourglass, Clock } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
-import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
 
@@ -24,6 +26,8 @@ type Job = {
 }
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 type PecaMin = { job_id: string; link_nuvem: string | null }
+// Saldo do fee do mês (agregado da empresa): soma do escopo contratado × produzido dos fees recorrentes com limite.
+type FeeSaldo = { contratado: number; criados: number; itensLimite: number; estouro: number }
 
 // Status que fazem sentido PARA O CLIENTE ver (o backlog interno "não iniciada" fica de fora do portal).
 const CLIENTE_VISIVEL = ['em_aprovacao', 'em_producao', 'aguardando', 'publicado', 'concluida']
@@ -55,6 +59,7 @@ export default function PortalClientePage() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [clientes, setClientes] = useState<Cli[]>([])
   const [pecasPorJob, setPecasPorJob] = useState<Record<string, PecaMin[]>>({})
+  const [feeSaldo, setFeeSaldo] = useState<FeeSaldo | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
 
@@ -88,9 +93,23 @@ export default function PortalClientePage() {
         ;(pmap[p.job_id] ??= []).push(p)
       }
 
-      setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap)
+      // Saldo do fee do mês (fn_pm_fee_queima, uma chamada): se a RPC não responder, o KPI só não aparece —
+      // não derruba o resto do portal.
+      let saldo: FeeSaldo | null = null
+      const fq = await supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa })
+      const fqr = fq.data as { ok?: boolean; fees?: { contratado: number; criados: number; n_itens_limite: number; n_estouro: number }[] } | null
+      if (!fq.error && fqr?.ok && Array.isArray(fqr.fees)) {
+        saldo = fqr.fees.reduce<FeeSaldo>((a, f) => ({
+          contratado: a.contratado + (Number(f.contratado) || 0),
+          criados: a.criados + (Number(f.criados) || 0),
+          itensLimite: a.itensLimite + (Number(f.n_itens_limite) || 0),
+          estouro: a.estouro + (Number(f.n_estouro) || 0),
+        }), { contratado: 0, criados: 0, itensLimite: 0, estouro: 0 })
+      }
+
+      setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo)
     } catch {
-      setErro(true); setJobs([]); setClientes([]); setPecasPorJob({})
+      setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null)
     } finally {
       setCarregando(false)
     }
@@ -103,16 +122,29 @@ export default function PortalClientePage() {
     return c ? (c.nome_fantasia ?? c.nome) : 'Cliente não encontrado'
   }
 
-  const kpis = useMemo(() => {
+  const kpis = useMemo<KpiBloco[]>(() => {
     const aprov = jobs.filter((x) => x.status === 'em_aprovacao').length
     const prod = jobs.filter((x) => x.status === 'em_producao').length
     const entr = jobs.filter((x) => ENTREGUE.includes(x.status)).length
-    return [
+    const itens: KpiBloco[] = [
       { rotulo: 'Aguardando aprovação', valor: String(aprov), apoio: 'peças que esperam seu aval' },
       { rotulo: 'Em produção', valor: String(prod), apoio: 'em andamento na agência' },
       { rotulo: 'Entregues', valor: String(entr), apoio: 'já publicadas/concluídas' },
     ]
-  }, [jobs])
+    // Saldo do fee do mês: só quando há escopo com limite contratado (fee recorrente). "produzidos de contratados".
+    if (feeSaldo && feeSaldo.itensLimite > 0) {
+      const restante = feeSaldo.contratado - feeSaldo.criados
+      itens.push({
+        rotulo: 'Saldo do fee (mês)',
+        valor: String(restante),
+        apoio: feeSaldo.estouro > 0
+          ? `${feeSaldo.criados} de ${feeSaldo.contratado} produções · acima do contrato`
+          : `${feeSaldo.criados} de ${feeSaldo.contratado} produções do escopo usadas`,
+        ajudaChave: 'pm.contratos.fee_queima',
+      })
+    }
+    return itens
+  }, [jobs, feeSaldo])
 
   const colunas: ColunaTabela<Job>[] = [
     { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
@@ -185,7 +217,7 @@ export default function PortalClientePage() {
             )}
           </div>
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link, saldo do fee e o relatório mensal.
+            <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link e o relatório mensal.
           </p>
         </>
       )}
