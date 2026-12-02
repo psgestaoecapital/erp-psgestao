@@ -613,21 +613,32 @@ function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: strin
   const [busy, setBusy] = useState(false)
   async function salvar() {
     setBusy(true)
+    // #entrada-uf · nova compra PF nasce com UF: se o vendedor tem CEP mas a UF ficou vazia, deriva do CEP (mesma
+    // fonte do /api/cep-lookup) antes de gravar. Sem rede/CEP inválido → grava sem UF; o build da entrada tem o mesmo
+    // fallback (não trava à toa) e a validação clara cobre o resto.
+    const vend = { ...f.vendedor }
+    const cepDig = vend.cep.replace(/\D/g, '')
+    if (f.origem === 'compra_pf' && cepDig.length === 8 && !vend.uf.trim()) {
+      try {
+        const r = await fetch(`/api/cep-lookup?cep=${cepDig}`)
+        if (r.ok) { const d = await r.json() as { uf?: string; cidade?: string }; if (d?.uf) vend.uf = String(d.uf); if (!vend.municipio.trim() && d?.cidade) vend.municipio = String(d.cidade) }
+      } catch { /* offline/CEP inválido: grava sem UF, o fallback do build cobre */ }
+    }
     const { data: { session } } = await supabase.auth.getSession(); const user = session?.user
     const { data, error } = await supabase.rpc('fn_veic_criar', {
       p_company_id: companyId,
       // números vão como TEXTO: o banco aceita formato BR ("72.956,00") — Number() dava NaN e o valor sumia
       p_veiculo: { chassi: f.chassi.trim(), placa: f.placa.trim() || null, marca: f.marca.trim() || null, modelo: f.modelo.trim() || null, ano_modelo: f.ano_modelo.trim() || null, cor: f.cor.trim() || null, origem: f.origem, valor_aquisicao: f.valor_aquisicao.trim() || null, km_entrada: f.km_entrada.trim() || null, km_atual: f.km_entrada.trim() || null, tem_manual: f.tem_manual || null, tem_chave_reserva: f.tem_chave_reserva || null,
         // #9787 · só envia o remetente PF quando origem = compra PF e há ao menos nome ou CPF (ausente => coluna fica NULL, comportamento idêntico ao de hoje)
-        ...(f.origem === 'compra_pf' && (f.vendedor.nome.trim() || f.vendedor.cpf.trim()) ? { vendedor_pf: {
-          nome: f.vendedor.nome.trim() || null,
-          cpf: f.vendedor.cpf.replace(/\D/g, '') || null,
-          cep: f.vendedor.cep.replace(/\D/g, '') || null,
-          logradouro: f.vendedor.logradouro.trim() || null,
-          numero: f.vendedor.numero.trim() || null,
-          bairro: f.vendedor.bairro.trim() || null,
-          municipio: f.vendedor.municipio.trim() || null,
-          uf: f.vendedor.uf.trim().toUpperCase() || null,
+        ...(f.origem === 'compra_pf' && (vend.nome.trim() || vend.cpf.trim()) ? { vendedor_pf: {
+          nome: vend.nome.trim() || null,
+          cpf: vend.cpf.replace(/\D/g, '') || null,
+          cep: vend.cep.replace(/\D/g, '') || null,
+          logradouro: vend.logradouro.trim() || null,
+          numero: vend.numero.trim() || null,
+          bairro: vend.bairro.trim() || null,
+          municipio: vend.municipio.trim() || null,
+          uf: vend.uf.trim().toUpperCase() || null,
         } } : {}) },
       p_user: user?.id ?? null,
     })

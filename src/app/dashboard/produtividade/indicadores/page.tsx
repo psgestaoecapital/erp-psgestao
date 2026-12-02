@@ -10,10 +10,12 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { parseNumBR } from '@/lib/num'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import ProdutividadeMixPanel from '@/components/produtividade/ProdutividadeMixPanel'
 
 const ROTA = '/dashboard/produtividade/indicadores'
-const C = { esp: '#3D2314', espM: '#6B5D4F', bg: '#FAF7F2', white: '#FFFFFF', border: '#E0D8CC', gold: '#C8941A', green: '#166534', amber: '#BA7517', red: '#B42318' }
+// RD-106: paleta por token do padrão de tela PS (ui_padrao_tela); hex só como fallback dentro de var() — sem cor cravada.
+const C = { esp: 'var(--ps-estrutura, #3D2314)', espM: 'var(--ps-texto-suave, #6B5D4F)', bg: 'var(--ps-fundo, #FAF7F2)', white: 'var(--ps-superficie, #FFFFFF)', border: 'var(--ps-borda, #E0D8CC)', gold: 'var(--ps-destaque, #C8941A)', green: 'var(--ps-verde, #166534)', amber: 'var(--ps-amarelo, #BA7517)', red: 'var(--ps-vermelho, #B42318)' }
 const lblFiltro: React.CSSProperties = { fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }
 
 type Dia = { data: string; kg: number | null; pessoas: number | null; horas: number | null; horas_extras: number | null; kg_hh: number | null; motivo_sem_dado: string | null }
@@ -49,7 +51,7 @@ function Inner() {
     if (!companyId) return
     setErro(null)
     const { data, error } = await supabase.rpc('fn_prod_indicadores', { p_company_id: companyId, p_de: de, p_ate: ate, p_setor: null, p_base: base })
-    if (error) { setErro('Não foi possível carregar os indicadores. Tente novamente.'); setR(null); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar os indicadores. Tente de novo.')); setR(null); return }
     setR(data as Resp)
   }, [companyId, de, ate, base])
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -75,7 +77,14 @@ function Inner() {
     const n = txt.trim() === '' ? null : (parseNumBR(txt) ?? NaN) // aceita vírgula e milhar BR (#5660)
     if (n !== null && !(n > 0)) { setErro('Meta deve ser maior que zero.'); return }
     const { error } = await supabase.rpc('fn_prod_indicador_meta_salvar', { p_company_id: companyId, p_setor: setor, p_meta: n })
-    if (error) setErro('Não foi possível salvar a meta. Tente novamente.'); else void carregar()
+    if (error) {
+      // A função rejeita com o código 'setor_invalido' (setor não existe mais p/ a empresa);
+      // os demais erros (permissão, timeout de rede) ficam a cargo do erroAmigavel. Nunca "Tente de novo" seco.
+      const code = (error as { message?: string }).message
+      setErro(code === 'setor_invalido'
+        ? `O setor "${setor}" não está mais disponível para esta empresa. Atualize a página e escolha outro setor.`
+        : erroAmigavel(error, 'Não foi possível salvar a meta. Confira o valor e tente de novo.'))
+    } else void carregar()
   }
 
   return (

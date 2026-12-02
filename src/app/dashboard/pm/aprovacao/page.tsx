@@ -5,11 +5,12 @@
 // confirmação do lote por modal (nada de window.confirm).
 import { useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -36,6 +37,9 @@ export default function AprovacaoPage() {
   // Link de aprovação do CLIENTE (por job): guarda o link gerado por id para exibir/copiar inline (fallback se o
   // clipboard do navegador estiver bloqueado). A aprovação interna segue como registro de OK recebido por fora.
   const [links, setLinks] = useState<Record<string, string>>({})
+  // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
+  // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
+  const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
   // Seleção para decidir VÁRIOS jobs de uma vez (RD-99): quem recebe o OK de um lote inteiro do cliente não precisa
   // clicar job a job. A seleção é por id; "selecionar todos" marca só os VISÍVEIS (respeita busca + paginação).
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -74,22 +78,49 @@ export default function AprovacaoPage() {
 
   async function decidir(j: Job, aprovar: boolean) {
     setBusy(true)
-    await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
+    const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    // CEO 01/12: o aviso diz POR QUE não deu — nunca marcar "aprovado" quando o banco recusou.
+    if (error || !r?.ok) {
+      setToast(error
+        ? erroAmigavel(error, 'Não foi possível atualizar o job. Tente de novo.')
+        : codigoAmigavel(r?.erro, 'Não foi possível atualizar o job. Tente de novo.'))
+      return
+    }
+    setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
   }
 
-  // Gera (ou reaproveita) o link público de aprovação do job e copia pro clipboard. O cliente abre sem login,
-  // aprova ou pede ajustes; a aprovação volta aqui como "aprovado pelo cliente" (origem=cliente) e publica o job.
-  async function gerarLink(j: Job) {
-    setBusy(true)
+  // Gera (ou reaproveita) o link público de aprovação do job. O cliente abre sem login, aprova ou pede ajustes; a
+  // aprovação volta aqui como "aprovado pelo cliente" (origem=cliente) e publica o job. Reaproveita o link já em tela.
+  async function obterLink(j: Job): Promise<string | null> {
+    if (links[j.id]) return links[j.id]
     const { data, error } = await supabase.rpc('fn_pm_job_gerar_link_aprovacao', { p_job_id: j.id })
-    setBusy(false)
     const r = data as { ok?: boolean; token?: string; erro?: string } | null
-    if (error || !r?.ok || !r.token) { setToast('Não foi possível gerar o link. Tente de novo.'); return }
+    if (error || !r?.ok || !r.token) return null
     const url = `${window.location.origin}/p/aprovacao/${r.token}`
     setLinks((m) => ({ ...m, [j.id]: url }))
+    return url
+  }
+  async function gerarLink(j: Job) {
+    setBusy(true); const url = await obterLink(j); setBusy(false)
+    if (!url) { setToast('Não foi possível gerar o link. Tente de novo.'); return }
     try { await navigator.clipboard.writeText(url); setToast('Link copiado! Envie ao cliente.') }
     catch { setToast('Link gerado — copie abaixo e envie ao cliente.') }
+  }
+
+  // Monta e abre o lembrete pronto do cliente (gera o link se ainda não houver). O texto leva o job e o link de
+  // aprovação; o gestor copia para o WhatsApp ou abre no e-mail. Não dispara nada — o envio é manual.
+  const textoLembrete = (j: Job, url: string) =>
+    `Olá! Passando para lembrar da aprovação do job "${j.titulo}". Quando puder, é só abrir o link, conferir e aprovar — ou pedir ajustes: ${url}`
+  async function lembrar(j: Job) {
+    setBusy(true); const url = await obterLink(j); setBusy(false)
+    if (!url) { setToast('Não foi possível preparar o lembrete. Gere o link do cliente e tente de novo.'); return }
+    setLembretes((m) => ({ ...m, [j.id]: true }))
+  }
+  async function copiarLembrete(texto: string) {
+    try { await navigator.clipboard.writeText(texto); setToast('Lembrete copiado! Cole no WhatsApp ou no e-mail do cliente.') }
+    catch { setToast('Não foi possível copiar — selecione o texto do lembrete e copie manualmente.') }
   }
 
   async function decidirLote(aprovar: boolean) {
@@ -97,8 +128,22 @@ export default function AprovacaoPage() {
     setConfirmLote(null)
     if (!alvo.length) return
     setBusy(true)
-    for (const j of alvo) await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(`${alvo.length} job(s) ${aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'}.`); void carregar()
+    let ok = 0
+    let motivo: string | null = null
+    for (const j of alvo) {
+      const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+      const r = data as { ok?: boolean; erro?: string } | null
+      if (error || !r?.ok) {
+        if (!motivo) motivo = error ? erroAmigavel(error, 'um job não pôde ser atualizado') : codigoAmigavel(r?.erro, 'um job não pôde ser atualizado')
+      } else ok++
+    }
+    setBusy(false)
+    // CEO 01/12: relata honestamente quantos entraram e o motivo do que falhou — nunca "todos aprovados" quando não foram.
+    const feito = aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'
+    if (ok === alvo.length) setToast(`${alvo.length} job(s) ${feito}.`)
+    else if (ok === 0) setToast(motivo ?? 'Não foi possível atualizar os jobs. Tente de novo.')
+    else setToast(`${ok} de ${alvo.length} job(s) ${feito}. O restante não entrou: ${motivo}`)
+    void carregar()
   }
 
   if (!empresa) {
@@ -177,6 +222,10 @@ export default function AprovacaoPage() {
                           <AjudaCampo chave="pm.aprovacao.link_cliente" rota={ROTA} />
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button disabled={busy} onClick={() => void lembrar(j)} style={btnLembrar} data-testid={`aprovacao-lembrar-${j.id}`}><BellRing size={15} strokeWidth={2} aria-hidden /> Lembrar cliente</button>
+                          <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
                           <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
                         </div>
@@ -187,6 +236,20 @@ export default function AprovacaoPage() {
                         {links[j.id] && (
                           <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-xs)', color: TEXTO, wordBreak: 'break-all' }}>
                             Link do cliente: <a href={links[j.id]} target="_blank" rel="noreferrer" style={{ color: DESTAQUE, fontWeight: 600 }}>{links[j.id]}</a>
+                          </div>
+                        )}
+                        {lembretes[j.id] && links[j.id] && (
+                          <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid={`aprovacao-lembrete-${j.id}`}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Lembrete pronto para o cliente</div>
+                            <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoLembrete(j, links[j.id])}</div>
+                            <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                              <button onClick={() => void copiarLembrete(textoLembrete(j, links[j.id]))} style={btnLink} data-testid={`aprovacao-lembrete-copiar-${j.id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar lembrete</button>
+                              {/* Abrir no WhatsApp: wa.me text-share oficial (sem número) abre o WhatsApp com o lembrete pronto
+                                  e o gestor escolhe o contato do cliente — "copiar ou abrir" sem copiar/colar à mão (fatia c). */}
+                              <a href={`https://wa.me/?text=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-whatsapp-${j.id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
+                              <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
+                              <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -226,9 +289,10 @@ const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center',
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE }
 const btnNo: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, fontWeight: 600 }
 const btnLink: CSSProperties = { ...botaoBase, border: `1px solid ${DESTAQUE}`, color: DESTAQUE }
+const btnLembrar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600 }
 const btnLimpar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTM, fontWeight: 600, fontSize: 'var(--ps-fs-xs)', padding: '8px 12px' }
 const btnMais: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600, padding: '8px 16px' }
 const inpBusca: CSSProperties = { flex: 1, minWidth: 0, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', color: TEXTO, background: SUPERF, minHeight: 42 }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }

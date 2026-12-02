@@ -3,7 +3,7 @@
 // RH Industrial · "Lotação e remuneração variável" — View extraída de /dashboard/inteligencia/rh (ajuste do
 // Eng. Chefe 25/11: como as outras abas do RH, a View virou componente e a rota antiga redireciona). Agora é a
 // aba "lotacao" do Painel de RH (/dashboard/industrial/rh/bi?aba=lotacao).
-// Sub-cards no topo + conteúdo do selecionado. Tema CLARO (padrão do dashboard — off-white #FAF7F2 / Espresso).
+// Sub-cards no topo + conteúdo do selecionado. Tema CLARO (padrão do dashboard — off-white / Espresso (tokens --ps-*)).
 // Sub-cards: Quadro de Lotação (fn_rh_quadro_lotacao) e Remuneração Variável (fn_rh_rv_calcular +
 // fn_rh_rv_lancar_dia). Folha e Ponto LINKAM pras telas existentes (fronteira GE — não duplica).
 // RD-95: "?" em todo campo (inclui os 15 campos novos deste ajuste); chaves em erp_ajuda_campo.
@@ -15,13 +15,22 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { parseNumBR } from '@/lib/num'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ClipboardList, TrendingUp, Wallet, Clock, BarChart3, GraduationCap, Link2, Users, Inbox, Truck, Lock, type LucideIcon } from 'lucide-react'
 
 // ROTA = chave de rota da AJUDA (RD-95): as chaves desta View ficam em erp_ajuda_campo sob este rota, igual às
 // outras Views extraídas que mantêm a própria ROTA (ex.: MaoObraCustoView). NÃO é a URL de navegação (a View
 // agora vive na aba /industrial/rh/bi?aba=lotacao, mas o conjunto de ajuda continua indexado por este rota).
 const ROTA = '/dashboard/inteligencia/rh'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)', GREEN = '#166534', RED = '#A32D2D'
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado. Mapa igual ao padrão-referência
+// src/app/dashboard/produtividade/page.tsx. Só estilo — não mexe em emoji (gap à parte) nem em dado.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
+const MUT = 'var(--ps-texto-suave)', GREEN = 'color-mix(in srgb, var(--ps-verde) 60%, var(--ps-estrutura))', RED = 'var(--ps-vermelho)'
+const WHITE = 'var(--ps-superficie)'
+const GOLDBG = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' // sub-card ativo (#FBF3DE)
+const REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))' // faixa de erro (#FCEBEB)
+const LOCKBG = 'color-mix(in srgb, var(--ps-estrutura) 8%, var(--ps-superficie))' // selo competência fechada (#EDE4D3)
+const REDDARK = 'color-mix(in srgb, var(--ps-vermelho) 75%, var(--ps-estrutura))' // botão destrutivo (#7A1F1F)
+const CAMPOLOCK = 'color-mix(in srgb, var(--ps-estrutura) 7%, var(--ps-superficie))' // campo em competência fechada (#F3ECE0)
 const brl = (n: number | null | undefined) => 'R$ ' + Number(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 type QuadroRow = {
@@ -216,12 +225,12 @@ export function RhHubView() {
   useEffect(() => { if (sub === 'remun') void carregarRv() }, [sub, carregarRv])
 
   const subcards = useMemo(() => ([
-    { key: 'quadro' as SubKey, icone: '📋', nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
-    { key: 'remun' as SubKey, icone: '📈', nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
-    { key: 'folha' as SubKey, icone: '💰', nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
-    { key: 'ponto' as SubKey, icone: '⏱️', nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
-    { key: 'indic' as SubKey, icone: '📊', nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
-    { key: 'nr' as SubKey, icone: '🎓', nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'quadro' as SubKey, Icone: ClipboardList as LucideIcon, nome: 'Quadro de lotação', aj: 'rh.painel.aba_quadro', tipo: 'ativo' as const, badge: counts.postos > 0 ? `${counts.postos} postos` : 'aguarda import', aceso: counts.postos > 0 },
+    { key: 'remun' as SubKey, Icone: TrendingUp as LucideIcon, nome: 'Remuneração variável', aj: 'rh.painel.aba_remun', tipo: 'ativo' as const, badge: counts.participantes > 0 ? `${counts.participantes} no plano` : 'sem participantes', aceso: counts.participantes > 0 },
+    { key: 'folha' as SubKey, Icone: Wallet as LucideIcon, nome: 'Folha de pagamento', aj: 'rh.painel.aba_folha', tipo: 'link' as const, rota: '/dashboard/industrial/folha', badge: counts.folha > 0 ? `${counts.folha} lançamentos` : '—', aceso: counts.folha > 0 },
+    { key: 'ponto' as SubKey, Icone: Clock as LucideIcon, nome: 'Ponto e jornada', aj: 'rh.painel.aba_ponto', tipo: 'link' as const, rota: '/dashboard/industrial/producao', badge: counts.ponto > 0 ? `${counts.ponto} colaboradores` : '—', aceso: counts.ponto > 0 },
+    { key: 'indic' as SubKey, Icone: BarChart3 as LucideIcon, nome: 'Indicadores', aj: 'rh.painel.aba_indicadores', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
+    { key: 'nr' as SubKey, Icone: GraduationCap as LucideIcon, nome: 'Treinamentos NR', aj: 'rh.painel.aba_nr', tipo: 'breve' as const, badge: 'em breve · aguarda dados', aceso: false },
   ]), [counts])
 
   function clicarSub(sc: (typeof subcards)[number]) {
@@ -249,16 +258,16 @@ export function RhHubView() {
   }
 
   if (!empresa) {
-    return <div style={{ background: BG, minHeight: '100vh', padding: 40, color: MUT, fontSize: 14 }}>Selecione uma empresa específica para ver os Recursos Humanos.</div>
+    return <div style={{ padding: 40, color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Selecione uma empresa específica para ver os Recursos Humanos.</div>
   }
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
+    <div style={{ padding: '24px clamp(14px, 4vw, 40px)', color: ESP }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>👥 Inteligência · Industrial</div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Recursos Humanos</h1>
-          <p style={{ fontSize: 12.5, color: MUT, margin: '4px 0 0' }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Users size={13} aria-hidden /> Inteligência · Industrial</div>
+          <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Recursos Humanos</h1>
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, margin: '4px 0 0' }}>
             Planejamento de lotação e remuneração variável × folha realizada. Folha e Ponto abrem as telas existentes.
           </p>
         </header>
@@ -270,12 +279,12 @@ export function RhHubView() {
             return (
               <div key={sc.key} style={{ position: 'relative' }}>
                 <button type="button" onClick={() => clicarSub(sc)} disabled={sc.tipo === 'breve'}
-                  style={{ width: '100%', textAlign: 'left', background: ativo ? '#FBF3DE' : '#fff', border: `1px solid ${ativo ? GOLD : LINE}`, borderRadius: 12,
+                  style={{ width: '100%', textAlign: 'left', background: ativo ? GOLDBG : WHITE, border: `1px solid ${ativo ? GOLD : LINE}`, borderRadius: 12,
                     padding: '12px 14px', cursor: sc.tipo === 'breve' ? 'default' : 'pointer', opacity: sc.tipo === 'breve' ? 0.6 : 1, color: ESP }}>
-                  <div style={{ fontSize: 20, marginBottom: 4 }}>{sc.icone}</div>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>{sc.nome}</div>
-                  <div style={{ fontSize: 10.5, marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600 }}>
-                    {sc.tipo === 'link' && sc.aceso ? '🔗 ' : ''}{sc.badge}
+                  <div style={{ marginBottom: 4, color: ESP }}><sc.Icone size={20} aria-hidden /></div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}>{sc.nome}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 4, color: sc.aceso ? GREEN : MUT, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {sc.tipo === 'link' && sc.aceso ? <Link2 size={12} aria-hidden /> : null}{sc.badge}
                   </div>
                 </button>
                 <span style={{ position: 'absolute', top: 8, right: 8 }}><AjudaCampo chave={sc.aj} rota={ROTA} /></span>
@@ -286,13 +295,13 @@ export function RhHubView() {
 
         {/* ===== QUADRO DE LOTAÇÃO ===== */}
         {sub === 'quadro' && (
-          loading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
-          : erro ? <div style={{ background: '#FCEBEB', border: `0.5px solid ${RED}`, color: RED, padding: '10px 14px', borderRadius: 8, fontSize: 12.5 }}>{erro}</div>
+          loading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
+          : erro ? <div style={{ background: REDBG, border: `0.5px solid ${RED}`, color: RED, padding: '10px 14px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)' }}>{erro}</div>
           : (quadro?.kpis.postos_ativos ?? 0) === 0 ? (
-            <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-              <div style={{ fontSize: 34, marginBottom: 8 }}>🗂️</div>
-              <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Quadro aguardando importação</div>
-              <div style={{ fontSize: 12.5, color: MUT, maxWidth: 520, margin: '0 auto' }}>
+            <div style={{ background: WHITE, border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+              <div style={{ marginBottom: 8, color: MUT }}><Inbox size={34} aria-hidden /></div>
+              <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, marginBottom: 4 }}>Quadro aguardando importação</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, maxWidth: 520, margin: '0 auto' }}>
                 Os postos ainda não foram importados. Rode a importação da planilha de lotação (perfil RH/sócio) —
                 os KPIs e a tabela por setor aparecem aqui. Folha ({counts.folha}) e Ponto ({counts.ponto}) já têm dado.
               </div>
@@ -307,18 +316,18 @@ export function RhHubView() {
                   { l: 'Projetado × Real', v: `${quadro!.kpis.proj_total} / ${quadro!.kpis.real_total}`, aj: 'rh.painel.kpi_proj_real' },
                   ...(quadro!.pode_salario ? [{ l: 'Custo registrado', v: brl(quadro!.kpis.custo_registrado), aj: 'rh.painel.kpi_custo_registrado' }] : []),
                 ].map((k, i) => (
-                  <div key={i} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
-                    <div style={{ fontSize: 10.5, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{k.l}<AjudaCampo chave={k.aj} rota={ROTA} /></div>
-                    <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2, color: (k as { cor?: string }).cor ?? ESP }}>{k.v}</div>
+                  <div key={i} style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
+                    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{k.l}<AjudaCampo chave={k.aj} rota={ROTA} /></div>
+                    <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, marginTop: 2, color: (k as { cor?: string }).cor ?? ESP }}>{k.v}</div>
                   </div>
                 ))}
               </div>
-              {!quadro!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+              {!quadro!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Salário/custo ocultos — visíveis só para o perfil de RH (LGPD).</div>}
               {porSetor.map(([setor, linhas]) => (
                 <div key={setor} style={{ marginBottom: 16 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: GOLD, marginBottom: 6 }}>{setor} · {linhas.length} posto(s)</div>
-                  <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, overflow: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GOLD, marginBottom: 6 }}>{setor} · {linhas.length} posto(s)</div>
+                  <div style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 12, overflow: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)' }}>
                       <thead><tr style={{ color: MUT, textAlign: 'left' }}>
                         {[
                           { h: 'Posto', aj: 'rh.painel.col_posto' },
@@ -355,37 +364,37 @@ export function RhHubView() {
         {sub === 'remun' && (
           <div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-              <label style={{ fontSize: 12, color: MUT }}>Competência<AjudaCampo chave="rh.painel.rv_competencia" rota={ROTA} />
+              <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Competência<AjudaCampo chave="rh.painel.rv_competencia" rota={ROTA} />
                 <input type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)}
-                  style={{ marginLeft: 6, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', fontSize: 12.5, color: ESP, background: '#fff' }} />
+                  style={{ marginLeft: 6, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }} />
               </label>
               <button type="button" onClick={() => void carregarRv()} disabled={rvLoading}
-                style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>
                 {rvLoading ? 'Recalculando…' : '↻ Recalcular'}</button>
               <button type="button" onClick={() => setLancarOpen(true)}
-                style={{ background: ESP, color: BG, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>📝 Lançar dia</button>
+                style={{ background: ESP, color: BG, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>📝 Lançar dia</button>
               <button type="button" onClick={() => setPartOpen(true)}
-                style={{ background: '#fff', color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>👥 Participantes</button>
+                style={{ background: WHITE, color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>👥 Participantes</button>
               <button type="button" onClick={exportarRv} disabled={!rv?.lista?.length}
-                style={{ background: '#fff', color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>⬇ Exportar</button>
+                style={{ background: WHITE, color: ESP, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>⬇ Exportar</button>
               {compFechada ? (
-                <span style={{ marginLeft: 'auto', background: '#EDE4D3', color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700 }}>🔒 Competência fechada · enviada à folha (GE)</span>
+                <span style={{ marginLeft: 'auto', background: LOCKBG, color: ESP, border: `0.5px solid ${GOLD}`, borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Competência fechada · enviada à folha (GE)</span>
               ) : (
                 <button type="button" onClick={() => void fecharCompetencia()} disabled={fechando || !rv?.lista?.length}
-                  style={{ marginLeft: 'auto', background: '#7A1F1F', color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>
+                  style={{ marginLeft: 'auto', background: REDDARK, color: WHITE, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: rv?.lista?.length ? 'pointer' : 'not-allowed', opacity: rv?.lista?.length ? 1 : 0.5 }}>
                   {fechando ? 'Fechando…' : '🔒 Fechar competência'}</button>
               )}
             </div>
 
-            {rvAviso && <div style={{ fontSize: 12, color: rvAviso.startsWith('✔') ? GREEN : RED, marginBottom: 10, fontWeight: 600 }}>{rvAviso}</div>}
-            <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>ℹ️ INSS não é calculado aqui — vem da folha oficial (Dominio), pra não divergir. Ao fechar, gera 1 conta a pagar por motorista na GE (rastreável).</div>
+            {rvAviso && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: rvAviso.startsWith('✔') ? GREEN : RED, marginBottom: 10, fontWeight: 600 }}>{rvAviso}</div>}
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12 }}>ℹ️ INSS não é calculado aqui — vem da folha oficial (Dominio), pra não divergir. Ao fechar, gera 1 conta a pagar por motorista na GE (rastreável).</div>
 
-            {rvLoading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
+            {rvLoading ? <div style={{ padding: 30, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
             : (rv?.lista?.length ?? 0) === 0 ? (
-              <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-                <div style={{ fontSize: 34, marginBottom: 8 }}>🚚</div>
-                <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Nenhum motorista no plano ainda</div>
-                <div style={{ fontSize: 12.5, color: MUT, maxWidth: 520, margin: '0 auto' }}>
+              <div style={{ background: WHITE, border: `1px dashed ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+                <div style={{ marginBottom: 8, color: MUT }}><Truck size={34} aria-hidden /></div>
+                <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, marginBottom: 4 }}>Nenhum motorista no plano ainda</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, maxWidth: 520, margin: '0 auto' }}>
                   Clique em <strong>Participantes</strong> para incluir os motoristas/ajudantes no plano. Depois use
                   <strong> Lançar dia</strong> para registrar entregas e infrações — os dias e horas vêm do ponto automático.
                 </div>
@@ -399,22 +408,22 @@ export function RhHubView() {
                     { l: 'Sem infração', v: `${rv!.kpis.sem_infracao}/${rv!.kpis.no_plano}`, aj: 'rh.painel.rv_kpi_sem_infracao' },
                     ...(rv!.pode_salario ? [{ l: 'Variável do mês', v: brl(rv!.kpis.variavel_mes), aj: 'rh.painel.rv_kpi_variavel_mes' }] : []),
                   ].map((k, i) => (
-                    <div key={i} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
-                      <div style={{ fontSize: 10.5, color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{k.l}<AjudaCampo chave={k.aj} rota={ROTA} /></div>
-                      <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>{k.v}</div>
+                    <div key={i} style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 12, padding: '12px 14px' }}>
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.5 }}>{k.l}<AjudaCampo chave={k.aj} rota={ROTA} /></div>
+                      <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, marginTop: 2 }}>{k.v}</div>
                     </div>
                   ))}
                 </div>
-                {!rv!.pode_salario && <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
+                {!rv!.pode_salario && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} aria-hidden /> Valores ocultos — visíveis só para o perfil de RH (LGPD).</div>}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
                   {rv!.lista.map((r) => (
-                    <div key={r.funcionario_id} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 700 }}>{nomes[r.funcionario_id] ?? '—'}</div>
-                      <div style={{ fontSize: 11, color: MUT, marginBottom: 8 }}>{r.cargo ?? '—'} · {r.perfil}/{r.faixa} · {r.dias} dia(s) · {r.entregas} entrega(s){!r.sem_infracao ? ' · ⚠ infração' : ''}</div>
+                    <div key={r.funcionario_id} style={{ background: WHITE, border: `1px solid ${LINE}`, borderRadius: 12, padding: 14 }}>
+                      <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}>{nomes[r.funcionario_id] ?? '—'}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginBottom: 8 }}>{r.cargo ?? '—'} · {r.perfil}/{r.faixa} · {r.dias} dia(s) · {r.entregas} entrega(s){!r.sem_infracao ? ' · ⚠ infração' : ''}</div>
                       {rv!.pode_salario ? (
                         <>
-                          {r.salario_base === 0 && <div style={{ fontSize: 11, color: RED, marginBottom: 6, fontWeight: 600 }}>⚠ Salário base não configurado no plano — cálculo incompleto.</div>}
-                          <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}><tbody>
+                          {r.salario_base === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED, marginBottom: 6, fontWeight: 600 }}>⚠ Salário base não configurado no plano — cálculo incompleto.</div>}
+                          <table style={{ width: '100%', fontSize: 'var(--ps-fs-xs, 12px)', borderCollapse: 'collapse' }}><tbody>
                             {[
                               { l: 'Salário base', tag: '📋', v: r.salario_base },
                               { l: 'Prêmio útil', tag: '📋', v: r.premio_util },
@@ -431,46 +440,46 @@ export function RhHubView() {
                                 <td style={{ textAlign: 'right', padding: '3px 0', fontWeight: 600, color: (r.ajuste_manual ?? 0) < 0 ? RED : GREEN }}>{(r.ajuste_manual ?? 0) >= 0 ? '+' : '−'}{brl(Math.abs(r.ajuste_manual as number))}</td></tr>
                             )}
                             <tr style={{ borderTop: `1px solid ${LINE}` }}><td style={{ fontWeight: 700, padding: '5px 0' }}>Variável</td><td style={{ textAlign: 'right', fontWeight: 700, color: GOLD }}>{brl(r.variavel_total)}</td></tr>
-                            <tr><td style={{ color: MUT, padding: '2px 0', fontSize: 11 }}>Bruto (c/ base+prêmio)</td><td style={{ textAlign: 'right', padding: '2px 0', fontSize: 11, color: MUT }}>{brl(r.bruto_total)}</td></tr>
-                            {!!r.encargos_valor && <tr><td style={{ color: MUT, padding: '2px 0', fontSize: 11 }}>Encargos ({Number(r.encargos_pct ?? 0).toLocaleString('pt-BR')}%) · sobre base+HE</td><td style={{ textAlign: 'right', padding: '2px 0', fontSize: 11, color: MUT }}>{brl(r.encargos_valor)}</td></tr>}
+                            <tr><td style={{ color: MUT, padding: '2px 0', fontSize: 'var(--ps-fs-xs, 12px)' }}>Bruto (c/ base+prêmio)</td><td style={{ textAlign: 'right', padding: '2px 0', fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{brl(r.bruto_total)}</td></tr>
+                            {!!r.encargos_valor && <tr><td style={{ color: MUT, padding: '2px 0', fontSize: 'var(--ps-fs-xs, 12px)' }}>Encargos ({Number(r.encargos_pct ?? 0).toLocaleString('pt-BR')}%) · sobre base+HE</td><td style={{ textAlign: 'right', padding: '2px 0', fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{brl(r.encargos_valor)}</td></tr>}
                             <tr style={{ borderTop: `1px solid ${LINE}` }}><td style={{ fontWeight: 700, padding: '5px 0', color: ESP }}>Custo total (empresa)</td><td style={{ textAlign: 'right', fontWeight: 700, color: ESP }}>{brl(r.custo_total)}</td></tr>
                           </tbody></table>
                           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
-                            <label style={{ fontSize: 10.5, color: MUT }}>Salário base ✍<AjudaCampo chave="rh.painel.part_salario_base" rota={ROTA} /><br />
+                            <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Salário base ✍<AjudaCampo chave="rh.painel.part_salario_base" rota={ROTA} /><br />
                               <input inputMode="decimal" value={salarioEdit[r.funcionario_id] ?? (r.salario_base != null ? String(r.salario_base) : '')} disabled={compFechada}
                                 onChange={(e) => setSalarioEdit((p) => ({ ...p, [r.funcionario_id]: e.target.value.replace(/[^\d.,]/g, '') }))}
-                                style={{ width: 90, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff' }} /></label>
-                            <label style={{ fontSize: 10.5, color: MUT }}>% encargos ✍<AjudaCampo chave="rh.painel.part_encargos_pct" rota={ROTA} /><br />
+                                style={{ width: 90, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE }} /></label>
+                            <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>% encargos ✍<AjudaCampo chave="rh.painel.part_encargos_pct" rota={ROTA} /><br />
                               <input inputMode="decimal" value={encargosEdit[r.funcionario_id] ?? (r.encargos_pct != null ? String(r.encargos_pct) : '')} disabled={compFechada}
                                 onChange={(e) => setEncargosEdit((p) => ({ ...p, [r.funcionario_id]: e.target.value.replace(/[^\d.,]/g, '') }))}
-                                style={{ width: 70, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff' }} /></label>
-                            <label style={{ fontSize: 10.5, color: MUT }}>Diária R$/dia ✍<AjudaCampo chave="rh.painel.part_diaria_dia" rota={ROTA} /><br />
+                                style={{ width: 70, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE }} /></label>
+                            <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Diária R$/dia ✍<AjudaCampo chave="rh.painel.part_diaria_dia" rota={ROTA} /><br />
                               <input inputMode="decimal" value={diariaEdit[r.funcionario_id] ?? (r.diaria_valor_dia != null ? String(r.diaria_valor_dia) : '')} disabled={compFechada}
                                 onChange={(e) => setDiariaEdit((p) => ({ ...p, [r.funcionario_id]: e.target.value.replace(/[^\d.,]/g, '') }))}
-                                style={{ width: 78, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff' }} /></label>
-                            <label style={{ fontSize: 10.5, color: MUT }}>Diária total (manual)<AjudaCampo chave="rh.painel.part_diaria_total" rota={ROTA} /><br />
+                                style={{ width: 78, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE }} /></label>
+                            <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Diária total (manual)<AjudaCampo chave="rh.painel.part_diaria_total" rota={ROTA} /><br />
                               <input inputMode="decimal" placeholder="auto" value={diariaTotalEdit[r.funcionario_id] ?? ''} disabled={compFechada}
                                 onChange={(e) => setDiariaTotalEdit((p) => ({ ...p, [r.funcionario_id]: e.target.value.replace(/[^\d.,]/g, '') }))}
-                                style={{ width: 84, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff' }} /></label>
-                            {!compFechada && <button onClick={() => void salvarValoresParticipante(r.funcionario_id)} disabled={savingValores === r.funcionario_id} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 5, padding: '5px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{savingValores === r.funcionario_id ? '…' : 'ok'}</button>}
+                                style={{ width: 84, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE }} /></label>
+                            {!compFechada && <button onClick={() => void salvarValoresParticipante(r.funcionario_id)} disabled={savingValores === r.funcionario_id} style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 5, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>{savingValores === r.funcionario_id ? '…' : 'ok'}</button>}
                           </div>
-                          <div style={{ fontSize: 10, color: MUT, marginTop: 2 }}>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>
                             Diária: {r.diaria_origem === 'manual' ? 'total manual (ignora dias)' : `${brl(r.diaria_valor_dia)}/dia × ${r.dias} dias = ${brl(r.diaria)}`} · deixe a diária total vazia pra usar dias×valor</div>
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 11, color: MUT }}>Entregas do mês:</span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Entregas do mês:</span>
                             <AjudaCampo chave="rh.painel.part_entregas_mes" rota={ROTA} />
                             <input inputMode="numeric" value={entregasEdit[r.funcionario_id] ?? String(r.entregas)} disabled={compFechada}
                               onChange={(e) => setEntregasEdit((prev) => ({ ...prev, [r.funcionario_id]: e.target.value.replace(/\D/g, '') }))}
-                              style={{ width: 72, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff' }} />
-                            {!compFechada && <button onClick={() => void salvarEntregasMes(r.funcionario_id)} disabled={savingEntregas === r.funcionario_id} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 5, padding: '4px 9px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{savingEntregas === r.funcionario_id ? '…' : 'ok'}</button>}
-                            <span style={{ fontSize: 10, color: MUT }} title={r.entregas_origem === 'mensal' ? 'total digitado do mês' : 'somado dos lançamentos diários'}>{r.entregas_origem === 'mensal' ? '✍ total do mês' : '⏱ somado dos dias'}</span>
+                              style={{ width: 72, border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE }} />
+                            {!compFechada && <button onClick={() => void salvarEntregasMes(r.funcionario_id)} disabled={savingEntregas === r.funcionario_id} style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 5, padding: '4px 9px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>{savingEntregas === r.funcionario_id ? '…' : 'ok'}</button>}
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }} title={r.entregas_origem === 'mensal' ? 'total digitado do mês' : 'somado dos lançamentos diários'}>{r.entregas_origem === 'mensal' ? '✍ total do mês' : '⏱ somado dos dias'}</span>
                           </div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                            <span style={{ fontSize: 10, color: MUT }}>📋 plano · ⏱ ponto · ✍ manual</span>
-                            {!compFechada && <button onClick={() => setAjusteFor({ funcionario_id: r.funcionario_id, nome: nomes[r.funcionario_id] ?? '—' })} style={{ background: '#fff', border: `0.5px solid ${GOLD}`, color: ESP, borderRadius: 6, padding: '4px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>+ Ajuste</button>}
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>📋 plano · ⏱ ponto · ✍ manual</span>
+                            {!compFechada && <button onClick={() => setAjusteFor({ funcionario_id: r.funcionario_id, nome: nomes[r.funcionario_id] ?? '—' })} style={{ background: WHITE, border: `0.5px solid ${GOLD}`, color: ESP, borderRadius: 6, padding: '4px 10px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Ajuste</button>}
                           </div>
                         </>
-                      ) : <div style={{ fontSize: 11.5, color: MUT }}>Valores ocultos (LGPD).</div>}
+                      ) : <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Valores ocultos (LGPD).</div>}
                     </div>
                   ))}
                 </div>
@@ -568,44 +577,44 @@ function LancarDiaModal({ empresa, competencia, competenciaFechada, onClose, onS
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 12px', zIndex: 60, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 560 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
-          <div style={{ color: GOLD, fontWeight: 700, fontSize: 15 }}>📝 Lançar dia</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <div style={{ color: GOLD, fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>📝 Lançar dia</div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 'var(--ps-fs-lg, 20px)' }}>✕</button>
         </div>
         <div style={{ padding: 16 }}>
-          <label style={{ fontSize: 12, color: MUT }}>Data <AjudaCampo chave="rh.painel.lancardia_data" rota={ROTA} /><input type="date" value={data} onChange={(e) => setData(e.target.value)} style={{ marginLeft: 6, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', color: ESP, background: '#fff' }} /></label>
-          {dataFechada && <div style={{ marginTop: 8, fontSize: 12, color: RED, fontWeight: 600 }}>🔒 A competência {competencia} está fechada (enviada à folha) — não dá para lançar neste mês.</div>}
-          {msg && <div style={{ marginTop: 8, fontSize: 12, color: msg.startsWith('Erro') ? RED : GREEN }}>{msg}</div>}
+          <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Data <AjudaCampo chave="rh.painel.lancardia_data" rota={ROTA} /><input type="date" value={data} onChange={(e) => setData(e.target.value)} style={{ marginLeft: 6, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', color: ESP, background: WHITE }} /></label>
+          {dataFechada && <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: RED, fontWeight: 600 }}>🔒 A competência {competencia} está fechada (enviada à folha) — não dá para lançar neste mês.</div>}
+          {msg && <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: msg.startsWith('Erro') ? RED : GREEN }}>{msg}</div>}
           {loading ? <div style={{ padding: 20, textAlign: 'center', color: MUT }}>Carregando…</div>
-          : rows.length === 0 ? <div style={{ padding: 20, textAlign: 'center', color: MUT, fontSize: 12.5 }}>Nenhum participante no plano. Inclua em “Participantes”.</div>
+          : rows.length === 0 ? <div style={{ padding: 20, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-xs, 12px)' }}>Nenhum participante no plano. Inclua em “Participantes”.</div>
           : (
             <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {rows.map((r, idx) => (
-                <div key={r.funcionario_id} style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>{r.nome}</div>
+                <div key={r.funcionario_id} style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, marginBottom: 6 }}>{r.nome}</div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                     <AjudaCampo chave="rh.painel.lancardia_entregas" rota={ROTA} />
-                    <input inputMode="numeric" placeholder="entregas" value={r.entregas} onChange={(e) => setRows((rs) => rs.map((x, i) => i === idx ? { ...x, entregas: e.target.value.replace(/\D/g, '') } : x))} style={{ width: 90, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', fontSize: 12.5, color: ESP, background: '#fff' }} />
-                    <label style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <input inputMode="numeric" placeholder="entregas" value={r.entregas} onChange={(e) => setRows((rs) => rs.map((x, i) => i === idx ? { ...x, entregas: e.target.value.replace(/\D/g, '') } : x))} style={{ width: 90, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }} />
+                    <label style={{ fontSize: 'var(--ps-fs-xs, 12px)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <input type="checkbox" checked={r.infracao} onChange={(e) => setRows((rs) => rs.map((x, i) => i === idx ? { ...x, infracao: e.target.checked } : x))} /> infração<AjudaCampo chave="rh.painel.lancardia_infracao" rota={ROTA} />
                     </label>
                     {r.infracao && (
-                      <select value={r.tipo} onChange={(e) => setRows((rs) => rs.map((x, i) => i === idx ? { ...x, tipo: e.target.value } : x))} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '5px 6px', fontSize: 12, color: ESP, background: '#fff' }}>
+                      <select value={r.tipo} onChange={(e) => setRows((rs) => rs.map((x, i) => i === idx ? { ...x, tipo: e.target.value } : x))} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '5px 6px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }}>
                         <option value="registrada">registrada</option><option value="verbal">verbal</option>
                       </select>
                     )}
                     <AjudaCampo chave="rh.painel.lancardia_tipo_infracao" rota={ROTA} />
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                       {r.lancId && !dataFechada && (
-                        <button onClick={() => void excluir(r)} disabled={busy === r.funcionario_id} title="Excluir lançamento deste dia" style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>🗑</button>
+                        <button onClick={() => void excluir(r)} disabled={busy === r.funcionario_id} title="Excluir lançamento deste dia" style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>🗑</button>
                       )}
-                      <button onClick={() => void salvar(r)} disabled={busy === r.funcionario_id || dataFechada} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: dataFechada ? 'not-allowed' : 'pointer', opacity: dataFechada ? 0.5 : 1 }}>{busy === r.funcionario_id ? '…' : r.lancId ? 'Atualizar' : 'Salvar'}</button>
+                      <button onClick={() => void salvar(r)} disabled={busy === r.funcionario_id || dataFechada} style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 6, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: dataFechada ? 'not-allowed' : 'pointer', opacity: dataFechada ? 0.5 : 1 }}>{busy === r.funcionario_id ? '…' : r.lancId ? 'Atualizar' : 'Salvar'}</button>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
           )}
-          <div style={{ fontSize: 10.5, color: MUT, marginTop: 10 }}>Só a infração <strong>registrada</strong> zera o bônus. Dias e horas extras vêm do ponto — aqui só entregas e infração.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 10 }}>Só a infração <strong>registrada</strong> zera o bônus. Dias e horas extras vêm do ponto — aqui só entregas e infração.</div>
         </div>
       </div>
     </div>
@@ -705,29 +714,29 @@ function ParticipantesModal({ empresa, podeSalario, compFechada, onClose, onChan
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 12px', zIndex: 60, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 560 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
-          <div style={{ color: GOLD, fontWeight: 700, fontSize: 15 }}>👥 Participantes e planos</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <div style={{ color: GOLD, fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>👥 Participantes e planos</div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 'var(--ps-fs-lg, 20px)' }}>✕</button>
         </div>
         <div style={{ padding: 16 }}>
           {podeSalario && planos.length > 0 && (
             <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>Valores dos planos (perfil × faixa){compFechada ? ' · 🔒 fechada (leitura)' : ''}</div>
-              {planoMsg && <div style={{ fontSize: 12, color: planoMsg.startsWith('✔') ? GREEN : RED, marginBottom: 8 }}>{planoMsg}</div>}
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, marginBottom: 6 }}>Valores dos planos (perfil × faixa){compFechada ? ' · 🔒 fechada (leitura)' : ''}</div>
+              {planoMsg && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: planoMsg.startsWith('✔') ? GREEN : RED, marginBottom: 8 }}>{planoMsg}</div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {planos.map((p) => { const e = planosEdit[p.id] ?? p; return (
-                  <div key={p.id} style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 10 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: GOLD, marginBottom: 6 }}>{p.perfil} / {p.faixa}{(e.salario_base ?? 0) === 0 ? ' · ⚠ salário base 0' : ''}</div>
+                  <div key={p.id} style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: 10 }}>
+                    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GOLD, marginBottom: 6 }}>{p.perfil} / {p.faixa}{(e.salario_base ?? 0) === 0 ? ' · ⚠ salário base 0' : ''}</div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
                       {PLANO_CAMPOS.map((c) => (
-                        <label key={String(c.k)} style={{ fontSize: 10.5, color: MUT }}>{c.l}<AjudaCampo chave="rh.painel.plano_valor_campo" rota={ROTA} />
+                        <label key={String(c.k)} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{c.l}<AjudaCampo chave="rh.painel.plano_valor_campo" rota={ROTA} />
                           <input type="number" step={c.tipo === 'moeda' ? '0.01' : c.tipo === 'pct' ? '0.001' : '1'} value={(e[c.k] ?? '') as number | string} disabled={compFechada}
                             onChange={(ev) => setPlanoField(p.id, c.k, ev.target.value)}
-                            style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '5px 7px', fontSize: 12, color: ESP, background: compFechada ? '#F3ECE0' : '#fff', marginTop: 2 }} />
+                            style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 5, padding: '5px 7px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: compFechada ? CAMPOLOCK : WHITE, marginTop: 2 }} />
                         </label>
                       ))}
                     </div>
                     {!compFechada && (
-                      <button onClick={() => void salvarPlano(e)} disabled={savingPlano === p.id} style={{ marginTop: 8, background: GOLD, color: '#fff', border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{savingPlano === p.id ? 'Salvando…' : 'Salvar plano'}</button>
+                      <button onClick={() => void salvarPlano(e)} disabled={savingPlano === p.id} style={{ marginTop: 8, background: GOLD, color: WHITE, border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>{savingPlano === p.id ? 'Salvando…' : 'Salvar plano'}</button>
                     )}
                   </div>
                 )})}
@@ -736,31 +745,31 @@ function ParticipantesModal({ empresa, podeSalario, compFechada, onClose, onChan
             </div>
           )}
           {planos.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: RED }}>Nenhum plano visível (precisa de perfil RH/sócio para gerenciar o plano — LGPD).</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED }}>Nenhum plano visível (precisa de perfil RH/sócio para gerenciar o plano — LGPD).</div>
           ) : (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
               <AjudaCampo chave="rh.painel.part_busca_func" rota={ROTA} />
-              <input value={buscaFunc} onChange={(e) => setBuscaFunc(e.target.value)} placeholder="Buscar por nome/cargo…" style={{ minWidth: 150, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff' }} />
+              <input value={buscaFunc} onChange={(e) => setBuscaFunc(e.target.value)} placeholder="Buscar por nome/cargo…" style={{ minWidth: 150, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }} />
               <AjudaCampo chave="rh.painel.part_sel_func" rota={ROTA} />
-              <select value={selFunc} onChange={(e) => setSelFunc(e.target.value)} style={{ flex: 1, minWidth: 180, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff' }}>
+              <select value={selFunc} onChange={(e) => setSelFunc(e.target.value)} style={{ flex: 1, minWidth: 180, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }}>
                 <option value="">Funcionário… ({funcsDisponiveis.length})</option>
                 {funcsDisponiveis.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.funcao ? ` · ${f.funcao}` : ''}</option>)}
               </select>
               <AjudaCampo chave="rh.painel.part_sel_plano" rota={ROTA} />
-              <select value={selPlano} onChange={(e) => setSelPlano(e.target.value)} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff' }}>
+              <select value={selPlano} onChange={(e) => setSelPlano(e.target.value)} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }}>
                 <option value="">Plano…</option>
                 {planos.map((p) => <option key={p.id} value={p.id}>{p.perfil}/{p.faixa}</option>)}
               </select>
-              <button onClick={() => void incluir()} disabled={busy} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>+ Incluir</button>
+              <button onClick={() => void incluir()} disabled={busy} style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Incluir</button>
             </div>
           )}
-          {msg && <div style={{ fontSize: 12, color: msg.startsWith('Erro') ? RED : GREEN, marginBottom: 8 }}>{msg}</div>}
+          {msg && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: msg.startsWith('Erro') ? RED : GREEN, marginBottom: 8 }}>{msg}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {participantes.length === 0 ? <div style={{ fontSize: 12.5, color: MUT, padding: 8 }}>Nenhum participante ainda.</div>
+            {participantes.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, padding: 8 }}>Nenhum participante ainda.</div>
             : participantes.map((p) => (
-              <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-                <div style={{ fontSize: 12.5 }}><strong>{p.nome}</strong> <span style={{ color: MUT }}>· {planoLabel(p.plano_id)}</span></div>
-                <button onClick={() => void remover(p.id)} disabled={busy} style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '4px 10px', fontSize: 11.5, cursor: 'pointer' }}>remover</button>
+              <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)' }}><strong>{p.nome}</strong> <span style={{ color: MUT }}>· {planoLabel(p.plano_id)}</span></div>
+                <button onClick={() => void remover(p.id)} disabled={busy} style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '4px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>remover</button>
               </div>
             ))}
           </div>
@@ -814,35 +823,35 @@ function AjusteModal({ empresa, competencia, funcionarioId, nome, onClose, onCha
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 12px', zIndex: 70, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 480 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
-          <div style={{ color: GOLD, fontWeight: 700, fontSize: 14 }}>✍ Ajuste · {nome} · {competencia}</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <div style={{ color: GOLD, fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>✍ Ajuste · {nome} · {competencia}</div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 'var(--ps-fs-lg, 20px)' }}>✕</button>
         </div>
         <div style={{ padding: 16 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <AjudaCampo chave="rh.painel.ajuste_tipo" rota={ROTA} />
-            <select value={tipo} onChange={(e) => setTipo(e.target.value as 'adicional' | 'desconto')} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff' }}>
+            <select value={tipo} onChange={(e) => setTipo(e.target.value as 'adicional' | 'desconto')} style={{ border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }}>
               <option value="adicional">Adicional (+)</option><option value="desconto">Desconto (−)</option>
             </select>
             {/* #6874 — valor do ajuste com máscara R$ ao digitar; parseNumBR (salvar) já interpreta "R$ 1.500,00" */}
-            <CampoMoeda placeholder="valor R$" value={valor} onChange={setValor} style={{ width: 110, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff' }} />
+            <CampoMoeda placeholder="valor R$" value={valor} onChange={setValor} style={{ width: 110, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE }} />
           </div>
           <AjudaCampo chave="rh.painel.ajuste_motivo" rota={ROTA} />
-          <input placeholder="motivo (obrigatório)" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} style={{ width: '100%', marginTop: 8, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 12.5, color: ESP, background: '#fff', boxSizing: 'border-box' }} />
-          <button onClick={() => void salvar()} disabled={busy} style={{ marginTop: 8, background: GOLD, color: '#fff', border: 'none', borderRadius: 6, padding: '7px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>+ Lançar ajuste</button>
-          {msg && <div style={{ fontSize: 12, color: msg.startsWith('✔') ? GREEN : RED, marginTop: 8 }}>{msg}</div>}
+          <input placeholder="motivo (obrigatório)" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} style={{ width: '100%', marginTop: 8, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '7px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: WHITE, boxSizing: 'border-box' }} />
+          <button onClick={() => void salvar()} disabled={busy} style={{ marginTop: 8, background: GOLD, color: WHITE, border: 'none', borderRadius: 6, padding: '7px 14px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Lançar ajuste</button>
+          {msg && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: msg.startsWith('✔') ? GREEN : RED, marginTop: 8 }}>{msg}</div>}
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {lista.length === 0 ? <div style={{ fontSize: 12, color: MUT }}>Nenhum ajuste nesta competência.</div>
+            {lista.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Nenhum ajuste nesta competência.</div>
             : lista.map((a) => (
-              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
-                <div style={{ fontSize: 12 }}>
+              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '8px 10px' }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)' }}>
                   <strong style={{ color: a.tipo === 'desconto' ? RED : GREEN }}>{a.tipo === 'desconto' ? '−' : '+'}{brl(a.valor)}</strong>
                   <span style={{ color: MUT }}> · {a.motivo}</span>
                 </div>
-                <button onClick={() => void excluir(a.id)} disabled={busy} style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '3px 9px', fontSize: 11, cursor: 'pointer' }}>🗑</button>
+                <button onClick={() => void excluir(a.id)} disabled={busy} style={{ background: 'transparent', border: `0.5px solid ${RED}`, color: RED, borderRadius: 6, padding: '3px 9px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>🗑</button>
               </div>
             ))}
           </div>
-          <div style={{ fontSize: 10.5, color: MUT, marginTop: 10 }}>O ajuste entra na Variável e no valor da conta a pagar ao fechar. Bloqueado após o fechamento.</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 10 }}>O ajuste entra na Variável e no valor da conta a pagar ao fechar. Bloqueado após o fechamento.</div>
         </div>
       </div>
     </div>
