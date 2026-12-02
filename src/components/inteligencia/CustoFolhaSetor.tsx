@@ -8,16 +8,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import SeloFrescor from '@/components/comum/SeloFrescor'
 import { supabase } from '@/lib/supabase'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const CREAM = '#F2EBDF'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const NEU = '#B9A88C'          // neutro (SEM SETOR / pró-labore) — não é semáforo
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const CREAM = 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))' // trilho da barra (cream claro)
+const LINE = 'var(--ps-borda)'
+const MUT = 'var(--ps-texto-suave)'
+const NEU = 'var(--ps-texto-suave)'    // neutro (SEM SETOR / pró-labore) — não é semáforo
+const WHITE = 'var(--ps-superficie)'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const inp: React.CSSProperties = { padding: '8px 11px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF' }
+const inp: React.CSSProperties = { padding: '8px 11px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura) 25%, transparent)', borderRadius: 6, fontSize: 13, color: ESP, background: WHITE }
 const compLabel = (iso: string) => { const [y, m] = iso.slice(0, 7).split('-'); return `${m}/${y}` }
 
 type LinhaCusto = { setor: string; colaboradores: number; custo_total: number; remuneracao_base: number; pct: number }
@@ -69,7 +71,7 @@ export default function CustoFolhaSetor({ companyId }: { companyId: string | nul
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       {/* ═══ Card A · Custo de Folha por Setor ═══ */}
-      <section style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
+      <section style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
           <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>💵 Custo de Folha por Setor</span>
           {comp && <SeloFrescor icone="🧾" fonte="folha" competencia={comp} />}
@@ -84,7 +86,7 @@ export default function CustoFolhaSetor({ companyId }: { companyId: string | nul
         {loading ? (
           <div style={{ padding: 36, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
         ) : erro ? (
-          <div style={{ fontSize: 13, color: '#B23B3B' }}>Não foi possível carregar: {erro}</div>
+          <div style={{ fontSize: 13, color: 'var(--ps-vermelho)' }}>Não foi possível carregar: {erro}</div>
         ) : !custo || custo.length === 0 ? (
           <div style={{ padding: 36, textAlign: 'center', color: MUT, fontSize: 13, border: `1px dashed ${LINE}`, borderRadius: 10 }}>Sem folha para a competência.</div>
         ) : (
@@ -115,7 +117,7 @@ export default function CustoFolhaSetor({ companyId }: { companyId: string | nul
       </section>
 
       {/* ═══ Card B · Turnover ═══ */}
-      <section style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
+      <section style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
           <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>🔄 Turnover</span>
           <SeloFrescor icone="👥" fonte="ind_pessoa" temDados={turnover.length > 0} semDadosTexto="sem base de desligamento" dataAte={turnover.length ? turnover[turnover.length - 1].competencia : null} />

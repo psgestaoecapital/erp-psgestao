@@ -28,7 +28,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* GATE LGPD (P0): restaura a chamada que sumiu no #126. Redireciona pra ROTA /aceite
           quem está pendente na versão vigente — nunca modal no root (evita a causa do #126). */}
       <Suspense fallback={null}><ConsentGuard /></Suspense>
-      <div className="min-h-screen bg-[#FAF7F2]">
+      {/* RD-106 · PP1 causa2 (fundo único): o casco do dashboard lê o token --ps-fundo (branco por padrão)
+          em vez do bege cravado #FAF7F2, para a tela ser uma superfície só — sem borda/topo bege em volta
+          do cartão branco do PaginaPremium. Fallback #FFFFFF garante o fundo antes do ThemeApplier publicar. */}
+      <div className="min-h-screen" style={{ background: 'var(--ps-fundo, #FFFFFF)' }}>
         <Sidebar />
         <div className="md:ml-[220px] min-h-screen flex flex-col">
           <TopNav />

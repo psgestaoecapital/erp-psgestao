@@ -15,7 +15,8 @@ import ContratoFeeModal from './ContratoFeeModal'
 import { SeloContratoSemAnexoChip } from './SeloContratoSemAnexo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const C = { espresso: '#3D2314', espressoM: '#6B5D4F', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF' }
+// RD-106: chrome por tokens do design system (var(--ps-*)), sem hex cravado.
+const C = { espresso: 'var(--ps-estrutura)', espressoM: 'var(--ps-texto-suave)', cream: 'var(--ps-fundo)', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', white: 'var(--ps-superficie)' }
 const CICLO = ['solicitado', 'em_elaboracao', 'aguardando_info', 'em_revisao', 'aguardando_aprovacao']
 const STATUS_LABEL: Record<string, string> = {
   solicitado: 'Solicitado', em_elaboracao: 'Em elaboração', aguardando_info: 'Aguardando info',
@@ -151,7 +152,7 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        <div style={{ display: 'flex', gap: 6, background: '#F0ECE3', borderRadius: 8, padding: 4, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, background: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', borderRadius: 8, padding: 4, flexWrap: 'wrap' }}>
           <TabBtn active={aba === 'elaborar'} onClick={() => setAba('elaborar')} label="Contratos para elaborar" count={elaborar.length} />
           <TabBtn active={aba === 'aguardando'} onClick={() => setAba('aguardando')} label="Pedidos aguardando o financeiro" count={aguardando.length} />
           <TabBtn active={aba === 'minhas'} onClick={() => setAba('minhas')} label="Minhas solicitações" count={minhas.length} />
@@ -224,7 +225,7 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
 
       {companyId && !loading && aba === 'sem_fin' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12, color: C.espresso, background: '#FBF3DE', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '8px 12px' }}>
+          <div style={{ fontSize: 12, color: C.espresso, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '8px 12px' }}>
             Contratos ATIVADOS por quem pediu, sem passar pelo financeiro. “Provável” = pedido antigo sem registro de quem ativou (solicitado → ativo em menos de 30 min).
           </div>
           {semFin.map((a) => (
@@ -239,7 +240,7 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
                   {a.ativado_em ? ` em ${new Date(a.ativado_em).toLocaleDateString('pt-BR')}` : ''}
                 </div>
               </div>
-              <span style={{ fontSize: 11, fontWeight: 700, color: C.white, background: a.confianca === 'confirmado' ? '#A32D2D' : C.gold, padding: '3px 10px', borderRadius: 12, whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: C.white, background: a.confianca === 'confirmado' ? 'var(--ps-vermelho)' : C.gold, padding: '3px 10px', borderRadius: 12, whiteSpace: 'nowrap' }}>
                 {a.confianca === 'confirmado' ? 'confirmado' : 'provável'}
               </span>
             </button>
@@ -301,7 +302,7 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
 
 function TabBtn({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
   return (
-    <button type="button" onClick={onClick} style={{ minHeight: 34, padding: '0 12px', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? '#FFFFFF' : 'transparent', color: active ? '#3D2314' : '#6B5D4F', boxShadow: active ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }}>
+    <button type="button" onClick={onClick} style={{ minHeight: 34, padding: '0 12px', border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? C.white : 'transparent', color: active ? C.espresso : C.espressoM, boxShadow: active ? '0 1px 3px color-mix(in srgb, var(--ps-estrutura) 8%, transparent)' : 'none' }}>
       {label} <span style={{ opacity: 0.7 }}>({count})</span>
     </button>
   )

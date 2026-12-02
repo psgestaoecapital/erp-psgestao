@@ -15,6 +15,8 @@ export const TIPOS: Array<{ value: TipoConta; label: string; icone: string; cor:
   { value: 'financeiro',   label: 'Financeiro',   icone: '🏦', cor: '#3B82F6' },
   { value: 'investimento', label: 'Investimento', icone: '📊', cor: '#8B5CF6' },
 ]
+// Nota RD-106: TIPOS.cor/icone é paleta+ícone CATEGÓRICOS compartilhados com PlanoContasList
+// (string usada em label e texto); migração emoji→lucide é tarefa cross-file própria. O chrome abaixo usa tokens.
 
 const GRUPOS_POR_TIPO: Record<TipoConta, Array<{ value: string; label: string }>> = {
   receita: [
@@ -93,11 +95,11 @@ interface Props {
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '8px 12px',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  border: '0.5px solid var(--ps-borda)',
   borderRadius: 6,
   fontSize: 13,
-  color: '#3D2314',
-  background: '#FFFFFF',
+  color: 'var(--ps-estrutura)',
+  background: 'var(--ps-superficie)',
   boxSizing: 'border-box',
 }
 
@@ -172,20 +174,20 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}
+      style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ background: '#FAF7F2', borderRadius: 12, maxWidth: 540, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
+        style={{ background: 'var(--ps-fundo)', borderRadius: 12, maxWidth: 540, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}
       >
-        <div style={{ background: '#3D2314', color: '#FAF7F2', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0, zIndex: 1 }}>
+        <div style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-fundo)', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0, zIndex: 1 }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{conta?.id ? 'Editar' : 'Nova'} conta do plano</h2>
-          <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: '#FAF7F2', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
+          <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: 'var(--ps-fundo)', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
 
         <div style={{ padding: 24 }}>
           {erro && (
-            <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
+            <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', color: 'var(--ps-vermelho)', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
           )}
 
           <Campo label="Tipo *" ajuda="plano_contas.tipo">
@@ -204,8 +206,8 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
                       borderRadius: 6,
                       fontSize: 11,
                       cursor: 'pointer',
-                      background: ativo ? t.cor : '#FFFFFF',
-                      color: ativo ? '#FAF7F2' : '#3D2314',
+                      background: ativo ? t.cor : 'var(--ps-superficie)',
+                      color: ativo ? 'var(--ps-fundo)' : 'var(--ps-estrutura)',
                       border: `0.5px solid ${t.cor}`,
                       textTransform: 'uppercase',
                       fontWeight: 600,
@@ -261,12 +263,12 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
             </Campo>
           )}
 
-          <div style={{ background: 'rgba(200,148,26,0.08)', border: '0.5px solid rgba(200,148,26,0.3)', borderRadius: 8, padding: '12px 14px', marginBottom: 14 }}>
+          <div style={{ background: 'color-mix(in srgb, var(--ps-destaque) 8%, var(--ps-superficie))', border: '0.5px solid color-mix(in srgb, var(--ps-destaque) 30%, var(--ps-superficie))', borderRadius: 8, padding: '12px 14px', marginBottom: 14 }}>
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
-              <input type="checkbox" checked={isTotalizador} onChange={(e) => setIsTotalizador(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#C8941A', marginTop: 2 }} />
+              <input type="checkbox" checked={isTotalizador} onChange={(e) => setIsTotalizador(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--ps-destaque)', marginTop: 2 }} />
               <span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#3D2314' }}>Σ É linha totalizadora <AjudaCampo chave="plano_contas.totalizadora" rota={ROTA_AJUDA} /></span>
-                <small style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.6)', marginTop: 2 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura)' }}>Σ É linha totalizadora <AjudaCampo chave="plano_contas.totalizadora" rota={ROTA_AJUDA} /></span>
+                <small style={{ display: 'block', fontSize: 11, color: 'var(--ps-texto-suave)', marginTop: 2 }}>
                   Soma os filhos automaticamente · não recebe lançamentos diretos.
                 </small>
               </span>
@@ -278,7 +280,7 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
               type="button"
               onClick={onClose}
               disabled={salvando}
-              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}
+              style={{ background: 'transparent', color: 'var(--ps-estrutura)', border: '0.5px solid var(--ps-borda)', padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}
             >
               Cancelar
             </button>
@@ -286,7 +288,7 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
               type="button"
               onClick={handleSalvar}
               disabled={salvando}
-              style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}
+              style={{ background: 'var(--ps-destaque)', color: 'var(--ps-estrutura)', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}
             >
               {salvando ? 'Salvando...' : 'Salvar'}
             </button>
@@ -300,11 +302,11 @@ export default function PlanoContasForm({ companyId, conta, contasExistentes, on
 function Campo({ label, hint, ajuda, children }: { label: string; hint?: string; ajuda?: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
+      <label style={{ display: 'block', fontSize: 11, color: 'var(--ps-texto-suave)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
         {label}{ajuda && <> <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} /></>}
       </label>
       {children}
-      {hint && <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)', marginTop: 4 }}>{hint}</div>}
+      {hint && <div style={{ fontSize: 11, color: 'var(--ps-texto-suave)', marginTop: 4 }}>{hint}</div>}
     </div>
   )
 }

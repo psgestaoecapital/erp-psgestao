@@ -109,11 +109,14 @@ function statusFromRpc(s: string | null): SidebarStatus {
 // Labels amigaveis pra secoes que vem cruas da RPC (ex.: PM em 4 blocos).
 // Mantemos no front pra nao precisar de migration por cada apresentacao.
 const SECAO_LABEL_OVERRIDE: Record<string, string> = {
-  PM_COMERCIAL: '1 · Comercial & Entrada',
+  // P&M (CEO 29/11) — português correto: sem número, sem caixa alta, com acento. Estes códigos têm prefixo PM_
+  // (exclusivos da P&M), então o override pode ser global sem afetar outra vertical.
+  PM_COMERCIAL: 'Comercial',
   PM_BI: 'Inteligência BI',
-  PM_PRODUCAO: '2 · Produção & Controle',
-  PM_FINANCEIRO: '3 · Financeiro da Produção',
-  PM_INTELIGENCIA: '4 · Inteligência & IA',
+  PM_PRODUCAO: 'Produção',
+  PM_FINANCEIRO: 'Financeiro da produção',
+  PM_INTELIGENCIA: 'Inteligência',
+  PM_CONFIGURACAO: 'Configurações',
   // PS CRM (vertical crm): subgrupo → seção do menu
   CRM_PIPELINE: 'Vendas',
   CRM_CADASTROS: 'Cadastros',
@@ -174,6 +177,16 @@ const SECAO_LABEL_OVERRIDE: Record<string, string> = {
   PROJETOS_CONFIGURACAO: 'Configurações',
 }
 
+// P&M (CEO 29/11) — seções CRUAS que vêm com código GENÉRICO, compartilhado com outras verticais
+// (CADASTROS, FINANCEIRO, NOTAS_FISCAIS, ANALISES). Por isso o override é ESCOPADO só à área 'pm' —
+// aplicado em rpcRowsToModulos apenas quando areaSlug === 'pm' — para não mexer no rótulo de outra área.
+const SECAO_LABEL_OVERRIDE_PM: Record<string, string> = {
+  ANALISES: 'Relatórios',
+  CADASTROS: 'Cadastros',
+  FINANCEIRO: 'Financeiro',
+  NOTAS_FISCAIS: 'Notas fiscais',
+}
+
 function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, labelOverride?: Record<string, string>): SidebarModuleNode[] {
   // RPC ja vem ordenada (secao_ordem, ordem). Agrupar preservando a ordem
   // de aparicao da secao na lista (1a ocorrencia define a posicao).
@@ -182,7 +195,9 @@ function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, label
   for (const r of rows) {
     const secaoKey = r.secao ?? 'outros'
     const labelRaw = r.secao_label ?? r.secao ?? 'Outros'
-    const label = SECAO_LABEL_OVERRIDE[secaoKey] ?? SECAO_LABEL_OVERRIDE[labelRaw] ?? labelRaw
+    // P&M: override escopado (códigos genéricos) tem precedência, só na área 'pm'.
+    const pmOverride = areaSlug === 'pm' ? (SECAO_LABEL_OVERRIDE_PM[secaoKey] ?? SECAO_LABEL_OVERRIDE_PM[labelRaw]) : undefined
+    const label = pmOverride ?? SECAO_LABEL_OVERRIDE[secaoKey] ?? SECAO_LABEL_OVERRIDE[labelRaw] ?? labelRaw
     if (!grupos.has(secaoKey)) {
       grupos.set(secaoKey, { label, items: [] })
     }

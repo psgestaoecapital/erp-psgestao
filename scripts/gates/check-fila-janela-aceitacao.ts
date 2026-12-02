@@ -32,7 +32,7 @@ ok(/FILA_PRIORIDADE=\$\{FILA_PRIORIDADE:-'2100'\}/.test(sh) && /_hub=''; for hn 
 // o que NUNCA deixa de bloquear (dentro ou fora da janela): compilação (build-pr no Actions, CEO 10/11 — antes era o
 // preview da Vercel), guardas focados, autorização. A suíte 'gates' é INFORMATIVA (CEO 22/10): sai do bloqueio nas duas vias.
 ok(/\$1 == "build-pr"/.test(sh) && /esperar:compilação \(build-pr\)/.test(sh)
-  && /sem a autorização do revisor para o conteúdo atual/.test(sh)
+  && /sem a autorização do revisor nem OK de sócio para o conteúdo atual/.test(sh)
   && /\$1 != "gates"/.test(sh),
   'dentro da janela, compilação (build-pr)/MERGE AUTORIZADO continuam bloqueando e a suíte "gates" é informativa (CEO 22/10)')
 

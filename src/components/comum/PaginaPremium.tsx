@@ -46,7 +46,7 @@ export function PaginaPremium({
       style={{
         background: 'var(--ps-fundo, #FFFFFF)',
         color: 'var(--ps-texto, #2A1E16)',
-        fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans")',
+        fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif',
         minHeight: '100%',
       }}
     >
@@ -64,7 +64,7 @@ export function PaginaPremium({
             <div className="flex items-center gap-2">
               <h1
                 style={{
-                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
                   fontSize: 'var(--ps-fs-xl, 28px)',
                   fontWeight: 600,
                   color: 'var(--ps-texto, #2A1E16)',
