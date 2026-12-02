@@ -870,3 +870,34 @@ BEGIN
     RAISE NOTICE 'guarda sem_caixa aplicada em %', v_sig;
   END LOOP;
 END$$;
+
+-- ----------------------------------------------------------------------------
+-- (7) Ajuda RD-95 dos controles novos no front
+-- ----------------------------------------------------------------------------
+INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, vertical, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, status)
+VALUES
+ ('financeiro.receber.acao_antecipar', '/dashboard/financeiro/receber', 'Ações na linha', 'gestao_empresarial',
+  'Antecipar',
+  'Selecione um ou mais títulos a receber e clique em Antecipar: marca que o recebível foi antecipado no banco.',
+  'O título continua "a vencer" (e na inadimplência) com o selo Antecipado; quando o crédito entrar no extrato, você concilia como antecipação.',
+  'Antecipar as duplicatas de um borderô de uma vez.',
+  'Só vale para título aberto ou vencido, sem baixa. Título já pago/cancelado não entra.', 1, 'publicado'),
+ ('financeiro.receber.filtro_antecipado', '/dashboard/financeiro/receber', 'Filtros', 'gestao_empresarial',
+  'Antecipado',
+  'Liga o filtro para ver só os títulos marcados como antecipados.',
+  'Ajuda a acompanhar o que já foi antecipado no banco mas ainda não foi pago pelo cliente.',
+  'Filtrar os antecipados a vencer.',
+  'O selo some quando o cliente paga (o título vira pago).', 2, 'publicado'),
+ ('financeiro.receber.acao_desfazer_antecipacao', '/dashboard/financeiro/receber', 'Ações na linha', 'gestao_empresarial',
+  'Desfazer antecipação',
+  'Tira a marca de antecipado do título (só enquanto a antecipação não foi conciliada no banco).',
+  'Use se marcou por engano. Depois de conciliar o crédito, desfaça primeiro pela tela de Conciliação.',
+  'Desmarcar um título antecipado sem querer.',
+  'Se já conciliou o crédito, aqui não desmarca: desfaça a conciliação antes.', 3, 'publicado'),
+ ('financeiro.conciliacao.antecipacao', '/dashboard/financeiro/conciliacao/inbox', 'Conciliação · antecipação', 'financeiro',
+  'Conciliar como antecipação',
+  'Quando o crédito do extrato é a antecipação de títulos marcados, concilie assim: o "desconto" de cada título é a taxa de antecipação.',
+  'O título continua em aberto (sem baixa, sem valor pago) até o cliente pagar; o dinheiro do crédito entra no caixa uma vez.',
+  'Crédito de R$ 9.800 = título de R$ 10.000 com taxa de R$ 200.',
+  'Todos os títulos precisam estar marcados como antecipados antes.', 4, 'publicado')
+ON CONFLICT (chave) DO NOTHING;
