@@ -13,6 +13,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 import EmpresaNaoResolvida from '@/components/pm/EmpresaNaoResolvida'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const ROTA = '/dashboard/pm/produtividade-5x'
 const TEXTO = 'var(--ps-texto)'
@@ -104,14 +105,14 @@ export default function Produtividade5xPage() {
     const faturavel = linhas.reduce((s: number, l: Linha) => s + Number(l.horas_faturavel || 0), 0)
     const pctFat = horas > 0 ? (faturavel / horas) * 100 : null
     const base: KpiBloco[] = [
-      { rotulo: 'Pessoas', valor: num(linhas.length), apoio: 'com horas no período' },
-      { rotulo: 'Entregas concluídas', valor: num(entregas) },
-      { rotulo: 'Horas confirmadas', valor: num(horas, 1), apoio: 'no período' },
-      { rotulo: '% faturável', valor: pctFat === null ? '—' : `${num(pctFat, 1)}%`, apoio: 'horas faturáveis ÷ confirmadas' },
+      { rotulo: 'Pessoas', valor: num(linhas.length), apoio: 'com horas no período', ajudaChave: 'pm.prod5x.pessoas' },
+      { rotulo: 'Entregas concluídas', valor: num(entregas), ajudaChave: 'pm.prod5x.entregas' },
+      { rotulo: 'Horas confirmadas', valor: num(horas, 1), apoio: 'no período', ajudaChave: 'pm.prod5x.horas_confirmadas' },
+      { rotulo: '% faturável', valor: pctFat === null ? '—' : `${num(pctFat, 1)}%`, apoio: 'horas faturáveis ÷ confirmadas', ajudaChave: 'pm.prod5x.pct_faturavel' },
     ]
     if (podeVerCusto) {
       const custoTotal = linhas.reduce((s: number, l: Linha) => s + (l.custo_hora ? Number(l.custo_hora) * Number(l.horas_confirmadas || 0) : 0), 0)
-      base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real' })
+      base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real', ajudaChave: 'pm.prod5x.custo_folha' })
     }
     return base
   }, [linhas, podeVerCusto])
@@ -155,11 +156,22 @@ export default function Produtividade5xPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
               <thead>
                 <tr>
-                  {['Pessoa', 'Entregas', 'Horas confirmadas', '% faturável', 'Entregas/hora', ...(podeVerCusto ? ['Custo/hora'] : [])].map((h, i) => (
+                  {[
+                    { h: 'Pessoa', c: 'pm.prod5x.pessoas' },
+                    { h: 'Entregas', c: 'pm.prod5x.entregas' },
+                    { h: 'Horas confirmadas', c: 'pm.prod5x.horas_confirmadas' },
+                    { h: '% faturável', c: 'pm.prod5x.pct_faturavel' },
+                    { h: 'Entregas/hora', c: 'pm.prod5x.entregas_hora' },
+                    ...(podeVerCusto ? [{ h: 'Custo/hora', c: 'pm.prod5x.custo_hora' }] : []),
+                  ].map(({ h, c }, i) => (
                     <th key={h} style={{
                       textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
                       fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap', position: 'sticky', top: 0, background: SUPERF,
-                    }}>{h}</th>
+                    }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                        {h}<AjudaCampo chave={c} />
+                      </span>
+                    </th>
                   ))}
                 </tr>
               </thead>
