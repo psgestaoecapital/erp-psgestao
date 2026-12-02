@@ -13,6 +13,7 @@ import { COLUNAS_EQUIPE, carregarCustosEquipe, carregarSugestoesFolha, type Suge
 import { resumirPrevia, type PapelPrevia } from '@/lib/pm/papelAgencia'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CargaEquipe } from '@/components/pm/CargaEquipe'
+import { AusenciasEquipe } from '@/components/pm/AusenciasEquipe'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
@@ -20,6 +21,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { HabilidadesEquipe } from '@/components/pm/HabilidadesEquipe'
 import { Plus, Trash2, Check, Pencil } from 'lucide-react'
 
 const TEXTO = 'var(--ps-texto)'
@@ -195,12 +197,17 @@ export default function EquipePage() {
         ]} carregando={loading} />
       </div>
 
+      <HabilidadesEquipe empresa={empresa} />
+
       <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 14px' }}>
         &quot;Membros ativos&quot; conta a equipe cadastrada aqui. A &quot;Carga × capacidade&quot; abaixo pode listar
         pessoas com trabalho atribuído que ainda não estão na equipe — cadastre-as para definir o custo/hora e a margem.
       </p>
 
       <CargaEquipe empresa={empresa} versao={versao} />
+
+      <AusenciasEquipe empresa={empresa} />
+
 
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : membros.length === 0 ? (
