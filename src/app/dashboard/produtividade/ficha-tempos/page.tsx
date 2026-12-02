@@ -38,19 +38,17 @@ type Posto = {
   custo_hora: number | null; custo_hora_motivo: string | null; custo_kg: number | null
 }
 type Ficha = { ok: boolean; erro?: string; produto: Produto; origens: Origem[]; fluxo: { id: string; nome: string } | null; postos: Posto[] }
-type FluxoLivre = { id: string; nome: string; setor_id: string | null; direcao: string | null; produto_id: string | null }
-// mensagens do fn_prod_fluxo_salvar traduzidas (hoje o erro era engolido como genérico)
-const ERRO_FLUXO: Record<string, string> = {
-  nome_obrigatorio: 'O fluxo precisa de um nome.',
-  sem_acesso: 'Sem acesso a esta empresa.',
-  raia_nao_encontrada: 'Fluxo não encontrado — recarregue a tela.',
-  planta_de_outra_empresa: 'O fluxo é de outra planta.',
-  setor_de_outra_empresa: 'O setor do fluxo é de outra empresa.',
-  direcao_invalida: 'Direção do fluxo inválida.',
-  modo_invalido: 'Modo do fluxo inválido.',
-  contexto_incompleto: 'Faltam dados do fluxo (empresa, planta ou setor).',
+type FluxoLivre = { id: string; nome: string }
+type Cargo = { id: string; nome: string; funcao_mao_obra_id: string | null }
+type Funcao = { id: string; nome: string }
+type CodigoFamilia = { codigo: string; descricao: string | null }
+// mensagens do fn_prod_produto_ligar_fluxo traduzidas (a rota é gravada na estrutura; a raia segue compartilhada)
+const ERRO_LIGAR: Record<string, string> = {
+  sem_origem: 'Este produto ainda não tem origem (bola) cadastrada. Cadastre a origem em Rendimento antes de ligar a rota.',
+  produto_invalido: 'Produto inválido — recarregue a tela.',
+  fluxo_invalido: 'Fluxo não encontrado — recarregue a tela.',
 }
-const traduzErroFluxo = (e?: string | null) => (e ? (ERRO_FLUXO[e] ?? e) : 'Não foi possível ligar o fluxo ao produto.')
+const traduzErroLigar = (e?: string | null) => (e ? (ERRO_LIGAR[e] ?? e) : 'Não foi possível ligar a rota ao produto.')
 
 const brl = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 }))
 const n1 = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }))
@@ -73,6 +71,11 @@ export default function FichaTemposPage() {
   const [medirPosto, setMedirPosto] = useState<Posto | null>(null)
   const [fluxoParaLigar, setFluxoParaLigar] = useState('')
   const [fluxosLivres, setFluxosLivres] = useState<FluxoLivre[]>([])
+  const [cargos, setCargos] = useState<Cargo[]>([])
+  const [funcoes, setFuncoes] = useState<Funcao[]>([])
+  const [familia, setFamilia] = useState<CodigoFamilia[]>([])
+  const [rendimentoAberto, setRendimentoAberto] = useState(false)
+  const rendRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -110,31 +113,54 @@ export default function FichaTemposPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregarFicha() }, [carregarFicha])
 
-  // fluxos sem produto (para oferecer ligar quando o produto não tem rota)
+  // fluxos da planta (para oferecer ligar a rota quando o produto ainda não tem) — a raia segue compartilhada
   useEffect(() => {
     let vivo = true
     ;(async () => {
       if (!companyId || !plantId || !produto || ficha?.fluxo) { setFluxosLivres([]); return }
-      const { data } = await supabase.from('prod_fluxo').select('id, nome, setor_id, direcao, produto_id').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
+      const { data } = await supabase.from('prod_fluxo').select('id, nome').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
       if (vivo) setFluxosLivres((data as FluxoLivre[] | null) ?? [])
     })()
     return () => { vivo = false }
   }, [companyId, plantId, produto, ficha?.fluxo])
 
+  // cargos e funções do RH da planta (para escolher o cargo do posto e ligá-lo à função que tem o custo/hora)
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      if (!companyId || !plantId) { setCargos([]); setFuncoes([]); return }
+      const [cg, fn] = await Promise.all([
+        supabase.from('prod_cargo').select('id, nome, funcao_mao_obra_id').eq('company_id', companyId).eq('plant_id', plantId).eq('ativo', true).order('nome'),
+        supabase.from('erp_funcao_mao_obra').select('id, nome').eq('company_id', companyId).eq('ativo', true).order('nome'),
+      ])
+      if (!vivo) return
+      setCargos((cg.data as Cargo[] | null) ?? [])
+      setFuncoes((fn.data as Funcao[] | null) ?? [])
+    })()
+    return () => { vivo = false }
+  }, [companyId, plantId])
+
+  // família de códigos (o mesmo corte com vários códigos do ATAK, ex.: 47 RESF + 79 CONG). Degrada em silêncio
+  // enquanto a função das famílias ainda não estiver publicada (PR das famílias).
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      if (!companyId || !plantId || !produto) { setFamilia([]); return }
+      const { data, error } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id })
+      if (!vivo) return
+      setFamilia(error ? [] : ((data as CodigoFamilia[] | null) ?? []))
+    })()
+    return () => { vivo = false }
+  }, [companyId, plantId, produto])
+
   async function ligarFluxo() {
     if (!companyId || !plantId || !produto || !fluxoParaLigar) return
-    const fx = fluxosLivres.find((f) => f.id === fluxoParaLigar)
-    if (!fx) return
-    // o fn_prod_fluxo_salvar exige nome e só grava produto_id com modo; na edição também reescreve nome/setor/direção,
-    // então mandamos os valores reais do fluxo + modo:'especifico'.
-    // Aviso (sem bloquear) quando o fluxo já atende outro corte: a rota dele passa a ser deste produto.
-    if (fx.produto_id && fx.produto_id !== produto.id && !confirm(`Este fluxo já atende outro corte. Este fluxo passará a ser a rota do ${produto.nome}.`)) return
-    const { data, error } = await supabase.rpc('fn_prod_fluxo_salvar', { p_dados: {
-      id: fx.id, company_id: companyId, plant_id: plantId, nome: fx.nome, setor_id: fx.setor_id,
-      direcao: fx.direcao || 'desmontagem', modo: 'especifico', produto_id: produto.id } })
+    // A ligação produto→rota é gravada na ESTRUTURA (fluxo_id), sem travar a raia: a mesma raia segue cortando os
+    // outros produtos da bola. Se o produto ainda não tem origem (nenhuma aresta na estrutura), a função avisa.
+    const { data, error } = await supabase.rpc('fn_prod_produto_ligar_fluxo', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id, p_fluxo_id: fluxoParaLigar, p_origem_produto_id: origemSel })
     const r = data as { ok?: boolean; erro?: string } | null
-    if (error || !r || r.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível ligar o fluxo ao produto.') : traduzErroFluxo(r?.erro)); return }
-    setErro(null); setAviso('Rota ligada ao produto.'); setFluxoParaLigar(''); void carregarFicha()
+    if (error || !r || r.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível ligar a rota ao produto.') : traduzErroLigar(r?.erro)); return }
+    setErro(null); setAviso('Rota ligada ao produto (a raia segue compartilhada com os outros cortes da bola).'); setFluxoParaLigar(''); void carregarFicha()
   }
 
   async function aprovarPadrao(p: Posto) {
@@ -145,10 +171,13 @@ export default function FichaTemposPage() {
     setErro(null); setAviso('Tempo padrão aprovado — o Mapa e os Indicadores já leem este tempo.'); void carregarFicha()
   }
 
-  async function salvarRendimento(estruturaId: string, origemProdutoId: string, pct: number) {
-    if (!companyId || !plantId || !produto) return
-    const { error } = await supabase.rpc('fn_prod_estrutura_salvar', { p_company_id: companyId, p_plant_id: plantId, p_id: estruturaId, p_origem_produto_id: origemProdutoId, p_produto_id: produto.id, p_fluxo_id: ficha?.fluxo?.id ?? null, p_tipo_saida: 'corte', p_rendimento_pct: pct, p_fonte_padrao: 'cronometrado', p_status: 'ativo', p_vigencia_inicio: null, p_vigencia_fim: null })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível salvar o rendimento.')); return }
+  // Rendimento é OPCIONAL (não é preciso para medir o tempo) e MANUAL: grava só o % e a fonte na aresta da estrutura,
+  // sem reescrever o tipo de saída nem marcar como "cronometrado" (o tempo é que é cronometrado, não o rendimento).
+  async function salvarRendimento(estruturaId: string, pct: number) {
+    if (!companyId || !plantId) return
+    const { data, error } = await supabase.rpc('fn_prod_estrutura_pct', { p_company_id: companyId, p_plant_id: plantId, p_id: estruturaId, p_rendimento_pct: pct, p_fonte_padrao: 'manual' })
+    const r = data as { ok?: boolean } | null
+    if (error || (r && r.ok === false)) { setErro(erroAmigavel(error, 'Não foi possível salvar o rendimento.')); return }
     setErro(null); setAviso('Rendimento salvo.'); void carregarFicha()
   }
 
@@ -194,7 +223,19 @@ export default function FichaTemposPage() {
             ))}
           </div>
         )}
-        {produto && <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700 }}><span style={{ fontFamily: 'monospace', fontSize: 'var(--ps-fs-sm)', color: C.gold, marginRight: 6 }}>{produto.codigo}</span>{produto.nome}</div>}
+        {produto && (
+          <>
+            <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700 }}><span style={{ fontFamily: 'monospace', fontSize: 'var(--ps-fs-sm)', fontWeight: 800, color: C.gold, marginRight: 6 }}>{produto.codigo}</span>{produto.nome}</div>
+            {familia.filter((c) => c.codigo !== produto.codigo).length > 0 && (
+              <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: C.espM }} data-testid="ficha-tempos-familia">
+                Mesmo corte, também lançado como:{' '}
+                {familia.filter((c) => c.codigo !== produto.codigo).map((c, i) => (
+                  <span key={c.codigo}>{i > 0 ? ', ' : ''}<b style={{ fontFamily: 'monospace', color: C.gold }}>{c.codigo}</b>{c.descricao ? ` · ${c.descricao}` : ''}</span>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </section>
 
       {produto && ficha && (
@@ -206,18 +247,34 @@ export default function FichaTemposPage() {
               <button style={{ ...btnSec, ...(origemSel === null ? { borderColor: C.gold, color: C.gold, fontWeight: 700 } : {}) }} onClick={() => setOrigemSel(null)} data-testid="ficha-tempos-origem-todas">Sem origem / todas</button>
               {ficha.origens.map((o) => (
                 <button key={o.origem_produto_id} style={{ ...btnSec, ...(origemSel === o.origem_produto_id ? { borderColor: C.gold, color: C.gold, fontWeight: 700 } : {}) }} onClick={() => setOrigemSel(o.origem_produto_id)} data-testid={`ficha-tempos-origem-${o.codigo}`}>
-                  {o.nome}{o.rendimento_pct != null ? ` · ${n1(o.rendimento_pct)}%` : ''}
+                  {o.codigo && <span style={{ fontFamily: 'monospace', fontWeight: 800, color: C.gold, marginRight: 5 }}>{o.codigo}</span>}{o.nome}{o.rendimento_pct != null ? ` · ${n1(o.rendimento_pct)}%` : ''}
                 </button>
               ))}
             </div>
             {ficha.origens.length === 0 && <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>Nenhuma origem cadastrada para este produto. Cadastre em Rendimento (produtividade) a origem (ex.: bola sem alcatra) para separar os tempos.</p>}
             {origemAtual && (
-              <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 6 }}>Rendimento padrão %<AjudaCampo chave="produtividade.ficha_tempos.rendimento" rota={ROTA} />
-                  <input style={{ ...inp, width: 110 }} defaultValue={origemAtual.rendimento_pct ?? ''} inputMode="decimal" data-testid="ficha-tempos-rendimento"
-                    onBlur={(e) => { const v = Number(String(e.target.value).replace(',', '.')); if (Number.isFinite(v) && v > 0) void salvarRendimento(origemAtual.estrutura_id, origemAtual.origem_produto_id, v) }} />
-                </label>
-                <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>quanto de {produto.nome} sai de 100 kg de {origemAtual.nome}</span>
+              <div style={{ marginTop: 10 }}>
+                <button style={{ ...btnSec, fontSize: 'var(--ps-fs-xs)' }} onClick={() => setRendimentoAberto((v) => !v)} data-testid="ficha-tempos-rendimento-abrir">
+                  {rendimentoAberto ? '▾' : '▸'} Rendimento da bola (opcional)
+                </button>
+                {rendimentoAberto && (
+                  <div style={{ marginTop: 8, padding: '10px 12px', background: C.cream, borderRadius: 8 }} data-testid="ficha-tempos-rendimento-bloco">
+                    <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>De cada 100 kg desta bola, quantos kg viram este corte. Não é necessário para medir o tempo.</p>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <label data-ajuda="produtividade.ficha_tempos.rendimento" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 6 }}>Rendimento %<AjudaCampo chave="produtividade.ficha_tempos.rendimento" rota={ROTA} />
+                        <input key={origemSel ?? 'x'} ref={rendRef} style={{ ...inp, width: 110 }} defaultValue={origemAtual.rendimento_pct ?? ''} inputMode="decimal" data-testid="ficha-tempos-rendimento"
+                          onBlur={(e) => { const v = Number(String(e.target.value).replace(',', '.')); if (Number.isFinite(v) && v > 0) void salvarRendimento(origemAtual.estrutura_id, v) }} />
+                      </label>
+                      {origemAtual.rendimento_pct != null && (
+                        <button style={{ ...btnSec, fontSize: 'var(--ps-fs-xs)' }} data-testid="ficha-tempos-rendimento-sugestao"
+                          onClick={() => { const s = origemAtual.rendimento_pct as number; if (rendRef.current) rendRef.current.value = String(s); void salvarRendimento(origemAtual.estrutura_id, s) }}>
+                          Usar sugestão ({n1(origemAtual.rendimento_pct)}%)
+                        </button>
+                      )}
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>quanto de {produto.nome} sai de 100 kg de {origemAtual.nome}</span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -245,11 +302,12 @@ export default function FichaTemposPage() {
                 {ficha.postos.map((p) => (
                   <div key={p.etapa_id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }} data-testid={`ficha-tempos-posto-${p.posto_numero}`}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                      <div>
-                        <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700 }}><span style={{ fontFamily: 'monospace', color: C.gold, marginRight: 6 }}>{p.posto_numero}</span>{p.posto_nome}</div>
-                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>{p.cargo_nome ? `Cargo: ${p.cargo_nome}` : 'Sem cargo definido'}</div>
+                      <div style={{ minWidth: 220, flex: 1 }}>
+                        <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700 }}><span style={{ fontFamily: 'monospace', fontWeight: 800, color: C.gold, marginRight: 6 }}>{p.posto_numero}</span>{p.posto_nome}</div>
+                        <PostoCargo posto={p} cargos={cargos} funcoes={funcoes} companyId={companyId} plantId={plantId}
+                          onSaved={() => void carregarFicha()} onErro={setErro} />
                       </div>
-                      <button style={btn()} onClick={() => setMedirPosto(p)} data-testid={`ficha-tempos-medir-${p.posto_numero}`}><Timer size={15} /> Medir<Aj k="produtividade.ficha_tempos.medir" /></button>
+                      <button style={btn()} onClick={() => { if (!origemSel && ficha.origens.length > 0) { setErro('Escolha a bola (origem) antes de medir.'); return } setMedirPosto(p) }} data-testid={`ficha-tempos-medir-${p.posto_numero}`}><Timer size={15} /> Medir<Aj k="produtividade.ficha_tempos.medir" /></button>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10, fontSize: 'var(--ps-fs-sm)' }}>
                       <Ind rot="Amostras" val={String(p.amostras)} alerta={p.amostras < 5 ? 'meça pelo menos 5 ciclos' : undefined} />
@@ -277,7 +335,8 @@ export default function FichaTemposPage() {
       )}
 
       {medirPosto && produto && companyId && plantId && (
-        <CronometroModal companyId={companyId} plantId={plantId} posto={medirPosto} origemSel={origemSel} produtoNome={produto.nome}
+        <CronometroModal companyId={companyId} plantId={plantId} posto={medirPosto} origemSel={origemSel} produtoId={produto.id} produtoNome={produto.nome}
+          origemCodigo={origemAtual?.codigo ?? null} origemNome={origemAtual?.nome ?? null}
           onClose={() => setMedirPosto(null)} onSalvo={() => { setMedirPosto(null); setAviso('Amostra registrada.'); void carregarFicha() }} onErro={setErro} />
       )}
     </div>
@@ -295,8 +354,58 @@ function Ind({ rot, val, alerta, motivo, ajuda }: { rot: string; val: string; al
   )
 }
 
-function CronometroModal({ companyId, plantId, posto, origemSel, produtoNome, onClose, onSalvo, onErro }:
-  { companyId: string; plantId: string; posto: Posto; origemSel: string | null; produtoNome: string; onClose: () => void; onSalvo: () => void; onErro: (m: string) => void }) {
+// Cargo do posto (escolhível na própria ficha) e, quando o cargo não tem função do RH, ligar a função que traz o
+// custo/hora — fecha o R$/kg sem sair da tela.
+function PostoCargo({ posto, cargos, funcoes, companyId, plantId, onSaved, onErro }:
+  { posto: Posto; cargos: Cargo[]; funcoes: Funcao[]; companyId: string | null; plantId: string | null; onSaved: () => void; onErro: (m: string) => void }) {
+  const [salvando, setSalvando] = useState(false)
+  const [funcaoFeita, setFuncaoFeita] = useState(false)
+  const cargo = cargos.find((c) => c.id === posto.cargo_id) ?? null
+  const precisaFuncao = !!cargo && !cargo.funcao_mao_obra_id && !funcaoFeita
+
+  async function salvarCargo(cargoId: string) {
+    if (!companyId || !plantId) return
+    setSalvando(true); setFuncaoFeita(false)
+    const { data, error } = await supabase.rpc('fn_prod_posto_cargo_salvar', { p_company_id: companyId, p_plant_id: plantId, p_posto_id: posto.posto_id, p_cargo_id: cargoId || null })
+    setSalvando(false)
+    if (error || (data as { ok?: boolean } | null)?.ok === false) { onErro(erroAmigavel(error, 'Não foi possível salvar o cargo.')); return }
+    onSaved()
+  }
+  async function salvarFuncao(funcaoId: string) {
+    if (!companyId || !plantId || !cargo) return
+    setSalvando(true)
+    const { data, error } = await supabase.rpc('fn_prod_cargo_funcao_salvar', { p_company_id: companyId, p_plant_id: plantId, p_cargo_id: cargo.id, p_funcao_mao_obra_id: funcaoId || null })
+    setSalvando(false)
+    if (error || (data as { ok?: boolean } | null)?.ok === false) { onErro(erroAmigavel(error, 'Não foi possível ligar a função.')); return }
+    setFuncaoFeita(true); onSaved()
+  }
+
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+      <label data-ajuda="produtividade.ficha_tempos.cargo_posto" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 5 }}>
+        Cargo<AjudaCampo chave="produtividade.ficha_tempos.cargo_posto" rota={ROTA} />
+        <select style={{ ...inp, width: 'auto', minWidth: 150, padding: '5px 8px' }} value={posto.cargo_id ?? ''} disabled={salvando}
+          onChange={(e) => void salvarCargo(e.target.value)} data-testid={`ficha-tempos-cargo-${posto.posto_numero}`}>
+          <option value="">— sem cargo —</option>
+          {cargos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
+      </label>
+      {precisaFuncao && (
+        <label data-ajuda="produtividade.ficha_tempos.cargo_funcao" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 5 }}>
+          Função do RH<AjudaCampo chave="produtividade.ficha_tempos.cargo_funcao" rota={ROTA} />
+          <select style={{ ...inp, width: 'auto', minWidth: 150, padding: '5px 8px' }} defaultValue="" disabled={salvando}
+            onChange={(e) => void salvarFuncao(e.target.value)} data-testid={`ficha-tempos-cargo-funcao-${posto.posto_numero}`}>
+            <option value="">— ligar a uma função —</option>
+            {funcoes.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  )
+}
+
+function CronometroModal({ companyId, plantId, posto, origemSel, produtoId, produtoNome, origemCodigo, origemNome, onClose, onSalvo, onErro }:
+  { companyId: string; plantId: string; posto: Posto; origemSel: string | null; produtoId: string; produtoNome: string; origemCodigo: string | null; origemNome: string | null; onClose: () => void; onSalvo: () => void; onErro: (m: string) => void }) {
   const [rodando, setRodando] = useState(false)
   const [elapsed, setElapsed] = useState(0) // segundos cronometrados
   const [segManual, setSegManual] = useState('')
@@ -327,7 +436,7 @@ function CronometroModal({ companyId, plantId, posto, origemSel, produtoNome, on
       if (error || !r?.id) { setSalvando(false); onErro(erroAmigavel(error, r?.erro ?? 'Não foi possível criar a tarefa do posto.')); return }
       tarefaId = r.id
     }
-    const { data, error } = await supabase.rpc('fn_prod_tarefa_cronometro_salvar', { p_company_id: companyId, p_plant_id: plantId, p_tarefa_id: tarefaId, p_tempo_seg: tempoSeg, p_qtd_pecas: num(pecas), p_observacao: null, p_peso_kg: pesarDepois ? null : num(peso), p_origem_produto_id: origemSel })
+    const { data, error } = await supabase.rpc('fn_prod_tarefa_cronometro_salvar', { p_company_id: companyId, p_plant_id: plantId, p_tarefa_id: tarefaId, p_tempo_seg: tempoSeg, p_qtd_pecas: num(pecas), p_observacao: null, p_peso_kg: pesarDepois ? null : num(peso), p_origem_produto_id: origemSel, p_produto_id: produtoId })
     setSalvando(false)
     if (error || (data as { ok?: boolean } | null)?.ok === false) { onErro(erroAmigavel(error, 'Não foi possível salvar a medição.')); return }
     onSalvo()
@@ -339,6 +448,10 @@ function CronometroModal({ companyId, plantId, posto, origemSel, produtoNome, on
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <h2 style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700 }}>Medir · {posto.posto_nome}</h2>
           <button style={btnSec} onClick={onClose}><X size={14} /></button>
+        </div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }} data-testid="ficha-tempos-cronometro-origem">
+          Medindo: <b style={{ color: C.esp }}>{produtoNome}</b>
+          {origemNome && <> · Origem: <span style={{ fontFamily: 'monospace', fontWeight: 800, color: C.gold }}>{origemCodigo}</span> {origemNome}</>}
         </div>
         <div style={{ textAlign: 'center', fontSize: 44, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: C.esp }} data-testid="ficha-tempos-relogio">{elapsed.toFixed(1)}s</div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 8 }}>
