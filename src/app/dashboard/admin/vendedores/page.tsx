@@ -14,7 +14,7 @@ const ERRO_SALVAR: Record<string, string> = {
   codigo_inexistente: 'Esse código não está na equipe do ERP de origem nem tem venda nos últimos 90 dias.',
   usuario_fora_da_empresa: 'Esse usuário não faz parte desta empresa. Convide-o em Administração › Acessos antes de ligar.',
 }
-type Membro = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; email: string | null }
+type Membro = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; email: string | null; ve_equipe?: boolean }
 type Usuario = { user_id: string; nome: string; email: string; papel: string }
 type SemUser = { codigo: string; nome: string; notas: number; clientes: number; faturamento: number }
 type Previa = { notas: number; clientes: number; faturamento: number }
@@ -78,6 +78,16 @@ export default function VendedoresAcesso() {
       if (pe || !prr?.ok) aviso = ` Atenção: liberei o acesso, mas não consegui aplicar a função Vendedor Comercial (${pe ? erroAmigavel(pe) : prr?.erro}). Aplique em Administração › Acessos.`
     }
     setMsg(`${m.nome}: ${r.acao === 'vinculado' ? `acesso liberado${!ehLider(m.cargo) ? ' (função Vendedor Comercial aplicada)' : ' (líder — vê a equipe)'}` : 'acesso retirado'}.${aviso}`)
+    void carregar()
+  }
+
+  // "Vê a equipe toda" (assistente/gerente comercial): liga/desliga o modo líder para a pessoa já vinculada.
+  async function toggleVeEquipe(m: Membro) {
+    if (!m.user_id) return
+    const { data, error } = await supabase.rpc('fn_com_vendedor_ve_equipe_salvar', { p_company_id: empresa, p_user_id: m.user_id, p_ve_equipe: !m.ve_equipe })
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setMsg(error ? `Não salvou: ${erroAmigavel(error)}` : (r?.erro === 'sem_vinculo' ? 'Ligue o acesso (vincule um usuário) antes de marcar "vê a equipe toda".' : 'Não foi possível mudar o acesso.')); return }
+    setMsg(`${m.nome}: ${!m.ve_equipe ? 'agora vê a equipe toda.' : 'voltou a ver só a carteira dele.'}`)
     void carregar()
   }
 
@@ -220,6 +230,12 @@ export default function VendedoresAcesso() {
                       )}
                       {m.ativo && m.user_id && ehLider(m.cargo) && (
                         <div style={{ fontSize: 11, color: C.m, marginTop: 2 }}>Líder — vê a equipe</div>
+                      )}
+                      {m.ativo && m.user_id && (
+                        <label data-ajuda="comercial.acesso.ve_equipe" style={{ fontSize: 11, color: C.m, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                          <input type="checkbox" checked={!!m.ve_equipe} onChange={() => void toggleVeEquipe(m)} data-testid={`ve-equipe-${m.codigo}`} />
+                          Vê a equipe toda<AjudaCampo chave="comercial.acesso.ve_equipe" rota={ROTA} />
+                        </label>
                       )}
                     </td>
                     <td style={{ padding: 6, fontVariantNumeric: 'tabular-nums', color: C.m }}>{rotuloSuperior(m.superior)}</td>

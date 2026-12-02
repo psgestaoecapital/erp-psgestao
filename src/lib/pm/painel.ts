@@ -41,6 +41,40 @@ export function legado(j: Pick<JobPainel, 'status' | 'updated_at' | 'created_at'
   if (concluido(j)) return false
   return diasEntre((j.updated_at ?? j.created_at).slice(0, 10), hoje) > DIAS_LEGADO
 }
+// Saúde do portfólio (tela 116 · e62bc8b6): a entrega AINDA ABERTA, classificada pelo prazo.
+// Concluída/publicada ou sem prazo fica fora da saúde (não há prazo a honrar) — a sem prazo é contada à parte.
+export const DIAS_RISCO = 3
+export type SaudeChave = 'no_prazo' | 'em_risco' | 'estourado'
+export const SAUDE: { v: SaudeChave; l: string }[] = [
+  { v: 'no_prazo', l: 'No prazo' }, { v: 'em_risco', l: 'Em risco' }, { v: 'estourado', l: 'Estourado' },
+]
+export function saudeDoJob(j: Pick<JobPainel, 'status' | 'data_prazo'>, hoje = hojeISO()): SaudeChave | null {
+  if (concluido(j) || !j.data_prazo) return null
+  if (j.data_prazo < hoje) return 'estourado'
+  if (diasEntre(hoje, j.data_prazo) <= DIAS_RISCO) return 'em_risco'
+  return 'no_prazo'
+}
+export interface SaudeLinha { chave: string | null; nome: string; no_prazo: number; em_risco: number; estourado: number; total: number }
+export interface SaudePortfolio { total: { no_prazo: number; em_risco: number; estourado: number; total: number; sem_prazo: number }; porCliente: SaudeLinha[] }
+// Consolida a saúde das entregas abertas por cliente (e o total), ordenando quem tem mais estourado/em risco no topo.
+export function saudePortfolio(jobs: JobPainel[], nomes: Nomes, hoje = hojeISO()): SaudePortfolio {
+  const total = { no_prazo: 0, em_risco: 0, estourado: 0, total: 0, sem_prazo: 0 }
+  const mapa = new Map<string, SaudeLinha>()
+  for (const j of jobs) {
+    const s = saudeDoJob(j, hoje)
+    if (s === null) { if (!concluido(j) && !j.data_prazo) total.sem_prazo++; continue }
+    total[s]++; total.total++
+    const chave = j.cliente_id ?? '—'
+    const nome = (j.cliente_id && nomes.clientes[j.cliente_id]) || 'Sem cliente'
+    const linha = mapa.get(chave) ?? { chave: j.cliente_id, nome, no_prazo: 0, em_risco: 0, estourado: 0, total: 0 }
+    linha[s]++; linha.total++
+    mapa.set(chave, linha)
+  }
+  const porCliente = [...mapa.values()].sort((a, b) =>
+    b.estourado - a.estourado || b.em_risco - a.em_risco || b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'))
+  return { total, porCliente }
+}
+
 export const codigoPainel = (j: Pick<JobPainel, 'numero' | 'rodada_ajuste'>) => {
   const r = Number(j.rodada_ajuste ?? 0)
   return `${j.numero ?? ''}${r > 0 ? String.fromCharCode(64 + Math.min(r, 26)) : ''}`
