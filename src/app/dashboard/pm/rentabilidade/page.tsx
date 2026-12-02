@@ -5,10 +5,16 @@
 // Somente leitura: consome a RPC fn_pm_rentabilidade_cliente (guarda de margem, SECURITY DEFINER). Escopo por
 // company_id. "?" em tudo (RD-95). RD-106: casco PaginaPremium + kit (FaixaKpi, CardGrafico, TabelaPremium) + tokens
 // --ps-* (padrão de tela no banco), sem hex/fonte solta e sem emoji. A visão "Por serviço" entra num próximo slice
-// (depende da receita por entrega). Code: code-desenvolvedor-3.
+// (depende da receita por entrega).
+// Tela 114 · R3 (doc V32 · PM-R R3): além do semáforo, a coluna "Ação sugerida" traduz a margem em DECISÃO
+// (manter / ampliar / reajustar / reduzir escopo) com a SIMULAÇÃO do reajuste — a receita-alvo para atingir a meta
+// mantendo o custo atual, e quanto isso representa em R$ e %. Derivação de leitura dos números já na tela (não grava
+// nada, a P&M só lê a GE). A mesma régua cobre a dimensão fee quando o custo real por fee estiver semeado na DEMO.
+// Code: code-desenvolvedor-3.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -31,8 +37,44 @@ const sinalMargem = (margemPct: number): Sinal =>
 const COR_SINAL: Record<Sinal, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO }
 const ROTULO_SINAL: Record<Sinal, string> = { verde: 'Na meta', amarelo: 'Perto da meta', vermelho: 'Abaixo da meta' }
 
+// meta de margem como fração (0,30) para a simulação do reajuste (R3)
+const META_MARGEM_FRAC = META_MARGEM_PCT / 100
+// acima da meta por 20 pontos (≥ 50%): folga para ampliar o escopo/fee em vez de só manter
+const FOLGA_AMPLIAR_PCT = META_MARGEM_PCT + 20
+
 const brl = (v: number) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const pct = (v: number) => `${(v ?? 0).toFixed(2)}%`
+// % com sinal e 1 casa, para o delta do reajuste (ex.: "+6,6%")
+const pctDelta = (v: number) => `${v >= 0 ? '+' : ''}${(v ?? 0).toFixed(1)}%`
+const brlDelta = (v: number) => `${v >= 0 ? '+' : ''}${brl(v)}`
+
+// R3 — da margem para a DECISÃO: recomendação (manter / ampliar / reajustar / reduzir escopo) e a SIMULAÇÃO do
+// reajuste. Receita-alvo = custo total ÷ (1 − meta): a receita que, mantido o custo atual, levaria o cliente à meta.
+// Só leitura; não altera nenhum dado (a P&M lê a GE). Mesma lógica vale para o fee quando houver custo real por fee.
+type AcaoSugerida = { acao: string; tom: string; detalhe: string }
+function acaoSugeridaCliente(c: ClienteMargem): AcaoSugerida {
+  const receita = c.receita ?? 0
+  if (receita <= 0) {
+    return { acao: 'Sem receita', tom: TEXTM, detalhe: 'Sem receita no período: fature as entregas na Gestão Empresarial para avaliar a margem.' }
+  }
+  const mp = c.margem_pct ?? 0
+  const custoTotal = (c.custo_direto ?? 0) + (c.indiretas ?? 0)
+  // receita que atingiria a meta mantendo o custo; só faz sentido com meta < 100%
+  const receitaAlvo = META_MARGEM_FRAC < 1 ? custoTotal / (1 - META_MARGEM_FRAC) : receita
+  const reajuste = receitaAlvo - receita
+  const reajustePct = receita > 0 ? (reajuste / receita) * 100 : 0
+  const alvoTxt = `Para ${META_MARGEM_PCT}% de margem: receita de ${brl(receitaAlvo)} (${brlDelta(reajuste)} · ${pctDelta(reajustePct)}).`
+  if (mp >= FOLGA_AMPLIAR_PCT) {
+    return { acao: 'Ampliar', tom: VERDE, detalhe: `Margem ${pct(mp)}, bem acima da meta (${META_MARGEM_PCT}%): há folga para ampliar o escopo ou o fee.` }
+  }
+  if (mp >= META_MARGEM_PCT) {
+    return { acao: 'Manter', tom: VERDE, detalhe: `Margem ${pct(mp)}, na meta (${META_MARGEM_PCT}%). Sem reajuste necessário.` }
+  }
+  if (mp >= META_MARGEM_PCT - 10) {
+    return { acao: 'Reajustar', tom: AMARELO, detalhe: alvoTxt }
+  }
+  return { acao: 'Reajustar ou reduzir escopo', tom: VERMELHO, detalhe: `${alvoTxt} Alternativa: reduzir o custo direto das horas ou o escopo do atendimento.` }
+}
 
 type ClienteMargem = {
   cliente_id: string
@@ -59,6 +101,48 @@ const CAMPOS_ORDEM: { valor: CampoOrdem; rotulo: string }[] = [
   { valor: 'custo_direto', rotulo: 'Custo direto' },
 ]
 
+// ---------- Sinal por fee (tela 114 · R3) ----------
+// Lê fn_pm_fee_sinal (SECURITY DEFINER, mês corrente): por fee recorrente ativo, receita − custo real dos jobs do mês
+// = margem, comparada à meta (30%). O semáforo e a recomendação (reajustar / reduzir escopo / manter / ampliar) saem
+// só desses números. A SIMULAÇÃO do reajuste é client-side: muda a receita por um % e recomputa margem e sinal, sem
+// gravar nada (a P&M não escreve financeiro). margem_pct aqui é fração 0..1 (como a RPC devolve).
+const META_FEE_FRAC = 0.30 // espelha v_meta de fn_pm_fee_sinal; verde ≥ meta, amarelo ≥ meta−10pts, vermelho abaixo.
+type SinalFee = 'verde' | 'amarelo' | 'vermelho' | 'sem_receita'
+const COR_FEE: Record<SinalFee, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO, sem_receita: TEXTM }
+const ROTULO_FEE: Record<SinalFee, string> = {
+  verde: 'Na meta', amarelo: 'Perto da meta', vermelho: 'Abaixo da meta', sem_receita: 'Sem receita no mês',
+}
+const sinalFee = (receita: number, margemFrac: number | null): SinalFee => {
+  if (receita <= 0) return 'sem_receita'
+  const m = margemFrac ?? 0
+  return m >= META_FEE_FRAC ? 'verde' : m >= META_FEE_FRAC - 0.10 ? 'amarelo' : 'vermelho'
+}
+// Recomendação honesta a partir do sinal (doc V32 · PM-R R3): reajustar / reduzir escopo / manter / ampliar.
+const recomendacaoFee = (sinal: SinalFee, margemFrac: number | null): string => {
+  if (sinal === 'sem_receita') return 'Definir o fee — sem receita lançada no mês'
+  if (sinal === 'vermelho') return 'Reajustar o fee ou reduzir o escopo'
+  if (sinal === 'amarelo') return 'Atenção: perto da meta — revisar o escopo'
+  if ((margemFrac ?? 0) >= META_FEE_FRAC + 0.20) return 'Espaço para ampliar o escopo'
+  return 'Manter'
+}
+// Simulação do reajuste (what-if): custo fixo, receita × (1 + %); recomputa margem e sinal.
+const simularFee = (receita: number, custo: number, reajustePct: number) => {
+  const novaReceita = receita * (1 + reajustePct / 100)
+  const novaMargem = novaReceita - custo
+  const novaMargemFrac = novaReceita > 0 ? novaMargem / novaReceita : null
+  return { novaReceita, novaMargem, novaMargemFrac, novoSinal: sinalFee(novaReceita, novaMargemFrac) }
+}
+type FeeLinha = {
+  fee_id: string
+  cliente_id: string
+  cliente_nome: string
+  receita: number
+  custo_real: number
+  margem: number
+  margem_frac: number | null
+  sinal: SinalFee
+}
+
 const hoje = new Date()
 const anoAtual = hoje.getFullYear()
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -75,6 +159,12 @@ export default function RentabilidadePage() {
   const [campoOrdem, setCampoOrdem] = useState<CampoOrdem>('margem')
   const [desc, setDesc] = useState(true)
 
+  // Sinal por fee (R3) — estado próprio: a RPC é do mês corrente, independente do período dos clientes acima.
+  const [fees, setFees] = useState<FeeLinha[] | null>(null)
+  const [feeErro, setFeeErro] = useState<string | null>(null)
+  const [feeCarregando, setFeeCarregando] = useState(false)
+  const [reajustePct, setReajustePct] = useState(0) // simulador global de reajuste do fee (%)
+
   const carregar = useCallback(async () => {
     if (!empresa || !ini || !fim) return
     setLoading(true); setErro(null)
@@ -82,7 +172,7 @@ export default function RentabilidadePage() {
       const { data, error } = await supabase.rpc('fn_pm_rentabilidade_cliente', {
         p_company_id: empresa, p_ini: ini, p_fim: fim,
       })
-      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null); return }
+      if (error) { console.error('rentabilidade: falha na RPC fn_pm_rentabilidade_cliente', error); setErro(erroAmigavel(error, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null); return }
       const r = data as Resposta
       if (!r?.ok) {
         setErro(r?.erro === 'sem_acesso'
@@ -91,11 +181,49 @@ export default function RentabilidadePage() {
         setDados(null); return
       }
       setDados(r)
-    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro('Não foi possível calcular a rentabilidade. Tente novamente.'); setDados(null) }
+    } catch (e: any) { console.error('rentabilidade: erro ao calcular', e); setErro(erroAmigavel(e, 'Não foi possível calcular a rentabilidade. Tente de novo.')); setDados(null) }
     finally { setLoading(false) }
   }, [empresa, ini, fim])
 
   useEffect(() => { carregar() }, [carregar])
+
+  // Carrega o sinal por fee (mês corrente) e resolve o nome do cliente para exibição.
+  const carregarFees = useCallback(async () => {
+    if (!empresa) return
+    setFeeCarregando(true); setFeeErro(null)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_fee_sinal', { p_company_id: empresa })
+      if (error) { console.error('rentabilidade: falha na RPC fn_pm_fee_sinal', error); setFeeErro(erroAmigavel(error, 'Não foi possível carregar o sinal por fee.')); setFees(null); return }
+      const r = data as { ok?: boolean; fees?: any[] }
+      if (!r?.ok) { setFeeErro('Não foi possível carregar o sinal por fee.'); setFees(null); return }
+      const brutos = (r.fees ?? []) as any[]
+      const ids = Array.from(new Set(brutos.map((f) => f.cliente_id).filter(Boolean)))
+      const nomes: Record<string, string> = {}
+      if (ids.length) {
+        const { data: cls } = await supabase.from('agency_clientes').select('id,nome').in('id', ids)
+        for (const c of (cls ?? []) as { id: string; nome: string }[]) nomes[c.id] = c.nome
+      }
+      const linhas: FeeLinha[] = brutos.map((f) => {
+        const receita = Number(f.receita ?? 0)
+        const custo_real = Number(f.custo_real ?? 0)
+        const margem_frac = f.margem_pct === null || f.margem_pct === undefined ? null : Number(f.margem_pct)
+        return {
+          fee_id: f.fee_id,
+          cliente_id: f.cliente_id,
+          cliente_nome: nomes[f.cliente_id] ?? 'Cliente sem nome',
+          receita,
+          custo_real,
+          margem: Number(f.margem ?? receita - custo_real),
+          margem_frac,
+          sinal: (f.sinal as SinalFee) ?? sinalFee(receita, margem_frac),
+        }
+      }).sort((a, b) => a.margem - b.margem)
+      setFees(linhas)
+    } catch (e: any) { console.error('rentabilidade: erro no sinal por fee', e); setFeeErro(erroAmigavel(e, 'Não foi possível carregar o sinal por fee.')); setFees(null) }
+    finally { setFeeCarregando(false) }
+  }, [empresa])
+
+  useEffect(() => { carregarFees() }, [carregarFees])
 
   const clientes = dados?.clientes ?? []
 
@@ -136,7 +264,52 @@ export default function RentabilidadePage() {
         </span>
       )
     } },
+    { chave: 'acao_sugerida', titulo: 'Ação sugerida', ajudaChave: 'pm.rentab.acao_sugerida', render: (c) => {
+      const a = acaoSugeridaCliente(c)
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 180 }} data-testid={`rentab-acao-${c.cliente_id}`}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: a.tom }}>
+            <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: a.tom, display: 'inline-block' }} />
+            {a.acao}
+          </span>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{a.detalhe}</span>
+        </div>
+      )
+    } },
   ]
+
+  // Ponto semáforo reutilizável.
+  const Ponto = ({ s }: { s: SinalFee }) => (
+    <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: COR_FEE[s], display: 'inline-block' }} />
+  )
+
+  const colunasFee: ColunaTabela<FeeLinha>[] = [
+    { chave: 'cliente_nome', titulo: 'Cliente', ajudaChave: 'pm.rentab.cliente', render: (f) => f.cliente_nome },
+    { chave: 'receita', titulo: 'Receita do fee', ajudaChave: 'pm.rentab.fee_receita', alinhar: 'fim', render: (f) => brl(f.receita) },
+    { chave: 'custo_real', titulo: 'Custo real', ajudaChave: 'pm.rentab.fee_custo', alinhar: 'fim', render: (f) => brl(f.custo_real) },
+    { chave: 'margem', titulo: 'Margem (R$)', ajudaChave: 'pm.rentab.fee_margem', alinhar: 'fim', render: (f) => <strong style={{ color: f.margem < 0 ? VERMELHO : VERDE }}>{brl(f.margem)}</strong> },
+    { chave: 'margem_frac', titulo: 'Margem %', ajudaChave: 'pm.rentab.fee_margem_pct', alinhar: 'fim', render: (f) => (
+      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, color: COR_FEE[f.sinal] }} title={ROTULO_FEE[f.sinal]}>
+        <Ponto s={f.sinal} />{f.margem_frac == null ? '—' : pct(f.margem_frac * 100)}
+      </span>
+    ) },
+    { chave: 'recomendacao', titulo: 'Recomendação', ajudaChave: 'pm.rentab.fee_recomendacao', render: (f) => recomendacaoFee(f.sinal, f.margem_frac) },
+    { chave: 'simulacao', titulo: `Simulação (${reajustePct > 0 ? '+' : ''}${reajustePct}%)`, ajudaChave: 'pm.rentab.fee_simulacao', alinhar: 'fim', render: (f) => {
+      if (reajustePct === 0) return <span style={{ color: TEXTM }}>—</span>
+      const sim = simularFee(f.receita, f.custo_real, reajustePct)
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, color: COR_FEE[sim.novoSinal] }} title={`${ROTULO_FEE[sim.novoSinal]} · nova margem ${brl(sim.novaMargem)}`}>
+          <Ponto s={sim.novoSinal} />{sim.novaMargemFrac == null ? '—' : pct(sim.novaMargemFrac * 100)}
+        </span>
+      )
+    } },
+  ]
+
+  const resumoFee = useMemo(() => {
+    const f = fees ?? []
+    const conta = (s: SinalFee) => f.filter(x => x.sinal === s).length
+    return { n: f.length, verde: conta('verde'), amarelo: conta('amarelo'), vermelho: conta('vermelho'), semReceita: conta('sem_receita') }
+  }, [fees])
 
   const label: CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4 }
   const inputS: CSSProperties = {
@@ -245,6 +418,59 @@ export default function RentabilidadePage() {
           )}
         </>
       )}
+
+      {/* ---------- Sinal por fee (tela 114 · R3) ---------- */}
+      <div style={{ marginTop: 'var(--ps-space-6)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between', gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-3)' }}>
+          <div>
+            <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)' }}>Sinal por fee (mês corrente)</div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginTop: 2 }}>
+              Por fee recorrente ativo: receita menos o custo real dos jobs do mês. Verde na meta ({pct(META_FEE_FRAC * 100)}),
+              amarelo até 10 pontos abaixo, vermelho abaixo disso. A recomendação e a simulação são um apoio — a P&M não grava financeiro.
+            </div>
+          </div>
+          <label style={{ ...label, flexWrap: 'wrap', gap: 8 }}>
+            <span className="flex items-center" style={{ gap: 4 }}>
+              Simular reajuste do fee (%) <AjudaCampo chave="pm.rentab.fee_simular" rota={ROTA} />
+            </span>
+            <input
+              type="number" step={1} min={-100} max={200} value={reajustePct}
+              aria-label="Simular reajuste do fee em porcentagem"
+              onChange={(e) => setReajustePct(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : 0)}
+              style={{ ...inputS, width: 110 }}
+            />
+            {reajustePct !== 0 && (
+              <button type="button" onClick={() => setReajustePct(0)} aria-label="Limpar simulação" style={{ ...inputS, cursor: 'pointer', fontWeight: 600 }}>Limpar</button>
+            )}
+          </label>
+        </div>
+
+        {feeErro ? (
+          <ErroAmigavel titulo="Não foi possível carregar o sinal por fee" descricao={feeErro} aoTentar={() => void carregarFees()} />
+        ) : fees && fees.length === 0 ? (
+          <EstadoVazio
+            titulo="Nenhum fee recorrente ativo"
+            descricao="O sinal por fee aparece quando há contrato recorrente (fee) ativo no mês. Cadastre o fee do cliente em Contratos para acompanhar a margem e a recomendação."
+          />
+        ) : (
+          <>
+            <FaixaKpi
+              itens={[
+                { rotulo: 'Fees ativos', valor: resumoFee.n, ajudaChave: 'pm.rentab.fee_receita' },
+                { rotulo: 'Na meta', valor: <span style={{ color: VERDE }}>{resumoFee.verde}</span>, ajudaChave: 'pm.rentab.fee_margem_pct' },
+                { rotulo: 'Perto da meta', valor: <span style={{ color: AMARELO }}>{resumoFee.amarelo}</span>, ajudaChave: 'pm.rentab.fee_margem_pct' },
+                { rotulo: 'Abaixo da meta', valor: <span style={{ color: resumoFee.vermelho > 0 ? VERMELHO : VERDE }}>{resumoFee.vermelho}</span>, ajudaChave: 'pm.rentab.fee_recomendacao' },
+              ]}
+            />
+            <TabelaPremium
+              colunas={colunasFee}
+              linhas={fees ?? []}
+              chaveLinha={(f) => f.fee_id}
+              carregando={feeCarregando}
+            />
+          </>
+        )}
+      </div>
     </PaginaPremium>
   )
 }
