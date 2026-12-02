@@ -8,7 +8,8 @@
 // Leitura pura: nenhuma ação altera dado (a aprovação de job continua em /dashboard/pm/aprovacao). RLS por empresa.
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange } from 'lucide-react'
+import Link from 'next/link'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -83,6 +84,9 @@ export default function PortalClientePage() {
   const [pecasPorJob, setPecasPorJob] = useState<Record<string, PecaMin[]>>({})
   const [feeSaldo, setFeeSaldo] = useState<FeeSaldo | null>(null)
   const [rel, setRel] = useState<RelMensal | null>(null)
+  // Canal WhatsApp (tela 119 · req 33831b9d): estado honesto do canal de pedidos do cliente. null = ainda não lido.
+  const [waConta, setWaConta] = useState<string | null>(null)
+  const [waConectado, setWaConectado] = useState(false)
   const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
@@ -141,9 +145,20 @@ export default function PortalClientePage() {
         }), { contratado: 0, criados: 0, itensLimite: 0, estouro: 0 })
       }
 
+      // Canal WhatsApp do cliente (leitura pura; se a RPC não responder, o cartão só mostra o estado "não conectado").
+      let waOn = false; let waRef: string | null = null
+      try {
+        const wi = await supabase.rpc('fn_agency_integracao_listar', { p_company_id: empresa })
+        const conex = (wi.data ?? []) as { provedor: string; status: string; conta_ref: string | null }[]
+        const wa = conex.find((c) => c.provedor === 'whatsapp' && c.status !== 'pausado')
+        if (wa) { waOn = true; waRef = wa.conta_ref ?? null }
+      } catch { /* mantém o estado honesto "não conectado" */ }
+
       setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo); setRel(relData)
+      setWaConectado(waOn); setWaConta(waRef)
     } catch {
       setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null); setRel(null)
+      setWaConectado(false); setWaConta(null)
     } finally {
       setCarregando(false)
     }
@@ -325,6 +340,30 @@ export default function PortalClientePage() {
                 />
               )}
             </div>
+          </section>
+
+          {/* Pedidos pelo WhatsApp (tela 119 · req 33831b9d) — estado honesto do canal + botão de conectar (RD-42) */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)', padding: 'var(--ps-space-5, 24px)', borderRadius: 'var(--ps-raio-3, 12px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)' }}>
+            <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: '0 0 var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+              <MessageCircle size={18} strokeWidth={1.75} aria-hidden /> Pedidos pelo WhatsApp
+            </h2>
+            {!carregando && waConectado ? (
+              <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>
+                WhatsApp do cliente conectado{waConta ? <> (<strong>{waConta}</strong>)</> : null}. Os pedidos recebidos
+                por lá são registrados pela equipe como rascunho de job para você revisar antes de produzir.
+              </p>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 var(--ps-space-3, 12px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>
+                  Receba os pedidos do cliente pelo WhatsApp. Conecte o número nas Integrações; depois cada pedido vira
+                  rascunho de job para a equipe revisar o saldo do fee e produzir.
+                </p>
+                <Link href="/dashboard/pm/integracoes"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', textDecoration: 'none', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                  <MessageCircle size={15} aria-hidden /> Conectar WhatsApp
+                </Link>
+              </>
+            )}
           </section>
 
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
