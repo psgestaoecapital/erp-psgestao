@@ -32,7 +32,7 @@ for (const fn of ['fn_prod_tarefa_cronometro_salvar', 'fn_prod_tempo_padrao_do_m
   ok(new RegExp(`CREATE OR REPLACE FUNCTION public\\.${fn}\\([\\s\\S]*?SECURITY DEFINER`).test(s), `${fn}: SECURITY DEFINER`)
   ok(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(`).test(s), `${fn}: REVOKE anon`)
 }
-ok(/fn_prod_tempo_padrao_aprovar[\s\S]*?Só gestor de produção ou MASTER/.test(s), 'aprovar: trava gestor/MASTER (recusa diz por quê)')
+ok(/fn_prod_tempo_padrao_aprovar[\s\S]*?'supervisor'\)\) THEN[\s\S]*?RAISE EXCEPTION 'Só gestor de produção/.test(s), 'aprovar: trava gestor/supervisor/MASTER (recusa diz por quê)')
 ok(/fn_prod_tempo_padrao_aprovar[\s\S]*?INSERT INTO public\.audit_log_global[\s\S]*?'aprovar_padrao_cronometrado'/.test(s), 'aprovar: rastro em audit_log_global')
 ok(/PERFORM public\.fn_prod_assert_planta\(/.test(s), 'funções com fn_prod_assert_planta')
 // 4) menu + system_screens + ajuda

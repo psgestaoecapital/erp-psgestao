@@ -38,6 +38,19 @@ type Posto = {
   custo_hora: number | null; custo_hora_motivo: string | null; custo_kg: number | null
 }
 type Ficha = { ok: boolean; erro?: string; produto: Produto; origens: Origem[]; fluxo: { id: string; nome: string } | null; postos: Posto[] }
+type FluxoLivre = { id: string; nome: string; setor_id: string | null; direcao: string | null; produto_id: string | null }
+// mensagens do fn_prod_fluxo_salvar traduzidas (hoje o erro era engolido como genérico)
+const ERRO_FLUXO: Record<string, string> = {
+  nome_obrigatorio: 'O fluxo precisa de um nome.',
+  sem_acesso: 'Sem acesso a esta empresa.',
+  raia_nao_encontrada: 'Fluxo não encontrado — recarregue a tela.',
+  planta_de_outra_empresa: 'O fluxo é de outra planta.',
+  setor_de_outra_empresa: 'O setor do fluxo é de outra empresa.',
+  direcao_invalida: 'Direção do fluxo inválida.',
+  modo_invalido: 'Modo do fluxo inválido.',
+  contexto_incompleto: 'Faltam dados do fluxo (empresa, planta ou setor).',
+}
+const traduzErroFluxo = (e?: string | null) => (e ? (ERRO_FLUXO[e] ?? e) : 'Não foi possível ligar o fluxo ao produto.')
 
 const brl = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 4 }))
 const n1 = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }))
@@ -59,7 +72,7 @@ export default function FichaTemposPage() {
   const [ficha, setFicha] = useState<Ficha | null>(null)
   const [medirPosto, setMedirPosto] = useState<Posto | null>(null)
   const [fluxoParaLigar, setFluxoParaLigar] = useState('')
-  const [fluxosLivres, setFluxosLivres] = useState<{ id: string; nome: string }[]>([])
+  const [fluxosLivres, setFluxosLivres] = useState<FluxoLivre[]>([])
 
   useEffect(() => {
     let vivo = true
@@ -102,16 +115,25 @@ export default function FichaTemposPage() {
     let vivo = true
     ;(async () => {
       if (!companyId || !plantId || !produto || ficha?.fluxo) { setFluxosLivres([]); return }
-      const { data } = await supabase.from('prod_fluxo').select('id, nome').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
-      if (vivo) setFluxosLivres((data as { id: string; nome: string }[] | null) ?? [])
+      const { data } = await supabase.from('prod_fluxo').select('id, nome, setor_id, direcao, produto_id').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
+      if (vivo) setFluxosLivres((data as FluxoLivre[] | null) ?? [])
     })()
     return () => { vivo = false }
   }, [companyId, plantId, produto, ficha?.fluxo])
 
   async function ligarFluxo() {
     if (!companyId || !plantId || !produto || !fluxoParaLigar) return
-    const { data, error } = await supabase.rpc('fn_prod_fluxo_salvar', { p_dados: { id: fluxoParaLigar, company_id: companyId, plant_id: plantId, produto_id: produto.id } })
-    if (error || (data as { ok?: boolean } | null)?.ok === false) { setErro(erroAmigavel(error, 'Não foi possível ligar o fluxo ao produto.')); return }
+    const fx = fluxosLivres.find((f) => f.id === fluxoParaLigar)
+    if (!fx) return
+    // o fn_prod_fluxo_salvar exige nome e só grava produto_id com modo; na edição também reescreve nome/setor/direção,
+    // então mandamos os valores reais do fluxo + modo:'especifico'.
+    // Aviso (sem bloquear) quando o fluxo já atende outro corte: a rota dele passa a ser deste produto.
+    if (fx.produto_id && fx.produto_id !== produto.id && !confirm(`Este fluxo já atende outro corte. Este fluxo passará a ser a rota do ${produto.nome}.`)) return
+    const { data, error } = await supabase.rpc('fn_prod_fluxo_salvar', { p_dados: {
+      id: fx.id, company_id: companyId, plant_id: plantId, nome: fx.nome, setor_id: fx.setor_id,
+      direcao: fx.direcao || 'desmontagem', modo: 'especifico', produto_id: produto.id } })
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r || r.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível ligar o fluxo ao produto.') : traduzErroFluxo(r?.erro)); return }
     setErro(null); setAviso('Rota ligada ao produto.'); setFluxoParaLigar(''); void carregarFicha()
   }
 
@@ -142,12 +164,11 @@ export default function FichaTemposPage() {
       </header>
 
       {plants.length > 1 && (
-        <div style={{ marginBottom: 12 }}>
-          <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Planta<Aj k="produtividade.ficha_tempos.produto" /></label>
-          <select style={{ ...inp, maxWidth: 320 }} value={plantId ?? ''} onChange={(e) => { setPlantId(e.target.value); setProduto(null); setFicha(null) }} data-testid="ficha-tempos-planta">
+        <label style={{ marginBottom: 12, display: 'block', fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Planta<AjudaCampo chave="produtividade.ficha_tempos.produto" rota={ROTA} />
+          <select style={{ ...inp, maxWidth: 320, marginTop: 4 }} value={plantId ?? ''} onChange={(e) => { setPlantId(e.target.value); setProduto(null); setFicha(null) }} data-testid="ficha-tempos-planta">
             {plants.map((p) => <option key={p.id} value={p.id}>{p.nome_planta}</option>)}
           </select>
-        </div>
+        </label>
       )}
 
       {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 10 }} data-testid="ficha-tempos-erro">{erro}</div>}
@@ -157,7 +178,10 @@ export default function FichaTemposPage() {
       <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginBottom: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <Search size={15} color={C.espM} />
-          <input style={inp} value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar produto final (código ou nome)…" data-testid="ficha-tempos-busca" />
+          <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input style={inp} value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar produto final (código ou nome)…" data-testid="ficha-tempos-busca" />
+            <AjudaCampo chave="produtividade.ficha_tempos.produto" rota={ROTA} />
+          </label>
           {produto && <button style={btnSec} onClick={() => { setProduto(null); setFicha(null); setOrigemSel(null) }} data-testid="ficha-tempos-trocar"><X size={14} /> Trocar</button>}
         </div>
         {!produto && (
@@ -189,9 +213,10 @@ export default function FichaTemposPage() {
             {ficha.origens.length === 0 && <p style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>Nenhuma origem cadastrada para este produto. Cadastre em Rendimento (produtividade) a origem (ex.: bola sem alcatra) para separar os tempos.</p>}
             {origemAtual && (
               <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center' }}>Rendimento padrão %<Aj k="produtividade.ficha_tempos.rendimento" /></label>
-                <input style={{ ...inp, width: 110 }} defaultValue={origemAtual.rendimento_pct ?? ''} inputMode="decimal" data-testid="ficha-tempos-rendimento"
-                  onBlur={(e) => { const v = Number(String(e.target.value).replace(',', '.')); if (Number.isFinite(v) && v > 0) void salvarRendimento(origemAtual.estrutura_id, origemAtual.origem_produto_id, v) }} />
+                <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 6 }}>Rendimento padrão %<AjudaCampo chave="produtividade.ficha_tempos.rendimento" rota={ROTA} />
+                  <input style={{ ...inp, width: 110 }} defaultValue={origemAtual.rendimento_pct ?? ''} inputMode="decimal" data-testid="ficha-tempos-rendimento"
+                    onBlur={(e) => { const v = Number(String(e.target.value).replace(',', '.')); if (Number.isFinite(v) && v > 0) void salvarRendimento(origemAtual.estrutura_id, origemAtual.origem_produto_id, v) }} />
+                </label>
                 <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>quanto de {produto.nome} sai de 100 kg de {origemAtual.nome}</span>
               </div>
             )}
@@ -203,11 +228,14 @@ export default function FichaTemposPage() {
               <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 6 }}>Este produto ainda não tem rota.</div>
               <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, marginBottom: 8 }}>Escolha o fluxo onde ele é feito — assim a rota de postos aparece aqui.</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <select style={{ ...inp, maxWidth: 360 }} value={fluxoParaLigar} onChange={(e) => setFluxoParaLigar(e.target.value)} data-testid="ficha-tempos-fluxo-ligar">
-                  <option value="">— escolha o fluxo —</option>
-                  {fluxosLivres.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
-                </select>
-                <button style={btn(!!fluxoParaLigar)} disabled={!fluxoParaLigar} onClick={() => void ligarFluxo()} data-testid="ficha-tempos-fluxo-salvar">Ligar rota<Aj k="produtividade.ficha_tempos.ligar_fluxo" /></button>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <select style={{ ...inp, maxWidth: 360 }} value={fluxoParaLigar} onChange={(e) => setFluxoParaLigar(e.target.value)} data-testid="ficha-tempos-fluxo-ligar">
+                    <option value="">— escolha o fluxo —</option>
+                    {fluxosLivres.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                  </select>
+                  <AjudaCampo chave="produtividade.ficha_tempos.ligar_fluxo" rota={ROTA} />
+                </label>
+                <button style={btn(!!fluxoParaLigar)} disabled={!fluxoParaLigar} onClick={() => void ligarFluxo()} data-testid="ficha-tempos-fluxo-salvar">Ligar rota</button>
               </div>
             </section>
           ) : (

@@ -109,8 +109,8 @@ BEGIN
   -- gestor/MASTER da empresa (serviço = auth.uid() nulo)
   IF auth.uid() IS NOT NULL AND NOT public.is_admin() AND NOT EXISTS (
       SELECT 1 FROM public.user_companies uc WHERE uc.user_id = auth.uid() AND uc.company_id = p_company_id
-        AND uc.role IN ('owner','socio','diretor','gerente','admin','adm','acesso_total','gestor_producao','producao')) THEN
-    RAISE EXCEPTION 'Só gestor de produção ou MASTER aprova o tempo padrão.' USING ERRCODE = '42501';
+        AND uc.role IN ('owner','socio','diretor','gerente','admin','adm','acesso_total','gestor_producao','producao','supervisor')) THEN
+    RAISE EXCEPTION 'Só gestor de produção, supervisor ou MASTER aprova o tempo padrão.' USING ERRCODE = '42501';
   END IF;
   SELECT count(*) INTO v_n
     FROM public.prod_tarefa_tempo tt
