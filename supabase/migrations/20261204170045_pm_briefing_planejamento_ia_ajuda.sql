@@ -12,10 +12,10 @@ INSERT INTO public.erp_ajuda_campo
 VALUES
   ('pm.briefing.planejamento_sugerido', '/dashboard/pm/briefings', 'Briefings · Ações',
    'Planejamento sugerido',
-   'Nao se preenche: a IA sugere as etapas, na ordem, a partir das pecas e prazos que apareceram na conversa. Ele ja entra no texto do briefing — voce confere e edita antes de salvar.',
-   'Mostra o caminho do trabalho (do briefing a entrega) sem voce montar do zero: por onde comecar, o que aprovar com o cliente, produzir, revisar e publicar. Acelera do briefing ao planejamento do mes.',
-   'Para uma campanha de Dia das Criancas: 1. Aprovar conceito com o cliente · 2. Produzir os 3 posts · 3. Revisar e ajustar · 4. Publicar e medir.',
-   'Tratar o planejamento como fixo: ele e sugestao a partir da conversa — ajuste as etapas e os prazos ao combinar com o cliente.',
+   'Não se preenche: a IA sugere as etapas, na ordem, a partir das peças e prazos que apareceram na conversa. Ele já entra no texto do briefing — você confere e edita antes de salvar.',
+   'Mostra o caminho do trabalho (do briefing à entrega) sem você montar do zero: por onde começar, o que aprovar com o cliente, produzir, revisar e publicar. Acelera do briefing ao planejamento do mês.',
+   'Para uma campanha de Dia das Crianças: 1. Aprovar conceito com o cliente · 2. Produzir os 3 posts · 3. Revisar e ajustar · 4. Publicar e medir.',
+   'Tratar o planejamento como fixo: ele é sugestão a partir da conversa — ajuste as etapas e os prazos ao combinar com o cliente.',
    'pm', 16, 'publicado')
 ON CONFLICT (chave) DO UPDATE SET
   rota = EXCLUDED.rota, grupo = EXCLUDED.grupo, rotulo = EXCLUDED.rotulo,

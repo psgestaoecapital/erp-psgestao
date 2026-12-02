@@ -426,7 +426,7 @@ export default function BriefingsPage() {
                   {planejamento.length > 0 && (
                     <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-2" data-testid="briefing-planejamento">
                       <div className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">
-                        Planejamento sugerido<AjudaCampo chave="pm.briefing.planejamento_sugerido" />
+                        Planejamento sugerido<AjudaCampo chave="pm.briefing.planejamento_sugerido" rota="/dashboard/pm/briefings" />
                       </div>
                       <ol className="mt-1 list-decimal pl-4 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                         {planejamento.map((p, i) => <li key={i}>{p}</li>)}
