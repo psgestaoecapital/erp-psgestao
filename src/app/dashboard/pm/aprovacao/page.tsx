@@ -11,7 +11,8 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus } from 'lucide-react'
+import Link from 'next/link'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -50,6 +51,12 @@ export default function AprovacaoPage() {
   // após aprovar). Front-only sobre as RPCs da #7293; o job desta fila está em_aprovacao (nunca aprovado), por isso
   // entra destravado.
   const [proofing, setProofing] = useState<Job | null>(null)
+  // Revisão por IA (tela 131 · req 6ba6fc1f): a IA confere a peça contra o kit da marca e o briefing. Estado honesto
+  // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
+  // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
+  const [iaJob, setIaJob] = useState<Job | null>(null)
+  const [iaConectado, setIaConectado] = useState(false)
+  const [iaConta, setIaConta] = useState<string | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -69,6 +76,13 @@ export default function AprovacaoPage() {
       const { data: cl } = await supabase.from('agency_clientes').select('id, nome, nome_fantasia').eq('company_id', empresa).in('id', ids)
       clientesData = (cl ?? []) as Cli[]
     }
+    // Estado honesto do conector de Revisão por IA (RD-42): leitura pura; se a RPC não responder, fica "não conectado".
+    try {
+      const wi = await supabase.rpc('fn_agency_integracao_listar', { p_company_id: empresa })
+      const linhas = (wi.data ?? []) as Array<{ provedor: string; conta_ref: string | null; status: string }>
+      const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
+      setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
+    } catch { setIaConectado(false); setIaConta(null) }
     setJobs(jobsData); setClientes(clientesData); setSel(new Set()); setMostrar(PAGINA); setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -234,6 +248,10 @@ export default function AprovacaoPage() {
                           <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                          <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
                           <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
                         </div>
@@ -297,6 +315,49 @@ export default function AprovacaoPage() {
           onClose={() => setProofing(null)}
           onToast={(m) => setToast(m)}
         />
+      )}
+      {iaJob && (
+        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={() => setIaJob(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()} data-testid="aprovacao-ia-painel">
+            <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>
+              <Sparkles size={18} strokeWidth={1.75} aria-hidden /> Revisão por IA
+            </h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>
+              Peça: <strong style={{ color: TEXTO }}>{iaJob.titulo}</strong>
+            </p>
+            {/* O que a IA confere: deixa claro o valor antes mesmo de conectar (kit da marca + briefing). */}
+            <ul style={{ margin: 'var(--ps-space-3) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }}>
+              <li style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                <Palette size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE }} /> Confere a peça contra o <strong>kit da marca</strong> do cliente (cores, tipografia, logo).
+              </li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                <FileText size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE }} /> Confere a peça contra o <strong>briefing</strong> do job (mensagem, formato, obrigatórios).
+              </li>
+            </ul>
+            {iaConectado ? (
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
+                IA de revisão conectada{iaConta ? <> (<strong>{iaConta}</strong>)</> : null}. A revisão automática desta peça entra em etapa própria.
+              </p>
+            ) : (
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: 'var(--ps-space-3) 0 0', lineHeight: 1.5 }}>
+                A revisão automática por IA ainda não está ligada. Conecte a IA de revisão do cliente nas Integrações
+                (a credencial é do próprio cliente, guardada com segurança — RD-42) para que ela confira cada peça antes
+                de você mandar para aprovação.
+              </p>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)', flexWrap: 'wrap' }}>
+              <button onClick={() => setIaJob(null)} style={btnLimpar}>Fechar</button>
+              {!iaConectado && (
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <Link href="/dashboard/pm/integracoes" style={btnLink} data-testid="aprovacao-ia-conectar">
+                    <Plug size={15} strokeWidth={2} aria-hidden /> Conectar IA de revisão
+                  </Link>
+                  <AjudaCampo chave="pm.aprovacao.ia_conectar" rota={ROTA} />
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
       )}
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
