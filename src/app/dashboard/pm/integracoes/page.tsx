@@ -14,7 +14,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { FolderOpen, Megaphone, Bell, Calendar, LayoutGrid, Plug, type LucideIcon } from 'lucide-react'
+import { FolderOpen, Megaphone, Bell, Calendar, LayoutGrid, MessageCircle, Plug, type LucideIcon } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/integracoes'
 const TEXTO = 'var(--ps-texto)'
@@ -33,6 +33,7 @@ const VERMELHO = 'var(--ps-vermelho)'
 // Nomes de PROVEDORES de integração (não sistemas concorrentes) — RD-100 não se aplica. Ícones lucide (RD-106: 0 emoji).
 type ProvCat = { slug: string; nome: string; descricao: string; Icone: LucideIcon; exemplo: string }
 const CATALOGO: ProvCat[] = [
+  { slug: 'whatsapp', nome: 'WhatsApp do cliente', Icone: MessageCircle, descricao: 'Registre o número de WhatsApp do cliente para receber os pedidos dele por lá. A equipe transforma cada pedido em rascunho de job (a criação automática do rascunho entra numa próxima etapa).', exemplo: '+55 (DDD) 9xxxx-xxxx' },
   { slug: 'drive', nome: 'Arquivos na nuvem', Icone: FolderOpen, descricao: 'Os arquivos de cada job acessíveis dentro do sistema.', exemplo: 'arquivos@suaempresa.com' },
   { slug: 'redes', nome: 'Redes sociais', Icone: Megaphone, descricao: 'Publicação e métricas automáticas das redes: em breve. Hoje, registre no job o link da publicação.', exemplo: '@seuperfil' },
   { slug: 'avisos', nome: 'Avisos da equipe', Icone: Bell, descricao: 'Notificações no canal onde a equipe já conversa.', exemplo: 'canal #producao' },
