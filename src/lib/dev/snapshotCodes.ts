@@ -24,11 +24,17 @@ export function linhaDoTempo(snaps: Snapshot[], campo: 'main_estado' | 'deploy_e
   }))
 }
 
-/** Mensagens abertas (em_andamento + pendente) por Code no retrato mais recente. */
+// Status terminais (não entram em "ainda não concluídas"). Tudo que não é terminal conta como aberto, então
+// 'recebida' (que antes ficava de fora) passa a contar — o gráfico batia ~8 enquanto a caixa tinha 12–30 (CEO/Eng. Chefe 30/11).
+const STATUS_FECHADO = new Set(['concluida', 'concluído', 'recusada', 'cancelada', 'arquivada'])
+/** Mensagens ainda não concluídas por Code (todos os status não terminais) no retrato mais recente. */
 export function mensagensAbertas(snaps: Snapshot[]): { code: string; abertas: number }[] {
   const ult = [...snaps].sort((a, b) => b.capturado_em.localeCompare(a.capturado_em))[0]
   if (!ult?.mensagens_por_status) return []
   return Object.entries(ult.mensagens_por_status)
-    .map(([code, st]) => ({ code, abertas: (st.em_andamento ?? 0) + (st.pendente ?? 0) + (st.nova ?? 0) }))
+    .map(([code, st]) => ({
+      code,
+      abertas: Object.entries(st).reduce((s, [status, n]) => s + (STATUS_FECHADO.has(status) ? 0 : (n ?? 0)), 0),
+    }))
     .filter((x) => x.abertas > 0).sort((a, b) => b.abertas - a.abertas)
 }

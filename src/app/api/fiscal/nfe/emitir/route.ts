@@ -332,11 +332,26 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       const nota = await notaEspelhoDeNFeReq(nfeReq, body.companyId)
       return NextResponse.json({
         ok: true,
-        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, nota },
+        // #11424 · avisoCreditoSN (soft-gate): a nota sai sem o crédito de ICMS do mês porque a competência não foi
+        // lançada — o operador vê antes de enviar. NÃO bloqueia a emissão (decisão alerta×bloqueio é do Eng. Chefe).
+        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, nota },
       })
     }
     if (excedeLimiteInfCpl(nfeReq.observacoes)) {
       return NextResponse.json({ ok: false, mensagem: mensagemLimiteInfCpl(tamanhoInfCpl) }, { status: 400 })
+    }
+
+    // #11424 (revisão) · opção (b): se a empresa pediu BLOQUEIO (credito_sn_bloqueia_sem_mes) e o crédito do MÊS não
+    // foi lançado, NÃO transmite — devolve o alerta como erro para o operador lançar o mês. Default (coluna false) =
+    // opção (a): emite com o último valor conhecido e o avisoCreditoSN é só informativo (surfado na resposta e na tela).
+    if (nfeReq.creditoMesFaltante) {
+      const { data: cfgBloq } = await supabaseAdmin
+        .from('erp_fiscal_provider_config')
+        .select('credito_sn_bloqueia_sem_mes')
+        .eq('company_id', body.companyId).eq('provider', 'focusnfe').eq('ativo', true).maybeSingle()
+      if ((cfgBloq as { credito_sn_bloqueia_sem_mes?: boolean } | null)?.credito_sn_bloqueia_sem_mes === true) {
+        return NextResponse.json({ ok: false, mensagem: nfeReq.avisoCreditoSN ?? 'Crédito de ICMS do Simples do mês não lançado — lance a competência antes de emitir.', avisoCreditoSN: nfeReq.avisoCreditoSN ?? null }, { status: 400 })
+      }
     }
 
     const svc = await createFiscalService(body.companyId, { ambienteOverride: body.ambiente, tipo: 'nfe' })
@@ -442,6 +457,22 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       await supabaseAdmin.from('veic_venda').update({ nfe_id: registroId }).eq('id', vendaVeic.vendaId).eq('company_id', body.companyId)
     }
 
+    // #nfe-entrada-veiculo · liga a nota de ENTRADA (compra PF/PJ/troca) e a DEVOLUÇÃO ao consignante ao VEÍCULO pelo
+    // vínculo genérico origem_tipo/origem_id (a venda liga por veic_venda.nfe_id acima) — para a ficha do veículo
+    // listar a nota com status/ambiente/CFOP/natureza/DANFE/XML. Update leve pós-registro; nunca derruba a emissão.
+    if (registroId && body.entradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_entrada', origem_id: body.entradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada não vinculada', registroId, oErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_retorno', origem_id: body.consignacaoRetornoVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da devolução não vinculada', registroId, oErr.message)
+    }
+
     // chamado #20 Fase 3 · vincula a nota à OS e persiste a justificativa da divergência de valor
     // (§8.1) no registro — recuperável meses depois ("por que a NF saiu menor que a OS?").
     if (registroId && body.osId) {
@@ -465,6 +496,8 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       danfeUrl: resposta.danfeUrl,
       motivoRejeicao: resposta.motivoRejeicao,
       providerReference: resposta.providerReference,
+      // #11424 (revisão) · alerta VISÍVEL: emitida com o último valor conhecido do crédito (mês não lançado). A tela mostra.
+      avisoCreditoSN: nfeReq.avisoCreditoSN ?? null,
       ambiente: svc.ambiente,
       ...(avisoIbpt ? { avisoIbpt } : {}),
       ...(veicMontado?.avisos.length ? { avisosVeiculo: veicMontado.avisos } : {}),

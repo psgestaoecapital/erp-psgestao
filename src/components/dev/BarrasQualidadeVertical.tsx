@@ -45,10 +45,11 @@ const NOME: Record<string, string> = {
   agro: 'Agro', ecommerce: 'E-commerce', medica: 'Médica', custeio_a: 'Custeio A', custeio_b: 'Custeio B',
 }
 const nomeVertical = (s: string) => NOME[s] ?? s.replace(/_/g, ' ')
-// EM REAUDITORIA (CEO 29/11, TEMPORÁRIO): verticais cuja nota antiga veio de auditor que não existe mais (aud8) e ainda
-// não têm a nota do GATE MEDIDO. Enquanto na lista, a barra é CINZA ("em reauditoria"), nunca o % antigo. P&M sai da
-// lista quando o gate medido (PP3: #6600/#6604 → fn_codes_qualidade_vertical pela nota medida) começar a alimentar a nota.
-const EM_REAUDITORIA = new Set<string>(['pm'])
+// EM REAUDITORIA (CEO 29/11, TEMPORÁRIO): verticais cuja nota fresca ainda veio do auditor que não existe mais (aud8) e
+// não do GATE MEDIDO. Enquanto na lista, a barra é CINZA ("em reauditoria"), nunca o % antigo. A vertical SAI da lista
+// quando a última foto dela tem menos de 7 dias e veio do Eng. Chefe ou do gate PP3 (trigger_origin in ('eng-chefe','pp3')).
+// A lista vem do banco (fn_codes_verticais_em_reauditoria) — SEM lista cravada: antes era new Set(['pm']), que prendia a
+// P&M em cinza mesmo com a nota medida gravada e ignorava hub/GE/etc. que também estão em reauditoria.
 const num = (v: number | string | null): number | null => (v === null || v === '' ? null : Number(v))
 const dataBR = (s: string | null) => (s ? s.split('-').reverse().join('/') : 'nunca')
 const eixo = { fill: TXM, fontSize: 11 }
@@ -92,18 +93,22 @@ function Dica({ active, payload }: { active?: boolean; payload?: Array<{ payload
 export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: number } = {}) {
   const [linhas, setLinhas] = useState<Linha[] | null>(null)
   const [blueprint, setBlueprint] = useState<Record<string, Blueprint>>({})
+  const [reaud, setReaud] = useState<Set<string>>(new Set())
   const [erro, setErro] = useState<string | null>(null)
   const carregar = useCallback(async () => {
-    const [q, b] = await Promise.all([
+    const [q, b, r] = await Promise.all([
       supabase.rpc('fn_codes_qualidade_vertical'),
       supabase.rpc('fn_codes_blueprint_vertical'),
+      supabase.rpc('fn_codes_verticais_em_reauditoria'),
     ])
     if (q.error) { setErro(q.error.message); return }
     setErro(null); setLinhas((q.data ?? []) as Linha[])
     // Blueprint é barra adicional; se a RPC falhar, segue mostrando nota/prontas (não quebra o gráfico).
     const mapa: Record<string, Blueprint> = {}
-    if (!b.error) for (const r of (b.data ?? []) as Blueprint[]) mapa[r.area_slug] = r
+    if (!b.error) for (const r2 of (b.data ?? []) as Blueprint[]) mapa[r2.area_slug] = r2
     setBlueprint(mapa)
+    // Em reauditoria vem do banco; se a RPC falhar, conjunto vazio (nada é forçado a cinza por engano).
+    setReaud(new Set(!r.error ? ((r.data ?? []) as Array<{ area_slug: string }>).map((x) => x.area_slug) : []))
   }, [])
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carregar() só altera o estado após o await (não é síncrono)
@@ -119,8 +124,8 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
     .map((l) => {
       const bp = blueprint[l.area_slug]
       const construido = bp ? num(bp.pct_construido) : null // null = sem blueprint no banco → sem a barra escura
-      const reaud = EM_REAUDITORIA.has(l.area_slug)
-      const semNota = l.sem_foto_fresca || reaud // em reauditoria também esconde o % antigo
+      const emReaud = reaud.has(l.area_slug)
+      const semNota = l.sem_foto_fresca || emReaud // em reauditoria também esconde o % antigo
       return {
         rotulo: nomeVertical(l.area_slug),
         construido,
@@ -128,7 +133,7 @@ export default function BarrasQualidadeVertical({ altura = 280 }: { altura?: num
         prontas: semNota ? null : (num(l.prontas_pct) ?? 0),
         naoAuditada: semNota ? 6 : null, // tocão cinza baixo = "não auditada" / "em reauditoria" (nunca um % alto)
         sem: semNota,
-        reaud,
+        reaud: emReaud,
         telas: l.telas,
         frescas: l.telas_frescas,
         desde: l.ultima_auditoria,

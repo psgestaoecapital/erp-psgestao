@@ -4,7 +4,7 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks } from 'lucide-react'
+import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
@@ -259,7 +259,7 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         <Campo label="Horas estimadas" ajuda="pm.servico.horas"><CampoDecimal style={inp} step={0.5} value={edit.horas_estimadas} onChange={n => setEdit({ ...edit, horas_estimadas: n })} /></Campo>
         <Campo label="Prazo padrão (dias)" ajuda="pm.servico.prazo"><input type="number" style={inp} value={edit.prazo_dias_padrao ?? ''} onChange={e => setEdit({ ...edit, prazo_dias_padrao: e.target.value === '' ? null : Number(e.target.value) })} /></Campo>
         <div data-ajuda="pm.servico.antecedencia" style={{ marginBottom: 10, flex: 1, minWidth: 130 }}>
-          <label style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 4 }}>Antecedência da publicação (dias)<AjudaCampo chave="pm.servico.antecedencia" /></label>
+          <label style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 4 }}>Antecedência da publicação (dias)<AjudaCampo chave="pm.servico.antecedencia" /></label>
           <input type="number" min={0} max={60} style={inp} value={edit.antecedencia_dias ?? 2} onChange={e => setEdit({ ...edit, antecedencia_dias: e.target.value === '' ? 2 : Math.max(0, Math.min(60, Number(e.target.value))) })} data-testid="servico-antecedencia" />
         </div>
       </div>
@@ -276,7 +276,7 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {entregaveis.map((e, i) => (
-            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5, color: ESPRESSO }}>
+            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO }}>
               <GripVertical size={13} style={{ color: TEXTM }} /> <span style={{ flex: 1 }}>{e}</span>
               <button onClick={() => rmEntreg(i)} style={{ border: 'none', background: 'transparent', color: RED, cursor: 'pointer' }}><X size={14} /></button>
             </div>
@@ -304,10 +304,10 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         </Campo>
       )}
 
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5, color: ESPRESSO, cursor: 'pointer', marginTop: 4 }}>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, cursor: 'pointer', marginTop: 4 }}>
         <input type="checkbox" checked={edit.ativo ?? true} onChange={e => setEdit({ ...edit, ativo: e.target.checked })} /> Ativo (aparece na proposta)<AjudaCampo chave="pm.servico.ativo" />
       </label>
-      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 10 }}>{erro}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button onClick={() => setEdit(null)} style={btnSec}>Cancelar</button>
         <Btn onClick={onSalvar}>Salvar</Btn>
@@ -328,7 +328,7 @@ function SelectConfig({ lista, opcoes, value, onChange, onGerenciar }: {
         {value && !lst.some(o => o.valor === value) && <option value={value}>{value}</option>}
         {lst.map(o => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
       </select>
-      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" style={{ ...btnSec, padding: '0 10px' }}>⚙️</button>
+      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" aria-label="Gerenciar opções" style={{ ...btnSec, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Settings size={14} strokeWidth={1.75} aria-hidden /></button>
     </div>
   )
 }
@@ -382,13 +382,13 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
   function patch(id: string, p: Partial<Opcao>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
   return (
     <Modal titulo={`Opções · ${LISTA_ROTULO[lista] ?? lista}`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
         Adicione, renomeie, ative ou exclua as opções desta lista.<AjudaCampo chave="pm.servico.opcoes" />
       </div>
-      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 11, color: TEXTM, fontWeight: 700 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Nome<AjudaCampo chave="pm.servico.opcao_nome" /></span>
             <span style={{ minWidth: 54, textAlign: 'right' }}>Uso</span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Status<AjudaCampo chave="pm.servico.opcao_ativa" /></span>
@@ -400,13 +400,13 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
           return (
             <div key={o.id} data-ajuda="pm.servico.opcao_nome" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center' }}>
               <input value={o.rotulo} onChange={e => patch(o.id, { rotulo: e.target.value })} onBlur={() => void salvar(o)} style={inp} />
-              <span style={{ fontSize: 11, color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
               <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? 'var(--ps-verde)' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
             </div>
           )
         })}
-        {rows.length === 0 && <div style={{ fontSize: 12.5, color: TEXTM }}>Sem opções — adicione a primeira.</div>}
+        {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem opções — adicione a primeira.</div>}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <input value={novo} onChange={e => setNovo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void adicionar() }} placeholder="Nova opção (ex.: carrossel)" style={{ ...inp, flex: 1 }} />
@@ -466,13 +466,13 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
   function patch(id: string, p: Partial<Etapa>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
   return (
     <Modal titulo={`Etapas · ${servico.nome}`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
         As etapas-modelo que todo job deste serviço herda (ex.: briefing, criação, aprovação do cliente). Marque quais têm o tempo medido sozinho.<AjudaCampo chave="pm.servico.etapas" />
       </div>
-      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', fontSize: 11, color: TEXTM, fontWeight: 700 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Etapa<AjudaCampo chave="pm.servico.etapa_nome" /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Medir tempo<AjudaCampo chave="pm.servico.etapa_medir" /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Excluir<AjudaCampo chave="pm.servico.etapa_excluir" /></span>
@@ -484,16 +484,16 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
               <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
             </span>
             <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
-            <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" style={{ ...btnSec, borderColor: RED, color: RED }}>✕</button>
+            <button disabled={busy} onClick={() => void excluir(e)} title="Excluir" aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
           </div>
         ))}
-        {!carregando && rows.length === 0 && <div style={{ fontSize: 12.5, color: TEXTM }}>Sem etapas — adicione a primeira (ex.: Briefing).</div>}
-        {carregando && <div style={{ fontSize: 12.5, color: TEXTM }}>Carregando…</div>}
+        {!carregando && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem etapas — adicione a primeira (ex.: Briefing).</div>}
+        {carregando && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Carregando…</div>}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <input value={novo} onChange={e => setNovo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void adicionar() }} placeholder="Nova etapa (ex.: Criação)" style={{ ...inp, flex: 1, minWidth: 160 }} />
         <AjudaCampo chave="pm.servico.etapa_nova" />
-        <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 12.5, color: ESPRESSO, cursor: 'pointer' }}>
+        <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, cursor: 'pointer' }}>
           <input type="checkbox" checked={novoMedir} onChange={e => setNovoMedir(e.target.checked)} /> Medir tempo<AjudaCampo chave="pm.servico.etapa_medir" />
         </label>
         <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: 'var(--ps-superficie)', borderColor: DOURADO }}>+ Add</button>
@@ -502,14 +502,14 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
   )
 }
 
-function Campo({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}><label style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 4 }}>{label}{ajuda ? <AjudaCampo chave={ajuda} /> : null}</label>{children}</div> }
-function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
+function Campo({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}><label style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 4 }}>{label}{ajuda ? <AjudaCampo chave={ajuda} /> : null}</label>{children}</div> }
+function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 40%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 50, overflowY: 'auto' }}>
       <div onClick={e => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, padding: 20, width: '100%', maxWidth: 560 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: ESPRESSO }}>{titulo}</h3>
+          <h3 style={{ margin: 0, fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESPRESSO }}>{titulo}</h3>
           <button onClick={onClose} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: TEXTM }}><X size={18} /></button>
         </div>
         {children}
@@ -517,5 +517,5 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
     </div>
   )
 }
-const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13.5, color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }

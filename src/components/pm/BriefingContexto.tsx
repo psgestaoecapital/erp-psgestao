@@ -67,27 +67,27 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
 
   return (
     <div style={aside}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.8, color: 'var(--ps-destaque)', fontWeight: 700 }}>Contexto do cliente</div>
-      {clienteNome ? <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ps-texto)', marginBottom: 2 }}>{clienteNome}{segmento ? <span style={{ fontWeight: 400, color: 'var(--ps-texto-suave)' }}> · {segmento}</span> : null}</div> : null}
-      {carregando && <div style={{ fontSize: 12, color: 'var(--ps-texto-suave)' }}>Carregando contexto…</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.8, color: 'var(--ps-destaque)', fontWeight: 700 }}>Contexto do cliente</div>
+      {clienteNome ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto)', marginBottom: 2 }}>{clienteNome}{segmento ? <span style={{ fontWeight: 400, color: 'var(--ps-texto-suave)' }}> · {segmento}</span> : null}</div> : null}
+      {carregando && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>Carregando contexto…</div>}
 
       {/* Kit da marca */}
       <section style={sec}>
         <h4 style={h4}>Kit da marca</h4>
         {!kit ? <p style={vazio}>Sem kit da marca cadastrado para este cliente.</p> : (
           <div style={{ display: 'grid', gap: 6 }}>
-            {kit.tom_de_voz ? <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ps-texto)' }}><b>Tom de voz:</b> {kit.tom_de_voz}</p> : null}
+            {kit.tom_de_voz ? <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto)' }}><b>Tom de voz:</b> {kit.tom_de_voz}</p> : null}
             {(kit.cores?.length ?? 0) > 0 ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {kit.cores!.map((c, i) => (
-                  <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--ps-texto-suave)' }}>
+                  <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>
                     <span style={{ width: 12, height: 12, borderRadius: 3, border: '1px solid var(--ps-borda)', background: /^#[0-9a-fA-F]{6}$/.test(c.hex || '') ? c.hex : 'transparent' }} />{c.nome || c.hex}
                   </span>
                 ))}
               </div>
             ) : null}
             {temTermos ? (
-              <div style={{ fontSize: 11.5, color: 'var(--ps-texto-suave)' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>
                 {(kit.termos_proibidos?.length ?? 0) > 0 ? <div>Não usar: {kit.termos_proibidos!.join(', ')}</div> : null}
                 {(kit.termos_obrigatorios?.length ?? 0) > 0 ? <div>Sempre usar: {kit.termos_obrigatorios!.join(', ')}</div> : null}
               </div>
@@ -112,7 +112,7 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
           <ul style={ul}>{reprovados.map((j) => (
             <li key={j.id} style={li}>
               <div>{j.titulo || 'Job'} <span style={dim}>· {j.aprovacao_ajustes_em ? fmtData(j.aprovacao_ajustes_em) : ''}</span></div>
-              <div style={{ fontSize: 11.5, color: 'var(--ps-texto-suave)' }}>Motivo: {j.aprovacao_ajustes_texto}</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>Motivo: {j.aprovacao_ajustes_texto}</div>
             </li>
           ))}</ul>
         )}
@@ -133,8 +133,8 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
 
 const aside: React.CSSProperties = { display: 'grid', gap: 10, alignContent: 'start', padding: '12px 14px', borderRadius: 'var(--ps-raio-cartao, 12px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie, #FCFCFB)' }
 const sec: React.CSSProperties = { display: 'grid', gap: 5 }
-const h4: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--ps-texto)' }
+const h4: React.CSSProperties = { margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-texto)' }
 const ul: React.CSSProperties = { margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 5 }
-const li: React.CSSProperties = { fontSize: 12.5, color: 'var(--ps-texto)' }
+const li: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto)' }
 const dim: React.CSSProperties = { color: 'var(--ps-texto-suave)', fontWeight: 400 }
-const vazio: React.CSSProperties = { margin: 0, fontSize: 12, color: 'var(--ps-texto-suave)' }
+const vazio: React.CSSProperties = { margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }

@@ -5,9 +5,11 @@
 // Lê a mesma regra da Pauta (fn_pauta_listar com o atalho "meus"); nada de tabela nova. Todo campo tem o "?".
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (classes Tailwind arbitrárias de cor/tamanho -> var(--ps-*)).
 
+import { AvisoCronometroEsquecido } from "@/components/pm/AvisoCronometroEsquecido";
 import { BarraHorasHoje } from "@/components/pm/BarraHorasHoje";
 import { ResumoFimDia } from "@/components/pm/ResumoFimDia";
 import { SeuDiaInferido } from "@/components/pm/SeuDiaInferido";
+import { FechamentoDia } from "@/components/pm/FechamentoDia";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AtSign, History, StickyNote, Pin, PinOff, Archive, CalendarClock, ListChecks, AlertTriangle, Pencil, Check, X } from "lucide-react";
@@ -21,6 +23,7 @@ import { BotaoPlay } from "@/components/pm/BotaoPlay";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { prazoAprovacao, textoAtraso, type ItemPauta } from "@/lib/pm/pauta";
 import { juntarAcoes, partesComMencao, type Acao, type Pessoa } from "@/lib/pm/meuDia";
+import { EVENTO_CRONOMETRO } from "@/lib/pm/cronometroGlobal";
 
 type Nota = { id: string; texto: string; fixada: boolean; job_id: string | null; atualizado_em: string };
 type Mencao = { id: string; job_id: string; texto: string; criado_em: string; autor_id: string | null };
@@ -95,6 +98,22 @@ export default function MeuDiaPage() {
   }, [empresa]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega o Meu Dia quando a empresa muda
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // Relógio automático da P&M (A2 · #6595): ao ABRIR o Seu dia, transforma as ações que a pessoa já fez dentro do
+  // sistema (comentários, troca de etapa) em blocos de esforço SUGERIDOS — origem 'sistema', confiança 'baixa' —
+  // sem duplicar o que já foi apontado no mesmo relógio. Sob demanda na abertura, sem cron. A RPC usa auth.uid() do
+  // servidor (não passamos p_user_id) e é idempotente, então reabrir a tela não cria horas em dobro. A pessoa confere
+  // e confirma no fechamento do dia (fatia 03/07). Falha aqui nunca derruba a tela (só não sugere desta vez).
+  useEffect(() => {
+    if (!empresa) return;
+    let vivo = true;
+    void supabase.rpc("fn_pm_dia_sugerir_esforco", { p_company_id: empresa }).then(({ data }) => {
+      const criadas = (data as { sugestoes_criadas?: number } | null)?.sugestoes_criadas ?? 0;
+      // só mexe na barra de horas se realmente nasceram blocos novos (evita recarga à toa)
+      if (vivo && criadas > 0) window.dispatchEvent(new Event(EVENTO_CRONOMETRO));
+    });
+    return () => { vivo = false; };
+  }, [empresa]);
 
   const porId = useMemo(() => new Map(meus.map((m) => [m.id, m])), [meus]);
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -178,8 +197,10 @@ export default function MeuDiaPage() {
 
       <div className={`grid gap-3 lg:grid-cols-3 ${carregando && !erro ? "hidden" : ""}`}>
         <div className="space-y-3 lg:col-span-2">
+          {userId && <AvisoCronometroEsquecido empresa={empresa} userId={userId} />}
           {userId && <BarraHorasHoje empresa={empresa} userId={userId} />}
           {userId && <SeuDiaInferido empresa={empresa} userId={userId} />}
+          {userId && <FechamentoDia empresa={empresa} userId={userId} onMudou={() => void carregar()} />}
           {userId && <ResumoFimDia empresa={empresa} userId={userId} />}
           {userId && <Cronometro empresa={empresa} userId={userId} jobs={jobsCrono} onMudou={() => void carregar()} />}
 
