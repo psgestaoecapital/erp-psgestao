@@ -56,6 +56,8 @@ interface Parametros {
   modelo_atendimento?: 'tablet' | 'centralizado'   // #135
   modo_baixa_estoque?: 'faturamento' | 'baixar_estoque'   // #9726 · quando a baixa de estoque acontece
   trabalha_com_aprovacao?: boolean   // #ajuste3 · só centralizado: OS passa (ou não) pela aprovação do cliente
+  exige_conferencia_execucao?: boolean   // SPEC4 (tablet) · OS só fica pronta com todos os itens aprovados feitos
+  conferencia_execucao_desde?: string | null   // SPEC4 · corte: vale só p/ OS criadas a partir deste momento
 }
 
 interface DetalheCusto { categoria: string; rotulo: string; valor: number; pct?: number }
@@ -126,7 +128,7 @@ export default function TemparioPage() {
         .eq('company_id', companyIdAtiva).eq('excluida', false)
         .order('categoria', { ascending: true }).order('nome', { ascending: true }).limit(500),
       supabase.from('erp_oficina_parametros')
-        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque, trabalha_com_aprovacao')
+        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque, trabalha_com_aprovacao, exige_conferencia_execucao, conferencia_execucao_desde')
         .eq('company_id', companyIdAtiva).maybeSingle(),
     ])
     if (e1) setErro(erroAmigavel(e1, 'Não foi possível carregar os serviços. Tente de novo.'))
@@ -135,6 +137,7 @@ export default function TemparioPage() {
       company_id: companyIdAtiva, horas_produtivas_mes: 160,
       margem_alvo_mao_obra_pct: 30, margem_alvo_peca_pct: 40, custo_hora_manual: null, modelo_atendimento: 'tablet',
       modo_baixa_estoque: 'faturamento', trabalha_com_aprovacao: true,
+      exige_conferencia_execucao: false, conferencia_execucao_desde: null,
     })
     // PASSO 2 · custo homem-hora automático dos custos reais de GE
     const { data: ch } = await supabase.rpc('fn_oficina_custo_hora', { p_company_id: companyIdAtiva })
@@ -528,6 +531,7 @@ function ModalParametros({
   const [modelo, setModelo] = useState<'tablet' | 'centralizado'>(params.modelo_atendimento === 'centralizado' ? 'centralizado' : 'tablet')
   const [modoBaixa, setModoBaixa] = useState<'faturamento' | 'baixar_estoque'>(params.modo_baixa_estoque === 'baixar_estoque' ? 'baixar_estoque' : 'faturamento')
   const [trabalhaAprov, setTrabalhaAprov] = useState<boolean>(params.trabalha_com_aprovacao !== false)   // #ajuste3
+  const [exigeConf, setExigeConf] = useState<boolean>(params.exige_conferencia_execucao === true)   // SPEC4
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
@@ -542,6 +546,9 @@ function ModalParametros({
       modelo_atendimento: modelo,
       modo_baixa_estoque: modoBaixa,
       trabalha_com_aprovacao: modelo === 'centralizado' ? trabalhaAprov : true,   // #ajuste3 · tablet é sempre com aprovação
+      exige_conferencia_execucao: exigeConf,   // SPEC4
+      // SPEC4 · ao ligar, grava o corte (agora); mantém o corte existente; ao desligar, preserva o corte p/ histórico
+      conferencia_execucao_desde: exigeConf ? (params.conferencia_execucao_desde ?? new Date().toISOString()) : (params.conferencia_execucao_desde ?? null),
       alterado_em: new Date().toISOString(),
     }, { onConflict: 'company_id' })
     setSalvando(false)
@@ -607,6 +614,26 @@ function ModalParametros({
             </div>
           </label>
         )}
+        {/* SPEC4 (pedido Jordana) · conferência de execução (modelo tablet). Por empresa, padrão Não. */}
+        <label style={{ display: 'block' }}>
+          <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Conferência de execução<AjudaCampo chave="oficina.param.exige_conferencia_execucao" /></span>
+          <select value={exigeConf ? 'sim' : 'nao'} onChange={(e) => setExigeConf(e.target.value === 'sim')}
+            data-testid="param-exige-conferencia" style={inp}>
+            <option value="nao">Não — a OS pode ficar pronta a qualquer momento (padrão)</option>
+            <option value="sim">Sim — a OS só fica pronta com todos os itens aprovados marcados como feitos</option>
+          </select>
+          <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>
+            {exigeConf
+              ? 'No modelo tablet, o mecânico marca cada serviço e peça como feito na OS de execução. Vale só para OS criadas a partir de agora.'
+              : 'Sem conferência: a OS pode ir para pronta sem marcar os itens, como é hoje.'}
+          </div>
+          {exigeConf && params.conferencia_execucao_desde && (
+            <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4, display: 'flex', alignItems: 'center' }}>
+              Vale a partir de: <b style={{ marginLeft: 4 }}>{new Date(params.conferencia_execucao_desde).toLocaleString('pt-BR')}</b>
+              <AjudaCampo chave="oficina.param.conferencia_execucao_desde" />
+            </div>
+          )}
+        </label>
         <button onClick={salvar} disabled={salvando} style={{
           minHeight: 48, padding: '12px 18px', borderRadius: 10, background: salvando ? C.cream : C.gold,
           color: salvando ? C.espressoL : C.white, border: 'none', fontSize: 14, fontWeight: 700, cursor: salvando ? 'not-allowed' : 'pointer',
