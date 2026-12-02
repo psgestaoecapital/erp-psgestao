@@ -1191,7 +1191,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       {pecaPickerChave === e.chave ? (
                         <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto modoBusca onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
                           </div>
                           <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
                         </div>

@@ -348,14 +348,37 @@ export default function ConfigFiscalEditCard({ companyId, imAtual, onSalvo }: Pr
       p_apuracao_sn: opcaoSN !== '1' && apuracaoSN ? Number(apuracaoSN) : null,
       p_pct_trib: opcaoSN !== '1' && pctTrib ? Number(pctTrib.replace(',', '.')) : null,
     })
-    setSalvando(false)
-    if (error) { setErro(error.message); return }
+    if (error) { setSalvando(false); setErro(error.message); return }
     const c = data as ChecklistResp
-    if (!c.ok) { setErro(c.erro ?? 'Erro ao salvar'); return }
+    if (!c.ok) { setSalvando(false); setErro(c.erro ?? 'Erro ao salvar'); return }
     setResumo(c)
     const passo3 = c.itens?.find((i) => i.passo === 3)
     if (passo3?.valor) void checarAderencia(passo3.valor)   // re-verifica no vivo, não confia no persistido
-    setToast(`✅ ALTEROU a configuração fiscal · ${c.concluidos} de ${c.total} OK`)
+
+    // #90 · O botão "Salvar configuração" TAMBÉM persiste o bloco Reforma (IBS/CBS) quando preenchido.
+    // Sem isto, quem preenchia CST/cClassTrib e clicava neste botão (o óbvio do rodapé) perdia os campos:
+    // fn_fiscal_salvar_config não grava as colunas reforma_* e elas voltavam vazias. Reusa o MESMO RPC do
+    // botão dedicado (fn_fiscal_reforma_salvar — grava na linha focusnfe+ativo). Só dispara com algum campo
+    // preenchido, para não incomodar empresa que nunca usa a Reforma (nem exigir linha do provedor de NF-e).
+    const reformaPreenchida = [rfFinalidade, rfConsumidor, rfIndDest, rfCst, rfClassif].some((v) => v.trim() !== '')
+    let reformaErro: string | null = null
+    if (reformaPreenchida) {
+      const { data: rfData, error: rfErr } = await supabase.rpc('fn_fiscal_reforma_salvar', {
+        p_company_id: companyId,
+        p_campos: {
+          finalidade_emissao: rfFinalidade, consumidor_final: rfConsumidor, indicador_destinatario: rfIndDest,
+          ibs_cbs_cst: rfCst, ibs_cbs_classif_trib: rfClassif,
+        },
+      })
+      const r = rfData as { ok?: boolean; erro?: string } | null
+      if (rfErr) reformaErro = rfErr.message
+      else if (!r?.ok) reformaErro = r?.erro === 'config_focusnfe_nao_encontrada'
+        ? 'Configuração salva, mas a Reforma (IBS/CBS) só grava com o provedor de NF-e configurado.'
+        : (r?.erro ?? 'Configuração salva, mas falhou ao gravar a Reforma (IBS/CBS).')
+    }
+    setSalvando(false)
+    if (reformaErro) { setErro(reformaErro); onSalvo?.(); return }
+    setToast(`✅ ALTEROU a configuração fiscal · ${c.concluidos} de ${c.total} OK` + (reformaPreenchida ? ' · Reforma (IBS/CBS) salva' : ''))
     onSalvo?.()
     setTimeout(() => setToast(null), 4000)
   }
