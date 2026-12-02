@@ -401,15 +401,22 @@ BEGIN
   DELETE FROM public.psgc_dre
   WHERE company_id = p_company_id AND ano = p_ano AND mes = p_mes AND source = 'atak';
 
+  -- psgc_dre é a camada PADRÃO consolidada: seu índice único (idx_dre_unique_v3) é por
+  -- psgc_codigo e NÃO inclui psgc_custom_id. Logo, agregamos por CÓDIGO PADRÃO EFETIVO:
+  -- conta custom entra no código-pai (pai_psgc_codigo, ex.: '4' CMV / '1' ROB). O detalhe
+  -- por conta custom (Manutenção industrial, Higienização, …) fica em ind_dre_fato e aparece
+  -- no DRE gerencial granular (fn_ind_dre_fato_drill), sem distorcer o DRE Consolidado.
   INSERT INTO public.psgc_dre
-    (company_id, ano, mes, psgc_codigo, psgc_custom_id, valor, qtd_lancamentos, source, regime, calculated_at)
-  SELECT p_company_id, p_ano, p_mes, f.psgc_codigo, f.psgc_custom_id,
+    (company_id, ano, mes, psgc_codigo, valor, qtd_lancamentos, source, regime, calculated_at)
+  SELECT p_company_id, p_ano, p_mes,
+         coalesce(f.psgc_codigo, cc.pai_psgc_codigo),
          round(sum(f.valor_abs), 2), count(*)::int, 'atak', 'competencia', now()
   FROM public.ind_dre_fato f
+  LEFT JOIN public.psgc_contas_custom cc ON cc.id = f.psgc_custom_id
   WHERE f.company_id = p_company_id AND f.mes = v_ini
     AND f.regime = 'competencia' AND NOT f.nao_classificado
     AND (f.psgc_codigo IS NOT NULL OR f.psgc_custom_id IS NOT NULL)
-  GROUP BY f.psgc_codigo, f.psgc_custom_id;
+  GROUP BY coalesce(f.psgc_codigo, cc.pai_psgc_codigo);
   GET DIAGNOSTICS v_linhas = ROW_COUNT;
 
   SELECT coalesce(sum(valor_abs),0) INTO v_class
