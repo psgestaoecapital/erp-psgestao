@@ -14,10 +14,27 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
+import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 
 type Categoria = 'atraso' | 'horas' | 'margem' | 'sobrecarga'
 type Previsao = { categoria: Categoria; severidade: 'alto' | 'medio'; titulo: string; detalhe: string; ref_tipo: string; ref_id: string; rota: string }
 type Resposta = { ok: boolean; gerado_em?: string; resumo: { total: number; alto: number; medio: number }; previsoes: Previsao[] }
+
+type Situacao = 'no_prazo' | 'risco' | 'vai_estourar' | 'sem_ritmo'
+type ProjJob = {
+  job_id: string; titulo: string; status: string; responsavel: string | null
+  data_inicio: string | null; data_prazo: string | null; data_prevista: string | null
+  dias_vs_prazo: number | null; horas_estimadas: number; horas_realizadas: number; horas_restantes: number
+  ritmo_dia: number | null; progresso_pct: number | null; margem_pct: number | null; situacao: Situacao; rota: string
+}
+type ProjResposta = { ok: boolean; gerado_em?: string; resumo: { total: number; vai_estourar: number; risco: number; no_prazo: number; sem_ritmo: number }; jobs: ProjJob[] }
+
+const SIT_LABEL: Record<Situacao, string> = { no_prazo: 'No prazo', risco: 'Risco', vai_estourar: 'Vai estourar', sem_ritmo: 'Sem ritmo' }
+const SIT_COR: Record<Situacao, string> = {
+  no_prazo: 'var(--ps-verde)', risco: 'var(--ps-amarelo)', vai_estourar: 'var(--ps-vermelho)', sem_ritmo: 'var(--ps-texto-suave)',
+}
+const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—')
+const fmtDias = (n: number | null) => (n == null ? '—' : n === 0 ? 'no prazo' : n > 0 ? `+${n} d` : `${n} d`)
 
 const CATS: { v: Categoria | 'todas'; l: string }[] = [
   { v: 'todas', l: 'Todas' },
@@ -42,6 +59,7 @@ export default function IaPreditivaPage() {
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
   const [resp, setResp] = useState<Resposta | null>(null)
+  const [proj, setProj] = useState<ProjResposta | null>(null)
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [filtro, setFiltro] = useState<Categoria | 'todas'>('todas')
@@ -49,19 +67,45 @@ export default function IaPreditivaPage() {
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_previsoes', { p_company_id: empresa })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar as previsões. Tente de novo.')); setResp(null) } else { setResp(data as Resposta) }
+    const [prev, proje] = await Promise.all([
+      supabase.rpc('fn_pm_previsoes', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_projecao_ritmo', { p_company_id: empresa }),
+    ])
+    if (prev.error) { setErro(erroAmigavel(prev.error, 'Não foi possível carregar as previsões. Tente de novo.')); setResp(null) } else { setResp(prev.data as Resposta) }
+    if (!proje.error) setProj(proje.data as ProjResposta)
     setLoading(false)
   }, [empresa])
 
   useEffect(() => { void carregar() }, [carregar])
 
   const lista = useMemo(() => (resp?.previsoes ?? []).filter((p) => filtro === 'todas' || p.categoria === filtro), [resp, filtro])
+  const projJobs = useMemo(() => (proj?.jobs ?? []).filter((j) => j.situacao !== 'sem_ritmo'), [proj])
 
   const abrir = useCallback((p: Previsao) => {
     const chave = p.ref_tipo === 'pessoa' ? 'pessoa' : 'job'
     router.push(`${p.rota}?${chave}=${p.ref_id}`)
   }, [router])
+
+  const colunasProj: ColunaTabela<ProjJob>[] = useMemo(() => [
+    { chave: 'titulo', titulo: 'Job', ajudaChave: 'pm.ia_preditiva.proj_job', larguraMin: 200,
+      render: (j) => <span style={{ fontWeight: 700 }}>{j.titulo}</span> },
+    { chave: 'responsavel', titulo: 'Responsável', ajudaChave: 'pm.ia_preditiva.proj_responsavel',
+      render: (j) => <span style={{ color: 'var(--ps-texto-suave)' }}>{j.responsavel || '—'}</span> },
+    { chave: 'data_prazo', titulo: 'Prazo', ajudaChave: 'pm.ia_preditiva.proj_prazo', alinhar: 'centro',
+      render: (j) => fmtData(j.data_prazo) },
+    { chave: 'data_prevista', titulo: 'Previsão', ajudaChave: 'pm.ia_preditiva.proj_prevista', alinhar: 'centro',
+      render: (j) => <span style={{ fontWeight: 700 }}>{fmtData(j.data_prevista)}</span> },
+    { chave: 'dias_vs_prazo', titulo: 'Folga', ajudaChave: 'pm.ia_preditiva.proj_dias', alinhar: 'centro',
+      render: (j) => <span style={{ color: j.dias_vs_prazo != null && j.dias_vs_prazo > 0 ? 'var(--ps-vermelho)' : 'var(--ps-texto)' }}>{fmtDias(j.dias_vs_prazo)}</span> },
+    { chave: 'progresso_pct', titulo: 'Horas feitas', ajudaChave: 'pm.ia_preditiva.proj_progresso', alinhar: 'centro',
+      render: (j) => (j.progresso_pct == null ? '—' : `${j.progresso_pct}%`) },
+    { chave: 'margem_pct', titulo: 'Margem', ajudaChave: 'pm.ia_preditiva.proj_margem', alinhar: 'centro',
+      render: (j) => (j.margem_pct == null ? '—' : <span style={{ fontWeight: 700, color: j.margem_pct < 0 ? 'var(--ps-vermelho)' : 'var(--ps-texto)' }}>{j.margem_pct}%</span>) },
+    { chave: 'situacao', titulo: 'Situação', ajudaChave: 'pm.ia_preditiva.proj_situacao', alinhar: 'centro',
+      render: (j) => (
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, textTransform: 'uppercase', color: 'var(--ps-contraste, var(--ps-fundo))', background: SIT_COR[j.situacao], borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{SIT_LABEL[j.situacao]}</span>
+      ) },
+  ], [])
 
   if (!empresa) {
     return (
@@ -182,6 +226,43 @@ export default function IaPreditivaPage() {
           })}
         </div>
       )}
+
+      {/* Projeção pelo ritmo (tela 108 · req db94c1ef) — data prevista + margem por job ativo */}
+      <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+        <div className="inline-flex items-center" style={{ gap: 'var(--ps-space-2, 8px)', marginBottom: 'var(--ps-space-2, 8px)' }}>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 800, margin: 0 }}>Projeção pelo ritmo</h2>
+          <AjudaCampo chave="pm.ia_preditiva.proj" />
+        </div>
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', margin: '0 0 var(--ps-space-4, 16px)' }}>
+          A partir do ritmo de horas de cada job ativo, a data prevista de entrega e a classificação em no prazo, risco ou vai estourar — com a margem prevista. Clique para abrir o job.
+        </p>
+
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Jobs com ritmo', valor: String((proj?.resumo.total ?? 0) - (proj?.resumo.sem_ritmo ?? 0)), ajudaChave: 'pm.ia_preditiva.proj' },
+            { rotulo: 'Vai estourar', valor: String(proj?.resumo.vai_estourar ?? 0), ajudaChave: 'pm.ia_preditiva.proj_situacao' },
+            { rotulo: 'Em risco', valor: String(proj?.resumo.risco ?? 0), ajudaChave: 'pm.ia_preditiva.proj_situacao' },
+            { rotulo: 'No prazo', valor: String(proj?.resumo.no_prazo ?? 0), ajudaChave: 'pm.ia_preditiva.proj_situacao' },
+          ]}
+        />
+
+        <div style={{ marginTop: 'var(--ps-space-4, 16px)' }}>
+          <TabelaPremium<ProjJob>
+            colunas={colunasProj}
+            linhas={projJobs}
+            chaveLinha={(j) => j.job_id}
+            carregando={loading}
+            acoesPrimarias={[{ rotulo: 'Abrir', icone: <ArrowRight size={16} strokeWidth={2} aria-hidden />, onClick: (j) => router.push(`${j.rota}?job=${j.job_id}`) }]}
+            vazio={
+              <EstadoVazio
+                titulo={proj && proj.resumo.sem_ritmo > 0 ? 'Jobs ainda sem ritmo para projetar' : 'Nenhum job ativo para projetar'}
+                descricao="A projeção precisa de prazo, horas estimadas e horas já lançadas. Lance horas nos jobs ativos para a previsão aparecer."
+              />
+            }
+          />
+        </div>
+      </section>
     </PaginaPremium>
   )
 }
