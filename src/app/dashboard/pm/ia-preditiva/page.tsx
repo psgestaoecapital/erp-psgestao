@@ -15,6 +15,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
+import { BlocoRiscoDia } from '@/components/pm/BlocoRiscoDia'
 
 type Categoria = 'atraso' | 'horas' | 'margem' | 'sobrecarga'
 type Previsao = { categoria: Categoria; severidade: 'alto' | 'medio'; titulo: string; detalhe: string; ref_tipo: string; ref_id: string; rota: string }
@@ -261,6 +262,9 @@ export default function IaPreditivaPage() {
           })}
         </div>
       )}
+
+      {/* Risco do dia (tela 108 · req 8b4af015) — os jobs ativos que precisam de atenção hoje (fn_pm_risco_diario) */}
+      <BlocoRiscoDia empresa={empresa} />
 
       {/* Projeção pelo ritmo (tela 108 · req db94c1ef) — data prevista + margem por job ativo */}
       <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
