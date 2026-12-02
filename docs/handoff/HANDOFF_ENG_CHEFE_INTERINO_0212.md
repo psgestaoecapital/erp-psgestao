@@ -65,6 +65,12 @@ Gaste pouco: nada de auditorias longas sem pedido. Revise PR e responda curto.
   | #7414 / #7418 | NR-36 "Salvar todos"; "Vê a equipe toda" |
 
 - **Também entraram hoje:** #7403, #7437, #7074, #7182, #7191, #7216, #7217, #7405.
+- ⚠️ **Entraram SEM revisão do Eng. Chefe** (pela fila/OK de sócio). Audite depois do merge, ou seja: migration no ledger, telas da P2 e Oficina sem erro, nada gravado em empresa real.
+  - **#7445** (receita antecipada, ~900 linhas)
+  - **#7430** (oficina)
+  - **#7409** (P&M tempo padrão/preço)
+  - **#7400** (cliente parado)
+- O `deploy-migrations` da main estava verde às 19h30 (c6d67dbf), e havia outro na fila às 19h44 (08642238). **Confira se fechou verde.**
 
 ## 4 · PENDÊNCIAS ABERTAS (nada aqui está fechado)
 
