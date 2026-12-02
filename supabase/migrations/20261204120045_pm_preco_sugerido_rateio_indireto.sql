@@ -149,3 +149,7 @@ BEGIN
     'markup_pct', CASE WHEN COALESCE(v_custo_base, 0) = 0 THEN NULL ELSE round((v_preco / v_custo_base - 1) * 100, 1) END
   );
 END $function$;
+
+-- RD/segurança: função SECURITY DEFINER com guarda de empresa — fecha a ACL (anon/PUBLIC não executa).
+REVOKE ALL ON FUNCTION public.fn_pm_preco_sugerido(uuid, uuid, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_preco_sugerido(uuid, uuid, text, numeric) TO authenticated, service_role;
