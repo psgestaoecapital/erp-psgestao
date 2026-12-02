@@ -457,6 +457,22 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       await supabaseAdmin.from('veic_venda').update({ nfe_id: registroId }).eq('id', vendaVeic.vendaId).eq('company_id', body.companyId)
     }
 
+    // #nfe-entrada-veiculo · liga a nota de ENTRADA (compra PF/PJ/troca) e a DEVOLUÇÃO ao consignante ao VEÍCULO pelo
+    // vínculo genérico origem_tipo/origem_id (a venda liga por veic_venda.nfe_id acima) — para a ficha do veículo
+    // listar a nota com status/ambiente/CFOP/natureza/DANFE/XML. Update leve pós-registro; nunca derruba a emissão.
+    if (registroId && body.entradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_entrada', origem_id: body.entradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada não vinculada', registroId, oErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_retorno', origem_id: body.consignacaoRetornoVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da devolução não vinculada', registroId, oErr.message)
+    }
+
     // chamado #20 Fase 3 · vincula a nota à OS e persiste a justificativa da divergência de valor
     // (§8.1) no registro — recuperável meses depois ("por que a NF saiu menor que a OS?").
     if (registroId && body.osId) {

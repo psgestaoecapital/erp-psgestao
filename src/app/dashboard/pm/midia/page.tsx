@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { fmtR } from '@/lib/psgc-tokens'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FormularioLateral, CampoFormulario } from '@/components/comum/FormularioLateral'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
@@ -98,7 +99,7 @@ export default function MidiaPiPage() {
     if (!companyId) { setLoading(false); return }
     setLoading(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_pm_pi_listar', { p_company_id: companyId })
-    if (error) { setErro(error.message); setLoading(false); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar os pedidos de inserção. Tente de novo.')); setLoading(false); return }
     const d = data as { ok?: boolean; pis?: Pi[] } | null
     setPis((d?.pis ?? []) as Pi[]); setLoading(false)
   }
@@ -152,7 +153,7 @@ export default function MidiaPiPage() {
     const { data, error } = await supabase.rpc('fn_pm_pi_salvar', { p_company_id: companyId, p_payload: payload, p_id: form.id })
     setSalvando(false)
     const r = data as { ok?: boolean; erro?: string } | null
-    if (error || !r?.ok) { setErroForm(mensagemErro(error?.message ?? r?.erro)); return }
+    if (error || !r?.ok) { setErroForm(mensagemErro(error, r?.erro)); return }
     setFormAberto(false); void carregar()
   }
 
@@ -161,8 +162,8 @@ export default function MidiaPiPage() {
     setExcluindo(true)
     const { data, error } = await supabase.rpc('fn_pm_pi_excluir', { p_id: excluir.id })
     setExcluindo(false)
-    const r = data as { ok?: boolean } | null
-    if (error || !r?.ok) { setErro(mensagemErro(error?.message)); setExcluir(null); return }
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setErro(mensagemErro(error, r?.erro)); setExcluir(null); return }
     setExcluir(null); void carregar()
   }
 
@@ -317,13 +318,17 @@ export default function MidiaPiPage() {
   )
 }
 
-function mensagemErro(cru?: string | null): string {
-  const m = (cru ?? '').toLowerCase()
+// CEO 01/12: o aviso de erro diz POR QUE não salvou. Primeiro traduz os códigos de negócio da nossa
+// RPC (r.erro) para a frase própria da tela; qualquer outro erro do banco passa por erroAmigavel, que
+// nomeia o campo obrigatório / o limite de tamanho / a regra violada (nunca a mensagem crua do Postgres).
+function mensagemErro(error?: unknown, rpcErro?: string | null): string {
+  const cru = (error && typeof error === 'object' && 'message' in error) ? String((error as { message?: unknown }).message ?? '') : ''
+  const m = `${rpcErro ?? ''} ${cru}`.toLowerCase()
   if (m.includes('veiculo_obrigatorio')) return 'Informe o veículo.'
   if (m.includes('cliente_invalido')) return 'O cliente escolhido não é desta empresa.'
   if (m.includes('campanha_invalida')) return 'A campanha escolhida não é desta empresa.'
   if (m.includes('job_invalido')) return 'O job escolhido não é desta empresa.'
   if (m.includes('sem_acesso')) return 'Você não tem acesso a esta empresa.'
   if (m.includes('nao_encontrado')) return 'Este PI não foi encontrado (pode ter sido removido).'
-  return 'Não foi possível salvar agora. Confira os dados e tente de novo.'
+  return erroAmigavel(error, 'Não foi possível salvar agora. Confira os dados e tente de novo.')
 }
