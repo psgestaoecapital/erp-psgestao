@@ -360,17 +360,17 @@ VALUES
  ('comercial.app.ranking.minha_posicao', '/dashboard/comercial/meu-painel', 'Ranking', 'Sua posição',
   'Nada a preencher — mostra em que lugar você está no ranking da equipe e a sua pontuação.',
   'Você se compara com a equipe sem ver os números dos colegas: os outros aparecem como "Vendedor A, B…", só a posição e a faixa.',
-  'Você está em 4º de 9 · nota 72,5 (faixa Alto).', 'Nenhum — é só leitura.', 'comercial', 10, 'ativo'),
+  'Você está em 4º de 9 · nota 72,5 (faixa Alto).', 'Nenhum — é só leitura.', 'comercial', 10, 'publicado'),
  ('comercial.app.referencia_empresa', '/dashboard/comercial/meu-painel', 'Visão geral', 'Média da empresa (referência)',
   'Nada a preencher — é a média da empresa (preço por kg por linha, desconto e prazo médios), sem expor nenhum colega.',
   'Serve de régua: o "índice vs a média da empresa (100 = média)" compara o seu número com essa média, não com você mesmo.',
-  'Preço médio da empresa: R$ 18,40/kg · desconto médio 3,2%.', 'Nenhum — é só leitura.', 'comercial', 20, 'ativo'),
+  'Preço médio da empresa: R$ 18,40/kg · desconto médio 3,2%.', 'Nenhum — é só leitura.', 'comercial', 20, 'publicado'),
  ('admin.vendedores.sem_usuario', '/dashboard/admin/vendedores', 'Vendedores', 'Vendedores sem usuário',
   'Lista de códigos com venda nos últimos 90 dias que ainda não têm um usuário do app vinculado. Clique em Convidar/vincular.',
   'Mostra quem já vende mas ainda não enxerga o app, para você ligar o código a um usuário da empresa.',
-  '80002 VALCIR · 80006 VOLMAR…', 'Vincular um código sem venda e fora da equipe — o sistema recusa.', 'comercial', 30, 'ativo'),
+  '80002 VALCIR · 80006 VOLMAR…', 'Vincular um código sem venda e fora da equipe — o sistema recusa.', 'comercial', 30, 'publicado'),
  ('admin.vendedores.previa', '/dashboard/admin/vendedores', 'Vendedores', 'Prévia do que o vendedor vai ver',
   'Nada a preencher — ao escolher o código, mostra o que aquele usuário passará a ver (notas, clientes e faturamento dos últimos 30 dias).',
   'Confirma, antes de vincular, que o código traz os dados certos (o vendedor vê só o dele).',
-  'Vai ver: 23 notas, 20 clientes, R$ 93 mil nos últimos 30 dias.', 'Nenhum — é só leitura.', 'comercial', 40, 'ativo')
+  'Vai ver: 23 notas, 20 clientes, R$ 93 mil nos últimos 30 dias.', 'Nenhum — é só leitura.', 'comercial', 40, 'publicado')
 ON CONFLICT (chave) DO NOTHING;
