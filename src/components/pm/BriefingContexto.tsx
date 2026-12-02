@@ -1,8 +1,9 @@
 'use client'
 
-// P&M · Contexto do cliente no briefing (PRIORIDADE 02/07 · fatia B — painel lateral, SÓ LEITURA, sem IA).
+// P&M · Contexto do cliente no briefing (tela 128 · req 4934fb45 — painel lateral, SÓ LEITURA, sem IA).
 // Ao abrir/criar um briefing, mostra para o cliente escolhido:
-//  1) o kit da marca (fn_agency_marca_ler, #6613): tom de voz, cores, termos;
+//  1) o kit da marca, lido da RPC canônica fn_pm_briefing_contexto (#7361): FONTE ÚNICA — ela delega o kit a
+//     fn_agency_marca_ler e ainda traz as entregas aprovadas/publicadas numa chamada só (padrão BI);
 //  2) os últimos jobs aprovados e reprovados (com o motivo da reprovação) — agency_jobs, RLS por empresa;
 //  3) as datas comemorativas do segmento no próximo trimestre (fn_agency_datas_segmento, #6617).
 // Tokens --ps-* (RD-106). Degrada com elegância se uma fonte ainda não existir em produção.
@@ -31,9 +32,9 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
     const ate = new Date(hoje); ate.setMonth(ate.getMonth() + 3)
     const iso = (d: Date) => d.toISOString().slice(0, 10)
 
-    const [cli, marca, jobs] = await Promise.all([
+    const [cli, ctxResp, jobs] = await Promise.all([
       supabase.from('agency_clientes').select('segmento').eq('id', clienteId).maybeSingle(),
-      supabase.rpc('fn_agency_marca_ler', { p_cliente_id: clienteId }),
+      supabase.rpc('fn_pm_briefing_contexto', { p_cliente_id: clienteId }),
       supabase.from('agency_jobs')
         .select('id, titulo, aprovado_em_cliente, aprovacao_ajustes_em, aprovacao_ajustes_texto')
         .eq('company_id', empresa).eq('cliente_id', clienteId).is('excluido_em', null),
@@ -41,8 +42,9 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
 
     const seg = (cli.data as { segmento?: string | null } | null)?.segmento ?? null
     setSegmento(seg)
-    const m = marca.data as (Kit & { ok?: boolean }) | null
-    setKit(m && m.ok !== false ? m : null)
+    // RPC canônica: o kit vem em .kit (idêntico ao fn_agency_marca_ler, que ela delega) e tem_kit diz se existe.
+    const ctx = ctxResp.data as { ok?: boolean; kit?: Kit; tem_kit?: boolean } | null
+    setKit(ctx?.ok && ctx.tem_kit ? (ctx.kit ?? null) : null)
 
     const todos = ((jobs.data ?? []) as Job[])
     setAprovados(todos.filter((j) => j.aprovado_em_cliente).sort((a, b) => (b.aprovado_em_cliente! > a.aprovado_em_cliente! ? 1 : -1)).slice(0, 5))
