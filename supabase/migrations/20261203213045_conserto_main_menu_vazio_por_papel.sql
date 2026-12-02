@@ -60,3 +60,10 @@ AS $function$
                 FROM vazios v JOIN companies c ON c.id = v.company_id WHERE v.tipo = 'demo'),
     'regra', 'Área que o usuário TEM ACESSO (empresa_tem_acesso) tem que ter menu. Achado = 0 itens (qualquer papel) OU < 3 itens para papel de acesso amplo (demo e papéis que não sejam comercial/rh_industrial/sst). Papel restrito com >= 1 item vê menu focado por desenho, não é cliente parado. Menu vem só de módulo pago (tenant_subscriptions ativa). Área bloqueada/sem acesso não conta.')
 $function$;
+
+-- check-fn-guards regra 1 (SECURITY DEFINER recriada ≥ CUTOFF exige REVOKE explícito).
+-- No-op funcional: a ACL viva já é só postgres/service_role (anon/PUBLIC/authenticated não têm EXECUTE),
+-- e o CREATE OR REPLACE a preserva. Mantém EXECUTE só para service_role: a função lê nomes de empresas
+-- de TODOS os clientes reais (auditoria cross-tenant), não pode ir para authenticated.
+REVOKE ALL ON FUNCTION public.fn_menu_vazio_auditar() FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_menu_vazio_auditar() TO service_role;
