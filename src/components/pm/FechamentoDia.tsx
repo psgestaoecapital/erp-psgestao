@@ -30,6 +30,22 @@ export function FechamentoDia({ empresa, userId, onMudou }: { empresa: string; u
   const [confirmando, setConfirmando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+  // Tela 135 item (6) — consentimento versionado (LGPD) do relógio automático. Status do PRÓPRIO usuário na
+  // versão vigente da política. RPC ausente (ainda não publicada) ou sem política → sem gate (degrada em silêncio).
+  const [consent, setConsent] = useState<{ exige: boolean; consentido: boolean; versao: string | null } | null>(null);
+  const [aceiteMarcado, setAceiteMarcado] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_relogio_consentimento_status");
+      if (!vivo) return;
+      const r = (data ?? null) as { ok?: boolean; exige?: boolean; consentido?: boolean; versao_vigente?: string | null } | null;
+      if (error || !r?.ok) { setConsent(null); return; }
+      setConsent({ exige: !!r.exige, consentido: !!r.consentido, versao: r.versao_vigente ?? null });
+    })();
+    return () => { vivo = false; };
+  }, []);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("fn_pm_dia_fechamento", {
@@ -47,10 +63,37 @@ export function FechamentoDia({ empresa, userId, onMudou }: { empresa: string; u
     return () => { vivo = false; };
   }, [carregar]);
 
+  // Precisa consentir = a política vigente exige e a pessoa ainda não consentiu nessa versão.
+  const precisaConsentir = !!consent?.exige && !consent.consentido;
+
   async function confirmar() {
     setConfirmando(true);
     setErro(null);
     setOkMsg(null);
+    // Tela 135 item (6): antes de confirmar, grava o consentimento VERSIONADO do próprio usuário (LGPD).
+    if (precisaConsentir) {
+      if (!aceiteMarcado) {
+        setErro("Marque a autorização do uso das suas ações antes de confirmar o dia.");
+        setConfirmando(false);
+        return;
+      }
+      const { data: u } = await supabase.auth.getUser();
+      const { error: ce } = await supabase.rpc("fn_lgpd_registrar_consentimento", {
+        p_user_id: u.user?.id ?? userId,
+        p_user_email: u.user?.email ?? null,
+        p_finalidade_id: "pm_relogio_automatico",
+        p_consentido: true,
+        p_versao_termos: consent?.versao ?? null,
+        p_ip: null,
+        p_user_agent: typeof navigator !== "undefined" ? navigator.userAgent : null,
+      });
+      if (ce) {
+        setErro(erroAmigavel(ce, "Não foi possível registrar a sua autorização. Tente de novo."));
+        setConfirmando(false);
+        return;
+      }
+      setConsent((c) => (c ? { ...c, consentido: true } : c));
+    }
     const { data, error } = await supabase.rpc("fn_pm_dia_confirmar", { p_company_id: empresa, p_data: null });
     if (error) {
       setErro(erroAmigavel(error, "Não foi possível confirmar o seu dia. Tente de novo."));
@@ -102,10 +145,25 @@ export function FechamentoDia({ empresa, userId, onMudou }: { empresa: string; u
             O relógio estimou <b className="tabular-nums">{horaBr(totalConfirmar)}</b> em{" "}
             <b>{confirmaveis.length}</b> job(s) que você ainda não apontou.
           </p>
+          {precisaConsentir && (
+            <label className="mt-2 flex items-start gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]" data-testid="dia-consentimento">
+              <input
+                type="checkbox"
+                checked={aceiteMarcado}
+                onChange={(e) => setAceiteMarcado(e.target.checked)}
+                className="mt-0.5"
+                data-testid="dia-consentimento-aceite"
+              />
+              <span className="inline-flex flex-wrap items-center gap-1">
+                Autorizo usar minhas ações no sistema para estimar minhas horas{consent?.versao ? ` (LGPD · versão ${consent.versao})` : " (LGPD)"}.
+                <AjudaCampo chave="pm.dia.consentimento" />
+              </span>
+            </label>
+          )}
           <div className="mt-2 flex items-center gap-2">
             <button
               onClick={() => void confirmar()}
-              disabled={confirmando || !confirmaveis.length}
+              disabled={confirmando || !confirmaveis.length || (precisaConsentir && !aceiteMarcado)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40"
               data-testid="dia-fechamento-confirmar"
             >
@@ -113,6 +171,11 @@ export function FechamentoDia({ empresa, userId, onMudou }: { empresa: string; u
             </button>
             <AjudaCampo chave="pm.dia.fechamento.confirmar" />
           </div>
+          {consent?.exige && consent.consentido && (
+            <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="dia-consentimento-ok">
+              Uso das suas ações autorizado{consent.versao ? ` (LGPD · versão ${consent.versao})` : ""}.
+            </p>
+          )}
           <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
             Um toque grava como horas confirmadas. Hora lançada à mão e cronômetro seguem intactos.
           </p>
