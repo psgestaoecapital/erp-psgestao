@@ -13,6 +13,7 @@ import { COLUNAS_EQUIPE, carregarCustosEquipe, carregarSugestoesFolha, type Suge
 import { resumirPrevia, type PapelPrevia } from '@/lib/pm/papelAgencia'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CargaEquipe } from '@/components/pm/CargaEquipe'
+import { AusenciasEquipe } from '@/components/pm/AusenciasEquipe'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
@@ -201,6 +202,9 @@ export default function EquipePage() {
       </p>
 
       <CargaEquipe empresa={empresa} versao={versao} />
+
+      <AusenciasEquipe empresa={empresa} />
+
 
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : membros.length === 0 ? (
