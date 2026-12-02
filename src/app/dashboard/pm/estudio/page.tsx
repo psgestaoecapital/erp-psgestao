@@ -12,6 +12,7 @@ export default function EstudioPage() {
       <ConteudoEmBreve
         icone={Sparkles}
         resumo="Estamos montando o estúdio de criação. Ele vai usar o kit da marca de cada cliente (tom de voz, cores, termos) como fonte única para gerar e revisar peças. Enquanto isso, o kit já pode ser preenchido e as legendas por rede já saem do post do planejamento."
+        previsao="a partir de dezembro de 2026, logo após a entrega do P&M (prevista para 02/12) — as primeiras fatias (peça-mestre e texto por rede no tom do cliente) vêm em seguida."
         vaiExistir={[
           'Peça-mestre que gera as variações e os redimensionamentos para feed, story, reels e banner, dentro do kit da marca.',
           'Texto e legenda por rede no tom de voz do cliente, com chamada e hashtags, editáveis antes de aprovar.',

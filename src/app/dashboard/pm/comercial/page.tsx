@@ -254,5 +254,5 @@ const linha: CSSProperties = { borderTop: '1px solid var(--ps-borda)' }
 const acao: CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-texto)', textDecoration: 'underline' }
 const badge: CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 
-const btnPri: CSSProperties = { border: 'none', background: 'var(--ps-destaque)', color: 'white', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnPri: CSSProperties = { border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
 const btnGhost: CSSProperties = { border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }

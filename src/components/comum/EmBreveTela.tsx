@@ -6,7 +6,7 @@
 // 0 emoji). Sem migration e sem campo de formulário (nada de input/select/textarea) — é só informação + atalhos.
 import { type CSSProperties } from 'react'
 import Link from 'next/link'
-import { Sparkles, ArrowRight, type LucideIcon } from 'lucide-react'
+import { Sparkles, ArrowRight, Clock, type LucideIcon } from 'lucide-react'
 import { PaginaPremium } from './PaginaPremium'
 
 /** Um atalho para uma tela que JÁ EXISTE — nunca aponte para rota inexistente. */
@@ -19,6 +19,8 @@ export type ConteudoEmBreveProps = {
   vaiExistir: string[]
   /** o que já dá para fazer hoje, com atalho para telas existentes */
   hoje?: AtalhoHoje[]
+  /** quando esta tela deve ficar pronta — honesto, sem prometer data que não há (ex.: "na conclusão do P&M") */
+  previsao?: string
   /** ícone de destaque (lucide), opcional */
   icone?: LucideIcon
 }
@@ -49,7 +51,7 @@ const textoSuave: CSSProperties = {
 }
 
 /** Só o corpo honesto (sem casco): a tela usa o PaginaPremium direto e passa isto como filho (RD-106). */
-export function ConteudoEmBreve({ resumo, vaiExistir, hoje, icone: Icone = Sparkles }: ConteudoEmBreveProps) {
+export function ConteudoEmBreve({ resumo, vaiExistir, hoje, previsao, icone: Icone = Sparkles }: ConteudoEmBreveProps) {
   return (
     <div className="flex flex-col" style={{ gap: 'var(--ps-space-5, 24px)', maxWidth: 820 }}>
         {/* Cartão de contexto: honesto sobre o estado da tela */}
@@ -84,6 +86,22 @@ export function ConteudoEmBreve({ resumo, vaiExistir, hoje, icone: Icone = Spark
               Em breve
             </span>
             <p style={{ ...textoSuave, margin: 0 }}>{resumo}</p>
+            {previsao ? (
+              <span
+                className="flex items-center"
+                style={{
+                  gap: 'var(--ps-space-1, 4px)',
+                  fontSize: 'var(--ps-fs-xs, 12px)',
+                  fontWeight: 600,
+                  color: 'var(--ps-texto, #2A1E16)',
+                }}
+              >
+                <span aria-hidden style={{ color: 'var(--ps-icone, #C8941A)', display: 'inline-flex', flexShrink: 0 }}>
+                  <Clock size={14} strokeWidth={2} />
+                </span>
+                Previsão: {previsao}
+              </span>
+            ) : null}
           </div>
         </div>
 

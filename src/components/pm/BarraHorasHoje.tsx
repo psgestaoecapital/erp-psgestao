@@ -31,7 +31,7 @@ export function BarraHorasHoje({ empresa, userId }: { empresa: string; userId: s
   const pct = percentualDoDia(h);
   return (
     <section className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-3" data-testid="horas-hoje">
-      <div className="flex items-center justify-between text-[12.5px]">
+      <div className="flex items-center justify-between text-[length:var(--ps-fs-xs)]">
         <span className="inline-flex items-center gap-1.5 font-semibold"><Clock size={14} className="text-[color:var(--ps-destaque)]" /> Horas de hoje</span>
         <span data-testid="horas-hoje-valor">{horasTexto(h)} de {META_DIA_HORAS} h</span>
       </div>

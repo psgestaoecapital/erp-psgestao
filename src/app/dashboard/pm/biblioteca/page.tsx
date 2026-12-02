@@ -35,11 +35,21 @@ function dataCurta(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-BR')
 }
 
+// busca sem diferenciar acento nem caixa ("promocao" acha "Promoção")
+function normaliza(s: string): string {
+  return (s || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
 export default function BibliotecaPage() {
   const { sel } = useCompanyIds()
   const [pecas, setPecas] = useState<Peca[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [clienteSel, setClienteSel] = useState<string>('')
+  const [busca, setBusca] = useState<string>('')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
 
@@ -67,10 +77,17 @@ export default function BibliotecaPage() {
     }
   }, [sel])
 
-  const visiveis = useMemo(
-    () => (clienteSel ? pecas.filter((p) => p.cliente_id === clienteSel) : pecas),
-    [pecas, clienteSel],
-  )
+  const visiveis = useMemo(() => {
+    const porCliente = clienteSel ? pecas.filter((p) => p.cliente_id === clienteSel) : pecas
+    const termo = normaliza(busca)
+    if (!termo) return porCliente
+    return porCliente.filter((p) => {
+      const alvo = normaliza(
+        [p.titulo, p.descricao, p.cliente_nome, p.job_titulo, p.arquivo_nome].filter(Boolean).join(' '),
+      )
+      return alvo.includes(termo)
+    })
+  }, [pecas, clienteSel, busca])
 
   const colunas: ColunaTabela<Peca>[] = [
     {
@@ -129,6 +146,35 @@ export default function BibliotecaPage() {
           flexWrap: 'wrap',
         }}
       >
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)', flex: '1 1 260px' }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              fontSize: 'var(--ps-fs-xs)',
+              color: 'var(--ps-texto-suave)',
+            }}
+          >
+            Buscar
+            <AjudaCampo chave="pm.biblioteca.busca" />
+          </span>
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Peça, cliente, job ou descrição…"
+            data-testid="biblioteca-busca"
+            style={{
+              minWidth: 220,
+              padding: 'var(--ps-space-2, 8px) var(--ps-space-3, 12px)',
+              borderRadius: 'var(--ps-raio, 10px)',
+              border: '1px solid var(--ps-borda)',
+              background: 'var(--ps-superficie)',
+              color: 'var(--ps-texto)',
+              fontSize: 'var(--ps-fs-sm)',
+            }}
+          />
+        </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
           <span
             style={{
@@ -174,8 +220,18 @@ export default function BibliotecaPage() {
       ) : visiveis.length === 0 ? (
         <EstadoVazio
           icone={<Images size={28} strokeWidth={1.75} />}
-          titulo={clienteSel ? 'Este cliente ainda não tem peça final' : 'Nenhuma peça final no acervo ainda'}
-          descricao="Quando um job tiver uma peça aprovada marcada como final, ela aparece aqui — com todas as versões — para reaproveitar."
+          titulo={
+            busca.trim()
+              ? 'Nada encontrado para esta busca'
+              : clienteSel
+                ? 'Este cliente ainda não tem peça final'
+                : 'Nenhuma peça final no acervo ainda'
+          }
+          descricao={
+            busca.trim()
+              ? 'Tente outras palavras ou limpe a busca. A busca olha peça, cliente, job e descrição.'
+              : 'Quando um job tiver uma peça aprovada marcada como final, ela aparece aqui — com todas as versões — para reaproveitar.'
+          }
         />
       ) : (
         <TabelaPremium<Peca>

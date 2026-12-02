@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
-import { Clapperboard } from 'lucide-react'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -70,6 +70,9 @@ export default function EventosPage() {
   const [eventos, setEventos] = useState<Evento[]>([]); const [clientes, setClientes] = useState<Cli[]>([]); const [pessoas, setPessoas] = useState<Pessoa[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
+  // RD-106: nada de window.prompt/confirm — o motivo de exclusão/desvinculação é pedido num modal do kit.
+  const [motivoModal, setMotivoModal] = useState<{ titulo: string; aviso?: string; rotuloAcao: string; onConfirm: (motivo: string) => void } | null>(null)
+  const [motivoTexto, setMotivoTexto] = useState('')
   const [fCliente, setFCliente] = useState(''); const [fStatus, setFStatus] = useState(''); const [fDe, setFDe] = useState(''); const [fAte, setFAte] = useState('')
   // painel de detalhe (itens + checklist) do evento selecionado
   const [detalhe, setDetalhe] = useState<Evento | null>(null)
@@ -139,15 +142,22 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível salvar o evento. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível salvar o evento. Tente de novo.')); return }
     setForm(null); setToast(form.id ? 'Evento atualizado.' : 'Evento criado.'); void carregar()
   }
-  async function excluir(e: Evento) {
-    const motivo = prompt(`Excluir o evento "${e.nome}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+  function excluir(e: Evento) {
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir o evento "${e.nome}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir evento',
+      onConfirm: (motivo) => void excluirConfirmado(e, motivo),
+    })
+  }
+  async function excluirConfirmado(e: Evento, motivo: string) {
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_excluir', { p_id: e.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir o evento. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir o evento. Tente de novo.')); return }
-    setToast('Evento excluído (registrado na auditoria).'); void carregar()
+    setMotivoModal(null); setToast('Evento excluído (registrado na auditoria).'); void carregar()
   }
 
   // ---- Painel de detalhe (itens + checklist)
@@ -190,16 +200,24 @@ export default function EventosPage() {
     setToast('Custo vinculado ao evento.'); setVincularOpen(false)
     await carregarDetalhe(detalhe.id); void carregar()
   }
-  async function desvincularCusto(c: CustoVinc) {
+  function desvincularCusto(c: CustoVinc) {
     if (!detalhe) return
-    const motivo = prompt(`Desvincular "${c.descricao}" deste evento? (o lançamento continua intacto no financeiro)\nInforme o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Desvincular "${c.descricao}" deste evento?`,
+      aviso: 'O lançamento continua intacto no financeiro. O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Desvincular custo',
+      onConfirm: (motivo) => void desvincularConfirmado(c, motivo),
+    })
+  }
+  async function desvincularConfirmado(c: CustoVinc, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_pagar_desvincular', { p_id: c.vinculo_id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível desvincular o custo. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível desvincular o custo. Tente de novo.')); return }
-    setToast('Custo desvinculado (registrado na auditoria).')
+    setMotivoModal(null); setToast('Custo desvinculado (registrado na auditoria).')
     await carregarDetalhe(detalhe.id); void carregar()
   }
   async function salvarItem() {
@@ -217,16 +235,24 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível salvar o item. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível salvar o item. Tente de novo.')); return }
     setItemForm(null); setToast(itemForm.id ? 'Item atualizado.' : 'Item adicionado.'); await carregarDetalhe(detalhe.id)
   }
-  async function excluirItem(it: Item) {
+  function excluirItem(it: Item) {
     if (!detalhe) return
-    const motivo = prompt(`Excluir o item "${it.descricao}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir o item "${it.descricao}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir item',
+      onConfirm: (motivo) => void excluirItemConfirmado(it, motivo),
+    })
+  }
+  async function excluirItemConfirmado(it: Item, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_item_excluir', { p_id: it.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir o item. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir o item. Tente de novo.')); return }
-    setToast('Item excluído (registrado na auditoria).'); await carregarDetalhe(detalhe.id)
+    setMotivoModal(null); setToast('Item excluído (registrado na auditoria).'); await carregarDetalhe(detalhe.id)
   }
   async function salvarChk() {
     if (!detalhe || !chkForm) return
@@ -248,16 +274,24 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível atualizar a tarefa. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível atualizar a tarefa. Tente de novo.')); return }
     await carregarDetalhe(detalhe.id)
   }
-  async function excluirChk(c: Chk) {
+  function excluirChk(c: Chk) {
     if (!detalhe) return
-    const motivo = prompt(`Excluir a tarefa "${c.descricao}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir a tarefa "${c.descricao}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir tarefa',
+      onConfirm: (motivo) => void excluirChkConfirmado(c, motivo),
+    })
+  }
+  async function excluirChkConfirmado(c: Chk, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_checklist_excluir', { p_id: c.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir a tarefa. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir a tarefa. Tente de novo.')); return }
-    setToast('Tarefa excluída (registrada na auditoria).'); await carregarDetalhe(detalhe.id)
+    setMotivoModal(null); setToast('Tarefa excluída (registrada na auditoria).'); await carregarDetalhe(detalhe.id)
   }
 
   const itensTotal = useMemo(() => itens.reduce((s, i) => s + Number(i.valor_total ?? 0), 0), [itens])
@@ -271,16 +305,15 @@ export default function EventosPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Clapperboard size={12} aria-hidden /> P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
-            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
-          </div>
+    <>
+      <PaginaPremium
+        titulo="Eventos & Produções"
+        subtitulo="A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist."
+        ajudaChave="pm.eventos.tela"
+        acaoPrincipal={
           <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="evento-novo">+ Novo evento</button><AjudaCampo chave="pm.eventos.acao_novo" rota={ROTA} /></span>
-        </header>
+        }
+      >
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 12 }}>
           <Kpi l="Eventos" v={String(kpis.total)} chave="pm.eventos.kpi_total" />
@@ -339,7 +372,7 @@ export default function EventosPage() {
               </table>
             </div>
           )}
-      </div>
+      </PaginaPremium>
 
       {/* ---- Modal: novo/editar evento ---- */}
       {form && (
@@ -576,8 +609,25 @@ export default function EventosPage() {
         </div>
       )}
 
+      {motivoModal && (
+        <div role="dialog" aria-modal="true" aria-label={motivoModal.titulo} style={modalWrap} onClick={() => !busy && setMotivoModal(null)}>
+          <div style={{ ...modalBox, maxWidth: 460 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-motivo">
+            <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0, color: ESPRESSO }}>{motivoModal.titulo}</h2>
+            {motivoModal.aviso && <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{motivoModal.aviso}</p>}
+            <label style={{ display: 'block', marginTop: 12 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM }}>Motivo (opcional)</span>
+              <textarea value={motivoTexto} onChange={(e) => setMotivoTexto(e.target.value)} rows={3} style={{ ...inp, resize: 'vertical' }} placeholder="Ex.: cancelado pelo cliente" data-testid="evento-motivo-texto" autoFocus />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button disabled={busy} onClick={() => setMotivoModal(null)} style={btnGhost} data-testid="evento-motivo-cancelar">Cancelar</button>
+              <button disabled={busy} onClick={() => motivoModal.onConfirm(motivoTexto.trim())} style={btnDel} data-testid="evento-motivo-confirmar">{motivoModal.rotuloAcao}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </>
   )
 }
 

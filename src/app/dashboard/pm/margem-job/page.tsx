@@ -1,5 +1,8 @@
 'use client'
-// MARGEM POR JOB (P&M). valor_job − custo (Σ agency_timesheet.custo_total) → lucro/margem. Semáforo.
+// MARGEM POR JOB (P&M). valor_job − custo → lucro/margem. Semáforo.
+// Z2 item 3 (margem completa, decisão Eng. Chefe): o custo da coluna/semáforo/KPIs soma, além das HORAS medidas
+// (fn_pm_job_custos), os TERCEIROS por job — de evento e vinculados (fn_pm_job_margem.jobs #6625/#6590). Mídia (Z3)
+// fica fora até o PI autorizado existir (selo "dado não disponível"). O custo não vinculado do mês aparece no KPI.
 // CEO 01/10: sem custo/hora não há lucro — a tela pede para cadastrar o custo da hora (regra em src/lib/pm/margem.ts).
 // Auditoria P&M 31/10: quem vê salário cadastra o custo/hora da equipe SEM sair da tela (editor inline), para zerar os
 // jobs sem custo; e a coluna Margem diferencia PREJUÍZO REAL (custo apurado) de CUSTO ESTIMADO (ainda sem apontamento).
@@ -19,6 +22,7 @@ import { FormularioLateral } from '@/components/comum/FormularioLateral'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
 import { parseNumBR } from '@/lib/num'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const TEXTM = 'var(--ps-texto-suave)'
 const VERDE = 'var(--ps-verde)', AMBAR = 'var(--ps-amarelo)', VERMELHO = 'var(--ps-vermelho)'
@@ -92,6 +96,13 @@ export default function MargemJobPage() {
   const [vincValor, setVincValor] = useState<Record<string, string>>({})  // pagar_id → valor a vincular (texto mascarado)
   const [vincSalvando, setVincSalvando] = useState<string | null>(null)   // pagar_id em gravação
   const [vincMsg, setVincMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string; id?: string } | null>(null)
+  // Simulador de cenários (what-if) — tela 13, requisito "proteger a margem" (sem_cobertura no blueprint). Só leitura e
+  // só no cliente: reusa os MESMOS números da margem (calcularMargem/RD-38), não grava nada. O usuário muda preço
+  // (orçamento) e custo (contratação) e vê lucro, margem e o PREÇO MÍNIMO para bater a meta.
+  const [simJobId, setSimJobId] = useState<string>('')
+  const [simValor, setSimValor] = useState<string>('')
+  const [simCusto, setSimCusto] = useState<string>('')
+  const [simMeta, setSimMeta] = useState<string>('50')
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -129,11 +140,23 @@ export default function MargemJobPage() {
   useEffect(() => { void carregar() }, [carregar])
 
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
+  // MARGEM COMPLETA: além das horas (ts = fn_pm_job_custos), soma os TERCEIROS por job (evento + vinculados, de
+  // fn_pm_job_margem.jobs). Injeta o terceiro como um apontamento de custo (horas 0, tem_custo=true) para a regra pura
+  // (margem.ts) somá-lo sem alterar a lógica compartilhada — e NÃO redobra as horas (só a parcela de terceiros entra).
+  // As horas seguem a régua estrita de fn_pm_job_custos (apontamento de baixa confiança não entra no custo).
+  const tsComTerceiros = useMemo<ApontamentoMargem[]>(() => {
+    const extra: ApontamentoMargem[] = []
+    for (const [jobId, cf] of Object.entries(custoPorJob)) {
+      const terceiros = (cf.terceiros_evento || 0) + (cf.terceiros_vinculados || 0)
+      if (terceiros > 0) extra.push({ job_id: jobId, horas: 0, custo_total: terceiros, tem_custo: true })
+    }
+    return extra.length ? [...ts, ...extra] : ts
+  }, [ts, custoPorJob])
   const linhas = useMemo(() => jobs.map((j) => {
-    const m = calcularMargem(j, ts)
+    const m = calcularMargem(j, tsComTerceiros)
     const tom = m.margem == null ? TEXTM : m.margem >= 50 ? VERDE : m.margem >= 25 ? AMBAR : VERMELHO
     return { j, ...m, tom }
-  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, ts])
+  }).sort((a, b) => (a.margem ?? -1e9) - (b.margem ?? -1e9)), [jobs, tsComTerceiros])
 
   const tot = useMemo(() => totaisMargem(linhas), [linhas])
   // fee = contrato do job (fee_id; job antigo só tem contrato_id)
@@ -151,6 +174,37 @@ export default function MargemJobPage() {
   // quem está sem custo/hora é dado por pessoa: só aparece para quem vê salário
   const semCustoHoraMembros = useMemo(() => podeVer ? membros.filter((m) => !(Number(m.custo_hora ?? 0) > 0)) : [], [podeVer, membros])
   const semCustoHora = semCustoHoraMembros.map((m) => m.nome)
+
+  // Simulador: só jobs com custo apurado (situacao 'ok') e valor > 0 — é sobre eles que o "e se?" faz sentido.
+  const simJobs = useMemo(() => linhas.filter((l) => l.situacao === 'ok' && (l.valor ?? 0) > 0), [linhas])
+  // job em foco: o escolhido, ou o primeiro da lista (ordenada por menor margem → o mais em risco aparece primeiro)
+  const simAtual = useMemo(() => simJobs.find((l) => l.j.id === simJobId) ?? simJobs[0] ?? null, [simJobs, simJobId])
+  // ao trocar de job, recarrega os campos com o valor e o custo ATUAIS do job (ponto de partida do cenário)
+  useEffect(() => {
+    if (!simAtual) return
+    setSimValor(brl(simAtual.valor ?? 0))
+    setSimCusto(brl(simAtual.custo ?? 0))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simAtual?.j.id])
+  // cenário calculado no cliente (mesma conta da margem: lucro = valor − custo; margem = lucro dividido pelo valor).
+  const sim = useMemo(() => {
+    if (!simAtual) return null
+    const v = parseNumBR(simValor) ?? (simAtual.valor ?? 0)
+    const c = parseNumBR(simCusto) ?? (simAtual.custo ?? 0)
+    const meta = Math.max(0, Math.min(99, parseNumBR(simMeta) ?? 50))
+    const lucro = v - c
+    const margem = v > 0 ? (lucro / v) * 100 : null
+    // preço mínimo para a meta MANTENDO o custo: V tal que (V−c)/V = meta  →  V = c / (1 − meta)
+    const precoMin = meta < 100 ? c / (1 - meta / 100) : null
+    // alternativa pela contratação: custo máximo para a meta MANTENDO o preço: c = v × (1 − meta)
+    const custoMax = v * (1 - meta / 100)
+    const atendeMeta = margem != null && margem >= meta
+    return { v, c, meta, lucro, margem, precoMin, custoMax, atendeMeta, baseMargem: simAtual.margem ?? null }
+  }, [simAtual, simValor, simCusto, simMeta])
+  const reiniciarSim = useCallback(() => {
+    if (!simAtual) return
+    setSimValor(brl(simAtual.valor ?? 0)); setSimCusto(brl(simAtual.custo ?? 0)); setSimMeta('50')
+  }, [simAtual])
 
   // grava o custo/hora inline pelo MESMO caminho da tela Equipe (RLS por empresa; direito de UPDATE da coluna é de quem
   // vê salário). A leitura do valor continua só pela função protegida — aqui só gravamos o que o usuário digitou.
@@ -170,7 +224,7 @@ export default function MargemJobPage() {
       setCustoEdit({})
       await carregar()
     } catch (e) {
-      setMsgSalvar({ tipo: 'erro', texto: `Não foi possível salvar: ${(e as { message?: string })?.message ?? 'erro'}.` })
+      setMsgSalvar({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível salvar o custo/hora. Tente de novo.') })
     } finally {
       setSalvando(false)
     }
@@ -218,7 +272,7 @@ export default function MargemJobPage() {
       setVincMsg({ tipo: 'ok', texto: 'Título vinculado — já entra no custo do job.' })
       await carregar()
     } catch (e) {
-      setVincMsg({ tipo: 'erro', texto: `Não foi possível vincular: ${(e as { message?: string })?.message ?? 'erro'}.`, id: it.pagar_id })
+      setVincMsg({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível vincular este título. Tente de novo.'), id: it.pagar_id })
     } finally {
       setVincSalvando(null)
     }
@@ -269,7 +323,7 @@ export default function MargemJobPage() {
               </div>
               <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-3)', marginTop: 10 }}>
                 <button type="button" onClick={() => void salvarCustos()} disabled={salvando} data-testid="margem-custo-salvar"
-                  style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
+                  style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1, minHeight: 40 }}>
                   {salvando ? 'Salvando…' : 'Salvar custo/hora'}
                 </button>
                 <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
@@ -282,7 +336,7 @@ export default function MargemJobPage() {
             <>
               {semCustoHora.length > 0 && <div style={{ color: TEXTM, marginTop: 4 }}>Sem custo/hora: {semCustoHora.join(', ')}.</div>}
               <div style={{ marginTop: 8 }}>
-                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: 'var(--ps-estrutura)', color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
+                <a href={ROTA_CUSTO_HORA} data-testid="margem-cadastrar-custo-hora" style={{ display: 'inline-block', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '6px 12px', fontWeight: 700, textDecoration: 'none' }}>
                   Cadastrar custo da hora →
                 </a>
                 <span style={{ color: TEXTM, marginLeft: 8, fontSize: 'var(--ps-fs-xs)' }}>Tela Equipe: em cada pessoa, campo &quot;Custo/hora (R$)&quot;.</span>
@@ -327,7 +381,7 @@ export default function MargemJobPage() {
                 </div>
                 <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginTop: 8 }}>
                   <button type="button" onClick={abrirVincular} data-testid="margem-vincular-abrir"
-                    style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
                     Vincular ao job
                   </button>
                   <a href={ROTA_PAGAR} data-testid="margem-nao-vinculado-link" style={{ color: 'var(--ps-texto)', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>
@@ -357,13 +411,78 @@ export default function MargemJobPage() {
         </div>
       )}
 
+      {/* Simulador de cenários (what-if) — tela 13 · "proteger a margem". Só leitura/cliente (RD-38): não grava nada,
+          usa o valor e o custo apurados do job. Mostra lucro, margem e o preço mínimo (ou custo máximo) para a meta. */}
+      {!loading && simJobs.length > 0 && sim && simAtual && (
+        <section data-testid="margem-simulador" style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '14px 16px', marginBottom: 'var(--ps-space-3)' }}>
+          <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, marginBottom: 2 }}>
+            Simulador de cenários (e se?)<AjudaCampo chave="pm.margem.sim_tela" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 10 }}>
+            Teste preço (orçamento) e custo (contratação) sem alterar nada: veja o lucro, a margem e o preço mínimo para proteger a meta.
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Job<AjudaCampo chave="pm.margem.col_job" /></span>
+              <select data-testid="margem-sim-job" value={simAtual.j.id} onChange={(e) => setSimJobId(e.target.value)}
+                style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)' }}>
+                {simJobs.map((l) => <option key={l.j.id} value={l.j.id}>{l.j.numero ? `${l.j.numero} · ` : ''}{l.j.titulo}</option>)}
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Preço (orçamento)<AjudaCampo chave="pm.margem.col_valor" /></span>
+              <CampoMoeda testId="margem-sim-valor" value={simValor} onChange={setSimValor} placeholder="R$ 0,00"
+                style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', width: '100%' }} />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Custo (contratação)<AjudaCampo chave="pm.margem.col_custo" /></span>
+              <CampoMoeda testId="margem-sim-custo" value={simCusto} onChange={setSimCusto} placeholder="R$ 0,00"
+                style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', width: '100%' }} />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Meta de margem (%)<AjudaCampo chave="pm.margem.sim_meta" /></span>
+              <input data-testid="margem-sim-meta" type="number" inputMode="decimal" min={0} max={99} value={simMeta} onChange={(e) => setSimMeta(e.target.value)}
+                style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)' }} />
+            </label>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 'var(--ps-space-2)' }}>
+            <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
+              <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Lucro simulado<AjudaCampo chave="pm.margem.kpi_lucro" /></div>
+              <div data-testid="margem-sim-lucro" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: sim.lucro >= 0 ? VERDE : VERMELHO, marginTop: 2 }}>{brl(sim.lucro)}</div>
+            </div>
+            <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
+              <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Margem simulada<AjudaCampo chave="pm.margem.kpi_margem" /></div>
+              <div data-testid="margem-sim-margem" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, marginTop: 2, color: sim.atendeMeta ? VERDE : (sim.margem != null && sim.margem >= sim.meta - 10 ? AMBAR : VERMELHO) }}>
+                ● {sim.margem == null ? '—' : fmtMargem(sim.margem)}
+              </div>
+              {sim.baseMargem != null && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>hoje: {fmtMargem(sim.baseMargem)}</div>}
+            </div>
+            <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
+              <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Preço mínimo p/ a meta<AjudaCampo chave="pm.margem.sim_preco_min" /></div>
+              <div data-testid="margem-sim-preco-min" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', marginTop: 2 }}>{sim.precoMin == null ? '—' : brl(sim.precoMin)}</div>
+            </div>
+          </div>
+          <div data-testid="margem-sim-veredito" style={{ fontSize: 'var(--ps-fs-sm)', marginTop: 10, color: sim.atendeMeta ? VERDE : 'var(--ps-texto)', fontWeight: sim.atendeMeta ? 700 : 400 }}>
+            {sim.atendeMeta
+              ? `Este cenário protege a meta de ${sim.meta.toFixed(0)}%.`
+              : <>Para bater {sim.meta.toFixed(0)}%: cobre ao menos <b>{sim.precoMin == null ? '—' : brl(sim.precoMin)}</b> (hoje {brl(sim.v)}), ou segure o custo em até <b>{brl(sim.custoMax)}</b> (hoje {brl(sim.c)}).</>}
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <button type="button" onClick={reiniciarSim} data-testid="margem-sim-reiniciar"
+              style={{ border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', borderRadius: 'var(--ps-raio-botao)', padding: '6px 14px', fontWeight: 700, fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', minHeight: 36 }}>
+              Voltar ao atual
+            </button>
+          </div>
+        </section>
+      )}
+
       <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-3)' }} data-testid="margem-ver-por">
         <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Ver margem por<AjudaCampo chave="pm.margem.ver_por" /></span>
         {DIMENSOES.map((d) => {
           const ativo = dim === d.v
           return (
             <button key={d.v} type="button" onClick={() => setDim(d.v)} data-testid={`margem-dim-${d.v}`} aria-pressed={ativo}
-              style={{ border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'white' : 'var(--ps-texto)', borderRadius: 999, padding: '6px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
+              style={{ border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : 'var(--ps-texto)', borderRadius: 999, padding: '6px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', minHeight: 36 }}>
               {d.l}
             </button>
           )
@@ -523,7 +642,7 @@ export default function MargemJobPage() {
                 )}
                 <div style={{ marginTop: 10 }}>
                   <button type="button" onClick={() => void vincular(it)} disabled={vincSalvando === it.pagar_id} data-testid={`margem-vincular-salvar-${it.pagar_id}`}
-                    style={{ background: 'var(--ps-estrutura)', color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: vincSalvando === it.pagar_id ? 'default' : 'pointer', opacity: vincSalvando === it.pagar_id ? 0.6 : 1, minHeight: 40 }}>
+                    style={{ background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: vincSalvando === it.pagar_id ? 'default' : 'pointer', opacity: vincSalvando === it.pagar_id ? 0.6 : 1, minHeight: 40 }}>
                     {vincSalvando === it.pagar_id ? 'Vinculando…' : 'Vincular ao job'}
                   </button>
                 </div>
