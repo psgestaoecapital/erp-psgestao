@@ -413,22 +413,14 @@ export default function PautaPage() {
         </div>
       </header>
 
-      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — Responsável e Cliente aplicam na hora e
+      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — na ordem pedida pela agência (01/12):
+          Cliente · Responsável · Período. O Atendimento saiu da barra (pedido da agência); continua no painel "Filtro"
+          e, se estiver aplicado, aparece como chip com X — nunca filtra escondido. Responsável e Cliente aplicam na hora e
           ficam guardados por pessoa (o botão "Filtro" segue para os demais critérios). Cada filtro ativo vira um
           chip com X; "Limpar" volta a mostrar todos. No celular, a barra rola na horizontal. (Atendimento: #12648, via fn__pauta_filtrar.
           A barra usa chaves de ajuda próprias (pm.pauta.barra.*), diferentes das do painel: nunca há dois "?" com o mesmo data-testid.) */}
       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-3 py-2 print:hidden sm:flex-wrap" data-testid="pauta-barra-filtros">
         <span className="shrink-0 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Filtrar por</span>
-        <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
-            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Responsável: todos</option>
-            {userId && <option value={userId}>Eu</option>}
-            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-          <AjudaCampo chave="pm.pauta.barra.responsavel" />
-        </span>
         <span className="inline-flex shrink-0 items-center">
           <select className={btn} aria-label="Cliente" data-testid="pauta-barra-cliente"
             value={filtros.clientes?.length === 1 ? filtros.clientes[0] : ""}
@@ -439,14 +431,28 @@ export default function PautaPage() {
           <AjudaCampo chave="pm.pauta.barra.cliente" />
         </span>
         <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Atendimento" data-testid="pauta-barra-atendimento"
-            value={filtros.atendimentos?.length === 1 ? filtros.atendimentos[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, atendimentos: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Atendimento: todos</option>
-            <option value={SEM_ATENDIMENTO}>Sem atendimento</option>
-            {atendimentos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
+            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
+            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Responsável: todos</option>
+            {userId && <option value={userId}>Eu</option>}
+            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
-          <AjudaCampo chave="pm.pauta.barra.atendimento" />
+          <AjudaCampo chave="pm.pauta.barra.responsavel" />
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1" data-testid="pauta-barra-periodo">
+          <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Período</span>
+          <select className={btn} aria-label="Tipo de data do período" data-testid="pauta-barra-periodo-tipo"
+            value={filtros.data_tipo ?? "prazo"}
+            onChange={(e) => aplicar({ ...filtros, data_tipo: e.target.value as FiltrosPauta["data_tipo"] })}>
+            <option value="prazo">prazo</option><option value="criacao">criação</option><option value="entrega">entrega</option><option value="conclusao">conclusão</option>
+          </select>
+          <input type="date" className={btn} aria-label="Período: de" data-testid="pauta-barra-periodo-de"
+            value={filtros.data_de ?? ""} onChange={(e) => aplicar({ ...filtros, data_de: e.target.value || undefined })} />
+          <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">até</span>
+          <input type="date" className={btn} aria-label="Período: até" data-testid="pauta-barra-periodo-ate"
+            value={filtros.data_ate ?? ""} onChange={(e) => aplicar({ ...filtros, data_ate: e.target.value || undefined })} />
+          <AjudaCampo chave="pm.pauta.barra.periodo" />
         </span>
         {(filtros.responsaveis ?? []).map((id) => (
           <span key={`barra-r-${id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
@@ -466,6 +472,12 @@ export default function PautaPage() {
             <button onClick={() => aplicar({ ...filtros, atendimentos: (filtros.atendimentos ?? []).filter((x) => x !== id) })} aria-label="tirar atendimento do filtro"><X size={12} /></button>
           </span>
         ))}
+        {(filtros.data_de || filtros.data_ate) && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_14%,white)] px-2 py-0.5 text-[length:var(--ps-fs-sm)]" data-testid="pauta-barra-chip">
+            {`${filtros.data_de ? filtros.data_de.split("-").reverse().join("/") : "…"} a ${filtros.data_ate ? filtros.data_ate.split("-").reverse().join("/") : "…"}`}
+            <button onClick={() => aplicar({ ...filtros, data_de: undefined, data_ate: undefined })} aria-label="tirar período do filtro"><X size={12} /></button>
+          </span>
+        )}
         {(nFiltros > 0 || aba !== "todas") && (
           <button className={`${btn} ml-auto shrink-0`} onClick={mostrarTodos} data-testid="pauta-barra-limpar">Limpar</button>
         )}

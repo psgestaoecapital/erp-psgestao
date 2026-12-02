@@ -124,6 +124,14 @@ REVOKE ALL ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[])
 GRANT EXECUTE ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[]) TO authenticated, service_role;
 
 -- ───────── tela no MENU (module_catalog) e em system_screens ─────────
+-- conserto-main 01/12: o subgrupo 'fiscal_relatorios' foi criado em produção fora de migration; o banco de testes
+-- (montado do zero) não o tinha e o INSERT abaixo violava module_catalog_subgrupo_fkey. Seed idempotente — em produção
+-- é no-op (a linha já existe; esta migration já está no ledger e não roda de novo).
+INSERT INTO public.module_subgrupos (id, grupo, label, descricao, ordem, ativo)
+SELECT 'fiscal_relatorios', 'fiscal', 'Relatórios', 'Relatórios fiscais', 30, true
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_subgrupos')
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.module_catalog (id, nome, rota, ativo, grupo, layer, ordem, subgrupo, dependencies)
 SELECT 'fiscal_total_emitidas', 'Total de notas emitidas', '/dashboard/fiscal/total-emitidas', true, 'fiscal', '3_specific', 30, 'fiscal_relatorios', ARRAY['fiscal']::text[]
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_catalog')

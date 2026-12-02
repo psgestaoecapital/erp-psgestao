@@ -19,9 +19,9 @@ export type DiagnosticoBIProps = {
 }
 
 const COLUNAS = [
-  { chave: 'alertas' as const, rotulo: 'Alertas', Icone: AlertTriangle, cor: 'var(--ps-vermelho, #F87171)' },
-  { chave: 'oportunidades' as const, rotulo: 'Oportunidades', Icone: Lightbulb, cor: 'var(--ps-destaque, #C8941A)' },
-  { chave: 'acoes' as const, rotulo: 'Ações', Icone: CheckCircle2, cor: 'var(--ps-verde, #34D399)' },
+  { chave: 'alertas' as const, rotulo: 'Alertas', Icone: AlertTriangle, cor: 'var(--ps-vermelho)' },
+  { chave: 'oportunidades' as const, rotulo: 'Oportunidades', Icone: Lightbulb, cor: 'var(--ps-destaque)' },
+  { chave: 'acoes' as const, rotulo: 'Ações', Icone: CheckCircle2, cor: 'var(--ps-verde)' },
 ]
 
 export function DiagnosticoBI({
@@ -34,8 +34,8 @@ export function DiagnosticoBI({
   return (
     <div
       style={{
-        background: 'var(--ps-superficie, #FFFFFF)',
-        border: '1px solid var(--ps-borda, #ECE7E1)',
+        background: 'var(--ps-superficie)',
+        border: '1px solid var(--ps-borda)',
         borderRadius: 'var(--ps-raio-cartao, 12px)',
         padding: 'var(--ps-space-4, 16px)',
         boxShadow: 'var(--ps-sombra, 0 1px 3px rgba(42,30,22,0.08))',
@@ -48,7 +48,7 @@ export function DiagnosticoBI({
             fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
             fontSize: 'var(--ps-fs-lg, 20px)',
             fontWeight: 600,
-            color: 'var(--ps-texto, #2A1E16)',
+            color: 'var(--ps-texto)',
           }}
         >
           {titulo}
@@ -62,16 +62,16 @@ export function DiagnosticoBI({
             <div key={chave} style={{ minWidth: 0 }}>
               <div className="flex items-center" style={{ gap: 'var(--ps-space-1, 4px)', marginBottom: 'var(--ps-space-2, 8px)' }}>
                 <Icone size={16} strokeWidth={2} aria-hidden style={{ color: cor }} />
-                <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>{rotulo}</span>
+                <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: 'var(--ps-texto)' }}>{rotulo}</span>
               </div>
               {itens.length ? (
                 <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)' }}>
                   {itens.map((t, i) => (
-                    <li key={i} style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto, #2A1E16)', lineHeight: 1.5 }}>{t}</li>
+                    <li key={i} style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', lineHeight: 1.5 }}>{t}</li>
                   ))}
                 </ul>
               ) : (
-                <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)', margin: 0 }}>{mensagemVazia}</p>
+                <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', margin: 0 }}>{mensagemVazia}</p>
               )}
             </div>
           )
