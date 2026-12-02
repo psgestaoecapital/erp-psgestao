@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
-import { X, MapPin, Columns2, Square, Check, Undo2, MessageSquarePlus, Lock, Clapperboard } from 'lucide-react'
+import { X, MapPin, Columns2, Square, Check, Undo2, MessageSquarePlus, Lock, Clapperboard, Cloud } from 'lucide-react'
 
 // Tempo do vídeo em m:ss (quadro anotado). Ex.: 72.4 → "1:12".
 const fmtTempo = (s: number | null | undefined) => {
@@ -215,6 +215,25 @@ export default function ProofingPeca({
               </div>
               <Palco peca={pecaDe(verSel)} pins={pinsDe(verSel)} ponto={ponto} onMarcar={marcarPonto} marcavel={!travado}
                 videoRef={videoRef} quadro={quadro} onMarcarQuadro={marcarQuadro} />
+              {/* Camera-to-cloud (req 6f894391 · tela 11): o feedback no QUADRO exato do vídeo já funciona acima. A
+                  INGESTÃO automática da câmera para a nuvem usa a conta de armazenamento/câmera do PRÓPRIO cliente
+                  (RD-42 · sem custo fixo da PS). Enquanto não conectada, o estado é honesto (anexe o vídeo pela produção)
+                  e o botão leva à tela de Integrações — nunca um botão que não funciona. Fora de escopo nesta versão. */}
+              {selEhVideo && (
+                <div style={notaNuvem} data-testid="proofing-camera-nuvem">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: TEXTO, fontSize: 'var(--ps-fs-sm)' }}>
+                    <Cloud size={15} strokeWidth={2} aria-hidden /> Ingestão da câmera para a nuvem (camera-to-cloud)
+                  </div>
+                  <p style={{ margin: '4px 0 0', fontSize: 'var(--ps-fs-xs)', color: TEXTM, lineHeight: 1.5 }}>
+                    O feedback no quadro exato do vídeo já está disponível acima. A ingestão automática da câmera direto para
+                    a nuvem usa a conta de armazenamento do próprio cliente (sem custo fixo da PS). Enquanto a conta não
+                    estiver conectada, anexe o vídeo pela produção do job e revise aqui.
+                  </p>
+                  <a href="/dashboard/pm/integracoes" style={{ ...btnNeutro, marginTop: 'var(--ps-space-2)', textDecoration: 'none' }} data-testid="proofing-camera-nuvem-conectar">
+                    <Cloud size={15} strokeWidth={2} aria-hidden /> Conectar a conta de nuvem do cliente
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* coluna da direita: nova anotação + lista de pontos */}
@@ -339,6 +358,7 @@ const btnMiniAtivo: CSSProperties = { ...btnMini, border: `1px solid ${VERDE}`, 
 const selVer: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', color: TEXTO, background: SUPERF, minHeight: 38 }
 const area: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', color: TEXTO, background: SUPERF, fontFamily: 'inherit', resize: 'vertical' }
 const faixaTrava: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', color: TEXTO, marginBottom: 'var(--ps-space-3)' }
+const notaNuvem: CSSProperties = { background: FUNDO, border: `1px dashed ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: 'var(--ps-space-3)' }
 const pino: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, flexShrink: 0, borderRadius: 999, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 const pinoNaArte: CSSProperties = { position: 'absolute', transform: 'translate(-50%, -50%)', width: 24, height: 24, borderRadius: 999, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, border: '2px solid var(--ps-superficie)', boxShadow: 'var(--ps-sombra)' }
 const pinoPendente: CSSProperties = { position: 'absolute', transform: 'translate(-50%, -50%)', width: 24, height: 24, borderRadius: 999, background: 'transparent', border: `2px dashed ${DESTAQUE}` }
