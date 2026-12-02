@@ -24,6 +24,8 @@ type Margem = { id: string; servico_id: string | null; servico_nome: string; mar
 type Resultado = {
   ok: boolean; margem_pct: number; fonte_margem: 'parametro' | 'servico' | 'geral' | 'padrao'
   custo_base: number | null; fonte_custo: 'real' | 'estimado' | 'sem_custo'
+  custo_direto: number | null; custo_indireto: number | null; custo_indireto_hora: number | null
+  indiretas_periodo: number | null; horas_periodo: number | null
   n_jobs_real: number; n_jobs_estimado: number; horas_media: number | null
   valor_medio_praticado: number | null; n_jobs_valor: number
   preco_sugerido: number | null; lucro_estimado: number | null; markup_pct: number | null
@@ -181,6 +183,11 @@ export default function IaPrecoPage() {
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Valor médio praticado: <b style={{ color: ESTRUT, marginLeft: 4 }}>{brl(resultado.valor_medio_praticado)}</b> <span style={{ marginLeft: 3 }}>({resultado.n_jobs_valor} job{resultado.n_jobs_valor === 1 ? '' : 's'})</span><AjudaCampo chave="pm.ia_preco.valor_praticado" /></span>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Base histórica: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.n_jobs_real} com custo real · {resultado.n_jobs_estimado} estimado</b><AjudaCampo chave="pm.ia_preco.n_jobs" /></span>
               </div>
+              {resultado.custo_direto != null && (
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Composição do custo mínimo: <b style={{ color: ESTRUT, marginLeft: 4 }}>direto {brl(resultado.custo_direto)}</b> + <b style={{ color: ESTRUT }}>indireto {brl(resultado.custo_indireto)}</b>{resultado.custo_indireto_hora != null && <span style={{ marginLeft: 3 }}>(rateio {brl(resultado.custo_indireto_hora)}/h)</span>}<AjudaCampo chave="pm.ia_preco.composicao_custo" /></span>
+                </div>
+              )}
               <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs)', color: resultado.fonte_custo === 'estimado' ? DOURADO : TEXTM }}>
                 Margem {resultado.margem_pct.toLocaleString('pt-BR')}% ({FONTE_MARGEM[resultado.fonte_margem]}) · base de {FONTE_CUSTO[resultado.fonte_custo]}.
               </div>
