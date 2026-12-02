@@ -4,7 +4,9 @@
 // + fn_pm_produtividade_pessoa_custo (custo/hora real da folha, liberado só por fn__pode_ver_folha — #6582/#6583).
 // O backend faz TODA a guarda: a tela só mostra o que a RPC devolve (sem custo → sem a coluna de custo).
 // RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto); FaixaKpi no kit.
-// PRÓXIMA FATIA (07/07): índice vs fn_pm_tempo_padrao_entrega, visão por função, tendência de 8 semanas e a meta 5×.
+// LINHA DE BASE (tela 134, FALTA da auditoria 06h UTC 02/12): o painel compara a produtividade (entregas/hora) da
+// equipe no período atual com as 4 semanas IMEDIATAMENTE anteriores ao período — a linha de base da meta 5× do CEO.
+// Mesma RPC (fn_pm_produtividade_pessoa) numa 3ª chamada para a janela anterior; sem base de horas → "sem base".
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -12,6 +14,7 @@ import { fmtR } from '@/lib/psgc-tokens'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import EmpresaNaoResolvida from '@/components/pm/EmpresaNaoResolvida'
 
 const ROTA = '/dashboard/pm/produtividade-5x'
@@ -33,6 +36,18 @@ type Pessoa = {
 }
 type Custo = { user_id: string; custo_total: number | null; custo_hora: number | null }
 type Linha = Pessoa & { custo_hora: number | null }
+// Visão por FUNÇÃO (agregação da mesma base por cargo, no cliente — sem nova RPC): "produtividade por função".
+type LinhaFuncao = {
+  funcao: string
+  pessoas: number
+  entregas: number
+  horas: number
+  faturavel: number
+  pct_faturavel: number | null
+  entregas_por_hora: number | null
+  custo_hora: number | null // custo/hora médio ponderado pelas horas confirmadas (null quando sem permissão de folha)
+}
+type Visao = 'pessoa' | 'funcao'
 
 // Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
 type Preset = { k: string; rot: string; dias: number | 'mes' }
@@ -63,8 +78,11 @@ export default function Produtividade5xPage() {
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
   const [preset, setPreset] = useState<Preset>(PRESETS[2]) // 90 dias
+  const [visao, setVisao] = useState<Visao>('pessoa')
   const [linhas, setLinhas] = useState<Linha[]>([])
   const [podeVerCusto, setPodeVerCusto] = useState(false)
+  // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
+  const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -73,11 +91,19 @@ export default function Produtividade5xPage() {
     let vivo = true
     setCarregando(true); setErro(null)
     const { desde, ate } = intervalo(preset)
+    // Janela da linha de base: 28 dias imediatamente ANTES de 'desde' (as 4 semanas anteriores ao período atual).
+    const d0 = new Date(`${desde}T00:00:00`)
+    const bAte = new Date(d0); bAte.setDate(bAte.getDate() - 1)
+    const bDe = new Date(d0); bDe.setDate(bDe.getDate() - 28)
+    const baseDesde = bDe.toISOString().slice(0, 10)
+    const baseAte = bAte.toISOString().slice(0, 10)
     void (async () => {
-      const [pes, cus] = await Promise.all([
+      const [pes, cus, base] = await Promise.all([
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
         supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
+        // linha de base: mesma RPC na janela anterior (só precisamos do agregado entregas/horas).
+        supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: baseDesde, p_ate: baseAte }),
       ])
       if (!vivo) return
       if (pes.error) {
@@ -93,6 +119,14 @@ export default function Produtividade5xPage() {
         .sort((a, b) => (b.entregas_concluidas - a.entregas_concluidas) || (Number(b.horas_confirmadas) - Number(a.horas_confirmadas)))
       setLinhas(fundidas)
       setPodeVerCusto(temCusto)
+      if (!base.error) {
+        const bp = (base.data ?? []) as Pessoa[]
+        const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
+        const bh = bp.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
+        setBaseAgg({ entregas: be, horas: bh })
+      } else {
+        setBaseAgg(null)
+      }
       setCarregando(false)
     })()
     return () => { vivo = false }
@@ -104,22 +138,68 @@ export default function Produtividade5xPage() {
     const faturavel = linhas.reduce((s: number, l: Linha) => s + Number(l.horas_faturavel || 0), 0)
     const pctFat = horas > 0 ? (faturavel / horas) * 100 : null
     const base: KpiBloco[] = [
-      { rotulo: 'Pessoas', valor: num(linhas.length), apoio: 'com horas no período' },
-      { rotulo: 'Entregas concluídas', valor: num(entregas) },
-      { rotulo: 'Horas confirmadas', valor: num(horas, 1), apoio: 'no período' },
-      { rotulo: '% faturável', valor: pctFat === null ? '—' : `${num(pctFat, 1)}%`, apoio: 'horas faturáveis ÷ confirmadas' },
+      { rotulo: 'Pessoas', valor: num(linhas.length), apoio: 'com horas no período', ajudaChave: 'pm.prod5x.pessoas' },
+      { rotulo: 'Entregas concluídas', valor: num(entregas), ajudaChave: 'pm.prod5x.entregas' },
+      { rotulo: 'Horas confirmadas', valor: num(horas, 1), apoio: 'no período', ajudaChave: 'pm.prod5x.horas_confirmadas' },
+      { rotulo: '% faturável', valor: pctFat === null ? '—' : `${num(pctFat, 1)}%`, apoio: 'horas faturáveis ÷ confirmadas', ajudaChave: 'pm.prod5x.pct_faturavel' },
     ]
     if (podeVerCusto) {
       const custoTotal = linhas.reduce((s: number, l: Linha) => s + (l.custo_hora ? Number(l.custo_hora) * Number(l.horas_confirmadas || 0) : 0), 0)
-      base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real' })
+      base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real', ajudaChave: 'pm.prod5x.custo_folha' })
     }
+    // Linha de base (4 semanas) — produtividade da equipe (entregas/hora) do período vs. a janela anterior.
+    const ephAtual = horas > 0 ? entregas / horas : null
+    const ephBase = baseAgg && baseAgg.horas > 0 ? baseAgg.entregas / baseAgg.horas : null
+    const mult = ephAtual !== null && ephBase !== null && ephBase > 0 ? ephAtual / ephBase : null
+    const variacao = ephAtual !== null && ephBase !== null && ephBase > 0 ? (ephAtual / ephBase - 1) * 100 : null
+    base.push({
+      rotulo: 'Produtividade',
+      valor: ephAtual === null ? '—' : num(ephAtual, 3),
+      variacao,
+      apoio: ephBase === null ? 'entregas/hora · sem base de comparação' : `entregas/hora · base ${num(ephBase, 3)}`,
+      ajudaChave: 'pm.prod5x.entregas_hora',
+    })
+    base.push({
+      rotulo: '× da linha de base',
+      valor: mult === null ? 'sem base' : `${num(mult, 1)}×`,
+      apoio: 'vs. 4 semanas anteriores · meta 5×',
+      ajudaChave: 'pm.prod5x.linha_base',
+    })
     return base
+  }, [linhas, podeVerCusto, baseAgg])
+
+  // Agregação por FUNÇÃO (cargo) a partir da MESMA base — sem redigitar nem nova RPC.
+  const linhasFuncao = useMemo<LinhaFuncao[]>(() => {
+    const mapa = new Map<string, { pessoas: number; entregas: number; horas: number; faturavel: number; custoHorasPond: number; horasComCusto: number }>()
+    for (const l of linhas) {
+      const funcao = (l.cargo || '').trim() || 'Sem função'
+      const g = mapa.get(funcao) ?? { pessoas: 0, entregas: 0, horas: 0, faturavel: 0, custoHorasPond: 0, horasComCusto: 0 }
+      const h = Number(l.horas_confirmadas || 0)
+      g.pessoas += 1
+      g.entregas += Number(l.entregas_concluidas || 0)
+      g.horas += h
+      g.faturavel += Number(l.horas_faturavel || 0)
+      if (l.custo_hora !== null && l.custo_hora !== undefined) { g.custoHorasPond += Number(l.custo_hora) * h; g.horasComCusto += h }
+      mapa.set(funcao, g)
+    }
+    return [...mapa.entries()]
+      .map(([funcao, g]): LinhaFuncao => ({
+        funcao,
+        pessoas: g.pessoas,
+        entregas: g.entregas,
+        horas: g.horas,
+        faturavel: g.faturavel,
+        pct_faturavel: g.horas > 0 ? (g.faturavel / g.horas) * 100 : null,
+        entregas_por_hora: g.horas > 0 ? g.entregas / g.horas : null,
+        custo_hora: podeVerCusto && g.horasComCusto > 0 ? g.custoHorasPond / g.horasComCusto : null,
+      }))
+      .sort((a, b) => (b.entregas - a.entregas) || (b.horas - a.horas))
   }, [linhas, podeVerCusto])
 
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="o Painel 5×" />
 
   return (
-    <PaginaPremium titulo="Produtividade 5×" subtitulo="Por pessoa: entregas, horas e aproveitamento no período">
+    <PaginaPremium titulo="Produtividade 5×" subtitulo="Por pessoa ou por função: entregas, horas e aproveitamento no período">
       <div style={{ display: 'grid', gap: 'var(--ps-space-4, 18px)' }}>
         {/* Período — botões (sem formulário, sem "?" de campo) */}
         <div role="group" aria-label="Período" style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
@@ -132,6 +212,22 @@ export default function Produtividade5xPage() {
                   border: `1px solid ${on ? TEXTO : BORDA}`, background: on ? TEXTO : SUPERF, color: on ? 'var(--ps-contraste, #fff)' : TEXTO,
                 }}>
                 {p.rot}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Visão: por pessoa ou por função — botões (ação, sem "?" de campo) */}
+        <div role="group" aria-label="Visão" style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
+          {([{ k: 'pessoa', rot: 'Por pessoa' }, { k: 'funcao', rot: 'Por função' }] as { k: Visao; rot: string }[]).map((v) => {
+            const on = v.k === visao
+            return (
+              <button key={v.k} type="button" onClick={() => setVisao(v.k)} aria-pressed={on}
+                style={{
+                  font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 14px', borderRadius: 999, cursor: 'pointer',
+                  border: `1px solid ${on ? TEXTO : BORDA}`, background: on ? TEXTO : SUPERF, color: on ? 'var(--ps-contraste, #fff)' : TEXTO,
+                }}>
+                {v.rot}
               </button>
             )
           })}
@@ -150,16 +246,69 @@ export default function Produtividade5xPage() {
             titulo="Ainda não há produtividade para medir"
             descricao="Confirme seu dia (horas e entregas) para o painel começar a medir."
           />
+        ) : visao === 'funcao' ? (
+          <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
+              <thead>
+                <tr>
+                  {([
+                    { rot: 'Função' },
+                    { rot: 'Pessoas', chave: 'pm.prod5x.pessoas', testid: 'func-pm.prod5x.pessoas' },
+                    { rot: 'Entregas', chave: 'pm.prod5x.entregas', testid: 'func-pm.prod5x.entregas' },
+                    { rot: 'Horas confirmadas', chave: 'pm.prod5x.horas_confirmadas', testid: 'func-pm.prod5x.horas_confirmadas' },
+                    { rot: '% faturável', chave: 'pm.prod5x.pct_faturavel', testid: 'func-pm.prod5x.pct_faturavel' },
+                    { rot: 'Entregas/hora', chave: 'pm.prod5x.entregas_hora', testid: 'func-pm.prod5x.entregas_hora' },
+                    ...(podeVerCusto ? [{ rot: 'Custo/hora', chave: 'pm.prod5x.custo_hora', testid: 'func-pm.prod5x.custo_hora' }] : []),
+                  ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
+                    <th key={c.rot} style={{
+                      textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
+                      fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap', position: 'sticky', top: 0, background: SUPERF,
+                    }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                        {c.rot}
+                        {c.chave ? <AjudaCampo chave={c.chave} rota={ROTA} testid={c.testid} /> : null}
+                      </span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {linhasFuncao.map((f) => (
+                  <tr key={f.funcao}>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, fontWeight: 600 }}>{f.funcao}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(f.pessoas)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(f.entregas)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(f.horas, 1)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{f.pct_faturavel === null ? '—' : `${num(f.pct_faturavel, 1)}%`}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(f.entregas_por_hora, 3)}</td>
+                    {podeVerCusto && <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{f.custo_hora === null ? '—' : fmtR(Number(f.custo_hora))}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
               <thead>
                 <tr>
-                  {['Pessoa', 'Entregas', 'Horas confirmadas', '% faturável', 'Entregas/hora', ...(podeVerCusto ? ['Custo/hora'] : [])].map((h, i) => (
-                    <th key={h} style={{
+                  {([
+                    { rot: 'Pessoa' },
+                    { rot: 'Entregas', chave: 'pm.prod5x.entregas', testid: 'col-pm.prod5x.entregas' },
+                    { rot: 'Horas confirmadas', chave: 'pm.prod5x.horas_confirmadas', testid: 'col-pm.prod5x.horas_confirmadas' },
+                    { rot: '% faturável', chave: 'pm.prod5x.pct_faturavel', testid: 'col-pm.prod5x.pct_faturavel' },
+                    { rot: 'Entregas/hora', chave: 'pm.prod5x.entregas_hora' },
+                    ...(podeVerCusto ? [{ rot: 'Custo/hora', chave: 'pm.prod5x.custo_hora' }] : []),
+                  ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
+                    <th key={c.rot} style={{
                       textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
                       fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap', position: 'sticky', top: 0, background: SUPERF,
-                    }}>{h}</th>
+                    }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                        {c.rot}
+                        {c.chave ? <AjudaCampo chave={c.chave} rota={ROTA} testid={c.testid} /> : null}
+                      </span>
+                    </th>
                   ))}
                 </tr>
               </thead>
