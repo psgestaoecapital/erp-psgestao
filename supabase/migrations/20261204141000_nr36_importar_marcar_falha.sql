@@ -112,14 +112,14 @@ VALUES
   ('nr36.importar.escolher', '/dashboard/ehs/pausas-tecnicas', 'Importar', 'Escolher arquivos',
    'Escolha um ou vários relatórios de ponto (CSV ou XLSX). Dá para marcar vários de uma vez.',
    'Lê as pausas de cada arquivo e mostra a prévia. Ler não é salvar: confira e toque em Salvar.',
-   'Relatórios dos dias 23/11, 26/11…', 'Achar que leu = salvou. Só salva depois do botão Salvar.', 'industria', 10),
+   'Relatórios dos dias 23/11, 26/11…', 'Achar que leu = salvou. Só salva depois do botão Salvar.', 'industria', 10, 'publicado'),
   ('nr36.importar.salvar_todos', '/dashboard/ehs/pausas-tecnicas', 'Importar', 'Salvar todos',
    'Salva de uma vez todos os arquivos lidos que ainda estão na prévia.',
    'Garante que nada fique só na prévia — cada arquivo vira "Salvo" ou "Falhou" com o motivo.',
-   'Salvar todos (3 arquivos)', 'Sair da aba sem salvar: os arquivos lidos somem.', 'industria', 11),
+   'Salvar todos (3 arquivos)', 'Sair da aba sem salvar: os arquivos lidos somem.', 'industria', 11, 'publicado'),
   ('nr36.importar.faltam_dias', '/dashboard/ehs/pausas-tecnicas', 'Importar', 'Dias que faltam',
    'Lista os dias úteis do período sem nenhuma pausa importada.',
    'Mostra rapidamente quais planilhas ainda não foram enviadas, para não ficar buraco na apuração.',
-   'Faltam: 23/11, 26/11, 27/11…', 'Ignorar os dias em falta deixa a apuração incompleta.', 'industria', 12)
+   'Faltam: 23/11, 26/11, 27/11…', 'Ignorar os dias em falta deixa a apuração incompleta.', 'industria', 12, 'publicado')
 ON CONFLICT (chave) DO UPDATE SET rota = EXCLUDED.rota, rotulo = EXCLUDED.rotulo, o_que_preencher = EXCLUDED.o_que_preencher,
   para_que_serve = EXCLUDED.para_que_serve, exemplo = EXCLUDED.exemplo, erro_comum = EXCLUDED.erro_comum, atualizado_em = now();
