@@ -13,7 +13,8 @@ export type StatusPlanejamento = 'rascunho' | 'em_aprovacao' | 'aprovado'
 
 export const STATUS_POST: { v: StatusPost; l: string; cls: string }[] = [
   { v: 'nao_iniciada', l: 'Não Iniciada', cls: 'bg-[#3D2314]/8 text-[#3D2314]/75' },
-  { v: 'em_producao', l: 'Em Produção', cls: 'bg-[#E4EEF9] text-[#1F4E8C]' },
+  // RD-106: a marca PS não tem azul; "em produção" = em andamento → âmbar do semáforo (--ps-amarelo), token vigente.
+  { v: 'em_producao', l: 'Em Produção', cls: 'bg-[color:color-mix(in_srgb,var(--ps-amarelo)_20%,transparent)] text-[color:color-mix(in_srgb,var(--ps-amarelo)_55%,var(--ps-estrutura))]' },
   { v: 'em_aprovacao', l: 'Em aprovação', cls: 'bg-[#FCE9C2] text-[#6B4A0E]' },
   { v: 'concluida', l: 'Concluído', cls: 'bg-[#DCEFD7] text-[#2F5A1F]' },
   { v: 'publicado', l: 'Publicado', cls: 'bg-[#3D2314] text-[#F5E6C8]' },

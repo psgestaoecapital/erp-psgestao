@@ -10,11 +10,12 @@ interface Props {
   userName: string
 }
 
-const COLORS = {
-  espresso: '#3D2314',
-  offWhite: '#FAF7F2',
-  dourado: '#C8941A',
-}
+// RD-106: cores só por token --ps-*. Fundo escuro = --ps-estrutura; tinta clara sobre ele = --ps-superficie;
+// acento = --ps-destaque. Mantém a mesma paleta (espresso #3D2314 / dourado #C8941A) via fallback do token.
+const COR_ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const COR_SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const COR_DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const COR_TEXTO = 'var(--ps-texto, #2A1E16)'
 
 export default function HeaderGE({ companyId, companyName: _companyName, userName }: Props) {
   const router = useRouter()
@@ -39,17 +40,17 @@ export default function HeaderGE({ companyId, companyName: _companyName, userNam
 
   return (
     <>
-      <div style={{ background: COLORS.espresso, padding: '14px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+      <div style={{ background: COR_ESTRUTURA, padding: '14px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-          <div style={{ color: COLORS.dourado, fontSize: 18, fontWeight: 500, fontFamily: 'Fraunces, Georgia, serif' }}>
+          <div style={{ color: COR_DESTAQUE, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 500, fontFamily: 'Fraunces, Georgia, serif' }}>
             PS Gestão
           </div>
-          <div style={{ width: 1, height: 28, background: 'rgba(250,247,242,0.2)' }} />
+          <div style={{ width: 1, height: 28, background: 'color-mix(in srgb, var(--ps-superficie, #FFFFFF) 20%, transparent)' }} />
           <div>
-            <div style={{ color: COLORS.offWhite, fontSize: 14, fontWeight: 500 }}>
+            <div style={{ color: COR_SUPERFICIE, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 500 }}>
               Gestão Empresarial
             </div>
-            <div style={{ color: 'rgba(250,247,242,0.65)', fontSize: 11, marginTop: 2 }}>
+            <div style={{ color: 'color-mix(in srgb, var(--ps-superficie, #FFFFFF) 65%, transparent)', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 2 }}>
               {saudacao}, {userName} · {diaSemana}, {dataExt}
             </div>
           </div>
@@ -57,14 +58,14 @@ export default function HeaderGE({ companyId, companyName: _companyName, userNam
       </div>
 
       {!semPlano && (
-        <div style={{ background: '#FFFFFF', borderBottom: '0.5px solid rgba(61,35,20,0.1)', padding: '12px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+        <div style={{ background: COR_SUPERFICIE, borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 10%, transparent)', padding: '12px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 240 }}>
-            <div style={{ width: 6, height: 6, borderRadius: '50%', background: COLORS.dourado, flexShrink: 0 }} />
-            <span style={{ fontSize: 13, color: COLORS.espresso, fontWeight: 500 }}>
+            <div style={{ width: 6, height: 6, borderRadius: '50%', background: COR_DESTAQUE, flexShrink: 0 }} />
+            <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: COR_TEXTO, fontWeight: 500 }}>
               {nba?.titulo ?? 'Tudo em dia'}
             </span>
-            <span style={{ fontSize: 13, color: 'rgba(61,35,20,0.6)' }}>·</span>
-            <span style={{ fontSize: 13, color: 'rgba(61,35,20,0.7)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 600 }}>
+            <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>·</span>
+            <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
               {nba?.texto ?? 'Carregando…'}
             </span>
           </div>
@@ -85,12 +86,12 @@ function BotaoAcao({ label, onClick, destaque = false }: { label: string; onClic
       type="button"
       onClick={onClick}
       style={{
-        background: destaque ? COLORS.dourado : 'transparent',
-        color: COLORS.espresso,
-        border: destaque ? 'none' : '0.5px solid rgba(61,35,20,0.25)',
+        background: destaque ? COR_DESTAQUE : 'transparent',
+        color: COR_ESTRUTURA,
+        border: destaque ? 'none' : '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 25%, transparent)',
         padding: '6px 14px',
-        borderRadius: 6,
-        fontSize: 12,
+        borderRadius: 'var(--ps-raio-botao, 8px)',
+        fontSize: 'var(--ps-fs-xs, 12px)',
         fontWeight: 500,
         cursor: 'pointer',
       }}

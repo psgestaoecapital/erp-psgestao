@@ -5,11 +5,13 @@
 // confirmação do lote por modal (nada de window.confirm).
 import { useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import ProofingPeca from '@/components/pm/ProofingPeca'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -44,6 +46,10 @@ export default function AprovacaoPage() {
   const [sel, setSel] = useState<Set<string>>(new Set())
   // Confirmação do lote por MODAL (RD-106: sem window.confirm). Guarda a decisão a confirmar.
   const [confirmLote, setConfirmLote] = useState<'aprovar' | 'reprovar' | null>(null)
+  // Proofing (tela 11 · req 7d2ff506): abre a revisão da peça do job (anotação no ponto da arte, v1 × v2, trava
+  // após aprovar). Front-only sobre as RPCs da #7293; o job desta fila está em_aprovacao (nunca aprovado), por isso
+  // entra destravado.
+  const [proofing, setProofing] = useState<Job | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -77,8 +83,17 @@ export default function AprovacaoPage() {
 
   async function decidir(j: Job, aprovar: boolean) {
     setBusy(true)
-    await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
+    const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    // CEO 01/12: o aviso diz POR QUE não deu — nunca marcar "aprovado" quando o banco recusou.
+    if (error || !r?.ok) {
+      setToast(error
+        ? erroAmigavel(error, 'Não foi possível atualizar o job. Tente de novo.')
+        : codigoAmigavel(r?.erro, 'Não foi possível atualizar o job. Tente de novo.'))
+      return
+    }
+    setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
   }
 
   // Gera (ou reaproveita) o link público de aprovação do job. O cliente abre sem login, aprova ou pede ajustes; a
@@ -118,8 +133,22 @@ export default function AprovacaoPage() {
     setConfirmLote(null)
     if (!alvo.length) return
     setBusy(true)
-    for (const j of alvo) await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(`${alvo.length} job(s) ${aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'}.`); void carregar()
+    let ok = 0
+    let motivo: string | null = null
+    for (const j of alvo) {
+      const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+      const r = data as { ok?: boolean; erro?: string } | null
+      if (error || !r?.ok) {
+        if (!motivo) motivo = error ? erroAmigavel(error, 'um job não pôde ser atualizado') : codigoAmigavel(r?.erro, 'um job não pôde ser atualizado')
+      } else ok++
+    }
+    setBusy(false)
+    // CEO 01/12: relata honestamente quantos entraram e o motivo do que falhou — nunca "todos aprovados" quando não foram.
+    const feito = aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'
+    if (ok === alvo.length) setToast(`${alvo.length} job(s) ${feito}.`)
+    else if (ok === 0) setToast(motivo ?? 'Não foi possível atualizar os jobs. Tente de novo.')
+    else setToast(`${ok} de ${alvo.length} job(s) ${feito}. O restante não entrou: ${motivo}`)
+    void carregar()
   }
 
   if (!empresa) {
@@ -202,6 +231,9 @@ export default function AprovacaoPage() {
                           <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
                           <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
                         </div>
@@ -220,6 +252,9 @@ export default function AprovacaoPage() {
                             <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoLembrete(j, links[j.id])}</div>
                             <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
                               <button onClick={() => void copiarLembrete(textoLembrete(j, links[j.id]))} style={btnLink} data-testid={`aprovacao-lembrete-copiar-${j.id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar lembrete</button>
+                              {/* Abrir no WhatsApp: wa.me text-share oficial (sem número) abre o WhatsApp com o lembrete pronto
+                                  e o gestor escolhe o contato do cliente — "copiar ou abrir" sem copiar/colar à mão (fatia c). */}
+                              <a href={`https://wa.me/?text=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-whatsapp-${j.id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
                               <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
                               <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
                             </div>
@@ -253,6 +288,15 @@ export default function AprovacaoPage() {
             </div>
           </div>
         </div>
+      )}
+      {proofing && (
+        <ProofingPeca
+          jobId={proofing.id}
+          jobTitulo={proofing.titulo}
+          aprovadoCliente={false}
+          onClose={() => setProofing(null)}
+          onToast={(m) => setToast(m)}
+        />
       )}
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
