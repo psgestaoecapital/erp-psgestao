@@ -68,6 +68,9 @@ type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
 // Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
 type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
+// Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
+// fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
+type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -81,6 +84,7 @@ export default function ContratosPage() {
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
   const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
+  const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
 
@@ -99,6 +103,7 @@ export default function ContratosPage() {
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
     void carregarQueima()
+    void carregarRollover()
   }
 
   // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
@@ -109,6 +114,16 @@ export default function ContratosPage() {
     const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
     if (error || !r?.ok || !r.fees) { setQueima({}); return }
     setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
+  }
+
+  // Rollover do mês por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarRollover() {
+    if (!empresa) { setRollover({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_rollover', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (RolloverFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setRollover({}); return }
+    setRollover(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -366,6 +381,7 @@ export default function ContratosPage() {
                         ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
                         : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
                       const q = queima[c.contrato_id]
+                      const rv = rollover[c.contrato_id]
                       return (
                         <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
@@ -402,6 +418,15 @@ export default function ContratosPage() {
                             </div>
                           )
                         })()}
+                        {rv && rv.tem_rollover && rv.saldo_rollover > 0 && (
+                          // Selo read-only do SALDO QUE ROLOU do período anterior (tela 113 · req 79d9b0b6). Cor pelo
+                          // token de destaque (RD-106, sem hex). Só leitura — informa o saldo não usado que soma ao mês.
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-rollover">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Saldo que rolou<AjudaCampo chave="pm.fees.rollover_saldo" /></span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, background: 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '3px 10px', fontVariantNumeric: 'tabular-nums' }}>+{rv.saldo_rollover} {rv.saldo_rollover === 1 ? 'item' : 'itens'}</span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>do período anterior: {rv.usado_ant} de {rv.contratado_ant} usados</span>
+                          </div>
+                        )}
                         </>
                       )
                     })()}
