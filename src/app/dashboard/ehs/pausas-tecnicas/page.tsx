@@ -30,14 +30,15 @@ type Regra = { id: string; tipo: string; nome: string; parametros: Record<string
 type Colab = { colaborador_id: string; nome: string; cpf: string; funcao: string | null; departamento: string | null; psico: boolean; termica: boolean }
 type Resumo = { colaborador_id: string; cpf: string; nome: string; funcao: string | null; tipo: string; dias: number; devido_min: number; realizado_min: number | null; dias_desvio: number; dias_conforme: number; dias_aguardando: number; dias_pendente: number; dias_sem_dado: number; status: string }
 type ProvaLinha = { data: string; tipo: string; jornada_seg: number; devido_min: number; realizado_min: number | null; status: string }
-type UploadRow = { id: string; arquivo_nome: string; arquivo_hash: string; periodo_inicio: string | null; periodo_fim: string | null; linhas_lidas: number | null; linhas_aceitas: number | null; linhas_rejeitadas: number | null; status: string; enviado_por_email: string | null; enviado_em: string; arquivo_path: string | null; substituido_por: string | null; observacao?: string | null }
+type UploadRow = { id: string; arquivo_nome: string; arquivo_hash: string; periodo_inicio: string | null; periodo_fim: string | null; linhas_lidas: number | null; linhas_aceitas: number | null; linhas_rejeitadas: number | null; status: string; enviado_por_email: string | null; enviado_em: string; arquivo_path: string | null; substituido_por: string | null; observacao?: string | null; rejeitadas_detalhe?: Rejeitada[] | null }
 type PausaHistorico = { data: string; cpf: string; nome: string | null; inicio: string | null; fim_arquivo: string | null; fim_confirmado: string | null; fim_origem: string | null; arquivado_em: string; motivo: string; referencia: string | null }
-type Rejeitada = { linha: number; cpf: string | null; motivo: string }
+type Rejeitada = { linha: number; cpf: string | null; motivo: string; nome?: string | null }
 type LinhaImport = { cpf: string; data: string; inicio: string; fim: string | null; duracao_seg: number | null; tipo: string | null; _nome?: string }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const fmtData = (s: string | null) => s ? new Date(s + 'T00:00:00').toLocaleDateString('pt-BR') : '—'
 const fmtDT = (s: string | null) => s ? new Date(s).toLocaleString('pt-BR') : '—'
+const fmtDate = (s: string) => { const p = (s || '').slice(0, 10).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}` : s }
 const hhmm = (seg: number) => `${Math.floor(seg / 3600)}h${String(Math.round((seg % 3600) / 60)).padStart(2, '0')}`
 const tipoLabel = (t: string | null) => t === 'termica_253' ? 'Térmica (Art.253)' : t === 'psicofisiologica' ? 'Psicofisiológica (NR-36)' : (t || '—')
 const semColor: Record<string, { c: string; bg: string; l: string }> = {
@@ -96,6 +97,14 @@ export default function PausasTecnicasPage() {
   const { sel, selInfo, loading } = useCompanyIds()
   const companyId = selInfo.tipo === 'empresa' ? sel : null
   const [aba, setAba] = useState<'painel' | 'conferencia' | 'ciencia' | 'gestao' | 'supervisao' | 'auditoria' | 'relatorio' | 'importar' | 'historico' | 'config'>('painel')
+  const [importarSujo, setImportarSujo] = useState(false)
+  // trocar de aba com arquivos lidos e NÃO salvos avisa antes de descartar (ler ≠ salvar)
+  const irAba = (k: typeof aba) => {
+    if (aba === 'importar' && k !== 'importar' && importarSujo &&
+        !window.confirm('Há arquivo(s) lidos e ainda NÃO salvos na aba Importar. Trocar de aba vai descartá-los.\n\nToque em Cancelar para ficar e salvar; OK para descartar.')) return
+    if (aba === 'importar' && k !== 'importar') setImportarSujo(false)
+    setAba(k)
+  }
 
   if (loading) return <Wrap><div style={{ color: C.gray, padding: 40 }}>Carregando…</div></Wrap>
   if (!companyId) return <Wrap><Header /><Vazio titulo="Selecione uma empresa" texto="As pausas térmicas são por empresa. Escolha uma empresa específica no topo (não Consolidado/Grupo)." /></Wrap>
@@ -105,7 +114,7 @@ export default function PausasTecnicasPage() {
       <Header />
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${C.borderLt}`, flexWrap: 'wrap' }}>
         {([['painel', 'Painel', ClipboardList], ['conferencia', 'Conferência', CheckCircle2], ['ciencia', 'Ciência', FileSignature], ['gestao', 'Gestão', BarChart3], ['supervisao', 'Supervisão', Users], ['auditoria', 'Auditoria', FileText], ['relatorio', 'Relatório', FileSignature], ['importar', 'Importar', Upload], ['historico', 'Histórico', History], ['config', 'Configuração', Timer]] as const).map(([k, label, Icon]) => (
-          <button key={k} onClick={() => setAba(k)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 14, fontWeight: aba === k ? 700 : 500, color: aba === k ? C.espresso : C.gray, borderBottom: `2px solid ${aba === k ? C.gold : 'transparent'}`, marginBottom: -1 }}><Icon size={16} /> {label}</button>
+          <button key={k} onClick={() => irAba(k)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 14, fontWeight: aba === k ? 700 : 500, color: aba === k ? C.espresso : C.gray, borderBottom: `2px solid ${aba === k ? C.gold : 'transparent'}`, marginBottom: -1 }}><Icon size={16} /> {label}</button>
         ))}
       </div>
       {/* Banner "Em revisão" (SST ①) REMOVIDO: a reclassificação em 5 classes (②) e a reapuração
@@ -119,7 +128,7 @@ export default function PausasTecnicasPage() {
       {aba === 'supervisao' && <AbaSupervisao companyId={companyId} />}
       {aba === 'auditoria' && <AbaAuditoria companyId={companyId} />}
       {aba === 'relatorio' && <AbaRelatorio companyId={companyId} />}
-      {aba === 'importar' && <AbaImportar companyId={companyId} />}
+      {aba === 'importar' && <AbaImportar companyId={companyId} onDirty={setImportarSujo} />}
       {aba === 'historico' && <AbaHistorico companyId={companyId} />}
       {aba === 'config' && <AbaConfig companyId={companyId} />}
     </Wrap>
@@ -629,88 +638,118 @@ function ModalProva({ companyId, cpf, nome, ini, fim, onClose }: { companyId: st
 }
 
 // ─────────────────────────────────── IMPORTAR (#52) ───────────────────────────────────
-function AbaImportar({ companyId }: { companyId: string }) {
+const ROTA_NR36 = '/dashboard/ehs/pausas-tecnicas'
+type EstadoArq = 'lendo' | 'previa' | 'salvando' | 'salvo' | 'falhou'
+type ArqFila = {
+  id: string; file: File; estado: EstadoArq; erro?: string
+  linhas: LinhaImport[]; naoCasados: string[]; periodo: { ini: string; fim: string } | null
+  eleg?: { matched: number; naoEleg: number } | null
+  resultado?: { aceitas: number; duplicadas: number; rejeitadas: number; rejeitadas_detalhe: Rejeitada[] }
+}
+
+function AbaImportar({ companyId, onDirty }: { companyId: string; onDirty?: (sujo: boolean) => void }) {
   const [podeSubir, setPodeSubir] = useState<boolean | null>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const [linhas, setLinhas] = useState<LinhaImport[]>([])
-  const [naoCasados, setNaoCasados] = useState<string[]>([])
-  const [alertaEleg, setAlertaEleg] = useState<{ matched: number; naoEleg: number } | null>(null)
-  const [parseErro, setParseErro] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [resultado, setResultado] = useState<{ lidas: number; aceitas: number; rejeitadas: number; duplicadas: number; rejeitadas_detalhe: Rejeitada[] } | null>(null)
-  const [erro, setErro] = useState('')
+  const [arquivos, setArquivos] = useState<ArqFila[]>([])
+  const [faltam, setFaltam] = useState<string[]>([])
+  const [salvandoTodos, setSalvandoTodos] = useState(false)
 
   useEffect(() => { (async () => {
     try { const ok = await rpc<boolean>('fn_nr36_pode_subir', { p_company_id: companyId }); setPodeSubir(!!ok) }
     catch { setPodeSubir(false) }
   })() }, [companyId])
 
-  const escolher = async (f: File | null) => {
-    setFile(f); setLinhas([]); setNaoCasados([]); setAlertaEleg(null); setParseErro(''); setResultado(null); setErro('')
-    if (!f) return
-    setBusy(true)
+  const carregarFaltam = useCallback(async () => {
     try {
-      const { linhas: rows, amostra } = await parseArquivo(f)
-      if (rows.length === 0) {
-        setParseErro('Não reconheci o layout do arquivo. Esperava um cabeçalho com Data/Entrada/Saída, ou blocos por pessoa (nome + coluna "Data"). Primeiras linhas lidas: ' + (amostra.join('  •  ') || '(arquivo vazio)'))
-        return
-      }
-      // resolver nome→CPF quando não houver CPF na linha
-      const semCpf = Array.from(new Set(rows.filter(r => !r.cpf && r._nome).map(r => r._nome as string)))
-      let mapa: Record<string, { cpf: string | null; casado: boolean }> = {}
-      if (semCpf.length > 0) {
-        const res = await rpc<Array<{ nome: string; cpf: string | null; casado: boolean }>>('fn_nr36_resolver_nomes', { p_company_id: companyId, p_nomes: semCpf })
-        mapa = Object.fromEntries((res || []).map(x => [norm(x.nome), { cpf: x.cpf, casado: x.casado }]))
-      }
-      const naoC: string[] = []
-      const final = rows.map(r => {
-        if (!r.cpf && r._nome) {
-          const m = mapa[norm(r._nome)]
-          if (m?.casado && m.cpf) r.cpf = m.cpf
-          else if (!naoC.includes(r._nome)) naoC.push(r._nome)
-        }
-        return r
-      })
-      // aviso RD-51: fn_nr36_apurar IGNORA quem não é elegível → sem elegível a apuração fica vazia
-      // (0 de N monitorados). Nunca deixar isso silencioso — vazio não é conformidade.
-      const cpfs = Array.from(new Set(final.filter(l => l.cpf).map(l => l.cpf.replace(/\D/g, ''))))
-      let naoEleg = cpfs.length
+      const fim = new Date(); const ini = new Date(fim.getTime() - 29 * 864e5)
+      const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+      const dias = await rpc<string[]>('fn_nr36_dias_sem_dado', { p_company_id: companyId, p_dt_ini: iso(ini), p_dt_fim: iso(fim) })
+      setFaltam(dias || [])
+    } catch { /* faixa é auxiliar: silenciosa se falhar */ }
+  }, [companyId])
+  useEffect(() => { void carregarFaltam() }, [carregarFaltam])
+
+  const temPrevia = arquivos.some(a => a.estado === 'previa')
+  useEffect(() => { onDirty?.(temPrevia) }, [temPrevia, onDirty])
+  // AVISO ao fechar/recarregar com prévia não salva (ler ≠ salvar)
+  useEffect(() => {
+    if (!temPrevia) return
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [temPrevia])
+
+  const patch = (id: string, p: Partial<ArqFila>) => setArquivos(prev => prev.map(a => a.id === id ? { ...a, ...p } : a))
+
+  // Lê os arquivos escolhidos (um ou vários) e enfileira cada um como cartão em PRÉVIA (ainda não salvo).
+  const escolher = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    for (const f of Array.from(files)) {
+      const id = `${f.name}_${f.size}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      setArquivos(prev => [...prev, { id, file: f, estado: 'lendo', linhas: [], naoCasados: [], periodo: null }])
       try {
-        const el = await rpc<{ colaboradores: Colab[] }>('fn_nr36_elegiveis_listar', { p_company_id: companyId })
-        const termica = new Set((el.colaboradores || []).filter(c => c.termica).map(c => (c.cpf || '').replace(/\D/g, '')))
-        naoEleg = cpfs.filter(cpf => !termica.has(cpf)).length
-      } catch { /* na dúvida, mantém o aviso conservador (todos) */ }
-      setAlertaEleg({ matched: cpfs.length, naoEleg })
-      setLinhas(final); setNaoCasados(naoC)
-    } catch (e) { setParseErro((e as Error).message) } finally { setBusy(false) }
+        const { linhas: rows, amostra } = await parseArquivo(f)
+        if (rows.length === 0) { patch(id, { estado: 'falhou', erro: 'Não reconheci o layout do arquivo (esperava Data/Entrada/Saída, ou blocos por pessoa). Primeiras linhas: ' + (amostra.join(' • ') || '(vazio)') }); continue }
+        const semCpf = Array.from(new Set(rows.filter(r => !r.cpf && r._nome).map(r => r._nome as string)))
+        let mapa: Record<string, { cpf: string | null; casado: boolean }> = {}
+        if (semCpf.length > 0) {
+          const res = await rpc<Array<{ nome: string; cpf: string | null; casado: boolean }>>('fn_nr36_resolver_nomes', { p_company_id: companyId, p_nomes: semCpf })
+          mapa = Object.fromEntries((res || []).map(x => [norm(x.nome), { cpf: x.cpf, casado: x.casado }]))
+        }
+        const naoC: string[] = []
+        const final = rows.map(r => {
+          if (!r.cpf && r._nome) { const m = mapa[norm(r._nome)]; if (m?.casado && m.cpf) r.cpf = m.cpf; else if (!naoC.includes(r._nome)) naoC.push(r._nome) }
+          return r
+        })
+        const cpfs = Array.from(new Set(final.filter(l => l.cpf).map(l => l.cpf.replace(/\D/g, ''))))
+        let naoEleg = 0
+        try {
+          const el = await rpc<{ colaboradores: Colab[] }>('fn_nr36_elegiveis_listar', { p_company_id: companyId })
+          const termica = new Set((el.colaboradores || []).filter(c => c.termica).map(c => (c.cpf || '').replace(/\D/g, '')))
+          naoEleg = cpfs.filter(cpf => !termica.has(cpf)).length
+        } catch { /* mantém 0 */ }
+        const datas = final.map(l => l.data).filter(Boolean).sort()
+        patch(id, { estado: 'previa', linhas: final, naoCasados: naoC, periodo: datas.length ? { ini: datas[0], fim: datas[datas.length - 1] } : null, eleg: { matched: cpfs.length, naoEleg } })
+      } catch (e) { patch(id, { estado: 'falhou', erro: (e as Error).message }) }
+    }
   }
 
-  const enviar = async () => {
-    if (!file || linhas.length === 0) return
-    // envia só as linhas com CPF resolvido; nomes sem cadastro ficam na prévia (não vão pro banco)
-    const payload = linhas.filter(l => l.cpf).map(l => ({ cpf: l.cpf, data: l.data, inicio: l.inicio, fim: l.fim, duracao_seg: l.duracao_seg, tipo: l.tipo }))
-    if (payload.length === 0) { setErro('Nenhum nome do arquivo casou com o cadastro de colaboradores — nada a importar. Cadastre-os em EHS › Funcionários e tente de novo.'); return }
-    setBusy(true); setErro(''); setResultado(null)
+  // Salva UM arquivo: storage → registrar → processar. Se registrar deu certo mas processar falhou,
+  // marca o upload como 'falhou' (nunca deixa 'pendente' órfão). Nomes sem CPF vão com cpf '' + nome (viram rejeitados).
+  const salvarUm = async (card: ArqFila) => {
+    const payload = card.linhas.map(l => ({ cpf: l.cpf || '', nome: l._nome || null, data: l.data, inicio: l.inicio, fim: l.fim, duracao_seg: l.duracao_seg, tipo: l.tipo }))
+    patch(card.id, { estado: 'salvando', erro: undefined })
+    let uploadId: string | null = null
     try {
-      const buf = await file.arrayBuffer()
-      const hash = await sha256(buf)
+      const buf = await card.file.arrayBuffer(); const hash = await sha256(buf)
       const ano = new Date().getFullYear()
-      const path = `${companyId}/nr36/${ano}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, '_')}`
-      const up = await supabase.storage.from('compliance-pausas').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' })
+      const path = `${companyId}/nr36/${ano}/${Date.now()}_${card.file.name.replace(/[^\w.\-]+/g, '_')}`
+      const up = await supabase.storage.from('compliance-pausas').upload(path, card.file, { upsert: false, contentType: card.file.type || 'application/octet-stream' })
       if (up.error) throw new Error('Falha no upload do arquivo: ' + up.error.message)
-      const datas = linhas.map(l => l.data).filter(Boolean).sort()
+      const datas = card.linhas.map(l => l.data).filter(Boolean).sort()
       const reg = await rpc<{ ok: boolean; upload_id?: string; erro?: string; mensagem?: string }>('fn_nr36_upload_registrar', {
-        p_company_id: companyId, p_arquivo_nome: file.name, p_arquivo_path: path, p_arquivo_hash: hash,
-        p_bytes: file.size, p_mime: file.type || null, p_periodo_ini: datas[0] || null, p_periodo_fim: datas[datas.length - 1] || null,
+        p_company_id: companyId, p_arquivo_nome: card.file.name, p_arquivo_path: path, p_arquivo_hash: hash,
+        p_bytes: card.file.size, p_mime: card.file.type || null, p_periodo_ini: datas[0] || null, p_periodo_fim: datas[datas.length - 1] || null,
       })
       if (!reg.ok || !reg.upload_id) throw new Error(reg.mensagem || reg.erro || 'Falha ao registrar o upload.')
+      uploadId = reg.upload_id
       const proc = await rpc<{ ok: boolean; lidas: number; aceitas: number; rejeitadas: number; duplicadas?: number; rejeitadas_detalhe: Rejeitada[]; erro?: string; mensagem?: string }>('fn_nr36_upload_processar', { p_upload_id: reg.upload_id, p_linhas: payload })
-      // #107: zero linha aceita = importação FALHOU (nunca "processado" calado) — mensagem clara para quem enviou
       if (!proc.ok) throw new Error(proc.mensagem || proc.erro || 'Falha ao processar as linhas.')
-      setResultado({ lidas: proc.lidas, aceitas: proc.aceitas, rejeitadas: proc.rejeitadas, duplicadas: proc.duplicadas ?? 0, rejeitadas_detalhe: proc.rejeitadas_detalhe || [] })
-      setFile(null); setLinhas([])
-    } catch (e) { setErro((e as Error).message) } finally { setBusy(false) }
+      patch(card.id, { estado: 'salvo', resultado: { aceitas: proc.aceitas, duplicadas: proc.duplicadas ?? 0, rejeitadas: proc.rejeitadas, rejeitadas_detalhe: proc.rejeitadas_detalhe || [] } })
+    } catch (e) {
+      if (uploadId) { try { await rpc('fn_nr36_upload_marcar_falha', { p_upload_id: uploadId, p_motivo: (e as Error).message }) } catch { /* já logado no estado */ } }
+      patch(card.id, { estado: 'falhou', erro: (e as Error).message })
+    }
   }
+
+  const salvarTodos = async () => {
+    const pend = arquivos.filter(a => a.estado === 'previa')
+    if (!pend.length) return
+    setSalvandoTodos(true)
+    for (const c of pend) await salvarUm(c)
+    setSalvandoTodos(false)
+    await carregarFaltam()
+  }
+  const salvarCartao = async (c: ArqFila) => { await salvarUm(c); await carregarFaltam() }
 
   if (podeSubir === null) return <Load />
   if (podeSubir === false) return (
@@ -721,89 +760,96 @@ function AbaImportar({ companyId }: { companyId: string }) {
     </div>
   )
 
+  const nPrevia = arquivos.filter(a => a.estado === 'previa').length
+  const estadoBadge: Record<EstadoArq, { l: string; c: string; bg: string }> = {
+    lendo: { l: 'Lendo…', c: C.gray, bg: C.beigeLt },
+    previa: { l: 'Prévia — ainda NÃO salvo', c: C.amber, bg: C.amberBg },
+    salvando: { l: 'Salvando…', c: C.blue, bg: C.blueBg },
+    salvo: { l: 'Salvo', c: C.green, bg: C.greenBg },
+    falhou: { l: 'Falhou', c: C.red, bg: C.redBg },
+  }
+
   return (
     <div>
-      <p style={{ fontSize: 12.5, color: C.gray, marginBottom: 12 }}>Suba o relatório de ponto (CSV ou XLSX do relógio) com as pausas. O arquivo é guardado com hash SHA-256; nada é apagado (substituição fica no Histórico).</p>
+      <p style={{ fontSize: 12.5, color: C.gray, marginBottom: 10 }}><b>Ler ≠ salvar:</b> confira a prévia e toque em <b>Salvar</b>. O arquivo é guardado com hash SHA-256; nada é apagado (substituição fica no Histórico).</p>
 
-      {!resultado && (
-        <div style={{ ...card(), flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label style={{ ...btnStyle(false), cursor: 'pointer' }}>
-              <Upload size={14} /> Escolher arquivo
-              <input type="file" accept=".csv,.xlsx" style={{ display: 'none' }} onChange={e => void escolher(e.target.files?.[0] || null)} />
-            </label>
-            {file && <span style={{ fontSize: 13, color: C.espresso }}>{file.name} <span style={{ color: C.gray }}>({(file.size / 1024).toFixed(0)} KB)</span></span>}
-          </div>
+      {/* Barra fixa: Salvar todos sempre visível (no celular também) + escolher vários */}
+      <div style={{ position: 'sticky', top: 0, zIndex: 5, background: C.offwhite, padding: '10px 0', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderBottom: `1px solid ${C.borderLt}`, marginBottom: 12 }}>
+        <label style={{ ...btnStyle(false), background: '#fff', color: C.espresso, border: `1px solid ${C.borderLt}`, cursor: 'pointer' }}>
+          <Upload size={14} /> Escolher arquivos (pode marcar vários)
+          <input type="file" accept=".csv,.xlsx" multiple style={{ display: 'none' }} data-testid="nr36-importar-escolher"
+            onChange={e => { void escolher(e.target.files); e.currentTarget.value = '' }} />
+          <AjudaCampo chave="nr36.importar.escolher" rota={ROTA_NR36} />
+        </label>
+        {nPrevia > 0 && (
+          <Btn onClick={() => void salvarTodos()} disabled={salvandoTodos}>
+            <Save size={14} /> {salvandoTodos ? 'Salvando…' : `Salvar todos (${nPrevia} arquivo${nPrevia > 1 ? 's' : ''})`}
+          </Btn>
+        )}
+        <AjudaCampo chave="nr36.importar.salvar_todos" rota={ROTA_NR36} />
+        {nPrevia > 0 && <span style={{ fontSize: 12, color: C.amber, fontWeight: 700 }}>{nPrevia} arquivo(s) lido(s) e ainda NÃO salvo(s)</span>}
+      </div>
 
-          {busy && !resultado && <div style={{ fontSize: 12.5, color: C.gray }}>Lendo o arquivo…</div>}
-          {parseErro && <div style={erroBox()}>{parseErro}</div>}
-
-          {linhas.length > 0 && (
-            <div>
-              <div style={{ fontSize: 12.5, color: C.espresso, marginBottom: 6 }}><b>{linhas.length}</b> linha(s) lidas. Confira o mapeamento antes de importar (as colunas são detectadas pelo cabeçalho do arquivo; se o relatório da IOPoint tiver nomes diferentes, me avise para ajustar).</div>
-              {naoCasados.length > 0 && (
-                <div style={{ background: C.amberBg, border: `1px solid ${C.amber}33`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: C.espresso, marginBottom: 8 }}>
-                  <b>{naoCasados.length} nome(s) sem CPF no cadastro</b> (serão rejeitados; cadastre em EHS › Funcionários): {naoCasados.slice(0, 8).join(' · ')}{naoCasados.length > 8 ? '…' : ''}
-                </div>
-              )}
-              {alertaEleg && alertaEleg.naoEleg > 0 && (
-                <div style={{ background: C.redBg, border: `1px solid ${C.red}33`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: C.espresso, marginBottom: 8 }}>
-                  <b>{alertaEleg.naoEleg} de {alertaEleg.matched} colaborador(es) do arquivo NÃO estão marcados como elegíveis à pausa térmica.</b> As pausas entram no histórico, mas a apuração <b>ignora quem não é elegível</b> — eles não serão apurados e o Painel ficará vazio para eles. <b>Vazio não é conformidade.</b> Marque-os em <b>Configuração › Elegíveis</b> (dá para marcar por função) antes de contar com o painel.
-                </div>
-              )}
-              <div style={{ overflowX: 'auto', maxHeight: 260, border: `1px solid ${C.borderLt}`, borderRadius: 8 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead><tr style={{ textAlign: 'left', color: C.gray, background: C.beigeLt }}>
-                    <th style={th()}>CPF/Nome</th><th style={th()}>Data</th><th style={th()}>Início</th><th style={th()}>Fim</th><th style={th()}>Tipo</th>
-                  </tr></thead>
-                  <tbody>
-                    {linhas.slice(0, 50).map((l, i) => (
-                      <tr key={i} style={{ borderTop: `1px solid ${C.beigeLt}` }}>
-                        <td style={td()}>{l.cpf || <span style={{ color: C.amber }}>{l._nome || '—'} (sem CPF)</span>}</td>
-                        <td style={td()}>{l.data || '—'}</td><td style={td()}>{l.inicio || '—'}</td>
-                        <td style={td()}>{l.fim || <span style={{ color: C.gray }}>em aberto</span>}</td><td style={td()}>{l.tipo || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {linhas.length > 50 && <div style={{ fontSize: 11, color: C.gray, marginTop: 4 }}>Mostrando 50 de {linhas.length}.</div>}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-                <Btn onClick={enviar} disabled={busy}><Upload size={14} /> {busy ? 'Importando…' : `Importar ${linhas.length} pausas`}</Btn>
-              </div>
-            </div>
-          )}
-          {erro && <div style={erroBox()}>{erro}</div>}
+      {/* Dias que faltam no período (planilha não importada) */}
+      {faltam.length > 0 && (
+        <div style={{ background: C.amberBg, border: `1px solid ${C.amber}33`, borderRadius: 10, padding: '9px 12px', fontSize: 12.5, color: C.espresso, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }} data-testid="nr36-importar-faltam">
+          <AlertTriangle size={14} style={{ color: C.amber }} /> <b>Faltam pausas destes dias úteis:</b> {faltam.map(d => fmtDate(d)).join(' · ')}
+          <AjudaCampo chave="nr36.importar.faltam_dias" rota={ROTA_NR36} />
         </div>
       )}
 
-      {resultado && (
-        <div style={{ ...card(), flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckCircle2 size={18} style={{ color: C.green }} /><b style={{ color: C.espresso }}>Importação concluída</b></div>
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13 }}>Lidas: <b>{resultado.lidas}</b></span>
-            <span style={{ fontSize: 13, color: C.green }}>Novas: <b>{resultado.aceitas}</b></span>
-            {resultado.duplicadas > 0 && <span style={{ fontSize: 13, color: C.gray }}>Já no sistema: <b>{resultado.duplicadas}</b></span>}
-            <span style={{ fontSize: 13, color: resultado.rejeitadas > 0 ? C.red : C.gray }}>Rejeitadas: <b>{resultado.rejeitadas}</b></span>
-          </div>
-          {resultado.duplicadas > 0 && (
-            <div style={{ fontSize: 12.5, color: C.gray }}>Reimportação: as <b>{resultado.duplicadas}</b> pausa(s) que já estavam no sistema foram mantidas (nada duplicou); só as faltantes entraram.</div>
-          )}
-          {resultado.rejeitadas_detalhe.length > 0 && (
-            <div style={{ overflowX: 'auto', border: `1px solid ${C.borderLt}`, borderRadius: 8 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                <thead><tr style={{ textAlign: 'left', color: C.gray, background: C.beigeLt }}><th style={th()}>Linha</th><th style={th()}>CPF</th><th style={th()}>Motivo</th></tr></thead>
-                <tbody>
-                  {resultado.rejeitadas_detalhe.map((r, i) => (
-                    <tr key={i} style={{ borderTop: `1px solid ${C.beigeLt}` }}><td style={td()}>{r.linha}</td><td style={td()}>{r.cpf || '—'}</td><td style={{ ...td(), color: C.red }}>{motivoLabel(r.motivo)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div><Btn onClick={() => setResultado(null)}>Importar outro arquivo</Btn></div>
-        </div>
+      {arquivos.length === 0 && (
+        <div style={{ fontSize: 12.5, color: C.gray, padding: '8px 2px' }}>Nenhum arquivo ainda. Toque em “Escolher arquivos”. Você pode marcar vários de uma vez.</div>
       )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {arquivos.map(a => {
+          const b = estadoBadge[a.estado]
+          return (
+            <div key={a.id} style={{ background: '#fff', border: `1px solid ${a.estado === 'previa' ? C.amber + '55' : C.borderLt}`, borderLeft: `4px solid ${b.c}`, borderRadius: 12, padding: '12px 14px' }} data-testid="nr36-importar-cartao">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: C.espresso, wordBreak: 'break-word' }}>{a.file.name}</div>
+                  <div style={{ fontSize: 12, color: C.gray, marginTop: 2, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {a.periodo && <span>{fmtDate(a.periodo.ini)} – {fmtDate(a.periodo.fim)}</span>}
+                    {a.estado !== 'lendo' && a.estado !== 'falhou' && <span><b>{a.linhas.length}</b> pausa(s)</span>}
+                    {a.naoCasados.length > 0 && <span style={{ color: C.amber }}>{a.naoCasados.length} sem cadastro</span>}
+                  </div>
+                </div>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: b.c, background: b.bg, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }} data-testid={`nr36-importar-estado-${a.estado}`}>{b.l}</span>
+              </div>
+
+              {a.eleg && a.eleg.naoEleg > 0 && a.estado === 'previa' && (
+                <div style={{ background: C.redBg, border: `1px solid ${C.red}33`, borderRadius: 8, padding: '7px 10px', fontSize: 11.5, color: C.espresso, marginTop: 8 }}>
+                  <b>{a.eleg.naoEleg} de {a.eleg.matched} colaborador(es) NÃO estão marcados como elegíveis.</b> As pausas entram no histórico, mas a apuração ignora quem não é elegível. Marque-os em Configuração › Elegíveis — <b>vazio não é conformidade.</b>
+                </div>
+              )}
+              {a.naoCasados.length > 0 && a.estado === 'previa' && (
+                <div style={{ fontSize: 11.5, color: C.gray, marginTop: 6 }}>Sem CPF no cadastro (entram como rejeitados): {a.naoCasados.slice(0, 8).join(' · ')}{a.naoCasados.length > 8 ? '…' : ''}</div>
+              )}
+
+              {a.estado === 'salvo' && a.resultado && (
+                <div style={{ fontSize: 12.5, color: C.green, marginTop: 8 }} data-testid="nr36-importar-salvo">
+                  Salvo ✅ <b>{a.resultado.aceitas}</b> nova(s){a.resultado.duplicadas > 0 ? ` · ${a.resultado.duplicadas} já existia(m)` : ''}{a.resultado.rejeitadas > 0 ? <span style={{ color: C.red }}> · {a.resultado.rejeitadas} rejeitada(s)</span> : ''}
+                  {a.resultado.rejeitadas_detalhe.length > 0 && (
+                    <div style={{ fontSize: 11.5, color: C.red, marginTop: 4 }}>
+                      Rejeitados: {a.resultado.rejeitadas_detalhe.slice(0, 6).map(r => (r.cpf || r.nome || '—') + ' (' + motivoLabel(r.motivo) + ')').join(' · ')}{a.resultado.rejeitadas_detalhe.length > 6 ? '…' : ''}
+                    </div>
+                  )}
+                </div>
+              )}
+              {a.estado === 'falhou' && <div style={{ ...erroBox(), marginTop: 8 }} data-testid="nr36-importar-falhou">Falhou: {a.erro || 'erro ao processar.'}</div>}
+
+              {(a.estado === 'previa' || a.estado === 'falhou') && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  {a.estado === 'previa' && <Btn onClick={() => void salvarCartao(a)} disabled={salvandoTodos}><Save size={13} /> Salvar este</Btn>}
+                  <BtnGhost onClick={() => setArquivos(prev => prev.filter(x => x.id !== a.id))}><X size={13} /> Remover</BtnGhost>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -871,7 +917,17 @@ function AbaHistorico({ companyId }: { companyId: string }) {
                 <tr key={u.id} style={{ borderBottom: `1px solid ${C.beigeLt}`, opacity: u.status === 'substituido' ? 0.6 : 1 }}>
                   <td style={td()}><div style={{ fontWeight: 600, color: C.espresso }}>{u.arquivo_nome}</div></td>
                   <td style={td()}>{fmtData(u.periodo_inicio)} – {fmtData(u.periodo_fim)}</td>
-                  <td style={td()}>{u.linhas_lidas ?? 0} lidas · <span style={{ color: C.green }}>{u.linhas_aceitas ?? 0} ok</span> · <span style={{ color: (u.linhas_rejeitadas ?? 0) > 0 ? C.red : C.gray }}>{u.linhas_rejeitadas ?? 0} rej.</span></td>
+                  <td style={td()}>{u.linhas_lidas ?? 0} lidas · <span style={{ color: C.green }}>{u.linhas_aceitas ?? 0} ok</span> · <span style={{ color: (u.linhas_rejeitadas ?? 0) > 0 ? C.red : C.gray }}>{u.linhas_rejeitadas ?? 0} rej.</span>
+                    {(u.rejeitadas_detalhe?.length ?? 0) > 0 && (
+                      <details style={{ marginTop: 3 }} data-testid="nr36-historico-rejeitados">
+                        <summary style={{ cursor: 'pointer', fontSize: 11, color: C.red }}>ver rejeitados</summary>
+                        <div style={{ fontSize: 11, color: C.gray, marginTop: 3, maxWidth: 280 }}>
+                          {(u.rejeitadas_detalhe || []).slice(0, 30).map((r, i) => (
+                            <div key={i}>{r.nome || r.cpf || '—'} <span style={{ color: C.red }}>· {motivoLabel(r.motivo)}</span></div>
+                          ))}
+                        </div>
+                      </details>
+                    )}</td>
                   <td style={td()}>{u.enviado_por_email || '—'}</td>
                   <td style={td()}>{fmtDT(u.enviado_em)}</td>
                   <td style={td()}>{u.status === 'substituido' ? <span style={{ color: C.gray }}>substituído</span>

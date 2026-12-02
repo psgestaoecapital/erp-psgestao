@@ -157,6 +157,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
   let observacoesOrigem: string | undefined
   let veiculoMontado: ItemVeiculoMontado | undefined
   let entradaMontadoItem: NFeProdutoItem | undefined   // #9787 · item do veículo (entrada OU devolução ao consignante)
+  let entradaIbsCbsTotais: ItemVeiculoEntradaMontado['ibsCbsTotais']   // #6890 · totais IBS/CBS da entrada/devolução
   let tpNFEntrada0 = false                              // #9787 · true só na ENTRADA real (tpNF=0); devolução é saída (tpNF=1)
 
   if (input.pedidoId) {
@@ -325,7 +326,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }
     const montado = montarItemVeiculoEntrada(ev, ufEmitente, destinatario.endereco?.uf)
     input.onEntradaMontada?.(montado)
-    entradaMontadoItem = montado.item
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
     naturezaOp = montado.naturezaOperacao
     observacoesOrigem = montado.observacoes
     finalidade = 'normal'
@@ -347,7 +348,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }
     const montado = montarItemVeiculoEntrada(cr, ufEmitente, destinatario.endereco?.uf)
     input.onEntradaMontada?.(montado)
-    entradaMontadoItem = montado.item
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
     naturezaOp = montado.naturezaOperacao
     observacoesOrigem = montado.observacoes
     finalidade = 'normal'
@@ -635,7 +636,8 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     },
     destinatario,
     itens: veiculoMontado ? [veiculoMontado.item] : (entradaMontadoItem ? [entradaMontadoItem] : itensNFe),
-    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais } : {}),
+    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais }
+      : (entradaMontadoItem?.ibsCbs && entradaIbsCbsTotais ? { ibsCbsTotais: entradaIbsCbsTotais } : {})),
     chaveReferenciada: input.manual?.chaveReferenciada,
     // #2876 (ajuste Jordana 20/10): a frase do Simples ("DOCUMENTO EMITIDO POR ME OU EPP…") sai em TODA nota de
     // emitente do Simples, com ou sem alíquota de crédito cadastrada (a NF-e nº 2 da FCR saiu sem nenhum texto e as

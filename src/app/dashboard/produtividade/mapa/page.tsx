@@ -20,10 +20,25 @@ import Modal from '@/components/ui/Modal'
 const ROTA = '/dashboard/produtividade/mapa'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura, #3D2314)',
+  espM: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 62%, transparent)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 42%, transparent)',
+  bg: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 8%, var(--ps-superficie))',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  goldD: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 80%, var(--ps-estrutura))',
+  goldBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie))',
+  green: 'var(--ps-verde, #166534)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))',
+  amber: 'var(--ps-amarelo, #BA7517)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo, #BA7517) 14%, var(--ps-superficie))',
+  red: 'var(--ps-vermelho, #B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))',
+  blue: 'var(--ps-azul, #2F5AA8)',
 }
 const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', width: 'auto' }
 const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
@@ -467,8 +482,7 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
   const [saida, setSaida] = useState('')
   const [tipo, setTipo] = useState('principal')
   const [rend, setRend] = useState('')
-  const [buscaO, setBuscaO] = useState('')
-  const [buscaS, setBuscaS] = useState('')
+  const [resetBusca, setResetBusca] = useState(0)
   const [ligExcluir, setLigExcluir] = useState<Ligacao | null>(null)
 
   const nomeProd = useCallback((pid: string) => {
@@ -486,11 +500,6 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
   }, [companyId, plantId, raia.id])
   useEffect(() => { void carregar() }, [carregar])
 
-  const filtrar = (q: string): Produto[] => {
-    const b = q.trim().toLowerCase()
-    return produtos.filter((p) => !b || (p.codigo ?? '').toLowerCase().includes(b) || (p.nome ?? '').toLowerCase().includes(b)).slice(0, 50)
-  }
-
   async function adicionar() {
     setErro(null); setAviso(null)
     if (!origem || !saida) { setErro('Escolha o produto que ENTRA e o que SAI.'); return }
@@ -507,7 +516,7 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
     const r = data as { ok?: boolean; avisos?: { tipo: string; soma_pct?: number }[] } | null
     if (error || !r?.ok) { setErro(mensagemErroES(error?.message)); return }
     if (r.avisos?.some((a) => a.tipo === 'soma_acima_100')) setAviso('Atenção: a soma dos rendimentos desta origem passou de 100%.')
-    setOrigem(''); setSaida(''); setRend(''); setBuscaO(''); setBuscaS('')
+    setOrigem(''); setSaida(''); setRend(''); setResetBusca((k) => k + 1)
     await carregar(); await onRecarregar()
   }
 
@@ -568,18 +577,10 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
 
             <div data-ajuda="prod.mapa.entra_sai_editar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, alignItems: 'start' }}>
               <Campo rotulo="Entra (origem)" ajuda="prod.mapa.es_origem">
-                <input value={buscaO} onChange={(e) => setBuscaO(e.target.value)} placeholder="buscar…" style={{ ...inp, width: '100%', marginBottom: 4 }} data-testid="prod-es-origem-busca" />
-                <select value={origem} onChange={(e) => setOrigem(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-origem">
-                  <option value="">— escolher —</option>
-                  {filtrar(buscaO).map((p) => <option key={p.id} value={p.id}>{p.codigo ? p.codigo + ' · ' : ''}{p.nome ?? 'produto'}</option>)}
-                </select>
+                <BuscaProduto key={`o${resetBusca}`} produtos={produtos} valor={origem} onEscolher={setOrigem} ajuda="prod.mapa.es_origem" testid="prod-es-origem" />
               </Campo>
               <Campo rotulo="Sai (saída)" ajuda="prod.mapa.es_saida">
-                <input value={buscaS} onChange={(e) => setBuscaS(e.target.value)} placeholder="buscar…" style={{ ...inp, width: '100%', marginBottom: 4 }} data-testid="prod-es-saida-busca" />
-                <select value={saida} onChange={(e) => setSaida(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-saida">
-                  <option value="">— escolher —</option>
-                  {filtrar(buscaS).map((p) => <option key={p.id} value={p.id}>{p.codigo ? p.codigo + ' · ' : ''}{p.nome ?? 'produto'}</option>)}
-                </select>
+                <BuscaProduto key={`s${resetBusca}`} produtos={produtos} valor={saida} onEscolher={setSaida} ajuda="prod.mapa.es_saida" testid="prod-es-saida" />
               </Campo>
               <Campo rotulo="Tipo de saída" ajuda="prod.mapa.es_tipo">
                 <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-tipo">
@@ -618,6 +619,46 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
       >
         <p style={{ fontSize: 13, color: C.esp, margin: 0, lineHeight: 1.5 }}>A ligação entra → sai é arquivada nesta raia. Deseja continuar?</p>
       </Modal>
+    </div>
+  )
+}
+
+// Busca de produto com sugestões (chão de fábrica): digita código ou nome, aparece a lista; 1 resultado já seleciona.
+// Carrega o próprio "?" (data-ajuda) porque fica num componente à parte (o invólucro Campo não alcança daqui).
+function BuscaProduto({ produtos, valor, onEscolher, ajuda, testid }: {
+  produtos: Produto[]; valor: string; onEscolher: (id: string) => void; ajuda: string; testid: string
+}) {
+  const [q, setQ] = useState('')
+  const sel = produtos.find((p) => p.id === valor) ?? null
+  const matches = useMemo(() => {
+    const b = q.trim().toLowerCase()
+    if (!b) return [] as Produto[]
+    return produtos.filter((p) => (p.codigo ?? '').toLowerCase().includes(b) || (p.nome ?? '').toLowerCase().includes(b)).slice(0, 8)
+  }, [q, produtos])
+  // 1 resultado = seleciona sozinho (digita o código e pronto)
+  useEffect(() => { if (matches.length === 1 && matches[0].id !== valor) onEscolher(matches[0].id) }, [matches, valor, onEscolher])
+  if (sel) {
+    return (
+      <div data-ajuda={ajuda} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 12.5, color: C.esp }}><b style={{ fontFamily: 'monospace', color: C.gold }}>{sel.codigo}</b> {sel.nome ?? 'produto'}</span>
+        <button type="button" style={{ ...btnGhost, padding: '3px 8px' }} onClick={() => { onEscolher(''); setQ('') }} data-testid={`${testid}-trocar`}>trocar</button>
+      </div>
+    )
+  }
+  return (
+    <div data-ajuda={ajuda}>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="código ou nome…" style={{ ...inp, width: '100%' }} data-testid={`${testid}-busca`} />
+      {q.trim() !== '' && matches.length === 0 && <div style={{ fontSize: 11, color: C.espL, marginTop: 4 }}>Nenhum produto encontrado.</div>}
+      {matches.length > 1 && (
+        <div style={{ display: 'grid', gap: 2, marginTop: 4, maxHeight: 160, overflowY: 'auto' }} data-testid={`${testid}-sugestoes`}>
+          {matches.map((p) => (
+            <button key={p.id} type="button" onClick={() => onEscolher(p.id)} data-testid={`${testid}-opcao`}
+              style={{ ...btnGhost, textAlign: 'left', display: 'block', width: '100%' }}>
+              <b style={{ fontFamily: 'monospace', color: C.gold }}>{p.codigo}</b> {p.nome ?? 'produto'}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

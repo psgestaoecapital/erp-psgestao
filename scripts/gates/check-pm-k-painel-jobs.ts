@@ -2,7 +2,7 @@
 // 1) regras puras: legado (>180 d, não concluído) fora dos números, atraso, 6 indicadores, 8 gráficos, filtro de 13 campos;
 // 2) tela/API/migration: opções salvas só do dono (RLS), exclusão lógica, nada gravado no financeiro, IA sem nomes de pessoas.
 import { readFileSync } from 'node:fs'
-import { CAMPOS_FILTRO, atrasado, codigoPainel, filtrarJobs, graficos, indicadores, legado, linhasFluxo, resumoParaIA, contarFiltroPainel, type JobPainel } from '../../src/lib/pm/painel'
+import { CAMPOS_FILTRO, atrasado, codigoPainel, filtrarJobs, graficos, indicadores, legado, linhasFluxo, resumoParaIA, contarFiltroPainel, saudeDoJob, saudePortfolio, SAUDE, type JobPainel } from '../../src/lib/pm/painel'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { falhas++; console.error('✗', m) } }
@@ -60,6 +60,23 @@ ok(/excluido_em: new Date\(\)\.toISOString\(\)/.test(tela) && /exportarPDF\(/.te
 ok(!/window\.print\s*\(/.test(tela), 'Painel de Jobs não chama window.print() (diálogo modal congelava o navegador)')
 const api = readFileSync('src/app/api/pm/painel/insights/route.ts', 'utf8')
 ok(/aiGuardedCall/.test(api) && /Bearer /.test(api) && /ia_painel_insights/.test(api), 'insights: autenticado e dentro do teto de IA')
+
+// Saúde do portfólio (e62bc8b6): aberta classificada pelo prazo; concluída/sem prazo fica fora da saúde.
+ok(SAUDE.length === 3, 'saúde com 3 situações (no prazo, em risco, estourado)')
+ok(saudeDoJob(mk({ data_prazo: '2026-10-01' }), H) === 'estourado'
+  && saudeDoJob(mk({ data_prazo: '2026-10-07' }), H) === 'em_risco'
+  && saudeDoJob(mk({ data_prazo: '2026-10-20' }), H) === 'no_prazo', 'saúde: estourado/em risco (≤3 d)/no prazo')
+ok(saudeDoJob(mk({ data_prazo: '2026-10-01', status: 'concluida' }), H) === null
+  && saudeDoJob(mk({ data_prazo: null }), H) === null, 'saúde: concluída e sem prazo ficam fora')
+const saude = saudePortfolio([
+  mk({ id: 'a', cliente_id: 'c1', data_prazo: '2026-10-01' }),
+  mk({ id: 'b', cliente_id: 'c1', data_prazo: '2026-10-07' }),
+  mk({ id: 'c', cliente_id: 'c2', data_prazo: '2026-10-20' }),
+  mk({ id: 'd', cliente_id: 'c1', status: 'concluida', data_prazo: '2026-10-01' }),
+  mk({ id: 'e', cliente_id: 'c2', data_prazo: null }),
+], nomes, H)
+ok(saude.total.estourado === 1 && saude.total.em_risco === 1 && saude.total.no_prazo === 1 && saude.total.total === 3 && saude.total.sem_prazo === 1, 'saúde: total por situação e sem prazo à parte')
+ok(saude.porCliente.length === 2 && saude.porCliente[0].nome === 'Aurora' && saude.porCliente[0].estourado === 1 && saude.porCliente[0].total === 2 && saude.porCliente[1].nome === 'Pulso', 'saúde: por cliente, estourado no topo')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }
 console.log('\ncheck-pm-k-painel-jobs: OK')

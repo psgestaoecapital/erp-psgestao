@@ -34,6 +34,10 @@ export default function ConsultaEstoquePage() {
   const router = useRouter()
   const companyId = useCompanyId()
   const [termo, setTermo] = useState('')
+  // #oficina (pedido Jordana): modo de busca Contendo/Exato, lembrado por usuário (conveniência; try/catch).
+  const [modo, setModo] = useState<'contendo' | 'exato'>('contendo')
+  useEffect(() => { try { if (localStorage.getItem('ps_oficina_busca_modo') === 'exato') setModo('exato') } catch { /* conveniência */ } }, [])
+  const escolherModo = (m: 'contendo' | 'exato') => { setModo(m); try { localStorage.setItem('ps_oficina_busca_modo', m) } catch { /* conveniência */ } }
   const [situacao, setSituacao] = useState('todos')
   const [categoria, setCategoria] = useState('')
   const [pag, setPag] = useState(0)
@@ -46,13 +50,13 @@ export default function ConsultaEstoquePage() {
     if (!companyId) { setDados(null); return }
     setCarregando(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_oficina_estoque_consultar', {
-      p_company_id: companyId, p_termo: termo || null, p_situacao: situacao, p_categoria: categoria || null, p_limite: PAG, p_deslocamento: deslocamento })
+      p_company_id: companyId, p_termo: termo || null, p_situacao: situacao, p_categoria: categoria || null, p_limite: PAG, p_deslocamento: deslocamento, p_modo: modo })
     setCarregando(false)
     if (error) { setErro(error.message); return }
     const r = data as Resp | null
     if (r?.ok === false) { setErro(r.erro ?? 'Não foi possível consultar.'); return }
     setDados(r); setPag(Math.floor(deslocamento / PAG))
-  }, [companyId, termo, situacao, categoria])
+  }, [companyId, termo, situacao, categoria, modo])
 
   useEffect(() => { void buscar(0) }, [companyId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -65,7 +69,7 @@ export default function ConsultaEstoquePage() {
     if (!companyId) return
     setExportando(true)
     const { data } = await supabase.rpc('fn_oficina_estoque_consultar', {
-      p_company_id: companyId, p_termo: termo || null, p_situacao: situacao, p_categoria: categoria || null, p_limite: 1000, p_deslocamento: 0 })
+      p_company_id: companyId, p_termo: termo || null, p_situacao: situacao, p_categoria: categoria || null, p_limite: 1000, p_deslocamento: 0, p_modo: modo })
     setExportando(false)
     const r = data as Resp | null
     const lista = r?.itens ?? []
@@ -108,6 +112,14 @@ export default function ConsultaEstoquePage() {
             <label style={{ display: 'block', flex: 1, minWidth: 180 }}>
               <span style={lbl}>Buscar<AjudaCampo chave="oficina.estoque.busca" rota="/dashboard/oficina/consulta-estoque" /></span>
               <input value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void buscar(0) }} placeholder="nome, código, código de barras ou descrição" data-testid="est-busca" style={{ ...inp, width: '100%' }} />
+            </label>
+            {/* #oficina (pedido Jordana): Contendo × Exato */}
+            <label style={{ display: 'block' }}>
+              <span style={lbl}>Tipo de busca<AjudaCampo chave="oficina.busca.modo" rota="/dashboard/oficina/consulta-estoque" /></span>
+              <select value={modo} onChange={(e) => escolherModo(e.target.value as 'contendo' | 'exato')} data-testid="est-modo" style={inp}>
+                <option value="contendo">Contendo</option>
+                <option value="exato">Exato</option>
+              </select>
             </label>
             <label style={{ display: 'block' }}>
               <span style={lbl}>Situação<AjudaCampo chave="oficina.estoque.situacao" rota="/dashboard/oficina/consulta-estoque" /></span>
