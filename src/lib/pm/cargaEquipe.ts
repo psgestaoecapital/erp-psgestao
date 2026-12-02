@@ -25,6 +25,8 @@ export interface JobCarga {
   created_at: string; updated_at: string | null
 }
 export interface TarefaCarga { job_id: string | null; status: string; responsavel_id: string | null; data_prazo: string | null; horas_estimadas: number | null; horas_realizadas: number | null }
+// Ausência/feriado de um membro (agency_ausencia). Os dias úteis dela que caem na janela reduzem a capacidade.
+export interface AusenciaCarga { equipe_id: string; data_inicio: string; data_fim: string }
 export interface PropostaCarga { id: string; status: string; horas: number }
 export interface FeeCarga { id: string; status: string; tipo: string | null; horas_mes: number }
 
@@ -66,13 +68,28 @@ const saldo = (x: { horas_estimadas: number | null; horas_realizadas: number | n
 
 export function cargaEquipe(args: {
   membros: MembroCarga[]; jobs: JobCarga[]; tarefas: TarefaCarga[]; usuarios?: Record<string, string>
-  propostas?: PropostaCarga[]; fees?: FeeCarga[]; dias: number; hoje?: string
+  propostas?: PropostaCarga[]; fees?: FeeCarga[]; ausencias?: AusenciaCarga[]; dias: number; hoje?: string
 }): ResumoCarga {
-  const { membros, jobs, tarefas, usuarios = {}, propostas = [], fees = [], dias } = args
+  const { membros, jobs, tarefas, usuarios = {}, propostas = [], fees = [], ausencias = [], dias } = args
   const hoje = args.hoje ?? hojeISO()
   const { de, ate } = janelaFrente(dias, hoje)
   const uteis = diasUteis(de, ate)
   const ativos = membros.filter((m) => m.ativo)
+
+  // dias úteis ausentes por membro na janela (une períodos sobrepostos: cada dia conta uma vez)
+  const ausentePorMembro = new Map<string, Set<string>>()
+  for (const a of ausencias) {
+    const ini = a.data_inicio > de ? a.data_inicio : de
+    const fim = a.data_fim < ate ? a.data_fim : ate
+    if (ini > fim) continue
+    let set = ausentePorMembro.get(a.equipe_id)
+    if (!set) { set = new Set<string>(); ausentePorMembro.set(a.equipe_id, set) }
+    for (let d = ini; d <= fim; d = addDias(d, 1)) {
+      const w = new Date(`${d}T12:00:00Z`).getUTCDay()
+      if (w !== 0 && w !== 6) set.add(d)
+    }
+  }
+  const diasAusente = (equipeId: string) => Math.min(uteis, ausentePorMembro.get(equipeId)?.size ?? 0)
 
   // chave da pessoa: membro da equipe (por usuário, senão pelo nome) ou o usuário responsável fora da equipe
   const porUsuario = new Map<string, MembroCarga>(); const porNome = new Map<string, MembroCarga>()
@@ -89,7 +106,9 @@ export function cargaEquipe(args: {
   const linhas = new Map<string, LinhaCarga>()
   for (const m of ativos) {
     const jornada = num(m.jornada_horas_dia) > 0 ? num(m.jornada_horas_dia) : JORNADA_PADRAO
-    linhas.set(`m:${m.id}`, { chave: `m:${m.id}`, nome: m.nome, capacidade: r1(jornada * uteis), comprometido: 0, pct: null, situacao: 'ok', itens: 0, naEquipe: true, jornadaPadrao: !(num(m.jornada_horas_dia) > 0) })
+    // capacidade = jornada × dias úteis disponíveis (dias úteis da janela menos os dias de ausência/feriado)
+    const disponiveis = Math.max(0, uteis - diasAusente(m.id))
+    linhas.set(`m:${m.id}`, { chave: `m:${m.id}`, nome: m.nome, capacidade: r1(jornada * disponiveis), comprometido: 0, pct: null, situacao: 'ok', itens: 0, naEquipe: true, jornadaPadrao: !(num(m.jornada_horas_dia) > 0) })
   }
   let semDono = 0
   const somar = (k: { chave: string; nome: string } | null, horas: number) => {
