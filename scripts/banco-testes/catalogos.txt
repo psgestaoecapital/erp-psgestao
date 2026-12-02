@@ -71,3 +71,6 @@ psgc_contas
 # "Começar pelo modelo" (fn_prod_modelo_aplicar) copia estas linhas para as raias/atividades da empresa.
 prod_modelo_fluxo          # pai de prod_modelo_etapa (FK)
 prod_modelo_etapa
+
+# P&M · Datas comemorativas por segmento (catálogo global de referência, sem dono) — contexto do briefing.
+agency_datas_comemorativas

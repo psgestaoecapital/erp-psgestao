@@ -14,6 +14,13 @@ import { EstadoVazio } from '@/components/comum/EstadosTela'
 
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Data do banco (ISO/aaaa-mm-dd) na língua do usuário (dd/mm/aaaa). Sem parse por fuso: só reordena os campos da data
+// pura, para não cair no dia anterior. Devolve o original quando o formato não for reconhecido.
+const dataBR = (iso: string | null | undefined) => {
+  const s = (iso ?? '').trim(); if (!s) return ''
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s
+}
 
 type Arquivo = { url?: string | null; nome?: string | null }
 type Job = { id: string; titulo: string; tipo: string | null; valor_job: number | null; cliente_id: string | null; data_entrega: string | null; data_prazo: string | null; arquivos: Arquivo[] | null }
@@ -22,11 +29,12 @@ type Cli = { id: string; nome: string; nome_fantasia: string | null }
 const IMG_RE = /\.(png|jpe?g|webp|gif|svg|avif)(\?|#|$)/i
 const iconeTipo = (tipo: string | null): ReactNode => (tipo === 'design' ? <Palette size={46} strokeWidth={1.5} aria-hidden /> : tipo === 'video' ? <Clapperboard size={46} strokeWidth={1.5} aria-hidden /> : <Megaphone size={46} strokeWidth={1.5} aria-hidden />)
 const rotuloTipo = (tipo: string | null) => (tipo === 'design' ? 'Design' : tipo === 'video' ? 'Vídeo' : 'Campanha')
-// Paleta da capa gerada por tipo (vitrine — gradiente decorativo da miniatura, não faz parte do padrão de cores da tela).
+// Paleta da capa gerada por tipo (vitrine — gradiente decorativo da miniatura). RD-106: só tokens --ps-* (nunca hex
+// cravado); cada tipo usa um par de cores do gráfico da marca, e o selo um tom claro do mesmo par (color-mix).
 const capaTema = (tipo: string | null) =>
-  tipo === 'design' ? { a: '#4A2E63', b: '#7A4FA0', ac: '#ECDCFB' }
-  : tipo === 'video' ? { a: '#16324C', b: '#2E6AA6', ac: '#D4E7FB' }
-  : { a: '#3D2314', b: '#8A5A1E', ac: '#F3E2C2' }
+  tipo === 'design' ? { a: 'var(--ps-grafico-1)', b: 'var(--ps-grafico-2)', ac: 'color-mix(in srgb, var(--ps-grafico-1) 22%, var(--ps-superficie))' }
+  : tipo === 'video' ? { a: 'var(--ps-grafico-5)', b: 'var(--ps-grafico-6)', ac: 'color-mix(in srgb, var(--ps-grafico-5) 22%, var(--ps-superficie))' }
+  : { a: 'var(--ps-grafico-3)', b: 'var(--ps-grafico-4)', ac: 'color-mix(in srgb, var(--ps-grafico-3) 22%, var(--ps-superficie))' }
 // Variação sutil do ângulo do gradiente por job (0..20), para dois cards do mesmo tipo não ficarem idênticos.
 function anguloJob(id: string): number { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 21; return 110 + h }
 // 1ª imagem anexada ao job (por extensão do nome ou da url); null quando não há.
@@ -56,8 +64,8 @@ function Capa({ job }: { job: Job }) {
   return (
     <div style={{ ...wrap, background: `linear-gradient(${anguloJob(job.id)}deg, ${t.a}, ${t.b})` }}
       aria-label={`Entrega sem imagem anexada — capa gerada (${rotuloTipo(job.tipo)})`} title="Capa gerada — anexe a imagem da entrega no job para usá-la aqui">
-      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, rgba(255,255,255,.20), transparent 55%)' }} />
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', filter: 'drop-shadow(0 2px 10px rgba(0,0,0,.28))' }}>{iconeTipo(job.tipo)}</div>
+      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, color-mix(in srgb, var(--ps-contraste) 20%, transparent), transparent 55%)' }} />
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ps-contraste)', filter: 'drop-shadow(0 2px 10px color-mix(in srgb, var(--ps-texto) 28%, transparent))' }}>{iconeTipo(job.tipo)}</div>
       <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: t.a, background: t.ac, padding: '3px 8px', borderRadius: 999 }}>{rotuloTipo(job.tipo)}</span>
     </div>
   )
@@ -80,6 +88,7 @@ export default function PortfolioPage() {
 
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
   const filtrados = useMemo(() => fCli === 'todos' ? jobs : jobs.filter((j) => j.cliente_id === fCli), [jobs, fCli])
+  const totalValor = useMemo(() => filtrados.reduce((s, j) => s + (Number(j.valor_job) || 0), 0), [filtrados])
 
   const filtro = (
     <div className="inline-flex items-center" style={{ gap: 2 }}>
@@ -108,7 +117,7 @@ export default function PortfolioPage() {
           titulo="Nenhuma entrega publicada ainda"
           descricao="Publique um job na Pauta para ele aparecer aqui, com capa e cliente."
           acao={(
-            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
               Abrir a Pauta
             </Link>
           )}
@@ -116,7 +125,7 @@ export default function PortfolioPage() {
       ) : (
         <>
           <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-1)', margin: '0 0 var(--ps-space-2)', fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
-            <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}</span>
+            <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}{totalValor > 0 ? ` · ${brl(totalValor)}` : ''}</span>
             <AjudaCampo chave="pm.portfolio.contador" />
             <span className="inline-flex items-center" style={{ marginLeft: 'auto', gap: 'var(--ps-space-1)' }}>
               Prévia da entrega
@@ -132,7 +141,8 @@ export default function PortfolioPage() {
                 <div style={{ padding: '10px 12px' }}>
                   <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>{j.titulo}</div>
                   <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)}{j.valor_job ? ` · ${brl(Number(j.valor_job))}` : ''}</div>
-                  {(j.data_entrega ?? j.data_prazo) && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>publicado {j.data_entrega ?? j.data_prazo}</div>}
+                  {j.data_entrega ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>entregue em {dataBR(j.data_entrega)}</div>
+                    : j.data_prazo ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>prazo {dataBR(j.data_prazo)}</div> : null}
                   <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-destaque)', fontWeight: 600, marginTop: 6, gap: 'var(--ps-space-1)' }}>Abrir job<ArrowRight size={14} strokeWidth={2} aria-hidden /></div>
                 </div>
               </Link>

@@ -58,14 +58,38 @@ ok(!/UPDATE\s+public\.(compliance_funcionarios|agency_timesheet)\b/.test(mig) &&
 // ── 2) migrations posteriores não devolvem o direito ─────────────────────────────────────────────────────────────────
 const TABELAS = ['compliance_funcionarios', 'agency_timesheet', 'agency_equipe']
 const reGrant = new RegExp(String.raw`GRANT\s+([^;]*?)\s+ON\s+(?:TABLE\s+)?(?:public\.)?(${TABELAS.join('|')})\s+TO\s+([^;]*);`, 'gi')
+const reRevoke = new RegExp(String.raw`REVOKE\s+([^;]*?)\s+ON\s+(?:TABLE\s+)?(?:public\.)?(${TABELAS.join('|')})\s+FROM\s+([^;]*);`, 'gi')
 const reGrantTodas = /GRANT\s+([^;]*?)\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+TO\s+([^;]*);/gi
+const posteriores = arqs.filter((f) => f > MIG)
+// Um GRANT de tabela inteira deixa de ser violação quando uma migration POSTERIOR do MESMO objeto REVOGA aquele
+// direito das MESMAS roles sensíveis — o desenho acabou revertido (ex.: a 20261201090335 deu SELECT de tabela em
+// agency_equipe e a 20261201091500 REVOKE+GRANT por coluna, sem custo_hora; a produção já está por coluna, conferido
+// pelo Eng. Chefe 02/12). Só vale REVOKE do MESMO privilégio (ou ALL) em arquivo de versão MAIOR que o do GRANT; um
+// re-GRANT ainda mais novo cairia na sua própria checagem, sem revert posterior = segue sendo violação. Não reabre nada.
+const revogadoDepois = (arq: string, tabela: string, priv: string, roles: string): boolean => {
+  const rs = (roles.match(/\b(authenticated|anon|public)\b/gi) ?? []).map((r) => r.toLowerCase())
+  if (rs.length === 0) return false
+  return rs.every((role) =>
+    posteriores.filter((f) => f > arq).some((b) => {
+      const sqlB = semComentario(readFileSync(join(dirMig, b), 'utf8'))
+      for (const r of sqlB.matchAll(reRevoke)) {
+        if (r[2] !== tabela) continue
+        if (!new RegExp(`\\b${role}\\b`, 'i').test(r[3])) continue
+        const rp = r[1].trim().toUpperCase()
+        if (rp === 'ALL' || new RegExp(`\\b${priv.trim().toUpperCase()}\\b`).test(rp)) return true
+      }
+      return false
+    }),
+  )
+}
 const violacoes: string[] = []
-for (const a of arqs.filter((f) => f > MIG)) {
+for (const a of posteriores) {
   const sql = semComentario(readFileSync(join(dirMig, a), 'utf8'))
   for (const m of sql.matchAll(reGrant)) {
     if (!/\b(authenticated|anon|public)\b/i.test(m[3])) continue
     if (/\(/.test(m[1].replace(/\bDELETE\b/gi, ''))) continue // GRANT ... (colunas) é o desenho certo
     if (/^\s*DELETE\s*$/i.test(m[1])) continue
+    if (revogadoDepois(a, m[2], m[1], m[3])) continue // revertido por migration posterior do mesmo objeto
     violacoes.push(`${a}: GRANT ${m[1]} ON ${m[2]} TO ${m[3]}`)
   }
   for (const m of sql.matchAll(reGrantTodas)) if (/\b(authenticated|anon|public)\b/i.test(m[2])) violacoes.push(`${a}: GRANT ${m[1]} ON ALL TABLES IN SCHEMA public TO ${m[2]}`)

@@ -15,6 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { MedicaoContrato } from './_componentes/MedicaoContrato'
 import { ImportarArquivoIA } from './_componentes/ImportarArquivoIA'
 import { VinculoCatalogo, type VinculoCpu } from './_componentes/VinculoCatalogo'
+import { ReajusteContrato } from './_componentes/ReajusteContrato'
 import { lerPlanilhaFaixas } from '@/lib/hub/tabelaPrecoImportar'
 import { precedenciaPreco } from '@/lib/hub/precedenciaPreco'
 import { escolherFaixa, margemContraCusto, precoUnitario, type Condicao, type ItemFaixa } from '@/lib/hub/tabelaPreco'
@@ -476,6 +477,9 @@ export default function TabelasPrecoPage() {
               )
             })}
           </section>
+        )}
+        {!loading && !erro && tabelaId && servicos.length > 0 && companyIds?.[0] && (
+          <ReajusteContrato key={`r-${tabelaId}`} tabelaId={tabelaId} companyId={companyIds[0]} podeGravar={podeGravar} onAplicado={() => setRev(r => r + 1)} />
         )}
         {!loading && !erro && tabelaId && servicos.length > 0 && (
           <>
