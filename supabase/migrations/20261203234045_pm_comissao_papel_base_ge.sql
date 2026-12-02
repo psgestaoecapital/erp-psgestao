@@ -124,3 +124,9 @@ COMMENT ON FUNCTION public.fn_agency_comissao_aprovar(uuid) IS
   'P&M telas 8/10 (req 37ecb681): aprova e emite a comissão como título A PAGAR na GE via '
   'fn_pagar_criar_com_parcelas_v2 (um único caminho, fronteira financeira). FOR UPDATE contra clique '
   'duplo; idempotente pelo lancamento_id; linha_negocio pm_comercial; sem_modulo_ge honesto.';
+
+-- check-fn-guards (regra 1): toda função SECURITY DEFINER recriada em migration carimba o REVOKE
+-- explícito de anon/PUBLIC no ledger (o CREATE OR REPLACE preserva a ACL viva, mas o gate exige a linha).
+-- ACL viva hoje: authenticated, service_role (e postgres owner) — nenhum é restringido aqui.
+REVOKE ALL ON FUNCTION public.fn_agency_comissao_aprovar(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_agency_comissao_aprovar(uuid) TO authenticated;
