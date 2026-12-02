@@ -37,6 +37,49 @@ const JANELAS = [
 
 const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const num = (n: number) => (n ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+// Produtividade ponderada = entregas ponderadas por peso do tipo ÷ horas: número pequeno, 3 casas.
+const num3 = (n: number | null | undefined) =>
+  n == null ? "—" : n.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const num1 = (n: number | null | undefined) =>
+  n == null ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+// Retorno de fn_pm_produtividade_ponderada (banco #7359): entregas ponderadas ÷ horas, base de 4 semanas e meta +50%.
+type Ponderada = {
+  ok: boolean;
+  horas: number;
+  entregas: number;
+  entregas_ponderadas: number;
+  produtividade: number | null;
+  base_horas: number;
+  base_entregas: number;
+  base_produtividade: number | null;
+  com_base: boolean;
+  meta: number | null;
+  atingido_pct: number | null;
+  periodo: { de: string; ate: string; dias: number };
+  base: { de: string; ate: string };
+  alavancas: { retrabalho_pct: number | null; administrativo_pct: number | null; espera_cliente_jobs: number };
+  mensagem: string;
+};
+
+// Retorno de fn_pm_servico_checklist (banco #7366): o checklist (etapas) de cada serviço ativo da empresa.
+type ServicoEtapa = {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  ordem: number | null;
+  medir_tempo: boolean;
+};
+type ServicoChecklist = {
+  servico_id: string;
+  servico: string;
+  tipo: string | null;
+  area: string | null;
+  ordem: number | null;
+  etapas: ServicoEtapa[];
+  total_etapas: number;
+};
+type ChecklistResp = { ok: boolean; servicos: ServicoChecklist[] };
 
 // Segunda-feira da semana de uma data (igual ao date_trunc('week') do Postgres).
 function segundaDaSemana(d: Date): Date {
@@ -74,6 +117,53 @@ export default function ProdutividadePage() {
   const [ordem, setOrdem] = useState<"nome" | "disponivel">("nome");
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+  // Painel de produtividade ponderada (tela 115): independente do heatmap, sempre nas últimas 4 semanas.
+  const [pond, setPond] = useState<Ponderada | null>(null);
+  const [pondErro, setPondErro] = useState<string | null>(null);
+  const [pondCarregando, setPondCarregando] = useState(true);
+  // Checklist por serviço (tela 115): as etapas padrão de cada serviço ativo — o roteiro que toda entrega segue.
+  const [checklist, setChecklist] = useState<ServicoChecklist[]>([]);
+  const [checklistErro, setChecklistErro] = useState<string | null>(null);
+  const [checklistCarregando, setChecklistCarregando] = useState(true);
+
+  useEffect(() => {
+    if (!empresa) { setPondCarregando(false); return; }
+    let vivo = true;
+    setPondCarregando(true); setPondErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_produtividade_ponderada", { p_company_id: empresa });
+      if (!vivo) return;
+      if (error) {
+        console.error("produtividade ponderada: falha ao carregar", error);
+        setPondErro(erroAmigavel(error, "Não foi possível carregar a produtividade ponderada. Tente de novo."));
+        setPondCarregando(false);
+        return;
+      }
+      setPond((data ?? null) as Ponderada | null);
+      setPondCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
+
+  useEffect(() => {
+    if (!empresa) { setChecklistCarregando(false); return; }
+    let vivo = true;
+    setChecklistCarregando(true); setChecklistErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_servico_checklist", { p_company_id: empresa });
+      if (!vivo) return;
+      if (error) {
+        console.error("checklist por serviço: falha ao carregar", error);
+        setChecklistErro(erroAmigavel(error, "Não foi possível carregar o checklist por serviço. Tente de novo."));
+        setChecklistCarregando(false);
+        return;
+      }
+      const resp = (data ?? null) as ChecklistResp | null;
+      setChecklist(resp?.servicos ?? []);
+      setChecklistCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
 
   useEffect(() => {
     if (!empresa) { setCarregando(false); return; }
@@ -176,6 +266,157 @@ export default function ProdutividadePage() {
         ))}
         <AjudaCampo chave="pm.produtividade.ordenar" rota={ROTA} />
       </div>
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Produtividade ponderada
+              <AjudaCampo chave="pm.produtividade.pond_painel" rota={ROTA} />
+            </h2>
+            {pond && (
+              <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {rotuloSemana(pond.periodo.de)}–{rotuloSemana(pond.periodo.ate)}
+              </span>
+            )}
+          </div>
+
+          {pondCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : pondErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{pondErro}</p>
+          ) : !pond ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              Ainda sem horas e entregas no período para medir a produtividade ponderada.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <p
+                  className="text-lg font-bold"
+                  style={{
+                    color: !pond.com_base
+                      ? "var(--ps-texto)"
+                      : pond.meta != null && pond.produtividade != null && pond.produtividade >= pond.meta
+                        ? "var(--ps-verde)"
+                        : "var(--ps-amarelo)",
+                  }}
+                >
+                  {num3(pond.produtividade)}{" "}
+                  <span className="text-[length:var(--ps-fs-xs)] font-normal text-[color:var(--ps-texto-suave)]">entregas ponderadas por hora</span>
+                </p>
+                <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{pond.mensagem}</p>
+                <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                  {num1(pond.entregas_ponderadas)} entregas ponderadas em {num1(pond.horas)} h ({pond.entregas} entregas no período).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Entregas no período<AjudaCampo chave="pm.produtividade.pond_entregas" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{pond.entregas}</p>
+                </div>
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Horas trabalhadas<AjudaCampo chave="pm.produtividade.pond_horas" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num1(pond.horas)} h</p>
+                </div>
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Base (4 semanas)<AjudaCampo chave="pm.produtividade.pond_base" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num3(pond.base_produtividade)}</p>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{rotuloSemana(pond.base.de)}–{rotuloSemana(pond.base.ate)}</p>
+                </div>
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Meta +50%<AjudaCampo chave="pm.produtividade.pond_meta" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num3(pond.meta)}</p>
+                  {pond.com_base && pond.atingido_pct != null && (
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{num(pond.atingido_pct)}% da base</p>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]">Alavancas (o que puxa a produtividade para baixo)</p>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className={cartao}>
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Retrabalho<AjudaCampo chave="pm.produtividade.alav_retrabalho" rota={ROTA} /></p>
+                    <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num1(pond.alavancas.retrabalho_pct)}%</p>
+                  </div>
+                  <div className={cartao}>
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Administrativo<AjudaCampo chave="pm.produtividade.alav_admin" rota={ROTA} /></p>
+                    <p className="text-lg font-bold text-[color:var(--ps-texto)]">{num1(pond.alavancas.administrativo_pct)}%</p>
+                  </div>
+                  <div className={cartao}>
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Espera do cliente<AjudaCampo chave="pm.produtividade.alav_espera" rota={ROTA} /></p>
+                    <p className="text-lg font-bold text-[color:var(--ps-texto)]">{pond.alavancas.espera_cliente_jobs} jobs</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Checklist por serviço
+              <AjudaCampo chave="pm.servico.etapas" rota={ROTA} />
+            </h2>
+            {!checklistCarregando && !checklistErro && (
+              <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {checklist.length} {checklist.length === 1 ? "serviço ativo" : "serviços ativos"}
+              </span>
+            )}
+          </div>
+
+          {checklistCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : checklistErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{checklistErro}</p>
+          ) : checklist.length === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              Nenhum serviço ativo com checklist. Cadastre os serviços e suas etapas em{" "}
+              <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a> para que cada entrega siga o mesmo roteiro.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {checklist.map((s) => (
+                <div key={s.servico_id} className={cartao}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{s.servico}</span>
+                    <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {s.total_etapas} {s.total_etapas === 1 ? "etapa" : "etapas"}
+                    </span>
+                  </div>
+                  {s.etapas.length === 0 ? (
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Serviço ainda sem etapas cadastradas.</p>
+                  ) : (
+                    <ol className="space-y-1">
+                      {s.etapas.map((e, i) => (
+                        <li key={e.id} className="flex items-start gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                          <span className="min-w-[1.25rem] text-right font-semibold text-[color:var(--ps-texto-suave)]">{i + 1}.</span>
+                          <span className="flex-1">
+                            <span className="font-medium">{e.nome}</span>
+                            {e.descricao && <span className="block text-[color:var(--ps-texto-suave)]">{e.descricao}</span>}
+                            {e.medir_tempo && (
+                              <span className="mt-0.5 inline-block rounded border border-[color:var(--ps-borda)] px-1 text-[color:var(--ps-texto-suave)]">mede o tempo</span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            O checklist é o roteiro padrão de cada serviço: toda entrega segue as mesmas etapas, na mesma ordem. Edite as etapas no{" "}
+            <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a>.
+          </p>
+        </section>
+      )}
 
       {erro && <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{erro}</p>}
 
