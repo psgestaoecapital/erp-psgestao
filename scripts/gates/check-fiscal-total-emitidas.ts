@@ -12,7 +12,8 @@ const mig = nome ? readFileSync(`${dir}/${nome}`, 'utf8') : ''
 
 ok(/CREATE OR REPLACE FUNCTION public\.fn_fiscal_total_emitidas\(\s*p_company_id uuid, p_ini date, p_fim date, p_tipos text\[\]/.test(mig), 'função fn_fiscal_total_emitidas(uuid,date,date,text[])')
 ok(/PERFORM public\.fn__guarda_empresa\(p_company_id\)/.test(mig), 'guarda de empresa (fn__guarda_empresa)')
-ok(/SECURITY DEFINER/.test(mig) && /STABLE/.test(mig) && !/INSERT INTO|UPDATE |DELETE FROM/.test(mig.replace(/--[^\n]*/g, '').replace(/INSERT INTO public\.(module_catalog|system_screens|erp_ajuda_campo)/g, '')), 'SECURITY DEFINER STABLE só leitura (sem escrita nas tabelas fiscais)')
+// Seeds de menu/catálogo/ajuda não são escrita em tabela fiscal — module_subgrupos entra na mesma família de module_catalog/system_screens/erp_ajuda_campo.
+ok(/SECURITY DEFINER/.test(mig) && /STABLE/.test(mig) && !/INSERT INTO|UPDATE |DELETE FROM/.test(mig.replace(/--[^\n]*/g, '').replace(/INSERT INTO public\.(module_subgrupos|module_catalog|system_screens|erp_ajuda_campo)/g, '')), 'SECURITY DEFINER STABLE só leitura (sem escrita nas tabelas fiscais)')
 ok(/REVOKE ALL ON FUNCTION public\.fn_fiscal_total_emitidas\(uuid, date, date, text\[\]\) FROM PUBLIC, anon/.test(mig), 'REVOKE anon (fn-guards)')
 // regras de cálculo
 ok(/ambiente = 'producao'/.test(mig), 'só ambiente produção')
