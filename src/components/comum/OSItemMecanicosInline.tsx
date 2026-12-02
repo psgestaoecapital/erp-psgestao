@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { Wrench } from 'lucide-react'
 
 const C = { espresso: '#3D2314', espressoM: '#6B5D4F', border: '#E0D8CC', gold: '#C8941A', goldBg: '#FDF7E8', red: '#B91C1C' }
 
@@ -63,7 +64,7 @@ export default function OSItemMecanicosInline({ itemId, osId, companyId }: { ite
           {nomes.map((n) => (
             <span key={n} data-testid="os-item-mecanico-chip"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: C.espresso, background: C.goldBg, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px' }}>
-              🔧 {n}
+              <Wrench size={12} strokeWidth={1.5} aria-hidden style={{ flexShrink: 0 }} />{n}
               <button type="button" onClick={() => remover(n)} disabled={busy} aria-label={`Remover ${n}`}
                 title="Tirar deste serviço" style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', padding: 0, fontSize: 12, lineHeight: 1 }}>✕</button>
             </span>
