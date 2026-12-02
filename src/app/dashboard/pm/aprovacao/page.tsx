@@ -8,9 +8,10 @@ import { supabase } from '@/lib/supabase'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import ProofingPeca from '@/components/pm/ProofingPeca'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -45,6 +46,10 @@ export default function AprovacaoPage() {
   const [sel, setSel] = useState<Set<string>>(new Set())
   // Confirmação do lote por MODAL (RD-106: sem window.confirm). Guarda a decisão a confirmar.
   const [confirmLote, setConfirmLote] = useState<'aprovar' | 'reprovar' | null>(null)
+  // Proofing (tela 11 · req 7d2ff506): abre a revisão da peça do job (anotação no ponto da arte, v1 × v2, trava
+  // após aprovar). Front-only sobre as RPCs da #7293; o job desta fila está em_aprovacao (nunca aprovado), por isso
+  // entra destravado.
+  const [proofing, setProofing] = useState<Job | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -226,6 +231,9 @@ export default function AprovacaoPage() {
                           <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
                           <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
                         </div>
@@ -280,6 +288,15 @@ export default function AprovacaoPage() {
             </div>
           </div>
         </div>
+      )}
+      {proofing && (
+        <ProofingPeca
+          jobId={proofing.id}
+          jobTitulo={proofing.titulo}
+          aprovadoCliente={false}
+          onClose={() => setProofing(null)}
+          onToast={(m) => setToast(m)}
+        />
       )}
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
