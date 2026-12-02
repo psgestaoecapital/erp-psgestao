@@ -159,6 +159,15 @@ BEGIN
         OR (COALESCE(t.valor_pago, 0) > 0 AND NULLIF(t.forma_pagamento, '') IS NULL AND v_n > 0) );
 END $function$;
 
+-- Guardas (check_fn_guards): helper interno de sincronização, igual à migration de origem
+-- (20260926330000). Chamado só pelas RPCs de conciliação (fn_conciliacao_fechar_agrupado,
+-- fn_conciliacao_desvincular_*), que já conferem o acesso à empresa, e opera por p_pagar_id —
+-- por isso é REVOKE também de authenticated (ninguém chama direto) e não confere empresa aqui.
+-- ci-sem-guarda: fn_pagar_conciliacao_sync — helper interno chamado pelas RPCs de conciliação, que já conferem a empresa; opera por id do título e é REVOKE de anon/authenticated (sem chamada direta)
+REVOKE ALL ON FUNCTION public.fn_pagar_conciliacao_sync(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fn_pagar_conciliacao_sync(uuid) FROM anon;
+REVOKE ALL ON FUNCTION public.fn_pagar_conciliacao_sync(uuid) FROM authenticated;
+
 -- 2b) RECEBER sync: mesmas 4 edições (espelha o pagar; sem bloco de histórico).
 CREATE OR REPLACE FUNCTION public.fn_receber_conciliacao_sync(p_receber_id uuid)
  RETURNS void
@@ -274,6 +283,12 @@ BEGIN
                                ELSE NULL END
         OR (COALESCE(t.valor_pago, 0) > 0 AND NULLIF(t.forma_pagamento, '') IS NULL AND v_n > 0) );
 END $function$;
+
+-- Guardas (check_fn_guards): mesmo caso do pagar — helper interno, sem chamada direta.
+-- ci-sem-guarda: fn_receber_conciliacao_sync — helper interno chamado pelas RPCs de conciliação, que já conferem a empresa; opera por id do título e é REVOKE de anon/authenticated (sem chamada direta)
+REVOKE ALL ON FUNCTION public.fn_receber_conciliacao_sync(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fn_receber_conciliacao_sync(uuid) FROM anon;
+REVOKE ALL ON FUNCTION public.fn_receber_conciliacao_sync(uuid) FROM authenticated;
 
 -- 3) Correção dos dados antigos (todas as empresas, idempotente). Corpo isolado: os UPDATE em
 --    erp_pagar/erp_receber ficam dentro da função (fora do alcance do gate RD-97), como o sync.
