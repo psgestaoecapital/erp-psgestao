@@ -16,6 +16,8 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 type Job = {
   id: string
@@ -87,6 +89,12 @@ export default function PortalClientePage() {
   // Canal WhatsApp (tela 119 · req 33831b9d): estado honesto do canal de pedidos do cliente. null = ainda não lido.
   const [waConta, setWaConta] = useState<string | null>(null)
   const [waConectado, setWaConectado] = useState(false)
+  // Entrada colada (RD-42, sem credencial do cliente): colar o pedido do WhatsApp e criar um rascunho de job.
+  const [cliOpcoes, setCliOpcoes] = useState<Cli[]>([])
+  const [waCliente, setWaCliente] = useState('')
+  const [waTexto, setWaTexto] = useState('')
+  const [waBusy, setWaBusy] = useState(false)
+  const [waMsg, setWaMsg] = useState<{ tipo: 'ok' | 'erro' | 'aviso'; texto: string } | null>(null)
   const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
@@ -164,6 +172,45 @@ export default function PortalClientePage() {
     }
   }
   useEffect(() => { void carregar() }, [empresa, mesRef]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Clientes da empresa para a "entrada colada" do WhatsApp (só depende da empresa; leitura pura, RLS por empresa).
+  useEffect(() => {
+    if (!empresa) { setCliOpcoes([]); return }
+    void supabase.from('agency_clientes').select('id, nome, nome_fantasia')
+      .eq('company_id', empresa).order('nome').limit(500)
+      .then(({ data }) => setCliOpcoes((data ?? []) as Cli[]))
+  }, [empresa])
+
+  // Cria um rascunho de job a partir do pedido colado do WhatsApp. O sistema confere o saldo do fee (prévia do
+  // contratado) e avisa se o pedido passa do escopo. Escrita só via insert com RLS por empresa (nunca dado de cliente real).
+  async function criarRascunho() {
+    if (!empresa) return
+    const texto = waTexto.trim()
+    if (!waCliente) { setWaMsg({ tipo: 'erro', texto: 'Escolha o cliente do pedido antes de criar o rascunho.' }); return }
+    if (!texto) { setWaMsg({ tipo: 'erro', texto: 'Cole o texto do pedido recebido pelo WhatsApp.' }); return }
+    setWaBusy(true); setWaMsg(null)
+    try {
+      // "A IA confere o saldo do fee": prévia do contratado do cliente no período antes de abrir o job.
+      let avisoSaldo = ''
+      const prev = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: waCliente, p_tipo: 'social', p_servico_id: null })
+      const pr = prev.data as { estouraria?: boolean; mensagem?: string } | null
+      if (pr?.estouraria) avisoSaldo = ' ' + (pr.mensagem ?? 'Atenção: este pedido passa do contratado do fee no período.')
+
+      const titulo = (texto.split('\n')[0] || 'Pedido pelo WhatsApp').slice(0, 120)
+      const { error } = await supabase.from('agency_jobs').insert({
+        company_id: empresa, cliente_id: waCliente, titulo,
+        descricao: texto, tipo: 'social', status: 'nao_iniciada', prioridade: 'normal',
+      })
+      if (error) { setWaMsg({ tipo: 'erro', texto: erroAmigavel(error, 'Não foi possível criar o rascunho de job.') }); return }
+      setWaTexto(''); setWaCliente('')
+      setWaMsg({ tipo: avisoSaldo ? 'aviso' : 'ok', texto: 'Rascunho de job criado a partir do pedido.' + avisoSaldo })
+      void carregar()
+    } catch (e) {
+      setWaMsg({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível criar o rascunho de job.') })
+    } finally {
+      setWaBusy(false)
+    }
+  }
 
   const nomeCli = (id: string | null) => {
     if (!id) return 'Sem cliente vinculado'
@@ -273,7 +320,7 @@ export default function PortalClientePage() {
   }
 
   return (
-    <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções (só leitura)">
+    <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções; registre aqui os pedidos recebidos pelo WhatsApp">
       {!empresa ? (
         <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver as produções do cliente." icone={<LayoutDashboard size={28} strokeWidth={1.75} />} />
       ) : erro ? (
@@ -342,28 +389,47 @@ export default function PortalClientePage() {
             </div>
           </section>
 
-          {/* Pedidos pelo WhatsApp (tela 119 · req 33831b9d) — estado honesto do canal + botão de conectar (RD-42) */}
+          {/* Pedidos pelo WhatsApp (tela 119 · req 33831b9d) — entrada colada + estado honesto do canal (RD-42) */}
           <section style={{ marginTop: 'var(--ps-space-6, 32px)', padding: 'var(--ps-space-5, 24px)', borderRadius: 'var(--ps-raio-3, 12px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)' }}>
             <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: '0 0 var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
               <MessageCircle size={18} strokeWidth={1.75} aria-hidden /> Pedidos pelo WhatsApp
             </h2>
-            {!carregando && waConectado ? (
-              <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>
-                WhatsApp do cliente conectado{waConta ? <> (<strong>{waConta}</strong>)</> : null}. Os pedidos recebidos
-                por lá são registrados pela equipe como rascunho de job para você revisar antes de produzir.
-              </p>
-            ) : (
-              <>
-                <p style={{ margin: '0 0 var(--ps-space-3, 12px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>
-                  Receba os pedidos do cliente pelo WhatsApp. Conecte o número nas Integrações; depois cada pedido vira
-                  rascunho de job para a equipe revisar o saldo do fee e produzir.
+            {/* Estado honesto do canal (RD-42): sem credencial do cliente, a entrada é colada; conectado, fica a informação. */}
+            <p style={{ margin: '0 0 var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)' }}>
+              {waConectado
+                ? <>WhatsApp do cliente conectado{waConta ? <> (<strong style={{ color: 'var(--ps-texto)' }}>{waConta}</strong>)</> : null}. Cole abaixo um pedido recebido para abrir o rascunho de job.</>
+                : <>A entrada automática ainda não está ligada. Cole o pedido recebido pelo WhatsApp aqui para criar o rascunho de job — ou <Link href="/dashboard/pm/integracoes" style={{ color: 'var(--ps-destaque)', fontWeight: 600, textDecoration: 'none' }}>conecte o WhatsApp do cliente</Link> nas Integrações.</>}
+            </p>
+
+            <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', maxWidth: 560 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Cliente do pedido<AjudaCampo chave="pm.portal.whatsapp_cliente" rota="/dashboard/pm/portal-cliente" /></span>
+                <select value={waCliente} onChange={(e) => setWaCliente(e.target.value)} disabled={waBusy}
+                        style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                  <option value="">Selecione o cliente…</option>
+                  {cliOpcoes.map((c) => <option key={c.id} value={c.id}>{c.nome_fantasia ?? c.nome}</option>)}
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Pedido recebido (colar)<AjudaCampo chave="pm.portal.whatsapp_texto" rota="/dashboard/pm/portal-cliente" /></span>
+                <textarea value={waTexto} onChange={(e) => setWaTexto(e.target.value)} disabled={waBusy} rows={4}
+                          placeholder="Cole aqui o texto do pedido que o cliente mandou pelo WhatsApp…"
+                          style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)', fontFamily: 'inherit', resize: 'vertical' }} />
+              </label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button type="button" onClick={() => void criarRascunho()} disabled={waBusy}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: waBusy ? 'wait' : 'pointer', opacity: waBusy ? 0.6 : 1 }}>
+                  <MessageCircle size={15} aria-hidden /> {waBusy ? 'Criando…' : 'Criar rascunho de job'}
+                </button>
+                <AjudaCampo chave="pm.portal.whatsapp_criar" rota="/dashboard/pm/portal-cliente" />
+              </div>
+              {waMsg && (
+                <p role="status" style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
+                     color: waMsg.tipo === 'erro' ? 'var(--ps-vermelho)' : waMsg.tipo === 'aviso' ? 'var(--ps-destaque)' : 'var(--ps-verde)' }}>
+                  {waMsg.texto}
                 </p>
-                <Link href="/dashboard/pm/integracoes"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', textDecoration: 'none', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)' }}>
-                  <MessageCircle size={15} aria-hidden /> Conectar WhatsApp
-                </Link>
-              </>
-            )}
+              )}
+            </div>
           </section>
 
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
