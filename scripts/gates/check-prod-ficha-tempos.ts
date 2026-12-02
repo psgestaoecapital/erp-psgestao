@@ -14,8 +14,11 @@ const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error(`✘ $
 const ler = (p: string) => readFileSync(join(__dirname, '../..', p), 'utf8')
 
 const dir = join(__dirname, '../..', 'supabase/migrations')
+// Marca única da migration da Ficha de tempos (Frioeste C): foi ela que introduziu a origem na medição. Chavear por
+// aqui (não por "recria fn_prod_ficha_tempos") para migrations posteriores que recriam a função — ex.: a rota pela
+// estrutura (PR3) — não sequestrarem este gate.
 const arq = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().reverse()
-  .find((f) => readFileSync(join(dir, f), 'utf8').includes('CREATE OR REPLACE FUNCTION public.fn_prod_ficha_tempos'))
+  .find((f) => /ALTER TABLE public\.prod_tarefa_tempo ADD COLUMN IF NOT EXISTS origem_produto_id uuid/.test(readFileSync(join(dir, f), 'utf8')))
 ok(!!arq, `migration da ficha de tempos encontrada (${arq ?? '—'})`)
 const s = arq ? readFileSync(join(dir, arq), 'utf8') : ''
 // 1) colunas
@@ -50,7 +53,7 @@ ok(/fn_prod_tarefa_cronometro_salvar[\s\S]*p_origem_produto_id/.test(tela), 'tel
 ok(/fn_prod_tarefa_salvar/.test(tela), 'tela: cria a tarefa padrão do posto ao medir (sem tarefa)')
 ok(/ficha-tempos-aprovar-/.test(tela) && /fn_prod_tempo_padrao_aprovar/.test(tela), 'tela: aprovar como tempo padrão')
 ok(/produtividade\.ficha_tempos\.custo_kg/.test(tela), 'tela: R$/kg de mão de obra com "?"')
-ok(/data-testid="ficha-tempos-sem-rota"/.test(tela) && /fn_prod_fluxo_salvar/.test(tela), 'tela: produto sem rota → ligar fluxo')
+ok(/data-testid="ficha-tempos-sem-rota"/.test(tela) && /fn_prod_produto_ligar_fluxo/.test(tela), 'tela: produto sem rota → ligar a rota (pela estrutura)')
 
 if (falhas > 0) { console.error(`\n[check-prod-ficha-tempos] ${falhas} verificação(ões) falharam`); process.exit(1) }
 console.log('\n[check-prod-ficha-tempos] OK')
