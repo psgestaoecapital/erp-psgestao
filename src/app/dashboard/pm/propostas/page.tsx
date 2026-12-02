@@ -21,7 +21,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X } from 'lucide-react'
+import { Receipt, Clock, ArrowRight, ArrowLeft, Check, X, Link2 } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -114,6 +114,8 @@ type Proposta = {
   data_envio: string | null; data_aprovacao: string | null; contrato_id: string | null; created_at: string
   erp_cliente_id: string | null; observacoes: string | null   // PM-QW #15 · usados na edição (select '*' já traz)
   lead_id: string | null   // PM-2 · proposta criada a partir do lead (CRM)
+  // Tela 4 · aceite formal do cliente por link (#7286; select '*' já traz). Quem/quando/IP têm valor legal.
+  aceite_token: string | null; aceite_por: string | null; aceite_em: string | null; aceite_ip: string | null
 }
 type ClienteOpt = { id: string; nome: string; nome_fantasia: string | null; telefone: string | null }
 
@@ -141,6 +143,8 @@ export default function PropostasPage() {
   const [editId, setEditId] = useState<string | null>(null)   // PM-QW #15 · id em edição (modal reusada)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [linkAceite, setLinkAceite] = useState<string | null>(null)   // tela 4 · link de aceite gerado (p/ copiar)
+  const [gerandoLink, setGerandoLink] = useState(false)
   // RD-106: exclusão por MODAL com motivo (sem window.confirm/prompt).
   const [excluirAlvo, setExcluirAlvo] = useState<Proposta | null>(null)
   const [motivoExcl, setMotivoExcl] = useState('')
@@ -478,6 +482,21 @@ export default function PropostasPage() {
     window.open(url, '_blank', 'noopener')
   }
 
+  // Tela 4 · gera (ou reaproveita) o link de aceite do cliente (#7286, idempotente por proposta) e copia.
+  // O cliente aceita pelo link em /p/proposta/[token], sem login; quem/quando/IP ficam registrados.
+  async function gerarLinkAceite(p: Proposta) {
+    if (gerandoLink) return
+    setGerandoLink(true); setLinkAceite(null)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_gerar_link_aceite', { p_proposta_id: p.id })
+    const j = data as { ok?: boolean; erro?: string; token?: string } | null
+    setGerandoLink(false)
+    if (error || !j?.ok || !j.token) { setToast(error ? erroAmigavel(error, 'Não foi possível gerar o link de aceite.') : codigoAmigavel(j?.erro, 'Não foi possível gerar o link de aceite.')); return }
+    const url = `${window.location.origin}/p/proposta/${j.token}`
+    setLinkAceite(url)
+    try { await navigator.clipboard.writeText(url); setToast('Link de aceite copiado — envie ao cliente por WhatsApp ou e-mail.') }
+    catch { setToast('Link de aceite gerado — copie abaixo e envie ao cliente.') }
+  }
+
   function abrirAprovar(p: Proposta) {
     setAprForm({ fee: numeroParaMoeda(p.valor_final ?? p.valor_total), dia: '10', periodicidade: 'mensal', comPct: comPadrao, comBase: 'fee', comTipo: 'unica', nParcelas: '', dataFim: '', primeiroVenc: proximoVenc(10), clienteEmail: '', clienteTelefone: '', clienteCnpj: '' })
     setApr(p)
@@ -578,6 +597,12 @@ export default function PropostasPage() {
                       </div>
                     </div>
                     <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: cfg.cor, padding: '3px 10px', borderRadius: 999 }}>{cfg.l}</span>
+                    {p.aceite_em && (
+                      <span title={`Aceita pelo cliente${p.aceite_por ? ` por ${p.aceite_por}` : ''} em ${new Date(p.aceite_em).toLocaleString('pt-BR')}${p.aceite_ip ? ` · IP ${p.aceite_ip}` : ''}`}
+                        style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))', padding: '3px 10px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Check size={13} strokeWidth={2} aria-hidden />aceita pelo cliente
+                      </span>
+                    )}
                     {/* PM-QW #15 · pedido do Luzardo: card só com Editar + Excluir. As demais ações
                         (Enviar/WhatsApp/Aprovar/Recusar) ficam no detalhe = a modal de edição. */}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -620,9 +645,31 @@ export default function PropostasPage() {
                 <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
+                {propEdit.status === 'enviada' && !propEdit.aceite_em && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button disabled={gerandoLink} onClick={() => void gerarLinkAceite(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />{gerandoLink ? 'Gerando…' : 'Link de aceite do cliente'}</button>
+                    <AjudaCampo chave="pm.propostas.link_aceite_cliente" />
+                  </span>
+                )}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={{ ...btnGanhar, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={2} aria-hidden />Aprovar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={{ ...btnPerder, display: 'inline-flex', alignItems: 'center', gap: 4 }}><X size={14} strokeWidth={2} aria-hidden />Recusar</button>}
                 {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ver pedido de contrato</a>}
+              </div>
+            )}
+
+            {/* Tela 4 · aceite formal: quando o cliente já aceitou pelo link, mostra QUEM, QUANDO e o IP (valor legal). */}
+            {propEdit?.aceite_em && (
+              <div style={{ background: 'color-mix(in srgb, var(--ps-verde) 8%, var(--ps-superficie))', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Check size={14} strokeWidth={2} color={GREEN} aria-hidden />
+                <span>Aceita pelo cliente{propEdit.aceite_por ? ` por ${propEdit.aceite_por}` : ''} em {new Date(propEdit.aceite_em).toLocaleString('pt-BR')}{propEdit.aceite_ip ? ` · IP ${propEdit.aceite_ip}` : ''}.</span>
+              </div>
+            )}
+
+            {/* Link de aceite recém-gerado: mostra para copiar e enviar (quando o navegador bloqueia a cópia automática). */}
+            {linkAceite && propEdit && !propEdit.aceite_em && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <code style={{ flex: 1, minWidth: 180, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, background: 'var(--ps-superficie)', wordBreak: 'break-all', fontFamily: 'ui-monospace, monospace' }}>{linkAceite}</code>
+                <button onClick={() => { void navigator.clipboard?.writeText(linkAceite)?.then(() => setToast('Link copiado.')) }} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Link2 size={14} strokeWidth={1.75} aria-hidden />Copiar link</button>
               </div>
             )}
 
