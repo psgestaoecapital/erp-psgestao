@@ -473,6 +473,23 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       if (oErr) console.error('[nfe/emitir] origem da devolução não vinculada', registroId, oErr.message)
     }
 
+    // Revenda · FASE 1 (fundação) · a nota passa a pertencer a uma NEGOCIAÇÃO (o "negócio"). Best-effort,
+    // pós-registro, espelhando o vínculo de origem acima — NÃO toca o payload/retorno da SEFAZ. Compra
+    // (entrada) → tipo 'compra'; venda → tipo 'venda'. A RPC reutiliza o negócio aberto do veículo
+    // (idempotente em reemissão). Os tipos troca/consignacao/devolucao entram na FASE 2.
+    if (registroId && body.vendaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'venda', p_veiculo_id: body.vendaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da venda não vinculada', registroId, nErr.message)
+    }
+    if (registroId && body.entradaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'compra', p_veiculo_id: body.entradaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da compra não vinculada', registroId, nErr.message)
+    }
+
     // chamado #20 Fase 3 · vincula a nota à OS e persiste a justificativa da divergência de valor
     // (§8.1) no registro — recuperável meses depois ("por que a NF saiu menor que a OS?").
     if (registroId && body.osId) {
