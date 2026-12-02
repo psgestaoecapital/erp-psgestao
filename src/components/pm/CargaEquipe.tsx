@@ -7,7 +7,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { COLUNAS_EQUIPE } from '@/lib/pm/equipeCustos'
 import { SITUACOES_FIM } from '@/lib/pm/painel'
-import { cargaEquipe, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga } from '@/lib/pm/cargaEquipe'
+import { cargaEquipe, type AusenciaCarga, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga } from '@/lib/pm/cargaEquipe'
 
 const ESPRESSO = 'var(--ps-estrutura)'; const DOURADO = 'var(--ps-destaque)'; const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const VERDE = 'var(--ps-verde)'
 const JANELAS = [{ d: 7, l: 'Esta semana' }, { d: 14, l: '2 semanas' }, { d: 28, l: '4 semanas' }]
@@ -17,7 +17,7 @@ const ROTULO: Record<Situacao, string> = { sobrecarga: 'acima da capacidade', at
 const h = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`
 const fimISO = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
 
-type Dados = { membros: MembroCarga[]; jobs: JobCarga[]; tarefas: TarefaCarga[]; usuarios: Record<string, string>; propostas: PropostaCarga[]; fees: FeeCarga[] }
+type Dados = { membros: MembroCarga[]; jobs: JobCarga[]; tarefas: TarefaCarga[]; usuarios: Record<string, string>; propostas: PropostaCarga[]; fees: FeeCarga[]; ausencias: AusenciaCarga[] }
 
 export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?: number }) {
   const [dados, setDados] = useState<Dados | null>(null)
@@ -27,7 +27,7 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
   useEffect(() => {
     let vivo = true
     void (async () => {
-      const [eq, j, t, u, p, c] = await Promise.all([
+      const [eq, j, t, u, p, c, aus] = await Promise.all([
         // excluido_em IS NULL: membro removido (soft-delete, fn_agency_equipe_excluir) não conta na capacidade
         // nem aparece como "na equipe" — unifica a fonte com os KPIs e o estado-vazio da tela Equipe, que já
         // filtram excluido_em. Sem isso, empresa só com membros removidos mostrava carga de "4 pessoas" enquanto
@@ -40,6 +40,9 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa }),
         supabase.from('agency_propostas').select('id, status').eq('company_id', empresa).in('status', ['enviada', 'aprovada']).is('deleted_at', null).limit(2000),
         supabase.from('agency_contratos').select('id, status, tipo, proposta_id').eq('company_id', empresa).eq('status', 'ativo').limit(2000),
+        // ausências/feriados em curso ou futuros: os dias úteis que caírem na janela descontam a capacidade
+        supabase.from('agency_ausencia').select('equipe_id, data_inicio, data_fim').eq('company_id', empresa).is('excluido_em', null)
+          .gte('data_fim', new Date().toISOString().slice(0, 10)).limit(5000),
       ])
       if (!vivo) return
       // RD-74/critério e (PDCA aud8): nunca mostrar o erro cru do banco (ex.: "permission denied for table
@@ -62,6 +65,7 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         membros: (eq.data ?? []) as MembroCarga[], jobs: (j.data ?? []) as JobCarga[], tarefas: (t.data ?? []) as TarefaCarga[], usuarios,
         propostas: ((p.data ?? []) as { id: string; status: string }[]).map((x) => ({ ...x, horas: horasProp.get(x.id) ?? 0 })),
         fees: contratos.map((x) => ({ id: x.id, status: x.status, tipo: x.tipo, horas_mes: x.proposta_id ? horasProp.get(x.proposta_id) ?? 0 : 0 })),
+        ausencias: (aus.data ?? []) as AusenciaCarga[],
       })
     })()
     return () => { vivo = false }
