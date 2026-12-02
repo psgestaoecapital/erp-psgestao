@@ -9,6 +9,16 @@ ALTER TABLE public.veic_veiculo
   ADD COLUMN IF NOT EXISTS consignante_endereco jsonb;
 COMMENT ON COLUMN public.veic_veiculo.consignante_endereco IS 'Endereço do consignante (dono do veículo) para as NF-e de consignação: {logradouro,numero,bairro,cidade,uf,cep}.';
 
+-- 1b) origem_tipo da nota: incluir 'veic_consignacao_entrada' (a rota grava esse vínculo para a ficha listar a
+-- nota de ENTRADA em consignação). Sem isto o CHECK erp_nfe_emitidas_origem_tipo_chk recusa o UPDATE (best-effort,
+-- só loga) e a nota autoriza mas não aparece na ficha. Preserva TODOS os valores atuais (def viva conferida, RD-38).
+ALTER TABLE public.erp_nfe_emitidas DROP CONSTRAINT IF EXISTS erp_nfe_emitidas_origem_tipo_chk;
+ALTER TABLE public.erp_nfe_emitidas ADD CONSTRAINT erp_nfe_emitidas_origem_tipo_chk
+  CHECK (origem_tipo IS NULL OR origem_tipo = ANY (ARRAY[
+    'os','obra','pedido','venda','devolucao_compra','avulsa',
+    'veic_entrada','veic_consignacao_retorno','veic_consignacao_entrada'
+  ]));
+
 -- 2) fn_veic_consignacao_salvar: passa a gravar também o endereço (p_endereco jsonb). Mesma guarda/rastro.
 --    Troca de assinatura (6 → 7 args): DROP da antiga + CREATE da nova (p_endereco DEFAULT NULL → retrocompat).
 DROP FUNCTION IF EXISTS public.fn_veic_consignacao_salvar(uuid, boolean, text, text, numeric, uuid);
