@@ -9,7 +9,7 @@
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -76,6 +76,18 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   if (sit === 'parcial') return { fundo: 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
   if (sit === 'sem_entrega') return { fundo: 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
+}
+
+// Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
+// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
+// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
+type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
+function anomaliaLinha(l: RelLinha): Anomalia | null {
+  // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
+  if (l.contratado <= 0) return null
+  if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
+  if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  return null
 }
 
 export default function PortalClientePage() {
@@ -317,10 +329,12 @@ export default function PortalClientePage() {
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
+    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
   }, [rel])
 
@@ -329,6 +343,21 @@ export default function PortalClientePage() {
     { chave: 'contratado', titulo: 'Contratado', alinhar: 'centro', render: (l) => (l.contratado > 0 ? String(l.contratado) : '—') },
     { chave: 'entregue', titulo: 'Entregue', alinhar: 'centro', render: (l) => String(l.entregue) },
     { chave: 'pct', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.pct == null ? '—' : `${l.pct}%`) },
+    {
+      chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
+      render: (l) => {
+        const a = anomaliaLinha(l)
+        if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
+        const fundo = a.tipo === 'sem_entrega'
+          ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
+          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
+            <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
+          </span>
+        )
+      },
+    },
     {
       chave: 'situacao', titulo: 'Situação',
       render: (l) => {
