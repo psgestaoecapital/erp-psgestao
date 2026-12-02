@@ -7,8 +7,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { getUsuarioId } from '@/lib/AuthProvider'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { parseNumBR } from '@/lib/num'
+
+// Nível de acesso no subgrupo "notas_fiscais" (espelha a guarda do banco em
+// fn_fiscal_iss_cadastrar/alterar). Admin e quem não tem papel seguem como hoje
+// (acesso total); quem tem papel: 'editar'+ para incluir/editar, 'aprovar'+ para
+// encerrar/reabrir a vigência. O gate de UI é conveniência — a defesa real é no RPC.
+const NIVEL_ORDEM = ['ver', 'filtrar', 'editar', 'aprovar']
 
 type IssRow = {
   id: string
@@ -43,6 +50,10 @@ export default function IssMunicipiosPage() {
   const [nomes, setNomes] = useState<Record<string, Municipio>>({})
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState('')
+
+  // nível de acesso (RD-98: mostra incluir/editar/encerrar e esconde o que o usuário não pode)
+  const [podeEditar, setPodeEditar] = useState(false)
+  const [podeEncerrar, setPodeEncerrar] = useState(false)
 
   // formulário de cadastro
   const [buscaMun, setBuscaMun] = useState('')
@@ -129,6 +140,31 @@ export default function IssMunicipiosPage() {
 
   useEffect(() => { void carregar() }, [carregar])
 
+  // Resolve o nível do usuário em notas_fiscais (1x por empresa).
+  useEffect(() => {
+    if (!companyId) { setPodeEditar(false); setPodeEncerrar(false); return }
+    let alive = true
+    ;(async () => {
+      const uid = await getUsuarioId()
+      if (!alive) return
+      if (!uid) { setPodeEditar(false); setPodeEncerrar(false); return }
+      const { data } = await supabase.rpc('fn_acesso_efetivo', { p_user: uid, p_company: companyId })
+      if (!alive) return
+      const ef = (data ?? {}) as {
+        role?: string | null
+        acessos?: Record<string, string> | null
+        decidido?: { tem_papel?: boolean } | null
+      }
+      const isAdmin = ef.role === 'adm' || ef.role === 'acesso_total'
+      const temPapel = ef.decidido?.tem_papel === true
+      const rank = NIVEL_ORDEM.indexOf(ef.acessos?.notas_fiscais ?? '')
+      // Admin e quem não tem papel: acesso total (como hoje). Com papel: pelo nível.
+      setPodeEditar(isAdmin || !temPapel || rank >= NIVEL_ORDEM.indexOf('editar'))
+      setPodeEncerrar(isAdmin || !temPapel || rank >= NIVEL_ORDEM.indexOf('aprovar'))
+    })()
+    return () => { alive = false }
+  }, [companyId])
+
   // busca de município (debounce simples)
   useEffect(() => {
     const q = buscaMun.trim()
@@ -199,7 +235,15 @@ export default function IssMunicipiosPage() {
           </div>
         )}
 
-        {/* cadastro */}
+        {/* aviso de somente-leitura (RD-98: quem não pode incluir/editar) */}
+        {!podeEditar && (
+          <div className="bg-[#FBF6EC] border border-[#E7DECF] rounded-xl px-4 py-3 mb-6 text-[12.5px] text-[#3D2314]/70">
+            Seu nível em Notas fiscais permite <b>apenas consultar</b> as alíquotas de ISS. Para incluir ou editar, peça acesso de nível <b>Editar</b>.
+          </div>
+        )}
+
+        {/* cadastro (somente quem tem nível Editar+) */}
+        {podeEditar && (
         <div className="bg-white border border-[#E7DECF] rounded-xl p-4 mb-6">
           <div className="text-[13px] font-medium text-[#3D2314] mb-3">Cadastrar alíquota</div>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -272,6 +316,7 @@ export default function IssMunicipiosPage() {
             </button>
           </div>
         </div>
+        )}
 
         {/* lista */}
         <div className="bg-white border border-[#E7DECF] rounded-xl overflow-hidden">
@@ -282,7 +327,9 @@ export default function IssMunicipiosPage() {
             <div className="px-4 py-6 text-[13px] text-[#3D2314]/55">Carregando…</div>
           ) : rows.length === 0 ? (
             <div className="px-4 py-6 text-[13px] text-[#3D2314]/55">
-              Nenhuma alíquota cadastrada ainda. Cadastre acima, município a município, conforme a empresa fatura.
+              {podeEditar
+                ? 'Nenhuma alíquota cadastrada ainda. Cadastre acima, município a município, conforme a empresa fatura.'
+                : 'Nenhuma alíquota de ISS cadastrada ainda para esta empresa.'}
             </div>
           ) : (
             <div className="divide-y divide-[#F1EADD]">
@@ -299,7 +346,7 @@ export default function IssMunicipiosPage() {
                       </div>
                       <div className="flex items-center gap-2 whitespace-nowrap">
                         <span className="font-medium text-[#3D2314] tabular-nums">{fmtPct(r.aliquota)}</span>
-                        {!emEdicao && (
+                        {!emEdicao && podeEditar && (
                           <>
                             <AjudaCampo chave="fiscal.iss.editar" />
                             <button type="button" onClick={() => abrirEdicao(r)}
@@ -352,11 +399,13 @@ export default function IssMunicipiosPage() {
                             <input type="date" value={edVigIni} onChange={(e) => setEdVigIni(e.target.value)}
                               className="w-full bg-white border border-[#3D2314]/15 rounded-md px-3 py-2 text-[13px] text-[#3D2314]" />
                           </div>
+                          {podeEncerrar && (
                           <div>
-                            <label className="block text-[11px] text-[#3D2314]/60 mb-1">Vigência até (opcional)<AjudaCampo chave="fiscal.iss.vigencia" /></label>
+                            <label className="block text-[11px] text-[#3D2314]/60 mb-1">Vigência até (encerrar)<AjudaCampo chave="fiscal.iss.vigencia_fim" /></label>
                             <input type="date" value={edVigFim} onChange={(e) => setEdVigFim(e.target.value)}
                               className="w-full bg-white border border-[#3D2314]/15 rounded-md px-3 py-2 text-[13px] text-[#3D2314]" />
                           </div>
+                          )}
                           <div className="sm:col-span-2">
                             <label className="block text-[11px] text-[#3D2314]/60 mb-1">Observação (opcional)<AjudaCampo chave="fiscal.iss.observacao" /></label>
                             <input value={edObs} onChange={(e) => setEdObs(e.target.value)}
