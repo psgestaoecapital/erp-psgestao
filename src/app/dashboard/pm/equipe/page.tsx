@@ -20,6 +20,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { HabilidadesEquipe } from '@/components/pm/HabilidadesEquipe'
 import { Plus, Trash2, Check } from 'lucide-react'
 
 const TEXTO = 'var(--ps-texto)'
@@ -194,6 +195,8 @@ export default function EquipePage() {
           { rotulo: 'Custo/hora médio', valor: podeVer ? brl(kpis.custoMedio) : 'restrito', apoio: podeVer && kpis.total ? `${kpis.comCusto} de ${kpis.total} com custo/hora` : undefined, ajudaChave: 'pm.equipe.kpi_custo_medio' },
         ]} carregando={loading} />
       </div>
+
+      <HabilidadesEquipe empresa={empresa} />
 
       <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 14px' }}>
         &quot;Membros ativos&quot; conta a equipe cadastrada aqui. A &quot;Carga × capacidade&quot; abaixo pode listar
