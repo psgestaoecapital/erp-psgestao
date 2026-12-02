@@ -9,7 +9,7 @@
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -78,6 +78,18 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
 }
 
+// Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
+// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
+// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
+type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
+function anomaliaLinha(l: RelLinha): Anomalia | null {
+  // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
+  if (l.contratado <= 0) return null
+  if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
+  if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  return null
+}
+
 export default function PortalClientePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -98,6 +110,8 @@ export default function PortalClientePage() {
   const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
+  // Modo apresentação (tela 122 · req consolidado): mostra o consolidado dos clientes em tela cheia, limpo, para reunião.
+  const [apresentacao, setApresentacao] = useState(false)
 
   const mesAtual = primeiroDiaDoMes(new Date())
   const ehMesCorrente = mesRef.getTime() >= mesAtual.getTime()
@@ -242,6 +256,33 @@ export default function PortalClientePage() {
     return itens
   }, [jobs, feeSaldo])
 
+  // Consolidado (roll-up) de vários clientes (tela 122): uma linha por cliente com o total de produções e a quebra por
+  // situação, somando os jobs visíveis já carregados. Leitura pura; ordenado pelo volume para a visão do gestor.
+  type ConsolidadoLinha = { clienteId: string; nome: string; total: number; aprov: number; prod: number; entregue: number }
+  const consolidado = useMemo<ConsolidadoLinha[]>(() => {
+    const porCliente = new Map<string, ConsolidadoLinha>()
+    for (const j of jobs) {
+      const id = j.cliente_id ?? '__sem__'
+      const linha = porCliente.get(id) ?? { clienteId: id, nome: nomeCli(j.cliente_id), total: 0, aprov: 0, prod: 0, entregue: 0 }
+      linha.total += 1
+      if (j.status === 'em_aprovacao') linha.aprov += 1
+      else if (j.status === 'em_producao') linha.prod += 1
+      else if (ENTREGUE.includes(j.status)) linha.entregue += 1
+      porCliente.set(id, linha)
+    }
+    return Array.from(porCliente.values()).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'))
+  }, [jobs, clientes]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const totalConsol = useMemo(() => consolidado.reduce((a, l) => a + l.total, 0), [consolidado])
+
+  const colunasConsol: ColunaTabela<ConsolidadoLinha>[] = [
+    { chave: 'cliente', titulo: 'Cliente', render: (l) => <span style={{ fontWeight: 600, color: 'var(--ps-estrutura)' }}>{l.nome}</span> },
+    { chave: 'total', titulo: 'Produções', alinhar: 'centro', render: (l) => String(l.total) },
+    { chave: 'aprov', titulo: 'Aguardando aprovação', alinhar: 'centro', render: (l) => (l.aprov > 0 ? String(l.aprov) : '—') },
+    { chave: 'prod', titulo: 'Em produção', alinhar: 'centro', render: (l) => (l.prod > 0 ? String(l.prod) : '—') },
+    { chave: 'entregue', titulo: 'Entregues', alinhar: 'centro', render: (l) => (l.entregue > 0 ? String(l.entregue) : '—') },
+  ]
+
   const colunas: ColunaTabela<Job>[] = [
     { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
     {
@@ -288,10 +329,12 @@ export default function PortalClientePage() {
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
+    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
   }, [rel])
 
@@ -300,6 +343,21 @@ export default function PortalClientePage() {
     { chave: 'contratado', titulo: 'Contratado', alinhar: 'centro', render: (l) => (l.contratado > 0 ? String(l.contratado) : '—') },
     { chave: 'entregue', titulo: 'Entregue', alinhar: 'centro', render: (l) => String(l.entregue) },
     { chave: 'pct', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.pct == null ? '—' : `${l.pct}%`) },
+    {
+      chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
+      render: (l) => {
+        const a = anomaliaLinha(l)
+        if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
+        const fundo = a.tipo === 'sem_entrega'
+          ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
+          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
+            <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
+          </span>
+        )
+      },
+    },
     {
       chave: 'situacao', titulo: 'Situação',
       render: (l) => {
@@ -318,6 +376,22 @@ export default function PortalClientePage() {
     borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)',
     color: 'var(--ps-estrutura)', cursor: 'pointer',
   }
+
+  // Tabela do consolidado reusada na seção da página e no modo apresentação.
+  const tabelaConsol = (
+    <TabelaPremium<ConsolidadoLinha>
+      colunas={colunasConsol}
+      linhas={consolidado}
+      chaveLinha={(l) => l.clienteId}
+      vazio={
+        <EstadoVazio
+          titulo="Nenhuma produção para consolidar"
+          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação."
+          icone={<Users size={28} strokeWidth={1.75} />}
+        />
+      }
+    />
+  )
 
   return (
     <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções; registre aqui os pedidos recebidos pelo WhatsApp">
@@ -346,6 +420,27 @@ export default function PortalClientePage() {
               />
             )}
           </div>
+
+          {/* Consolidado de vários clientes + modo apresentação (tela 122) — roll-up por cliente, leitura pura */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-4, 16px)' }}>
+              <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                <Users size={18} strokeWidth={1.75} aria-hidden /> Consolidado dos clientes
+                <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto-suave)' }}>
+                  {consolidado.length} cliente{consolidado.length === 1 ? '' : 's'} · {totalConsol} produç{totalConsol === 1 ? 'ão' : 'ões'}
+                </span>
+                <AjudaCampo chave="pm.portal.consolidado" rota="/dashboard/pm/portal-cliente" />
+              </h2>
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button type="button" onClick={() => setApresentacao(true)} disabled={carregando || !consolidado.length}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: (carregando || !consolidado.length) ? 'not-allowed' : 'pointer', opacity: (carregando || !consolidado.length) ? 0.5 : 1 }}>
+                  <Maximize2 size={15} aria-hidden /> Modo apresentação
+                </button>
+                <AjudaCampo chave="pm.portal.modo_apresentacao" rota="/dashboard/pm/portal-cliente" />
+              </span>
+            </div>
+            {carregando ? <Esqueleto linhas={4} /> : tabelaConsol}
+          </section>
 
           {/* Relatório mensal (contratado × entregue) — fatia 3 da tela 119 */}
           <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
@@ -435,6 +530,26 @@ export default function PortalClientePage() {
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link.
           </p>
+
+          {/* Modo apresentação (tela 122): tela cheia, limpa, para mostrar o consolidado numa reunião */}
+          {apresentacao && (
+            <div role="dialog" aria-modal="true" aria-label="Consolidado dos clientes — modo apresentação"
+                 style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'var(--ps-fundo)', display: 'flex', flexDirection: 'column', padding: 'var(--ps-space-6, 32px)', overflow: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-5, 24px)' }}>
+                <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 10, margin: 0, fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                  <Users size={24} strokeWidth={1.75} aria-hidden /> Consolidado dos clientes
+                  <span style={{ fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 600, color: 'var(--ps-texto-suave)' }}>
+                    {consolidado.length} cliente{consolidado.length === 1 ? '' : 's'} · {totalConsol} produç{totalConsol === 1 ? 'ão' : 'ões'}
+                  </span>
+                </h2>
+                <button type="button" onClick={() => setApresentacao(false)} autoFocus
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}>
+                  <X size={15} aria-hidden /> Sair da apresentação
+                </button>
+              </div>
+              <div style={{ flex: 1 }}>{tabelaConsol}</div>
+            </div>
+          )}
         </>
       )}
     </PaginaPremium>

@@ -377,8 +377,9 @@ function GerenciarAreas({ companyId, onChanged }: { companyId: string; onChanged
 const CAT_SENSIVEL_LBL: Record<string, string> = { financeiro: "Financeiro", pessoas: "Pessoas", custo_margem: "Custos" };
 // Papel "Vendedor Comercial": exige o código do vendedor no ERP de origem (o painel mostra só a carteira desse código).
 const PAPEL_VENDEDOR = "industria_comercial";
-type MembroVend = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null };
+type MembroVend = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; ve_equipe?: boolean };
 const codigoAtualDe = (equipe: MembroVend[], uid: string) => equipe.find((m) => m.user_id === uid && m.ativo)?.codigo ?? "";
+const veEquipeDe = (equipe: MembroVend[], uid: string) => !!equipe.find((m) => m.user_id === uid && m.ativo)?.ve_equipe;
 
 function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, equipeVend, categorias, companyId, onSaved, ultimoEnvio, onEnviado }: {
   p: Pessoa; aberto: boolean; onToggle: () => void; areasContratadas: Area[]; plantas: Planta[];
@@ -437,6 +438,15 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
     if (codigoMudou) tFuncao += ` Código do vendedor ${codigoVend} ligado.`;
     setSalvando(false);
     setMsg({ ok: true, t: (ativoMudou ? `Acesso ${ativo ? "ATIVADO" : "INATIVADO"}.` : nomeMudou ? `Nome ALTERADO para "${nomeTrim}".` : "Salvo.") + tFuncao });
+    onSaved();
+  }
+  // "Vê a equipe toda": liga/desliga o modo líder para a pessoa já vinculada (grava na hora).
+  async function toggleVeEquipe() {
+    const atual = veEquipeDe(equipeVend, p.user_id);
+    const { data, error } = await supabase.rpc("fn_com_vendedor_ve_equipe_salvar", { p_company_id: companyId, p_user_id: p.user_id, p_ve_equipe: !atual });
+    const r = data as { ok?: boolean; erro?: string } | null;
+    if (error || !r?.ok) { setMsg({ ok: false, t: r?.erro === "sem_vinculo" ? "Ligue o código do vendedor antes de marcar 'vê a equipe toda'." : (error?.message || "Falha ao mudar o acesso.") }); return; }
+    setMsg({ ok: true, t: !atual ? "Agora vê a equipe toda." : "Voltou a ver só a carteira dele." });
     onSaved();
   }
   const [acaoBusy, setAcaoBusy] = useState(false);
@@ -581,6 +591,15 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
                 const dono = equipeVend.find((x) => x.codigo === codigoVend && x.ativo && x.user_id && x.user_id !== p.user_id);
                 return dono ? <span style={{ display: "block", marginTop: 4, color: R, fontSize: 12 }}>Este código hoje é de {dono.usuario ?? "outro usuário"}: ao salvar, passa para esta pessoa.</span> : null;
               })()}
+            </Field>
+          )}
+          {codigoAtualDe(equipeVend, p.user_id) && (
+            <Field icon={<Users size={14} color={GO} />} label="Vê a equipe toda (assistente/gerente comercial)">
+              <label data-ajuda="comercial.acesso.ve_equipe" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: TX, cursor: "pointer" }}>
+                <input type="checkbox" checked={veEquipeDe(equipeVend, p.user_id)} onChange={() => void toggleVeEquipe()} data-testid="ve-equipe-acessos" />
+                Mostra o faturamento de toda a equipe (ligue só para quem acompanha a equipe)
+                <AjudaCampo chave="comercial.acesso.ve_equipe" rota="/dashboard/admin/acessos" />
+              </label>
             </Field>
           )}
           {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade). */}
