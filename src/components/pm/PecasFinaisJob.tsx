@@ -17,6 +17,7 @@ import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/authFetch";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { registrarSessaoIA } from "@/lib/pm/registrarSessaoIA";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import type { ApontamentoImagem } from "@/lib/pm/conferePecaImagem";
 
 type Peca = {
@@ -50,7 +51,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
     const { data, error } = await supabase.rpc("fn_agency_pecas_job_listar", { p_job_id: jobId });
     const r = data as Resp | null;
     if (error || !r?.ok) {
-      setErro(error?.message || r?.erro || "Não foi possível carregar as peças finais.");
+      setErro(r?.erro || erroAmigavel(error, "Não foi possível carregar as peças finais."));
       setPecas([]);
       return;
     }
