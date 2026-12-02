@@ -5,7 +5,7 @@
 // Cliente unificado em erp_clientes (base mestre, regra-mãe b9333675): o picker busca erp_clientes e
 // envia erp_cliente_id; o backend resolve/cria o agency_cliente (fn_agency_cliente_resolver) e grava os
 // dois, coerentes — assim Lead → Proposta → Contrato casam pelo mesmo cliente.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -390,6 +390,20 @@ export default function PropostasPage() {
   const somaItens = useMemo(() => itens.reduce((s, it) => s + num(it.valor_total), 0), [itens])
   const descNum = moedaParaNumero(fDesconto) ?? 0
   const valorFinal = Math.max(somaItens - descNum, 0)
+  // tela 4 · req ff96f033 (quote-to-cash) · matriz de estimativa: horas estimadas × valor por item → R$/hora implícito.
+  // Só leitura, derivada dos itens em edição (horas_estimadas já persistidas por fn_agency_proposta_itens_sync); sem banco novo.
+  const matriz = useMemo(() => {
+    const linhas = itens
+      .map((it) => {
+        const horas = num(it.horas_estimadas)
+        const valor = num(it.valor_total)
+        return { nome: (it.tipo_servico || it.descricao || 'Item').trim(), horas, valor, rhora: horas > 0 ? valor / horas : null }
+      })
+      .filter((l) => l.horas > 0)
+    const totalHoras = linhas.reduce((s, l) => s + l.horas, 0)
+    const totalValor = linhas.reduce((s, l) => s + l.valor, 0)
+    return { linhas, totalHoras, totalValor, rhoraMedia: totalHoras > 0 ? totalValor / totalHoras : null }
+  }, [itens])
   const propEdit = editId ? (propostas.find((x) => x.id === editId) ?? null) : null   // PM-QW #15 · proposta em edição
 
   function setItem(i: number, patch: Partial<Item>) {
@@ -757,6 +771,36 @@ export default function PropostasPage() {
                 </div>
               ))}
             </div>
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · MATRIZ DE ESTIMATIVA — horas estimadas × R$/hora por item.
+                Só leitura, derivada dos itens acima; aparece quando pelo menos 1 item tem horas estimadas. */}
+            {matriz.linhas.length > 0 && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12 }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Matriz de estimativa<AjudaCampo chave="pm.servico.horas" /></span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: '2px 12px', alignItems: 'center' }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Item</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Horas</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Valor</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>R$/hora</div>
+                  {matriz.linhas.map((l, i) => (
+                    <Fragment key={i}>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.nome}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{l.horas.toLocaleString('pt-BR')} h</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(l.valor)}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{l.rhora != null ? brl(l.rhora) : '—'}</div>
+                    </Fragment>
+                  ))}
+                  <div style={{ gridColumn: '1 / -1', height: 1, background: BORDA, margin: '4px 0' }} />
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO }}>Total estimado</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO, textAlign: 'right' }}>{matriz.totalHoras.toLocaleString('pt-BR')} h</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO, textAlign: 'right' }}>{brl(matriz.totalValor)}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: GREEN, textAlign: 'right' }}>{matriz.rhoraMedia != null ? brl(matriz.rhoraMedia) : '—'}</div>
+                </div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>R$/hora = valor do item ÷ horas estimadas. Itens sem horas não entram na média.</div>
+              </div>
+            )}
 
             {/* PM-1 PR-D · seletor múltiplo do catálogo (checkbox + busca + agrupado por modelo_preco) */}
             {catOpen && (() => {
