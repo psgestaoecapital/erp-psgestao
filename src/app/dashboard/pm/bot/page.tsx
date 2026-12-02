@@ -8,11 +8,13 @@
 // modal (nada de window.confirm). SÓ apresentação — as RPCs do cofre/eventos ficam intactas. Mobile-first (390px).
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { MessageSquare, Lock } from 'lucide-react'
+import Link from 'next/link'
+import { MessageSquare, Lock, Sparkles, ArrowRight } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/bot'
 const TEXTO = 'var(--ps-texto)'
@@ -120,7 +122,9 @@ export default function BotSlackPage() {
     })
     setBusy(false)
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setErro((r.data as { erro?: string })?.erro || 'Não foi possível conectar o canal. Confira o webhook e tente de novo.'); return
+      setErro(r.error
+        ? erroAmigavel(r.error, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')); return
     }
     setWebhook(''); setToast(demo
       ? 'Canal conectado. Os avisos marcados são detectados e, nesta demonstração, a entrega ao Slack é simulada — veja no histórico abaixo cada aviso como "Enviada".'
@@ -133,7 +137,11 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_eventos_salvar', { p_company_id: empresa, p_eventos: next })
     setBusy(false)
-    if (r.error || !(r.data as { ok?: boolean })?.ok) { setToast('Não foi possível salvar os avisos.'); await carregar(); return }
+    if (r.error || !(r.data as { ok?: boolean })?.ok) {
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível salvar os avisos.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível salvar os avisos.')); await carregar(); return
+    }
     setToast('Avisos atualizados.')
   }
 
@@ -149,7 +157,9 @@ export default function BotSlackPage() {
     setTestando(true); setErro(null)
     const r = await supabase.rpc('fn_pm_bot_testar', { p_company_id: empresa })
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setToast((r.data as { erro?: string })?.erro || 'Não foi possível enviar o teste.'); setTestando(false); return
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível enviar o teste.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível enviar o teste.')); setTestando(false); return
     }
     setToast('Teste enviado. Acompanhe o status (Na fila → Enviada) no histórico abaixo.')
     // o resultado chega em segundos (motor assíncrono): recarrega agora e de novo em 2,5 s
@@ -164,7 +174,7 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_desconectar', { p_company_id: empresa })
     setBusy(false)
-    if (r.error) { setToast('Não foi possível desconectar.'); return }
+    if (r.error) { setToast(erroAmigavel(r.error, 'Não foi possível desconectar.')); return }
     setToast('Canal desconectado.'); await carregar()
   }
 
@@ -191,6 +201,27 @@ export default function BotSlackPage() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--ps-space-2)' }}>
         <MessageSquare size={22} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
         <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Notificações da agência no seu canal do Slack.</span>
+      </div>
+
+      {/* Assistente em linguagem natural (tela 125 · req 660e89e8): reaproveita o Consultor IA, que consulta os
+          dados da PRÓPRIA empresa e explica com números e links. Front-only: só um atalho para a rota real. */}
+      <div style={{ ...card, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <span aria-hidden style={{ display: 'inline-flex', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', color: DESTAQUE }}>
+          <Sparkles size={20} strokeWidth={1.75} />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>Assistente em linguagem natural</div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+            Pergunte sobre os jobs, a margem e as horas da sua agência: o Consultor IA consulta os dados desta
+            empresa e responde com números e links para onde conferir.
+          </p>
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            <Link href="/dashboard/consultor-ia" data-testid="bot-abrir-consultor-ia"
+              style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+              Abrir o Consultor IA <ArrowRight size={14} strokeWidth={2} aria-hidden />
+            </Link>
+          </div>
+        </div>
       </div>
 
       {/* Situação */}

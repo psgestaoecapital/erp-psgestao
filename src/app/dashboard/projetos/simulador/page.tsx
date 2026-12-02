@@ -20,6 +20,7 @@ type QuantItem = { insumo: string; unidade: string | null; qtd_m2: number; perda
 type PrecoM2 = {
   venda_material?: number; venda_mo?: number; subtotal_m2?: number; comissao?: number;
   custo_fixo_m2?: number; custo_fixo_origem?: string; total_m2?: number; margem_rs?: number; margem_pct?: number;
+  custo_fixo_em_uso?: { valor?: number; numerador?: number | null; divisor?: number | null; metodo?: string };
 };
 type Salva = { id: string; servico_id: string; nome: string; montagem: string | null; unidade: string | null; area: number; total_obra: number | null; margem_pct: number | null; criado_em: string };
 type Sim = { ok: boolean; erro?: string; montagem?: string; unidade?: string; area?: number; preco_m2?: PrecoM2; total_obra?: number; quantitativo?: QuantItem[] };
@@ -397,7 +398,12 @@ export default function SimuladorPage() {
                 <Row l="Mão de obra" v={brl(preco?.venda_mo)} />
                 <Row l="Subtotal" v={brl(preco?.subtotal_m2)} strong />
                 <Row l="Comissão" v={brl(preco?.comissao)} />
-                <Row l={`Custo fixo${preco?.custo_fixo_origem ? ` (${preco.custo_fixo_origem})` : ""}`} v={brl(preco?.custo_fixo_m2)} />
+                <Row l={`Custo fixo${preco?.custo_fixo_em_uso?.metodo === "m2_digitado" ? " (R$/m² digitado)" : preco?.custo_fixo_em_uso?.metodo === "rateio" ? " (mensal ÷ produção)" : preco?.custo_fixo_em_uso?.metodo === "mensal_div_meta" ? " (mensal ÷ meta)" : ""}`} v={brl(preco?.custo_fixo_m2)} />
+                {preco?.custo_fixo_em_uso?.divisor != null && (
+                  <div className="-mt-1 text-right text-[10px] text-[#3D2314]/45">
+                    R$ {num(preco.custo_fixo_em_uso.numerador)} ÷ {num(preco.custo_fixo_em_uso.divisor)} {sim.unidade || "m²"} = {brl(preco?.custo_fixo_m2)}
+                  </div>
+                )}
                 <div className="my-1 border-t border-[#3D2314]/10" />
                 <Row l={`Total / ${sim.unidade || "m²"}`} v={brl(preco?.total_m2)} strong big />
                 <Row l="Margem" v={`${brl(preco?.margem_rs)} · ${num(preco?.margem_pct)}%`} />
