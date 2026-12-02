@@ -223,6 +223,15 @@ export default function ContratosPage() {
     semGe: contratos.filter((c) => !c.tem_contrato_ge).length,
   }), [contratos])
 
+  // Alerta de estouro do retainer (tela 113 · retainer): fees que já passaram do contratado no mês, lidos da
+  // mesma fn_pm_fee_queima (situacao === 'estouro'). Só leitura/destaque — avisa, não bloqueia. Reusa o estado
+  // `queima` (chave = contrato_id = fee_id); a soma de n_estouro é quantos itens, no total, estão além do contrato.
+  const estouro = useMemo(() => {
+    const fees = contratos.filter((c) => (queima[c.contrato_id]?.situacao) === 'estouro')
+    const itens = fees.reduce((s, c) => s + Number(queima[c.contrato_id]?.n_estouro ?? 0), 0)
+    return { fees, itens }
+  }, [contratos, queima])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
@@ -247,6 +256,25 @@ export default function ContratosPage() {
             ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
           ]}
         />
+
+        {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
+            passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
+            vermelho sobre a superfície (RD-106, sem hex). Avisa, não bloqueia. Reusa a ajuda da Queima do mês. */}
+        {!loading && estouro.fees.length > 0 && (
+          <div data-testid="fees-estouro-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', border: `1px solid ${RED}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={RED} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {estouro.fees.length === 1 ? '1 fee estourou o contratado neste mês' : `${estouro.fees.length} fees estouraram o contratado neste mês`}
+                {estouro.itens > 0 ? ` · ${estouro.itens} ${estouro.itens === 1 ? 'item' : 'itens'} além do contrato` : ''}
+                <AjudaCampo chave="pm.contratos.fee_queima" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
