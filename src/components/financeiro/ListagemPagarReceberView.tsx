@@ -64,6 +64,7 @@ type Resultado = {
   parcela: string | null
   observacoes: string | null
   documento: string | null   // RD-41 · CPF/CNPJ do cliente/fornecedor (do cadastro) p/ busca
+  antecipado?: boolean   // SPEC receita antecipada (só receber): recebível antecipado no banco (selo + filtro)
 }
 
 type KpiBlock = { valor: number; qtd: number }
@@ -314,6 +315,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const [bloqueioMap, setBloqueioMap] = useState<Record<string, string>>({})
   const [ehMaster, setEhMaster] = useState(false)
   const [soBloqueadas, setSoBloqueadas] = useState(false)
+  const [soAntecipados, setSoAntecipados] = useState(false)   // SPEC receita antecipada (só receber)
   const [reloadKey, setReloadKey] = useState(0)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   // Ações em massa (RD-41 · só despesas): alterar valor / excluir em lote.
@@ -670,6 +672,18 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
         }
         setData(data as Resposta)
         setPage(1)
+        // SPEC receita antecipada (só receber): marca `antecipado` por id (fn_ge_listagem_v2 não traz) — leitura aditiva, RLS
+        if (tipo === 'receber') {
+          const ids = ((data as Resposta).resultados ?? []).map((r) => r.id)
+          if (ids.length) {
+            supabase.from('erp_receber').select('id').eq('company_id', companyId).eq('antecipado', true).in('id', ids)
+              .then(({ data: ant }) => {
+                if (!alive) return
+                const s = new Set(((ant ?? []) as Array<{ id: string }>).map((x) => x.id))
+                setData((prev) => (prev ? { ...prev, resultados: (prev.resultados ?? []).map((r) => ({ ...r, antecipado: s.has(r.id) })) } : prev))
+              })
+          }
+        }
       })
     return () => {
       alive = false
@@ -736,6 +750,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       if (categoria === SEM_CATEGORIA) { if ((r.categoria ?? '').trim() !== '') return false }
       else if (categoria && r.categoria !== categoria) return false
       if (soBloqueadas && !(r.id in bloqueioMap)) return false   // #1672
+      if (soAntecipados && !r.antecipado) return false   // SPEC receita antecipada
       // item 3 + 3b: filtro Conta (sentinel "— sem conta informada —" = linha sem conta bancária)
       if (contasSel.size > 0) {
         const ck = contaMap[r.id]?.trim() ? contaMap[r.id] : SEM_CONTA
@@ -768,7 +783,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       })
     }
     return filtrado
-  }, [data, busca, categoria, nomeCategoria, contasSel, contaMap, pagSort, fPessoa, fForma, fValorMin, fValorMax, soBloqueadas, bloqueioMap])
+  }, [data, busca, categoria, nomeCategoria, contasSel, contaMap, pagSort, fPessoa, fForma, fValorMin, fValorMax, soBloqueadas, soAntecipados, bloqueioMap])
 
   // GE-CARDS-FILTRO (bug André): os KPIs do topo vinham do fn_ge_listagem_v2 (período inteiro, SEM os
   // filtros client-side de categoria/conta/busca/coluna) — enquanto a LISTA já era filtrada, então os
@@ -1225,6 +1240,53 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     })
   }
 
+  // SPEC receita antecipada (só receber): marcar vários (borderô) e desfazer a marca.
+  const anteciparSelecionados = () => {
+    const ids = Array.from(selecionados)
+    if (!ids.length) return
+    setConfirmAcao({
+      titulo: 'Antecipar recebíveis',
+      mensagem:
+        `Marcar ${ids.length} título(s) como ANTECIPADOS no banco. Eles continuam "a vencer" (com o selo Antecipado) ` +
+        `e na inadimplência; quando o crédito entrar no extrato, concilie como antecipação. ` +
+        `Só vale para título aberto ou vencido, sem baixa.`,
+      confirmLabel: 'Antecipar',
+      motivoLabel: 'Observação (opcional)',
+      rotaAjuda,
+      motivoChave: 'financeiro.receber.acao_antecipar',
+      executar: async (motivo) => {
+        const { data, error } = await supabase.rpc('fn_receber_antecipar_marcar', {
+          p_company_id: companyId, p_receber_ids: ids, p_data: null, p_conta_bancaria_id: null, p_obs: motivo || null })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'antecipar') }); return }
+        const j = data as { ok?: boolean; marcados?: number; erros?: unknown[] } | null
+        const nerr = Array.isArray(j?.erros) ? j!.erros!.length : 0
+        setAviso({ tipo: nerr ? 'info' : 'sucesso',
+          texto: `${j?.marcados ?? 0} título(s) marcados como antecipados.` + (nerr ? ` ${nerr} não puderam (só aberto/vencido, sem baixa).` : '') })
+        limparSelecao(); setReloadKey((k) => k + 1)
+      },
+    })
+  }
+  const desmarcarAntecipacao = (r: Resultado) => {
+    setConfirmAcao({
+      titulo: 'Desfazer antecipação',
+      mensagem: `Tirar a marca de antecipado de "${r.descricao}". Só funciona enquanto a antecipação não foi conciliada no banco; ` +
+        `se já conciliou o crédito, desfaça a conciliação primeiro.`,
+      detalhe: `R$ ${r.valor_documento.toFixed(2)} · venc ${fmtData(r.data_vencimento)}`,
+      confirmLabel: 'Desfazer',
+      rotaAjuda,
+      executar: async () => {
+        const { data, error } = await supabase.rpc('fn_receber_antecipar_desmarcar', { p_company_id: companyId, p_receber_ids: [r.id] })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'desfazer antecipação') }); return }
+        const j = data as { ok?: boolean; erros?: unknown[] } | null
+        if (Array.isArray(j?.erros) && j!.erros!.length) {
+          setAviso({ tipo: 'erro', texto: 'A antecipação já foi conciliada no banco. Desfaça a conciliação primeiro (tela de Conciliação).' }); return }
+        setReloadKey((k) => k + 1)
+      },
+    })
+  }
+
   // Deep-link do Fluxo de Caixa: quando ?abrir chegou e a lista (período largo) já carregou, localiza o
   // título por id e abre a ficha — ou dispara a exclusão rastreável se veio ?excluir=1. Uma vez só.
   useEffect(() => {
@@ -1626,6 +1688,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                 {soBloqueadas ? '✓ ' : ''}🔒 Bloqueadas
               </button>
             )}
+            {tipo === 'receber' && (
+              <button type="button" data-testid="status-chip-antecipado" onClick={() => { setSoAntecipados((v) => !v); setPage(1) }}
+                style={{ padding: '6px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                  border: `0.5px solid ${soAntecipados ? '#C8941A' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)'}`,
+                  background: soAntecipados ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 15%, transparent)' : '#fff', color: soAntecipados ? '#8A5A0B' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
+                {soAntecipados ? '✓ ' : ''}Antecipado<AjudaCampo chave="financeiro.receber.filtro_antecipado" />
+              </button>
+            )}
             {statusSel.length > 0
               ? <button type="button" onClick={() => { setStatusSel([]); setPage(1) }} style={{ padding: '6px 8px', borderRadius: 6, fontSize: 11.5, cursor: 'pointer', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', background: 'transparent', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>limpar</button>
               : <span style={{ fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>Todos</span>}
@@ -1806,6 +1876,12 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                   >
                     {tipo === 'pagar' ? `Marcar ${selecionados.size} pagas` : `Marcar ${selecionados.size} recebidas`}
                   </button>
+                  {tipo === 'receber' && (
+                    <button type="button" data-testid="bulk-antecipar" onClick={anteciparSelecionados}
+                      style={{ background: 'transparent', color: '#FAF7F2', border: '0.5px solid rgba(250,247,242,0.5)', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+                      Antecipar {selecionados.size}<AjudaCampo chave="financeiro.receber.acao_antecipar" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={limparSelecao}
@@ -1985,6 +2061,13 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                 parcial
                               </span>
                             )}
+                            {/* SPEC receita antecipada: selo "Antecipado" (recebível já antecipado no banco) */}
+                            {tipo === 'receber' && r.antecipado && (
+                              <span title="Recebível antecipado no banco — segue a vencer até o cliente pagar" data-testid="selo-antecipado"
+                                style={{ fontSize: 9, background: 'color-mix(in srgb, var(--ps-destaque,#C8941A) 18%, transparent)', color: '#8A5A0B', padding: '2px 6px', borderRadius: 3, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                                antecipado
+                              </span>
+                            )}
                           </div>
                         </Td>
                         {tipo === 'receber' && (
@@ -2085,6 +2168,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                 {tipo === 'pagar' ? 'Marcar pago' : 'Marcar recebido'}
                               </button>
                               <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_marcar_pago' : 'financeiro.receber.acao_marcar_recebido'} alinhar="fim" />
+                              {tipo === 'receber' && r.antecipado && (<>
+                                <button type="button" data-testid="row-desfazer-antecipacao" onClick={() => desmarcarAntecipacao(r)}
+                                  title="Tirar a marca de antecipado (só se ainda não conciliado no banco)"
+                                  style={{ background: '#FFFFFF', color: '#8A5A0B', border: '0.5px solid var(--ps-destaque,#C8941A)', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                                  Desfazer antecipação
+                                </button>
+                                <AjudaCampo chave="financeiro.receber.acao_desfazer_antecipacao" alinhar="fim" />
+                              </>)}
                               </>
                             )}
                             {tipo === 'pagar' && ehMaster && !pago && (
