@@ -8,7 +8,7 @@
 // Leitura pura: nenhuma ação altera dado (a aprovação de job continua em /dashboard/pm/aprovacao). RLS por empresa.
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -28,6 +28,16 @@ type Cli = { id: string; nome: string; nome_fantasia: string | null }
 type PecaMin = { job_id: string; link_nuvem: string | null }
 // Saldo do fee do mês (agregado da empresa): soma do escopo contratado × produzido dos fees recorrentes com limite.
 type FeeSaldo = { contratado: number; criados: number; itensLimite: number; estouro: number }
+// Relatório mensal (fatia 3): contratado × entregue por cliente no mês (fn_pm_portal_relatorio_mensal), leitura pura.
+type RelLinha = { contrato_id: string; cliente_id: string | null; contratado: number; entregue: number; criados: number; pct: number | null; situacao: string }
+type RelMensal = { ok: boolean; mes: string; totais: { contratado: number; entregue: number; criados: number; pct: number | null }; linhas: RelLinha[] }
+
+const SIT_ROTULO: Record<string, string> = {
+  cumprido: 'Cumprido',
+  parcial: 'Parcial',
+  sem_entrega: 'Sem entrega',
+  sem_escopo: 'Avulso (sem escopo)',
+}
 
 // Status que fazem sentido PARA O CLIENTE ver (o backlog interno "não iniciada" fica de fora do portal).
 const CLIENTE_VISIVEL = ['em_aprovacao', 'em_producao', 'aguardando', 'publicado', 'concluida']
@@ -53,6 +63,18 @@ function dataCurta(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR')
 }
 
+// Mês de referência do relatório: sempre o 1º dia, para casar com a régua do banco (date_trunc('month')).
+function primeiroDiaDoMes(d: Date): Date { return new Date(d.getFullYear(), d.getMonth(), 1) }
+function mesIso(d: Date): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` }
+function mesLongo(d: Date): string { return d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) }
+// cor do selo de situação do relatório pelos tokens do kit (sem nada cravado)
+function situacaoCor(sit: string): { fundo: string; texto: string } {
+  if (sit === 'cumprido') return { fundo: 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
+  if (sit === 'parcial') return { fundo: 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
+  if (sit === 'sem_entrega') return { fundo: 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
+  return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
+}
+
 export default function PortalClientePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -60,8 +82,13 @@ export default function PortalClientePage() {
   const [clientes, setClientes] = useState<Cli[]>([])
   const [pecasPorJob, setPecasPorJob] = useState<Record<string, PecaMin[]>>({})
   const [feeSaldo, setFeeSaldo] = useState<FeeSaldo | null>(null)
+  const [rel, setRel] = useState<RelMensal | null>(null)
+  const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
+
+  const mesAtual = primeiroDiaDoMes(new Date())
+  const ehMesCorrente = mesRef.getTime() >= mesAtual.getTime()
 
   async function carregar() {
     if (!empresa) { setCarregando(false); return }
@@ -75,8 +102,15 @@ export default function PortalClientePage() {
       if (j.error) throw j.error
       const jobsData = (j.data ?? []) as Job[]
 
-      // Nomes só dos clientes REFERENCIADOS (evita estourar 1000 linhas do PostgREST em empresa grande).
-      const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
+      // Relatório mensal (contratado × entregue): leitura pura, uma chamada. Se a RPC não responder, só o relatório
+      // não aparece — não derruba o resto do portal.
+      let relData: RelMensal | null = null
+      const rm = await supabase.rpc('fn_pm_portal_relatorio_mensal', { p_company_id: empresa, p_mes: mesIso(mesRef) })
+      if (!rm.error && rm.data && (rm.data as RelMensal).ok) relData = rm.data as RelMensal
+
+      // Nomes só dos clientes REFERENCIADOS por jobs OU pelo relatório (evita estourar 1000 linhas do PostgREST).
+      const idsRel = (relData?.linhas ?? []).map((l) => l.cliente_id).filter((v): v is string => !!v)
+      const ids = Array.from(new Set([...jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v), ...idsRel]))
       let clientesData: Cli[] = []
       if (ids.length) {
         const { data: cl } = await supabase.from('agency_clientes')
@@ -107,14 +141,14 @@ export default function PortalClientePage() {
         }), { contratado: 0, criados: 0, itensLimite: 0, estouro: 0 })
       }
 
-      setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo)
+      setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo); setRel(relData)
     } catch {
-      setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null)
+      setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null); setRel(null)
     } finally {
       setCarregando(false)
     }
   }
-  useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void carregar() }, [empresa, mesRef]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const nomeCli = (id: string | null) => {
     if (!id) return 'Sem cliente vinculado'
@@ -189,6 +223,40 @@ export default function PortalClientePage() {
     },
   ]
 
+  // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
+  const kpisRel = useMemo<KpiBloco[]>(() => {
+    if (!rel) return []
+    return [
+      { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
+      { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
+      { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
+    ]
+  }, [rel])
+
+  const colunasRel: ColunaTabela<RelLinha>[] = [
+    { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
+    { chave: 'contratado', titulo: 'Contratado', alinhar: 'centro', render: (l) => (l.contratado > 0 ? String(l.contratado) : '—') },
+    { chave: 'entregue', titulo: 'Entregue', alinhar: 'centro', render: (l) => String(l.entregue) },
+    { chave: 'pct', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.pct == null ? '—' : `${l.pct}%`) },
+    {
+      chave: 'situacao', titulo: 'Situação',
+      render: (l) => {
+        const c = situacaoCor(l.situacao)
+        return (
+          <span style={{ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: c.fundo, color: c.texto, textTransform: 'uppercase', letterSpacing: 0.3 }}>
+            {SIT_ROTULO[l.situacao] ?? l.situacao}
+          </span>
+        )
+      },
+    },
+  ]
+
+  const btnMes: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32,
+    borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)',
+    color: 'var(--ps-estrutura)', cursor: 'pointer',
+  }
+
   return (
     <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções (só leitura)">
       {!empresa ? (
@@ -216,8 +284,51 @@ export default function PortalClientePage() {
               />
             )}
           </div>
+
+          {/* Relatório mensal (contratado × entregue) — fatia 3 da tela 119 */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-4, 16px)' }}>
+              <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                <CalendarRange size={18} strokeWidth={1.75} aria-hidden /> Relatório mensal
+              </h2>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
+                <button type="button" style={btnMes} aria-label="Mês anterior"
+                        onClick={() => setMesRef((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>
+                  <ChevronLeft size={16} aria-hidden />
+                </button>
+                <span style={{ minWidth: 150, textAlign: 'center', fontWeight: 600, color: 'var(--ps-estrutura)', textTransform: 'capitalize' }}>
+                  {mesLongo(mesRef)}
+                </span>
+                <button type="button" style={{ ...btnMes, opacity: ehMesCorrente ? 0.4 : 1, cursor: ehMesCorrente ? 'not-allowed' : 'pointer' }}
+                        aria-label="Próximo mês" disabled={ehMesCorrente}
+                        onClick={() => { if (!ehMesCorrente) setMesRef((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1)) }}>
+                  <ChevronRight size={16} aria-hidden />
+                </button>
+              </div>
+            </div>
+            <FaixaKpi itens={kpisRel} carregando={carregando} />
+            <div style={{ marginTop: 'var(--ps-space-4, 16px)' }}>
+              {carregando ? (
+                <Esqueleto linhas={4} />
+              ) : (
+                <TabelaPremium<RelLinha>
+                  colunas={colunasRel}
+                  linhas={rel?.linhas ?? []}
+                  chaveLinha={(l) => l.contrato_id}
+                  vazio={
+                    <EstadoVazio
+                      titulo="Sem produções recorrentes neste mês"
+                      descricao="O relatório mostra o contratado (escopo do fee) × o entregue de cada cliente. Use as setas para ver outros meses."
+                      icone={<CalendarRange size={28} strokeWidth={1.75} />}
+                    />
+                  }
+                />
+              )}
+            </div>
+          </section>
+
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link e o relatório mensal.
+            <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link.
           </p>
         </>
       )}
