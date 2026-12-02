@@ -11,8 +11,11 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA = '/dashboard/industrial/rh/mao-de-obra'
-const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', RED = '#B42318', BG2 = '#F6F1E9'
+// RD-106: paleta e fonte por token do design system PS (fallback só para ambiente sem o token carregado).
+const ESP = 'var(--ps-estrutura, #3D2314)', GOLD = 'var(--ps-destaque, #C8941A)', LINE = 'var(--ps-borda, #E7DECF)', MUT = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)'
+const GREEN = 'var(--ps-verde, #166534)', RED = 'var(--ps-vermelho, #B42318)', BG2 = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 6%, var(--ps-superficie))'
+const WHITE = 'var(--ps-superficie, #FFFFFF)'
+const FONTE_TITULO = 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif'
 
 type Posto = {
   posto_id: string; numero: string; atividade: string; setor: string; cargo: string | null
@@ -26,8 +29,8 @@ const brl = (v: number | null | undefined) => v == null ? '—' : v.toLocaleStri
 const n = (v: number | null | undefined) => v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
 const hojeISO = () => new Date().toISOString().slice(0, 10)
 
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: '#fff', color: ESP }
+const card: React.CSSProperties = { background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: WHITE, color: ESP }
 const th: React.CSSProperties = { textAlign: 'right', fontWeight: 700, color: MUT, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 0.3, padding: '8px 10px', borderBottom: `1px solid ${LINE}`, whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { textAlign: 'right', padding: '9px 10px', borderBottom: `1px solid ${BG2}`, fontSize: 13.5, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }
 
@@ -44,7 +47,7 @@ function Kpi({ rot, chave, valor, sub, cor }: { rot: string; chave: string; valo
   return (
     <div style={{ ...card, display: 'grid', gap: 2, minWidth: 0 }}>
       <div style={{ fontSize: 11.5, color: MUT, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-      <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px, 2.2vw, 27px)', color: cor ?? ESP, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      <div style={{ fontFamily: FONTE_TITULO, fontSize: 'clamp(20px, 2.2vw, 27px)', color: cor ?? ESP, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       {sub && <div style={{ fontSize: 12, color: MUT }}>{sub}</div>}
     </div>
   )

@@ -22,6 +22,7 @@ import { FormularioLateral } from '@/components/comum/FormularioLateral'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import { carregarCustosEquipe } from '@/lib/pm/equipeCustos'
 import { parseNumBR } from '@/lib/num'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const TEXTM = 'var(--ps-texto-suave)'
 const VERDE = 'var(--ps-verde)', AMBAR = 'var(--ps-amarelo)', VERMELHO = 'var(--ps-vermelho)'
@@ -185,7 +186,7 @@ export default function MargemJobPage() {
       setCustoEdit({})
       await carregar()
     } catch (e) {
-      setMsgSalvar({ tipo: 'erro', texto: `Não foi possível salvar: ${(e as { message?: string })?.message ?? 'erro'}.` })
+      setMsgSalvar({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível salvar o custo/hora. Tente de novo.') })
     } finally {
       setSalvando(false)
     }
@@ -233,7 +234,7 @@ export default function MargemJobPage() {
       setVincMsg({ tipo: 'ok', texto: 'Título vinculado — já entra no custo do job.' })
       await carregar()
     } catch (e) {
-      setVincMsg({ tipo: 'erro', texto: `Não foi possível vincular: ${(e as { message?: string })?.message ?? 'erro'}.`, id: it.pagar_id })
+      setVincMsg({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível vincular este título. Tente de novo.'), id: it.pagar_id })
     } finally {
       setVincSalvando(null)
     }
