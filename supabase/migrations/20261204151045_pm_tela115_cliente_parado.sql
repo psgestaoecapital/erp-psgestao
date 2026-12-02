@@ -56,7 +56,11 @@ BEGIN
            jsonb_agg(jsonb_build_object('job_id', p.job_id, 'titulo', p.titulo,
                      'dias', p.dias, 'motivo', p.aguardando_motivo) ORDER BY p.dias DESC) AS jobs
       FROM parados p
-      LEFT JOIN public.agency_clientes cl ON cl.id = p.cliente_id
+      -- Isolamento multi-tenant (gilberto-revisor #7400): escopar o cliente pela MESMA empresa.
+      -- Sem o AND company_id, um cliente_id apontando para outra empresa resolveria o nome dela.
+      LEFT JOIN public.agency_clientes cl
+             ON cl.id = p.cliente_id
+            AND cl.company_id = p_company_id
      GROUP BY p.cliente_id, COALESCE(cl.nome_fantasia, cl.nome, 'Cliente sem nome')
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
