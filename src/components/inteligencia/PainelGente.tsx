@@ -379,7 +379,7 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.5, color: GOLD, fontWeight: 700 }}>🎛️ Sala de Comando · Gente</div>
-            <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 24, fontWeight: 400, margin: '3px 0 0', color: '#FFF' }}>Indicadores de pessoas</h2>
+            <h2 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 24, fontWeight: 400, margin: '3px 0 0', color: '#FFF' }}>Indicadores de pessoas</h2>
             <div style={{ fontSize: 12, color: 'rgba(250,247,242,0.7)', marginTop: 3 }}>
               {fmtD(dataIni)} → {fmtD(dataFim)} · {setoresPermitidos ? `escopo: ${setoresPermitidos.length} setor(es)` : 'todos os setores'} · 🔒 agregado (LGPD, sem nomes)
             </div>

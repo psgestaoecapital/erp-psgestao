@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
 const DESTINO = '/dashboard/inteligencia'
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '#6B5D4F' }
+const C = { esp: 'var(--ps-estrutura)', off: 'var(--ps-fundo)', gold: 'var(--ps-destaque)', bd: 'var(--ps-borda)', m: 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)' }
 
 export default function IndustriaRaiz() {
   const router = useRouter()
@@ -19,7 +19,7 @@ export default function IndustriaRaiz() {
     <div style={{ background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(16px, 4vw, 48px)' }}>
       <div style={{ maxWidth: 560, margin: '8vh auto 0', display: 'grid', gap: 14, textAlign: 'center' }}>
         <div style={{ fontSize: 12, color: C.m }}>Indústria</div>
-        <h1 style={{ margin: 0, fontFamily: 'Georgia, serif', fontWeight: 400, fontSize: 'clamp(22px, 3.2vw, 30px)' }}>
+        <h1 style={{ margin: 0, fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontWeight: 400, fontSize: 'clamp(22px, 3.2vw, 30px)' }}>
           Abrindo a Inteligência da planta
         </h1>
         <p style={{ margin: 0, fontSize: 15, color: C.m, lineHeight: 1.5 }}>
@@ -29,7 +29,7 @@ export default function IndustriaRaiz() {
         <div>
           <Link
             href={DESTINO}
-            style={{ display: 'inline-block', font: 'inherit', fontSize: 14, fontWeight: 600, padding: '10px 18px', borderRadius: 10, border: `1px solid ${C.esp}`, background: C.esp, color: '#fff', textDecoration: 'none' }}
+            style={{ display: 'inline-block', font: 'inherit', fontSize: 14, fontWeight: 600, padding: '10px 18px', borderRadius: 10, border: `1px solid ${C.esp}`, background: C.esp, color: 'var(--ps-superficie)', textDecoration: 'none' }}
           >
             Ir para a Inteligência da planta
           </Link>

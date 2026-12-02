@@ -13,6 +13,7 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Check } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/health-score'
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
@@ -129,7 +130,7 @@ export default function HealthScorePage() {
             : (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 'var(--ps-fs-xs)', color: b.cor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{b.rot}</span>
-                <span style={{ minWidth: 46, textAlign: 'center', background: b.cor, color: 'white', fontWeight: 700, fontSize: 'var(--ps-fs-base)', borderRadius: 'var(--ps-raio-campo)', padding: '4px 8px' }}>{n1(c.score)}</span>
+                <span style={{ minWidth: 46, textAlign: 'center', background: b.cor, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-base)', borderRadius: 'var(--ps-raio-campo)', padding: '4px 8px' }}>{n1(c.score)}</span>
               </span>
             )}
           <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)' }}>{exp ? '▾' : '▸'}</span>
@@ -205,7 +206,7 @@ export default function HealthScorePage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>
                   <span>Soma dos pesos</span><AjudaCampo chave="pm.health_score.soma" rota={ROTA} />
-                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? '✓' : `(precisa ser 100%)`}</span>
+                  <span style={{ marginLeft: 8, color: ok100 ? GREEN : VERMELHO }}>{soma}% {ok100 ? <Check size={14} strokeWidth={2.5} style={{ verticalAlign: 'middle' }} /> : `(precisa ser 100%)`}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -294,6 +295,6 @@ export default function HealthScorePage() {
     </PaginaPremium>
   )
 }
-function btn(cor: string): CSSProperties { return { background: cor, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
+function btn(cor: string): CSSProperties { return { background: cor, color: 'var(--ps-contraste, var(--ps-fundo))', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '8px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
 function btnGhost(cor: string): CSSProperties { return { background: 'var(--ps-superficie)', color: cor, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' } }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }

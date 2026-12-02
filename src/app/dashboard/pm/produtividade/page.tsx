@@ -7,6 +7,7 @@
 // RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-*; a escala do heatmap sai dos tokens por color-mix (sem hex).
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import AjudaCampo from "@/components/ajuda/AjudaCampo";
 import { PaginaPremium } from "@/components/comum/PaginaPremium";
@@ -90,7 +91,7 @@ export default function ProdutividadePage() {
       if (!vivo) return;
       if (error) {
         console.error("produtividade: falha ao carregar utilização", error);
-        setErro("Não foi possível carregar a utilização. Tente novamente.");
+        setErro(erroAmigavel(error, "Não foi possível carregar a utilização. Tente de novo."));
         setCarregando(false);
         return;
       }

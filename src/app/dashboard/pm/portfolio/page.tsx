@@ -14,6 +14,13 @@ import { EstadoVazio } from '@/components/comum/EstadosTela'
 
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Data do banco (ISO/aaaa-mm-dd) na língua do usuário (dd/mm/aaaa). Sem parse por fuso: só reordena os campos da data
+// pura, para não cair no dia anterior. Devolve o original quando o formato não for reconhecido.
+const dataBR = (iso: string | null | undefined) => {
+  const s = (iso ?? '').trim(); if (!s) return ''
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s
+}
 
 type Arquivo = { url?: string | null; nome?: string | null }
 type Job = { id: string; titulo: string; tipo: string | null; valor_job: number | null; cliente_id: string | null; data_entrega: string | null; data_prazo: string | null; arquivos: Arquivo[] | null }
@@ -57,8 +64,8 @@ function Capa({ job }: { job: Job }) {
   return (
     <div style={{ ...wrap, background: `linear-gradient(${anguloJob(job.id)}deg, ${t.a}, ${t.b})` }}
       aria-label={`Entrega sem imagem anexada — capa gerada (${rotuloTipo(job.tipo)})`} title="Capa gerada — anexe a imagem da entrega no job para usá-la aqui">
-      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, color-mix(in srgb, white 20%, transparent), transparent 55%)' }} />
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', filter: 'drop-shadow(0 2px 10px color-mix(in srgb, black 28%, transparent))' }}>{iconeTipo(job.tipo)}</div>
+      <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(120% 90% at 82% 14%, color-mix(in srgb, var(--ps-contraste) 20%, transparent), transparent 55%)' }} />
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ps-contraste)', filter: 'drop-shadow(0 2px 10px color-mix(in srgb, var(--ps-texto) 28%, transparent))' }}>{iconeTipo(job.tipo)}</div>
       <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: t.a, background: t.ac, padding: '3px 8px', borderRadius: 999 }}>{rotuloTipo(job.tipo)}</span>
     </div>
   )
@@ -81,6 +88,7 @@ export default function PortfolioPage() {
 
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
   const filtrados = useMemo(() => fCli === 'todos' ? jobs : jobs.filter((j) => j.cliente_id === fCli), [jobs, fCli])
+  const totalValor = useMemo(() => filtrados.reduce((s, j) => s + (Number(j.valor_job) || 0), 0), [filtrados])
 
   const filtro = (
     <div className="inline-flex items-center" style={{ gap: 2 }}>
@@ -109,7 +117,7 @@ export default function PortfolioPage() {
           titulo="Nenhuma entrega publicada ainda"
           descricao="Publique um job na Pauta para ele aparecer aqui, com capa e cliente."
           acao={(
-            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+            <Link href="/dashboard/pm/pauta" className="inline-flex items-center" style={{ gap: 'var(--ps-space-2)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
               Abrir a Pauta
             </Link>
           )}
@@ -117,7 +125,7 @@ export default function PortfolioPage() {
       ) : (
         <>
           <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-1)', margin: '0 0 var(--ps-space-2)', fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
-            <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}</span>
+            <span>{filtrados.length} {filtrados.length === 1 ? 'entrega' : 'entregas'}{totalValor > 0 ? ` · ${brl(totalValor)}` : ''}</span>
             <AjudaCampo chave="pm.portfolio.contador" />
             <span className="inline-flex items-center" style={{ marginLeft: 'auto', gap: 'var(--ps-space-1)' }}>
               Prévia da entrega
@@ -133,7 +141,8 @@ export default function PortfolioPage() {
                 <div style={{ padding: '10px 12px' }}>
                   <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm)' }}>{j.titulo}</div>
                   <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)}{j.valor_job ? ` · ${brl(Number(j.valor_job))}` : ''}</div>
-                  {(j.data_entrega ?? j.data_prazo) && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>publicado {j.data_entrega ?? j.data_prazo}</div>}
+                  {j.data_entrega ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>entregue em {dataBR(j.data_entrega)}</div>
+                    : j.data_prazo ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>prazo {dataBR(j.data_prazo)}</div> : null}
                   <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-destaque)', fontWeight: 600, marginTop: 6, gap: 'var(--ps-space-1)' }}>Abrir job<ArrowRight size={14} strokeWidth={2} aria-hidden /></div>
                 </div>
               </Link>

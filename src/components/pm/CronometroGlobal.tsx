@@ -53,20 +53,20 @@ export function CronometroGlobal() {
   const pergunta = aberto ? perguntaBruta : null;
   if (!aberto && !msg) return null;
   return (
-    <div className="sticky top-0 z-30 relative flex items-center gap-3 bg-[#3D2314] px-3 py-1.5 text-white print:hidden" data-testid="cronometro-global">
-      <Timer size={15} className="shrink-0 text-[#C8941A]" />
+    <div className="sticky top-0 z-30 relative flex items-center gap-3 bg-[color:var(--ps-estrutura,#3D2314)] px-3 py-1.5 text-white print:hidden" data-testid="cronometro-global">
+      <Timer size={15} className="shrink-0 text-[color:var(--ps-destaque,#C8941A)]" />
       {aberto ? (
         <>
           <span className="font-mono text-[15px] tabular-nums" data-testid="cronometro-global-tempo">{relogio((agora - new Date(aberto.inicio_em).getTime()) / 1000)}</span>
           <Link href={jobId ? `/dashboard/pm/pauta?job=${jobId}` : "/dashboard/pm/pauta"} className="min-w-0 flex-1 truncate text-[12.5px] text-white/85 hover:underline" data-testid="cronometro-global-job">{(jobId && nome) || "job"}</Link>
-          <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#C8941A] px-2.5 py-1 text-[12px] font-medium text-[#3D2314]" data-testid="cronometro-global-parar"
+          <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[color:var(--ps-destaque,#C8941A)] px-2.5 py-1 text-[12px] font-medium text-[color:var(--ps-estrutura,#3D2314)]" data-testid="cronometro-global-parar"
             onClick={async () => { const r = await pararCronometro(aberto); setMsg(r.erro ? `Não foi possível parar: ${r.erro}` : `Parado — ${horasTexto(r.horas ?? 0)} apontadas.`); }}><Square size={12} fill="currentColor" /> Parar</button>
         </>
       ) : <span className="text-[12.5px]" data-testid="cronometro-global-msg">{msg}</span>}
       {aberto && pergunta && (
-        <div className="absolute left-0 right-0 top-full flex flex-wrap items-center gap-2 bg-[#C8941A] px-3 py-2 text-[12.5px] text-[#3D2314]" data-testid="cronometro-inatividade">
+        <div className="absolute left-0 right-0 top-full flex flex-wrap items-center gap-2 bg-[color:var(--ps-destaque,#C8941A)] px-3 py-2 text-[12.5px] text-[color:var(--ps-estrutura,#3D2314)]" data-testid="cronometro-inatividade">
           <span className="flex-1">{pergunta === "esquecido" ? "O cronômetro parece esquecido ligado." : "Você ainda está trabalhando neste job?"}</span>
-          {pergunta === "inativo" && <button type="button" className="rounded-md bg-[#3D2314] px-2.5 py-1 text-white" data-testid="cronometro-inatividade-continuar" onClick={() => { ultima.current = Date.now(); setPergunta(null); }}>Sim, continuar</button>}
+          {pergunta === "inativo" && <button type="button" className="rounded-md bg-[color:var(--ps-estrutura,#3D2314)] px-2.5 py-1 text-white" data-testid="cronometro-inatividade-continuar" onClick={() => { ultima.current = Date.now(); setPergunta(null); }}>Sim, continuar</button>}
           <button type="button" className="rounded-md bg-white px-2.5 py-1" data-testid="cronometro-inatividade-cortar"
             onClick={async () => { const r = await pararCronometro(aberto, fimDoCorte(aberto.inicio_em, ultima.current)); setPergunta(null); setMsg(r.erro ? `Não foi possível parar: ${r.erro}` : `Parado no último sinal de atividade — ${horasTexto(r.horas ?? 0)} apontadas.`); }}>Parar no último sinal</button>
         </div>

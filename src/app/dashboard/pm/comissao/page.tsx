@@ -31,12 +31,12 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 
 // Selo de status: fg = token, fundo = tinta suave rgba (nunca hex solto).
 const STATUS: Record<string, { l: string; fg: string; bg: string }> = {
-  prevista: { l: 'Prevista', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
-  a_pagar: { l: 'A pagar', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  paga: { l: 'Paga', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  prevista: { l: 'Prevista', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' },
+  a_pagar: { l: 'A pagar', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  paga: { l: 'Paga', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
-const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'rgba(107,93,80,0.12)' }
+const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' }
 const compL = (d: string | null) => { if (!d) return '—'; const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
 // competência <input type=month> usa 'YYYY-MM'; o banco guarda uma date (1º dia do mês)
 const toMonth = (d: string | null) => (d ? d.slice(0, 7) : '')
@@ -316,12 +316,12 @@ function Campo({ label, ajuda, children, flex }: { label: string; ajuda: string;
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: TEXTO, ...style }}>{children}</td> }
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
-const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
-const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }

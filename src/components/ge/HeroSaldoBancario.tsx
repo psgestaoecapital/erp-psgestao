@@ -10,18 +10,22 @@ import { saldosPorConta, rotuloDataSaldo, type ContaSaldo } from '@/lib/financei
 // FIN-R1 · SALDO BANCÁRIO LIDO, NÃO CALCULADO (veredito da sonda #1156).
 // Fonte única: fn_saldos_empresa — classifica banco × caixa × cartão × controle e
 // devolve o saldo LIDO do extrato quando existe. saldo_atual saiu da tela.
+// RD-106: cor só por token PS. Mantém o hex original como fallback dentro de var().
+// Soft = tinta clara do token sobre a superfície (color-mix); cinza/linha = estrutura sobre transparente.
+const estruturaAlfa = (pct: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${pct}%, transparent)`
 const COLORS = {
-  espresso: '#3D2314',
-  offWhite: '#FAF7F2',
-  dourado: '#C8941A',
-  douradoSoft: '#FFF8E7',
-  verde: '#3B6D11',
-  verdeSoft: '#EEF6E6',
-  ambar: '#A87810',
-  ambarSoft: '#FFF8EC',
-  vermelho: '#A32D2D',
-  cinza: 'rgba(61,35,20,0.45)',
-  linha: 'rgba(61,35,20,0.12)',
+  espresso: 'var(--ps-estrutura, #3D2314)',
+  offWhite: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 3%, var(--ps-superficie, #FFFFFF))',
+  dourado: 'var(--ps-destaque, #C8941A)',
+  douradoSoft: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 10%, var(--ps-superficie, #FFFFFF))',
+  verde: 'var(--ps-verde, #3B6D11)',
+  verdeSoft: 'color-mix(in srgb, var(--ps-verde, #3B6D11) 12%, var(--ps-superficie, #FFFFFF))',
+  ambar: 'var(--ps-amarelo, #A87810)',
+  ambarSoft: 'color-mix(in srgb, var(--ps-amarelo, #A87810) 12%, var(--ps-superficie, #FFFFFF))',
+  ambarBorda: 'color-mix(in srgb, var(--ps-amarelo, #A87810) 30%, var(--ps-superficie, #FFFFFF))',
+  vermelho: 'var(--ps-vermelho, #A32D2D)',
+  cinza: estruturaAlfa(45),
+  linha: estruturaAlfa(12),
 }
 
 type Bloco = { total: number; contas?: number; contas_sem_leitura?: number; lido_em?: string | null; origem?: string | null }
@@ -126,7 +130,7 @@ export default function HeroSaldoBancario({ companyId }: { companyId: string }) 
           {origem === 'lido' && porConta.linhas.length > 1 && (
             <div data-testid="saldo-por-conta" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
               {porConta.linhas.map((l) => (
-                <div key={l.id} data-testid="saldo-conta" style={{ background: '#FFFFFF', border: `1px solid ${COLORS.linha}`, borderRadius: 10, padding: '8px 12px' }}>
+                <div key={l.id} data-testid="saldo-conta" style={{ background: 'var(--ps-superficie, #FFFFFF)', border: `1px solid ${COLORS.linha}`, borderRadius: 10, padding: '8px 12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 13, fontWeight: 700, color: COLORS.espresso }}>
                       {l.nome}{l.banco && !l.nome.toLowerCase().includes(l.banco.toLowerCase()) ? <span style={{ fontWeight: 400, color: COLORS.cinza }}> · {l.banco}</span> : null}
@@ -146,7 +150,7 @@ export default function HeroSaldoBancario({ companyId }: { companyId: string }) 
                   </div>
                 </div>
               ))}
-              <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600, marginTop: 4 }}>Total das contas</div>
+              <div style={{ fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600, marginTop: 4 }}>Total das contas</div>
             </div>
           )}
           <div style={{ fontSize: 32, fontWeight: 700, color: negativo ? COLORS.vermelho : COLORS.espresso, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
@@ -166,7 +170,7 @@ export default function HeroSaldoBancario({ companyId }: { companyId: string }) 
         </div>
 
         {/* Gerencial */}
-        <div style={{ ...cardTopo, background: '#FFFFFF' }}>
+        <div style={{ ...cardTopo, background: 'var(--ps-superficie, #FFFFFF)' }}>
           <div style={rotulo}>📊 Saldo gerencial</div>
           <div style={{ fontSize: 32, fontWeight: 700, color: (d.gerencial.total < 0) ? COLORS.vermelho : COLORS.espresso, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
             {fmt(d.gerencial.total)}
@@ -185,12 +189,12 @@ export default function HeroSaldoBancario({ companyId }: { companyId: string }) 
         <button
           type="button"
           onClick={() => router.push('/dashboard/financeiro/conciliacao/inbox')}
-          style={{ width: '100%', textAlign: 'left', marginTop: 12, padding: '12px 16px', background: COLORS.ambarSoft, border: `1px solid #F0DCB0`, borderRadius: 12, cursor: 'pointer', font: 'inherit' }}
+          style={{ width: '100%', textAlign: 'left', marginTop: 12, padding: '12px 16px', background: COLORS.ambarSoft, border: `1px solid ${COLORS.ambarBorda}`, borderRadius: 12, cursor: 'pointer', font: 'inherit' }}
         >
           <div style={{ fontSize: 13, fontWeight: 700, color: COLORS.ambar }}>
             ⚠️ Diferença banco × sistema: {fmt(d.diferenca.valor)}
           </div>
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.7)', marginTop: 3 }}>
+          <div style={{ fontSize: 12, color: estruturaAlfa(70), marginTop: 3 }}>
             {d.diferenca.movimentos_pendentes} movimento{d.diferenca.movimentos_pendentes === 1 ? '' : 's'} a conciliar
             {d.diferenca.ultima_conciliacao ? ` · última conciliação ${new Date(d.diferenca.ultima_conciliacao + 'T00:00:00').toLocaleDateString('pt-BR')}` : ''}
             {'  ·  Conciliar agora →'}
@@ -203,12 +207,12 @@ export default function HeroSaldoBancario({ companyId }: { companyId: string }) 
         <button
           type="button"
           onClick={() => router.push('/dashboard/financeiro/pagar')}
-          style={{ width: '100%', textAlign: 'left', marginTop: 12, padding: '12px 16px', background: '#F6F1E7', border: `1px solid ${COLORS.linha}`, borderRadius: 12, cursor: 'pointer', font: 'inherit' }}
+          style={{ width: '100%', textAlign: 'left', marginTop: 12, padding: '12px 16px', background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 6%, var(--ps-superficie, #FFFFFF))', border: `1px solid ${COLORS.linha}`, borderRadius: 12, cursor: 'pointer', font: 'inherit' }}
         >
           <div style={{ fontSize: 13, fontWeight: 700, color: COLORS.espresso }}>
             📌 {d.sem_conta.n_titulos} título{d.sem_conta.n_titulos === 1 ? '' : 's'} baixado{d.sem_conta.n_titulos === 1 ? '' : 's'} sem conta — {fmt(Math.abs(d.sem_conta.valor))}
           </div>
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.7)', marginTop: 3 }}>
+          <div style={{ fontSize: 12, color: estruturaAlfa(70), marginTop: 3 }}>
             Não entram no saldo de nenhuma conta. Atribua a conta na baixa para eles contarem. Ver títulos →
           </div>
         </button>
@@ -269,8 +273,8 @@ function SaldoComposicaoModal({ companyId, onClose }: { companyId: string; onClo
   }, [companyId])
   const algumaDiverge = !!c?.contas?.some((x) => x.data_diverge_do_calculo && x.saldo_inicial > 0)
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, width: 'min(620px,100%)', maxHeight: '90vh', overflowY: 'auto', color: COLORS.espresso }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', zIndex: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 14, padding: 20, width: 'min(620px,100%)', maxHeight: '90vh', overflowY: 'auto', color: COLORS.espresso }}>
         <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 2 }}>Como o saldo é composto</div>
         <div style={{ fontSize: 12.5, color: COLORS.cinza, marginBottom: 14 }}>Por conta: saldo inicial (na data dele) + recebido − pago + transferências recebidas − transferências enviadas = saldo. É assim que o número do topo é calculado.</div>
         {loading ? <div style={{ fontSize: 13, color: COLORS.cinza }}>Carregando…</div>
@@ -278,7 +282,7 @@ function SaldoComposicaoModal({ companyId, onClose }: { companyId: string; onClo
           : (
             <>
               {algumaDiverge && (
-                <div style={{ background: COLORS.ambarSoft, border: `1px solid #F0DCB0`, borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 12.5, color: COLORS.ambar, lineHeight: 1.5 }}>
+                <div style={{ background: COLORS.ambarSoft, border: `1px solid ${COLORS.ambarBorda}`, borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 12.5, color: COLORS.ambar, lineHeight: 1.5 }}>
                   ⚠️ O cálculo de hoje usa a data <b>{dBR(c.data_efetiva_calculo_atual)}</b> para <b>todas</b> as contas (a mais antiga). As contas marcadas 🔶 têm data própria diferente — os recebimentos entre uma data e outra entram em duplicidade. É o que faz o saldo não bater.
                 </div>
               )}
@@ -289,7 +293,7 @@ function SaldoComposicaoModal({ companyId, onClose }: { companyId: string; onClo
                       {a.nome}
                       {a.data_diverge_do_calculo && a.saldo_inicial > 0 && <span title="data própria diferente da usada no cálculo" style={{ fontSize: 11 }}>🔶</span>}
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'rgba(61,35,20,0.85)', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: 12.5, color: estruturaAlfa(85), marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
                       {fmt(a.saldo_inicial)} <span style={{ color: COLORS.cinza }}>em {dBR(a.data_saldo_inicial)}</span>
                       {' · '}<span style={{ color: COLORS.verde }}>+ {fmt(a.recebido)} recebido</span>
                       {' · '}<span style={{ color: COLORS.vermelho }}>− {fmt(a.pago)} pago</span>
@@ -353,7 +357,7 @@ function SaldoComposicaoModal({ companyId, onClose }: { companyId: string; onClo
             </>
           )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-          <button onClick={onClose} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: COLORS.espresso, color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Fechar</button>
+          <button onClick={onClose} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: COLORS.espresso, color: 'var(--ps-superficie, #FFFFFF)', fontWeight: 700, cursor: 'pointer' }}>Fechar</button>
         </div>
       </div>
     </div>
@@ -367,13 +371,13 @@ const cardTopo: React.CSSProperties = {
   padding: '18px 22px',
 }
 const cardMini: React.CSSProperties = {
-  background: '#FFFFFF',
+  background: 'var(--ps-superficie, #FFFFFF)',
   border: `0.5px solid ${COLORS.linha}`,
   borderRadius: 12,
   padding: '14px 16px',
 }
 const rotulo: React.CSSProperties = {
-  fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600, marginBottom: 8,
+  fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600, marginBottom: 8,
 }
 const rotuloMini: React.CSSProperties = { ...rotulo, marginBottom: 6 }
 const valorMini: React.CSSProperties = {

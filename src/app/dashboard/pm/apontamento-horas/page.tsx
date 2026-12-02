@@ -439,7 +439,7 @@ export default function ApontamentoHorasPage() {
           <button type="button" disabled={busy} onClick={() => setExcluirAlvo(null)}
             style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
           <button type="button" disabled={busy} onClick={() => void confirmarExcluir()} data-testid="apont-excluir-confirmar"
-            style={{ border: 'none', background: RED, color: '#fff', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir lançamento</button>
+            style={{ border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir lançamento</button>
         </>}
       >
         <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
@@ -462,10 +462,10 @@ function Th({ children }: { children?: React.ReactNode }) { return <th style={{ 
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESTRUT, ...style }}>{children}</td> }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: SURF, color: ESTRUT }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
-const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESTRUT, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', minHeight: 40 }
 const btnDel: CSSProperties = { border: `1px solid ${BORDA}`, color: RED, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
 // "?" (RD-95) nas colunas da tabela: rótulo + AjudaCampo lado a lado no cabeçalho.
 const THWRAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }

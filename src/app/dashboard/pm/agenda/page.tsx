@@ -5,5 +5,7 @@
 import { AgendaComercialView } from '@/components/agenda/AgendaComercialView'
 
 export default function AgendaComercialPage() {
-  return <AgendaComercialView />
+  // P&M lê o fluxo lead→tarefa ('comercial') e as reuniões criadas aqui ('pm') juntos; reunião nova grava 'pm'
+  // (requisito c301e811). O Hub de Projetos segue só 'comercial' (default do componente). Não mexe em linhas existentes.
+  return <AgendaComercialView origens={['comercial', 'pm']} origemCriar="pm" />
 }

@@ -51,7 +51,12 @@ type Evento = { id: string; tipo: string; descricao: string | null; data_evento:
 type Reserva = { id: string; cliente_nome: string | null; valor_sinal: number | null; reservado_ate: string | null; situacao: string; receber_id: string | null }
 type Venda = { id: string; cliente_nome: string | null; valor_venda: number | null; desconto_embutido_troca: number | null; valor_entrada: number | null; valor_financiado: number | null; banco_nome: string | null; retorno_banco: number | null; situacao: string }
 // #9787 · visão por-veículo das notas fiscais (motor da revenda) — hoje a nota liga pelo veic_venda.nfe_id
-type Nota = { id: string; numero: string | null; serie: string | null; status: string | null; natureza_operacao: string | null; valor_total: number | null; danfe_url: string | null; xml_url: string | null; modelo: string | null }
+type Nota = { id: string; numero: string | null; serie: string | null; status: string | null; natureza_operacao: string | null; valor_total: number | null; danfe_url: string | null; xml_url: string | null; modelo: string | null; ambiente: string | null; data_emissao: string | null; itens: { cfop?: string | null }[] | null }
+// CFOP da nota = CFOP do 1º item (erp_nfe_emitidas.itens é jsonb; não há coluna cfop). Conferência rápida sem abrir o XML.
+const cfopDaNota = (n: Nota): string | null => { const it = Array.isArray(n.itens) ? n.itens.find((x) => x?.cfop) : null; return it?.cfop ?? null }
+const SELECT_NFE_VEIC = 'id,numero,serie,status,natureza_operacao,valor_total,danfe_url,xml_url,modelo,ambiente,data_emissao,itens'
+// origem_tipo das notas de ENTRADA/DEVOLUÇÃO do veículo (ligadas por origem_id = veículo). A venda liga por veic_venda.nfe_id.
+const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno']
 // #bug NFS-e · nota de serviço (intermediação) deste veículo — ligada por origem_tipo/origem_id em erp_nfse_emitidas
 type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null }
 // Onda 1 · composição real do negócio (fn_veic_venda_composicao). As duas margens, badge de incerteza honesto.
@@ -127,17 +132,19 @@ function Inner() {
     setPrecoHist((ph as { preco_venda: number | null; preco_minimo: number | null; criado_em: string }[]) ?? [])
     setReserva(((rs.data as Reserva[]) ?? [])[0] ?? null)
     setVenda(((vs.data as Venda[]) ?? [])[0] ?? null)
-    // #9787 · notas fiscais DESTE veículo (visão por-veículo). Hoje a nota liga pelo veic_venda.nfe_id;
-    // quando o motor de entrada chegar, as notas de entrada entram pela mesma lista.
+    // #9787 / complemento · notas fiscais DESTE veículo (TODOS os tipos): a VENDA liga por veic_venda.nfe_id; a ENTRADA,
+    // a DEVOLUÇÃO ao consignante e demais ligam por origem_tipo/origem_id (origem_id = veículo). Mescla as duas fontes.
     const { data: vendasNfe } = await supabase.from('veic_venda').select('nfe_id').eq('veiculo_id', id).is('deleted_at', null).not('nfe_id', 'is', null)
     const nfeIds = Array.from(new Set(((vendasNfe as { nfe_id: string | null }[]) ?? []).map((x) => x.nfe_id).filter((x): x is string => !!x)))
-    if (nfeIds.length > 0) {
-      const { data: nf } = await supabase.from('erp_nfe_emitidas')
-        .select('id,numero,serie,status,natureza_operacao,valor_total,danfe_url,xml_url,modelo').in('id', nfeIds)
-      setNotas((nf as Nota[]) ?? [])
-    } else {
-      setNotas([])
-    }
+    const [porVenda, porOrigem] = await Promise.all([
+      nfeIds.length > 0
+        ? supabase.from('erp_nfe_emitidas').select(SELECT_NFE_VEIC).in('id', nfeIds)
+        : Promise.resolve({ data: [] as Nota[] }),
+      supabase.from('erp_nfe_emitidas').select(SELECT_NFE_VEIC).eq('origem_id', id).in('origem_tipo', ORIGENS_NFE_VEICULO),
+    ])
+    const porId = new Map<string, Nota>()
+    for (const n of [...((porVenda.data as Nota[]) ?? []), ...((porOrigem.data as Nota[]) ?? [])]) porId.set(n.id, n)
+    setNotas(Array.from(porId.values()).sort((a, b) => (b.data_emissao ?? '').localeCompare(a.data_emissao ?? '')))
     // #bug NFS-e · notas de serviço (intermediação) deste veículo — ligadas por origem_tipo/origem_id (RLS escopa a empresa)
     const { data: nfseRows } = await supabase.from('erp_nfse_emitidas')
       .select('id,numero,status,valor_servicos,data_emissao,pdf_url,xml_url,codigo_verificacao')
@@ -258,11 +265,13 @@ function Inner() {
   // #9787 · emite a NF-e de ENTRADA (transmite) pelo fluxo normal — igual à venda. Sem gate: o ambiente fiscal
   // configurado (homologação × produção) é o que define se a nota vale; teste primeiro em homologação.
   const [emitEntBusy, setEmitEntBusy] = useState(false)
+  // #entrada-fix · confirmação em MODAL PRÓPRIO (RD-96). window.confirm/alert nativo trava o renderer (congela o clique
+  // e não emite) — trocado por um modal com AjudaCampo "?" e botões Cancelar/Confirmar.
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; texto: string; rotulo: string; acao: () => void } | null>(null)
   async function emitirEntradaAutorizada() {
     if (!v) return
     const operacao = OP_ENTRADA_POR_ORIGEM[v.origem ?? '']
     if (!operacao) return
-    if (!window.confirm('Emitir a NF-e de ENTRADA? Isso TRANSMITE a nota no ambiente fiscal configurado — teste primeiro em homologação. Confirmar?')) return
     setErro(null); setMsg(null); setEmitEntBusy(true)
     try {
       const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, entradaVeiculoId: id, operacaoEntrada: operacao, apenasPrevia: false }) })
@@ -280,7 +289,6 @@ function Inner() {
   const [retBusy, setRetBusy] = useState(false)
   async function devolverAoConsignante() {
     if (!v) return
-    if (!window.confirm('Emitir a NF-e de DEVOLUÇÃO ao consignante? Isso TRANSMITE a nota no ambiente fiscal configurado — teste primeiro em homologação. Confirmar?')) return
     setErro(null); setMsg(null); setRetBusy(true)
     try {
       const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, consignacaoRetornoVeiculoId: id, apenasPrevia: false }) })
@@ -479,8 +487,11 @@ function Inner() {
             <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, borderTop: i ? `1px solid ${C.cream}` : 'none', padding: '8px 0' }}>
               <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: bgSt, color: corSt, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
               <span style={{ fontFamily: 'monospace' }}>{n.modelo === '65' ? 'NFC-e' : 'NF-e'}{n.numero ? ` nº ${n.numero}` : ''}{n.serie ? `/${n.serie}` : ''}</span>
+              {n.ambiente && <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: C.cream, color: n.ambiente === 'producao' ? C.esp : C.espM, fontWeight: 600 }}>{n.ambiente === 'producao' ? 'Produção' : 'Homologação'}</span>}
               {n.natureza_operacao && <span style={{ color: C.espM }}>{n.natureza_operacao}</span>}
+              {cfopDaNota(n) && <span style={{ color: C.espM, fontFamily: 'monospace' }}>CFOP {cfopDaNota(n)}</span>}
               {n.valor_total != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_total)}</span>}
+              {n.data_emissao && <span style={{ color: C.espL, fontSize: 12 }}>{new Date(n.data_emissao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>}
               <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10 }}>
                 {n.danfe_url && <a href={n.danfe_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>ver DANFE</a>}
                 {n.xml_url && <a href={n.xml_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>XML</a>}
@@ -501,7 +512,7 @@ function Inner() {
               {previaEnt?.loading ? 'Montando…' : 'Prévia da nota de entrada'}
             </button>
             {/* #9787 · emissão autorizada (transmite). Gated no perfil fiscal (emite_nfe_autorizada) — a rota bloqueia com mensagem se a operação não estiver liberada. */}
-            <button onClick={() => void emitirEntradaAutorizada()} disabled={emitEntBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: emitEntBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: emitEntBusy ? 'wait' : 'pointer' }}>
+            <button onClick={() => setConfirmacao({ titulo: 'Emitir NF-e de entrada', rotulo: 'Emitir', texto: 'Isso TRANSMITE a NF-e de ENTRADA no ambiente fiscal configurado (homologação ou produção). Teste primeiro em homologação. Deseja emitir agora?', acao: () => void emitirEntradaAutorizada() })} disabled={emitEntBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: emitEntBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: emitEntBusy ? 'wait' : 'pointer' }}>
               {emitEntBusy ? 'Emitindo…' : 'Emitir NF-e de entrada'}
             </button>
           </div>
@@ -515,7 +526,7 @@ function Inner() {
           <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
             Emite a NF-e de <b>saída</b> (devolução) do veículo não vendido ao consignante. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_retorno</code>); o valor espelha a aquisição (entrada em consignação). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
           </div>
-          <button onClick={() => void devolverAoConsignante()} disabled={retBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: retBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: retBusy ? 'wait' : 'pointer' }}>
+          <button onClick={() => setConfirmacao({ titulo: 'Devolver ao consignante', rotulo: 'Emitir devolução', texto: 'Isso TRANSMITE a NF-e de DEVOLUÇÃO (saída) ao consignante no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void devolverAoConsignante() })} disabled={retBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: retBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: retBusy ? 'wait' : 'pointer' }}>
             {retBusy ? 'Emitindo…' : 'Devolver ao consignante (NF-e)'}
           </button>
         </Bloco>
@@ -626,6 +637,17 @@ function Inner() {
         </Modal>
       )}
 
+      {confirmacao && (
+        <Modal titulo={confirmacao.titulo} onClose={() => setConfirmacao(null)} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div>{confirmacao.texto}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setConfirmacao(null)} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => { const a = confirmacao.acao; setConfirmacao(null); a() }} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer' }}>{confirmacao.rotulo}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {lancarPagar && <LancarPagarModal custo={lancarPagar} onClose={() => setLancarPagar(null)} onSaved={(venc) => { setLancarPagar(null); setMsg(`Conta a pagar lançada (vencimento ${brDate(venc)}).`); void carregar() }} onErro={setErro} />}
       {modal === 'reserva' && v && <ReservaModal companyId={v.company_id} veiculoId={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg('Veículo reservado.'); void carregar() }} onErro={setErro} />}
       {modal === 'venda' && v && <VendaModal companyId={v.company_id} veiculoId={id} custoTotal={custoAcumulado} margemAlvo={margem} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMsg('Venda registrada.'); void carregar() }} onErro={setErro} />}

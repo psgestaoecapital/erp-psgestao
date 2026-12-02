@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Smartphone, BarChart3, AlertTriangle, Lightbulb, CheckCircle2 } from 'lucide-react'
 import {
   calcularModelo, estadoPadrao, exclusaoPadrao, gruposProduto, resumo, venAnalise,
   type BaseV5, type DevFiltro, type EstadoV5, type GrupoProduto, type ModeloV5,
@@ -466,7 +467,9 @@ export default function MeuPainelV6() {
                   <AjudaCampo chave="com.painel.datas" rota={ROTA} />
                 </span>
               )}
-              {/* Vendedores — multi-seleção (CEO 13/11): marcar vários, com Marcar/Desmarcar todos. */}
+              {/* Vendedores — multi-seleção (CEO 13/11). Escondido quando o vendedor tem um único código (nada a escolher);
+                  supervisor com equipe continua vendo o seletor com a equipe dele. */}
+              {!(base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1) && (
               <span style={{ ...pill, position: 'relative' }}>
                 Vendedores:
                 {(() => {
@@ -508,6 +511,7 @@ export default function MeuPainelV6() {
                 })()}
                 <AjudaCampo chave="com.painel.equipe" rota={ROTA} />
               </span>
+              )}
               <span style={pill}>
                 Linha:
                 <select aria-label="Linha" value={String(estado?.lin ?? 'todas')} onChange={(e) => setLin(e.target.value === 'todas' ? 'todas' : Number(e.target.value))} style={selCompact} disabled={!base}>
@@ -532,7 +536,7 @@ export default function MeuPainelV6() {
             <span style={pill}>
               <a href="/dashboard/comercial/instalar-app" aria-label="Abrir o painel no celular"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', minHeight: 32, borderRadius: 999, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, fontSize: 13, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                📱 No celular
+                <Smartphone size={14} aria-hidden /> No celular
               </a>
               <AjudaCampo chave="com.painel.app_celular" rota={ROTA} />
             </span>
@@ -554,7 +558,7 @@ export default function MeuPainelV6() {
 
         {/* Abas na mesma barra, logo abaixo, altura menor; rolam de lado no celular. */}
         <nav aria-label="Abas" style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
-          {ABAS.map((a) => (
+          {ABAS.filter((a) => !(a.k === 'vendedores' && base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1)).map((a) => (
             <button key={a.k} type="button" onClick={() => setAba(a.k)} aria-current={aba === a.k ? 'page' : undefined}
               style={{ flex: '0 0 auto', padding: '6px 10px', minHeight: 34, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
                 borderBottom: `2px solid ${aba === a.k ? C.gold : 'transparent'}`, color: aba === a.k ? C.esp : C.m, fontWeight: aba === a.k ? 700 : 500, whiteSpace: 'nowrap' }}>
@@ -571,11 +575,14 @@ export default function MeuPainelV6() {
       )}
 
       {aba === 'geral' && (<>
-      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Como a {nomeEmpresa} está vendendo</h2>
+      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>{base?.modo === 'vendedor' ? 'Como você está vendendo' : `Como a ${nomeEmpresa} está vendendo`}</h2>
+      {base?.modo === 'vendedor' && (base?.ven?.length ?? 0) === 1 && base?.ven?.[0] && (
+        <div style={{ fontSize: 13, color: C.m, margin: '-4px 0 10px' }}>Vendedor: <strong style={{ color: C.esp }}>{base.ven[0][1] || base.ven[0][0]}</strong>{base.ven[0][0] ? ` (${base.ven[0][0]})` : ''}</div>
+      )}
 
       {modelo && semVendas && (
         <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: '36px 24px', textAlign: 'center', color: C.m }}>
-          <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 10 }} aria-hidden>📊</div>
+          <div style={{ lineHeight: 1, marginBottom: 10, color: C.m }} aria-hidden><BarChart3 size={40} strokeWidth={1.5} /></div>
           <div style={{ fontSize: 16, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Nenhuma venda neste período</div>
           <div style={{ fontSize: 14, lineHeight: 1.5, maxWidth: 460, margin: '0 auto 18px' }}>
             Não encontramos vendas{base ? ` entre ${dataBR(base.de)} e ${dataBR(base.ate)}` : ' no período'}{(estado && estado.ven !== 'todos') || (estado && estado.lin !== 'todas') || nFora ? ', com os filtros atuais' : ''}. Amplie o período ou limpe os filtros para ver o histórico de vendas.
@@ -622,9 +629,9 @@ export default function MeuPainelV6() {
           <div style={{ background: C.esp, color: C.off, borderRadius: 12, padding: 16, marginBottom: 16 }}>
             <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4, color: C.gold2 }}>Diagnóstico do período<AjudaCampo chave="com.painel.visao" rota={ROTA} /></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
-              {([['⚠️ Riscos', diagnostico.riscos], ['💡 Oportunidades', diagnostico.oport], ['✅ Ações', diagnostico.acoes]] as [string, string[]][]).map(([titulo, itens]) => (
+              {([[AlertTriangle, 'Riscos', diagnostico.riscos], [Lightbulb, 'Oportunidades', diagnostico.oport], [CheckCircle2, 'Ações', diagnostico.acoes]] as [typeof AlertTriangle, string, string[]][]).map(([Icone, titulo, itens]) => (
                 <div key={titulo}>
-                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2 }}>{titulo}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2, display: 'flex', alignItems: 'center', gap: 4 }}><Icone size={14} aria-hidden />{titulo}</div>
                   {itens.length ? (
                     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.5 }}>
                       {itens.map((t, i) => <li key={i}>{t}</li>)}
@@ -639,7 +646,7 @@ export default function MeuPainelV6() {
             {/* Do que vive a empresa: donut com alternância faturamento/volume */}
             <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Do que vive a {nomeEmpresa}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{base?.modo === 'vendedor' ? 'Do que vivem as suas vendas' : `Do que vive a ${nomeEmpresa}`}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
                 {vendePorPeso && (
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(['val', 'kg'] as const).map((m) => (
