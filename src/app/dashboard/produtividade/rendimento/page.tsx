@@ -16,8 +16,10 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 
 const ROTA = '/dashboard/produtividade/rendimento'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', RED = '#B42318', REDBG = '#FCEBEB', AMBER = '#92400E', AMBERBG = '#FEF6E7'
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
+const ESP = 'var(--ps-estrutura, #3D2314)', BG = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))', GOLD = 'var(--ps-destaque, #C8941A)', LINE = 'var(--ps-borda, #E7DECF)', MUT = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)'
+const GREEN = 'var(--ps-verde, #166534)', RED = 'var(--ps-vermelho, #B42318)', REDBG = 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))', AMBER = 'var(--ps-amarelo, #92400E)', AMBERBG = 'color-mix(in srgb, var(--ps-amarelo, #92400E) 10%, var(--ps-superficie))'
+const WHITE = 'var(--ps-superficie, #FFFFFF)', CREAM = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 5%, var(--ps-superficie))', REDLINE = 'color-mix(in srgb, var(--ps-vermelho, #B42318) 25%, var(--ps-superficie))', GREENBG = 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -38,8 +40,8 @@ type MixResp = { ok?: boolean; erro?: string; cortes?: Corte[]; origens?: Origem
 type SugOrigem = { origem_produto_id: string; origem_codigo: string | null; origem_nome: string | null; corte_codigo: string | null; corte_nome: string | null; dias: number; pct_atual: number | null; resultado: string; pct_sugerido: number | null; r2: number | null }
 type SugCorte = { corte_produto_id: string; corte_codigo: string | null; corte_nome: string | null; n_origens: number; status: string; origens: SugOrigem[] }
 
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP }
+const card: React.CSSProperties = { background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: WHITE, color: ESP }
 const lab: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block', marginBottom: 3 }
 const th: React.CSSProperties = { textAlign: 'right', fontSize: 11.5, color: MUT, fontWeight: 600, padding: '7px 9px', whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { textAlign: 'right', fontSize: 13, color: ESP, padding: '8px 9px', borderTop: `0.5px solid ${LINE}`, whiteSpace: 'nowrap' }
@@ -138,7 +140,7 @@ export default function RendimentoPage() {
             <h1 style={{ fontSize: 22, fontWeight: 800, color: ESP, margin: '2px 0 0' }}>Rendimento por origem e por corte</h1>
             <div style={{ fontSize: 13, color: MUT, marginTop: 2 }}>O esperado de cada corte sai do mix de entrada que de fato aconteceu; o real é um número só.</div>
           </div>
-          <Link href="/dashboard/produtividade/mapa" style={{ fontSize: 12.5, color: ESP, textDecoration: 'none', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', background: '#fff' }}>Adicionar origens/cortes no Mapa →</Link>
+          <Link href="/dashboard/produtividade/mapa" style={{ fontSize: 12.5, color: ESP, textDecoration: 'none', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', background: WHITE }}>Adicionar origens/cortes no Mapa →</Link>
         </div>
 
         {/* Filtros */}
@@ -162,7 +164,7 @@ export default function RendimentoPage() {
             <input type="date" value={fim} min={ini} onChange={(e) => setFim(e.target.value)} style={inp} data-testid="rend-ate" />
           </label>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <button type="button" onClick={() => setSugAberto(true)} data-testid="rend-sugerir" style={{ background: GOLD, color: '#fff', fontWeight: 700, fontSize: 12.5, padding: '8px 13px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>Sugerir pelo histórico</button>
+            <button type="button" onClick={() => setSugAberto(true)} data-testid="rend-sugerir" style={{ background: GOLD, color: WHITE, fontWeight: 700, fontSize: 12.5, padding: '8px 13px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>Sugerir pelo histórico</button>
             <Aj k="prod.rendimento.sugerir" />
           </span>
           {totalRs != null && (
@@ -173,14 +175,14 @@ export default function RendimentoPage() {
           )}
         </div>
 
-        {erro && <div style={{ ...card, marginTop: 14, background: REDBG, borderColor: '#F3C7C2', color: RED }}>{erro}</div>}
+        {erro && <div style={{ ...card, marginTop: 14, background: REDBG, borderColor: REDLINE, color: RED }}>{erro}</div>}
         {carregando && <div style={{ color: MUT, marginTop: 16, fontSize: 13 }}>Carregando rendimento…</div>}
 
         {!carregando && data && cortes.length === 0 && origens.length === 0 && (
           <div style={{ ...card, marginTop: 14, textAlign: 'center', padding: '34px 16px' }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Nenhuma origem e corte cadastrados nesta planta</div>
             <div style={{ fontSize: 13, color: MUT, margin: '8px auto 16px', maxWidth: 480 }}>Monte as ligações origem→corte na raia do Mapa do fluxo, ou use “Sugerir pelo histórico” para partir do que o sistema vinculado já registrou.</div>
-            <Link href="/dashboard/produtividade/mapa" style={{ display: 'inline-block', background: GOLD, color: '#fff', fontWeight: 700, fontSize: 13, padding: '9px 16px', borderRadius: 8, textDecoration: 'none' }}>Abrir o Mapa do fluxo</Link>
+            <Link href="/dashboard/produtividade/mapa" style={{ display: 'inline-block', background: GOLD, color: WHITE, fontWeight: 700, fontSize: 13, padding: '9px 16px', borderRadius: 8, textDecoration: 'none' }}>Abrir o Mapa do fluxo</Link>
           </div>
         )}
 
@@ -195,8 +197,8 @@ export default function RendimentoPage() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ borderCollapse: 'collapse', minWidth: 640 }}>
                   <thead>
-                    <tr style={{ background: '#FBF8F3' }}>
-                      <th style={{ ...th, textAlign: 'left', position: 'sticky', left: 0, background: '#FBF8F3' }}>Origem \ Corte <Aj k="prod.rendimento.matriz_celula" /></th>
+                    <tr style={{ background: CREAM }}>
+                      <th style={{ ...th, textAlign: 'left', position: 'sticky', left: 0, background: CREAM }}>Origem \ Corte <Aj k="prod.rendimento.matriz_celula" /></th>
                       {cortes.map((c) => <th key={c.corte_produto_id} style={th}>{c.codigo ? `${c.codigo}` : ''}<div style={{ fontWeight: 400, color: MUT, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.nome}</div></th>)}
                       <th style={th}>Soma <Aj k="prod.rendimento.soma" /></th>
                     </tr>
@@ -204,7 +206,7 @@ export default function RendimentoPage() {
                   <tbody>
                     {origens.map((o) => (
                       <tr key={o.origem_produto_id}>
-                        <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: '#fff', fontWeight: 600 }}>
+                        <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: WHITE, fontWeight: 600 }}>
                           {o.codigo ? `${o.codigo} · ` : ''}{o.nome ?? 'Origem'}
                           <div style={{ fontWeight: 400, fontSize: 11.5, color: MUT }}>entrada {kg(o.kg_entrada)}{o.fonte ? ` · ${rotuloFonte(o.fonte)}` : ''}</div>
                         </td>
@@ -240,7 +242,7 @@ export default function RendimentoPage() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
                   <thead>
-                    <tr style={{ background: '#FBF8F3' }}>
+                    <tr style={{ background: CREAM }}>
                       <th style={{ ...th, textAlign: 'left' }}>Corte</th>
                       <th style={th}>Esperado <Aj k="prod.rendimento.esperado_kg" /></th>
                       <th style={th}>Real <Aj k="prod.rendimento.real_kg" /></th>
@@ -354,7 +356,7 @@ function SugerirModal({ companyId, plantId, cortes, onFechar, onAplicou }: {
 
   return (
     <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '28px 16px', overflowY: 'auto' }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(760px,100%)' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: WHITE, borderRadius: 12, padding: 18, width: 'min(760px,100%)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: ESP, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Sugerir padrão pelo histórico<Aj k="prod.rendimento.sugerir" /></div>
           <button onClick={onFechar} style={{ border: 'none', background: 'none', color: MUT, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
@@ -366,13 +368,13 @@ function SugerirModal({ companyId, plantId, cortes, onFechar, onAplicou }: {
             {[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} dias</option>)}
           </select>
         </label>
-        {msg && <div style={{ background: '#ECFDF5', color: GREEN, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{msg}</div>}
+        {msg && <div style={{ background: GREENBG, color: GREEN, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{msg}</div>}
         {erro && <div style={{ background: REDBG, color: RED, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
         {carregando ? <div style={{ color: MUT, fontSize: 13, padding: 10 }}>Calculando sugestões…</div>
           : cs.length === 0 ? <div style={{ color: MUT, fontSize: 13, padding: 10 }}>Nenhum corte com ligação cadastrada. Crie origem→corte no Mapa primeiro.</div>
           : cs.map((c) => (
             <div key={c.corte_produto_id} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, marginBottom: 10, overflow: 'hidden' }}>
-              <div style={{ background: '#FBF8F3', padding: '8px 12px', fontWeight: 700, fontSize: 13.5, color: ESP }}>
+              <div style={{ background: CREAM, padding: '8px 12px', fontWeight: 700, fontSize: 13.5, color: ESP }}>
                 {c.corte_codigo ? `${c.corte_codigo} · ` : ''}{c.corte_nome}
                 {c.status === 'muitas_origens' && <span style={{ marginLeft: 8, fontSize: 11.5, color: MUT, fontWeight: 400 }}>3+ origens — sem sugestão automática (ajuste no Mapa)</span>}
               </div>
@@ -412,7 +414,7 @@ function LinhaSug({ s, corteId, aplicando, onAprovar }: { s: SugOrigem; corteId:
           <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }} data-ajuda="prod.rendimento.aprovar">
             <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" style={{ ...inp, width: 64, padding: '4px 6px', textAlign: 'right' }} data-testid={`sug-valor-${s.origem_codigo}`} />
             <button type="button" disabled={!!aplicando} onClick={() => onAprovar(s, corteId, valor)} data-testid={`sug-aprovar-${s.origem_codigo}`}
-              style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 7, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: aplicando ? 'default' : 'pointer' }}>Aprovar</button>
+              style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 7, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: aplicando ? 'default' : 'pointer' }}>Aprovar</button>
           </span>
         ) : <span style={{ color: MUT, fontSize: 12 }}>—</span>}
       </td>

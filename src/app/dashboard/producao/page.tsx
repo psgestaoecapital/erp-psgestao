@@ -13,9 +13,10 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Esqueleto } from '@/components/comum/EstadosTela'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, ArrowLeft, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Clock, MoreHorizontal, X } from 'lucide-react'
 
 // Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
 // fallback só de segurança. Troca de fundo bege por superfície única e habilita
@@ -49,6 +50,7 @@ type Cliente = {
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
   prioridade: string; cliente_id: string; responsavel_id: string; responsavel_nome: string | null
+  atendimento_id?: string | null
   data_inicio: string | null; data_prazo: string; valor_job: number; horas_estimadas: number; horas_realizadas: number
   percentual_comissao: number | null; descricao: string | null; created_at: string
   briefing_id?: string | null
@@ -144,8 +146,12 @@ function ProducaoPageInner() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
+  const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
   const [responsaveis, setResponsaveis] = useState<Array<{ id: string; email: string | null; full_name?: string | null }>>([])
+  // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
+  const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
 
   const [showForm, setShowForm] = useState<'cliente' | 'job' | 'timesheet' | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
@@ -246,13 +252,14 @@ function ProducaoPageInner() {
     const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
 
-    const [cl, jb, ts, tsMes, us, ct, sv, ac, clAtivos, bi] = await Promise.all([
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
       // Somatório do mês (FALLBACK): só a coluna horas, filtrado por data no servidor.
       supabase.from('agency_timesheet').select('horas').eq('company_id', sel).is('excluido_em', null).gte('data', inicioMes).lt('data', inicioProxMes).limit(20000),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: sel }),
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: sel }),  // #12648
       supabase.from('erp_contratos').select('id,numero,nome,valor_mensal,status').eq('company_id', sel).order('numero', { ascending: false }),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: sel }),
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: sel }),
@@ -268,6 +275,7 @@ function ProducaoPageInner() {
     setTimesheets((ts.data ?? []) as Timesheet[])
     type U = { id: string; email: string | null; full_name?: string | null }
     setResponsaveis((us.data ?? []) as U[])
+    setAtendOpts(((at.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))  // #12648
     setContratos((ct.data ?? []) as ContratoOpt[])
     setServicos(((sv.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
 
@@ -279,6 +287,15 @@ function ProducaoPageInner() {
     const mrr = ((ac.data ?? []) as ContratoMrr[])
       .filter((c) => c.status === 'ativo' && c.tipo === 'recorrente')
       .reduce((s, c) => s + Number((c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal) ?? 0), 0)
+    // Fees ativos para o seletor do job (Z1 · tela 113): job de fee nasce do planejamento, não aqui.
+    type ContratoOp = { contrato_id: string; cliente_nome?: string | null; erp_cliente_id?: string | null; tipo?: string; fee_mensal?: number | null; status?: string }
+    setFees(((ac.data ?? []) as ContratoOp[])
+      .filter((c) => c.status === 'ativo')
+      .map((c) => ({
+        id: c.contrato_id,
+        cliente_id: c.erp_cliente_id ?? null,
+        label: [c.cliente_nome || 'Cliente', c.tipo === 'projeto' ? 'projeto' : 'fee', c.fee_mensal ? brl(c.fee_mensal) : ''].filter(Boolean).join(' · '),
+      })))
     // FALLBACK local (raro: usuário sem acesso à empresa → BI devolve empty_state). A soma no navegador pode
     // subcontar por teto de linhas; por isso o caminho normal usa o BI (agregado no servidor).
     const horasMesLocal = ((tsMes.data ?? []) as Array<{ horas?: number | string }>).reduce((s, t) => s + Number(t.horas ?? 0), 0)
@@ -318,6 +335,7 @@ function ProducaoPageInner() {
     setForm({
       titulo: j.titulo, tipo: j.tipo, status: j.status, prioridade: j.prioridade,
       cliente_id: j.cliente_id, responsavel_id: j.responsavel_id, responsavel_nome: j.responsavel_nome,
+      atendimento_id: j.atendimento_id ?? null,
       data_inicio: j.data_inicio, data_prazo: j.data_prazo, valor_job: j.valor_job,
       horas_estimadas: j.horas_estimadas, percentual_comissao: j.percentual_comissao,
       descricao: j.descricao, briefing_id: j.briefing_id ?? null,
@@ -481,8 +499,14 @@ function ProducaoPageInner() {
     moverEstagio(jobId, etapa, atual)
   }
 
+  // Carregamento no padrão do kit (RD-106): esqueleto dentro da PaginaPremium, sem texto solto.
   if (loading) return (
-    <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+    >
+      <Esqueleto linhas={6} />
+    </PaginaPremium>
   )
 
   // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
@@ -549,6 +573,7 @@ function ProducaoPageInner() {
           onEtapas={abrirEtapas}
           onEditar={abrirEdicaoJob}
           onExcluir={(j) => excluir('agency_jobs', j.id)}
+          onApontar={(j) => { setForm({ job_id: j.id, data: new Date().toISOString().slice(0, 10) }); setEditId(null); setShowForm('timesheet') }}
           onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
         />
       )}
@@ -687,6 +712,9 @@ function ProducaoPageInner() {
             <Field label="Prazo" type="date" testId="job-prazo" v={form.data_prazo} on={(v) => setForm({ ...form, data_prazo: v })} />
             <Select label="Responsável" ajuda="pm.job.responsavel" testId="job-responsavel" v={(form.responsavel_id as string) ?? ''} on={(v) => setForm({ ...form, responsavel_id: v || null, responsavel_nome: v ? null : (form.responsavel_nome ?? null) })}
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
+            {/* #12648: quem cuida da conta do cliente (atendimento), separado do responsável pela execução */}
+            <Select label="Atendimento" ajuda="pm.job.atendimento" testId="job-atendimento" v={(form.atendimento_id as string) ?? ''} on={(v) => setForm({ ...form, atendimento_id: v || null })}
+              opts={[['', '—'], ...atendOpts.map((u) => [u.id, u.nome] as [string, string])]} />
           </div>
           {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
             <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
@@ -715,7 +743,13 @@ function ProducaoPageInner() {
             {maisDetalhesJob ? '▾' : '▸'} Mais detalhes
           </button>
           {maisDetalhesJob && (
+            <>
             <div style={grid2}>
+              {fees.length > 0 && (
+                <Select label="Fee (contrato)" ajuda="pm.job.fee" testId="job-fee" v={(form.fee_id as string) ?? ''}
+                  on={(v) => { const f = fees.find((x) => x.id === v); setForm({ ...form, fee_id: v || null, cliente_id: (v && f?.cliente_id) ? f.cliente_id : form.cliente_id }) }}
+                  opts={[['', '— nenhum (job avulso) —'], ...fees.map((f) => [f.id, f.label] as [string, string])]} />
+              )}
               {servicos.length > 0 && (
                 <Select label="Serviço (catálogo)" v={(form.servico_id as string) ?? ''}
                   on={(v) => {
@@ -742,6 +776,13 @@ function ProducaoPageInner() {
               <Field label="Horas estimadas" decimal v={form.horas_estimadas} on={(v) => setForm({ ...form, horas_estimadas: parseFloat(v) || 0 })} />
               <Field label="% Comissão (preview)" decimal v={form.percentual_comissao} on={(v) => setForm({ ...form, percentual_comissao: v === '' ? null : parseFloat(v) })} />
             </div>
+            {form.fee_id ? (
+              <div data-testid="job-aviso-fee-planejamento" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}>O <b>job de um fee nasce do Planejamento do mês</b>: gere o mês a partir do fee em <a href="/dashboard/pm/planejamento" style={{ color: YELLOW, fontWeight: 600, textDecoration: 'underline' }}>Planejamento</a> e use <b>Gerar job</b> em cada post — assim ele conta contra o escopo contratado. <b>Você pode criar o job avulso mesmo assim.</b></span>
+              </div>
+            ) : null}
+            </>
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
@@ -857,7 +898,7 @@ function ProducaoPageInner() {
 // ─────────────────────────────────────────────────────────────
 function KanbanBoard({
   jobs, clientes, dragId, hoverCol, movendoId,
-  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir,
+  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir, onApontar,
 }: {
   jobs: Job[]; clientes: Cliente[]; dragId: string | null; hoverCol: string | null; movendoId: string | null
   onDragStart: (e: DragEvent<HTMLDivElement>, id: string) => void
@@ -869,6 +910,7 @@ function KanbanBoard({
   onAdd: () => void
   onEditar: (job: Job) => void
   onExcluir: (job: Job) => void
+  onApontar: (job: Job) => void
 }) {
   const cliNome = (id: string) => {
     const c = clientes.find((x) => x.id === id)
@@ -972,11 +1014,22 @@ function KanbanBoard({
                               </option>
                             ))}
                           </select>
-                          <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
-                            <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
-                          </div>
+                          {/* req 0377bab7: 1 ação principal à vista (Apontar hora em 1 toque); o resto no "⋯" */}
+                          <button onClick={() => onApontar(j)} style={apontarBtn} data-testid="job-apontar-hora">
+                            <Clock size={14} aria-hidden /> Apontar hora
+                          </button>
+                          <details style={{ width: '100%' }}>
+                            <summary style={maisSummary} aria-label={`Mais ações do job ${j.titulo}`}>
+                              <MoreHorizontal size={16} aria-hidden /> Mais
+                            </summary>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                              <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
+                                <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
+                              </div>
+                            </div>
+                          </details>
                         </div>
                       </div>
                     )
@@ -1458,6 +1511,18 @@ const ordBtn: CSSProperties = {
 const etapasBtn: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
   borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 36,
+}
+// Ação principal do card (req 0377bab7): apontar hora em 1 toque, no tom destaque do token (sem cor cravada).
+const apontarBtn: CSSProperties = {
+  width: '100%', border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 8,
+  padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 40,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+}
+// Gatilho "⋯" do resto das ações. display:inline-flex remove o marcador nativo do <summary> (sem CSS externo).
+const maisSummary: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, width: '100%',
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM, borderRadius: 8,
+  padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32, listStyle: 'none',
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
