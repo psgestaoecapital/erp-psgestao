@@ -15,6 +15,7 @@ import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // cham
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
 import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
 import OSMecanicosCard from '@/components/comum/OSMecanicosCard'   // #ajuste5 · mecânicos que atenderam a OS (centralizado)
+import OSExecucaoResumo from '@/components/comum/OSExecucaoResumo'   // SPEC4 · "Execução: X de Y feitos" + liberação do master
 import OSItemMecanicosInline from '@/components/comum/OSItemMecanicosInline'   // SPEC3 · mecânico(s) por serviço (comissão por serviço)
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
@@ -938,6 +939,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       {oficina.modelo === 'centralizado' && os.id && os.company_id && (
         <OSMecanicosCard osId={os.id} companyId={os.company_id} />
       )}
+
+      {/* SPEC4 · resumo de execução (X de Y feitos + liberação do master) — só onde a conferência está ligada */}
+      {os.id && os.company_id && <OSExecucaoResumo osId={os.id} companyId={os.company_id} />}
 
       {/* FIX 1 · cliente editável em qualquer status + re-vínculo a outro cadastro */}
       <div style={{ display: 'block' }}>
