@@ -140,7 +140,7 @@ function ProducaoPageInner() {
   const [companies, setCompanies] = useState<Array<{ id: string; nome_fantasia: string | null; razao_social: string | null }>>([])
   const [sel, setSel] = useState('')
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'timesheet'>('kanban')
+  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'calendario' | 'timesheet'>('kanban')
 
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
@@ -533,7 +533,7 @@ function ProducaoPageInner() {
   return (
     <PaginaPremium
       titulo="Workspace · Produção & Marketing"
-      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+      subtitulo="Clientes, jobs, kanban, calendário e timesheet da agência."
       acaoPrincipal={acoesTopo}
     >
       {/* KPIs — faixa do kit (RD-106). Fonte única = fn_pm_bi_kpis (RD-38, #6631): mesmo número do BI da Agência. */}
@@ -549,9 +549,9 @@ function ProducaoPageInner() {
 
       {/* TABS */}
       <nav style={tabBar}>
-        {(['kanban', 'jobs', 'clientes', 'timesheet'] as const).map((id) => (
+        {(['kanban', 'jobs', 'calendario', 'clientes', 'timesheet'] as const).map((id) => (
           <button key={id} onClick={() => setTab(id)} style={tabBtn(tab === id)}>
-            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
+            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'calendario' ? 'Calendário' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
           </button>
         ))}
         <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 4 }}><AjudaCampo chave="pm.jobs.abas" /></span>
@@ -588,6 +588,16 @@ function ProducaoPageInner() {
           onEditar={abrirEdicaoJob}
           onEtapas={abrirEtapas}
           onExcluir={(j) => excluir('agency_jobs', j.id)}
+        />
+      )}
+
+      {/* ─── TAB: CALENDÁRIO ─── */}
+      {tab === 'calendario' && (
+        <CalendarView
+          jobs={jobs}
+          clientes={clientes}
+          onEditar={abrirEdicaoJob}
+          onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
         />
       )}
 
@@ -1044,6 +1054,135 @@ function KanbanBoard({
   )
 }
 
+// ─────────────────────────────────────────────────────────────
+// Calendário dos jobs (tela 10 · go-live P&M): a MESMA base de jobs (agency_jobs) vista por data de prazo.
+// Front-only — não lê nada novo do banco, só reorganiza os jobs que o kanban/lista já carregam.
+// Jobs sem prazo não somem (RD-98 p1): ficam numa lista "Sem prazo" com atalho pra abrir e dar o prazo.
+function CalendarView({
+  jobs, clientes, onEditar, onAdd,
+}: {
+  jobs: Job[]; clientes: Cliente[]
+  onEditar: (job: Job) => void
+  onAdd: () => void
+}) {
+  const cliNome = (id: string) => {
+    const c = clientes.find((x) => x.id === id)
+    return c?.nome_fantasia || c?.nome || null
+  }
+  const hoje = new Date()
+  const [ref, setRef] = useState(() => new Date(hoje.getFullYear(), hoje.getMonth(), 1))
+  const ano = ref.getFullYear()
+  const mes = ref.getMonth()
+
+  // data_prazo chega como 'YYYY-MM-DD' (date): comparo por string de DIA para não escorregar de fuso.
+  const diaStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const soDia = (iso: string | null | undefined) => (iso || '').slice(0, 10)
+  const hojeStr = diaStr(hoje)
+
+  const porDia = new Map<string, Job[]>()
+  const semPrazo: Job[] = []
+  for (const j of jobs) {
+    if (j.status === 'cancelado') continue
+    const d = soDia(j.data_prazo)
+    if (!d) { semPrazo.push(j); continue }
+    if (!porDia.has(d)) porDia.set(d, [])
+    porDia.get(d)!.push(j)
+  }
+
+  // Grade: domingo da semana do dia 1 + 42 células (6 semanas cobrem qualquer mês).
+  const primeiro = new Date(ano, mes, 1)
+  const inicioGrade = new Date(ano, mes, 1 - primeiro.getDay())
+  const celulas: Date[] = Array.from({ length: 42 }, (_, i) =>
+    new Date(inicioGrade.getFullYear(), inicioGrade.getMonth(), inicioGrade.getDate() + i))
+
+  const nomeMes = ref.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+  const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+  const prefixoMes = `${ano}-${String(mes + 1).padStart(2, '0')}`
+  const jobsNoMes = jobs.filter((j) => j.status !== 'cancelado' && soDia(j.data_prazo).startsWith(prefixoMes))
+
+  return (
+    <div>
+      {/* Toolbar: navegação de mês + novo job */}
+      <div style={calToolbar}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => setRef(new Date(ano, mes - 1, 1))} style={calNavBtn} aria-label="Mês anterior">‹</button>
+          <span style={{ fontWeight: 700, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textTransform: 'capitalize', minWidth: 140, textAlign: 'center' }}>{nomeMes}</span>
+          <button onClick={() => setRef(new Date(ano, mes + 1, 1))} style={calNavBtn} aria-label="Próximo mês">›</button>
+          <button onClick={() => setRef(new Date(hoje.getFullYear(), hoje.getMonth(), 1))} style={{ ...btnSec, minHeight: 36 }}>Hoje</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
+            Jobs pela data de prazo.<AjudaCampo chave="pm.jobs.abas" />
+          </span>
+        </div>
+        <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
+      </div>
+
+      {jobsNoMes.length === 0 && (
+        <div style={{ ...hintBox, marginBottom: 12 }}>
+          Nenhum job com prazo em <b style={{ textTransform: 'capitalize' }}>{nomeMes}</b>. Use ‹ › para ver outros meses{semPrazo.length > 0 ? ' ou dê um prazo aos jobs da lista “Sem prazo” abaixo' : ' ou crie um job com prazo'}.
+        </div>
+      )}
+
+      {/* Grade do mês — rola na horizontal no celular (mesmo padrão do Kanban) */}
+      <div style={boardWrap}>
+        <div style={calGrade}>
+          {DIAS.map((d) => <div key={d} style={calCabDia}>{d}</div>)}
+          {celulas.map((d) => {
+            const k = diaStr(d)
+            const noMes = d.getMonth() === mes
+            const ehHoje = k === hojeStr
+            const doDia = porDia.get(k) ?? []
+            return (
+              <div key={k} style={{ ...calCel, opacity: noMes ? 1 : 0.4, ...(ehHoje ? calCelHoje : {}) }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 2 }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: ehHoje ? 700 : 500, color: ehHoje ? DOURADO : TEXTM }}>{d.getDate()}</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  {doDia.map((j) => {
+                    const cfg = estagioCfg(j.status)
+                    const atrasado = k < hojeStr && !['concluida', 'publicado'].includes(j.status)
+                    return (
+                      <button
+                        key={j.id}
+                        onClick={() => onEditar(j)}
+                        title={`${j.titulo}${cliNome(j.cliente_id) ? ' · ' + cliNome(j.cliente_id) : ''}${atrasado ? ' (atrasado)' : ''} — abrir`}
+                        style={{ ...calChip, background: cfg.bg, color: cfg.fg, border: `1px solid ${atrasado ? PERIGO_BORDA : 'transparent'}` }}
+                      >
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* RD-98 p1: job real não pode sumir — os sem prazo ficam aqui, com atalho pra abrir e dar o prazo */}
+      {semPrazo.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Sem prazo ({semPrazo.length}) — abra para dar uma data e entrar no calendário</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {semPrazo.map((j) => {
+              const cfg = estagioCfg(j.status)
+              return (
+                <button
+                  key={j.id}
+                  onClick={() => onEditar(j)}
+                  style={{ ...calChip, maxWidth: 240, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                  title={`${j.titulo} — defina o prazo`}
+                >
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}{cliNome(j.cliente_id) ? ` · ${cliNome(j.cliente_id)}` : ''}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function JobsTabela({
   jobs, clientes, responsaveis, onNovo, onEditar, onEtapas, onExcluir,
 }: {
@@ -1434,6 +1573,32 @@ const moverSel: CSSProperties = {
 }
 const emptyHint: CSSProperties = {
   textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', opacity: 0.6, padding: '12px 0',
+}
+// Calendário (tela 10): toolbar + grade de 7 colunas. A grade tem largura mínima e rola na horizontal
+// no celular (envolta em boardWrap), mesmo padrão do Kanban — garante legibilidade em 390px sem media query.
+const calToolbar: CSSProperties = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12,
+}
+const calNavBtn: CSSProperties = {
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
+  borderRadius: 8, width: 36, height: 36, fontSize: 'var(--ps-fs-sm, 14px)', lineHeight: 1,
+}
+const calGrade: CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'repeat(7, minmax(96px, 1fr))', gap: 6, minWidth: 700,
+}
+const calCabDia: CSSProperties = {
+  textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, padding: '2px 0',
+}
+const calCel: CSSProperties = {
+  minHeight: 92, background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: 6,
+  display: 'flex', flexDirection: 'column',
+}
+const calCelHoje: CSSProperties = {
+  borderColor: DOURADO, boxShadow: `inset 0 0 0 1px ${DOURADO}`,
+}
+const calChip: CSSProperties = {
+  width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: 6, padding: '3px 6px',
+  fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, minHeight: 24,
 }
 const tableWrap: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
