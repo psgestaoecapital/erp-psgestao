@@ -10,11 +10,17 @@
 // Lê/grava só pelas RPCs SECURITY DEFINER da #7293 (validam empresa + job): fn_agency_peca_anotacao_listar / _add /
 // _resolver. Peças (versões) vêm de agency_job_peca_final (RLS por company_id). RD-106 (tokens --ps-*, ícones lucide,
 // modal role=dialog, sem window.*), RD-95 ("?").
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
-import { X, MapPin, Columns2, Square, Check, Undo2, MessageSquarePlus, Lock } from 'lucide-react'
+import { X, MapPin, Columns2, Square, Check, Undo2, MessageSquarePlus, Lock, Clapperboard } from 'lucide-react'
+
+// Tempo do vídeo em m:ss (quadro anotado). Ex.: 72.4 → "1:12".
+const fmtTempo = (s: number | null | undefined) => {
+  const t = Math.max(0, Math.floor(s ?? 0))
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -46,6 +52,9 @@ export default function ProofingPeca({
   const [verB, setVerB] = useState<number | null>(null)
   // ponto pendente (fração 0..1) marcado por clique na arte, aguardando o texto da anotação
   const [ponto, setPonto] = useState<{ x: number; y: number } | null>(null)
+  // quadro pendente (tempo em segundos) marcado no player de vídeo, aguardando o texto da anotação
+  const [quadro, setQuadro] = useState<number | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const [texto, setTexto] = useState('')
 
   const travado = aprovadoCliente
@@ -73,6 +82,27 @@ export default function ProofingPeca({
 
   const pecaDe = (versao: number | null) => pecas.find((x) => x.versao === versao) ?? null
   const pinsDe = (versao: number | null) => anotacoes.filter((a) => a.rodada === versao && a.tipo === 'arte')
+  // Anotações do VÍDEO da versão, em ordem de tempo (cada uma presa a um quadro).
+  const notasVideoDe = (versao: number | null) => anotacoes
+    .filter((a) => a.rodada === versao && a.tipo === 'video')
+    .sort((x, y) => (x.tempo_segundos ?? 0) - (y.tempo_segundos ?? 0))
+  const selEhVideo = ehVideo(pecaDe(verSel)?.arquivo_nome ?? null)
+
+  // marca o quadro atual do player (tempo em segundos) para anotar
+  const marcarQuadro = () => {
+    if (travado) return
+    const v = videoRef.current
+    if (!v) return
+    v.pause()
+    setQuadro(Math.max(0, v.currentTime || 0))
+  }
+  // leva o player ao tempo de uma anotação (clicar na nota = pular para o quadro)
+  const irParaQuadro = (seg: number | null) => {
+    const v = videoRef.current
+    if (!v || seg == null) return
+    v.currentTime = Math.max(0, seg)
+    void v.play().catch(() => { /* autoplay pode ser bloqueado; o seek já vale */ })
+  }
 
   const marcarPonto = (e: MouseEvent<HTMLDivElement>) => {
     if (travado) return
@@ -85,19 +115,26 @@ export default function ProofingPeca({
 
   const salvar = async () => {
     if (travado || verSel == null) return
-    if (!ponto) { onToast('Clique sobre a peça para marcar o ponto antes de salvar.'); return }
-    if (!texto.trim()) { onToast('Escreva a anotação antes de fixar o ponto.'); return }
+    // Valida antes de salvar e diz o motivo (CEO 01/12): o que falta é marcar o ponto (arte) ou o quadro (vídeo).
+    if (selEhVideo) {
+      if (quadro == null) { onToast('Marque o quadro do vídeo ("Anotar neste quadro") antes de salvar.'); return }
+    } else if (!ponto) { onToast('Clique sobre a peça para marcar o ponto antes de salvar.'); return }
+    if (!texto.trim()) { onToast(selEhVideo ? 'Escreva a anotação antes de fixar o quadro.' : 'Escreva a anotação antes de fixar o ponto.'); return }
     setBusy(true)
     try {
       const { data, error } = await supabase.rpc('fn_agency_peca_anotacao_add', {
-        p_job_id: jobId, p_rodada: verSel, p_tipo: 'arte',
-        p_pos_x: ponto.x, p_pos_y: ponto.y, p_tempo_segundos: null, p_texto: texto.trim(),
+        p_job_id: jobId, p_rodada: verSel,
+        p_tipo: selEhVideo ? 'video' : 'arte',
+        p_pos_x: selEhVideo ? null : ponto!.x,
+        p_pos_y: selEhVideo ? null : ponto!.y,
+        p_tempo_segundos: selEhVideo ? quadro : null,
+        p_texto: texto.trim(),
       })
       const res = data as { ok?: boolean; erro?: string } | null
       if (error) { onToast(erroAmigavel(error)); return }
       if (!res?.ok) { onToast(res?.erro ?? 'Não foi possível salvar a anotação.'); return }
-      setPonto(null); setTexto('')
-      onToast('Anotação fixada no ponto.')
+      setPonto(null); setQuadro(null); setTexto('')
+      onToast(selEhVideo ? 'Anotação fixada no quadro.' : 'Anotação fixada no ponto.')
       await carregar()
     } finally { setBusy(false) }
   }
@@ -166,16 +203,18 @@ export default function ProofingPeca({
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(220px, 1fr)', gap: 'var(--ps-space-3)' }}>
             <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <select value={verSel ?? ''} onChange={(e) => { setVerSel(Number(e.target.value)); setPonto(null) }} style={selVer} data-testid="proofing-versao">
+                <select value={verSel ?? ''} onChange={(e) => { setVerSel(Number(e.target.value)); setPonto(null); setQuadro(null) }} style={selVer} data-testid="proofing-versao">
                   {versoes.map((v) => <option key={v} value={v}>Versão v{v}</option>)}
                 </select>
                 <AjudaCampo chave="pm.proofing.rodada" rota={ROTA} />
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-ajuda="pm.proofing.ponto">
-                  <MapPin size={13} strokeWidth={2} aria-hidden /> {travado ? 'Revisão travada' : 'Clique na peça para marcar um ponto'}
+                  {selEhVideo ? <Clapperboard size={13} strokeWidth={2} aria-hidden /> : <MapPin size={13} strokeWidth={2} aria-hidden />}
+                  {travado ? 'Revisão travada' : selEhVideo ? 'Pause no quadro e clique em "Anotar neste quadro"' : 'Clique na peça para marcar um ponto'}
                   <AjudaCampo chave="pm.proofing.ponto" rota={ROTA} />
                 </span>
               </div>
-              <Palco peca={pecaDe(verSel)} pins={pinsDe(verSel)} ponto={ponto} onMarcar={marcarPonto} marcavel={!travado} />
+              <Palco peca={pecaDe(verSel)} pins={pinsDe(verSel)} ponto={ponto} onMarcar={marcarPonto} marcavel={!travado}
+                videoRef={videoRef} quadro={quadro} onMarcarQuadro={marcarQuadro} />
             </div>
 
             {/* coluna da direita: nova anotação + lista de pontos */}
@@ -183,35 +222,40 @@ export default function ProofingPeca({
               {!travado && (
                 <div style={{ display: 'grid', gap: 6 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 700 }}>
-                    Anotação no ponto
+                    {selEhVideo ? 'Anotação no quadro' : 'Anotação no ponto'}
+                    {selEhVideo && quadro != null && <span style={chipQuadro} data-testid="proofing-quadro-sel">{fmtTempo(quadro)}</span>}
                     <AjudaCampo chave="pm.proofing.anotacao_texto" rota={ROTA} />
                   </label>
                   <div>
                     <textarea
                       value={texto} onChange={(e) => setTexto(e.target.value)} rows={3}
-                      placeholder={ponto ? 'O que mudar exatamente nesse ponto?' : 'Clique na peça para marcar o ponto e descreva o ajuste.'}
+                      placeholder={selEhVideo
+                        ? (quadro != null ? `O que mudar no quadro em ${fmtTempo(quadro)}?` : 'Pause no quadro, clique em "Anotar neste quadro" e descreva o ajuste.')
+                        : (ponto ? 'O que mudar exatamente nesse ponto?' : 'Clique na peça para marcar o ponto e descreva o ajuste.')}
                       style={area} data-testid="proofing-texto"
                     />
                     <AjudaCampo chave="pm.proofing.anotacao_texto" rota={ROTA} testid="proofing-ajuda-texto" />
                   </div>
-                  <button disabled={busy || !ponto || !texto.trim()} onClick={() => void salvar()} style={btnSalvar} data-testid="proofing-salvar">
-                    <MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Fixar anotação
+                  <button disabled={busy || (selEhVideo ? quadro == null : !ponto) || !texto.trim()} onClick={() => void salvar()} style={btnSalvar} data-testid="proofing-salvar">
+                    <MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> {selEhVideo ? 'Fixar anotação no quadro' : 'Fixar anotação'}
                   </button>
                 </div>
               )}
 
               <div style={{ display: 'grid', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 700 }}>
-                  Pontos da versão v{verSel ?? '—'}
+                  {selEhVideo ? 'Quadros anotados' : 'Pontos'} da versão v{verSel ?? '—'}
                   <AjudaCampo chave="pm.proofing.resolvida" rota={ROTA} />
                 </div>
-                {pinsDe(verSel).length === 0 ? (
+                {(selEhVideo ? notasVideoDe(verSel) : pinsDe(verSel)).length === 0 ? (
                   <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Sem anotações nesta versão ainda.</div>
                 ) : (
                   <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }} data-testid="proofing-lista">
-                    {pinsDe(verSel).map((a, i) => (
+                    {(selEhVideo ? notasVideoDe(verSel) : pinsDe(verSel)).map((a, i) => (
                       <li key={a.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: FUNDO, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px' }}>
-                        <span style={pino}>{i + 1}</span>
+                        {selEhVideo
+                          ? <button onClick={() => irParaQuadro(a.tempo_segundos)} style={chipQuadroBtn} title="Ir para este quadro" data-testid={`proofing-ir-quadro-${a.id}`}>{fmtTempo(a.tempo_segundos)}</button>
+                          : <span style={pino}>{i + 1}</span>}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 'var(--ps-fs-sm)', color: a.resolvida ? TEXTM : TEXTO, textDecoration: a.resolvida ? 'line-through' : 'none' }}>{a.texto}</div>
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
@@ -240,9 +284,10 @@ export default function ProofingPeca({
 }
 
 // Palco: a peça (imagem clicável ou player de vídeo) com os pontos sobrepostos.
-function Palco({ peca, pins, ponto, onMarcar, marcavel }: {
+function Palco({ peca, pins, ponto, onMarcar, marcavel, videoRef, quadro, onMarcarQuadro }: {
   peca: Peca | null; pins: Anota[]; ponto?: { x: number; y: number } | null
   onMarcar?: (e: MouseEvent<HTMLDivElement>) => void; marcavel?: boolean
+  videoRef?: RefObject<HTMLVideoElement | null>; quadro?: number | null; onMarcarQuadro?: () => void
 }) {
   const [erroImg, setErroImg] = useState(false)
   if (!peca) return <div style={palcoVazio}>Versão sem arquivo anexado.</div>
@@ -250,8 +295,14 @@ function Palco({ peca, pins, ponto, onMarcar, marcavel }: {
   if (video) {
     return (
       <div style={{ display: 'grid', gap: 6 }}>
-        <video src={peca.link_nuvem ?? undefined} controls style={{ width: '100%', borderRadius: 'var(--ps-raio-campo)', background: 'var(--ps-estrutura)' }} />
-        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Anotação no quadro do vídeo: próxima fatia. Por enquanto, veja a peça acima.</div>
+        <video ref={videoRef} src={peca.link_nuvem ?? undefined} controls preload="metadata" data-testid="proofing-video" style={{ width: '100%', borderRadius: 'var(--ps-raio-campo)', background: 'var(--ps-estrutura)' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button disabled={!marcavel} onClick={() => onMarcarQuadro?.()} style={marcavel ? btnAtivo : btnNeutro} data-testid="proofing-marcar-quadro">
+            <Clapperboard size={15} strokeWidth={2} aria-hidden /> Anotar neste quadro
+          </button>
+          {quadro != null && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Quadro marcado em {fmtTempo(quadro)} — descreva o ajuste ao lado.</span>}
+          {marcavel && quadro == null && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Pause no quadro a corrigir e clique em “Anotar neste quadro”.</span>}
+        </div>
       </div>
     )
   }
@@ -291,3 +342,5 @@ const faixaTrava: CSSProperties = { display: 'flex', alignItems: 'center', gap: 
 const pino: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, flexShrink: 0, borderRadius: 999, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 const pinoNaArte: CSSProperties = { position: 'absolute', transform: 'translate(-50%, -50%)', width: 24, height: 24, borderRadius: 999, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, border: '2px solid var(--ps-superficie)', boxShadow: 'var(--ps-sombra)' }
 const pinoPendente: CSSProperties = { position: 'absolute', transform: 'translate(-50%, -50%)', width: 24, height: 24, borderRadius: 999, background: 'transparent', border: `2px dashed ${DESTAQUE}` }
+const chipQuadro: CSSProperties = { display: 'inline-flex', alignItems: 'center', background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))', color: DESTAQUE, borderRadius: 999, padding: '2px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
+const chipQuadroBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 46, flexShrink: 0, background: SUPERF, border: `1px solid ${DESTAQUE}`, color: DESTAQUE, borderRadius: 999, padding: '3px 8px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', minHeight: 24 }
