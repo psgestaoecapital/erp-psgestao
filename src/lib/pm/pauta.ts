@@ -7,16 +7,20 @@ export type Agrupar = 'prazo' | 'cliente' | 'responsavel' | 'sem'
 export type DataTipo = 'prazo' | 'criacao' | 'entrega' | 'conclusao'
 
 export interface FiltrosPauta {
-  clientes?: string[]; responsaveis?: string[]; grupos?: string[]; campanhas?: string[]; fees?: string[]; servicos?: string[]
+  clientes?: string[]; responsaveis?: string[]; atendimentos?: string[]; grupos?: string[]; campanhas?: string[]; fees?: string[]; servicos?: string[]
   situacao_cliente?: string[]; titulo?: string; codigo?: string; aguardando?: boolean; aguardando_de?: string[]
   data_tipo?: DataTipo; data_de?: string; data_ate?: string; atalho?: Atalho; lixeira?: boolean
 }
+// #12648: valor especial do filtro de atendimento = "sem atendimento atribuído" (atendimento_id IS NULL no banco).
+export const SEM_ATENDIMENTO = '__sem__'
 
 export interface ItemPauta {
   id: string; numero: string; codigo: string; rodada: number; titulo: string | null; status: string; prioridade: string | null; nota: number | null
   data_prazo: string | null; atrasado: boolean; dias_atraso: number | null
   cliente_id: string | null; cliente: string | null; cliente_status: string | null
-  responsavel_id: string | null; responsavel: string | null; servico: string | null; tipo: string | null
+  responsavel_id: string | null; responsavel: string | null
+  atendimento_id: string | null; atendimento: string | null
+  servico: string | null; tipo: string | null
   tem_anexo: boolean; tem_link: boolean; comentarios_novos: number
   aguardando_de: string | null; aguardando_motivo: string | null; aguardando_dias: number | null
   ajustes_limite: number | null; escopo_estourou: boolean; excluido_em: string | null
@@ -170,10 +174,10 @@ export const POR_PAGINA = 50
 
 // RD-51 (Pdois/Marciana 07/10): a Pauta abre com o filtro salvo da última visita. Quando ele esconde jobs, a tela
 // DIZ qual filtro está aplicado (em palavras) e oferece "Mostrar todos" — nunca uma lista vazia calada.
-export type NomesFiltro = Partial<Record<'clientes' | 'responsaveis' | 'grupos' | 'campanhas' | 'fees' | 'servicos', Record<string, string>>>
+export type NomesFiltro = Partial<Record<'clientes' | 'responsaveis' | 'atendimentos' | 'grupos' | 'campanhas' | 'fees' | 'servicos', Record<string, string>>>
 const ROTULO_LISTA: Record<keyof NomesFiltro, [string, string]> = {
-  clientes: ['Cliente', 'Clientes'], responsaveis: ['Responsável', 'Responsáveis'], grupos: ['Grupo', 'Grupos'],
-  campanhas: ['Campanha', 'Campanhas'], fees: ['Fee', 'Fees'], servicos: ['Serviço', 'Serviços'],
+  clientes: ['Cliente', 'Clientes'], responsaveis: ['Responsável', 'Responsáveis'], atendimentos: ['Atendimento', 'Atendimentos'],
+  grupos: ['Grupo', 'Grupos'], campanhas: ['Campanha', 'Campanhas'], fees: ['Fee', 'Fees'], servicos: ['Serviço', 'Serviços'],
 }
 const ROTULO_DATA: Record<DataTipo, string> = { prazo: 'Prazo', criacao: 'Criação', entrega: 'Entrega', conclusao: 'Conclusão' }
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`

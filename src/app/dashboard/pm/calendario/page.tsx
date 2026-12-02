@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Briefcase } from "lucide-react";
+import { ChevronLeft, ChevronRight, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -22,16 +22,15 @@ import {
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
 } from "@/lib/pm/social";
 
-type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null };
+type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null; link_publicado?: string | null };
 type Visao = "semana" | "mes";
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
 const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]";
 // RD-106: cores de status do post pelos tokens do padrão de tela (--ps-*), sem hex solto.
-// em_producao usa #1F4E8C (azul): a marca PS ainda não tem token azul (--ps-azul); fica para a
-// fatia de design de status que define o token no ui_padrao_tela. Os demais já migram aqui.
-const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[#1F4E8C]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
-const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[#1F4E8C]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
+// em_producao = em andamento → âmbar do semáforo (--ps-amarelo), token vigente (a marca PS não tem azul).
+const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[color:var(--ps-amarelo)]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
+const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[color:var(--ps-amarelo)]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
 
 export default function CalendarioPage() {
   const { selInfo, companyIds } = useCompanyIds();
@@ -76,7 +75,10 @@ export default function CalendarioPage() {
     if (!empresa || !dias.length) { setLoading(false); return; }
     setLoading(true);
     const { de, ate } = intervaloISO(dias[0], dias[dias.length - 1]);
-    let q = supabase.from("agency_posts").select("id, planejamento_id, cliente_id, assunto, publicar_em, redes, servico_id, status, job_id")
+    // select("*") (não lista link_publicado explicitamente): a coluna é aditiva da #7263 e pode ainda não
+    // existir na main quando este front publica. Com "*" o PostgREST nunca devolve 400 por coluna ausente
+    // (independe da ordem de merge, igual à #7274); link_publicado é lido de forma opcional abaixo.
+    let q = supabase.from("agency_posts").select("*")
       .eq("company_id", empresa).is("excluido_em", null).gte("publicar_em", de).lt("publicar_em", ate).order("publicar_em");
     if (cliente) q = q.eq("cliente_id", cliente);
     if (status) q = q.eq("status", status);
@@ -120,6 +122,7 @@ export default function CalendarioPage() {
             {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color:color-mix(in_srgb,var(--ps-texto)_70%,transparent)]">{siglaRede(r)}</span>)}
             <span className={`rounded-full px-1.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
             {p.servico_id && <span className="truncate text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_50%,transparent)]">{pecas[p.servico_id]}</span>}
+            {p.link_publicado && <span title="Publicado ao vivo" aria-label="publicado ao vivo" className="inline-flex items-center text-[color:var(--ps-destaque)]" data-testid="calendario-post-publicado"><ExternalLink size={11} /></span>}
           </div>
         )}
         {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-verde)]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
@@ -149,7 +152,7 @@ export default function CalendarioPage() {
             <div className="inline-flex w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-borda)] p-0.5" role="radiogroup">
               {(["semana", "mes"] as Visao[]).map((v) => (
                 <button key={v} role="radio" aria-checked={visao === v} onClick={() => { setVisao(v); setDiaSel(ref); }} data-testid={`calendario-visao-${v}`}
-                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-white" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
+                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
               ))}
             </div>
           </div>
@@ -244,7 +247,7 @@ export default function CalendarioPage() {
                       const lista = porDia[d] ?? [];
                       const fora = d.slice(0, 7) !== ref.slice(0, 7);
                       return (
-                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-white" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
+                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
                           {Number(d.slice(8, 10))}
                           <span className="mt-0.5 flex h-1.5 gap-0.5">{lista.slice(0, 3).map((p) => <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${PONTO[p.status]}`} />)}</span>
                         </button>

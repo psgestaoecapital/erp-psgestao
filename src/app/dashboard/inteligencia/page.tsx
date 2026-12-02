@@ -14,17 +14,19 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import {
   Truck, Milestone, Factory, ClipboardCheck, Trophy, Snowflake, Ruler, Package, PackageCheck,
   ShoppingCart, ShieldCheck, Users, Zap, Wrench, CircleDollarSign, Tag, BarChart3, GitCompareArrows,
-  Sparkles, TrendingUp, HeartPulse, Pill, Building2, Banknote, Landmark, type LucideIcon,
+  Sparkles, TrendingUp, HeartPulse, Pill, Building2, Banknote, Landmark, ArrowRight, type LucideIcon,
 } from 'lucide-react'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)', VERDE = '#2E8B57'
-const ACCENT_BG = 'rgba(200,148,26,0.12)', SURF1 = 'rgba(61,35,20,0.035)'
+// RD-106: cores do design system (tokens --ps-*). Tons intermediários via color-mix sobre os tokens da marca
+// (estrutura/destaque) e do semáforo; sem hex cravado.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)'
+const MUT = 'var(--ps-texto-suave)', VERDE = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const ACCENT_BG = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', SURF1 = 'color-mix(in srgb, var(--ps-estrutura) 4%, var(--ps-superficie))'
 
 type Tema = {
   codigo: string; nome: string; subtitulo: string | null; icone: string | null
   secao: string; ordem: number; rota_detalhe: string | null; destaque: string | null
-  previsto: boolean; tem_dado: boolean; metrica: string | null
+  previsto: boolean; tem_dado: boolean; metrica: string | null; dado_ate?: string | null
 }
 
 // Catálogo diz o NOME do ícone (tabler); o hub mapeia p/ ícone do kit (lucide) — RD-106, sem emoji.
@@ -120,8 +122,8 @@ function Hub() {
 
   if (!companyId) {
     return (
-      <div style={{ background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
-        <div style={{ maxWidth: 460, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
+      <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: BG, minHeight: '100vh', padding: '48px 20px', display: 'flex', justifyContent: 'center' }}>
+        <div style={{ maxWidth: 460, background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
           <div style={{ width: 48, height: 48, borderRadius: 12, background: ACCENT_BG, color: GOLD, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><BarChart3 size={24} aria-hidden /></div>
           <h1 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 600, color: ESP, margin: '0 0 8px' }}>Escolha uma empresa</h1>
           <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, lineHeight: 1.5, margin: 0 }}>
@@ -136,7 +138,7 @@ function Hub() {
   }
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ marginBottom: 20 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}><BarChart3 size={13} aria-hidden />{cfg.kicker}</div>
@@ -147,7 +149,7 @@ function Hub() {
           <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, margin: '4px 0 0' }}>{cfg.subtitulo}</p>
         </header>
 
-        {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 12 }}>{erro}</div>}
+        {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))', color: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 12 }}>{erro}</div>}
 
         {loading ? (
           <div style={{ padding: 40, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
@@ -182,11 +184,13 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
   const fase1 = t.destaque === 'fase1' && t.tem_dado
   const novo = t.destaque === 'novo'
   const pill = t.tem_dado
-    ? { txt: '● ativo', cor: VERDE, bg: 'rgba(46,139,87,0.10)' }
+    ? { txt: '● ativo', cor: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))' }
     : fase1 ? { txt: 'fase 1', cor: GOLD, bg: ACCENT_BG }
     : novo ? { txt: 'novo', cor: GOLD, bg: ACCENT_BG }
-    : { txt: 'em breve', cor: MUT, bg: 'rgba(61,35,20,0.06)' }
-  const rodape = t.tem_dado && t.metrica ? t.metrica : 'aguarda dados'
+    : { txt: 'em breve', cor: MUT, bg: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))' }
+  // rodapé: a métrica + "dado até dd/mm" quando a fonte informa a data do último import (Frioeste B)
+  const ate = t.dado_ate ? new Date(t.dado_ate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : null
+  const rodape = t.tem_dado && t.metrica ? (ate ? `${t.metrica} · dado até ${ate}` : t.metrica) : 'aguarda dados'
   const origem = !t.tem_dado ? ORIGEM[t.codigo] : undefined
   return (
     <div
@@ -194,7 +198,7 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
       onClick={onOpen}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen() }}
       style={{
-        background: '#FFF', border: fase1 ? `2px solid ${GOLD}` : `0.5px solid ${LINE}`, borderRadius: 12,
+        background: 'var(--ps-superficie)', border: fase1 ? `2px solid ${GOLD}` : `0.5px solid ${LINE}`, borderRadius: 12,
         padding: 16, display: 'flex', flexDirection: 'column', minHeight: 132, cursor: 'pointer',
         transition: 'border-color .15s',
       }}
@@ -215,9 +219,9 @@ function Card({ t, onOpen, onOrigem }: { t: Tema; onOpen: () => void; onOrigem: 
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onOrigem(origem.rota) }}
-            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+            style={{ marginTop: 8, alignSelf: 'flex-start', background: 'transparent', border: 'none', padding: 0, color: GOLD, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
-            ▸ Ativar: lançar em {origem.label} →
+            <ArrowRight size={13} aria-hidden /> Ativar: lançar em {origem.label}
           </button>
         ) : (
           <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, lineHeight: 1.4 }}>

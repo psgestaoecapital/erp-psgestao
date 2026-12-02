@@ -16,7 +16,21 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PainelAmbito } from '@/components/inteligencia/PainelAmbito'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', verde: '#3f7d4e', amarelo: '#B7791F', vermelho: '#C0392B', bd: '#E7DED3', bg2: '#F0ECE3', m: '#6B5D4F', d: '#9C8E80' }
+// RD-106: cores do design system (tokens --ps-*, fonte única ui_padrao_tela). Tons intermediários via color-mix
+// sobre os tokens da marca (destaque/estrutura) e do semáforo; sem hex cravado.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  gold2: 'color-mix(in srgb, var(--ps-destaque) 68%, var(--ps-superficie))',
+  verde: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))',
+  amarelo: 'color-mix(in srgb, var(--ps-amarelo) 70%, var(--ps-estrutura))',
+  vermelho: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))',
+  bd: 'var(--ps-borda)',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  m: 'var(--ps-texto-suave)',
+  d: 'color-mix(in srgb, var(--ps-texto-suave) 78%, var(--ps-superficie))',
+}
 
 const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat('pt-BR', o)
 const int = (v: number | null | undefined) => v == null ? '—' : nf({ maximumFractionDigits: 0 }).format(v)
@@ -73,8 +87,8 @@ const COR_SIT: Record<Exclude<Situacao, null>, { cor: string; rot: string; icone
   abaixo: { cor: C.vermelho, rot: 'Mais de 15% abaixo', icone: '▼' },
 }
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16 }
-const chip = (ativo: boolean): CSSProperties => ({ padding: '6px 14px', minHeight: 34, borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer', border: `1px solid ${ativo ? C.gold : C.bd}`, background: ativo ? C.gold : '#fff', color: ativo ? '#fff' : C.esp, fontWeight: ativo ? 600 : 400, whiteSpace: 'nowrap' })
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16 }
+const chip = (ativo: boolean): CSSProperties => ({ padding: '6px 14px', minHeight: 34, borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer', border: `1px solid ${ativo ? C.gold : C.bd}`, background: ativo ? C.gold : 'var(--ps-superficie)', color: ativo ? 'var(--ps-superficie)' : C.esp, fontWeight: ativo ? 600 : 400, whiteSpace: 'nowrap' })
 const th: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, fontWeight: 600, borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap' }
 const td: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: C.esp, borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }
 
@@ -144,7 +158,7 @@ function DicaGrafico({ active, payload, label, linhas }: { active?: boolean; pay
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
-    <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, boxShadow: '0 4px 14px rgba(61,35,20,.12)' }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, boxShadow: '0 4px 14px color-mix(in srgb, var(--ps-estrutura) 12%, transparent)' }}>
       <div style={{ fontWeight: 700, marginBottom: 4 }}>{label}</div>
       {linhas(d).map((l) => <div key={l}>{l}</div>)}
     </div>
@@ -218,7 +232,7 @@ function VisaoHora({ p }: { p: Painel }) {
                     {mapa.horas.map((h) => {
                       const v = mapa.val.get(`${d}|${h}`) ?? 0
                       const a = v ? 0.15 + 0.85 * (v / mapa.max) : 0
-                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', background: v ? `rgba(200,148,26,${a.toFixed(2)})` : C.off, color: a > 0.6 ? '#fff' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
+                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', background: v ? `color-mix(in srgb, var(--ps-destaque) ${(a * 100).toFixed(1)}%, transparent)` : C.off, color: a > 0.6 ? 'var(--ps-superficie)' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
                     })}
                   </tr>
                 ))}
@@ -238,7 +252,7 @@ function VisaoHora({ p }: { p: Painel }) {
             </tr></thead>
             <tbody>
               {p.horas.map((h) => (
-                <tr key={h.hora} style={{ background: h.gargalo ? '#FBEDEB' : undefined }}>
+                <tr key={h.hora} style={{ background: h.gargalo ? 'color-mix(in srgb, var(--ps-vermelho) 16%, var(--ps-superficie))' : undefined }}>
                   <td style={{ ...td, textAlign: 'left', fontWeight: 600 }}>{hh(h.hora)}{h.gargalo ? ' · gargalo' : ''}</td>
                   <td style={{ ...td, textAlign: 'left', color: C.m }}>{h.turno ?? '—'}</td>
                   <td style={td}>{int(h.cabecas)}</td><td style={td}>{h.dias || '—'}</td><td style={td}>{dec1(h.cab_media)}</td>
@@ -265,7 +279,7 @@ function VisaoDia({ p, gran, setGran }: { p: Painel; gran: Gran; setGran: (g: Gr
           <Titulo chave="industria.bi_abate.cabecas">Cabeças abatidas por {gran === 'dia' ? 'dia' : gran === 'semana' ? 'semana' : 'mês'}</Titulo>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>
             Agrupar por <AjudaCampo chave="industria.bi_abate.granularidade" />
-            <select value={gran} onChange={(e) => setGran(e.target.value as Gran)} style={{ padding: '6px 10px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp, background: '#fff', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+            <select value={gran} onChange={(e) => setGran(e.target.value as Gran)} style={{ padding: '6px 10px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp, background: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
               <option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option>
             </select>
           </label>
@@ -451,7 +465,7 @@ export default function AbateBIPage() {
           <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, marginTop: 4 }}>Cabeças, ritmo, gargalo, peso médio e mix, direto do sistema de produção (só leitura).</div>
         </div>
         {dados && !dados.regra.validado && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, background: '#FFF6E5', border: `1px solid ${C.gold2}`, color: C.amarelo, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-amarelo) 18%, var(--ps-superficie))', border: `1px solid ${C.gold2}`, color: C.amarelo, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600 }}>
             ● Contagem de cabeças em validação <AjudaCampo chave="industria.bi_abate.conferencia" />
           </div>
         )}
@@ -504,13 +518,13 @@ export default function AbateBIPage() {
       ) : (
         <div style={{ display: 'grid', gap: 16, opacity: carregando ? 0.55 : 1, transition: 'opacity .2s' }}>
           {/* leitura */}
-          <div style={{ ...card, background: C.esp, color: '#fff', borderColor: C.esp }}>
+          <div style={{ ...card, background: C.esp, color: 'var(--ps-superficie)', borderColor: C.esp }}>
             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', letterSpacing: 0.6, textTransform: 'uppercase', color: C.gold2, fontWeight: 700, marginBottom: 6 }}>
               Leitura de {dataBR(dados.periodo.de)} a {dataBR(dados.periodo.ate)}
             </div>
             <div style={{ fontSize: 'var(--ps-fs-base, 16px)', lineHeight: 1.45, fontWeight: 600 }}>{lr?.frase}</div>
             {!!lr?.achados.length && (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-sm, 14px)', lineHeight: 1.6, color: '#F3E9DA' }}>
+              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-sm, 14px)', lineHeight: 1.6, color: 'color-mix(in srgb, var(--ps-superficie) 90%, var(--ps-destaque))' }}>
                 {lr.achados.map((a) => <li key={a}>{a}</li>)}
               </ul>
             )}

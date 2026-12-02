@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/custos-posto'
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
@@ -61,6 +62,9 @@ export default function CustosPostoPage() {
   const [lancs, setLancs] = useState<Lanc[]>([])
   const [form, setForm] = useState<Form>(formVazio())
   const [salvando, setSalvando] = useState(false)
+  // Exclusão de lançamento via modal do kit — nunca window.confirm (RD-106).
+  const [excluirId, setExcluirId] = useState<string | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   const flash = (m: string) => { setMsg(m); setErro(null); window.setTimeout(() => setMsg(null), 3500) }
   const flashErr = (m: string) => { setErro(m); window.setTimeout(() => setErro(null), 6000) }
@@ -144,14 +148,18 @@ export default function CustosPostoPage() {
     flash('Custos salvos.'); void carregarLancs(postoSel)
   }
 
-  async function excluir(id: string) {
-    if (!window.confirm('Excluir este lançamento de custo? O lançamento anterior volta a valer.')) return
+  async function confirmarExclusao() {
+    const id = excluirId
+    if (!id) return
+    setExcluindo(true)
     const { data, error } = await supabase.rpc('fn_prod_posto_custo_excluir', { p_id: id })
+    setExcluindo(false)
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || r?.ok === false) {
       const map: Record<string, string> = { nao_encontrado: 'Lançamento não encontrado.', sem_acesso: 'Sem acesso.' }
       flashErr(map[r?.erro ?? ''] || erroAmigavel(error, 'Não consegui excluir.')); return
     }
+    setExcluirId(null)
     flash('Lançamento excluído.'); if (postoSel) void carregarLancs(postoSel)
   }
 
@@ -326,7 +334,7 @@ export default function CustosPostoPage() {
                               <td style={{ ...td, textAlign: 'right' }} data-label="Energia">{brl(en)}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Horas/mês">{d.horas_operacao_mes ?? '—'}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Excluir">
-                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 'var(--ps-fs-xs)', color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))' }} onClick={() => void excluir(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
+                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 'var(--ps-fs-xs)', color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))' }} onClick={() => setExcluirId(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
                               </td>
                             </tr>
                           )
@@ -359,6 +367,26 @@ export default function CustosPostoPage() {
           .cp-hist-table tbody td[data-label="Excluir"] button{ width: 100%; padding: 11px !important; font-size: 13px !important; }
         }
       `}</style>
+
+      <Modal
+        open={!!excluirId}
+        onClose={() => { if (!excluindo) setExcluirId(null) }}
+        title='Excluir lançamento de custo'
+        footer={
+          <>
+            <button type='button' onClick={() => setExcluirId(null)} disabled={excluindo}
+              style={{ ...btnOut, padding: '8px 16px' }}>Voltar</button>
+            <button type='button' onClick={() => void confirmarExclusao()} disabled={excluindo}
+              style={{ padding: '8px 16px', borderRadius: 8, border: 'none', fontWeight: 600, cursor: excluindo ? 'default' : 'pointer', background: RED, color: 'var(--ps-contraste)', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir lançamento'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, margin: 0, lineHeight: 1.5 }}>
+          O lançamento de custo é excluído e o lançamento anterior volta a valer para o posto. Deseja continuar?
+        </p>
+      </Modal>
     </Casca>
   )
 }

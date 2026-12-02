@@ -16,6 +16,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { CelulaEditavel, type OpcaoCelula } from '@/components/produtividade/CelulaEditavel'
 import { Video, Timer } from 'lucide-react'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/tarefas'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
@@ -220,6 +221,9 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
 }) {
   const [abertoVideo, setAbertoVideo] = useState<string | null>(null)
   const [abertoCrono, setAbertoCrono] = useState<string | null>(null)
+  // Arquivar tarefa pelo Modal do kit — nunca window.confirm (RD-106).
+  const [arquivarAlvo, setArquivarAlvo] = useState<Tarefa | null>(null)
+  const [arquivando, setArquivando] = useState(false)
 
   const salvar = useCallback(async (base: Tarefa | null, patch: Partial<Tarefa>): Promise<string | null> => {
     const next: Tarefa = { id: '', etapa_id: etapaId, ordem: proximaOrdem, nome: '', cargo_id: null, cap_hora: null, unidade_cap: null, estado: 'em_validacao', ativo: true, ...(base ?? {}), ...patch }
@@ -235,10 +239,14 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
     return null
   }, [ctx, etapaId, proximaOrdem, onMudou])
 
-  async function arquivar(t: Tarefa) {
-    if (!window.confirm(`Arquivar a tarefa "${t.nome}"?\n\nEla sai da etapa (não é apagada). Os vídeos registrados ficam guardados.`)) return
+  async function confirmarArquivar() {
+    const t = arquivarAlvo
+    if (!t) return
+    setArquivando(true)
     const { error } = await supabase.rpc('fn_prod_tarefa_arquivar', { p_company_id: ctx.companyId, p_plant_id: ctx.plantId, p_id: t.id, p_ativo: false })
+    setArquivando(false)
     if (error) { ctx.flashErr(erroAmigavel(error, 'Não foi possível arquivar a tarefa. Tente de novo.')); return }
+    setArquivarAlvo(null)
     ctx.flash(`EXCLUIU (arquivou) a tarefa "${t.nome}".`)
     await onMudou()
   }
@@ -303,7 +311,7 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
                       style={{ background: abertoVideo === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }}>
                       <Video size={13} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />Vídeos {abertoVideo === t.id ? '▲' : '▼'}
                     </button>
-                    <button type="button" data-testid={`tarefa-arquivar-${t.id}`} onClick={() => void arquivar(t)}
+                    <button type="button" data-testid={`tarefa-arquivar-${t.id}`} onClick={() => setArquivarAlvo(t)}
                       style={{ background: 'transparent', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', marginLeft: 6 }}>
                       Arquivar
                     </button>
@@ -330,6 +338,25 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
         </table>
       </div>
       <NovaTarefaLinha salvar={salvar} cargosOpt={cargosOpt} proximaOrdem={proximaOrdem} />
+
+      <Modal
+        open={!!arquivarAlvo}
+        onClose={() => { if (!arquivando) setArquivarAlvo(null) }}
+        title="Arquivar tarefa"
+        subtitle={arquivarAlvo ? arquivarAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={arquivando} onClick={() => setArquivarAlvo(null)} data-testid="tarefa-arquivar-voltar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={arquivando} onClick={() => void confirmarArquivar()} data-testid="tarefa-arquivar-confirmar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: arquivando ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: arquivando ? 0.6 : 1 }}>
+              {arquivando ? 'Arquivando…' : 'Arquivar tarefa'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>A tarefa sai da etapa (não é apagada). Os vídeos registrados ficam guardados. Deseja continuar?</p>
+      </Modal>
     </div>
   )
 }

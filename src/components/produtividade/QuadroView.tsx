@@ -21,10 +21,23 @@ import { PostoPessoas, type Turno } from '@/components/produtividade/PostoPessoa
 const ROTA = '/dashboard/produtividade'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: cores só por token do design system (hex só como fallback do var()).
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB',
+  esp: 'var(--ps-estrutura, #3D2314)',
+  espM: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 68%, transparent)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 45%, transparent)',
+  bg: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 6%, var(--ps-superficie))',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 10%, var(--ps-superficie))',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  goldBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie))',
+  green: 'var(--ps-verde, #166534)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #166534) 10%, var(--ps-superficie))',
+  amber: 'var(--ps-amarelo, #BA7517)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo, #BA7517) 16%, var(--ps-superficie))',
+  red: 'var(--ps-vermelho, #B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))',
 }
 const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const brl0 = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(v)
@@ -213,7 +226,7 @@ function SetorBloco({ g, podeCusto, td, tdR, turnos, abertos, alternar, onMudouP
   const colSpanTotal = podeCusto ? 10 : 9
   return (
     <>
-      <tr style={{ background: '#F6F1E8' }}>
+      <tr style={{ background: C.cream }}>
         <td style={{ ...td, fontWeight: 700, color: C.esp }} colSpan={colSpanTotal}>{g.setor} · {g.linhas.length} posto(s)</td>
       </tr>
       {g.linhas.map((l) => {

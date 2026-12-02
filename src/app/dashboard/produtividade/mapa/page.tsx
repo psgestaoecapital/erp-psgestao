@@ -15,14 +15,30 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CelulaEditavel } from '@/components/produtividade/CelulaEditavel'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/mapa'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura, #3D2314)',
+  espM: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 62%, transparent)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 42%, transparent)',
+  bg: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 8%, var(--ps-superficie))',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  goldD: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 80%, var(--ps-estrutura))',
+  goldBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie))',
+  green: 'var(--ps-verde, #166534)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))',
+  amber: 'var(--ps-amarelo, #BA7517)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo, #BA7517) 14%, var(--ps-superficie))',
+  red: 'var(--ps-vermelho, #B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))',
+  blue: 'var(--ps-azul, #2F5AA8)',
 }
 const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', width: 'auto' }
 const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
@@ -72,6 +88,15 @@ function Inner() {
   const [carregando, setCarregando] = useState(false)
   const [msg, setMsg] = useState<{ t: 'ok' | 'erro'; v: string } | null>(null)
   const [modeloSel, setModeloSel] = useState('')
+  // Diálogos de confirmação pelo Modal do kit — nunca window.confirm/prompt (RD-106).
+  const [raiaExcluir, setRaiaExcluir] = useState<Raia | null>(null)
+  const [motivoRaia, setMotivoRaia] = useState('')
+  const [excluindoRaia, setExcluindoRaia] = useState(false)
+  const [ativExcluir, setAtivExcluir] = useState<Atividade | null>(null)
+  const [motivoAtiv, setMotivoAtiv] = useState('')
+  const [excluindoAtiv, setExcluindoAtiv] = useState(false)
+  const [modeloConfirmar, setModeloConfirmar] = useState(false)
+  const [aplicandoModelo, setAplicandoModelo] = useState(false)
 
   const aviso = useCallback((t: 'ok' | 'erro', v: string) => { setMsg({ t, v }); window.setTimeout(() => setMsg(null), 3500) }, [])
 
@@ -144,12 +169,15 @@ function Inner() {
     if (e) aviso('erro', e); else { aviso('ok', 'Raia criada.'); await carregar() }
   }, [companyId, plantId, setores, chamar, carregar, aviso])
 
-  const excluirRaia = useCallback(async (raia: Raia) => {
-    const motivo = window.prompt(`Excluir a raia "${raia.nome}"? Diga o motivo (fica registrado):`)
-    if (motivo == null) return
-    const e = await chamar('fn_prod_fluxo_excluir', { p_fluxo_id: raia.id, p_motivo: motivo })
+  const excluirRaia = useCallback((raia: Raia) => { setMotivoRaia(''); setRaiaExcluir(raia) }, [])
+  const confirmarExcluirRaia = useCallback(async () => {
+    if (!raiaExcluir) return
+    setExcluindoRaia(true)
+    const e = await chamar('fn_prod_fluxo_excluir', { p_fluxo_id: raiaExcluir.id, p_motivo: motivoRaia })
+    setExcluindoRaia(false)
     if (e) aviso('erro', e); else { aviso('ok', 'Raia excluída.'); await carregar() }
-  }, [chamar, carregar, aviso])
+    setRaiaExcluir(null)
+  }, [raiaExcluir, motivoRaia, chamar, carregar, aviso])
 
   const moverRaia = useCallback(async (raia: Raia, direcao: 'cima' | 'baixo') => {
     const e = await chamar('fn_prod_fluxo_mover', { p_fluxo_id: raia.id, p_direcao: direcao })
@@ -173,26 +201,31 @@ function Inner() {
     if (e) aviso('erro', e); else { aviso('ok', 'Atividade criada.'); await carregar() }
   }, [chamar, carregar, aviso])
 
-  const excluirAtividade = useCallback(async (at: Atividade) => {
-    const motivo = window.prompt(`Excluir a atividade "${at.nome ?? at.posto_atividade}"? Diga o motivo:`)
-    if (motivo == null) return
-    const e = await chamar('fn_prod_etapa_excluir', { p_etapa_id: at.id, p_motivo: motivo })
+  const excluirAtividade = useCallback((at: Atividade) => { setMotivoAtiv(''); setAtivExcluir(at) }, [])
+  const confirmarExcluirAtiv = useCallback(async () => {
+    if (!ativExcluir) return
+    setExcluindoAtiv(true)
+    const e = await chamar('fn_prod_etapa_excluir', { p_etapa_id: ativExcluir.id, p_motivo: motivoAtiv })
+    setExcluindoAtiv(false)
     if (e) aviso('erro', e); else { aviso('ok', 'Atividade excluída.'); await carregar() }
-  }, [chamar, carregar, aviso])
+    setAtivExcluir(null)
+  }, [ativExcluir, motivoAtiv, chamar, carregar, aviso])
 
   const moverAtividade = useCallback(async (at: Atividade, direcao: 'cima' | 'baixo') => {
     const e = await chamar('fn_prod_etapa_mover', { p_etapa_id: at.id, p_direcao: direcao })
     if (e) aviso('erro', e); else await carregar()
   }, [chamar, carregar, aviso])
 
-  const aplicarModelo = useCallback(async () => {
+  const aplicarModelo = useCallback(async (forcar: boolean) => {
     if (!companyId || !plantId || !modeloSel) return
     const setor = setores[0]?.id ?? null
-    let e = await chamar('fn_prod_modelo_aplicar', { p_company_id: companyId, p_plant_id: plantId, p_modelo: modeloSel, p_setor_id: setor })
-    if (e === 'modelo_ja_aplicado') {
-      if (!window.confirm('Já existem raias nesta planta. Aplicar o modelo mesmo assim vai acrescentar novas raias (pode duplicar). Continuar?')) return
-      e = await chamar('fn_prod_modelo_aplicar', { p_company_id: companyId, p_plant_id: plantId, p_modelo: modeloSel, p_setor_id: setor, p_forcar: true })
-    }
+    const args: Record<string, unknown> = { p_company_id: companyId, p_plant_id: plantId, p_modelo: modeloSel, p_setor_id: setor }
+    if (forcar) args.p_forcar = true
+    setAplicandoModelo(true)
+    const e = await chamar('fn_prod_modelo_aplicar', args)
+    setAplicandoModelo(false)
+    if (e === 'modelo_ja_aplicado' && !forcar) { setModeloConfirmar(true); return }
+    setModeloConfirmar(false)
     if (e) aviso('erro', e); else { aviso('ok', 'Modelo aplicado — edite as raias e atividades à vontade.'); setModeloSel(''); await carregar() }
   }, [companyId, plantId, modeloSel, setores, chamar, carregar, aviso])
 
@@ -237,7 +270,7 @@ function Inner() {
                   {(mapa?.modelos ?? []).map((m) => <option key={m.modelo} value={m.modelo}>{m.modelo_nome}</option>)}
                 </select>
               </label>
-              <button type="button" style={btn(!!modeloSel)} disabled={!modeloSel} onClick={() => void aplicarModelo()} data-testid="prod-mapa-aplicar-modelo">Começar pelo modelo</button>
+              <button type="button" style={btn(!!modeloSel && !aplicandoModelo)} disabled={!modeloSel || aplicandoModelo} onClick={() => void aplicarModelo(false)} data-testid="prod-mapa-aplicar-modelo">{aplicandoModelo ? 'Aplicando…' : 'Começar pelo modelo'}</button>
               <button type="button" style={btnGhost} onClick={() => void novaRaia()} data-testid="prod-mapa-nova-raia-vazio">+ Nova raia</button>
             </div>
           </div>
@@ -270,6 +303,63 @@ function Inner() {
           <Link href="/dashboard/produtividade" style={{ color: C.blue, textDecoration: 'none' }}>← Produtividade</Link>
         </div>
       </div>
+
+      <Modal
+        open={!!raiaExcluir}
+        onClose={() => { if (!excluindoRaia) setRaiaExcluir(null) }}
+        title="Excluir raia"
+        subtitle={raiaExcluir ? raiaExcluir.nome : undefined}
+        footer={
+          <>
+            <button type="button" style={btnGhost} disabled={excluindoRaia} onClick={() => setRaiaExcluir(null)} data-testid="prod-raia-excluir-voltar">Voltar</button>
+            <button type="button" disabled={excluindoRaia} onClick={() => void confirmarExcluirRaia()} data-testid="prod-raia-excluir-confirmar"
+              style={{ padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindoRaia ? 'default' : 'pointer', background: C.red, color: C.white, opacity: excluindoRaia ? 0.6 : 1 }}>
+              {excluindoRaia ? 'Excluindo…' : 'Excluir raia'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: '0 0 10px', lineHeight: 1.5 }}>A raia e suas atividades saem do fluxo. Diga o motivo (fica registrado):</p>
+        <textarea value={motivoRaia} onChange={(e) => setMotivoRaia(e.target.value)} rows={3} placeholder="Motivo da exclusão"
+          data-testid="prod-raia-excluir-motivo" style={{ ...inp, width: '100%', resize: 'vertical' }} />
+      </Modal>
+
+      <Modal
+        open={!!ativExcluir}
+        onClose={() => { if (!excluindoAtiv) setAtivExcluir(null) }}
+        title="Excluir atividade"
+        subtitle={ativExcluir ? (ativExcluir.nome ?? ativExcluir.posto_atividade ?? undefined) : undefined}
+        footer={
+          <>
+            <button type="button" style={btnGhost} disabled={excluindoAtiv} onClick={() => setAtivExcluir(null)} data-testid="prod-ativ-excluir-voltar">Voltar</button>
+            <button type="button" disabled={excluindoAtiv} onClick={() => void confirmarExcluirAtiv()} data-testid="prod-ativ-excluir-confirmar"
+              style={{ padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindoAtiv ? 'default' : 'pointer', background: C.red, color: C.white, opacity: excluindoAtiv ? 0.6 : 1 }}>
+              {excluindoAtiv ? 'Excluindo…' : 'Excluir atividade'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: '0 0 10px', lineHeight: 1.5 }}>A atividade sai desta raia. Diga o motivo (fica registrado):</p>
+        <textarea value={motivoAtiv} onChange={(e) => setMotivoAtiv(e.target.value)} rows={3} placeholder="Motivo da exclusão"
+          data-testid="prod-ativ-excluir-motivo" style={{ ...inp, width: '100%', resize: 'vertical' }} />
+      </Modal>
+
+      <Modal
+        open={modeloConfirmar}
+        onClose={() => { if (!aplicandoModelo) setModeloConfirmar(false) }}
+        title="Aplicar o modelo mesmo assim?"
+        footer={
+          <>
+            <button type="button" style={btnGhost} disabled={aplicandoModelo} onClick={() => setModeloConfirmar(false)} data-testid="prod-mapa-modelo-voltar">Voltar</button>
+            <button type="button" disabled={aplicandoModelo} onClick={() => void aplicarModelo(true)} data-testid="prod-mapa-modelo-confirmar"
+              style={{ ...btn(!aplicandoModelo), padding: '8px 16px' }}>
+              {aplicandoModelo ? 'Aplicando…' : 'Aplicar mesmo assim'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: 0, lineHeight: 1.5 }}>Já existem raias nesta planta. Aplicar o modelo vai acrescentar novas raias (pode duplicar). Deseja continuar?</p>
+      </Modal>
     </div>
   )
 }
@@ -392,8 +482,8 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
   const [saida, setSaida] = useState('')
   const [tipo, setTipo] = useState('principal')
   const [rend, setRend] = useState('')
-  const [buscaO, setBuscaO] = useState('')
-  const [buscaS, setBuscaS] = useState('')
+  const [resetBusca, setResetBusca] = useState(0)
+  const [ligExcluir, setLigExcluir] = useState<Ligacao | null>(null)
 
   const nomeProd = useCallback((pid: string) => {
     const p = produtos.find((x) => x.id === pid)
@@ -409,11 +499,6 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
     setLigacoes((data ?? []) as Ligacao[])
   }, [companyId, plantId, raia.id])
   useEffect(() => { void carregar() }, [carregar])
-
-  const filtrar = (q: string): Produto[] => {
-    const b = q.trim().toLowerCase()
-    return produtos.filter((p) => !b || (p.codigo ?? '').toLowerCase().includes(b) || (p.nome ?? '').toLowerCase().includes(b)).slice(0, 50)
-  }
 
   async function adicionar() {
     setErro(null); setAviso(null)
@@ -431,7 +516,7 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
     const r = data as { ok?: boolean; avisos?: { tipo: string; soma_pct?: number }[] } | null
     if (error || !r?.ok) { setErro(mensagemErroES(error?.message)); return }
     if (r.avisos?.some((a) => a.tipo === 'soma_acima_100')) setAviso('Atenção: a soma dos rendimentos desta origem passou de 100%.')
-    setOrigem(''); setSaida(''); setRend(''); setBuscaO(''); setBuscaS('')
+    setOrigem(''); setSaida(''); setRend(''); setResetBusca((k) => k + 1)
     await carregar(); await onRecarregar()
   }
 
@@ -452,14 +537,16 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
     await carregar(); await onRecarregar()
   }
 
-  async function excluir(l: Ligacao) {
-    if (!window.confirm(`Remover ${nomeProd(l.origem_produto_id)} → ${nomeProd(l.produto_id)}?`)) return
+  async function confirmarExcluirLig() {
+    const l = ligExcluir
+    if (!l) return
     setErro(null)
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_prod_estrutura_arquivar', { p_company_id: companyId, p_id: l.id, p_ativo: false })
     setBusy(false)
     const r = data as { ok?: boolean } | null
     if (error || !r?.ok) { setErro('Não foi possível remover agora.'); return }
+    setLigExcluir(null)
     await carregar(); await onRecarregar()
   }
 
@@ -482,7 +569,7 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
                     <CelulaEditavel testid="prod-es-rendimento" valor={l.rendimento_padrao_pct != null ? String(l.rendimento_padrao_pct) : ''} tipo="numero" vazio="a medir %"
                       onSalvar={async (v) => { await editarRend(l, v); return null }} />
                     <span style={{ fontSize: 12, color: C.espL }}>%</span>
-                    <button type="button" style={{ ...btnGhost, color: C.red, marginLeft: 'auto' }} disabled={busy} onClick={() => void excluir(l)} data-testid="prod-es-excluir">Remover</button>
+                    <button type="button" style={{ ...btnGhost, color: C.red, marginLeft: 'auto' }} disabled={busy} onClick={() => setLigExcluir(l)} data-testid="prod-es-excluir">Remover</button>
                   </div>
                 ))}
               </div>
@@ -490,18 +577,10 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
 
             <div data-ajuda="prod.mapa.entra_sai_editar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, alignItems: 'start' }}>
               <Campo rotulo="Entra (origem)" ajuda="prod.mapa.es_origem">
-                <input value={buscaO} onChange={(e) => setBuscaO(e.target.value)} placeholder="buscar…" style={{ ...inp, width: '100%', marginBottom: 4 }} data-testid="prod-es-origem-busca" />
-                <select value={origem} onChange={(e) => setOrigem(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-origem">
-                  <option value="">— escolher —</option>
-                  {filtrar(buscaO).map((p) => <option key={p.id} value={p.id}>{p.codigo ? p.codigo + ' · ' : ''}{p.nome ?? 'produto'}</option>)}
-                </select>
+                <BuscaProduto key={`o${resetBusca}`} produtos={produtos} valor={origem} onEscolher={setOrigem} ajuda="prod.mapa.es_origem" testid="prod-es-origem" />
               </Campo>
               <Campo rotulo="Sai (saída)" ajuda="prod.mapa.es_saida">
-                <input value={buscaS} onChange={(e) => setBuscaS(e.target.value)} placeholder="buscar…" style={{ ...inp, width: '100%', marginBottom: 4 }} data-testid="prod-es-saida-busca" />
-                <select value={saida} onChange={(e) => setSaida(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-saida">
-                  <option value="">— escolher —</option>
-                  {filtrar(buscaS).map((p) => <option key={p.id} value={p.id}>{p.codigo ? p.codigo + ' · ' : ''}{p.nome ?? 'produto'}</option>)}
-                </select>
+                <BuscaProduto key={`s${resetBusca}`} produtos={produtos} valor={saida} onEscolher={setSaida} ajuda="prod.mapa.es_saida" testid="prod-es-saida" />
               </Campo>
               <Campo rotulo="Tipo de saída" ajuda="prod.mapa.es_tipo">
                 <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={{ ...inp, width: '100%' }} data-testid="prod-es-tipo">
@@ -522,6 +601,64 @@ function EntraSaiEditor({ companyId, plantId, raia, produtos, onRecarregar }: {
             {aviso && <div style={{ marginTop: 8, fontSize: 12.5, color: C.amber, background: C.amberBg, borderRadius: 7, padding: '6px 10px' }}>{aviso}</div>}
           </>
         )}
+
+      <Modal
+        open={!!ligExcluir}
+        onClose={() => { if (!busy) setLigExcluir(null) }}
+        title="Remover ligação"
+        subtitle={ligExcluir ? `${nomeProd(ligExcluir.origem_produto_id)} → ${nomeProd(ligExcluir.produto_id)}` : undefined}
+        footer={
+          <>
+            <button type="button" style={btnGhost} disabled={busy} onClick={() => setLigExcluir(null)} data-testid="prod-es-excluir-voltar">Voltar</button>
+            <button type="button" disabled={busy} onClick={() => void confirmarExcluirLig()} data-testid="prod-es-excluir-confirmar"
+              style={{ padding: '8px 16px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: busy ? 'default' : 'pointer', background: C.red, color: C.white, opacity: busy ? 0.6 : 1 }}>
+              {busy ? 'Removendo…' : 'Remover ligação'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: 0, lineHeight: 1.5 }}>A ligação entra → sai é arquivada nesta raia. Deseja continuar?</p>
+      </Modal>
+    </div>
+  )
+}
+
+// Busca de produto com sugestões (chão de fábrica): digita código ou nome, aparece a lista; 1 resultado já seleciona.
+// Carrega o próprio "?" (data-ajuda) porque fica num componente à parte (o invólucro Campo não alcança daqui).
+function BuscaProduto({ produtos, valor, onEscolher, ajuda, testid }: {
+  produtos: Produto[]; valor: string; onEscolher: (id: string) => void; ajuda: string; testid: string
+}) {
+  const [q, setQ] = useState('')
+  const sel = produtos.find((p) => p.id === valor) ?? null
+  const matches = useMemo(() => {
+    const b = q.trim().toLowerCase()
+    if (!b) return [] as Produto[]
+    return produtos.filter((p) => (p.codigo ?? '').toLowerCase().includes(b) || (p.nome ?? '').toLowerCase().includes(b)).slice(0, 8)
+  }, [q, produtos])
+  // 1 resultado = seleciona sozinho (digita o código e pronto)
+  useEffect(() => { if (matches.length === 1 && matches[0].id !== valor) onEscolher(matches[0].id) }, [matches, valor, onEscolher])
+  if (sel) {
+    return (
+      <div data-ajuda={ajuda} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 12.5, color: C.esp }}><b style={{ fontFamily: 'monospace', color: C.gold }}>{sel.codigo}</b> {sel.nome ?? 'produto'}</span>
+        <button type="button" style={{ ...btnGhost, padding: '3px 8px' }} onClick={() => { onEscolher(''); setQ('') }} data-testid={`${testid}-trocar`}>trocar</button>
+      </div>
+    )
+  }
+  return (
+    <div data-ajuda={ajuda}>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="código ou nome…" style={{ ...inp, width: '100%' }} data-testid={`${testid}-busca`} />
+      {q.trim() !== '' && matches.length === 0 && <div style={{ fontSize: 11, color: C.espL, marginTop: 4 }}>Nenhum produto encontrado.</div>}
+      {matches.length > 1 && (
+        <div style={{ display: 'grid', gap: 2, marginTop: 4, maxHeight: 160, overflowY: 'auto' }} data-testid={`${testid}-sugestoes`}>
+          {matches.map((p) => (
+            <button key={p.id} type="button" onClick={() => onEscolher(p.id)} data-testid={`${testid}-opcao`}
+              style={{ ...btnGhost, textAlign: 'left', display: 'block', width: '100%' }}>
+              <b style={{ fontFamily: 'monospace', color: C.gold }}>{p.codigo}</b> {p.nome ?? 'produto'}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

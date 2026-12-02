@@ -9,7 +9,22 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { ChevronRight, Lock } from 'lucide-react'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f', verde: '#3f7d4e' }
+// RD-106: cores do design system (tokens --ps-*). Séries de gráfico (gold2/azul/verde) usam a paleta
+// --ps-grafico-* (marca sem azul); semáforo e tons via color-mix sobre os tokens da marca. Sem hex cravado.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  gold2: 'var(--ps-grafico-4)',
+  bd: 'var(--ps-borda)',
+  m: 'var(--ps-texto-suave)',
+  ok: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))',
+  warn: 'color-mix(in srgb, var(--ps-amarelo) 70%, var(--ps-estrutura))',
+  bad: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  azul: 'var(--ps-grafico-1)',
+  verde: 'var(--ps-grafico-5)',
+}
 const ROTA = '/dashboard/industrial/bi-planta'
 
 type Painel = {
@@ -53,8 +68,8 @@ const mesRange = (mes: string) => {
 const PERIODOS = [{ k: '7', rot: '7 dias' }, { k: '30', rot: '30 dias' }, { k: 'mes', rot: 'Este mês' }, { k: '90', rot: '90 dias' }, { k: '365', rot: '12 meses' }] as const
 const VISOES = [{ k: '', rot: 'Toda a planta' }, { k: 'F', rot: 'Fêmeas' }, { k: 'M', rot: 'Machos' }] as const
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 8, alignContent: 'start' }
-const th: CSSProperties = { position: 'sticky', top: 0, background: '#fff', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 8, alignContent: 'start' }
+const th: CSSProperties = { position: 'sticky', top: 0, background: 'var(--ps-superficie)', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
 const td: CSSProperties = { textAlign: 'right', padding: '8px 10px', borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-sm, 14px)', fontVariantNumeric: 'tabular-nums' }
 const grade = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
 
@@ -72,7 +87,7 @@ function VazioPainel({ onAmpliar, texto = 'Sem dado no período.' }: { onAmpliar
   return (
     <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }} data-testid="bi-planta-painel-vazio">
       <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>{texto}</span>
-      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: '#fff', color: C.esp }}>Ampliar para 12 meses</button>}
+      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: 'var(--ps-superficie)', color: C.esp }}>Ampliar para 12 meses</button>}
     </div>
   )
 }
@@ -238,14 +253,14 @@ export default function BiPlanta() {
             <div role="group" aria-label="Visão" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {VISOES.map((v) => (
                 <button key={v.k} type="button" onClick={() => setSexo(v.k)} aria-pressed={sexo === v.k}
-                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${sexo === v.k ? C.esp : C.bd}`, background: sexo === v.k ? C.esp : '#fff', color: sexo === v.k ? '#fff' : C.esp }}>{v.rot}</button>
+                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${sexo === v.k ? C.esp : C.bd}`, background: sexo === v.k ? C.esp : 'var(--ps-superficie)', color: sexo === v.k ? 'var(--ps-superficie)' : C.esp }}>{v.rot}</button>
               ))}
             </div>
           </div>
           <label style={{ display: 'grid', gap: 2, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Cidade de origem<AjudaCampo chave="planta.cidade" rota={ROTA} /></span>
             <select value={cidade} onChange={(e) => setCidade(e.target.value)} aria-label="Cidade de origem"
-              style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, minWidth: 200, maxWidth: '80vw' }}>
+              style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 10px', borderRadius: 10, border: `1px solid ${C.bd}`, background: 'var(--ps-superficie)', color: C.esp, minWidth: 200, maxWidth: '80vw' }}>
               <option value="">Todas as cidades</option>
               {(p?.cidades_opcoes ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
@@ -255,14 +270,14 @@ export default function BiPlanta() {
             <div role="group" aria-label="Período" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {PERIODOS.map((x) => (
                 <button key={x.k} type="button" onClick={() => { tocouPeriodo.current = true; setOverride(null); setPer(x.k) }} aria-pressed={!override && per === x.k}
-                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${!override && per === x.k ? C.esp : C.bd}`, background: !override && per === x.k ? C.esp : '#fff', color: !override && per === x.k ? '#fff' : C.esp }}>{x.rot}</button>
+                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${!override && per === x.k ? C.esp : C.bd}`, background: !override && per === x.k ? C.esp : 'var(--ps-superficie)', color: !override && per === x.k ? 'var(--ps-superficie)' : C.esp }}>{x.rot}</button>
               ))}
             </div>
             {override && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Mostrando <b style={{ color: C.esp }}>{override.rot}</b> — último mês com abate; este mês ainda não tem registros.</span>}
           </div>
           {(sexo || cidade) && (
             <nav aria-label="Trilha da visão" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)' }}>
-              <button type="button" onClick={() => { setSexo(''); setCidade('') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', borderRadius: 999, padding: '3px 10px', cursor: 'pointer', border: `1px solid ${C.bd}`, background: '#fff', color: C.esp }}>Toda a planta</button>
+              <button type="button" onClick={() => { setSexo(''); setCidade('') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', borderRadius: 999, padding: '3px 10px', cursor: 'pointer', border: `1px solid ${C.bd}`, background: 'var(--ps-superficie)', color: C.esp }}>Toda a planta</button>
               {sexo && <><ChevronRight size={12} strokeWidth={1.5} /><span>{visaoRot}</span></>}
               {cidade && <><ChevronRight size={12} strokeWidth={1.5} /><span>{cidade}</span></>}
             </nav>
@@ -288,9 +303,9 @@ export default function BiPlanta() {
                 : <>Nenhum evento de abate foi registrado para {(PERIODOS.find((x) => x.k === per)?.rot ?? 'este período').toLowerCase()}. Amplie o período para ver o histórico da planta.</>}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {ultimoAbate && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(mesRange(ultimoAbate.mes)) }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.esp}`, background: C.esp, color: '#fff' }}>Ver {mesRot(ultimoAbate.mes)} (último com abate)</button>}
-              {per !== '365' && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(null); setPer('365') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${ultimoAbate ? C.bd : C.esp}`, background: ultimoAbate ? '#fff' : C.esp, color: ultimoAbate ? C.esp : '#fff' }}>Ver 12 meses</button>}
-              {per !== '90' && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(null); setPer('90') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.bd}`, background: '#fff', color: C.esp }}>Ver 90 dias</button>}
+              {ultimoAbate && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(mesRange(ultimoAbate.mes)) }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.esp}`, background: C.esp, color: 'var(--ps-superficie)' }}>Ver {mesRot(ultimoAbate.mes)} (último com abate)</button>}
+              {per !== '365' && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(null); setPer('365') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${ultimoAbate ? C.bd : C.esp}`, background: ultimoAbate ? 'var(--ps-superficie)' : C.esp, color: ultimoAbate ? C.esp : 'var(--ps-superficie)' }}>Ver 12 meses</button>}
+              {per !== '90' && <button type="button" onClick={() => { tocouPeriodo.current = true; setOverride(null); setPer('90') }} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.bd}`, background: 'var(--ps-superficie)', color: C.esp }}>Ver 90 dias</button>}
             </div>
           </div>
           )
