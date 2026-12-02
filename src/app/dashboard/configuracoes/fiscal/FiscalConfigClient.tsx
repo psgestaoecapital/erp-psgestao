@@ -12,6 +12,7 @@ import WebhookConfigCard from '@/components/fiscal/WebhookConfigCard'
 import CardBoundary from '@/components/fiscal/CardBoundary'
 import PreVooFiscalCard from '@/components/fiscal/PreVooFiscalCard'
 import IbptTokenCard from '@/components/fiscal/IbptTokenCard'
+import IntermediadoresCard from '@/components/fiscal/IntermediadoresCard'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { Landmark } from 'lucide-react'
 import { ShieldCheck, AlertCircle, Loader2, FileCheck, CheckCircle2, XCircle, Lock } from 'lucide-react'
@@ -453,6 +454,13 @@ export default function FiscalConfigClient() {
       {state.companyId && (
         <CardBoundary nome="IbptTokenCard">
           <IbptTokenCard companyId={state.companyId} />
+        </CardBoundary>
+      )}
+
+      {/* PAF-NFC-e SC · F3.1 (Req. X) · Intermediadores de pagamento/transação */}
+      {state.companyId && (
+        <CardBoundary nome="IntermediadoresCard">
+          <IntermediadoresCard companyId={state.companyId} />
         </CardBoundary>
       )}
 
