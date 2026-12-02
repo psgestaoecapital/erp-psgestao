@@ -15,6 +15,7 @@ import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // cham
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
 import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
 import OSMecanicosCard from '@/components/comum/OSMecanicosCard'   // #ajuste5 · mecânicos que atenderam a OS (centralizado)
+import OSItemMecanicosInline from '@/components/comum/OSItemMecanicosInline'   // SPEC3 · mecânico(s) por serviço (comissão por serviço)
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
 import { useOficinaRamo } from '@/lib/oficina/ramo'   // HB0 item 6 · campos de oficina só no ramo automotivo
@@ -322,6 +323,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // na hora de salvar e devolve TODOS os itens atuais (a RPC apaga o que não vier) + texto e km como estão.
   const editarItens = podeEditarItensNaOS(oficina.modelo, oficina.podePreco, String(os?.status ?? ''), faturada)
   const motivoItensBloq = motivoItensBloqueadosOS(oficina.modelo, String(os?.status ?? ''), faturada)
+  // #jordana · centralizado SEM aprovação (163): a aprovação é automática → o item aprovado continua editável
+  // (é por isso que a edição abria vazia). Com aprovação, o aprovado/recusado fica travado (RD-55).
+  const semAprovacao = oficina.modelo === 'centralizado' && !oficina.trabalhaAprovacao
   function addItemOS(tipo: 'peca' | 'servico') {
     setEdItens((p) => [...(p ?? []), { id: null, chave: `novo-${Date.now()}-${(p ?? []).length}`, tipo, descricao: '', quantidade: '1', preco: '', servico_fiscal_id: null, servico_fiscal_nome: null, produto_id: null, produto_nome: null, unidade: null }])
   }
@@ -380,7 +384,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     const { data: diag, error: e1 } = await supabase.rpc('fn_oficina_diagnostico_obter', { p_company_id: os.company_id, p_os_id: os.id })
     const dd = diag as { os?: { diagnostico?: string | null; km?: number | null } | null; itens?: typeof itensDiag } | null
     if (e1 || !dd?.os) { setSalvandoItens(false); setErro(e1?.message ?? 'Não foi possível ler os itens da OS. Tente de novo.'); return }
-    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens))
+    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens, semAprovacao), semAprovacao)
     const { data, error } = await supabase.rpc('fn_oficina_diagnostico_salvar', { p_company_id: os.company_id, p_os_id: os.id, p_dados })
     setSalvandoItens(false)
     const r = data as { ok?: boolean; erro?: string; itens?: number; nao_removidos?: number } | null
@@ -451,6 +455,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // #5452 item 2 · Tipo de item (SPED) por produto dos itens da OS (produto_id → código). Leitura additiva,
   // guardada por company_id (RLS de erp_produtos); peça texto-livre fica sem rótulo.
   const [spedPorProduto, setSpedPorProduto] = useState<Record<string, string>>({})
+  // SPEC3 (163, por empresa) · parâmetros da mecânica: comissão por serviço + OS simplificada (esconde 3 campos)
+  const [mecanicoPorServico, setMecanicoPorServico] = useState(false)
+  const [camposSimplificados, setCamposSimplificados] = useState(false)
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -479,6 +486,17 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       setClienteNome(row.cliente_nome ?? '')
       setClienteCnpj(row.cliente_cnpj ?? '')
       setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+      // SPEC3 · parâmetros por empresa (comissão por serviço / OS simplificada) — leitura aditiva, RLS por empresa
+      if (row.company_id) {
+        const { data: par } = await supabase
+          .from('erp_oficina_parametros')
+          .select('mecanico_por_servico,os_campos_simplificados')
+          .eq('company_id', row.company_id)
+          .maybeSingle()
+        const p = (par ?? null) as { mecanico_por_servico?: boolean | null; os_campos_simplificados?: boolean | null } | null
+        setMecanicoPorServico(!!p?.mecanico_por_servico)
+        setCamposSimplificados(!!p?.os_campos_simplificados)
+      }
     }
     // RD-41 · carrega os itens do diagnóstico (a ficha reabria SEM eles ao editar OS entregue → impresso zerado)
     if (row?.id && row.company_id) {
@@ -969,6 +987,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         )}
       </div>
 
+      {/* SPEC3 · OS simplificada (163): esconde Equipamento/Item e Problema relatado. Colunas ficam no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Equipamento / Item</span>
         <input
@@ -980,7 +1000,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={inp}
         />
       </label>
+      )}
 
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Problema ou solicitação relatada</span>
         <textarea
@@ -993,6 +1015,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       <label style={{ display: 'block' }}>
         <span style={lbl}>Descrição do serviço</span>
@@ -1019,6 +1042,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         />
       </label>
 
+      {/* SPEC3 · OS simplificada (163): esconde Observações ao cliente (mantém-se as internas). Coluna fica no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Observações ao cliente</span>
         <textarea
@@ -1030,6 +1055,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       {/* FEAT-OS-ONDA4-O42-EXECUCAO-v1 · bloco Execução */}
       <div style={{
@@ -1121,7 +1147,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             <div style={{ fontSize: 12, fontWeight: 700, color: C.espresso, flex: 1 }}>Itens da OS ({itensDiag.length})</div>
             {editarItens && edItens === null && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag)) }}
+                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag, semAprovacao)) }}
                   style={{ fontSize: 12, fontWeight: 700, color: C.gold, background: 'none', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '6px 12px', minHeight: 36, cursor: 'pointer' }}>
                   <PencilLine size={14} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />{itensDiag.length > 0 ? 'Editar itens e preços' : 'Incluir itens'}
                 </button>
@@ -1136,7 +1162,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           )}
           {edItens !== null && (
             <div data-testid="os-itens-edicao" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
-              {itensDiag.some((it) => !itemEditavelNaOS(it)) && (
+              {itensDiag.some((it) => !itemEditavelNaOS(it, semAprovacao)) && (
                 <div style={{ fontSize: 11, color: C.espressoL }}>Itens já aprovados ou recusados pelo cliente não mudam aqui.</div>
               )}
               {edItens.length > 0 && (
@@ -1191,7 +1217,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       {pecaPickerChave === e.chave ? (
                         <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto modoBusca onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
                           </div>
                           <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
                         </div>
@@ -1276,6 +1302,10 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                   <div data-testid={`os-item-tipo-sped-${i}`} style={{ fontSize: 10.5, color: C.espressoL, paddingLeft: 26, marginTop: -3, paddingBottom: 3 }}>
                     {rotuloTipoItemSped(spedPorProduto[it.produto_id])} <AjudaCampo chave="oficina.os.item_tipo_sped" rota="/dashboard/os" />
                   </div>
+                )}
+                {/* SPEC3 · mecânico(s) por serviço — só quando a empresa liga "Comissão por serviço" e o item já existe */}
+                {mecanicoPorServico && it.tipo === 'servico' && it.id && os.company_id && (
+                  <OSItemMecanicosInline itemId={it.id} osId={os.id} companyId={os.company_id} />
                 )}
                 {substItem === it.id && (
                   <div style={{ padding: '2px 0 8px 26px' }}>
