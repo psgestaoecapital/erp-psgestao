@@ -8,7 +8,7 @@
 // LGPD: salário e custo individual só para gestor/financeiro da empresa que emprega — o banco já devolve mascarado.
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileUp, HardHat, Plus, Users, UserPlus, Link2, History, Lock, CheckCircle2, AlertTriangle, X, Ban, RotateCcw } from "lucide-react";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { supabase } from "@/lib/supabase";
@@ -28,7 +28,8 @@ type Funcao = { id: string; nome: string; cbo: string | null; forma_pagamento: s
 type ItemEquipe = {
   id: string; grupo_id: string; tipo: "pessoa" | "perfil"; funcionario_id: string | null; nome: string; funcao_id: string; funcao: string;
   vinculo: string; forma_pagamento: string; setor: string | null; quantidade_pessoas: number; horas_produtivas_mes: number;
-  vigencia_inicio: string; conferido: boolean; ativo: boolean; matricula: string | null; ajuste_por_nome?: string | null; chaves_confirmadas?: boolean;
+  vigencia_inicio: string; conferido: boolean; conferido_em?: string | null; conferido_por_nome?: string | null; observacao?: string | null;
+  ativo: boolean; matricula: string | null; ajuste_por_nome?: string | null; chaves_confirmadas?: boolean;
   ficha: (Partial<FichaCusto> & Record<string, unknown>) | null; custo: { custo_mensal: number | null; custo_hora: number | null; custo_m2: number | null; custo_unidade?: number | null; unidade?: string | null; alertas?: string[] } | null;
 };
 type Encerrada = { id: string; grupo_id: string; tipo: "pessoa" | "perfil"; nome: string; funcao: string; vinculo: string; vigencia_inicio: string; vigencia_fim: string; motivo: string | null; quantidade_pessoas: number; ajuste_por_nome: string | null };
@@ -160,6 +161,19 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
     setAviso(ok); setErro(null); await carregar(); return true;
   }
 
+  // Frioeste A: criar UMA função a partir do nome do ponto, dentro do card, e devolver o id para já selecionar (idempotente).
+  async function criarFuncaoDoPonto(nome: string): Promise<string | null> {
+    if (!companyId) return null;
+    const { data, error } = await supabase.rpc("fn_mao_obra_funcao_do_ponto_uma", { p_company_id: companyId, p_nome: nome });
+    if (error) { setErro(erroAmigavel(error, "Não foi possível criar a função.")); return null; }
+    const r = data as { ok?: boolean; id?: string; erro?: string } | null;
+    if (!r?.ok || !r.id) { setErro(codigoAmigavel(r?.erro, "Não foi possível criar a função.")); return null; }
+    setErro(null); setAviso(`Função “${nome}” criada a partir do ponto.`); await carregar(); return r.id;
+  }
+  async function trazerFuncoesDoPonto(): Promise<void> {
+    await rpc("fn_mao_obra_funcoes_do_ponto", { p_company_id: companyId }, "Funções trazidas do ponto — ajuste nomes e forma de pagamento se precisar.");
+  }
+
   async function baixarModelo() {
     const a = document.createElement("a"); a.href = "/api/mao-obra/modelo"; a.download = "MODELO_mao_de_obra_PS.xlsx"; a.click();
   }
@@ -238,7 +252,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
               {dados.equipe.length === 0 && <tr><td colSpan={9} className="py-6 text-center text-[#3D2314]/60">Ninguém cadastrado ainda. Use “Novo funcionário” ou “Novo perfil padrão”{dados.funcoes.length === 0 ? " (antes, cadastre as funções na aba Funções)" : ""}.</td></tr>}
               {dados.equipe.map((i) => (
                 <tr key={i.id} className="border-b border-[#3D2314]/5" data-testid={`mao-obra-linha-${i.grupo_id}`}>
-                  <td className="py-2 pr-2">{i.nome}{i.tipo === "perfil" && <span className="ml-1 text-[11px] text-[#3D2314]/60">· perfil × {i.quantidade_pessoas}</span>}</td>
+                  <td className="py-2 pr-2">{i.nome}{i.tipo === "perfil" && <span className="ml-1 text-[11px] text-[#3D2314]/60">· perfil × {i.quantidade_pessoas}</span>}{i.observacao && <span className="ml-1 cursor-help" title={`Observação do RH: ${i.observacao}`} data-testid="mao-obra-obs-icone" aria-label="Observação do RH">💬</span>}</td>
                   <td className="pr-2">{i.funcao}</td>
                   <td className="pr-2 text-[11.5px]">{rotVinculo(i.vinculo)}{i.custo?.alertas?.includes("diarista_mais_8_dias") && <span className="ml-1 text-[#791F1F]" title="Diarista com mais de 8 dias no mês: risco trabalhista" data-testid="mao-obra-alerta-diarista"><AlertTriangle size={12} className="inline -mt-0.5" aria-hidden /></span>}</td>
                   <td className="pr-2 text-right tabular-nums">{i.horas_produtivas_mes}</td>
@@ -415,7 +429,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
       {modal?.tipo === "funcao" && <ModalFuncao companyId={companyId} f={modal.f} onClose={() => setModal(null)} onSalvar={rpc} />}
       {modal?.tipo === "importar" && <ImportarMaoObraModal companyId={companyId} funcoes={dados?.funcoes ?? []} equipe={dados?.equipe ?? []} onClose={() => setModal(null)} onConcluido={carregar} />}
       {modal?.tipo === "unir" && <ModalUnir f={modal.f} funcoes={funcoesAtivas} onClose={() => setModal(null)} onSalvar={rpc} />}
-      {modal?.tipo === "ficha" && enc && <ModalFicha companyId={companyId} modo={modal.modo} item={modal.item} pessoaExistente={modal.pessoaExistente} funcoes={funcoesAtivas} encargos={enc} onClose={() => { setModal(null); if (industria) void carregarPessoas(); }} onSalvar={rpc} />}
+      {modal?.tipo === "ficha" && enc && <ModalFicha companyId={companyId} modo={modal.modo} item={modal.item} pessoaExistente={modal.pessoaExistente} funcoes={funcoesAtivas} encargos={enc} industria={industria} onCriarFuncaoPonto={criarFuncaoDoPonto} onTrazerFuncoesPonto={trazerFuncoesDoPonto} onClose={() => { setModal(null); if (industria) void carregarPessoas(); }} onSalvar={rpc} />}
       {modal?.tipo === "lote" && <ModalLote companyId={companyId!} pessoas={modal.pessoas} onClose={() => setModal(null)} onConcluido={(res) => { setLoteResultado(res); setModal(null); void carregarPessoas(); void carregar(); }} />}
       {modal?.tipo === "encerrar" && <ModalEncerrar item={modal.item} onClose={() => setModal(null)} onSalvar={rpc} />}
       {modal?.tipo === "restaurar" && <ModalRestaurar item={modal.item} onClose={() => setModal(null)} onSalvar={rpc} />}
@@ -570,7 +584,7 @@ const formaDosComponentes = (ls: LinhaComp[]): FormaPagamento => {
 
 const ehHeFixa = (l: LinhaComp) => l.tipo === "hora_extra" && (numBR(l.percentual) === 50 || numBR(l.percentual) === 100);
 
-function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos, onClose, onSalvar }: { companyId: string; modo: "pessoa" | "perfil" | "editar"; item?: ItemEquipe; pessoaExistente?: PessoaExistente; funcoes: Funcao[]; encargos: Encargos; onClose: () => void; onSalvar: Salvar }) {
+function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos, industria, onCriarFuncaoPonto, onTrazerFuncoesPonto, onClose, onSalvar }: { companyId: string; modo: "pessoa" | "perfil" | "editar"; item?: ItemEquipe; pessoaExistente?: PessoaExistente; funcoes: Funcao[]; encargos: Encargos; industria?: boolean; onCriarFuncaoPonto?: (nome: string) => Promise<string | null>; onTrazerFuncoesPonto?: () => Promise<void>; onClose: () => void; onSalvar: Salvar }) {
   const f0 = item?.ficha ?? {};
   const novo = modo !== "editar";
   const tipo = modo === "editar" ? item?.tipo ?? "perfil" : modo;
@@ -614,6 +628,61 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((o) => ({ ...o, [k]: e.target.value }));
   const setPes = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setP((o) => ({ ...o, [k]: k === "cpf" ? mascaraCpf(e.target.value) : e.target.value }));
   const funcaoSel = funcoes.find((x) => x.id === v.funcao_id);
+  // Frioeste A — Observação do RH (textarea), salva junto da ficha e no reajuste.
+  const [obs, setObs] = useState<string>(() => String((f0 as Record<string, unknown>).observacao ?? ""));
+  const [criandoFuncao, setCriandoFuncao] = useState(false);
+  const [confirmarFechar, setConfirmarFechar] = useState(false);
+  // Função vinda do ponto: nome sugerido (item.funcao) que ainda não existe no catálogo → oferece criar dentro do card.
+  const nomePonto = (industria && modo !== "editar" ? (item?.funcao ?? "").trim() : "");
+  const faltaFuncaoDoPonto = !!nomePonto && !funcoes.some((f) => f.nome.trim().toLowerCase() === nomePonto.toLowerCase());
+  async function criarFuncaoPonto(nome: string) {
+    if (!onCriarFuncaoPonto || !nome) return;
+    setCriandoFuncao(true);
+    const novoId = await onCriarFuncaoPonto(nome);
+    setCriandoFuncao(false);
+    if (novoId) escolherFuncao(novoId);
+  }
+  async function trazerFuncoesPonto() {
+    if (!onTrazerFuncoesPonto) return;
+    setCriandoFuncao(true);
+    await onTrazerFuncoesPonto();
+    if (nomePonto && onCriarFuncaoPonto) { const id = await onCriarFuncaoPonto(nomePonto); if (id) escolherFuncao(id); }
+    setCriandoFuncao(false);
+  }
+  // Frioeste A — rascunho por pessoa/perfil no localStorage: nunca perder o que o RH digitou (com try/catch).
+  const rascunhoKey = companyId ? `rh-ficha:${companyId}:${modo}:${pessoaExistente?.funcionario_id ?? item?.id ?? item?.funcionario_id ?? "novo"}` : null;
+  const snapshot = useCallback(() => {
+    try { return JSON.stringify({ v, linhas: linhas.map(({ key: _k, ...r }) => r), mei, chavesOk, obs, p }); } catch { return ""; }
+  }, [v, linhas, mei, chavesOk, obs, p]);
+  const inicialRef = useRef<string>("");
+  const rascunhoRef = useRef<{ state: Record<string, unknown>; ts: number } | null>(null);
+  const [rascunhoSalvo, setRascunhoSalvo] = useState<{ ts: number } | null>(null);
+  const [rascunhoVisto, setRascunhoVisto] = useState(false);
+  useEffect(() => {
+    inicialRef.current = snapshot();
+    try { if (rascunhoKey) { const raw = localStorage.getItem(rascunhoKey); if (raw) { const d = JSON.parse(raw); if (d?.state) { rascunhoRef.current = d; setRascunhoSalvo({ ts: d.ts }); } } } } catch { /* localStorage indisponível */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!rascunhoKey || inicialRef.current === "") return;
+    const cur = snapshot();
+    try { if (cur === inicialRef.current) { localStorage.removeItem(rascunhoKey); return; } localStorage.setItem(rascunhoKey, JSON.stringify({ state: JSON.parse(cur), ts: Date.now() })); } catch { /* ignore */ }
+  }, [snapshot, rascunhoKey]);
+  const dirty = inicialRef.current !== "" && snapshot() !== inicialRef.current;
+  function restaurarRascunho() {
+    const s = rascunhoRef.current?.state as Record<string, unknown> | undefined;
+    if (!s) return;
+    if (s.v) setV(s.v as Record<string, string>);
+    if (Array.isArray(s.linhas)) setLinhas((s.linhas as LinhaComp[]).map((r, i) => ({ ...r, key: `r${++seqLinha}_${i}` })));
+    if (typeof s.mei === "boolean") setMei(s.mei);
+    if (typeof s.chavesOk === "boolean") setChavesOk(s.chavesOk);
+    if (typeof s.obs === "string") setObs(s.obs);
+    if (s.p) setP(s.p as Record<string, string>);
+    setRascunhoVisto(true);
+  }
+  function descartarRascunho() { try { if (rascunhoKey) localStorage.removeItem(rascunhoKey); } catch { /* ignore */ } rascunhoRef.current = null; setRascunhoSalvo(null); setRascunhoVisto(true); }
+  function limparRascunho() { try { if (rascunhoKey) localStorage.removeItem(rascunhoKey); } catch { /* ignore */ } }
+  function tentarFechar() { if (dirty) setConfirmarFechar(true); else onClose(); }
 
   function mudarLinha(key: string, patch: Partial<LinhaComp>) {
     setLinhas((ls) => ls.map((l) => {
@@ -681,6 +750,7 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
   const clt = ehClt(v.vinculo);
   const corpoFicha = { ...ficha, tipo, funcao_id: v.funcao_id, descricao: v.descricao || null, setor: v.setor || null, chaves_confirmadas: clt && chavesOk,
     quantidade_pessoas: tipo === "perfil" ? Math.max(1, Math.round(numBR(v.quantidade_pessoas))) : 1, vigencia_inicio: v.vigencia_inicio,
+    observacao: obs.trim() || null,
     ...(pessoaExistente ? { funcionario_id: pessoaExistente.funcionario_id } : {}) };
   const titulo = modo === "pessoa" ? "Novo funcionário" : modo === "perfil" ? "Novo perfil padrão (sem nome)" : `Editar / reajuste · ${item?.nome}`;
 
@@ -697,19 +767,40 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
 
   async function salvar() {
     setTentou(true);
-    if (faltando.length) return;
-    if (modo === "editar" && item) {
-      if (await onSalvar("fn_mao_obra_ficha_reajustar", { p_ficha_id: item.id, p_dados: corpoFicha, p_vigencia: v.vigencia_inicio, p_motivo: v.motivo || "reajuste" }, "Reajuste salvo com histórico — confira para entrar no custo.")) onClose();
+    if (faltando.length) {
+      // rola até o primeiro campo faltando e destaca (o erro também aparece ao lado do botão Salvar)
+      const first = !v.funcao_id ? "ficha-funcao" : !v.vinculo ? "ficha-vinculo"
+        : (modo === "pessoa" && !pessoaExistente && (p.nome_completo ?? "").trim().length < 3) ? "pessoa-nome"
+        : (modo === "pessoa" && !pessoaExistente && !cpfValido(p.cpf)) ? "pessoa-cpf"
+        : (modo === "pessoa" && !pessoaExistente && !p.data_admissao) ? "pessoa-admissao"
+        : !temComponenteComValor(comps) ? "componente-valor" : null;
+      if (first && typeof document !== "undefined") { const el = document.querySelector(`[data-testid="${first}"]`) as HTMLElement | null; el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus?.(); }
       return;
     }
-    if (await onSalvar("fn_mao_obra_ficha_salvar", { p_company_id: companyId, p_ficha: corpoFicha, p_pessoa: tipo === "pessoa" && !pessoaExistente ? p : null }, "Ficha salva — confira para entrar no custo da função.")) onClose();
+    if (modo === "editar" && item) {
+      if (await onSalvar("fn_mao_obra_ficha_reajustar", { p_ficha_id: item.id, p_dados: corpoFicha, p_vigencia: v.vigencia_inicio, p_motivo: v.motivo || "reajuste" }, "Reajuste salvo com histórico — confira para entrar no custo.")) { limparRascunho(); onClose(); }
+      return;
+    }
+    if (await onSalvar("fn_mao_obra_ficha_salvar", { p_company_id: companyId, p_ficha: corpoFicha, p_pessoa: tipo === "pessoa" && !pessoaExistente ? p : null }, "Ficha salva — confira para entrar no custo da função.")) { limparRascunho(); onClose(); }
   }
   const marcaErro = (cond: boolean) => (tentou && cond ? " border-[#791F1F]" : "");
   const rotEncargos = clt ? `Encargos (${pct(calc.encargos_folha_pct)})` : v.vinculo === "pj" ? (mei ? "INSS patronal do MEI em obra (20%)" : "Encargos (MEI/PJ: nenhum)") : `INSS do autônomo (${pct(calc.rpa_inss_pct)})`;
 
   return (
-    <Janela titulo={titulo} onClose={onClose} testid="mao-obra-modal-ficha">
-      {funcoes.length === 0 && <div className="rounded-md bg-[#FAEEDA] px-3 py-2 text-[12.5px]">Cadastre uma função antes (aba Funções → Nova função ou “Usar funções-modelo”).</div>}
+    <Janela titulo={titulo} onClose={tentarFechar} testid="mao-obra-modal-ficha">
+      {funcoes.length === 0 && <div className="rounded-md bg-[#FAEEDA] px-3 py-2 text-[12.5px]" data-testid="ficha-sem-funcao">{industria ? "Esta empresa ainda não tem funções. Use o botão abaixo do campo Função para trazer as do ponto — depois é só escolher." : "Cadastre uma função antes (aba Funções → Nova função ou “Usar funções-modelo”)."}</div>}
+      {rascunhoSalvo && !rascunhoVisto && (
+        <div className="rounded-md border border-[#C8941A]/60 bg-[#FAEEDA] px-3 py-2 text-[12.5px] flex flex-wrap items-center gap-2" data-testid="ficha-rascunho">
+          <span>Há um rascunho não salvo de {new Date(rascunhoSalvo.ts).toLocaleString("pt-BR")}. Continuar de onde parou?</span>
+          <button type="button" className="underline font-medium" data-testid="ficha-rascunho-continuar" onClick={restaurarRascunho}>Continuar</button>
+          <button type="button" className="underline text-[#791F1F]" data-testid="ficha-rascunho-descartar" onClick={descartarRascunho}>Descartar</button>
+        </div>
+      )}
+      {modo === "editar" && item?.conferido && item?.conferido_em && (
+        <div className="rounded-md border border-[#2F5A1F]/30 bg-[#E5F2E1] px-3 py-2 text-[12.5px] flex items-center gap-1.5" data-testid="ficha-conferido-por">
+          <CheckCircle2 size={13} /> Conferido{item.conferido_por_nome ? ` por ${item.conferido_por_nome}` : ""} em {new Date(String(item.conferido_em)).toLocaleString("pt-BR")}.
+        </div>
+      )}
       <p className="text-[11.5px] text-[#3D2314]/60"><Obrig /> obrigatório. O resto pode completar depois.</p>
       {modo === "pessoa" && pessoaExistente && (
         <fieldset className="space-y-1" data-testid="ficha-pessoa-existente">
@@ -759,6 +850,20 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
               <option value="">— escolha —</option>
               {funcoes.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
             </select>
+            {faltaFuncaoDoPonto && !v.funcao_id && onCriarFuncaoPonto && (
+              <span className="mt-1 inline-flex items-center gap-1">
+                <button type="button" className="text-[12px] text-[#C8941A] underline inline-flex items-center gap-1 disabled:opacity-50" disabled={criandoFuncao} data-testid="ficha-criar-funcao-ponto" onClick={() => void criarFuncaoPonto(nomePonto)}>
+                  <Plus size={12} /> {criandoFuncao ? "Criando…" : `Criar a função “${nomePonto}” (vem do ponto)`}
+                </button><AjudaCampo chave="projetos.mao_obra.ficha.criar_funcao_ponto" />
+              </span>
+            )}
+            {industria && funcoes.length === 0 && onTrazerFuncoesPonto && (
+              <span className="mt-1 inline-flex items-center gap-1">
+                <button type="button" className="text-[12px] text-[#C8941A] underline inline-flex items-center gap-1 disabled:opacity-50" disabled={criandoFuncao} data-testid="ficha-trazer-funcoes-ponto" onClick={() => void trazerFuncoesPonto()}>
+                  <HardHat size={12} /> {criandoFuncao ? "Trazendo…" : "Trazer todas as funções do ponto"}
+                </button><AjudaCampo chave="projetos.mao_obra.ponto.acao.trazer_funcoes" />
+              </span>
+            )}
           </Campo>
           <Campo ajuda="projetos.mao_obra.ficha.vinculo" rotulo={<>Vínculo <Obrig /></>}><select className={inp} value={v.vinculo} onChange={(e) => mudarVinculo(e.target.value)} data-testid="ficha-vinculo">{VINCULOS.map((x) => <option key={x.v} value={x.v}>{x.rotulo}</option>)}</select></Campo>
           <Campo ajuda="projetos.mao_obra.ficha.horas" rotulo={`Horas produtivas por mês (padrão ${txt(pad.horas_produtivas_mes)})`}><input className={inp} value={v.horas_produtivas_mes} onChange={set("horas_produtivas_mes")} inputMode="decimal" data-testid="ficha-horas" /></Campo>
@@ -852,6 +957,10 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
           <Campo ajuda="projetos.mao_obra.ficha.vigencia" rotulo={modo === "editar" ? "Vale a partir de (reajuste)" : "Vale a partir de"}><input type="date" className={inp} value={v.vigencia_inicio} onChange={set("vigencia_inicio")} /></Campo>
           {modo === "editar" && <Campo ajuda="projetos.mao_obra.ficha.motivo" rotulo="Motivo (ex.: dissídio, promoção, correção)"><input className={inp} value={v.motivo} onChange={set("motivo")} /></Campo>}
         </div>
+        <Campo ajuda="projetos.mao_obra.ficha.observacao" rotulo="Observação do RH (opcional)">
+          <textarea className={inp + " min-h-[64px] resize-y"} value={obs} maxLength={2000} onChange={(e) => setObs(e.target.value)} data-testid="ficha-observacao" placeholder="Anotação livre do RH (contexto, pendência, combinado)… — diferente do Motivo do reajuste." />
+        </Campo>
+        <div className="text-[10.5px] text-[#3D2314]/50 text-right -mt-1" data-testid="ficha-observacao-contador">{obs.length}/2000</div>
       </fieldset>
       {clt && (
         <div className="rounded-md border border-[#3D2314]/15 bg-white px-3 py-2 space-y-2" data-testid="ficha-ajustes">
@@ -899,10 +1008,19 @@ function ModalFicha({ companyId, modo, item, pessoaExistente, funcoes, encargos,
       {calc.alertas.includes("volume_estimado") && (
         <div className="rounded-md bg-[#FAEEDA] text-[#8A5A00] px-3 py-2 text-[12px]" data-testid="ficha-alerta-estimado">Volume estimado — o custo por unidade e o custo mensal são estimativa até haver produção medida.</div>
       )}
-      {tentou && faltando.length > 0 && <div className="rounded-md bg-[#F7E1E1] text-[#791F1F] px-3 py-2 text-[12.5px]" data-testid="ficha-faltando">Falta preencher: {faltando.join(", ")}.</div>}
       <p className="text-[11px] text-[#3D2314]/60">Valores-padrão (DSR 1/6, INSS do RPA, MEI em obra, chaves de incidência) são a confirmar com o contador. Depois de salvar, a ficha fica “não conferida” e não entra no custo da função até alguém conferir.</p>
+      {confirmarFechar && (
+        <div className="rounded-md border border-[#791F1F]/40 bg-[#F7E1E1] px-3 py-2 text-[12.5px] flex flex-wrap items-center gap-2" data-testid="ficha-confirmar-fechar">
+          <span className="text-[#791F1F]">Você tem alterações não salvas nesta ficha.</span>
+          <button type="button" className={btnPri} data-testid="ficha-fechar-salvar" onClick={() => { setConfirmarFechar(false); void salvar(); }}>Salvar</button>
+          <button type="button" className="underline text-[#791F1F]" data-testid="ficha-fechar-descartar" onClick={() => { descartarRascunho(); onClose(); }}>Descartar</button>
+          <button type="button" className="underline" data-testid="ficha-fechar-continuar" onClick={() => setConfirmarFechar(false)}>Continuar editando</button>
+        </div>
+      )}
+      {/* erro ao lado do botão Salvar: diz o que falta e já rolamos até o campo em vermelho */}
+      {tentou && faltando.length > 0 && <div className="rounded-md bg-[#F7E1E1] text-[#791F1F] px-3 py-2 text-[12.5px]" data-testid="ficha-faltando">Não salvou: falta {faltando.join(", ")}. Role até o campo em vermelho e preencha.</div>}
       <div className="flex justify-end gap-2">
-        <button className={btnSec} onClick={onClose}>Voltar</button>
+        <button className={btnSec} onClick={tentarFechar}>Voltar</button>
         <button className={btnPri} onClick={() => void salvar()} data-testid="ficha-salvar">Salvar</button>
       </div>
     </Janela>
@@ -1085,7 +1203,7 @@ function ModalEncargos({ companyId, enc, onClose, onSalvar }: { companyId: strin
 }
 
 function ModalHistorico({ item, onClose }: { item: ItemEquipe; onClose: () => void }) {
-  const [linhas, setLinhas] = useState<{ vigencia_inicio: string; vigencia_fim: string | null; salario: number; motivo: string | null; conferido: boolean; custo: { custo_mensal: number | null; custo_hora: number | null } }[] | null>(null);
+  const [linhas, setLinhas] = useState<{ vigencia_inicio: string; vigencia_fim: string | null; salario: number; motivo: string | null; observacao: string | null; conferido: boolean; custo: { custo_mensal: number | null; custo_hora: number | null } }[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   useEffect(() => {
     void supabase.rpc("fn_mao_obra_ficha_historico", { p_grupo_id: item.grupo_id }).then(({ data, error }) => { if (error) setErro(erroAmigavel(error, "Não foi possível carregar o histórico.")); else setLinhas((data as typeof linhas) ?? []); });
@@ -1097,7 +1215,7 @@ function ModalHistorico({ item, onClose }: { item: ItemEquipe; onClose: () => vo
       <div className="overflow-x-auto" data-testid="mao-obra-historico-rolagem">
       <table className="w-full min-w-[520px] text-[12.5px]"><thead><tr className="text-left text-[#3D2314]/60"><th>Vigência<AjudaCampo chave="projetos.mao_obra.hist.vigencia" /></th><th className="text-right">Salário/valor<AjudaCampo chave="projetos.mao_obra.hist.valor" /></th><th className="text-right">Custo mensal<AjudaCampo chave="projetos.mao_obra.hist.mensal" /></th><th className="text-right">Hora<AjudaCampo chave="projetos.mao_obra.hist.hora" /></th><th>Motivo<AjudaCampo chave="projetos.mao_obra.hist.motivo" /></th></tr></thead>
         <tbody>{(linhas ?? []).map((l, i) => (
-          <tr key={i} className="border-t border-[#3D2314]/5"><td>{l.vigencia_inicio}{l.vigencia_fim ? ` → ${l.vigencia_fim}` : " → hoje"}</td><td className="text-right">{brl(l.salario)}</td><td className="text-right">{brl(l.custo?.custo_mensal)}</td><td className="text-right">{brl(l.custo?.custo_hora)}</td><td>{l.motivo}{l.conferido ? " · conferido" : ""}</td></tr>
+          <tr key={i} className="border-t border-[#3D2314]/5"><td>{l.vigencia_inicio}{l.vigencia_fim ? ` → ${l.vigencia_fim}` : " → hoje"}</td><td className="text-right">{brl(l.salario)}</td><td className="text-right">{brl(l.custo?.custo_mensal)}</td><td className="text-right">{brl(l.custo?.custo_hora)}</td><td>{l.motivo}{l.conferido ? " · conferido" : ""}{l.observacao ? <span className="block text-[11px] text-[#3D2314]/60" data-testid="historico-observacao">💬 {l.observacao}</span> : null}</td></tr>
         ))}</tbody></table>
       </div>
     </Janela>
