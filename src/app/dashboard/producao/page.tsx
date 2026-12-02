@@ -140,7 +140,7 @@ function ProducaoPageInner() {
   const [companies, setCompanies] = useState<Array<{ id: string; nome_fantasia: string | null; razao_social: string | null }>>([])
   const [sel, setSel] = useState('')
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'calendario' | 'timeline' | 'timesheet'>('kanban')
+  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'calendario' | 'timeline' | 'mapa' | 'timesheet'>('kanban')
 
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
@@ -549,9 +549,9 @@ function ProducaoPageInner() {
 
       {/* TABS */}
       <nav style={tabBar}>
-        {(['kanban', 'jobs', 'calendario', 'timeline', 'clientes', 'timesheet'] as const).map((id) => (
+        {(['kanban', 'jobs', 'calendario', 'timeline', 'mapa', 'clientes', 'timesheet'] as const).map((id) => (
           <button key={id} onClick={() => setTab(id)} style={tabBtn(tab === id)}>
-            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'calendario' ? 'Calendário' : id === 'timeline' ? 'Linha do tempo' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
+            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'calendario' ? 'Calendário' : id === 'timeline' ? 'Linha do tempo' : id === 'mapa' ? 'Mapa' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
           </button>
         ))}
         <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 4 }}><AjudaCampo chave="pm.jobs.abas" /></span>
@@ -604,6 +604,16 @@ function ProducaoPageInner() {
       {/* ─── TAB: LINHA DO TEMPO ─── */}
       {tab === 'timeline' && (
         <TimelineView
+          jobs={jobs}
+          clientes={clientes}
+          onEditar={abrirEdicaoJob}
+          onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
+        />
+      )}
+
+      {/* ─── TAB: MAPA ─── */}
+      {tab === 'mapa' && (
+        <MapaView
           jobs={jobs}
           clientes={clientes}
           onEditar={abrirEdicaoJob}
@@ -1330,6 +1340,77 @@ function TimelineView({
               )
             })}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Mapa (tela 10): mostra os jobs por endereço. Hoje agency_jobs/agency_clientes não têm
+// coluna de local, então todo job cai no estado vazio honesto (RD-38/RD-98: sem mapa falso) e
+// a lista de jobs — na mesma base das outras abas — segue à mão, agrupada por cliente.
+function MapaView({
+  jobs, clientes, onEditar, onAdd,
+}: {
+  jobs: Job[]; clientes: Cliente[]
+  onEditar: (job: Job) => void
+  onAdd: () => void
+}) {
+  const cliNome = (id: string) => {
+    const c = clientes.find((x) => x.id === id)
+    return c?.nome_fantasia || c?.nome || 'Sem cliente'
+  }
+  const ativos = jobs.filter((j) => j.status !== 'cancelado')
+  // Agrupa por cliente, ordena cliente por nome e jobs pelo mais recente.
+  const grupos = Array.from(
+    ativos.reduce((m, j) => {
+      const k = cliNome(j.cliente_id)
+      ;(m.get(k) ?? m.set(k, []).get(k)!).push(j)
+      return m
+    }, new Map<string, Job[]>()),
+  ).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+
+  return (
+    <div>
+      <div style={calToolbar}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
+          Jobs por endereço.<AjudaCampo chave="pm.jobs.abas" />
+        </span>
+        <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
+      </div>
+
+      {/* Estado vazio honesto: ainda não há onde cadastrar o endereço do job (RD-38). */}
+      <div style={{ ...hintBox, marginBottom: 12 }}>
+        O mapa posiciona cada job pelo endereço. Nenhum job tem endereço cadastrado ainda — o campo de local
+        entra numa próxima etapa. Enquanto isso, a lista abaixo mostra os mesmos jobs por cliente.
+      </div>
+
+      {ativos.length === 0 ? (
+        <EmptyBox titulo="Nenhum job para mostrar" sub="Crie o primeiro job para ele aparecer aqui." />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {grupos.map(([cli, lista]) => (
+            <div key={cli}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>
+                {cli} ({lista.length})
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {lista.map((j) => {
+                  const cfg = estagioCfg(j.status)
+                  return (
+                    <button
+                      key={j.id}
+                      onClick={() => onEditar(j)}
+                      style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                      title={`${j.titulo} — abrir`}
+                    >
+                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>
