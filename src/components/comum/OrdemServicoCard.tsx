@@ -322,6 +322,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // na hora de salvar e devolve TODOS os itens atuais (a RPC apaga o que não vier) + texto e km como estão.
   const editarItens = podeEditarItensNaOS(oficina.modelo, oficina.podePreco, String(os?.status ?? ''), faturada)
   const motivoItensBloq = motivoItensBloqueadosOS(oficina.modelo, String(os?.status ?? ''), faturada)
+  // #jordana · centralizado SEM aprovação (163): a aprovação é automática → o item aprovado continua editável
+  // (é por isso que a edição abria vazia). Com aprovação, o aprovado/recusado fica travado (RD-55).
+  const semAprovacao = oficina.modelo === 'centralizado' && !oficina.trabalhaAprovacao
   function addItemOS(tipo: 'peca' | 'servico') {
     setEdItens((p) => [...(p ?? []), { id: null, chave: `novo-${Date.now()}-${(p ?? []).length}`, tipo, descricao: '', quantidade: '1', preco: '', servico_fiscal_id: null, servico_fiscal_nome: null, produto_id: null, produto_nome: null, unidade: null }])
   }
@@ -380,7 +383,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     const { data: diag, error: e1 } = await supabase.rpc('fn_oficina_diagnostico_obter', { p_company_id: os.company_id, p_os_id: os.id })
     const dd = diag as { os?: { diagnostico?: string | null; km?: number | null } | null; itens?: typeof itensDiag } | null
     if (e1 || !dd?.os) { setSalvandoItens(false); setErro(e1?.message ?? 'Não foi possível ler os itens da OS. Tente de novo.'); return }
-    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens))
+    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens, semAprovacao), semAprovacao)
     const { data, error } = await supabase.rpc('fn_oficina_diagnostico_salvar', { p_company_id: os.company_id, p_os_id: os.id, p_dados })
     setSalvandoItens(false)
     const r = data as { ok?: boolean; erro?: string; itens?: number; nao_removidos?: number } | null
@@ -1121,7 +1124,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             <div style={{ fontSize: 12, fontWeight: 700, color: C.espresso, flex: 1 }}>Itens da OS ({itensDiag.length})</div>
             {editarItens && edItens === null && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag)) }}
+                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag, semAprovacao)) }}
                   style={{ fontSize: 12, fontWeight: 700, color: C.gold, background: 'none', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '6px 12px', minHeight: 36, cursor: 'pointer' }}>
                   <PencilLine size={14} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />{itensDiag.length > 0 ? 'Editar itens e preços' : 'Incluir itens'}
                 </button>
@@ -1136,7 +1139,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           )}
           {edItens !== null && (
             <div data-testid="os-itens-edicao" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
-              {itensDiag.some((it) => !itemEditavelNaOS(it)) && (
+              {itensDiag.some((it) => !itemEditavelNaOS(it, semAprovacao)) && (
                 <div style={{ fontSize: 11, color: C.espressoL }}>Itens já aprovados ou recusados pelo cliente não mudam aqui.</div>
               )}
               {edItens.length > 0 && (
@@ -1191,7 +1194,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       {pecaPickerChave === e.chave ? (
                         <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto modoBusca onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
                           </div>
                           <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
                         </div>

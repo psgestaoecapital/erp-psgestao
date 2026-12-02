@@ -66,6 +66,8 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
+type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -78,6 +80,7 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
 
@@ -95,6 +98,17 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarQueima()
+  }
+
+  // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
+  // banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarQueima() {
+    if (!empresa) { setQueima({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setQueima({}); return }
+    setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -209,6 +223,15 @@ export default function ContratosPage() {
     semGe: contratos.filter((c) => !c.tem_contrato_ge).length,
   }), [contratos])
 
+  // Alerta de estouro do retainer (tela 113 · retainer): fees que já passaram do contratado no mês, lidos da
+  // mesma fn_pm_fee_queima (situacao === 'estouro'). Só leitura/destaque — avisa, não bloqueia. Reusa o estado
+  // `queima` (chave = contrato_id = fee_id); a soma de n_estouro é quantos itens, no total, estão além do contrato.
+  const estouro = useMemo(() => {
+    const fees = contratos.filter((c) => (queima[c.contrato_id]?.situacao) === 'estouro')
+    const itens = fees.reduce((s, c) => s + Number(queima[c.contrato_id]?.n_estouro ?? 0), 0)
+    return { fees, itens }
+  }, [contratos, queima])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
@@ -233,6 +256,25 @@ export default function ContratosPage() {
             ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
           ]}
         />
+
+        {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
+            passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
+            vermelho sobre a superfície (RD-106, sem hex). Avisa, não bloqueia. Reusa a ajuda da Queima do mês. */}
+        {!loading && estouro.fees.length > 0 && (
+          <div data-testid="fees-estouro-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', border: `1px solid ${RED}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={RED} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {estouro.fees.length === 1 ? '1 fee estourou o contratado neste mês' : `${estouro.fees.length} fees estouraram o contratado neste mês`}
+                {estouro.itens > 0 ? ` · ${estouro.itens} ${estouro.itens === 1 ? 'item' : 'itens'} além do contrato` : ''}
+                <AjudaCampo chave="pm.contratos.fee_queima" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
@@ -323,7 +365,9 @@ export default function ContratosPage() {
                       const feito = (v: boolean) => v
                         ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
                         : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
+                      const q = queima[c.contrato_id]
                       return (
+                        <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
                           <div style={passo}>
                             {feito(es.briefings > 0)} <b>1 · Briefing</b><AjudaCampo chave="pm.fee.briefing" />
@@ -342,6 +386,23 @@ export default function ContratosPage() {
                             <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {q && q.n_itens_limite > 0 && (() => {
+                          // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
+                          const pct = q.pct ?? 0
+                          const cor = q.situacao === 'estouro' ? RED : q.situacao === 'completo' ? GREEN : DOURADO
+                          const larg = Math.min(100, Math.max(0, pct))
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-queima">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Queima do mês<AjudaCampo chave="pm.contratos.fee_queima" /></span>
+                              <span style={{ position: 'relative', width: 120, height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto-suave) 16%, var(--ps-superficie))', overflow: 'hidden', flexShrink: 0 }} aria-hidden>
+                                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${larg}%`, background: cor, borderRadius: 999 }} />
+                              </span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{q.criados} de {q.contratado} criados{q.n_estouro > 0 ? ` · ${q.n_estouro} ${q.n_estouro === 1 ? 'item' : 'itens'} além do contrato` : ''}</span>
+                            </div>
+                          )
+                        })()}
+                        </>
                       )
                     })()}
 
