@@ -390,7 +390,7 @@ export default function PropostasHubPage() {
               <div style={{ fontSize: 13, marginTop: 12, color: MUT }}>Este cliente ainda não tem obras. Use <strong>Criar obra</strong> para abrir uma a partir desta proposta.</div>
             ) : (
               <label style={{ display: 'block', marginTop: 12 }}>
-                <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'block', marginBottom: 3 }}>Obra do cliente</span>
+                <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2, marginBottom: 3 }}>Obra do cliente<AjudaCampo chave="projetos.propostas.ligar_obra" /></span>
                 <select data-testid="hub-proposta-ligar-obra-sel" value={obraSel} onChange={(e) => { setObraSel(e.target.value); setConfLigar(null) }} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8, background: '#fff', color: ESP }}>
                   <option value="">Escolha uma obra…</option>
                   {obrasCli.map(o => (
