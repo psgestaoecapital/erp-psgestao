@@ -11,6 +11,22 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 // Card de anexo exibido nas telas/modais de contrato — rota de ajuda fixa (RD-95).
 const ROTA_AJUDA = '/dashboard/contratos'
 
+// RD-106: cor só por token PS (hex apenas como fallback dentro de var()); color-mix preserva o alfa exato.
+const ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const DESTAQUE_ESCURO = 'var(--ps-destaque-escuro, #854F0B)'
+const VERDE = 'var(--ps-verde, #3B6D11)'
+const VERMELHO = 'var(--ps-vermelho, #A32D2D)'
+const VERMELHO_SUAVE = 'var(--ps-vermelho-suave, #FCEBEB)'
+const AMARELO = 'var(--ps-amarelo, #BA7517)'
+const SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const FUNDO = 'var(--ps-fundo, #FAF7F2)'
+const estruturaAlfa = (p: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${p}%, transparent)`
+const verdeAlfa = (p: number) => `color-mix(in srgb, var(--ps-verde, #3B6D11) ${p}%, transparent)`
+const destaqueAlfa = (p: number) => `color-mix(in srgb, var(--ps-destaque, #C8941A) ${p}%, transparent)`
+const vermelhoAlfa = (p: number) => `color-mix(in srgb, var(--ps-vermelho, #A32D2D) ${p}%, transparent)`
+const amareloAlfa = (p: number) => `color-mix(in srgb, var(--ps-amarelo, #BA7517) ${p}%, transparent)`
+
 interface ArquivoRow {
   id: string
   contrato_id: string
@@ -160,7 +176,7 @@ export default function ContratoArquivos({ companyId, contratoId, tipo = 'contra
 
   return (
     <div style={{ marginTop: 8 }}>
-      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
+      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>
         {titulo ?? 'Contrato assinado'}<AjudaCampo chave="ge.contrato.anexo" rota={ROTA_AJUDA} />
       </label>
 
@@ -174,20 +190,20 @@ export default function ContratoArquivos({ companyId, contratoId, tipo = 'contra
         data-ajuda="ge.contrato.anexo"
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click() }}
         style={{
-          border: `1.5px dashed ${arrastando ? '#C8941A' : 'rgba(61,35,20,0.3)'}`,
+          border: `1.5px dashed ${arrastando ? DESTAQUE : estruturaAlfa(30)}`,
           borderRadius: 8,
           padding: '18px 16px',
           textAlign: 'center',
-          background: arrastando ? 'rgba(200,148,26,0.08)' : 'rgba(61,35,20,0.02)',
+          background: arrastando ? destaqueAlfa(8) : estruturaAlfa(2),
           cursor: enviando ? 'wait' : 'pointer',
           opacity: enviando ? 0.6 : 1,
           transition: 'all 0.15s',
         }}
       >
-        <div style={{ fontSize: 13, color: '#3D2314', fontWeight: 500 }}>
+        <div style={{ fontSize: 13, color: ESTRUTURA, fontWeight: 500 }}>
           {enviando ? (progresso ?? 'Anexando…') : tipo === 'outro' ? 'Arraste o arquivo aqui ou clique para escolher' : 'Arraste o contrato aqui ou clique para escolher'}
         </div>
-        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 4 }}>
+        <div style={{ fontSize: 11, color: estruturaAlfa(55), marginTop: 4 }}>
           PDF, JPG, PNG ou WebP — até 10 MB
         </div>
         <input
@@ -204,16 +220,16 @@ export default function ContratoArquivos({ companyId, contratoId, tipo = 'contra
       </div>
 
       {erro && (
-        <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, marginTop: 10, fontSize: 12 }}>
+        <div style={{ background: VERMELHO_SUAVE, color: VERMELHO, padding: '8px 12px', borderRadius: 6, marginTop: 10, fontSize: 12 }}>
           {erro}
         </div>
       )}
 
       <div style={{ marginTop: 12 }}>
         {carregando ? (
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', padding: '8px 0' }}>Carregando anexos…</div>
+          <div style={{ fontSize: 12, color: estruturaAlfa(55), padding: '8px 0' }}>Carregando anexos…</div>
         ) : lista.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', padding: '10px 0', fontStyle: 'italic' }}>
+          <div style={{ fontSize: 12, color: estruturaAlfa(55), padding: '10px 0', fontStyle: 'italic' }}>
             {tipo === 'outro' ? 'Nenhum arquivo anexado ainda.' : 'Nenhum contrato anexado ainda.'}
           </div>
         ) : (
@@ -222,8 +238,8 @@ export default function ContratoArquivos({ companyId, contratoId, tipo = 'contra
               <li
                 key={row.id}
                 style={{
-                  background: '#FFFFFF',
-                  border: '0.5px solid rgba(61,35,20,0.18)',
+                  background: SUPERFICIE,
+                  border: `0.5px solid ${estruturaAlfa(18)}`,
                   borderRadius: 6,
                   padding: '10px 12px',
                   display: 'flex',
@@ -233,24 +249,24 @@ export default function ContratoArquivos({ companyId, contratoId, tipo = 'contra
                 }}
               >
                 <div style={{ flex: 1, minWidth: 180 }}>
-                  <div style={{ fontSize: 13, color: '#3D2314', fontWeight: 500, wordBreak: 'break-word' }}>
+                  <div style={{ fontSize: 13, color: ESTRUTURA, fontWeight: 500, wordBreak: 'break-word' }}>
                     {row.nome_arquivo}
                   </div>
-                  <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: estruturaAlfa(55), marginTop: 2 }}>
                     {row.tipo !== 'contrato_assinado' ? 'Referência / modelo · ' : ''}{fmtTamanho(row.tamanho_bytes)} · ANEXOU em {fmtData(row.enviado_em)}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void baixar(row)}
-                  style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '6px 14px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                  style={{ background: DESTAQUE, color: ESTRUTURA, border: 'none', padding: '6px 14px', borderRadius: 5, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
                 >
                   Baixar
                 </button>
                 <button
                   type="button"
                   onClick={() => void remover(row)}
-                  style={{ background: 'transparent', color: '#A32D2D', border: '0.5px solid rgba(163,45,45,0.4)', padding: '6px 12px', borderRadius: 5, fontSize: 12, cursor: 'pointer' }}
+                  style={{ background: 'transparent', color: VERMELHO, border: `0.5px solid ${vermelhoAlfa(40)}`, padding: '6px 12px', borderRadius: 5, fontSize: 12, cursor: 'pointer' }}
                 >
                   Remover
                 </button>

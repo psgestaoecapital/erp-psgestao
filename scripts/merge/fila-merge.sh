@@ -730,9 +730,38 @@ estado_checks() {
   echo "esperar:compilação (build-pr) ainda não rodou"; return
 }
 
-# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>
+# (CEO 30/11) OK de SÓCIO do banco vale como autorização. Ecoa "nome · em" e retorna 0 se há decisão APROVADA de sócio
+# em erp_pr_aprovacao cujo patch-id casa com o CONTEÚDO ATUAL (pid/pid_cru). A fonte da verdade é o BANCO (usuário
+# logado no ERP), NUNCA só o texto do comentário (todos os comentários saem da mesma conta do GitHub). Sem
+# SUPABASE_URL/SERVICE_KEY → 1 (nunca libera; igual ao resto da fila que fala com o banco).
+autorizacao_socio() {
+  local n=$1 pid=$2 pid_cru=$3 resp psoc nome em
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  resp=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_pr_aprovacao_valida" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -d "{\"p_pr\": $n}" 2> /dev/null || true)
+  [ -n "$resp" ] || return 1
+  while IFS=$'\t' read -r psoc nome em; do
+    [ -n "$psoc" ] || continue
+    autorizacao_casa "$psoc" "$pid" "$pid_cru" && { echo "$nome · $em"; return 0; }
+  done < <(jq -r '.[]? | [.patch_id, .aprovado_nome, .aprovado_em] | @tsv' <<< "$resp" 2> /dev/null)
+  return 1
+}
+# Atalho a partir do nº da PR (calcula o patch-id e consulta o banco). Usado no desvio do `nao-publicar`.
+tem_ok_socio() {
+  local n=$1 base pid pid_cru
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force 2> /dev/null || true
+  base=$(git merge-base origin/main "refs/fila/pr-$n" 2> /dev/null || true); [ -n "$base" ] || return 1
+  pid=$(patch_id_estavel "$base" "refs/fila/pr-$n" || true); pid_cru=$(patch_id_cru "$base" "refs/fila/pr-$n" || true)
+  [ -n "$pid" ] || return 1
+  autorizacao_socio "$n" "$pid" "$pid_cru"
+}
+
+# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>. Vale o MERGE AUTORIZADO do gilberto-revisor OU o OK de
+# sócio no banco (CEO 30/11) — qualquer um casando com o patch-id do conteúdo atual.
 autorizacao() {
-  local n=$1 pid pid_cru corpo pid_aut base
+  local n=$1 pid pid_cru corpo pid_aut base socio fora
   git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force
   # CEO 16/10 16:45: patch-id ESTÁVEL à renumeração de migration (scripts/merge/patch-id-lib.sh); o cru entra só para
   # autorizações antigas. PR sem patch-id calculável é dita, nunca pulada em silêncio.
@@ -752,11 +781,19 @@ autorizacao() {
         and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO|AJUSTES ANTES DO MERGE|AGUARDANDO ENG\\. CHEFE)")))]
       | last // empty | split("\n")[0] | select(test("^FORA DA LISTA DE REVISÃO — pode mergear.*\\(patch-id [0-9a-f]{8,40}\\)[ \\t\\r]*$"))')
   [ -n "$fora" ] && corpo=$fora
-  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor para o conteúdo atual"; return; }
-  pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+  if [ -n "$corpo" ]; then
+    pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+    if [ -n "$pid_aut" ] && autorizacao_casa "$pid_aut" "$pid" "$pid_cru"; then echo ok; return; fi
+  fi
+  # sem MERGE AUTORIZADO válido para o conteúdo atual → vale o OK de sócio do banco (CEO 30/11). O log vai para o stderr
+  # (o stdout é lido como "ok"/"vermelho:..." por quem chama autorizacao).
+  if socio=$(autorizacao_socio "$n" "$pid" "$pid_cru"); then
+    echo "fila: #$n autorizada por OK de sócio ($socio)" >&2
+    echo ok; return
+  fi
+  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual"; return; }
   [ -n "$pid_aut" ] || { echo "vermelho:a autorização do revisor não traz o identificador do conteúdo — o revisor repete após rodar \`scripts/merge/patch-id.sh $n\`"; return; }
-  autorizacao_casa "$pid_aut" "$pid" "$pid_cru" || { echo "vermelho:o conteúdo mudou depois da autorização do revisor — exige nova revisão"; return; }
-  echo ok
+  echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
 }
 
 git fetch -q origin main
@@ -790,10 +827,15 @@ fila=$(while read -r linha; do
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
 # (CEO: "sem trava nenhuma; reauditamos depois") — só as travas ESTRUTURAIS ficam (gates/build/deploy).
 _hub=''; for hn in $fila; do jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
+# PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
+# aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
+# Só reordena. (PR já na frente por 'hub' não reconta aqui.)
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_hub $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
 
 # próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
@@ -815,6 +857,27 @@ proxima_versao() {
     t=$((t + 60))
   done
   echo "$cand"
+}
+
+# Detecção PURA das migrations da PR que precisam renumerar (testada pelo gate check-fila-colisao-main.ts).
+# Entradas: $1 = última versão da main (ult_main, 14 díg); $2 = TODAS as versões (14 díg) presentes nos ARQUIVOS da
+# main (uma por linha); stdin = JSON dos arquivos da PR (como a API .../pulls/N/files). Saída: nomes de arquivo (sem o
+# prefixo supabase/migrations/) que precisam renumerar, um por linha.
+# Dois critérios (UNIÃO):
+#   (a) versão <= ult_main  — a régua de sempre (migration abaixo da última da main).
+#   (b) COLISÃO EXATA: a versão já existe num ARQUIVO da main — mesmo que > ult_main (incidente 30/11 10:01: #6775/#6801
+#       entraram com 20261202060045, versão já usada por pm_pauta_ajuda_pecas_finais; o git/trees da main veio stale e o
+#       critério (a) escapou). Dobrar a colisão exata no conjunto de renumeração fecha o buraco sem afrouxar nada.
+detectar_renumeracao() {
+  local ult="$1" mains="$2"
+  jq -r --arg u "$ult" --argjson mv "$(printf '%s\n' "$mains" | jq -R 'select(length>0)' | jq -s 'map(.[0:14])')" '
+    .[]
+    | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_")))
+    | (.filename | ltrimstr("supabase/migrations/")) as $f
+    | ($f[0:14]) as $v
+    | select(($v <= $u) or (($mv | index($v)) != null))
+    | $f
+  '
 }
 
 # Renomeia (commit no ramo da PR, pela API de conteúdo) as migrations NOVAS da PR com versão <= a última da main.
@@ -944,11 +1007,17 @@ for n in $fila; do
   [ "$(jq -r .draft <<< "$pj")" = false ] || { log "#$n é rascunho (draft): fora da fila"; continue; }
   [ "$(jq -r .base.ref <<< "$pj")" = main ] || { log "#$n não é para a main: fora da fila"; continue; }
   [ "$(jq -r .head.repo.full_name <<< "$pj")" = "$REPO" ] || { log "#$n é de fork: fora da fila"; continue; }
-  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10)
+  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10) — SALVO se houver OK de sócio para o conteúdo atual
+  # (CEO 30/11: "o OK libera"). A entrega da bandeja já tira a label na aprovação; este desvio cobre a janela entre o
+  # OK no ERP e a passada da bandeja.
   if jq -e --arg l "$NAO_PUBLICAR" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null; then
-    log "#$n tem a label $NAO_PUBLICAR: pulada"
-    comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
-    continue
+    if socio_npub=$(tem_ok_socio "$n"); then
+      log "#$n tem $NAO_PUBLICAR, mas há OK de sócio para o conteúdo atual ($socio_npub): o OK libera (CEO 30/11) — segue na fila"
+    else
+      log "#$n tem a label $NAO_PUBLICAR: pulada"
+      comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
+      continue
+    fi
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
 
@@ -1180,10 +1249,15 @@ for n in $fila; do
     # Régua de versão NA HORA do merge (incidente 08/10: #2239 entrou com 20261008140005 abaixo da 150005 já aplicada e o
     # `db push` recusou — deploy vermelho por horas). Recalcula a última migration da main agora (não usa o check antigo
     # da PR). Com o deploy-migrations verde (estado_main livre), a última da main = a última aplicada em produção.
-    ult_main=$(api "repos/$REPO/git/trees/main:supabase/migrations" | jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max')
-    # Quais migrations precisam renumerar: as que estão ABAIXO da última da main (detecção por $ult_main — NÃO pelo piso
-    # reservado, que é um timestamp de agora e varreria migrations legítimas acima da main).
-    baixas=$(api "repos/$REPO/pulls/$n/files" --paginate | jq -r --arg u "$ult_main" '.[] | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_"))) | .filename | ltrimstr("supabase/migrations/") | select(.[0:14] <= $u)')
+    # Lê a árvore da main UMA vez: dela sai a última versão (ult_main) E o conjunto de TODAS as versões já usadas por
+    # arquivo da main (main_versoes), para detectar colisão EXATA (incidente 30/11 10:01).
+    main_tree=$(api "repos/$REPO/git/trees/main:supabase/migrations")
+    ult_main=$(jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max' <<< "$main_tree")
+    main_versoes=$(jq -r '.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]' <<< "$main_tree")
+    # Quais migrations precisam renumerar (detecção pura, testada no gate): ABAIXO da última da main (por $ult_main — NÃO
+    # pelo piso reservado, que é timestamp de agora e varreria migrations legítimas acima da main) OU COLISÃO EXATA com
+    # uma versão já usada por arquivo da main.
+    baixas=$(detectar_renumeracao "$ult_main" "$main_versoes" <<< "$(api "repos/$REPO/pulls/$n/files" --paginate)")
     # PISO EFETIVO (só o CHÃO da renumeração, não a detecção) = maior entre a última da main e o já reservado NESTA rodada
     # (Eng. Chefe 11/11), para 2 PRs renumeradas na mesma rodada não receberem a mesma versão. Comparação de string vale
     # para timestamps de 14 dígitos de largura fixa.

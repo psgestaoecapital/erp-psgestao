@@ -15,12 +15,13 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { Download, FileText, Check } from 'lucide-react'
 
 const ROTA = '/dashboard/produtividade/importar'
 
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3', border: '#E0D8CC',
-  gold: '#C8941A', green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)', cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)',
+  gold: 'var(--ps-destaque)', green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', blue: 'var(--ps-destaque)',
 }
 
 // Colunas do template = as chaves que a RPC fn_rh_importar_postos realmente lê. Header humano + aliases tolerantes.
@@ -168,13 +169,13 @@ export function ImportarPostosView() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <button type="button" data-testid="import-postos-baixar" onClick={baixarModelo}
-              style={{ padding: '10px 16px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>
-              ⬇️ Baixar modelo (.xlsx)
+              style={{ padding: '10px 16px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Download size={15} aria-hidden /> Baixar modelo (.xlsx)
             </button>
             <AjudaCampo chave="prod.import.modelo" rota={ROTA} />
           </span>
           <label data-testid="import-postos-arquivo-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 16px', fontSize: 13, fontWeight: 700, borderRadius: 9, border: 'none', background: C.gold, color: C.white, cursor: 'pointer' }}>
-            📄 Escolher planilha <AjudaCampo chave="prod.import.arquivo" rota={ROTA} />
+<FileText size={15} aria-hidden /> Escolher planilha <AjudaCampo chave="prod.import.arquivo" rota={ROTA} />
             <input ref={inputRef} data-testid="import-postos-arquivo" type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void onArquivo(f); e.target.value = '' }} />
           </label>
@@ -198,7 +199,7 @@ export function ImportarPostosView() {
 
         {resultado?.ok && resultado.criados && (
           <div data-testid="import-postos-resultado" style={{ border: `1px solid ${C.border}`, borderRadius: 11, background: C.greenBg, padding: 16 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, color: C.green, marginBottom: 8 }}>✓ Quadro importado</div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: C.green, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}><Check size={16} aria-hidden /> Quadro importado</div>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: C.esp, lineHeight: 1.7 }}>
               <li>{resultado.criados.postos} posto(s) novo(s) · {resultado.criados.vagas} vaga(s)</li>
               <li>{resultado.criados.alocacoes} pessoa(s) alocada(s) · {resultado.criados.remuneracoes} com custo</li>

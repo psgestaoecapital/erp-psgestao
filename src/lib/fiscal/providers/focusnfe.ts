@@ -1,6 +1,7 @@
 import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
+import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -178,11 +179,18 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   if (o && (o.cno || o.inscricaoImobiliaria || o.logradouro)) {
     if (o.cno) p.codigo_obra = String(o.cno).trim()                                  // cObra (preserva o formato do CNO)
     if (o.inscricaoImobiliaria) p.inscricao_imobiliaria = String(o.inscricaoImobiliaria).trim()  // inscImobFisc
-    if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
-    if (o.logradouro) p.logradouro_obra = o.logradouro
-    if (o.numero) p.numero_obra = o.numero
-    if (o.complemento) p.complemento_obra = o.complemento
-    if (o.bairro) p.bairro_obra = o.bairro
+    // #R.R(07.02) · no layout NACIONAL o grupo obra é uma ESCOLHA: cObra (CNO) | inscImobFisc | endereço (end).
+    // Com cObra (ou inscImobFisc) presente, enviar o endereço faz o schema do ADN rejeitar a DPS:
+    //   "45:0 ERROR: Element 'end': This element is not expected. -- xpath: /DPS/infDPS/serv/obra/end".
+    // Prova (RD-38): a R.R autorizava com SÓ endereço (notas 59/62/63); ao ganhar CNO na obra, passou a enviar
+    // cObra + endereço juntos e começou a falhar. Então o endereço (end) só vai quando NÃO há identificador.
+    if (!o.cno && !o.inscricaoImobiliaria) {
+      if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
+      if (o.logradouro) p.logradouro_obra = o.logradouro
+      if (o.numero) p.numero_obra = o.numero
+      if (o.complemento) p.complemento_obra = o.complemento
+      if (o.bairro) p.bairro_obra = o.bairro
+    }
     // #82② · cLocIncid: o ISS da obra incide no MUNICÍPIO DA OBRA (fica FORA do grupo obra).
     if (o.codigoMunicipio) p.codigo_municipio_prestacao = Number(String(o.codigoMunicipio).replace(/\D/g, ''))
   }
@@ -194,8 +202,12 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
     if (rt.finalidadeEmissao != null) p.finalidade_emissao = rt.finalidadeEmissao
     if (rt.consumidorFinal != null) p.consumidor_final = rt.consumidorFinal
     if (rt.indicadorDestinatario != null) p.indicador_destinatario = rt.indicadorDestinatario
-    if (rt.ibsCbsCst != null && String(rt.ibsCbsCst).trim() !== '') p.ibs_cbs_situacao_tributaria = String(rt.ibsCbsCst).trim()
-    if (rt.ibsCbsClassifTrib != null && String(rt.ibsCbsClassifTrib).trim() !== '') p.ibs_cbs_classificacao_tributaria = String(rt.ibsCbsClassifTrib).trim()
+    // REGRA ÚNICA (Troian · gIBSCBS exige CST antes de cClassTrib): a classificação NUNCA vai sem o CST. Rede
+    // universal — vale para TODO caminho de emissão (tela/OS/receber) que serializa aqui. Deriva o CST do par de
+    // tributação integral (000001 ↔ 000) quando falta; classificação diferente sem CST → não envia a classificação.
+    { const par = resolverCstClassifIbsCbs(rt.ibsCbsCst, rt.ibsCbsClassifTrib)
+      if (par.cst != null && par.cst !== '') p.ibs_cbs_situacao_tributaria = par.cst
+      if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
   }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o

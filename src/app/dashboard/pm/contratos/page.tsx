@@ -8,8 +8,10 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -19,6 +21,12 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 // Datas em dd/mm/aaaa e "começa em …" quando o início é futuro (CEO 25/11, go-live P&M, item 5).
 const dmy = (iso: string | null | undefined) => { const s = String(iso ?? '').slice(0, 10); const [y, m, d] = s.split('-'); return y && m && d ? `${d}/${m}/${y}` : (s || '') }
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+// Dias corridos desde uma data (America/Sao_Paulo), p/ "pedido parado há N dias" (req d4eab5b8). null se sem data/futuro.
+const diasDesde = (iso: string | null | undefined): number | null => {
+  const s = String(iso ?? '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const de = new Date(s + 'T00:00:00'); const hoje = new Date(hojeSP() + 'T00:00:00')
+  const d = Math.floor((hoje.getTime() - de.getTime()) / 86400000); return d >= 0 ? d : null
+}
 const inp: CSSProperties = { padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', border: `1px solid ${BORDA}`, borderRadius: 8, background: 'var(--ps-superficie)', color: ESPRESSO, outline: 'none' }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
@@ -50,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -58,6 +66,8 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
+type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -70,6 +80,7 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
 
@@ -79,7 +90,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -87,6 +98,17 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarQueima()
+  }
+
+  // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
+  // banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarQueima() {
+    if (!empresa) { setQueima({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setQueima({}); return }
+    setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -188,6 +210,12 @@ export default function ContratosPage() {
     for (const g of geContratos) m.set(g.id, g.status)
     return m
   }, [geContratos])
+  // Quando o pedido virou solicitação ao financeiro (created_at do contrato na GE), p/ "parado há N dias".
+  const erpCriadoById = useMemo(() => {
+    const m = new Map<string, string | null>()
+    for (const g of geContratos) m.set(g.id, g.created_at)
+    return m
+  }, [geContratos])
 
   const kpis = useMemo(() => ({
     ativos: contratos.filter((c) => c.status === 'ativo').length,
@@ -198,26 +226,27 @@ export default function ContratosPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Fees</div>
-          <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Fees</h1>
-          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue <b>Briefing → Planejamento do mês → Jobs</b>, e aqui você vê o contratado × realizado por serviço.</p>
-          {/* #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE) */}
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 10 }}>
-            <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
-              Solicitar / elaborar contrato de fee →
-            </a>
-            <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
-          </span>
-        </header>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Contratos ativos" v={String(kpis.ativos)} chave="pm.contratos.kpi_ativos" />
-          <Kpi l="MRR (fee da GE)" v={brl(kpis.mrr)} cor={DOURADO} chave="pm.contratos.kpi_mrr" />
-          {kpis.semGe > 0 && <Kpi l="Sem contrato na GE" v={String(kpis.semGe)} cor={RED} chave="pm.contratos.kpi_sem_ge" />}
-        </div>
+    <PaginaPremium
+      titulo="Fees"
+      subtitulo="Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue Briefing → Planejamento do mês → Jobs, e aqui você vê o contratado × realizado por serviço."
+      acaoPrincipal={
+        // #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE)
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+            Solicitar / elaborar contrato de fee →
+          </a>
+          <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
+        </span>
+      }
+    >
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Contratos ativos', valor: String(kpis.ativos), ajudaChave: 'pm.contratos.kpi_ativos' },
+            { rotulo: 'MRR (fee da GE)', valor: brl(kpis.mrr), ajudaChave: 'pm.contratos.kpi_mrr' },
+            ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
+          ]}
+        />
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
@@ -237,6 +266,7 @@ export default function ContratosPage() {
                 const exp = expand[c.contrato_id]
                 const feeMostrar = c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal
                 const erpSt = c.erp_contrato_id ? (erpStatusById.get(c.erp_contrato_id) ?? null) : null
+                const diasParado = c.erp_contrato_id && erpSt === 'solicitado' ? diasDesde(erpCriadoById.get(c.erp_contrato_id)) : null
                 return (
                   <div key={c.contrato_id} style={{ background: 'var(--ps-superficie)', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
                     <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -270,7 +300,7 @@ export default function ContratosPage() {
                         {c.erp_contrato_id && erpSt === 'solicitado' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-aguardando-financeiro">
                             <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-texto))', background: 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              Enviado ao financeiro — aguardando ativar a cobrança
+                              Enviado ao financeiro — aguardando ativar a cobrança{diasParado != null ? ` · parado há ${diasParado} ${diasParado === 1 ? 'dia' : 'dias'}` : ''}
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
@@ -307,7 +337,9 @@ export default function ContratosPage() {
                       const feito = (v: boolean) => v
                         ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
                         : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
+                      const q = queima[c.contrato_id]
                       return (
+                        <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
                           <div style={passo}>
                             {feito(es.briefings > 0)} <b>1 · Briefing</b><AjudaCampo chave="pm.fee.briefing" />
@@ -326,6 +358,23 @@ export default function ContratosPage() {
                             <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {q && q.n_itens_limite > 0 && (() => {
+                          // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
+                          const pct = q.pct ?? 0
+                          const cor = q.situacao === 'estouro' ? RED : q.situacao === 'completo' ? GREEN : DOURADO
+                          const larg = Math.min(100, Math.max(0, pct))
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-queima">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Queima do mês<AjudaCampo chave="pm.contratos.fee_queima" /></span>
+                              <span style={{ position: 'relative', width: 120, height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto-suave) 16%, var(--ps-superficie))', overflow: 'hidden', flexShrink: 0 }} aria-hidden>
+                                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${larg}%`, background: cor, borderRadius: 999 }} />
+                              </span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{q.criados} de {q.contratado} criados{q.n_estouro > 0 ? ` · ${q.n_estouro} ${q.n_estouro === 1 ? 'item' : 'itens'} além do contrato` : ''}</span>
+                            </div>
+                          )
+                        })()}
+                        </>
                       )
                     })()}
 
@@ -334,9 +383,9 @@ export default function ContratosPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>Contratado × realizado</div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow}>◀</button>
+                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow} aria-label="Mês anterior"><ChevronLeft size={14} /></button>
                             <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, minWidth: 74, textAlign: 'center' }}>{rotuloMes(exp.ref)}</span>
-                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow}>▶</button>
+                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow} aria-label="Próximo mês"><ChevronRight size={14} /></button>
                             <AjudaCampo chave="pm.contratos.acao_navegar_mes" alinhar="fim" />
                           </div>
                         </div>
@@ -375,12 +424,11 @@ export default function ContratosPage() {
             </div>
           )}
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 14, fontStyle: 'italic' }}>Conta o job CRIADO (compromisso contra o contrato); "Entregues" = publicado. Passar do contrato avisa, não bloqueia.</p>
-      </div>
 
       {editEscopo && <EscopoModal contrato={editEscopo} servicos={servicos} onClose={() => setEditEscopo(null)} onChanged={() => { void carregar() }} onToast={setToast} />}
       {vincular && <VincularModal contrato={vincular} geContratos={geContratos} onClose={() => setVincular(null)} onDone={() => { setVincular(null); setToast('Contrato vinculado à GE.'); void carregar() }} onToast={setToast} />}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -420,7 +468,9 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     const { data, error } = await supabase.rpc('fn_agency_contrato_item_salvar', { p_contrato_id: contrato.contrato_id, p_item, p_user: user?.id ?? null })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; campo?: string } | null
-    if (error || !r?.ok) { if (error && !r) { onToast('Não foi possível salvar agora.'); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
+    // CEO 01/12: erro do banco diz POR QUE não salvou (campo obrigatório, limite, permissão) via erroAmigavel,
+    // nunca o genérico "Não foi possível salvar agora". Mostra inline (setErro), onde o usuário lê o motivo.
+    if (error || !r?.ok) { if (error && !r) { setErro(erroAmigavel(error, 'Não foi possível salvar o item agora. Tente de novo.')); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
     const eraEdicao = editId != null
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
@@ -574,14 +624,8 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
     </div>
   )
 }
-function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{chave && <AjudaCampo chave={chave} />}</div>
-    <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-  </div>
-}
 const campoLbl: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40 }
 const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 40 }
-const arrow: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }
+const arrow: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-superficie)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 90 }

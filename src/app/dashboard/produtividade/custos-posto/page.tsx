@@ -11,10 +11,11 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/custos-posto'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', RED = 'var(--ps-vermelho)', REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // aceita "1200", "1200,50" ou "1.200,50"; devolve string decimal com ponto (ou '' quando vazio) para o ::numeric do banco
@@ -40,11 +41,11 @@ const formVazio = (): Form => ({
   energia_tarifa: '', agua: '', vapor: '', frio: '', ar: '', gas: '', manutencao: '', depreciacao: '', outros: '', horas: '',
 })
 
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const lab: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block' }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${LINE}`, borderRadius: 7, background: 'var(--ps-superficie)', color: ESP, width: '100%', boxSizing: 'border-box' }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const lab: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: MUT, display: 'block' }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
 
 export default function CustosPostoPage() {
   const { selInfo, sel } = useCompanyIds()
@@ -61,6 +62,9 @@ export default function CustosPostoPage() {
   const [lancs, setLancs] = useState<Lanc[]>([])
   const [form, setForm] = useState<Form>(formVazio())
   const [salvando, setSalvando] = useState(false)
+  // Exclusão de lançamento via modal do kit — nunca window.confirm (RD-106).
+  const [excluirId, setExcluirId] = useState<string | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   const flash = (m: string) => { setMsg(m); setErro(null); window.setTimeout(() => setMsg(null), 3500) }
   const flashErr = (m: string) => { setErro(m); window.setTimeout(() => setErro(null), 6000) }
@@ -144,14 +148,18 @@ export default function CustosPostoPage() {
     flash('Custos salvos.'); void carregarLancs(postoSel)
   }
 
-  async function excluir(id: string) {
-    if (!window.confirm('Excluir este lançamento de custo? O lançamento anterior volta a valer.')) return
+  async function confirmarExclusao() {
+    const id = excluirId
+    if (!id) return
+    setExcluindo(true)
     const { data, error } = await supabase.rpc('fn_prod_posto_custo_excluir', { p_id: id })
+    setExcluindo(false)
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || r?.ok === false) {
       const map: Record<string, string> = { nao_encontrado: 'Lançamento não encontrado.', sem_acesso: 'Sem acesso.' }
       flashErr(map[r?.erro ?? ''] || erroAmigavel(error, 'Não consegui excluir.')); return
     }
+    setExcluirId(null)
     flash('Lançamento excluído.'); if (postoSel) void carregarLancs(postoSel)
   }
 
@@ -176,8 +184,8 @@ export default function CustosPostoPage() {
 
   return (
     <Casca>
-      {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 13 }}>{msg}</div>}
-      {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 13 }}>{erro}</div>}
+      {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{msg}</div>}
+      {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
 
       {plants.length > 1 && (
         <div style={card}>
@@ -199,14 +207,14 @@ export default function CustosPostoPage() {
             {postosFiltrados.map((p) => (
               <button key={p.id} data-testid={`cp-posto-${p.numero}`} onClick={() => selecionar(p.id)} style={{
                 textAlign: 'left', padding: '9px 11px', borderRadius: 9, cursor: 'pointer',
-                border: `1px solid ${postoSel === p.id ? GOLD : LINE}`, background: postoSel === p.id ? '#FBF3DE' : '#fff',
+                border: `1px solid ${postoSel === p.id ? GOLD : LINE}`, background: postoSel === p.id ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'var(--ps-superficie)',
               }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{p.numero}{p.atividade ? ` · ${p.atividade}` : ''}</div>
-                <div style={{ fontSize: 11, color: MUT }}>{p.setor_nome ?? 'sem setor'}</div>
+                <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESP }}>{p.numero}{p.atividade ? ` · ${p.atividade}` : ''}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{p.setor_nome ?? 'sem setor'}</div>
               </button>
             ))}
             {postosFiltrados.length === 0 && (
-              <div style={{ fontSize: 12.5, color: MUT, padding: '14px 4px' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, padding: '14px 4px' }}>
                 {postos.length === 0 ? 'Nenhum posto nesta planta. Cadastre os postos em ' : 'Nenhum posto encontrado para a busca. '}
                 {postos.length === 0 && <Link href="/dashboard/produtividade" style={{ color: GOLD, fontWeight: 700 }}>Produtividade → Postos</Link>}
               </div>
@@ -222,12 +230,12 @@ export default function CustosPostoPage() {
             <>
               <div style={card}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: ESP }}>{postoAtual?.numero}{postoAtual?.atividade ? ` · ${postoAtual.atividade}` : ''}</div>
-                  <div style={{ fontSize: 12.5, color: MUT }}>Custo do posto <AjudaCampo chave="prod.custos_posto.total" rota={ROTA} /></div>
+                  <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP }}>{postoAtual?.numero}{postoAtual?.atividade ? ` · ${postoAtual.atividade}` : ''}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Custo do posto <AjudaCampo chave="prod.custos_posto.total" rota={ROTA} /></div>
                 </div>
                 <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 10 }}>
-                  <div><div style={{ fontSize: 11, color: MUT }}>Total no mês</div><div style={{ fontSize: 22, fontWeight: 800, color: GOLD, fontVariantNumeric: 'tabular-nums' }}>{brl(totalMes)}</div></div>
-                  <div><div style={{ fontSize: 11, color: MUT }}>Custo por hora</div><div style={{ fontSize: 22, fontWeight: 800, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{custoHora == null ? 'informe as horas' : `${brl(custoHora)}/h`}</div></div>
+                  <div><div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Total no mês</div><div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: GOLD, fontVariantNumeric: 'tabular-nums' }}>{brl(totalMes)}</div></div>
+                  <div><div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Custo por hora</div><div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: ESP, fontVariantNumeric: 'tabular-nums' }}>{custoHora == null ? 'informe as horas' : `${brl(custoHora)}/h`}</div></div>
                 </div>
               </div>
 
@@ -294,15 +302,15 @@ export default function CustosPostoPage() {
                   <button style={{ ...btnGold, opacity: salvando ? 0.6 : 1 }} disabled={salvando} onClick={() => void salvar()} data-testid="cp-salvar">
                     {salvando ? 'Salvando…' : 'Salvar custos'}
                   </button>
-                  <span style={{ fontSize: 11.5, color: MUT }}>Salvar com uma nova vigência mantém o valor antigo no histórico. <AjudaCampo chave="prod.custos_posto.salvar" rota={ROTA} /></span>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Salvar com uma nova vigência mantém o valor antigo no histórico. <AjudaCampo chave="prod.custos_posto.salvar" rota={ROTA} /></span>
                 </div>
               </div>
 
               {/* histórico de vigências (RD-98: incluir acima, editar ao selecionar, excluir aqui) */}
               <div style={card}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: ESP, marginBottom: 10 }}>Histórico de custos deste posto</div>
+                <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESP, marginBottom: 10 }}>Histórico de custos deste posto</div>
                 {lancs.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: MUT }}>Ainda não há custos lançados para este posto. Preencha acima e clique em “Salvar custos”.</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Ainda não há custos lançados para este posto. Preencha acima e clique em “Salvar custos”.</div>
                 ) : (
                   <div className="cp-hist-wrap" style={{ overflowX: 'auto', border: `0.5px solid ${LINE}`, borderRadius: 10 }}>
                     <table className="cp-hist-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
@@ -320,13 +328,13 @@ export default function CustosPostoPage() {
                           const d = l.dados
                           const en = d.energia_mes ?? (((d.energia_kwh_mes ?? 0) * (d.energia_tarifa_kwh ?? 0)) || null)
                           return (
-                            <tr key={l.id} className="cp-hist-row" style={l.atual ? { background: '#FCFaf4' } : undefined}>
-                              <td style={td} data-label="Vigência">{fmtComp(l.vigencia_inicio)}{l.atual && <span style={{ fontSize: 10, color: GREEN, marginLeft: 6, fontWeight: 700 }}>atual</span>}{l.vigencia_fim && <span style={{ fontSize: 10, color: MUT, marginLeft: 6 }}>até {fmtComp(l.vigencia_fim)}</span>}</td>
+                            <tr key={l.id} className="cp-hist-row" style={l.atual ? { background: 'color-mix(in srgb, var(--ps-destaque) 5%, var(--ps-superficie))' } : undefined}>
+                              <td style={td} data-label="Vigência">{fmtComp(l.vigencia_inicio)}{l.atual && <span style={{ fontSize: 'var(--ps-fs-xs)', color: GREEN, marginLeft: 6, fontWeight: 700 }}>atual</span>}{l.vigencia_fim && <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginLeft: 6 }}>até {fmtComp(l.vigencia_fim)}</span>}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Mão de obra">{brl(d.mao_obra_mes)}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Energia">{brl(en)}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Horas/mês">{d.horas_operacao_mes ?? '—'}</td>
                               <td style={{ ...td, textAlign: 'right' }} data-label="Excluir">
-                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 11, color: RED, borderColor: '#E7C9C4' }} onClick={() => void excluir(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
+                                <button style={{ ...btnOut, padding: '4px 10px', fontSize: 'var(--ps-fs-xs)', color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho) 30%, var(--ps-superficie))' }} onClick={() => setExcluirId(l.id)} data-testid={`cp-excluir-${l.id}`}>Excluir</button>
                               </td>
                             </tr>
                           )
@@ -335,7 +343,7 @@ export default function CustosPostoPage() {
                     </table>
                   </div>
                 )}
-                {lancAtual && <div style={{ fontSize: 11, color: MUT, marginTop: 8 }}>Para alterar o custo vigente, edite os campos acima e salve — o valor atual fica no histórico.</div>}
+                {lancAtual && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 8 }}>Para alterar o custo vigente, edite os campos acima e salve — o valor atual fica no histórico.</div>}
               </div>
             </>
           )}
@@ -359,12 +367,32 @@ export default function CustosPostoPage() {
           .cp-hist-table tbody td[data-label="Excluir"] button{ width: 100%; padding: 11px !important; font-size: 13px !important; }
         }
       `}</style>
+
+      <Modal
+        open={!!excluirId}
+        onClose={() => { if (!excluindo) setExcluirId(null) }}
+        title='Excluir lançamento de custo'
+        footer={
+          <>
+            <button type='button' onClick={() => setExcluirId(null)} disabled={excluindo}
+              style={{ ...btnOut, padding: '8px 16px' }}>Voltar</button>
+            <button type='button' onClick={() => void confirmarExclusao()} disabled={excluindo}
+              style={{ padding: '8px 16px', borderRadius: 8, border: 'none', fontWeight: 600, cursor: excluindo ? 'default' : 'pointer', background: RED, color: 'var(--ps-contraste)', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir lançamento'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, margin: 0, lineHeight: 1.5 }}>
+          O lançamento de custo é excluído e o lançamento anterior volta a valer para o posto. Deseja continuar?
+        </p>
+      </Modal>
     </Casca>
   )
 }
 
-const th: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }
-const td: React.CSSProperties = { padding: '7px 10px', fontSize: 13, color: ESP, borderTop: `0.5px solid ${LINE}`, verticalAlign: 'middle' }
+const th: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }
+const td: React.CSSProperties = { padding: '7px 10px', fontSize: 'var(--ps-fs-sm)', color: ESP, borderTop: `0.5px solid ${LINE}`, verticalAlign: 'middle' }
 const fmtComp = (d: string | null) => { if (!d) return '—'; const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
 
 function Casca({ children }: { children: React.ReactNode }) {
@@ -372,15 +400,15 @@ function Casca({ children }: { children: React.ReactNode }) {
     <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)' }}>
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
-          <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Custos</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Custos do posto</h1>
-          <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Os custos mensais de cada posto (mão de obra, energia, água, vapor, frio, ar, gás, manutenção, depreciação, outros) e as horas de operação — a base do custo por hora e do custo por kg do produto final.</p>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Custos</p>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 700, color: ESP, margin: '4px 0 0' }}>Custos do posto</h1>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Os custos mensais de cada posto (mão de obra, energia, água, vapor, frio, ar, gás, manutenção, depreciação, outros) e as horas de operação — a base do custo por hora e do custo por kg do produto final.</p>
           {/* Sub-navegação das telas de Produtividade: esta (Custos do posto) é drill-down de Postos. */}
           <nav aria-label="Seções de Produtividade" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <Link href="/dashboard/produtividade" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Cadastro de postos</Link>
-            <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
-            <span aria-current="page" style={{ fontSize: 13, fontWeight: 700, color: ESP, background: '#FBF3DE', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '5px 12px' }}>Custos do posto</span>
-            <Link href="/dashboard/produtividade/rateio" data-testid="link-rateio-admin" style={{ fontSize: 13, fontWeight: 600, color: MUT, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rateio administrativo</Link>
+            <Link href="/dashboard/produtividade" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Cadastro de postos</Link>
+            <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
+            <span aria-current="page" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESP, background: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '5px 12px' }}>Custos do posto</span>
+            <Link href="/dashboard/produtividade/rateio" data-testid="link-rateio-admin" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: MUT, background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rateio administrativo</Link>
           </nav>
 
         </header>
