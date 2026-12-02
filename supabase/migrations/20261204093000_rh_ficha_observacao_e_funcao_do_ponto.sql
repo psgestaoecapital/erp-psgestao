@@ -127,6 +127,8 @@ BEGIN
   PERFORM public.fn__mao_obra_componentes_gravar(v_id, p_company_id, v_vinc, v_comps);
   RETURN jsonb_build_object('ok', true, 'id', v_id, 'funcionario_id', v_func);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_mao_obra_ficha_salvar(uuid, jsonb, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_mao_obra_ficha_salvar(uuid, jsonb, jsonb) TO authenticated, service_role;
 
 -- 3b) Reajuste carrega a observação da vigência anterior e aceita a nova (quando o campo vem em p_dados).
 CREATE OR REPLACE FUNCTION public.fn_mao_obra_ficha_reajustar(p_ficha_id uuid, p_dados jsonb, p_vigencia date DEFAULT CURRENT_DATE, p_motivo text DEFAULT NULL::text)
@@ -186,6 +188,8 @@ BEGIN
   IF n.funcao_id <> a.funcao_id THEN PERFORM public.fn__mao_obra_sync_catalogo(n.funcao_id); END IF;
   RETURN jsonb_build_object('ok', true, 'id', n.id);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_mao_obra_ficha_reajustar(uuid, jsonb, date, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_mao_obra_ficha_reajustar(uuid, jsonb, date, text) TO authenticated, service_role;
 
 -- 4a) Listar: expõe a observação e quem conferiu (nome) por ficha — só para quem vê individual (LGPD).
 CREATE OR REPLACE FUNCTION public.fn_mao_obra_listar(p_company_id uuid)
@@ -242,6 +246,8 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('pode_ver_individual', v_pode, 'encargos', v_enc, 'funcoes', v_funcoes, 'equipe', v_equipe, 'encerradas', v_encerradas);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_mao_obra_listar(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_mao_obra_listar(uuid) TO authenticated, service_role;
 
 -- 4b) Histórico de versões: expõe a observação de cada vigência.
 CREATE OR REPLACE FUNCTION public.fn_mao_obra_ficha_historico(p_grupo_id uuid)
@@ -265,6 +271,8 @@ BEGIN
             'custo', public.fn_mao_obra_custo_calcular(public.fn__mao_obra_ficha_json(k.id), public.fn_mao_obra_encargos_vigentes(k.company_id, k.vigencia_inicio))) ORDER BY k.vigencia_inicio DESC), '[]'::jsonb)
             FROM erp_mao_obra_custo k WHERE k.grupo_id = p_grupo_id);
 END $function$;
+REVOKE ALL ON FUNCTION public.fn_mao_obra_ficha_historico(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_mao_obra_ficha_historico(uuid) TO authenticated, service_role;
 
 -- 5) Ajuda "?" (RD-95) dos campos/ações novos da ficha.
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status) VALUES
