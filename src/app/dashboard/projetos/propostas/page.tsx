@@ -69,6 +69,7 @@ export default function PropostasHubPage() {
   const [excluir, setExcluir] = useState<Proposta | null>(null)
   const [motivo, setMotivo] = useState('')
   const [excluindo, setExcluindo] = useState(false)
+  const [criandoObra, setCriandoObra] = useState<string | null>(null)
   const [totalBanco, setTotalBanco] = useState(0)
   const [mostrar, setMostrar] = useState(POR_PAGINA)
   const [msg, setMsg] = useState('')
@@ -188,11 +189,13 @@ export default function PropostasHubPage() {
     return () => { vivo = false }
   }, [linhas])
   // #3270/#3271 — orçamentistas da empresa, para ATRIBUIR na própria linha da lista do Hub (mesma fonte/update de /dashboard/orcamentos, sem sair do Hub)
+  // P0 FC Pisos (item 2): fn_pessoas_do_cliente em vez de fn_usuarios_da_empresa — tira a equipe PS (system_role PS_*)
+  // do seletor de pessoa do cliente, salvo quem tem papel ativo (user_scope) na própria empresa.
   useEffect(() => {
     if (!companyIds?.length) return
     let vivo = true
     Promise.all(companyIds.map(async cid => {
-      const { data } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: cid })
+      const { data } = await supabase.rpc('fn_pessoas_do_cliente', { p_company_id: cid })
       return [cid, ((data || []) as { id: string; full_name: string | null; email: string | null; is_active?: boolean }[]).filter(u => u.is_active !== false)] as const
     })).then(r => { if (vivo) setUsuariosPorEmpresa(Object.fromEntries(r)) }).catch(() => {})
     return () => { vivo = false }
@@ -211,8 +214,9 @@ export default function PropostasHubPage() {
     setMsg(uid ? `${nome ?? 'Orçamentista'} agora é o orçamentista de ${l.numero ?? 'proposta'}.` : `Orçamentista removido de ${l.numero ?? 'proposta'}.`); setMsgErro(''); setTimeout(() => setMsg(''), 3000)
   }
 
-  // Só proposta que não virou negócio pode sair (o banco confere de novo)
-  const podeExcluir = (l: Proposta) => ['rascunho', 'enviado', 'visualizado', 'recusado', 'expirado'].includes(l.status) && !l.obra_id
+  // Pode tentar excluir toda proposta sem obra (inclui cancelada e a que virou pedido): o banco decide e, se o pedido
+  // ligado ainda estiver aberto ou com nota/título, devolve a mensagem exata do que fazer (CEO 01/12: tudo pelo sistema).
+  const podeExcluir = (l: Proposta) => !l.obra_id
   async function confirmarExclusao() {
     if (!excluir) return
     if (motivo.trim().length < 3) { setMsgErro('Informe o motivo da exclusão.'); return }
@@ -222,6 +226,19 @@ export default function PropostasHubPage() {
     if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível excluir a proposta.')); return }
     setMsg(`Proposta ${excluir.numero ?? ''} excluída (fica guardada na auditoria).`)
     setExcluir(null); setMotivo(''); void carregar()
+  }
+
+  // P0 FC Pisos (item 4) — proposta "aprovada sem obra": cria a obra a partir do orçamento.
+  // fn_obra_criar_de_orcamento é idempotente (herda cliente, valor_previsto e os itens do escopo) e só roda com o clique.
+  async function criarObra(l: Proposta) {
+    if (criandoObra) return
+    setCriandoObra(l.id); setMsgErro('')
+    const { data, error } = await supabase.rpc('fn_obra_criar_de_orcamento', { p_orcamento_id: l.id })
+    setCriandoObra(null)
+    if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível criar a obra desta proposta.')); return }
+    const obra = data as { numero?: string | null } | null
+    setMsg(`Obra ${obra?.numero ?? ''} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    void carregar()
   }
 
   // Editar o número do orçamento (auto-gerado no nascimento, editável depois) via RPC guardada com rastro.
@@ -309,7 +326,7 @@ export default function PropostasHubPage() {
             <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>Sai da lista, mas não é apagada: ficam registrados quem excluiu, quando e o motivo.</div>
             <label style={{ display: 'block', marginTop: 10 }}>
               <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2, marginBottom: 3 }}>Motivo da exclusão<AjudaCampo chave="projetos.propostas.motivo_exclusao" /></span>
-              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
+              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: era um teste · proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
             </label>
             {msgErro && <div role="alert" style={{ color: '#B91C1C', fontSize: 12.5, marginTop: 8 }}>{msgErro}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
@@ -558,7 +575,15 @@ export default function PropostasHubPage() {
                             <span style={{ fontWeight: 600 }}>{so.obra.numero}{so.obra.nome ? ` · ${so.obra.nome}` : ''}</span>
                             {so.obra.status && <span style={{ color: MUT }}>{OBRA_STATUS[so.obra.status] ?? so.obra.status}</span>}
                           </Link>
-                        ) : so.tipo === 'sem_obra' ? <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                        ) : so.tipo === 'sem_obra' ? (
+                          <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                              <button data-testid="hub-proposta-criar-obra" disabled={criandoObra === l.id} onClick={() => criarObra(l)} style={{ color: ESP, fontWeight: 600, fontSize: 12, background: 'none', border: 0, cursor: criandoObra === l.id ? 'default' : 'pointer', padding: 0, opacity: criandoObra === l.id ? 0.6 : 1 }}>{criandoObra === l.id ? 'Criando…' : 'Criar obra'}</button>
+                              <AjudaCampo chave="projetos.propostas.criar_obra" />
+                            </span>
+                          </span>
+                        )
                           : so.tipo === 'nao_e_obra' ? <span style={{ color: MUT }}>não é obra</span>
                           : <span style={{ color: MUT }}>vira obra ao aprovar</span>}
                       </td>

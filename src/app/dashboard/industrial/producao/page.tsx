@@ -11,13 +11,17 @@ import PainelGente from '@/components/inteligencia/PainelGente'
 import { usePapelUsuario, ehRhIndustrial } from '@/hooks/usePapelUsuario'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const ESP = '#3D2314'
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
+const ESP = 'var(--ps-estrutura, #3D2314)'
 const ROTA = '/dashboard/industrial/producao'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const CARD: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const BG = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))'
+const GOLD = 'var(--ps-destaque, #C8941A)'
+const LINE = 'var(--ps-borda, #E7DECF)'
+const MUT = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)'
+const WHITE = 'var(--ps-superficie, #FFFFFF)'
+const VERDE = 'var(--ps-verde, #2E8B57)'
+const VERMELHO = 'var(--ps-vermelho, #B23B3B)'
+const CARD: React.CSSProperties = { background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 
 const toISO = (d: Date) => d.toISOString().slice(0, 10)
 const hoje = () => toISO(new Date())
@@ -148,11 +152,11 @@ export default function ProducaoIndustrialPage() {
   const fresco = frescor?.status === 'fresco'
   const pill = (on: boolean): React.CSSProperties => ({
     padding: '6px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
-    background: on ? ESP : '#FFF', color: on ? BG : ESP, border: `0.5px solid ${on ? ESP : LINE}`,
+    background: on ? ESP : WHITE, color: on ? BG : ESP, border: `0.5px solid ${on ? ESP : LINE}`,
   })
   const tabStyle = (on: boolean): React.CSSProperties => ({
     padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
-    background: on ? ESP : '#FFF', color: on ? BG : ESP, border: `0.5px solid ${on ? ESP : LINE}`,
+    background: on ? ESP : WHITE, color: on ? BG : ESP, border: `0.5px solid ${on ? ESP : LINE}`,
   })
 
   return (
@@ -164,11 +168,11 @@ export default function ProducaoIndustrialPage() {
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>
               Industrial · {especie[0].toUpperCase() + especie.slice(1)} · {planta?.nome ?? '—'}
             </div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Inteligência de Produção</h1>
+            <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>Inteligência de Produção</h1>
           </div>
           {frescor && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 12px', fontSize: 11, color: MUT }}>
-              <span style={{ width: 8, height: 8, borderRadius: 999, background: fresco ? '#2E8B57' : frescor.status === 'atrasado' ? '#C8941A' : '#B23B3B' }} />
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 12px', fontSize: 11, color: MUT }}>
+              <span style={{ width: 8, height: 8, borderRadius: 999, background: fresco ? VERDE : frescor.status === 'atrasado' ? GOLD : VERMELHO }} />
               {frescor.rotulo || frescor.status}
             </div>
           )}
@@ -235,7 +239,7 @@ function Card({ titulo, valor, sub }: { titulo: string; valor: string; sub?: str
   return (
     <div style={CARD}>
       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 600 }}>{titulo}</div>
-      <div style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, color: ESP, marginTop: 4 }}>{valor}</div>
+      <div style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 26, color: ESP, marginTop: 4 }}>{valor}</div>
       {sub && <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{sub}</div>}
     </div>
   )
@@ -281,7 +285,7 @@ function Abate({ ag, porDiaSem, lotes, camaras, fLote, fCamara, setFLote, setFCa
 }) {
   const maxCab = Math.max(1, ...ag.map((d) => d.cab))
   const maxDiaSem = Math.max(1, ...porDiaSem)
-  const sel: React.CSSProperties = { padding: '6px 10px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 12, color: ESP, background: '#FFF' }
+  const sel: React.CSSProperties = { padding: '6px 10px', border: `0.5px solid ${LINE}`, borderRadius: 6, fontSize: 12, color: ESP, background: WHITE }
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

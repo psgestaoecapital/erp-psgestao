@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCcw, PauseCircle, PlayCircle, Send, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { codigoJob, letraRodada, prazoAprovacao, tempoParado, QUEM_AGUARDA } from "@/lib/pm/pauta";
 
@@ -15,10 +16,10 @@ type Aprovacao = { id: string; rodada: number; enviado_em: string; prazo_em: str
 type Estado = { status: string; rodada_ajuste: number; numero: string; aguardando_de: string | null; aguardando_motivo: string | null; aguardando_desde: string | null };
 type Resp = { ok?: boolean; mensagem?: string; erro?: string; codigo?: string; prazo_em?: string; dias_parado?: number };
 
-const inp = "w-full rounded-lg border border-[#3D2314]/15 bg-white px-2.5 py-2 text-[13px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const btn = "inline-flex items-center gap-1.5 rounded-lg border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px] font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40";
-const btnPri = "inline-flex items-center gap-1.5 rounded-lg bg-[#3D2314] px-3 py-2 text-[12.5px] font-medium text-white hover:bg-[#3D2314]/90 disabled:opacity-40";
-const cartao = "rounded-xl border border-[#3D2314]/10 bg-gradient-to-b from-white to-[#FAF7F2] p-3";
+const inp = "w-full rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-2.5 py-2 text-[13px] text-[color:var(--ps-estrutura,#3D2314)] focus:border-[color:var(--ps-destaque,#C8941A)] focus:outline-none";
+const btn = "inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-2 text-[12.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_5%,transparent)] disabled:opacity-40";
+const btnPri = "inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--ps-estrutura,#3D2314)] px-3 py-2 text-[12.5px] font-medium text-white hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_90%,transparent)] disabled:opacity-40";
+const cartao = "rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-gradient-to-b from-white to-[#FAF7F2] p-3";
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
@@ -57,7 +58,8 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
     const { data, error } = await supabase.rpc(fn, args);
     setOcupado(false);
     const r = data as Resp | null;
-    if (error || !r?.ok) { setMsg({ ok: false, texto: r?.mensagem || error?.message || r?.erro || "Não foi possível." }); return; }
+    // CEO 01/12: nunca a mensagem crua do banco — prefere o texto da nossa RPC, senão erroAmigavel (diz o motivo).
+    if (error || !r?.ok) { setMsg({ ok: false, texto: r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível concluir a ação do fluxo.") }); return; }
     setForm(""); setMotivo(""); setPrazo("");
     setMsg({ ok: true, texto: sucesso(r) });
     await carregar();
@@ -70,11 +72,11 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
   }
 
   const motivoSel = motivoEspera || motivos[0]?.valor || "";
-  if (!estado) return <div className="text-[12px] text-[#3D2314]/50">carregando o fluxo do job…</div>;
+  if (!estado) return <div className="text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">carregando o fluxo do job…</div>;
   const nomeMotivo = (v: string | null) => motivos.find((m) => m.valor === v)?.rotulo ?? v ?? "";
   const nomeSit = (v: string) => situacoes.find((s) => s.valor === v)?.rotulo ?? v;
   const p = aprov ? prazoAprovacao(aprov.prazo_em) : null;
-  const corPrazo = p?.nivel === "vencida" ? "border-[#791F1F]/30 bg-[#F7E1E1] text-[#791F1F]" : p?.nivel === "hoje" ? "border-[#C8941A]/40 bg-[#FAEEDA] text-[#6B4A0E]" : "border-[#3D2314]/10 bg-white text-[#3D2314]";
+  const corPrazo = p?.nivel === "vencida" ? "border-[#791F1F]/30 bg-[#F7E1E1] text-[#791F1F]" : p?.nivel === "hoje" ? "border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] bg-[#FAEEDA] text-[#6B4A0E]" : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white text-[color:var(--ps-estrutura,#3D2314)]";
 
   return (
     <div className="mt-4 space-y-3" data-testid="job-fluxo">
@@ -84,8 +86,8 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
       <section className={cartao} data-testid="job-situacao">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-[#3D2314]/50">Situação</div>
-            <div className="text-[15px] font-medium">{nomeSit(estado.status)} <span className="ml-1 rounded-md bg-[#3D2314] px-1.5 py-0.5 text-[11.5px] text-white" data-testid="job-codigo">{codigoJob(estado.numero, estado.rodada_ajuste)}</span></div>
+            <div className="text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Situação</div>
+            <div className="text-[15px] font-medium">{nomeSit(estado.status)} <span className="ml-1 rounded-md bg-[color:var(--ps-estrutura,#3D2314)] px-1.5 py-0.5 text-[11.5px] text-white" data-testid="job-codigo">{codigoJob(estado.numero, estado.rodada_ajuste)}</span></div>
           </div>
           {estado.status === "aguardando"
             ? <button className={btnPri} disabled={ocupado} onClick={() => void chamar("fn_pm_job_retomar", { p_job_id: jobId }, (r) => `Job retomado (ficou parado ${r.dias_parado ? `${r.dias_parado} dia(s)` : "menos de 1 dia"}).`)} data-testid="job-retomar"><PlayCircle size={14} /> Retomar</button>
@@ -110,18 +112,18 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
         )}
         {estado.status === "aguardando" && (
           <div className="mt-2 flex items-start gap-2 rounded-lg bg-[#FAEEDA] px-2.5 py-2 text-[12.5px]" data-testid="job-aguardando-info">
-            <Clock size={14} className="mt-0.5 shrink-0 text-[#C8941A]" />
+            <Clock size={14} className="mt-0.5 shrink-0 text-[color:var(--ps-destaque,#C8941A)]" />
             <span>Aguardando <b>{QUEM_AGUARDA[estado.aguardando_de ?? ""] ?? estado.aguardando_de}</b> · {nomeMotivo(estado.aguardando_motivo)}
-              <span className="block text-[11.5px] text-[#3D2314]/60">parado {tempoParado(estado.aguardando_desde)}{estado.aguardando_desde ? ` (desde ${dataHora(estado.aguardando_desde)})` : ""}</span></span>
+              <span className="block text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">parado {tempoParado(estado.aguardando_desde)}{estado.aguardando_desde ? ` (desde ${dataHora(estado.aguardando_desde)})` : ""}</span></span>
           </div>
         )}
         {form === "aguardar" && (
           <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="job-form-aguardar">
-            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Aguardando quem<AjudaCampo chave="pm.job.aguardando.de" /></span>
+            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Aguardando quem<AjudaCampo chave="pm.job.aguardando.de" /></span>
               <select className={inp} value={de} onChange={(e) => setDe(e.target.value)} data-testid="job-aguardar-de">
                 {Object.entries(QUEM_AGUARDA).map(([v, r]) => <option key={v} value={v}>{r}</option>)}
               </select></label>
-            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Motivo da espera<AjudaCampo chave="pm.job.aguardando.motivo" /></span>
+            <label><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Motivo da espera<AjudaCampo chave="pm.job.aguardando.motivo" /></span>
               <select className={inp} value={motivoSel} onChange={(e) => setMotivoEspera(e.target.value)} data-testid="job-aguardar-motivo">
                 {motivos.map((m) => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
               </select></label>
@@ -135,7 +137,7 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
 
       {/* aprovação do cliente com prazo e vencimento */}
       <section className={cartao} data-testid="job-aprovacao">
-        <div className="text-[11px] uppercase tracking-wider text-[#3D2314]/50">Aprovação do cliente</div>
+        <div className="text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Aprovação do cliente</div>
         {aprov && p ? (
           <>
             <div className={`mt-1 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[12.5px] ${corPrazo}`} data-testid="job-aprovacao-prazo" data-nivel={p.nivel}>
@@ -150,16 +152,16 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
             </div>
           </>
         ) : (
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#3D2314]/70">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">
             <span>{ultimaDecidida ? `Última: ${ultimaDecidida.decisao === "aprovado" ? "aprovada" : "pediu ajuste"} em ${dataHora(ultimaDecidida.decidido_em ?? ultimaDecidida.enviado_em)}` : "Ainda não enviado ao cliente."}</span>
             <button className={btn} disabled={ocupado} onClick={() => setForm(form === "aprovacao" ? "" : "aprovacao")} data-testid="job-enviar-aprovacao"><Send size={14} /> Enviar para aprovação</button>
           </div>
         )}
         {form === "aprovacao" && (
           <div className="mt-3 space-y-2" data-testid="job-form-aprovacao">
-            <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Prazo da aprovação<AjudaCampo chave="pm.job.aprovacao.prazo" /></span>
+            <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Prazo da aprovação<AjudaCampo chave="pm.job.aprovacao.prazo" /></span>
               <input type="datetime-local" className={inp} value={prazo} onChange={(e) => setPrazo(e.target.value)} data-testid="job-aprovacao-prazo-input" />
-              <span className="mt-0.5 block text-[11px] text-[#3D2314]/50">Em branco: prazo do cliente (padrão 2 dias úteis, às 18h).</span></label>
+              <span className="mt-0.5 block text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Em branco: prazo do cliente (padrão 2 dias úteis, às 18h).</span></label>
             <div className="flex gap-2">
               <button className={btnPri} disabled={ocupado} onClick={() => void chamar("fn_pm_job_enviar_aprovacao", { p_job_id: jobId, p_prazo_em: prazo ? new Date(prazo).toISOString() : null }, (r) => `Enviado para aprovação — ${r.prazo_em ? prazoAprovacao(r.prazo_em).texto : ""}.`)} data-testid="job-aprovacao-enviar">Enviar</button>
               <button className={btn} onClick={() => setForm("")}>Cancelar</button>
@@ -171,24 +173,24 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
       {/* rodadas de ajuste (código com letra) */}
       <section className={cartao} data-testid="job-rodadas">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11px] uppercase tracking-wider text-[#3D2314]/50">Rodadas de ajuste · {rodadas.length}</div>
+          <div className="text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Rodadas de ajuste · {rodadas.length}</div>
           <button className={btn} disabled={ocupado} onClick={() => setForm(form === "ajuste" ? "" : "ajuste")} data-testid="job-pedir-ajuste"><RefreshCcw size={14} /> Pedir ajuste</button>
         </div>
-        {!rodadas.length && <div className="mt-1 text-[12.5px] text-[#3D2314]/60">Nenhum ajuste até agora — o job está na versão original.</div>}
+        {!rodadas.length && <div className="mt-1 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">Nenhum ajuste até agora — o job está na versão original.</div>}
         <ol className="mt-2 space-y-1.5">
           {rodadas.map((r) => (
             <li key={r.rodada} className="flex gap-2 text-[12.5px]" data-testid={`job-rodada-${letraRodada(r.rodada)}`}>
-              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C8941A] text-[11.5px] font-semibold text-white">{letraRodada(r.rodada)}</span>
-              <span>{r.motivo ?? "—"}<span className="block text-[11px] text-[#3D2314]/55">{r.pedido_por === "cliente" ? "pedido pelo cliente" : "ajuste interno"} · {dataHora(r.criado_em)}</span></span>
+              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[color:var(--ps-destaque,#C8941A)] text-[11.5px] font-semibold text-white">{letraRodada(r.rodada)}</span>
+              <span>{r.motivo ?? "—"}<span className="block text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{r.pedido_por === "cliente" ? "pedido pelo cliente" : "ajuste interno"} · {dataHora(r.criado_em)}</span></span>
             </li>
           ))}
         </ol>
         {(form === "ajuste" || form === "reprovar") && (
           <div className="mt-3 space-y-2" data-testid="job-form-ajuste">
-            <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">O que ajustar<AjudaCampo chave="pm.job.ajuste.motivo" /></span>
+            <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">O que ajustar<AjudaCampo chave="pm.job.ajuste.motivo" /></span>
               <textarea className={`${inp} min-h-[72px]`} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: trocar a foto da capa por uma mais clara" data-testid="job-ajuste-motivo" /></label>
             {form === "ajuste" && (
-              <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Quem pediu<AjudaCampo chave="pm.job.ajuste.quem" /></span>
+              <label className="block"><span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Quem pediu<AjudaCampo chave="pm.job.ajuste.quem" /></span>
                 <select className={inp} value={pedidoPor} onChange={(e) => setPedidoPor(e.target.value)} data-testid="job-ajuste-quem">
                   <option value="cliente">Cliente</option><option value="interno">Interno (equipe)</option>
                 </select></label>

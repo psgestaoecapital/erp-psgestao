@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Copy, Filter, Paperclip, ListChecks, Search, Sparkles, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteBusca } from "@/components/pm/ClienteBusca";
 import {
@@ -41,8 +42,8 @@ const fmtData = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/$
 // briefing é texto/markdown: NUNCA vira HTML — só tira marcação para a prévia
 const textoPuro = (s: string | null | undefined) => (s ?? "").replace(/<[^>]*>/g, " ").replace(/[*_#>`]/g, " ").replace(/[ \t]+/g, " ").trim();
 
-const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[13.5px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
+const inp = "w-full rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-2 text-[13.5px] text-[color:var(--ps-estrutura,#3D2314)] focus:border-[color:var(--ps-destaque,#C8941A)] focus:outline-none";
+const rot = "mb-1 flex items-center text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]";
 
 export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopiado }: {
   empresa: string; jobInicial?: string | null
@@ -99,43 +100,43 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
     <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-black/45 sm:items-start sm:p-4" data-testid="copiar-job">
       <div className="flex h-full w-full flex-col overflow-hidden bg-[#FAF7F2] sm:h-auto sm:max-h-[calc(100vh-32px)] sm:max-w-5xl sm:rounded-2xl sm:shadow-2xl">
         {/* cabeçalho */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#3D2314]/10 bg-white px-4 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             {sel && (
-              <button type="button" onClick={() => setSel(null)} className="rounded-lg p-1.5 text-[#3D2314] hover:bg-[#FAEEDA] lg:hidden" aria-label="Voltar para a lista" data-testid="copiar-voltar">
+              <button type="button" onClick={() => setSel(null)} className="rounded-lg p-1.5 text-[color:var(--ps-estrutura,#3D2314)] hover:bg-[#FAEEDA] lg:hidden" aria-label="Voltar para a lista" data-testid="copiar-voltar">
                 <ArrowLeft size={18} />
               </button>
             )}
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3D2314] text-[#C8941A]"><Copy size={16} /></span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[color:var(--ps-estrutura,#3D2314)] text-[color:var(--ps-destaque,#C8941A)]"><Copy size={16} /></span>
             <div className="min-w-0">
-              <h2 className="truncate text-[16px] font-semibold text-[#3D2314]">Copiar de um job pronto</h2>
-              <p className="truncate text-[12px] text-[#3D2314]/60">Ache um job parecido e comece o novo a partir dele.</p>
+              <h2 className="truncate text-[16px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]">Copiar de um job pronto</h2>
+              <p className="truncate text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">Ache um job parecido e comece o novo a partir dele.</p>
             </div>
           </div>
-          <button type="button" onClick={onFechar} className="flex h-10 w-10 items-center justify-center rounded-lg text-[#3D2314]/70 hover:bg-[#FAEEDA]" aria-label="Fechar" data-testid="copiar-fechar"><X size={20} /></button>
+          <button type="button" onClick={onFechar} className="flex h-10 w-10 items-center justify-center rounded-lg text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)] hover:bg-[#FAEEDA]" aria-label="Fechar" data-testid="copiar-fechar"><X size={20} /></button>
         </div>
 
         <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
           {/* ── lista ── */}
-          <section className={`${sel ? "hidden lg:flex" : "flex"} min-h-0 flex-col border-r border-[#3D2314]/10`}>
-            <div className="space-y-2 border-b border-[#3D2314]/10 bg-white px-4 py-3">
+          <section className={`${sel ? "hidden lg:flex" : "flex"} min-h-0 flex-col border-r border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)]`}>
+            <div className="space-y-2 border-b border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white px-4 py-3">
               <label className="block">
                 <span className={rot}>Buscar job pronto<AjudaCampo chave="pm.copiar.busca" /></span>
-                <span className="flex items-center gap-2 rounded-xl border border-[#3D2314]/15 bg-white px-3 focus-within:border-[#C8941A]">
-                  <Search size={15} className="text-[#3D2314]/45" />
+                <span className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 focus-within:border-[color:var(--ps-destaque,#C8941A)]">
+                  <Search size={15} className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]" />
                   <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setPagina(1); }} data-testid="copiar-busca"
                     placeholder="Ex.: carrossel dia das crianças, número do job, cliente…" className="w-full border-0 bg-transparent py-2 text-[13.5px] focus:outline-none" />
                 </span>
               </label>
               <div className="flex items-center justify-between gap-2">
                 <button type="button" onClick={() => setVerFiltros(!verFiltros)} data-testid="copiar-filtros-abrir"
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-medium ${nFiltros ? "border-[#C8941A] bg-[#FAEEDA] text-[#3D2314]" : "border-[#3D2314]/15 bg-white text-[#3D2314]/80"}`}>
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-medium ${nFiltros ? "border-[color:var(--ps-destaque,#C8941A)] bg-[#FAEEDA] text-[color:var(--ps-estrutura,#3D2314)]" : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]"}`}>
                   <Filter size={13} /> Filtros{nFiltros ? ` (${nFiltros})` : ""}
                 </button>
-                <span className="text-[12px] text-[#3D2314]/60" data-testid="copiar-total">{buscando ? "Buscando…" : `${total} job${total === 1 ? "" : "s"}`}</span>
+                <span className="text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]" data-testid="copiar-total">{buscando ? "Buscando…" : `${total} job${total === 1 ? "" : "s"}`}</span>
               </div>
               {verFiltros && (
-                <div className="grid gap-2 rounded-xl border border-[#3D2314]/10 bg-[#FAF7F2] p-2.5 sm:grid-cols-2" data-testid="copiar-filtros">
+                <div className="grid gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-[#FAF7F2] p-2.5 sm:grid-cols-2" data-testid="copiar-filtros">
                   <div className="sm:col-span-2">
                     <ClienteBusca empresa={empresa} modo="filtro" rotulo="Cliente" ajuda="pm.copiar.cliente_filtro" testId="copiar-filtro-cliente"
                       valorNome={clienteFiltroNome}
@@ -169,7 +170,7 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
                       onChange={(e) => mudarFiltro({ ...filtros, data_ate: e.target.value || undefined })} />
                   </label>
                   {nFiltros > 0 && (
-                    <button type="button" className="text-left text-[12px] text-[#3D2314]/70 underline sm:col-span-2"
+                    <button type="button" className="text-left text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)] underline sm:col-span-2"
                       onClick={() => { setClienteFiltroNome(""); mudarFiltro({}); }}>Limpar filtros</button>
                   )}
                 </div>
@@ -179,7 +180,7 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
             <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid="copiar-lista">
               {erroBusca && <p className="rounded-lg bg-[#FCEBEB] px-3 py-2 text-[12.5px] text-[#791F1F]">{erroBusca}</p>}
               {!erroBusca && !buscando && itens.length === 0 && (
-                <div className="px-3 py-10 text-center text-[13px] text-[#3D2314]/60">
+                <div className="px-3 py-10 text-center text-[13px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">
                   Nenhum job encontrado{q ? <> para <b>“{q}”</b></> : ""}. Tente outra palavra ou tire um filtro.
                 </div>
               )}
@@ -187,19 +188,19 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
                 {itens.map((it) => (
                   <li key={it.id}>
                     <button type="button" onClick={() => setSel(it)} data-testid="copiar-item" data-numero={it.numero ?? ""}
-                      className={`w-full rounded-xl border bg-white p-3 text-left transition hover:border-[#C8941A] hover:shadow-sm ${sel?.id === it.id ? "border-[#C8941A] ring-2 ring-[#C8941A]/25" : "border-[#3D2314]/10"}`}>
+                      className={`w-full rounded-xl border bg-white p-3 text-left transition hover:border-[color:var(--ps-destaque,#C8941A)] hover:shadow-sm ${sel?.id === it.id ? "border-[color:var(--ps-destaque,#C8941A)] ring-2 ring-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_25%,transparent)]" : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)]"}`}>
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[13.5px] font-semibold leading-snug text-[#3D2314]">{it.titulo || "Sem título"}</span>
-                        <span className="shrink-0 rounded-md bg-[#3D2314]/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[#3D2314]/70">{it.numero ?? "—"}</span>
+                        <span className="text-[13.5px] font-semibold leading-snug text-[color:var(--ps-estrutura,#3D2314)]">{it.titulo || "Sem título"}</span>
+                        <span className="shrink-0 rounded-md bg-[color:var(--ps-estrutura,#3D2314)]/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">{it.numero ?? "—"}</span>
                       </div>
-                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11.5px] text-[#3D2314]/60">
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">
                         {it.cliente && <span>{it.cliente}</span>}
                         {it.peca && <span>· {it.peca}</span>}
                         <span>· {rotuloSituacao(it.status)}</span>
                         {it.data_prazo && <span>· prazo {fmtData(it.data_prazo)}</span>}
                       </div>
-                      {it.resumo && <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-[#3D2314]/55">{it.resumo}</p>}
-                      <div className="mt-1.5 flex gap-3 text-[11px] text-[#3D2314]/55">
+                      {it.resumo && <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{it.resumo}</p>}
+                      <div className="mt-1.5 flex gap-3 text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">
                         <span className="inline-flex items-center gap-1"><ListChecks size={12} /> {it.tarefas} tarefa{it.tarefas === 1 ? "" : "s"}</span>
                         {it.arquivos > 0 && <span className="inline-flex items-center gap-1"><Paperclip size={12} /> {it.arquivos}</span>}
                       </div>
@@ -209,9 +210,9 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
               </ul>
               {paginas > 1 && (
                 <div className="mt-3 flex items-center justify-between text-[12.5px]">
-                  <button type="button" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)} className="rounded-lg border border-[#3D2314]/15 bg-white px-3 py-1.5 disabled:opacity-40" data-testid="copiar-pagina-anterior">‹ Anterior</button>
-                  <span className="text-[#3D2314]/60">Página {pagina} de {paginas}</span>
-                  <button type="button" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)} className="rounded-lg border border-[#3D2314]/15 bg-white px-3 py-1.5 disabled:opacity-40" data-testid="copiar-pagina-proxima">Próxima ›</button>
+                  <button type="button" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)} className="rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-1.5 disabled:opacity-40" data-testid="copiar-pagina-anterior">‹ Anterior</button>
+                  <span className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">Página {pagina} de {paginas}</span>
+                  <button type="button" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)} className="rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-1.5 disabled:opacity-40" data-testid="copiar-pagina-proxima">Próxima ›</button>
                 </div>
               )}
             </div>
@@ -220,8 +221,8 @@ export function CopiarJob({ empresa, jobInicial, responsaveis, onFechar, onCopia
           {/* ── prévia + opções ── */}
           <section className={`${sel ? "flex" : "hidden lg:flex"} min-h-0 flex-col bg-white`}>
             {sel ? <Previa key={sel.id} empresa={empresa} job={sel} responsaveis={responsaveis} onCopiado={onCopiado} /> : (
-              <div className="m-auto max-w-xs px-6 py-12 text-center text-[13px] text-[#3D2314]/55">
-                <Sparkles size={22} className="mx-auto mb-2 text-[#C8941A]" />
+              <div className="m-auto max-w-xs px-6 py-12 text-center text-[13px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">
+                <Sparkles size={22} className="mx-auto mb-2 text-[color:var(--ps-destaque,#C8941A)]" />
                 Escolha um job da lista para ver o briefing, as tarefas e o que vai para o job novo.
               </div>
             )}
@@ -288,7 +289,8 @@ function Previa({ empresa, job, responsaveis, onCopiado }: {
     });
     setOcupado(false);
     const r = (data ?? null) as ResultadoCopia | null;
-    if (error || !r?.ok) { setErro(error?.message ?? r?.mensagem ?? "Não foi possível copiar."); return; }
+    // CEO 01/12: prefere o texto da nossa RPC; o erro do banco passa por erroAmigavel — nunca error.message cru.
+    if (error || !r?.ok) { setErro(r?.mensagem ?? erroAmigavel(error, "Não foi possível copiar o job. Tente de novo.")); return; }
     onCopiado(r);
   }
 
@@ -298,51 +300,51 @@ function Previa({ empresa, job, responsaveis, onCopiado }: {
         {/* job de origem */}
         <div>
           <div className="flex items-start justify-between gap-2">
-            <h3 className="text-[15px] font-semibold leading-snug text-[#3D2314]">{job.titulo || "Sem título"}</h3>
-            <span className="shrink-0 rounded-md bg-[#3D2314] px-2 py-0.5 font-mono text-[11.5px] text-[#C8941A]">{job.numero ?? "—"}</span>
+            <h3 className="text-[15px] font-semibold leading-snug text-[color:var(--ps-estrutura,#3D2314)]">{job.titulo || "Sem título"}</h3>
+            <span className="shrink-0 rounded-md bg-[color:var(--ps-estrutura,#3D2314)] px-2 py-0.5 font-mono text-[11.5px] text-[color:var(--ps-destaque,#C8941A)]">{job.numero ?? "—"}</span>
           </div>
           <div className="mt-1 flex flex-wrap gap-1.5 text-[11.5px]">
-            {job.cliente && <span className="rounded-full bg-[#FAEEDA] px-2 py-0.5 text-[#3D2314]">{job.cliente}</span>}
-            {job.tipo && <span className="rounded-full bg-[#3D2314]/[0.06] px-2 py-0.5 text-[#3D2314]/80">{rotuloPeca(job.tipo)}</span>}
-            <span className="rounded-full bg-[#3D2314]/[0.06] px-2 py-0.5 text-[#3D2314]/80">{rotuloSituacao(job.status)}</span>
-            {(job.horas_estimadas ?? 0) > 0 && <span className="rounded-full bg-[#3D2314]/[0.06] px-2 py-0.5 text-[#3D2314]/80">{job.horas_estimadas}h estimadas</span>}
-            {job.data_prazo && <span className="rounded-full bg-[#3D2314]/[0.06] px-2 py-0.5 text-[#3D2314]/80">prazo era {fmtData(job.data_prazo)}</span>}
+            {job.cliente && <span className="rounded-full bg-[#FAEEDA] px-2 py-0.5 text-[color:var(--ps-estrutura,#3D2314)]">{job.cliente}</span>}
+            {job.tipo && <span className="rounded-full bg-[color:var(--ps-estrutura,#3D2314)]/[0.06] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">{rotuloPeca(job.tipo)}</span>}
+            <span className="rounded-full bg-[color:var(--ps-estrutura,#3D2314)]/[0.06] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">{rotuloSituacao(job.status)}</span>
+            {(job.horas_estimadas ?? 0) > 0 && <span className="rounded-full bg-[color:var(--ps-estrutura,#3D2314)]/[0.06] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">{job.horas_estimadas}h estimadas</span>}
+            {job.data_prazo && <span className="rounded-full bg-[color:var(--ps-estrutura,#3D2314)]/[0.06] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">prazo era {fmtData(job.data_prazo)}</span>}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#3D2314]/10 bg-[#FAF7F2] p-3">
+        <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-[#FAF7F2] p-3">
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#8A5A00]">Briefing</p>
-          {!det ? <p className="text-[12.5px] text-[#3D2314]/50">Carregando…</p> : briefing
-            ? <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#3D2314]/85" data-testid="copiar-previa-briefing">{briefing}</p>
-            : <p className="text-[12.5px] text-[#3D2314]/50">Sem briefing.</p>}
+          {!det ? <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Carregando…</p> : briefing
+            ? <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-[12.5px] leading-relaxed text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_85%,transparent)]" data-testid="copiar-previa-briefing">{briefing}</p>
+            : <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Sem briefing.</p>}
         </div>
 
         {det && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-[#3D2314]/10 p-3">
+            <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] p-3">
               <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#8A5A00]"><ListChecks size={12} /> Tarefas ({det.tarefas.length})</p>
-              {det.tarefas.length === 0 ? <p className="text-[12.5px] text-[#3D2314]/50">Sem tarefas.</p> : (
-                <ol className="space-y-1 text-[12.5px] text-[#3D2314]/85" data-testid="copiar-previa-tarefas">
+              {det.tarefas.length === 0 ? <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Sem tarefas.</p> : (
+                <ol className="space-y-1 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_85%,transparent)]" data-testid="copiar-previa-tarefas">
                   {det.tarefas.map((t, i) => (
                     <li key={t.id} className="flex justify-between gap-2">
-                      <span>{i + 1}. {t.titulo}{Array.isArray(t.checklist) && t.checklist.length ? <span className="text-[#3D2314]/50"> · {t.checklist.length} itens</span> : null}</span>
-                      {op.responsaveis && nomeResp(t.responsavel_id) && <span className="shrink-0 text-[11px] text-[#3D2314]/55">{nomeResp(t.responsavel_id)}</span>}
+                      <span>{i + 1}. {t.titulo}{Array.isArray(t.checklist) && t.checklist.length ? <span className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]"> · {t.checklist.length} itens</span> : null}</span>
+                      {op.responsaveis && nomeResp(t.responsavel_id) && <span className="shrink-0 text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{nomeResp(t.responsavel_id)}</span>}
                     </li>
                   ))}
                 </ol>
               )}
             </div>
-            <div className="rounded-xl border border-[#3D2314]/10 p-3">
+            <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] p-3">
               <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#8A5A00]"><Paperclip size={12} /> Anexos ({det.arquivos.length})</p>
-              {det.arquivos.length === 0 ? <p className="text-[12.5px] text-[#3D2314]/50">Sem anexos.</p> : (
-                <ul className="space-y-0.5 text-[12.5px] text-[#3D2314]/85">{det.arquivos.slice(0, 6).map((a, i) => <li key={i} className="truncate">{a.nome || a.url || "arquivo"}</li>)}</ul>
+              {det.arquivos.length === 0 ? <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Sem anexos.</p> : (
+                <ul className="space-y-0.5 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_85%,transparent)]">{det.arquivos.slice(0, 6).map((a, i) => <li key={i} className="truncate">{a.nome || a.url || "arquivo"}</li>)}</ul>
               )}
             </div>
           </div>
         )}
 
         {/* job novo */}
-        <div className="space-y-3 rounded-xl border border-[#C8941A]/40 bg-[#FFFCF5] p-3">
+        <div className="space-y-3 rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] bg-[#FFFCF5] p-3">
           <p className="text-[12px] font-semibold uppercase tracking-wide text-[#8A5A00]">Job novo</p>
           <ClienteBusca empresa={empresa} rotulo="Cliente do job novo" ajuda="pm.copiar.cliente" testId="copiar-cliente"
             valorNome={cliente ? cliente.nome : (job.cliente ?? "")}
@@ -356,35 +358,35 @@ function Previa({ empresa, job, responsaveis, onCopiado }: {
             <span className={rot}>Prazo do job novo<AjudaCampo chave="pm.copiar.prazo" /></span>
             <input type="date" className={inp} value={prazoMostrado} min={hoje} data-testid="copiar-prazo"
               onChange={(e) => { setPrazo(e.target.value); setPrazoMexido(true); }} />
-            <span className="mt-1 block text-[11.5px] text-[#3D2314]/60" data-testid="copiar-prazo-regra" data-regra={previsto.regra}>{explicarPrazo(previsto)}</span>
+            <span className="mt-1 block text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]" data-testid="copiar-prazo-regra" data-regra={previsto.regra}>{explicarPrazo(previsto)}</span>
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#3D2314]/10 bg-white px-3 py-2 text-[13px] text-[#3D2314]">
-              <input type="checkbox" checked={op.responsaveis} onChange={(e) => setOp({ ...op, responsaveis: e.target.checked })} data-testid="copiar-op-responsaveis" className="h-4 w-4 accent-[#C8941A]" />
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white px-3 py-2 text-[13px] text-[color:var(--ps-estrutura,#3D2314)]">
+              <input type="checkbox" checked={op.responsaveis} onChange={(e) => setOp({ ...op, responsaveis: e.target.checked })} data-testid="copiar-op-responsaveis" className="h-4 w-4 accent-[color:var(--ps-destaque,#C8941A)]" />
               Copiar responsáveis<AjudaCampo chave="pm.copiar.responsaveis" />
             </label>
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[#3D2314]/10 bg-white px-3 py-2 text-[13px] text-[#3D2314]">
-              <input type="checkbox" checked={op.anexos} onChange={(e) => setOp({ ...op, anexos: e.target.checked })} data-testid="copiar-op-anexos" className="h-4 w-4 accent-[#C8941A]" />
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white px-3 py-2 text-[13px] text-[color:var(--ps-estrutura,#3D2314)]">
+              <input type="checkbox" checked={op.anexos} onChange={(e) => setOp({ ...op, anexos: e.target.checked })} data-testid="copiar-op-anexos" className="h-4 w-4 accent-[color:var(--ps-destaque,#C8941A)]" />
               Copiar anexos<AjudaCampo chave="pm.copiar.anexos" />
             </label>
           </div>
           <div className="grid gap-2 text-[12px] sm:grid-cols-2" data-testid="copiar-o-que-vai">
             <div>
               <p className="mb-1 font-semibold text-[#1F5A1F]">Vai para o job novo</p>
-              <ul className="space-y-0.5 text-[#3D2314]/80">{vai.map((v) => <li key={v}>✓ {v}</li>)}</ul>
+              <ul className="space-y-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">{vai.map((v) => <li key={v}>✓ {v}</li>)}</ul>
             </div>
             <div>
               <p className="mb-1 font-semibold text-[#791F1F]">Não vai</p>
-              <ul className="space-y-0.5 text-[#3D2314]/60">{naoVai.map((v) => <li key={v}>— {v}</li>)}</ul>
+              <ul className="space-y-0.5 text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_60%,transparent)]">{naoVai.map((v) => <li key={v}>— {v}</li>)}</ul>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="border-t border-[#3D2314]/10 bg-white px-4 py-3">
+      <div className="border-t border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white px-4 py-3">
         {erro && <p className="mb-2 rounded-lg bg-[#FCEBEB] px-3 py-2 text-[12.5px] text-[#791F1F]" data-testid="copiar-erro">{erro}</p>}
         <button type="button" onClick={() => void copiar()} disabled={ocupado || !titulo.trim()} data-testid="copiar-confirmar"
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#3D2314] px-4 py-3 text-[14px] font-semibold text-white shadow-md hover:bg-[#3D2314]/90 disabled:opacity-50">
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[color:var(--ps-estrutura,#3D2314)] px-4 py-3 text-[14px] font-semibold text-white shadow-md hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_90%,transparent)] disabled:opacity-50">
           <Copy size={16} /> {ocupado ? "Copiando…" : "Copiar e criar o job"}
         </button>
       </div>
@@ -413,10 +415,10 @@ export function JobsParecidos({ empresa, titulo, onAbrir }: { empresa: string; t
 
   if (!ativo || !res || res.total === 0) return null;
   return (
-    <div className="mt-1 rounded-xl border border-[#C8941A]/40 bg-[#FFFCF5] px-3 py-2" data-testid="jobs-parecidos">
+    <div className="mt-1 rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] bg-[#FFFCF5] px-3 py-2" data-testid="jobs-parecidos">
       <div className="flex items-center justify-between gap-2">
-        <button type="button" onClick={() => setAberto(!aberto)} className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#3D2314]" data-testid="jobs-parecidos-abrir">
-          <Sparkles size={13} className="text-[#C8941A]" /> Jobs parecidos ({res.total}) {aberto ? "▾" : "▸"}
+        <button type="button" onClick={() => setAberto(!aberto)} className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]" data-testid="jobs-parecidos-abrir">
+          <Sparkles size={13} className="text-[color:var(--ps-destaque,#C8941A)]" /> Jobs parecidos ({res.total}) {aberto ? "▾" : "▸"}
         </button>
         <AjudaCampo chave="pm.job.parecidos" />
       </div>
@@ -424,8 +426,8 @@ export function JobsParecidos({ empresa, titulo, onAbrir }: { empresa: string; t
         <ul className="mt-1.5 space-y-1">
           {res.itens.map((it) => (
             <li key={it.id} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1.5 text-[12.5px]">
-              <span className="min-w-0 truncate text-[#3D2314]"><span className="font-mono text-[11px] text-[#3D2314]/55">{it.numero}</span> {it.titulo}{it.cliente ? <span className="text-[#3D2314]/55"> · {it.cliente}</span> : null}</span>
-              <button type="button" onClick={() => onAbrir(it.id)} className="shrink-0 rounded-md border border-[#C8941A] px-2 py-1 text-[11.5px] font-medium text-[#3D2314] hover:bg-[#FAEEDA]" data-testid="jobs-parecidos-copiar">Copiar este</button>
+              <span className="min-w-0 truncate text-[color:var(--ps-estrutura,#3D2314)]"><span className="font-mono text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{it.numero}</span> {it.titulo}{it.cliente ? <span className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]"> · {it.cliente}</span> : null}</span>
+              <button type="button" onClick={() => onAbrir(it.id)} className="shrink-0 rounded-md border border-[color:var(--ps-destaque,#C8941A)] px-2 py-1 text-[11.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)] hover:bg-[#FAEEDA]" data-testid="jobs-parecidos-copiar">Copiar este</button>
             </li>
           ))}
         </ul>
