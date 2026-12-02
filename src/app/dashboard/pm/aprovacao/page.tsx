@@ -11,7 +11,7 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, CheckCircle2, AlertTriangle } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -21,10 +21,20 @@ const SUPERF = 'var(--ps-superficie)'
 const DESTAQUE = 'var(--ps-destaque)'
 const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
+const AMARELO = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+// Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
+// job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
+type ItemConferencia = { rotulo: string; ok: boolean }
+const conferirJob = (j: Job): ItemConferencia[] => [
+  { rotulo: 'Cliente', ok: !!j.cliente_id },
+  { rotulo: 'Briefing', ok: !!j.briefing_id || !!(j.descricao && j.descricao.trim()) },
+  { rotulo: 'Valor', ok: Number(j.valor_job ?? 0) > 0 },
+  { rotulo: 'Prazo', ok: !!j.data_prazo },
+]
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 
 export default function AprovacaoPage() {
@@ -60,7 +70,7 @@ export default function AprovacaoPage() {
     // sempre aparece. RD-45: a RLS por empresa segue valendo nas duas consultas.
     const j = await supabase.from('agency_jobs')
       // RD-98 p4: não lista job com exclusão rastreável (excluido_em) — só os efetivamente em aprovação.
-      .select('id, titulo, numero, valor_job, cliente_id, data_prazo')
+      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, briefing_id, descricao')
       .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null).order('data_prazo')
     const jobsData = (j.data ?? []) as Job[]
     const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
@@ -221,6 +231,18 @@ export default function AprovacaoPage() {
                         <div style={{ flex: 1, minWidth: 160 }}>
                           <div style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</div>
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
+                        </div>
+                        <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-conferencia-${j.id}`}>
+                          <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>
+                            Conferência antes do cliente
+                            <AjudaCampo chave="pm.aprovacao.conferencia" rota={ROTA} />
+                          </span>
+                          {conferirJob(j).map((it) => (
+                            <span key={it.rotulo} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: it.ok ? VERDE : AMARELO, fontWeight: 600 }}>
+                              {it.ok ? <CheckCircle2 size={14} strokeWidth={2} aria-hidden /> : <AlertTriangle size={14} strokeWidth={2} aria-hidden />}
+                              {it.rotulo}: {it.ok ? 'ok' : 'falta'}
+                            </span>
+                          ))}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => gerarLink(j)} style={btnLink} data-testid={`aprovacao-link-${j.id}`}><Link2 size={15} strokeWidth={2} aria-hidden /> Link do cliente</button>
