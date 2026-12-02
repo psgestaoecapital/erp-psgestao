@@ -15,6 +15,8 @@ export type Post = {
   id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string | null; redes: string[];
   servico_id: string | null; arte: string | null; texto_arte: string | null; legenda: string | null; hashtags: string | null;
   responsavel_id: string | null; status: StatusPost; job_id: string | null; ordem: number;
+  // Tela 132: link ao vivo da publicação (colado à mão enquanto não há API oficial conectada — RD-42) e quando foi publicado.
+  link_publicado?: string | null; publicado_em?: string | null;
   // legendas por rede geradas pela IA (PRIORIDADE 04/07 · fatia 2): ficam salvas no post para não se perderem ao fechar
   legendas_por_rede?: Record<string, LegendaRede> | null;
 };

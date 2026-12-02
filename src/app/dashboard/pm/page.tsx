@@ -25,6 +25,15 @@ const VERMELHO = 'var(--ps-vermelho)'
 // Semáforo FIXO do status do indicador (em_cálculo = neutro, nunca zero falso — RD-51).
 const SEM: Record<string, string> = { verde: VERDE, amarelo: AMARELO, vermelho: VERMELHO, em_calculo: TEXTM }
 const nf = (n: number) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
+// Progresso (0–100) do indicador rumo à meta — OKR que "atualiza com o trabalho" (req 57ada1ce).
+// Respeita a direção boa: 'maior' = realizado/meta; 'menor' = meta/realizado (atingiu quando está no teto ou abaixo).
+// Sem meta, meta zero ou direção neutra → null (não desenha barra, nunca inventa progresso — RD-38/RD-51).
+function progressoMeta(valor: number, meta: number | null, dir: string): number | null {
+  if (meta == null || meta === 0) return null
+  if (dir === 'maior') return Math.max(0, Math.min(100, (valor / meta) * 100))
+  if (dir === 'menor') return valor <= 0 ? 100 : Math.max(0, Math.min(100, (meta / valor) * 100))
+  return null
+}
 
 type Kpis = { empty_state?: boolean; mrr?: number; clientes_ativos?: number; jobs_andamento?: number; horas_mes?: number; comissao_pagar?: number; receber_vencido?: number }
 type Ind = { sigla: string; nome: string; meta_numerica: number | null; meta_unidade: string | null; direcao_boa: string; valor_calculado: number | null; status_semaforo: string }
@@ -156,6 +165,8 @@ export default function PmBiPage() {
               {inds.map((ind) => {
                 const cor = SEM[ind.status_semaforo] ?? SEM.em_calculo
                 const emCalc = ind.status_semaforo === 'em_calculo' || ind.valor_calculado == null
+                // progresso rumo à meta: só quando há valor calculado e meta (senão fica "em cálculo", sem barra)
+                const prog = emCalc ? null : progressoMeta(Number(ind.valor_calculado), ind.meta_numerica, ind.direcao_boa)
                 return (
                   <div key={ind.sigla} style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 14, borderLeft: `4px solid ${cor}` }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -165,7 +176,18 @@ export default function PmBiPage() {
                     <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: emCalc ? TEXTM : cor, marginTop: 6 }}>
                       {emCalc ? 'em cálculo' : `${nf(Number(ind.valor_calculado))}${ind.meta_unidade === '%' ? '%' : ''}`}
                     </div>
-                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{ind.nome}</div>
+                    {/* OKR vivo: progresso rumo à meta, que acompanha o trabalho (req 57ada1ce). Reusa o "?" do indicador. */}
+                    {prog !== null && (
+                      <div style={{ marginTop: 8 }} aria-label={`${nf(prog)}% da meta`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 3 }}>
+                          <span>progresso</span><span style={{ color: cor, fontWeight: 700 }}>{nf(prog)}% da meta</span>
+                        </div>
+                        <div style={{ height: 6, background: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)', borderRadius: 4 }}>
+                          <div style={{ width: `${Math.max(2, prog)}%`, height: '100%', background: cor, borderRadius: 4 }} />
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }}>{ind.nome}</div>
                   </div>
                 )
               })}
