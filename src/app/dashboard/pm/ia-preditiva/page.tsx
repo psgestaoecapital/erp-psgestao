@@ -29,9 +29,23 @@ type ProjJob = {
 }
 type ProjResposta = { ok: boolean; gerado_em?: string; resumo: { total: number; vai_estourar: number; risco: number; no_prazo: number; sem_ritmo: number }; jobs: ProjJob[] }
 
+// Entregas × contratado (tela 108 · req db94c1ef, 2ª lente) — fn_pm_entregas_contratado (já na main)
+type SituacaoEc = 'no_prazo' | 'risco' | 'vai_estourar' | 'estourado'
+type EcItem = {
+  item_id: string; contrato_id: string | null; cliente_nome: string | null; servico: string
+  unidade: string | null; periodicidade: string | null; contratado: number; realizado: number
+  projetado_fim: number | null; saldo: number; pct: number | null; ritmo_dia: number | null
+  dias_restantes: number | null; situacao: SituacaoEc; alerta_ultrapassar: boolean; rota: string
+}
+type EcResposta = { ok: boolean; gerado_em?: string; mes?: string; resumo: { total: number; estourado: number; vai_estourar: number; risco: number; no_prazo: number; alertas: number }; itens: EcItem[] }
+
 const SIT_LABEL: Record<Situacao, string> = { no_prazo: 'No prazo', risco: 'Risco', vai_estourar: 'Vai estourar', sem_ritmo: 'Sem ritmo' }
 const SIT_COR: Record<Situacao, string> = {
   no_prazo: 'var(--ps-verde)', risco: 'var(--ps-amarelo)', vai_estourar: 'var(--ps-vermelho)', sem_ritmo: 'var(--ps-texto-suave)',
+}
+const EC_LABEL: Record<SituacaoEc, string> = { no_prazo: 'No prazo', risco: 'Risco', vai_estourar: 'Vai estourar', estourado: 'Estourado' }
+const EC_COR: Record<SituacaoEc, string> = {
+  no_prazo: 'var(--ps-verde)', risco: 'var(--ps-amarelo)', vai_estourar: 'var(--ps-vermelho)', estourado: 'var(--ps-vermelho)',
 }
 const fmtData = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '—')
 const fmtDias = (n: number | null) => (n == null ? '—' : n === 0 ? 'no prazo' : n > 0 ? `+${n} d` : `${n} d`)
@@ -60,6 +74,7 @@ export default function IaPreditivaPage() {
 
   const [resp, setResp] = useState<Resposta | null>(null)
   const [proj, setProj] = useState<ProjResposta | null>(null)
+  const [ec, setEc] = useState<EcResposta | null>(null)
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [filtro, setFiltro] = useState<Categoria | 'todas'>('todas')
@@ -67,12 +82,14 @@ export default function IaPreditivaPage() {
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
-    const [prev, proje] = await Promise.all([
+    const [prev, proje, ecr] = await Promise.all([
       supabase.rpc('fn_pm_previsoes', { p_company_id: empresa }),
       supabase.rpc('fn_pm_projecao_ritmo', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_entregas_contratado', { p_company_id: empresa }),
     ])
     if (prev.error) { setErro(erroAmigavel(prev.error, 'Não foi possível carregar as previsões. Tente de novo.')); setResp(null) } else { setResp(prev.data as Resposta) }
     if (!proje.error) setProj(proje.data as ProjResposta)
+    if (!ecr.error) setEc(ecr.data as EcResposta)
     setLoading(false)
   }, [empresa])
 
@@ -104,6 +121,24 @@ export default function IaPreditivaPage() {
     { chave: 'situacao', titulo: 'Situação', ajudaChave: 'pm.ia_preditiva.proj_situacao', alinhar: 'centro',
       render: (j) => (
         <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, textTransform: 'uppercase', color: 'var(--ps-contraste, var(--ps-fundo))', background: SIT_COR[j.situacao], borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{SIT_LABEL[j.situacao]}</span>
+      ) },
+  ], [])
+
+  const ecItens = useMemo(() => ec?.itens ?? [], [ec])
+  const colunasEc: ColunaTabela<EcItem>[] = useMemo(() => [
+    { chave: 'cliente_nome', titulo: 'Cliente', ajudaChave: 'pm.ia_preditiva.ec_cliente', larguraMin: 160,
+      render: (e) => <span style={{ fontWeight: 700 }}>{e.cliente_nome || '—'}</span> },
+    { chave: 'servico', titulo: 'Serviço', ajudaChave: 'pm.ia_preditiva.ec_servico', larguraMin: 160,
+      render: (e) => <span style={{ color: 'var(--ps-texto-suave)' }}>{e.servico}</span> },
+    { chave: 'contratado', titulo: 'Contratado', ajudaChave: 'pm.ia_preditiva.ec_contratado', alinhar: 'centro',
+      render: (e) => <span>{e.contratado}{e.unidade ? ` ${e.unidade}` : ''}</span> },
+    { chave: 'realizado', titulo: 'Realizado', ajudaChave: 'pm.ia_preditiva.ec_realizado', alinhar: 'centro',
+      render: (e) => <span style={{ fontWeight: 700 }}>{e.realizado}{e.pct != null ? ` (${e.pct}%)` : ''}</span> },
+    { chave: 'projetado_fim', titulo: 'Projetado', ajudaChave: 'pm.ia_preditiva.ec_projetado', alinhar: 'centro',
+      render: (e) => (e.projetado_fim == null ? '—' : <span style={{ fontWeight: 700, color: e.alerta_ultrapassar ? 'var(--ps-vermelho)' : 'var(--ps-texto)' }}>{e.projetado_fim}</span>) },
+    { chave: 'situacao', titulo: 'Situação', ajudaChave: 'pm.ia_preditiva.ec_situacao', alinhar: 'centro',
+      render: (e) => (
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, textTransform: 'uppercase', color: 'var(--ps-contraste, var(--ps-fundo))', background: EC_COR[e.situacao], borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{EC_LABEL[e.situacao]}</span>
       ) },
   ], [])
 
@@ -258,6 +293,43 @@ export default function IaPreditivaPage() {
               <EstadoVazio
                 titulo={proj && proj.resumo.sem_ritmo > 0 ? 'Jobs ainda sem ritmo para projetar' : 'Nenhum job ativo para projetar'}
                 descricao="A projeção precisa de prazo, horas estimadas e horas já lançadas. Lance horas nos jobs ativos para a previsão aparecer."
+              />
+            }
+          />
+        </div>
+      </section>
+
+      {/* Entregas × contratado (tela 108 · req db94c1ef) — quanto do contratado já foi entregue e a projeção de fim do mês */}
+      <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+        <div className="inline-flex items-center" style={{ gap: 'var(--ps-space-2, 8px)', marginBottom: 'var(--ps-space-2, 8px)' }}>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 800, margin: 0 }}>Entregas × contratado</h2>
+          <AjudaCampo chave="pm.ia_preditiva.ec" />
+        </div>
+        <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', margin: '0 0 var(--ps-space-4, 16px)' }}>
+          Por item do contrato, o que foi contratado no mês, o que já foi entregue e a projeção de fim do mês pelo ritmo — para avisar antes de ultrapassar ou ficar devendo. Clique para abrir o contratado × realizado.
+        </p>
+
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Itens', valor: String(ec?.resumo.total ?? 0), ajudaChave: 'pm.ia_preditiva.ec' },
+            { rotulo: 'Vão ultrapassar', valor: String((ec?.resumo.estourado ?? 0) + (ec?.resumo.vai_estourar ?? 0)), ajudaChave: 'pm.ia_preditiva.ec_situacao' },
+            { rotulo: 'Em risco', valor: String(ec?.resumo.risco ?? 0), ajudaChave: 'pm.ia_preditiva.ec_situacao' },
+            { rotulo: 'No prazo', valor: String(ec?.resumo.no_prazo ?? 0), ajudaChave: 'pm.ia_preditiva.ec_situacao' },
+          ]}
+        />
+
+        <div style={{ marginTop: 'var(--ps-space-4, 16px)' }}>
+          <TabelaPremium<EcItem>
+            colunas={colunasEc}
+            linhas={ecItens}
+            chaveLinha={(e) => e.item_id}
+            carregando={loading}
+            acoesPrimarias={[{ rotulo: 'Abrir', icone: <ArrowRight size={16} strokeWidth={2} aria-hidden />, onClick: (e) => router.push(e.rota) }]}
+            vazio={
+              <EstadoVazio
+                titulo="Nenhum item de contrato no mês"
+                descricao="A visão usa os itens dos contratos ativos com quantidade contratada no mês. Cadastre os itens do contrato para acompanhar entregue × contratado."
               />
             }
           />

@@ -127,6 +127,11 @@ export default function IaPrecoPage() {
       subtitulo="O preço sai do custo real de jobs parecidos (horas × custo/hora) e da margem que você quer — com base em dado, não em achismo."
       ajudaChave="pm.ia_preco.tela"
     >
+        {/* Rótulo honesto (RD-96): o nome da tela ("IA") não engana — o número vem do histórico de custo, não de IA. */}
+        <div data-testid="iapreco-rotulo-historico" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: SURF, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '5px 12px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM }}>
+          Calculado pelo histórico de custo — não é IA
+        </div>
+
         {/* Simular preço */}
         <section style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '16px 16px', marginBottom: 16 }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
