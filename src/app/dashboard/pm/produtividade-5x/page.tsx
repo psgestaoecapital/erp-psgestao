@@ -4,7 +4,9 @@
 // + fn_pm_produtividade_pessoa_custo (custo/hora real da folha, liberado só por fn__pode_ver_folha — #6582/#6583).
 // O backend faz TODA a guarda: a tela só mostra o que a RPC devolve (sem custo → sem a coluna de custo).
 // RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto); FaixaKpi no kit.
-// PRÓXIMA FATIA (07/07): índice vs fn_pm_tempo_padrao_entrega, visão por função, tendência de 8 semanas e a meta 5×.
+// LINHA DE BASE (tela 134, FALTA da auditoria 06h UTC 02/12): o painel compara a produtividade (entregas/hora) da
+// equipe no período atual com as 4 semanas IMEDIATAMENTE anteriores ao período — a linha de base da meta 5× do CEO.
+// Mesma RPC (fn_pm_produtividade_pessoa) numa 3ª chamada para a janela anterior; sem base de horas → "sem base".
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -79,6 +81,8 @@ export default function Produtividade5xPage() {
   const [visao, setVisao] = useState<Visao>('pessoa')
   const [linhas, setLinhas] = useState<Linha[]>([])
   const [podeVerCusto, setPodeVerCusto] = useState(false)
+  // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
+  const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -87,11 +91,19 @@ export default function Produtividade5xPage() {
     let vivo = true
     setCarregando(true); setErro(null)
     const { desde, ate } = intervalo(preset)
+    // Janela da linha de base: 28 dias imediatamente ANTES de 'desde' (as 4 semanas anteriores ao período atual).
+    const d0 = new Date(`${desde}T00:00:00`)
+    const bAte = new Date(d0); bAte.setDate(bAte.getDate() - 1)
+    const bDe = new Date(d0); bDe.setDate(bDe.getDate() - 28)
+    const baseDesde = bDe.toISOString().slice(0, 10)
+    const baseAte = bAte.toISOString().slice(0, 10)
     void (async () => {
-      const [pes, cus] = await Promise.all([
+      const [pes, cus, base] = await Promise.all([
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
         supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
+        // linha de base: mesma RPC na janela anterior (só precisamos do agregado entregas/horas).
+        supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: baseDesde, p_ate: baseAte }),
       ])
       if (!vivo) return
       if (pes.error) {
@@ -107,6 +119,14 @@ export default function Produtividade5xPage() {
         .sort((a, b) => (b.entregas_concluidas - a.entregas_concluidas) || (Number(b.horas_confirmadas) - Number(a.horas_confirmadas)))
       setLinhas(fundidas)
       setPodeVerCusto(temCusto)
+      if (!base.error) {
+        const bp = (base.data ?? []) as Pessoa[]
+        const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
+        const bh = bp.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
+        setBaseAgg({ entregas: be, horas: bh })
+      } else {
+        setBaseAgg(null)
+      }
       setCarregando(false)
     })()
     return () => { vivo = false }
@@ -127,8 +147,26 @@ export default function Produtividade5xPage() {
       const custoTotal = linhas.reduce((s: number, l: Linha) => s + (l.custo_hora ? Number(l.custo_hora) * Number(l.horas_confirmadas || 0) : 0), 0)
       base.push({ rotulo: 'Custo da folha', valor: fmtR(custoTotal), apoio: 'horas × custo/hora real', ajudaChave: 'pm.prod5x.custo_folha' })
     }
+    // Linha de base (4 semanas) — produtividade da equipe (entregas/hora) do período vs. a janela anterior.
+    const ephAtual = horas > 0 ? entregas / horas : null
+    const ephBase = baseAgg && baseAgg.horas > 0 ? baseAgg.entregas / baseAgg.horas : null
+    const mult = ephAtual !== null && ephBase !== null && ephBase > 0 ? ephAtual / ephBase : null
+    const variacao = ephAtual !== null && ephBase !== null && ephBase > 0 ? (ephAtual / ephBase - 1) * 100 : null
+    base.push({
+      rotulo: 'Produtividade',
+      valor: ephAtual === null ? '—' : num(ephAtual, 3),
+      variacao,
+      apoio: ephBase === null ? 'entregas/hora · sem base de comparação' : `entregas/hora · base ${num(ephBase, 3)}`,
+      ajudaChave: 'pm.prod5x.entregas_hora',
+    })
+    base.push({
+      rotulo: '× da linha de base',
+      valor: mult === null ? 'sem base' : `${num(mult, 1)}×`,
+      apoio: 'vs. 4 semanas anteriores · meta 5×',
+      ajudaChave: 'pm.prod5x.linha_base',
+    })
     return base
-  }, [linhas, podeVerCusto])
+  }, [linhas, podeVerCusto, baseAgg])
 
   // Agregação por FUNÇÃO (cargo) a partir da MESMA base — sem redigitar nem nova RPC.
   const linhasFuncao = useMemo<LinhaFuncao[]>(() => {
