@@ -118,6 +118,10 @@ type Proposta = {
   aceite_token: string | null; aceite_por: string | null; aceite_em: string | null; aceite_ip: string | null
 }
 type ClienteOpt = { id: string; nome: string; nome_fantasia: string | null; telefone: string | null }
+// tela 4 · req ff96f033 (quote-to-cash) · MODELOS DE ORÇAMENTO — templates reutilizáveis de itens + condição +
+// observações, por empresa. Fonte: fn_pm_proposta_modelo_listar/salvar/excluir (#7313, já em produção). Aplicar um
+// modelo só preenche o formulário da proposta nova (o usuário ainda edita antes de criar).
+type ModeloOrc = { id: string; nome: string; descricao: string | null; itens: Item[] | null; condicao_pagamento: string | null; observacoes: string | null; validade_dias: number | null; atualizado_em: string | null }
 
 const itemVazio = (): Item => ({ tipo_servico: '', descricao: '', quantidade: 1, unidade: 'un', valor_unitario: 0, valor_total: 0, servico_id: null })
 
@@ -163,6 +167,11 @@ export default function PropostasPage() {
   const [fDesconto, setFDesconto] = useState('')
   const [fObs, setFObs] = useState('')
   const [itens, setItens] = useState<Item[]>([itemVazio()])
+  // tela 4 · req ff96f033 · modelos de orçamento (templates). Carregados por empresa; aplicar preenche o form.
+  const [modelos, setModelos] = useState<ModeloOrc[]>([])
+  const [salvarModeloAberto, setSalvarModeloAberto] = useState(false)
+  const [nomeModelo, setNomeModelo] = useState('')
+  const [salvandoModelo, setSalvandoModelo] = useState(false)
 
   // destaque de uma proposta vinda do card do lead (?proposta=<id>)
   const [destaque, setDestaque] = useState<string | null>(null)
@@ -189,12 +198,15 @@ export default function PropostasPage() {
   const carregar = async () => {
     if (!empresa) { setPropostas([]); setLoading(false); return }
     setLoading(true)
-    const [p, c, cat, tp] = await Promise.all([
+    const [p, c, cat, tp, md] = await Promise.all([
       supabase.from('agency_propostas').select('*').eq('company_id', empresa).is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('agency_clientes').select('id, nome, nome_fantasia, telefone').eq('company_id', empresa).order('nome'),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: empresa }),
       supabase.rpc('fn_pm_tempo_padrao_entrega', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_proposta_modelo_listar', { p_company_id: empresa }),
     ])
+    const mdj = md.data as { ok?: boolean; modelos?: ModeloOrc[] } | null
+    setModelos(mdj?.ok ? (mdj.modelos ?? []) : [])
     const propRows = (p.data ?? []) as Proposta[]
     setPropostas(propRows)
     // #59 PDOIS · contrato de fee ligado à proposta (erp_contratos.proposta_id). Se existe, o botão vira
@@ -436,6 +448,58 @@ export default function PropostasPage() {
     { id: 'fixo', label: 'Avulsos / pontuais' },
     { id: 'outros', label: 'Outros' },
   ]
+
+  // tela 4 · req ff96f033 · modelos de orçamento ───────────────────────────────────────────────
+  async function recarregarModelos() {
+    if (!empresa) return
+    const { data } = await supabase.rpc('fn_pm_proposta_modelo_listar', { p_company_id: empresa })
+    const j = data as { ok?: boolean; modelos?: ModeloOrc[] } | null
+    setModelos(j?.ok ? (j.modelos ?? []) : [])
+  }
+  // Aplicar: preenche itens + condição + observações do modelo no formulário (o usuário ainda edita antes de criar).
+  function aplicarModelo(id: string) {
+    const m = modelos.find((x) => x.id === id)
+    if (!m) return
+    const its = Array.isArray(m.itens) ? m.itens : []
+    const linhas: Item[] = its.map((it) => ({
+      ...itemVazio(), ...it,
+      valor_total: num(it.valor_total) || num(it.quantidade) * num(it.valor_unitario),
+    }))
+    setItens(linhas.length ? linhas : [itemVazio()])
+    if (m.condicao_pagamento) setFCondicao(m.condicao_pagamento)
+    if (m.observacoes != null) setFObs(m.observacoes)
+    setToast(`Modelo "${m.nome}" aplicado. Ajuste o que precisar antes de criar.`)
+  }
+  async function salvarModelo() {
+    if (!empresa) return
+    const nome = nomeModelo.trim()
+    if (!nome) { setToast('Dê um nome ao modelo para salvar.'); return }
+    const itensLimpos = itens.filter((it) => it.descricao.trim() || it.tipo_servico.trim() || it.servico_id)
+    if (itensLimpos.length === 0) { setToast('Adicione ao menos um item antes de salvar como modelo.'); return }
+    setSalvandoModelo(true)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_proposta_modelo_salvar', {
+        p_company_id: empresa, p_nome: nome, p_itens: itensLimpos,
+        p_condicao_pagamento: fCondicao || null, p_observacoes: fObs.trim() || null,
+      })
+      const j = data as { ok?: boolean; erro?: string } | null
+      if (error) { setToast(erroAmigavel(error)); return }
+      if (!j?.ok) { setToast(j?.erro ?? 'Não foi possível salvar o modelo.'); return }
+      setSalvarModeloAberto(false); setNomeModelo('')
+      await recarregarModelos()
+      setToast(`Modelo "${nome}" salvo. Use-o em uma próxima proposta.`)
+    } finally { setSalvandoModelo(false) }
+  }
+  async function excluirModelo(id: string) {
+    if (!empresa) return
+    const m = modelos.find((x) => x.id === id)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_modelo_excluir', { p_company_id: empresa, p_modelo_id: id })
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error) { setToast(erroAmigavel(error)); return }
+    if (!j?.ok) { setToast(j?.erro ?? 'Não foi possível excluir o modelo.'); return }
+    await recarregarModelos()
+    setToast(`Modelo "${m?.nome ?? ''}" excluído.`)
+  }
 
   async function criar() {
     if (!empresa) return
@@ -701,6 +765,48 @@ export default function PropostasPage() {
             </div>
 
             <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Título *<AjudaCampo chave="pm.propostas.titulo" /></span><input style={inp} value={fTitulo} onChange={(e) => setFTitulo(e.target.value)} placeholder="Ex.: Gestão de redes + tráfego" /></label>
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · MODELOS DE ORÇAMENTO — aplicar um template salvo preenche itens +
+                condição + observações; "Salvar como modelo" guarda o orçamento atual para reusar. RPCs #7313 (banco já em
+                produção). Só na proposta NOVA (modelos não se aplicam a uma proposta em edição). */}
+            {!editId && (
+              <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12, background: GOLD_FAINT }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Modelos de orçamento<AjudaCampo chave="pm.propostas.modelos" /></span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <label style={{ ...lbl, marginTop: 0, flex: 1, minWidth: 180 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Usar modelo<AjudaCampo chave="pm.propostas.usar_modelo" /></span>
+                    <select style={inp} value="" disabled={modelos.length === 0} onChange={(e) => { if (e.target.value) aplicarModelo(e.target.value) }}>
+                      <option value="">{modelos.length ? 'Escolha um modelo salvo…' : 'Nenhum modelo salvo ainda'}</option>
+                      {modelos.map((m) => <option key={m.id} value={m.id}>{m.nome}{Array.isArray(m.itens) ? ` · ${m.itens.length} ${m.itens.length === 1 ? 'item' : 'itens'}` : ''}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => { setSalvarModeloAberto((v) => !v); setNomeModelo(fTitulo.trim()) }} style={btnSec}>Salvar como modelo</button>
+                </div>
+                {salvarModeloAberto && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
+                    <label style={{ ...lbl, marginTop: 0, flex: 1, minWidth: 180 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Nome do modelo<AjudaCampo chave="pm.propostas.modelo_nome" /></span>
+                      <input style={inp} value={nomeModelo} onChange={(e) => setNomeModelo(e.target.value)} placeholder="Ex.: Pacote social completo" />
+                    </label>
+                    <button type="button" disabled={salvandoModelo} onClick={() => void salvarModelo()} style={btnGanhar}>{salvandoModelo ? 'Salvando…' : 'Salvar modelo'}</button>
+                    <button type="button" onClick={() => { setSalvarModeloAberto(false); setNomeModelo('') }} style={btnGhost}>Cancelar</button>
+                  </div>
+                )}
+                {modelos.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {modelos.map((m) => (
+                      <span key={m.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: ESPRESSO, background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 999, padding: '2px 4px 2px 10px' }}>
+                        {m.nome}
+                        <button type="button" onClick={() => void excluirModelo(m.id)} title={`Excluir modelo ${m.nome}`} aria-label={`Excluir modelo ${m.nome}`} style={{ border: 'none', background: 'transparent', color: RED, padding: 2, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={13} strokeWidth={2} aria-hidden /></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>Aplicar um modelo preenche os itens, a condição e as observações — você ainda edita tudo antes de criar a proposta.</div>
+              </div>
+            )}
 
             <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, margin: '14px 0 6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Itens do orçamento<AjudaCampo chave="pm.propostas.itens" /></span>
