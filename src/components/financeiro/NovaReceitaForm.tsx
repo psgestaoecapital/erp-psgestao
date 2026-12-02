@@ -54,10 +54,19 @@ type LinhaNegocio = { id: string; name: string }
 
 interface NovaReceitaFormProps {
   companyId: string
-  onSucesso?: (receitaId: string) => void
+  // #nfse · 2º parâmetro (aditivo) = TODAS as parcelas criadas; o vínculo da NFS-e precisa de todas (soma = líquido).
+  // Os chamadores antigos (OS, boleto) ignoram o 2º arg.
+  onSucesso?: (receitaId: string, todosIds?: string[]) => void
   onCancelar?: () => void
   // Pré-preenchimento (ex.: "Gerar financeiro" a partir da OS, chamado #20 §2.4). Opcional.
-  initial?: { clienteId?: string; clienteNome?: string; valor?: string; descricao?: string }
+  // #nfse · "Gerar financeiro" a partir da NFS-e (igual à OS): além de cliente/valor/descrição, a nota prefixa o
+  // nº do documento, categoria, competência, mostra o quadro bruto/retenções/líquido (cabecalho) e deixa o
+  // vencimento VAZIO e obrigatório (cada venda tem seu prazo). Tudo aditivo e livre para editar.
+  initial?: {
+    clienteId?: string; clienteNome?: string; valor?: string; descricao?: string
+    numeroDocumento?: string; categoriaCodigo?: string; dataCompetencia?: string; dataRecebimento?: string
+    cabecalho?: React.ReactNode; vencimentoHint?: string
+  }
   // #71 · id de erp_receber → a tela abre em modo EDIÇÃO (mesmos campos/listas da inclusão)
   editarId?: string
 }
@@ -103,10 +112,11 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   }, [clientes, clienteBusca])
   const [descricao, setDescricao] = useState(initial?.descricao ?? '')
   const [valor, setValor] = useState(initial?.valor ?? '')
+  // #nfse: a nota manda o vencimento VAZIO (''); sem initial, segue o padrão de hoje. ('' não é nullish → fica vazio.)
   const [dataRecebimento, setDataRecebimento] = useState(
-    new Date().toISOString().split('T')[0],
+    initial?.dataRecebimento ?? new Date().toISOString().split('T')[0],
   )
-  const [dataCompetencia, setDataCompetencia] = useState('')
+  const [dataCompetencia, setDataCompetencia] = useState(initial?.dataCompetencia ?? '')
   const [parcelas, setParcelas] = useState(1)
   const [intervaloDias, setIntervaloDias] = useState(30)
   // Dia fixo de vencimento (1–31) · só faz sentido mensal/bimestral. Vazio = comportamento antigo.
@@ -115,8 +125,8 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   // (total/N, última absorve resto) ou valor de CADA parcela (valor×N). Editável.
   const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
   const [parcelasEdit, setParcelasEdit] = useState<{ vencimento: string; valor: number }[]>([])
-  const [categoriaCodigo, setCategoriaCodigo] = useState('')
-  const [numeroDocumento, setNumeroDocumento] = useState('')
+  const [categoriaCodigo, setCategoriaCodigo] = useState(initial?.categoriaCodigo ?? '')
+  const [numeroDocumento, setNumeroDocumento] = useState(initial?.numeroDocumento ?? '')
   const [formaRecebimento, setFormaRecebimento] = useState('pix')
   const [tipoChavePix, setTipoChavePix] = useState('cpf_cnpj')
   const [chavePix, setChavePix] = useState('')
@@ -656,7 +666,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       return
     }
     if (primeiroId && onSucesso) {
-      onSucesso(primeiroId)
+      onSucesso(primeiroId, ids)
     } else {
       setToast(msg)
       router.push('/dashboard/financeiro/receber?area=gestao_empresarial')
@@ -712,6 +722,9 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
         </div>
       </div>
 
+      {/* #nfse · quadro fixo da nota (bruto/retenções/líquido + "voltar à nota"); outros fluxos não mandam nada. */}
+      {initial?.cabecalho ? <div style={{ maxWidth: 720, marginBottom: 18 }}>{initial.cabecalho}</div> : null}
+
       {editando && (ed.carregando || ed.erroCarga) ? (
         <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: '24px 28px', maxWidth: 720, fontSize: 13, color: ed.erroCarga ? PSGC_COLORS.alta : 'rgba(61,35,20,0.65)' }}>
           {ed.erroCarga ?? 'Carregando a receita…'}
@@ -766,6 +779,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               disabled={editando && ed.baixado}
               style={{ ...inputStyle, ...estiloBordaInput(erroCampo === 'dataRecebimento' ? 'x' : null), ...(editando && ed.baixado ? travadoStyle : {}) }}
             />
+            {initial?.vencimentoHint ? <small style={helperStyle}>{initial.vencimentoHint}</small> : null}
           </Campo>
 
           <Campo ajuda="financeiro.receita.competencia" ajudaRota={ROTA_AJUDA} label="Data de competência (opcional)" erro={erroCampo === 'dataCompetencia' ? 'Confira o ano da competência' : null}>

@@ -11,11 +11,11 @@
 // CEO 27/10 (limpeza dos Codes): o painel mostra só os vivos. Ocultos (não apagados): gilberto-desenv, code-desenvolvedor-3,
 // desenvolvedor_5_g, desenvolvedor_6_g, gilberto-chamados, gilberto-produto, gilberto-automotivo, gilberto-industria,
 // andre-code, stephany-code, eng-chefe-auto. gilberto-revisor fica visível (autoriza PR sensível).
-// CEO 06/11 17:03: o painel mostra os Codes que ESTÃO RODANDO (conferido no banco: sessões e entregas das últimas 24 h).
-// Entram code-desenvolvedor-3 (dev, conta Yahoo), auditor_pdca_1 (Hub) e auditor_pdca_2 (P&M); sai auditor_pdca_g (substituído
-// pelos dois). Pausados (ocultos, não apagados): desenvolvedor_5_g, gilberto-chamados, Revisor Reserva e os antigos acima.
-export const CODES_PRINCIPAIS = ['gilberto-esteira', 'gilberto-revisor', 'dev7claudeps', 'desenvolvedor_4_g', 'code-desenvolvedor-3',
-  'auditor_pdca_1', 'auditor_pdca_2', 'aud8claudeps', 'rodrigo-code', 'jordana-code'] as const
+// CEO 29/11: os três ex-auditores viraram desenvolvedores. O painel mostra os 8 Codes ATIVOS (erp_agente_papel.pausado=false),
+// na ordem Dev 1..6, Revisor, Esteira. Saem os pausados dev7claudeps, rodrigo-code e jordana-code (ocultos, não apagados);
+// entra o desenvolvedor_5_g (Dev 5), que publicava sem aparecer. A fonte da verdade do nome é erp_agente_papel.nome_exibicao.
+export const CODES_PRINCIPAIS = ['desenvolvedor_4_g', 'auditor_pdca_1', 'code-desenvolvedor-3', 'auditor_pdca_2',
+  'desenvolvedor_5_g', 'aud8claudeps', 'gilberto-revisor', 'gilberto-esteira'] as const
 export const CODES_LINHA_FINAL: readonly string[] = []
 export const CODES_PAINEL: readonly string[] = [...CODES_PRINCIPAIS, ...CODES_LINHA_FINAL]
 
@@ -56,6 +56,24 @@ export function estadoSessao(lease: Lease | undefined, agora: Date): EstadoSessa
   }
   // encerrada pela fn_agente_sessao_encerrar (renovada_em = fim − 1 dia) ou expirada (último sinal = renovada_em)
   return { ativa: false, paradoDesde: ren.getTime() < ini.getTime() ? new Date(ren.getTime() + DIA) : ren }
+}
+
+// Marco mais recente de atividade do Code (CEO/Eng. Chefe 30/11): o fim da última sessão vem do lease, mas o lease some ao
+// encerrar — então entre sessões a verdade é a última execução de erp_code_execucao_log (fn_codes_execucao_resumo). O marco
+// é o MAIOR entre "fim da última sessão do lease" e "última execução registrada". Sessão ativa agora → o próprio "agora".
+export function ultimaAtividade(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): Date | null {
+  const s = estadoSessao(lease, agora)
+  if (s.ativa) return agora
+  const ms = [s.paradoDesde?.getTime(), ultimaExec?.getTime()].filter((x): x is number => typeof x === 'number')
+  return ms.length ? new Date(Math.max(...ms)) : null
+}
+
+// "Sem atividade recente": nenhuma sessão ativa agora E nenhum marco de atividade nas últimas 24 h. O lease some ao encerrar,
+// por isso considera também a última execução de erp_code_execucao_log — senão todo Code entre sessões parece morto.
+export function semAtividadeRecente(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): boolean {
+  if (estadoSessao(lease, agora).ativa) return false
+  const u = ultimaAtividade(lease, agora, ultimaExec)
+  return !u || agora.getTime() - u.getTime() > DIA
 }
 
 const t = (s: string | null | undefined) => (s ? new Date(s).getTime() : 0)

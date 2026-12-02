@@ -91,6 +91,8 @@ export default function AcessosCascataPage() {
   const [envios, setEnvios] = useState<Envios>({ convites_pendentes: [], ultimos_envios: {} });
   const [papeisRbac, setPapeisRbac] = useState<PapelRbac[]>([]);
   const [papelAtual, setPapelAtual] = useState<Record<string, string>>({});
+  const [categorias, setCategorias] = useState<Record<string, string[]>>({});
+  const [equipeVend, setEquipeVend] = useState<MembroVend[]>([]);
 
   // Empresas que o usuário pode gerir: PS_ADMIN → todas; senão as que ele é CLIENT_OWNER ativo.
   useEffect(() => {
@@ -138,6 +140,13 @@ export default function AcessosCascataPage() {
     const prj = pr as { papeis?: PapelRbac[]; atuais?: Record<string, string> } | null;
     setPapeisRbac(prj?.papeis ?? []);
     setPapelAtual(prj?.atuais ?? {});
+    // Selo LGPD (CEO 01/12): o que cada pessoa VÊ de sensível (Financeiro/Pessoas/Custos), pela mesma decisão do menu.
+    const { data: cat } = await supabase.rpc("fn_acessos_categorias_empresa", { p_company_id: cid });
+    setCategorias(Object.fromEntries(((cat as { user_id: string; categorias: string[] }[] | null) ?? []).map((r) => [r.user_id, r.categorias ?? []])));
+    // Códigos de vendedor do ERP de origem (equipe + quem está ligado a cada código). Usado no campo "Código do vendedor"
+    // do papel Vendedor Comercial. Sem permissão/sem integração → lista vazia (o servidor continua exigindo o código).
+    const { data: ev } = await supabase.rpc("fn_com_vendedor_acesso_listar", { p_company_id: cid });
+    setEquipeVend(((ev as { equipe?: MembroVend[] } | null)?.equipe) ?? []);
     setLoading(false);
   }, []);
   useEffect(() => { if (companyId) void carregar(companyId); }, [companyId, carregar]);
@@ -238,10 +247,11 @@ export default function AcessosCascataPage() {
             {ctx.pessoas.map((p) => (
               // RD-41 🅲 · key inclui a versão de áreas/papel → remonta e re-sincroniza do banco
               // após Salvar (fim do estado "preso" na memória que fazia as marcações reverterem).
-              <PessoaRow key={`${p.user_id}:${p.restricted ? "r" : "o"}:${(p.areas || []).join("|")}:${p.role}:${papelAtual[p.user_id] ?? ""}`} p={p} aberto={editId === p.user_id}
+              <PessoaRow key={`${p.user_id}:${p.restricted ? "r" : "o"}:${(p.areas || []).join("|")}:${p.role}:${papelAtual[p.user_id] ?? ""}:${codigoAtualDe(equipeVend, p.user_id)}`} p={p} aberto={editId === p.user_id}
                 onToggle={() => setEditId(editId === p.user_id ? null : p.user_id)}
                 areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas}
                 papeisRbac={papeisRbac} papelAtualSlug={papelAtual[p.user_id] ?? null}
+                equipeVend={equipeVend} categorias={categorias[p.user_id] ?? []}
                 companyId={companyId} onSaved={() => carregar(companyId)}
                 ultimoEnvio={envios.ultimos_envios[p.user_id]} onEnviado={(e) => registrarEnvio(p.user_id, e)} />
             ))}
@@ -363,9 +373,16 @@ function GerenciarAreas({ companyId, onChanged }: { companyId: string; onChanged
   );
 }
 
-function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, companyId, onSaved, ultimoEnvio, onEnviado }: {
+// Rótulos das categorias sensíveis para o selo LGPD (CEO 01/12).
+const CAT_SENSIVEL_LBL: Record<string, string> = { financeiro: "Financeiro", pessoas: "Pessoas", custo_margem: "Custos" };
+// Papel "Vendedor Comercial": exige o código do vendedor no ERP de origem (o painel mostra só a carteira desse código).
+const PAPEL_VENDEDOR = "industria_comercial";
+type MembroVend = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null };
+const codigoAtualDe = (equipe: MembroVend[], uid: string) => equipe.find((m) => m.user_id === uid && m.ativo)?.codigo ?? "";
+
+function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, equipeVend, categorias, companyId, onSaved, ultimoEnvio, onEnviado }: {
   p: Pessoa; aberto: boolean; onToggle: () => void; areasContratadas: Area[]; plantas: Planta[];
-  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; companyId: string; onSaved: () => void;
+  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; equipeVend: MembroVend[]; categorias: string[]; companyId: string; onSaved: () => void;
   ultimoEnvio?: UltimoEnvio; onEnviado: (e: UltimoEnvio) => void;
 }) {
   const [nome, setNome] = useState(p.nome ?? "");
@@ -383,15 +400,21 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [papelSlug, setPapelSlug] = useState(papelAtualSlug ?? "");
+  const codigoAtual = codigoAtualDe(equipeVend, p.user_id);
+  const [codigoVend, setCodigoVend] = useState(codigoAtual);
+  const ehVendedor = papelSlug === PAPEL_VENDEDOR;
   const niveisPermitidos = papeisDaEmpresa(areasContratadas).map((r) => r.role);
   const sugerido = nivelSugerido(papeisRbac.find((r) => r.slug === papelSlug), niveisPermitidos);
 
   async function salvar() {
+    if (ehVendedor && !codigoVend) { setMsg({ ok: false, t: "Escolha o código do vendedor: sem ele o painel não sabe qual carteira mostrar." }); return; }
     setSalvando(true); setMsg(null);
     const horario = { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true };
     const nomeTrim = nome.trim();
     const nomeMudou = !!nomeTrim && nomeTrim !== (p.nome ?? "");
     const ativoMudou = ativo !== (p.is_active ?? true);
+    const papelMudou = papelSlug !== (papelAtualSlug ?? "");
+    const codigoMudou = ehVendedor && !!codigoVend && codigoVend !== codigoAtual;
     const { data, error } = await supabase.rpc("fn_acessos_salvar_pessoa", {
       p_company_id: companyId, p_user_id: p.user_id, p_areas: Array.from(areas),
       p_role: role, p_plantas: Array.from(plantasSel), p_horario: horario,
@@ -401,20 +424,17 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
       p_cpf: cpf.trim() || null,          // backend guarda só os dígitos
       p_observacao: observacao,           // aceita limpar (string vazia)
       p_ativo: ativo,                     // status = users.is_active (acesso ao sistema)
+      // Papel na empresa (função real) e código do vendedor vão no MESMO salvar (uma transação: ou grava tudo, ou nada).
+      // O servidor reusa as RPCs com guarda (fn_acessos_definir_papel_rbac / fn_com_vendedor_acesso_salvar).
+      // Papel só é enviado se mudou (omitido = o servidor mantém); vazio = limpa (o nível manda).
+      ...(papelMudou ? { p_papel_slug: papelSlug || null } : {}),
+      ...(codigoMudou ? { p_vendedor_codigo: codigoVend } : {}),
     });
     const res = data as { ok?: boolean; erro?: string } | null;
     if (error || !res?.ok) { setSalvando(false); setMsg({ ok: false, t: error?.message || res?.erro || "Falha ao salvar" }); return; }
-    // Papel na empresa (função real): grava user_scope.papel_slug pela RPC com guarda (vertical contratada, sem escalar admin).
-    // Vai DEPOIS do salvar_pessoa, que (re)provisiona o user_scope com o nível; só chama se a função mudou.
     let tFuncao = "";
-    if (papelSlug !== (papelAtualSlug ?? "")) {
-      const { data: pd, error: pe } = await supabase.rpc("fn_acessos_definir_papel_rbac", {
-        p_company_id: companyId, p_user_id: p.user_id, p_papel_slug: papelSlug || null,
-      });
-      const pr = pd as { ok?: boolean; erro?: string } | null;
-      if (pe || !pr?.ok) { setSalvando(false); setMsg({ ok: false, t: `Dados salvos, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}` }); onSaved(); return; }
-      tFuncao = papelSlug ? ` Função "${papeisRbac.find((r) => r.slug === papelSlug)?.nome ?? papelSlug}" aplicada.` : " Função removida (vê o menu conforme o nível).";
-    }
+    if (papelMudou) tFuncao = papelSlug ? ` Função "${papeisRbac.find((r) => r.slug === papelSlug)?.nome ?? papelSlug}" aplicada.` : " Função removida (vê o menu conforme o nível).";
+    if (codigoMudou) tFuncao += ` Código do vendedor ${codigoVend} ligado.`;
     setSalvando(false);
     setMsg({ ok: true, t: (ativoMudou ? `Acesso ${ativo ? "ATIVADO" : "INATIVADO"}.` : nomeMudou ? `Nome ALTERADO para "${nomeTrim}".` : "Salvo.") + tFuncao });
     onSaved();
@@ -471,6 +491,11 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
         <span style={{ fontSize: 10, color: TXD }} title="Nível — o que a pessoa VÊ">👁 {(papeisDaEmpresa(areasContratadas).find((x) => x.role === p.role) ?? PAPEIS.find((x) => x.role === p.role))?.nome || p.role}</span>
         <span style={{ fontSize: 10, fontWeight: 700, color: p.is_master ? GO : BL, display: "inline-flex", alignItems: "center", gap: 3 }} title="Permissão de gestão — o que a pessoa PODE GERIR"><Crown size={11} strokeWidth={1.5} /> {PAPEL_GESTAO_LBL[p.papel_gestao ?? ""] ?? "Visualizador"}</span>
         {papelAtualSlug && <span data-testid="papel-real-atual" style={{ fontSize: 10, fontWeight: 700, color: GO, display: "inline-flex", alignItems: "center", gap: 3 }} title="Papel na empresa (função real) — o que a pessoa VÊ e faz"><Shield size={11} strokeWidth={1.5} /> {papeisRbac.find((r) => r.slug === papelAtualSlug)?.nome ?? papelAtualSlug}</span>}
+        {/* Selo LGPD (CEO 01/12): dados sensíveis que a pessoa VÊ, pela mesma decisão do menu (fn_acesso_categoria_ok). */}
+        <span data-testid="selo-sensivel" style={{ fontSize: 10, fontWeight: 700, color: categorias.length ? R : G, display: "inline-flex", alignItems: "center", gap: 3 }}
+          title="Dados sensíveis que esta pessoa vê (Financeiro · Pessoas · Custos)">
+          {categorias.length ? `🔓 ${categorias.map((c) => CAT_SENSIVEL_LBL[c] ?? c).join(" · ")}` : "🔒 sem dados sensíveis"}
+        </span>
         <span style={{ fontSize: 11, fontWeight: 700, color: SIT_COR[p.situacao] ?? TXD }}>{SIT_LBL[p.situacao] ?? p.situacao}</span>
       </button>
 
@@ -525,11 +550,39 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
             </div>
           </Field>
           {/* Papel na empresa (função real) — catálogo rbac_papel da vertical contratada, por camada e área.
-              Grava user_scope.papel_slug no Salvar (fn_acessos_definir_papel_rbac). Em branco = o nível manda (RD-97). */}
+              Grava user_scope.papel_slug no MESMO Salvar (fn_acessos_salvar_pessoa → fn_acessos_definir_papel_rbac).
+              Em branco = o nível manda (RD-97). Vendedor Comercial exige o código do vendedor (carteira do painel). */}
           <Field icon={<Shield size={14} color={GO} />} label="Papel na empresa (função real — o que a pessoa VÊ e faz)">
             <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real"
               selectStyle={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }} />
           </Field>
+          {ehVendedor && (
+            <Field icon={<Users size={14} color={GO} />} label="Código do vendedor *">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <select data-testid="vendedor-codigo" aria-label="Código do vendedor" value={codigoVend} onChange={(e) => setCodigoVend(e.target.value)}
+                  style={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${codigoVend ? BD : R}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }}>
+                  <option value="">Escolha o código…</option>
+                  {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => {
+                    const dono = equipeVend.find((x) => x.codigo === m.codigo && x.ativo && x.user_id);
+                    return (
+                      <option key={m.codigo} value={m.codigo}>
+                        {m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}{m.cargo ? ` · ${m.cargo}` : ""}
+                        {dono && dono.user_id !== p.user_id ? ` · hoje: ${dono.usuario ?? "outro usuário"}` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                <AjudaCampo chave="acessos.vendedor_codigo" rota="/dashboard/admin/acessos" />
+              </div>
+              {equipeVend.length === 0 && (
+                <span style={{ display: "block", marginTop: 4, color: TXM, fontSize: 12 }}>Nenhum código chegou do ERP de origem para esta empresa. Confira a integração antes de cadastrar o vendedor.</span>
+              )}
+              {(() => {
+                const dono = equipeVend.find((x) => x.codigo === codigoVend && x.ativo && x.user_id && x.user_id !== p.user_id);
+                return dono ? <span style={{ display: "block", marginTop: 4, color: R, fontSize: 12 }}>Este código hoje é de {dono.usuario ?? "outro usuário"}: ao salvar, passa para esta pessoa.</span> : null;
+              })()}
+            </Field>
+          )}
           {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade). */}
           <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -652,7 +705,10 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
     const sug = nivelSugerido(papeisRbac.find((r) => r.slug === slug), papeisDaEmpresa(areasContratadas).map((r) => r.role));
     setRole(sug ?? "viewer");
   }
-  const [areas, setAreas] = useState<Set<string>>(new Set(areasContratadas.map((a) => a.slug)));
+  // LGPD (CEO 01/12): o cadastro NASCE FECHADO — áreas começam desmarcadas (antes vinham todas marcadas).
+  const [areas, setAreas] = useState<Set<string>>(new Set());
+  // Se a vertical tem funções no catálogo (papeisRbac), a Função é obrigatória; senão, mostra o aviso de nível.
+  const funcaoObrigatoria = papeisRbac.length > 0;
   const [plantasSel, setPlantasSel] = useState<Set<string>>(new Set());
   const [dias, setDias] = useState<Set<number>>(new Set());
   const [ini, setIni] = useState("");
@@ -664,6 +720,9 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
     set((prev) => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
 
   async function enviar() {
+    // LGPD (CEO 01/12): cadastro nasce fechado — exige ao menos 1 área e, se a vertical tem funções, a Função.
+    if (areas.size === 0) { setMsg({ ok: false, t: "Escolha ao menos uma área: o cadastro não nasce com tudo liberado." }); return; }
+    if (funcaoObrigatoria && !papelSlug) { setMsg({ ok: false, t: "Escolha a Função (obrigatória nesta vertical) — é ela que define o que a pessoa vê." }); return; }
     setSalvando(true); setMsg(null); setLink(null);
     const horario = (dias.size || ini || fim)
       ? { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true }
@@ -685,7 +744,8 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
         const pr = pd as { ok?: boolean; erro?: string } | null;
         if (pe || !pr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}. Abra a pessoa na lista e salve a função.` }); onSaved(); return; }
       }
-      setMsg({ ok: true, t: "Pessoa vinculada — já tem login e agora acessa esta empresa." + (papelSlug ? " Função aplicada." : "") });
+      const avisoCodigo = papelSlug === PAPEL_VENDEDOR ? " Agora abra a pessoa na lista e escolha o código do vendedor (carteira do painel)." : "";
+      setMsg({ ok: true, t: "Pessoa vinculada — já tem login e agora acessa esta empresa." + (papelSlug ? " Função aplicada." : "") + avisoCodigo });
       onSaved();
     } else {
       // 🅲 · email + link (os dois). Se o provedor de email ainda não está no Vault, o email
@@ -712,9 +772,14 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ ...inp, minWidth: 200 }} />
         </Field>
       </div>
-      <Field icon={<Shield size={14} color={GO} />} label="Papel na empresa (função real — o que a pessoa VÊ e faz)">
+      <Field icon={<Shield size={14} color={GO} />} label={funcaoObrigatoria ? "Papel na empresa (função real — o que a pessoa VÊ e faz) *" : "Papel na empresa (função real — o que a pessoa VÊ e faz)"}>
         <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real"
           selectStyle={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380 }} />
+        {!funcaoObrigatoria && (
+          <div style={{ fontSize: 11.5, color: TXM, marginTop: 4 }}>
+            Sem função: telas de Financeiro, Pessoas e Custos só aparecem para Sócio, Diretor, Financeiro, Contador e RH.
+          </div>
+        )}
       </Field>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">

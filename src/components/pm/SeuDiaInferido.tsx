@@ -25,10 +25,12 @@ type JobInferido = {
 type Resultado = { ok: boolean; total_horas_inferidas: number; teto_aplicado: boolean; jobs: JobInferido[] };
 
 // badge de confiança/origem da hora (base do slice 4: medida pelo sistema / estimada / indício)
+// Cores do badge por tokens do padrão de tela (RD-106): tinta do semáforo sobre a superfície no fundo,
+// e o próprio semáforo puxado ao texto no primeiro plano (contraste garantido). "indício" é neutro (texto).
 const CONF: Record<JobInferido["confianca"], { rotulo: string; bg: string; fg: string }> = {
-  alta: { rotulo: "medida", bg: "#E4F0DC", fg: "#2F5A1F" },
-  media: { rotulo: "estimada", bg: "#FAEEDA", fg: "#6B4A0E" },
-  baixa: { rotulo: "indício", bg: "#EFEAE3", fg: "#3D2314" },
+  alta: { rotulo: "medida", bg: "color-mix(in srgb, var(--ps-verde) 22%, var(--ps-superficie))", fg: "color-mix(in srgb, var(--ps-verde) 45%, var(--ps-texto))" },
+  media: { rotulo: "estimada", bg: "color-mix(in srgb, var(--ps-amarelo) 26%, var(--ps-superficie))", fg: "color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-texto))" },
+  baixa: { rotulo: "indício", bg: "color-mix(in srgb, var(--ps-texto) 8%, var(--ps-superficie))", fg: "var(--ps-texto-suave)" },
 };
 
 const horaBr = (h: number) =>
@@ -63,39 +65,39 @@ export function SeuDiaInferido({ empresa, userId }: { empresa: string; userId: s
   const total = res?.total_horas_inferidas ?? 0;
 
   return (
-    <section className="rounded-2xl border border-[#3D2314]/10 bg-white p-4 shadow-[0_1px_0_rgba(61,35,20,0.04)]" data-testid="dia-esforco-inferido">
+    <section className="rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] p-4 shadow-[var(--ps-sombra)]" data-testid="dia-esforco-inferido">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-[#3D2314]/60">
+        <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
           <Gauge size={14} /> Seu dia — tempo medido sem clique
           <AjudaCampo chave="pm.dia.esforco_inferido" />
         </div>
         {jobs.length > 0 && (
-          <span className="shrink-0 rounded-md bg-[#3D2314]/8 px-2 py-0.5 text-[12px] font-semibold" data-testid="dia-esforco-total">
+          <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" data-testid="dia-esforco-total">
             {horaBr(total)} hoje
           </span>
         )}
       </div>
 
       {jobs.length === 0 ? (
-        <div className="text-[12.5px] text-[#3D2314]/55" data-testid="dia-esforco-vazio">
+        <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="dia-esforco-vazio">
           Conforme você trabalha nos jobs (comentário, etapa, cronômetro), o sistema estima aqui as horas do seu dia — sem você cronometrar.
         </div>
       ) : (
         <>
-          <ul className="divide-y divide-[#3D2314]/6">
+          <ul className="divide-y divide-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)]">
             {jobs.map((j) => {
               const c = CONF[j.confianca] ?? CONF.baixa;
               return (
-                <li key={j.job_id} className="flex items-center gap-2 py-1.5 text-[13px]" data-testid="dia-esforco-job">
-                  {j.numero && <span className="shrink-0 rounded-md bg-[#3D2314]/8 px-1.5 py-0.5 text-[12px] font-semibold">{j.numero}</span>}
+                <li key={j.job_id} className="flex items-center gap-2 py-1.5 text-[length:var(--ps-fs-sm)]" data-testid="dia-esforco-job">
+                  {j.numero && <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold">{j.numero}</span>}
                   <span className="min-w-0 flex-1 truncate">{j.titulo ?? "job"}</span>
-                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide" style={{ backgroundColor: c.bg, color: c.fg }} title={`${j.eventos} ação(ões) em ${j.blocos} bloco(s) · origem ${j.origem}`}>{c.rotulo}</span>
+                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide" style={{ backgroundColor: c.bg, color: c.fg }} title={`${j.eventos} ação(ões) em ${j.blocos} bloco(s) · origem ${j.origem}`}>{c.rotulo}</span>
                   <span className="shrink-0 font-semibold tabular-nums">{horaBr(j.horas)}</span>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-2 text-[11px] text-[#3D2314]/50">
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
             Estimativa pelo que você fez no sistema{res?.teto_aplicado ? " (ajustada à sua jornada)" : ""}. Você confere e confirma no fechamento do dia.
           </p>
         </>

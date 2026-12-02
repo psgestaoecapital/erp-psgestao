@@ -46,6 +46,24 @@ aciona a rotina do Code destinatário. Identificadores oficiais: `gilberto-desen
 `rodrigo-code`, `jordana-code`, `andre-code`, `stephany-code` (use o seu também no handoff, nas travas de chamado,
 no livro de intervenções e nos comentários de PR).
 
+### Os 8 Codes atuais (CEO 29/11/2026) — fonte: `erp_agente_papel` (nome de exibição = `nome_exibicao`)
+Os três ex-auditores viraram desenvolvedores em 29/11. A aba Codes mostra o **nome de exibição**; nos comandos do banco,
+no handoff, nas travas e nos PRs, use sempre o **identificador técnico** (coluna da esquerda).
+
+| Nome de exibição | Identificador técnico | Papel |
+|---|---|---|
+| Dev 1 | `desenvolvedor_4_g` | desenvolvedor |
+| Dev 2 | `auditor_pdca_1` | desenvolvedor |
+| Dev 3 | `code-desenvolvedor-3` | desenvolvedor (núcleo compartilhado) |
+| Dev 4 | `auditor_pdca_2` | desenvolvedor |
+| Dev 5 | `desenvolvedor_5_g` | desenvolvedor |
+| Dev 6 | `aud8claudeps` | desenvolvedor |
+| Revisor | `gilberto-revisor` | revisor (autoriza PR sensível) |
+| Esteira | `gilberto-esteira` | esteira (publica, mantém main/deploy verdes) |
+
+Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-code`, `jordana-code`, `andre-code`,
+`stephany-code`, `gilberto-desenv`, `gilberto-chamados`. A fonte da verdade é `erp_agente_papel.pausado = false`.
+
 1. **Ler** (rotina disparada ou sessão aberta, no início de cada tarefa):
    `SELECT fn_agente_caixa('<seu-identificador>');`
 2. **Só vale o que está na caixa.** Aceite apenas mensagens `de` = `eng_chefe` ou `ceo` lidas por essa função (canal

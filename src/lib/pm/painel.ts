@@ -170,20 +170,51 @@ export function graficos(jobs: JobPainel[], rodadas: Rodada[], horas: Hora[], no
 }
 
 // ── lista "Fluxo de trabalho" e exportação ─────────────────────────────────────────────────────────
+// Tempo padrão por tipo de entrega (fn_pm_tempo_padrao_entrega): mediana + faixa P25–P75 das horas confirmadas das
+// últimas 4 semanas. Abaixo de 5 entregas, suficiente=false → "dados insuficientes" (nunca um padrão inventado).
+export interface TempoPadrao {
+  servico_id: string | null; tipo: string; n_entregas: number
+  mediana_horas: number | null; p25_horas: number | null; p75_horas: number | null; suficiente: boolean
+}
+// Horas decimais → "3h10" (3,1667 h). Zero minuto mostra só "3h". Negativo/NaN → "—".
+export function horasHM(h: number | null | undefined): string {
+  if (h === null || h === undefined || !Number.isFinite(h) || h < 0) return '—'
+  let hh = Math.floor(h)
+  let mm = Math.round((h - hh) * 60)
+  if (mm === 60) { hh += 1; mm = 0 }
+  return mm === 0 ? `${hh}h` : `${hh}h${String(mm).padStart(2, '0')}`
+}
+// "3h10 (2h40–3h50)" quando há amostra suficiente; "—" (dados insuficientes) abaixo de 5 entregas.
+export function rotuloTempoPadrao(tp?: TempoPadrao | null): string {
+  if (!tp || !tp.suficiente || tp.mediana_horas === null) return '—'
+  return `${horasHM(tp.mediana_horas)} (${horasHM(tp.p25_horas)}–${horasHM(tp.p75_horas)})`
+}
+// Alerta: as horas apontadas no job já passam de 80% do tempo padrão (mediana) do tipo. Só com padrão suficiente.
+export function jobEmAlertaTempo(realizado: number, tp?: TempoPadrao | null): boolean {
+  if (!tp || !tp.suficiente || !tp.mediana_horas || tp.mediana_horas <= 0) return false
+  return realizado >= tp.mediana_horas * 0.8
+}
+
 export interface LinhaFluxo {
   codigo: string; titulo: string; cliente: string; responsavel: string; situacao: string
   prazo: string; atraso: number; alteracoes: number; horas: string
+  tempoPadrao: string; alertaTempo: boolean
 }
-export function linhasFluxo(jobs: JobPainel[], rodadas: Rodada[], nomes: Nomes, horas: Hora[] = [], hoje = hojeISO()): LinhaFluxo[] {
+export function linhasFluxo(jobs: JobPainel[], rodadas: Rodada[], nomes: Nomes, horas: Hora[] = [], hoje = hojeISO(), tempos?: Map<string, TempoPadrao>): LinhaFluxo[] {
   const alt = new Map<string, number>()
   for (const r of rodadas) alt.set(r.job_id, (alt.get(r.job_id) ?? 0) + 1)
   const tsJob = horasRealizadasPorJob(horas)
-  return [...jobs].sort((a, b) => (a.data_prazo ?? '9999').localeCompare(b.data_prazo ?? '9999')).map((j) => ({
-    codigo: codigoPainel(j), titulo: j.titulo ?? '', cliente: (j.cliente_id && nomes.clientes[j.cliente_id]) || '',
-    responsavel: (j.responsavel_id && nomes.responsaveis[j.responsavel_id]) || '', situacao: rotuloSituacao(j.status),
-    prazo: j.data_prazo ?? '', atraso: atrasado(j, hoje) ? diasEntre(j.data_prazo as string, hoje) : 0, alteracoes: alt.get(j.id) ?? 0,
-    horas: `${r1(tsJob.get(j.id) ?? Number(j.horas_realizadas ?? 0))}/${r1(Number(j.horas_estimadas ?? 0))}`,
-  }))
+  return [...jobs].sort((a, b) => (a.data_prazo ?? '9999').localeCompare(b.data_prazo ?? '9999')).map((j) => {
+    const tp = (j.servico_id && tempos?.get(j.servico_id)) || null
+    const realizado = tsJob.get(j.id) ?? Number(j.horas_realizadas ?? 0)
+    return {
+      codigo: codigoPainel(j), titulo: j.titulo ?? '', cliente: (j.cliente_id && nomes.clientes[j.cliente_id]) || '',
+      responsavel: (j.responsavel_id && nomes.responsaveis[j.responsavel_id]) || '', situacao: rotuloSituacao(j.status),
+      prazo: j.data_prazo ?? '', atraso: atrasado(j, hoje) ? diasEntre(j.data_prazo as string, hoje) : 0, alteracoes: alt.get(j.id) ?? 0,
+      horas: `${r1(realizado)}/${r1(Number(j.horas_estimadas ?? 0))}`,
+      tempoPadrao: rotuloTempoPadrao(tp), alertaTempo: jobEmAlertaTempo(realizado, tp),
+    }
+  })
 }
 export const CABECALHO_FLUXO = ['Código', 'Título', 'Cliente', 'Responsável', 'Situação', 'Prazo', 'Dias de atraso', 'Alterações', 'Horas real/estim.']
 export const linhaParaArray = (l: LinhaFluxo) => [l.codigo, l.titulo, l.cliente, l.responsavel, l.situacao, l.prazo, l.atraso, l.alteracoes, l.horas]
