@@ -186,7 +186,7 @@ export default function MargemJobPage() {
     setSimCusto(brl(simAtual.custo ?? 0))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [simAtual?.j.id])
-  // cenário calculado no cliente (mesma conta da margem: lucro = valor − custo; margem = lucro/valor).
+  // cenário calculado no cliente (mesma conta da margem: lucro = valor − custo; margem = lucro dividido pelo valor).
   const sim = useMemo(() => {
     if (!simAtual) return null
     const v = parseNumBR(simValor) ?? (simAtual.valor ?? 0)
