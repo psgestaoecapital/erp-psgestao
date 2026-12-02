@@ -16,6 +16,7 @@ import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { BlocoRiscoDia } from '@/components/pm/BlocoRiscoDia'
+import { BlocoMargemAntesAceitar } from '@/components/pm/BlocoMargemAntesAceitar'
 
 type Categoria = 'atraso' | 'horas' | 'margem' | 'sobrecarga'
 type Previsao = { categoria: Categoria; severidade: 'alto' | 'medio'; titulo: string; detalhe: string; ref_tipo: string; ref_id: string; rota: string }
@@ -262,6 +263,9 @@ export default function IaPreditivaPage() {
           })}
         </div>
       )}
+
+      {/* Margem antes de aceitar (tela 108 · req 8b4af015) — simulador: o job cabe no fee? (fn_pm_margem_antes_aceitar) */}
+      <BlocoMargemAntesAceitar empresa={empresa} />
 
       {/* Risco do dia (tela 108 · req 8b4af015) — os jobs ativos que precisam de atenção hoje (fn_pm_risco_diario) */}
       <BlocoRiscoDia empresa={empresa} />
