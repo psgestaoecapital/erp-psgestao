@@ -163,8 +163,11 @@ export default function IaPrecoPage() {
           ) : (
             <section style={{ marginBottom: 16 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10 }}>
+                {/* Preço mínimo = custo apurado (break-even): abaixo dele o job dá prejuízo. Junto com o sugerido, é o
+                    "preço mínimo e sugerido por serviço" do requisito (tela 107). Mesma base de custo da tela, antes da
+                    margem-alvo (RD-38). Substitui o antigo KPI "Custo base" (mesmo número, rótulo mais claro p/ decisão). */}
+                <Kpi l="Preço mínimo" v={brl(resultado.custo_base)} cor={RED} ajuda="pm.ia_preco.preco_minimo" testid="iapreco-preco-minimo" />
                 <Kpi l="Preço sugerido" v={brl(resultado.preco_sugerido)} cor={DOURADO} grande ajuda="pm.ia_preco.preco_sugerido" testid="iapreco-preco" />
-                <Kpi l="Custo base" v={brl(resultado.custo_base)} ajuda="pm.ia_preco.custo_base" testid="iapreco-custo" />
                 <Kpi l="Lucro estimado" v={brl(resultado.lucro_estimado)} cor={GREEN} ajuda="pm.ia_preco.lucro" testid="iapreco-lucro" />
                 <Kpi l="Markup" v={resultado.markup_pct == null ? '—' : `${resultado.markup_pct.toFixed(1)}%`} ajuda="pm.ia_preco.markup" testid="iapreco-markup" />
               </div>
