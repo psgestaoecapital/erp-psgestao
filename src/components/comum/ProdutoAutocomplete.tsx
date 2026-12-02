@@ -8,6 +8,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { TIPOS_ITEM_SPED } from '@/lib/produtos/fiscalMassa'
+
+// #jordana · rótulo "código - nome" do Tipo de item (SPED); desconhecido volta como está.
+const rotuloSped = (cod: string | null | undefined): string | null => {
+  if (!cod) return null
+  const o = TIPOS_ITEM_SPED.find((t) => t.codigo === cod)
+  return o ? `${o.codigo} - ${o.rotulo}` : cod
+}
 
 // #oficina (pedido Jordana): modo de busca "Contendo" (tudo que tenha o número) ou "Exato" (só o número isolado).
 // Lembrado por usuário no navegador (conveniência; try/catch).
@@ -28,6 +36,8 @@ export interface ProdutoSelecionado {
   preco_venda?: number | null
   marca?: string | null
   status_estoque?: string | null
+  // #jordana · tipo do item no SPED (00, 07, 08, 99…) — mostrado junto do custo na busca de peças da OS
+  tipo_item_sped?: string | null
 }
 
 interface Props {
@@ -214,6 +224,12 @@ export default function ProdutoAutocomplete({
               </button>
             ))}
           </div>
+          {/* #jordana · "?" do Tipo de item (SPED) que aparece em cada resultado (mesma regra do custo) */}
+          {mostrarCusto && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: ESPRESSO_M, fontWeight: 600 }}>
+              Tipo Sped<AjudaCampo chave="oficina.os.item_tipo_sped" rota={rotaAjuda} />
+            </span>
+          )}
         </div>
       )}
       <input
@@ -272,6 +288,12 @@ export default function ProdutoAutocomplete({
                 )}
                 {/* #ajuste-custo-edicao · custo interno ao lado, só quando o contexto permite (mostrarCusto) */}
                 {mostrarCusto && (() => { const c = brlCusto(p.preco_custo_medio ?? p.preco_custo); return c ? <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }}>custo {c}</span> : null })()}
+                {/* #jordana · tipo Sped na mesma linha do custo (mesma regra de visibilidade). "?" fica fora do botão. */}
+                {mostrarCusto && rotuloSped(p.tipo_item_sped) && (
+                  <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }} data-testid={`${testId}-sped-${p.id}`}>
+                    Sped {rotuloSped(p.tipo_item_sped)}
+                  </span>
+                )}
               </button>
             ))
           )}
