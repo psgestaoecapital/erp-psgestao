@@ -179,3 +179,8 @@ BEGIN
     'markup_pct', CASE WHEN COALESCE(v_custo_base, 0) = 0 THEN NULL ELSE round((v_preco / v_custo_base - 1) * 100, 1) END
   );
 END $function$;
+
+-- Guarda de função (REVOKE anon + autoria por auth.uid): SECURITY DEFINER advisory/STABLE, nunca grava.
+-- A guarda de empresa já é feita no corpo (auth.uid() + get_user_company_ids()); só expõe para logado/serviço.
+REVOKE ALL ON FUNCTION public.fn_pm_preco_sugerido(uuid, uuid, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_preco_sugerido(uuid, uuid, text, numeric) TO authenticated, service_role;
