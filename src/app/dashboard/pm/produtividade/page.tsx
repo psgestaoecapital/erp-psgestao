@@ -62,6 +62,25 @@ type Ponderada = {
   mensagem: string;
 };
 
+// Retorno de fn_pm_servico_checklist (banco #7366): o checklist (etapas) de cada serviço ativo da empresa.
+type ServicoEtapa = {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  ordem: number | null;
+  medir_tempo: boolean;
+};
+type ServicoChecklist = {
+  servico_id: string;
+  servico: string;
+  tipo: string | null;
+  area: string | null;
+  ordem: number | null;
+  etapas: ServicoEtapa[];
+  total_etapas: number;
+};
+type ChecklistResp = { ok: boolean; servicos: ServicoChecklist[] };
+
 // Segunda-feira da semana de uma data (igual ao date_trunc('week') do Postgres).
 function segundaDaSemana(d: Date): Date {
   const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -102,6 +121,10 @@ export default function ProdutividadePage() {
   const [pond, setPond] = useState<Ponderada | null>(null);
   const [pondErro, setPondErro] = useState<string | null>(null);
   const [pondCarregando, setPondCarregando] = useState(true);
+  // Checklist por serviço (tela 115): as etapas padrão de cada serviço ativo — o roteiro que toda entrega segue.
+  const [checklist, setChecklist] = useState<ServicoChecklist[]>([]);
+  const [checklistErro, setChecklistErro] = useState<string | null>(null);
+  const [checklistCarregando, setChecklistCarregando] = useState(true);
 
   useEffect(() => {
     if (!empresa) { setPondCarregando(false); return; }
@@ -118,6 +141,26 @@ export default function ProdutividadePage() {
       }
       setPond((data ?? null) as Ponderada | null);
       setPondCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
+
+  useEffect(() => {
+    if (!empresa) { setChecklistCarregando(false); return; }
+    let vivo = true;
+    setChecklistCarregando(true); setChecklistErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_servico_checklist", { p_company_id: empresa });
+      if (!vivo) return;
+      if (error) {
+        console.error("checklist por serviço: falha ao carregar", error);
+        setChecklistErro(erroAmigavel(error, "Não foi possível carregar o checklist por serviço. Tente de novo."));
+        setChecklistCarregando(false);
+        return;
+      }
+      const resp = (data ?? null) as ChecklistResp | null;
+      setChecklist(resp?.servicos ?? []);
+      setChecklistCarregando(false);
     })();
     return () => { vivo = false; };
   }, [empresa]);
@@ -310,6 +353,68 @@ export default function ProdutividadePage() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Checklist por serviço
+              <AjudaCampo chave="pm.servico.etapas" rota={ROTA} />
+            </h2>
+            {!checklistCarregando && !checklistErro && (
+              <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {checklist.length} {checklist.length === 1 ? "serviço ativo" : "serviços ativos"}
+              </span>
+            )}
+          </div>
+
+          {checklistCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : checklistErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{checklistErro}</p>
+          ) : checklist.length === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              Nenhum serviço ativo com checklist. Cadastre os serviços e suas etapas em{" "}
+              <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a> para que cada entrega siga o mesmo roteiro.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {checklist.map((s) => (
+                <div key={s.servico_id} className={cartao}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{s.servico}</span>
+                    <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {s.total_etapas} {s.total_etapas === 1 ? "etapa" : "etapas"}
+                    </span>
+                  </div>
+                  {s.etapas.length === 0 ? (
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Serviço ainda sem etapas cadastradas.</p>
+                  ) : (
+                    <ol className="space-y-1">
+                      {s.etapas.map((e, i) => (
+                        <li key={e.id} className="flex items-start gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                          <span className="min-w-[1.25rem] text-right font-semibold text-[color:var(--ps-texto-suave)]">{i + 1}.</span>
+                          <span className="flex-1">
+                            <span className="font-medium">{e.nome}</span>
+                            {e.descricao && <span className="block text-[color:var(--ps-texto-suave)]">{e.descricao}</span>}
+                            {e.medir_tempo && (
+                              <span className="mt-0.5 inline-block rounded border border-[color:var(--ps-borda)] px-1 text-[color:var(--ps-texto-suave)]">mede o tempo</span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            O checklist é o roteiro padrão de cada serviço: toda entrega segue as mesmas etapas, na mesma ordem. Edite as etapas no{" "}
+            <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a>.
+          </p>
         </section>
       )}
 
