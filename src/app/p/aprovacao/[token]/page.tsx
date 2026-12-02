@@ -56,8 +56,12 @@ export default function AprovacaoJobPage() {
   }
   const pedirAjustes = async () => {
     if (enviando) return
-    setEnviando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes || null, p_nome: nome || null, p_ip: null, p_user_agent: ua })
+    setErro(null)
+    // Valida ANTES de enviar e diz o motivo (CEO 01/12): sem texto, a agência recebe um pedido
+    // em branco e não sabe o que mudar. Nome do campo como o cliente o vê ("O que você gostaria de ajustar?").
+    if (!ajustes.trim()) { setErro('Conte o que você gostaria de ajustar no campo "O que você gostaria de ajustar?" antes de enviar — assim a agência sabe o que revisar.'); return }
+    setEnviando(true)
+    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes.trim(), p_nome: nome || null, p_ip: null, p_user_agent: ua })
     const r = data as { ok?: boolean; erro?: string } | null
     setEnviando(false)
     if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
@@ -75,7 +79,13 @@ export default function AprovacaoJobPage() {
       ) : resultado === 'ajustes' ? (
         <Estado emoji="✍️" titulo="Pedido de ajustes enviado" linha={`A ${j?.agencia ?? 'agência'} recebeu o seu pedido e vai revisar o job. Você receberá um novo link quando estiver pronto.`} />
       ) : !j?.disponivel ? (
-        <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        // Estado honesto (RD-98): se o cliente já pediu ajustes, diz isso em vez do genérico "não está aguardando".
+        j?.ajustes_em ? (
+          <Estado emoji="✍️" titulo="Você já pediu ajustes neste trabalho"
+            linha={`Recebemos o seu pedido em ${new Date(j.ajustes_em).toLocaleDateString('pt-BR')}. A ${j?.agencia ?? 'agência'} está revisando e vai lhe enviar um novo link quando estiver pronto.`} />
+        ) : (
+          <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        )
       ) : (
         <>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: C.esp, margin: '0 0 4px' }}>Olá{j?.cliente ? `, ${j.cliente}` : ''}!</h2>
