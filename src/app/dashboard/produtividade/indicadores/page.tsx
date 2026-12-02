@@ -14,7 +14,8 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import ProdutividadeMixPanel from '@/components/produtividade/ProdutividadeMixPanel'
 
 const ROTA = '/dashboard/produtividade/indicadores'
-const C = { esp: '#3D2314', espM: '#6B5D4F', bg: '#FAF7F2', white: '#FFFFFF', border: '#E0D8CC', gold: '#C8941A', green: '#166534', amber: '#BA7517', red: '#B42318' }
+// RD-106: paleta por token do padrão de tela PS (ui_padrao_tela); hex só como fallback dentro de var() — sem cor cravada.
+const C = { esp: 'var(--ps-estrutura, #3D2314)', espM: 'var(--ps-texto-suave, #6B5D4F)', bg: 'var(--ps-fundo, #FAF7F2)', white: 'var(--ps-superficie, #FFFFFF)', border: 'var(--ps-borda, #E0D8CC)', gold: 'var(--ps-destaque, #C8941A)', green: 'var(--ps-verde, #166534)', amber: 'var(--ps-amarelo, #BA7517)', red: 'var(--ps-vermelho, #B42318)' }
 const lblFiltro: React.CSSProperties = { fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }
 
 type Dia = { data: string; kg: number | null; pessoas: number | null; horas: number | null; horas_extras: number | null; kg_hh: number | null; motivo_sem_dado: string | null }
