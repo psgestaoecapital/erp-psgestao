@@ -24,7 +24,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- 2) Status do consentimento versionado do PRÓPRIO usuário para o relógio automático.
---    Versão = privacidade_versao vigente (lgpd_versao_vigente). Sem política configurada → não exige (não trava o Meu dia).
+--    Versão = privacidade_versao vigente (lgpd_versao_vigente). Sem política vigente → FAIL-CLOSED (exige, não consentido).
 --    Só lê o consentimento do auth.uid() (LGPD: titular). STABLE/SECURITY DEFINER.
 CREATE OR REPLACE FUNCTION public.fn_pm_relogio_consentimento_status()
 RETURNS jsonb
@@ -45,11 +45,14 @@ BEGIN
 
   SELECT privacidade_versao INTO v_versao FROM public.lgpd_versao_vigente WHERE id LIMIT 1;
 
-  -- Sem política vigente parametrizada: o sistema não bloqueia (mesma postura de fn_lgpd_consentimento_pendente).
+  -- Sem política vigente parametrizada: FAIL-CLOSED (LGPD, AJUSTE gilberto-revisor). Sem versão da política não há
+  -- base legal versionada para o tratamento comportamental, então o relógio automático NÃO pode ser usado: exige
+  -- consentimento e não libera (consentido=false). A tela mostra o estado honesto e não estima horas sem base legal.
   IF v_versao IS NULL THEN
     RETURN jsonb_build_object(
       'ok', true, 'finalidade', 'pm_relogio_automatico',
-      'versao_vigente', NULL, 'exige', false, 'consentido', true, 'data_consentimento', NULL);
+      'versao_vigente', NULL, 'exige', true, 'consentido', false,
+      'motivo', 'sem_versao_vigente', 'data_consentimento', NULL);
   END IF;
 
   SELECT g.consentido, g.data_consentimento
