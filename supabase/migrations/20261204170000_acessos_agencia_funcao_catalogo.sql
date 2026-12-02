@@ -15,7 +15,7 @@ VALUES
   ('pm_planejamento','pm','especialista','planejamento','Planejamento / Estratégia',
      'Planejamento e estratégia da conta: define o que a produção vai executar.', NULL, false, true),
   ('pm_trafego','pm','operacao','trafego','Produção / Tráfego',
-     'Monta e distribui a pauta; gestão de mídia paga e tráfego.', NULL, false, true)
+     'Monta e distribui a pauta da agência.', NULL, false, true)
 ON CONFLICT (slug) DO UPDATE
   SET nome=EXCLUDED.nome, descricao=EXCLUDED.descricao, camada=EXCLUDED.camada, area=EXCLUDED.area, ativo=true;
 
@@ -71,7 +71,9 @@ INSERT INTO public.rbac_papel_acesso (papel_slug, subgrupo, nivel) VALUES
 ('pm_socio','pm_rotina','editar'),('pm_socio','pm_gestao_producao','aprovar'),('pm_socio','pm_resultado','aprovar'),
 ('pm_socio','pm_financeiro','aprovar'),('pm_socio','pm_midia','aprovar'),('pm_socio','pm_estudio','aprovar'),
 ('pm_socio','pm_portal','aprovar'),('pm_socio','pm_inteligencia','aprovar'),('pm_socio','pm_configuracao','aprovar'),
-('pm_socio','financeiro','aprovar'),('pm_socio','cadastros','editar'),('pm_socio','fiscal','aprovar'),
+-- GE: as telas de nota da agência estão no subgrupo 'notas_fiscais'; DRE Consolidado em 'analises'.
+('pm_socio','financeiro','aprovar'),('pm_socio','cadastros','editar'),('pm_socio','notas_fiscais','aprovar'),
+('pm_socio','analises','aprovar'),('pm_socio','administracao','ver'),
 -- Diretor de Criação / Coordenador de produção
 ('pm_dir_criacao','pm_bi','ver'),('pm_dir_criacao','pm_comercial','ver'),('pm_dir_criacao','pm_producao','aprovar'),
 ('pm_dir_criacao','pm_rotina','editar'),('pm_dir_criacao','pm_gestao_producao','aprovar'),('pm_dir_criacao','pm_resultado','ver'),
@@ -106,7 +108,8 @@ INSERT INTO public.rbac_papel_acesso (papel_slug, subgrupo, nivel) VALUES
 ('pm_financeiro','pm_bi','ver'),('pm_financeiro','pm_comercial','ver'),('pm_financeiro','pm_rotina','editar'),
 ('pm_financeiro','pm_gestao_producao','ver'),('pm_financeiro','pm_resultado','aprovar'),('pm_financeiro','pm_financeiro','aprovar'),
 ('pm_financeiro','pm_midia','ver'),('pm_financeiro','pm_inteligencia','ver'),('pm_financeiro','pm_configuracao','ver'),
-('pm_financeiro','financeiro','aprovar'),('pm_financeiro','cadastros','editar'),('pm_financeiro','fiscal','aprovar'),
+('pm_financeiro','financeiro','aprovar'),('pm_financeiro','cadastros','editar'),('pm_financeiro','notas_fiscais','aprovar'),
+('pm_financeiro','analises','aprovar'),
 -- Terceiro / Freelancer — F: jobs dele
 ('pm_terceiro','pm_producao','filtrar'),('pm_terceiro','pm_rotina','editar'),('pm_terceiro','pm_estudio','editar'),
 -- Cliente (portal) — F: só o dele
