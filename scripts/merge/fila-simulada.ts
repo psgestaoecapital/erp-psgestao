@@ -154,8 +154,11 @@ esac
       })
       put('rate_limit', { resources: { core: { remaining: cota } } })
       const vermelho = prs.some((p) => p.migrationCorrige)   // deploy da main vermelho: o commit dele trouxe a migration do conserto
-      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`,
-        { workflow_runs: [{ id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }] })
+      const deployRun = { id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }
+      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`, { workflow_runs: [deployRun] })
+      // corrige_deploy_vermelho (streak fix 29/11, #6508/#6545) varre os runs do deploy desde o último SUCCESS por
+      // per_page=15 — sem este stub o streak vinha vazio e o conserto do deadlock (#2542) nunca era detectado.
+      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15`, { workflow_runs: [deployRun] })
       put(`${R}/commits/dead0001`, { files: prs.filter((p) => p.migrationCorrige).map((p) => ({ filename: `supabase/migrations/${20261009000000 + p.n}_m.sql` })) })
       const posConc = posMain.conclusion ?? 'success'
       put(`${R}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1`, { workflow_runs: [{ id: 2, head_sha: 'deadpos1', status: 'completed', conclusion: posConc }] })

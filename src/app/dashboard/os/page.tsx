@@ -580,6 +580,9 @@ function ModalNovaOS({
   const [busca, setBusca] = useState('')
   const [resultados, setResultados] = useState<Cliente[]>([])
   const [cliente, setCliente] = useState<Cliente | null>(null)
+  // #jordana · veículos do cliente (escolher da lista ou informar nova placa) + aviso de placa em outro cliente
+  const [veicCliente, setVeicCliente] = useState<Array<{ id: string; placa: string; marca: string | null; modelo: string | null; ano: number | null; km: number | null }>>([])
+  const [avisoDono, setAvisoDono] = useState<string | null>(null)
   // cadastro inline (#2260): mesmo fluxo da recepção — fn_cliente_criar_inline
   const [cadAberto, setCadAberto] = useState(false)
   const [cadNome, setCadNome] = useState('')
@@ -651,9 +654,34 @@ function ModalNovaOS({
     return () => window.clearTimeout(t)
   }, [busca, companyIdAtiva, cliente])
 
+  // #jordana · carrega os veículos do cliente escolhido (para a lista no campo de placa)
+  useEffect(() => {
+    if (!companyIdAtiva || !cliente?.id) { setVeicCliente([]); return }
+    let vivo = true
+    void supabase.rpc('fn_oficina_veiculos_cliente_listar', { p_company_id: companyIdAtiva, p_cliente_id: cliente.id }).then(({ data }) => {
+      if (!vivo) return
+      const r = data as { ok?: boolean; veiculos?: Array<{ id: string; placa: string; marca: string | null; modelo: string | null; ano: number | null; km_atual: number | null; ativo: boolean }> } | null
+      setVeicCliente(r?.ok ? (r.veiculos ?? []).filter((v) => v.ativo).map((v) => ({ id: v.id, placa: v.placa, marca: v.marca, modelo: v.modelo, ano: v.ano, km: v.km_atual })) : [])
+    })
+    return () => { vivo = false }
+  }, [companyIdAtiva, cliente])
+
+  // #jordana · avisa quando a placa digitada já é de OUTRO cliente (não move sozinha — o usuário decide)
+  useEffect(() => {
+    setAvisoDono(null)
+    if (!companyIdAtiva || !cliente?.id || placa.trim().length < 7) return
+    let vivo = true
+    const t = window.setTimeout(async () => {
+      const { data } = await supabase.rpc('fn_oficina_placa_status', { p_company_id: companyIdAtiva, p_placa: placa, p_cliente_id: cliente.id })
+      const r = data as { status?: string; dono_nome?: string } | null
+      if (vivo && r?.status === 'outro_cliente') setAvisoDono(r.dono_nome ?? 'outro cliente')
+    }, 400)
+    return () => { vivo = false; window.clearTimeout(t) }
+  }, [placa, companyIdAtiva, cliente])
+
   async function salvar(forcar = false) {
     setErroLocal(null)
-    if (!descricao.trim()) { setErroLocal('Descrição do serviço é obrigatória.'); return }
+    // #jordana · descrição do serviço é OPCIONAL (o banco usa os nomes dos serviços dos itens quando vazia)
     if (!companyIdAtiva) { setErroLocal('Selecione uma empresa antes de criar a OS.'); return }
     // Aviso (não bloqueio): já existe OS não-finalizada pra esta placa? Genérico: sem placa, pula.
     const placaTrim = placa.trim()
@@ -712,11 +740,11 @@ function ModalNovaOS({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
-            <label style={lbl}>Descrição do serviço *</label>
+            <label style={lbl}>Descrição do serviço (opcional)<AjudaCampo chave="oficina.os.descricao_servico" rota="/dashboard/os" /></label>
             <textarea
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              placeholder="Ex.: Troca de pastilhas dianteiras"
+              placeholder="Opcional · ex.: Troca de pastilhas dianteiras"
               style={{ ...inp, minHeight: 70, resize: 'vertical' }}
               data-testid="os-nova-descricao"
             />
@@ -790,6 +818,28 @@ function ModalNovaOS({
 
           {ramo.automotivo ? (
             <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 8 }}>
+              {/* #jordana · veículos do cliente: escolher da lista ou informar nova placa */}
+              {cliente && veicCliente.length > 0 && (
+                <label style={{ gridColumn: '1 / -1', display: 'block' }}>
+                  <span style={lbl}>Veículo do cliente<AjudaCampo chave="oficina.os.veiculo" rota="/dashboard/os" /></span>
+                  <select
+                    data-testid="os-nova-veiculo-lista"
+                    onChange={(e) => {
+                      const v = veicCliente.find((x) => x.id === e.target.value)
+                      if (!v) { return }
+                      setPlaca(v.placa)
+                      setVeiculo([v.marca, v.modelo, v.ano].filter(Boolean).join(' '))
+                    }}
+                    defaultValue=""
+                    style={{ ...inp, cursor: 'pointer' }}
+                  >
+                    <option value="">Informar nova placa</option>
+                    {veicCliente.map((v) => (
+                      <option key={v.id} value={v.id}>{v.placa} · {[v.marca, v.modelo, v.ano].filter(Boolean).join(' ') || 'veículo'}{v.km != null ? ` · ${v.km} km` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div>
                 <label style={lbl}>Placa</label>
                 <input
@@ -800,6 +850,11 @@ function ModalNovaOS({
                   style={{ ...inp, fontFamily: 'ui-monospace, Menlo, monospace', fontWeight: 700, letterSpacing: 1 }}
                   data-testid="os-nova-placa"
                 />
+                {avisoDono && (
+                  <div data-testid="os-nova-placa-aviso" style={{ gridColumn: '1 / -1', fontSize: 11, color: '#92400E', marginTop: 4 }}>
+                    ⚠ Esta placa já é do cliente <strong>{avisoDono}</strong>. Não será movida sozinha — confira o cliente antes de salvar.
+                  </div>
+                )}
               </div>
               <div>
                 <label style={lbl}>Modelo / veículo (opcional)</label>
@@ -867,7 +922,7 @@ function ModalNovaOS({
 
           <button
             onClick={() => void salvar()}
-            disabled={salvando || !descricao.trim()}
+            disabled={salvando}
             style={{
               minHeight: 48, padding: '12px 18px', borderRadius: 10,
               background: salvando || !descricao.trim() ? C.cream : C.gold,
