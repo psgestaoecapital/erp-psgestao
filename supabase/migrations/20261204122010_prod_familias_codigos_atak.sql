@@ -33,11 +33,20 @@ CREATE INDEX IF NOT EXISTS ix_prod_cod_ext_produto ON public.prod_produto_codigo
 CREATE OR REPLACE FUNCTION public.fn_prod_codigo_externo_salvar(p_company_id uuid, p_plant_id uuid, p_produto_id uuid, p_codigo text, p_descricao text DEFAULT NULL)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_cod text := btrim(COALESCE(p_codigo,'')); v_desc text := NULLIF(btrim(COALESCE(p_descricao,'')),''); v_id uuid; v_conf text;
+        v_prim_id uuid; v_prim_conf text;
 BEGIN
   PERFORM public.fn_prod_assert_planta(p_company_id, p_plant_id);
   IF NOT EXISTS (SELECT 1 FROM prod_produto pp WHERE pp.id=p_produto_id AND pp.company_id=p_company_id AND pp.plant_id=p_plant_id) THEN
     RETURN jsonb_build_object('ok',false,'erro','Produto não encontrado nesta planta.'); END IF;
   IF v_cod = '' THEN RETURN jsonb_build_object('ok',false,'erro','Informe o código do ATAK.'); END IF;
+  -- O código já é o código PRINCIPAL (chave_externa) de algum produto? Se for do próprio produto, já conta (não grava
+  -- de novo — senão o par (produto,código) apareceria em dobro no mix). Se for de OUTRO produto, recusa.
+  SELECT pp.id, pp.codigo||' · '||pp.nome INTO v_prim_id, v_prim_conf FROM prod_produto pp
+    WHERE pp.company_id=p_company_id AND pp.plant_id=p_plant_id AND btrim(pp.chave_externa)=v_cod LIMIT 1;
+  IF v_prim_id = p_produto_id THEN
+    RETURN jsonb_build_object('ok',true,'ja_conta',true,'codigo',v_cod,'motivo','O código '||v_cod||' já é o principal deste produto — já conta.'); END IF;
+  IF v_prim_id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok',false,'erro','O código '||v_cod||' é o código principal do produto '||v_prim_conf||'.'); END IF;
   SELECT pp.codigo||' · '||pp.nome INTO v_conf FROM prod_produto_codigo_externo ce JOIN prod_produto pp ON pp.id=ce.produto_id
     WHERE ce.company_id=p_company_id AND btrim(ce.codigo)=v_cod AND ce.ativo AND ce.produto_id<>p_produto_id LIMIT 1;
   IF v_conf IS NOT NULL THEN
@@ -101,10 +110,18 @@ BEGIN
       btrim(regexp_replace(regexp_replace(upper(descricao),
         '\y(RESFR?|RESFRIADA?O?|CONG|CONGEL|CONGELADA?O?|CX|CXG|CXP|CAIXA|KG|UN|PC|PCT|VAC|VACUO|V[AÁ]CUO)\y','','g'),
         '\s{2,}',' ','g')) AS nome_familia
-      FROM base)
+      FROM base),
+  -- códigos que JÁ contam nesta planta: principal (chave_externa) de qualquer produto ∪ família ativa.
+  ja AS (
+    SELECT btrim(chave_externa) AS c FROM prod_produto
+      WHERE company_id=p_company_id AND plant_id=p_plant_id AND btrim(COALESCE(chave_externa,'')) <> ''
+    UNION
+    SELECT btrim(ce.codigo) FROM prod_produto_codigo_externo ce JOIN prod_produto pp ON pp.id=ce.produto_id
+      WHERE pp.company_id=p_company_id AND pp.plant_id=p_plant_id AND ce.ativo)
   SELECT COALESCE(jsonb_agg(g ORDER BY g->>'nome_familia'), '[]'::jsonb) INTO v_out FROM (
     SELECT jsonb_build_object('nome_familia', nome_familia,
-             'codigos', jsonb_agg(jsonb_build_object('codigo',codigo,'descricao',descricao) ORDER BY codigo)) g
+             'codigos', jsonb_agg(jsonb_build_object('codigo',codigo,'descricao',descricao,
+                          'ja_conta', EXISTS (SELECT 1 FROM ja WHERE ja.c = btrim(codigo))) ORDER BY codigo)) g
       FROM norm WHERE nome_familia <> ''
      GROUP BY nome_familia HAVING count(DISTINCT codigo) >= 2) q;
   RETURN jsonb_build_object('ok',true,'familias',v_out);
@@ -112,23 +129,26 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.fn_prod_familias_sugerir(uuid,uuid,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_prod_familias_sugerir(uuid,uuid,text) TO authenticated, service_role;
 
--- 6) fn_prod_codigos_externos passa a respeitar ativo (código removido deixa de contar como o corte).
+-- 6) fn_prod_codigos_externos: chave_externa (principal) + família ativa, num ÚNICO SELECT com UNION (DISTINCT).
+--    O UNION remove o par (produto, código) repetido quando o código da família é IGUAL ao chave_externa do PRÓPRIO
+--    produto (ex.: 47 principal + família {47,79}) — senão o mix juntava por código e DOBRAVA o kg do 47 (#7371).
+--    Respeita ativo: código removido (ativo=false) deixa de contar.
 CREATE OR REPLACE FUNCTION public.fn_prod_codigos_externos(p_company_id uuid, p_plant_id uuid)
  RETURNS TABLE(produto_id uuid, codigo text)
  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public' AS $function$
 BEGIN
   PERFORM public.fn_prod_assert_planta(p_company_id, p_plant_id);
   RETURN QUERY
-    SELECT pp.id, btrim(pp.chave_externa) FROM public.prod_produto pp
+    SELECT pp.id, btrim(pp.chave_externa)
+      FROM public.prod_produto pp
      WHERE pp.company_id = p_company_id AND pp.plant_id = p_plant_id
-       AND pp.chave_externa IS NOT NULL AND btrim(pp.chave_externa) <> '';
-  IF to_regclass('public.prod_produto_codigo_externo') IS NOT NULL THEN
-    RETURN QUERY EXECUTE $q$
-      SELECT ce.produto_id, btrim(ce.codigo) FROM public.prod_produto_codigo_externo ce
-        JOIN public.prod_produto pp ON pp.id = ce.produto_id
-       WHERE pp.company_id = $1 AND pp.plant_id = $2 AND COALESCE(ce.ativo,true) AND ce.codigo IS NOT NULL AND btrim(ce.codigo) <> ''
-    $q$ USING p_company_id, p_plant_id;
-  END IF;
+       AND pp.chave_externa IS NOT NULL AND btrim(pp.chave_externa) <> ''
+    UNION
+    SELECT ce.produto_id, btrim(ce.codigo)
+      FROM public.prod_produto_codigo_externo ce
+      JOIN public.prod_produto pp ON pp.id = ce.produto_id
+     WHERE pp.company_id = p_company_id AND pp.plant_id = p_plant_id
+       AND COALESCE(ce.ativo, true) AND ce.codigo IS NOT NULL AND btrim(ce.codigo) <> '';
 END $function$;
 REVOKE ALL ON FUNCTION public.fn_prod_codigos_externos(uuid,uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_prod_codigos_externos(uuid,uuid) TO authenticated, service_role;

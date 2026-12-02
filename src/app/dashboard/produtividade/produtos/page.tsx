@@ -441,7 +441,7 @@ function CodigosAtak({ companyId, plantId, produtoId, produtoNome, flashErr }: {
   const [codigos, setCodigos] = useState<CodFam[]>([])
   const [atak, setAtak] = useState<AtakItem[]>([])
   const [termo, setTermo] = useState('')
-  const [sugestao, setSugestao] = useState<{ codigo: string; descricao: string }[] | null>(null)
+  const [sugestao, setSugestao] = useState<{ codigo: string; descricao: string; ja_conta?: boolean }[] | null>(null)
   const [busy, setBusy] = useState(false)
   const carregar = useCallback(async () => {
     const { data } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produtoId })
@@ -478,7 +478,7 @@ function CodigosAtak({ companyId, plantId, produtoId, produtoNome, flashErr }: {
   async function sugerir() {
     setBusy(true)
     const { data } = await supabase.rpc('fn_prod_familias_sugerir', { p_company_id: companyId, p_plant_id: plantId, p_dominio: 'producao_frigorifico' })
-    const r = data as { familias?: { nome_familia: string; codigos: { codigo: string; descricao: string }[] }[] } | null
+    const r = data as { familias?: { nome_familia: string; codigos: { codigo: string; descricao: string; ja_conta?: boolean }[] }[] } | null
     setBusy(false)
     const nome = produtoNome.toUpperCase()
     const fam = (r?.familias ?? []).find((f) => nome.includes(f.nome_familia) || f.nome_familia.includes(nome.split(/[ ·]/)[0] ?? ''))
@@ -523,11 +523,18 @@ function CodigosAtak({ companyId, plantId, produtoId, produtoNome, flashErr }: {
             : <>
                 <div style={{ marginBottom: 4 }}>Família sugerida para <b>{produtoNome}</b> — confirme os que são o mesmo corte:</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {sugestao.filter((s) => !jaTem.has(s.codigo)).map((s) => (
-                    <button key={s.codigo} type="button" disabled={busy} onClick={() => void add(s.codigo, s.descricao)} data-testid={`produto-cod-sugerido-${s.codigo}`}
-                      style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', cursor: 'pointer', color: C.esp }}>+ <b>{s.codigo}</b> · {s.descricao}</button>
-                  ))}
-                  {sugestao.every((s) => jaTem.has(s.codigo)) && <span style={{ color: C.green }}>Todos os códigos da família já estão neste corte.</span>}
+                  {sugestao.map((s) => {
+                    const jaConta = s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario
+                    return jaConta ? (
+                      <span key={s.codigo} data-testid={`produto-cod-sugerido-jaconta-${s.codigo}`}
+                        style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', color: C.espM }}>
+                        <b>{s.codigo}</b> · {s.descricao} <span style={{ color: C.green, fontWeight: 700 }}>· já conta</span></span>
+                    ) : (
+                      <button key={s.codigo} type="button" disabled={busy} onClick={() => void add(s.codigo, s.descricao)} data-testid={`produto-cod-sugerido-${s.codigo}`}
+                        style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', cursor: 'pointer', color: C.esp }}>+ <b>{s.codigo}</b> · {s.descricao}</button>
+                    )
+                  })}
+                  {sugestao.every((s) => s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario) && <span style={{ color: C.green }}>Todos os códigos da família já contam neste corte.</span>}
                 </div>
               </>}
           <button type="button" onClick={() => setSugestao(null)} style={{ marginTop: 6, background: 'none', border: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>fechar</button>
