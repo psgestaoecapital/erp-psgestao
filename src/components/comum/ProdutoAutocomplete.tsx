@@ -7,6 +7,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+// #oficina (pedido Jordana): modo de busca "Contendo" (tudo que tenha o número) ou "Exato" (só o número isolado).
+// Lembrado por usuário no navegador (conveniência; try/catch).
+type ModoBusca = 'contendo' | 'exato'
+const MODO_KEY = 'ps_oficina_busca_modo'
+const lerModo = (): ModoBusca => { try { return localStorage.getItem(MODO_KEY) === 'exato' ? 'exato' : 'contendo' } catch { return 'contendo' } }
+const gravarModo = (m: ModoBusca) => { try { localStorage.setItem(MODO_KEY, m) } catch { /* conveniência */ } }
 
 export interface ProdutoSelecionado {
   id: string
@@ -52,6 +60,10 @@ interface Props {
   minChars?: number
   /** #oficina: mostra o custo (interno) ao lado de cada resultado — só onde o custo pode aparecer (OS, gestão). */
   mostrarCusto?: boolean
+  /** #oficina (pedido Jordana): mostra o seletor "Contendo/Exato" e envia p_modo à RPC de busca. Só com rpcBusca. */
+  modoBusca?: boolean
+  /** Rota da ajuda ("?") do seletor de modo (RD-95). */
+  rotaAjuda?: string
 }
 
 const BORDER = '#E0D8CC'
@@ -81,11 +93,16 @@ export default function ProdutoAutocomplete({
   rpcBusca,
   minChars = 1,
   mostrarCusto = false,
+  modoBusca = false,
+  rotaAjuda = '/dashboard/oficina/consulta-estoque',
 }: Props) {
   const brlCusto = (n: number | null | undefined) => (n != null ? Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null)
   const [busca, setBusca] = useState('')
   const [candidatos, setCandidatos] = useState<ProdutoSelecionado[]>([])
   const [buscando, setBuscando] = useState(false)
+  const [modo, setModo] = useState<ModoBusca>('contendo')
+  useEffect(() => { if (modoBusca) setModo(lerModo()) }, [modoBusca])
+  const escolherModo = (m: ModoBusca) => { setModo(m); gravarModo(m) }
   const ref = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -97,12 +114,17 @@ export default function ProdutoAutocomplete({
     if (selecionado) { setCandidatos([]); return }
     if (busca.trim().length < minChars) { setCandidatos([]); setBuscando(false); return }
     setBuscando(true)
+    // não-RPC (PostgREST .or): tira %,(), p/ não quebrar o filtro. RPC: parâmetros são seguros e o backend ESCAPA
+    // o termo no regex do "exato" — só tiramos o curinga % do LIKE do "contendo"; ( ) . + passam (critério Jordana).
     const t = busca.trim().replace(/[%,()]/g, '')
+    const tRpc = busca.trim().replace(/%/g, '')
     const handle = window.setTimeout(async () => {
       try {
         // #oficina: caminho por RPC (v2 — acento + descrição + preço de venda). Mapeia o jsonb no mesmo shape.
         if (rpcBusca) {
-          const { data } = await supabase.rpc(rpcBusca, { p_company_id: companyId, p_termo: t })
+          const args: Record<string, unknown> = { p_company_id: companyId, p_termo: tRpc }
+          if (modoBusca) args.p_modo = modo   // seletor Contendo/Exato (pedido Jordana)
+          const { data } = await supabase.rpc(rpcBusca, args)
           const arr = (Array.isArray(data) ? data : []) as ProdutoSelecionado[]
           setCandidatos(arr.slice(0, 50))
           return
@@ -131,7 +153,7 @@ export default function ProdutoAutocomplete({
       }
     }, 250)
     return () => window.clearTimeout(handle)
-  }, [busca, selecionado, companyId, rpcBusca, minChars, contexto])
+  }, [busca, selecionado, companyId, rpcBusca, minChars, contexto, modoBusca, modo])
 
   if (selecionado) {
     return (
@@ -169,6 +191,31 @@ export default function ProdutoAutocomplete({
 
   return (
     <div style={{ position: 'relative' }}>
+      {/* #oficina (pedido Jordana): seletor Contendo/Exato · lembrado por usuário */}
+      {modoBusca && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: ESPRESSO_M, fontWeight: 600 }}>
+            Busca<AjudaCampo chave="oficina.busca.modo" rota={rotaAjuda} />
+          </span>
+          <div role="group" aria-label="Tipo de busca" style={{ display: 'inline-flex', border: `1px solid ${colorBorder}`, borderRadius: 8, overflow: 'hidden' }}>
+            {(['contendo', 'exato'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => escolherModo(m)}
+                data-testid={`${testId}-modo-${m}`}
+                aria-pressed={modo === m}
+                style={{
+                  border: 'none', cursor: 'pointer', padding: '6px 12px', minHeight: 36, fontSize: 12, fontWeight: 600,
+                  background: modo === m ? colorAccent : '#fff', color: modo === m ? '#fff' : ESPRESSO,
+                }}
+              >
+                {m === 'contendo' ? 'Contendo' : 'Exato'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <input
         ref={ref}
         type="text"
