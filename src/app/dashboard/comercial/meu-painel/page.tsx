@@ -467,7 +467,9 @@ export default function MeuPainelV6() {
                   <AjudaCampo chave="com.painel.datas" rota={ROTA} />
                 </span>
               )}
-              {/* Vendedores — multi-seleção (CEO 13/11): marcar vários, com Marcar/Desmarcar todos. */}
+              {/* Vendedores — multi-seleção (CEO 13/11). Escondido quando o vendedor tem um único código (nada a escolher);
+                  supervisor com equipe continua vendo o seletor com a equipe dele. */}
+              {!(base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1) && (
               <span style={{ ...pill, position: 'relative' }}>
                 Vendedores:
                 {(() => {
@@ -509,6 +511,7 @@ export default function MeuPainelV6() {
                 })()}
                 <AjudaCampo chave="com.painel.equipe" rota={ROTA} />
               </span>
+              )}
               <span style={pill}>
                 Linha:
                 <select aria-label="Linha" value={String(estado?.lin ?? 'todas')} onChange={(e) => setLin(e.target.value === 'todas' ? 'todas' : Number(e.target.value))} style={selCompact} disabled={!base}>
@@ -555,7 +558,7 @@ export default function MeuPainelV6() {
 
         {/* Abas na mesma barra, logo abaixo, altura menor; rolam de lado no celular. */}
         <nav aria-label="Abas" style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
-          {ABAS.map((a) => (
+          {ABAS.filter((a) => !(a.k === 'vendedores' && base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1)).map((a) => (
             <button key={a.k} type="button" onClick={() => setAba(a.k)} aria-current={aba === a.k ? 'page' : undefined}
               style={{ flex: '0 0 auto', padding: '6px 10px', minHeight: 34, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
                 borderBottom: `2px solid ${aba === a.k ? C.gold : 'transparent'}`, color: aba === a.k ? C.esp : C.m, fontWeight: aba === a.k ? 700 : 500, whiteSpace: 'nowrap' }}>
@@ -572,7 +575,10 @@ export default function MeuPainelV6() {
       )}
 
       {aba === 'geral' && (<>
-      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Como a {nomeEmpresa} está vendendo</h2>
+      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>{base?.modo === 'vendedor' ? 'Como você está vendendo' : `Como a ${nomeEmpresa} está vendendo`}</h2>
+      {base?.modo === 'vendedor' && (base?.ven?.length ?? 0) === 1 && base?.ven?.[0] && (
+        <div style={{ fontSize: 13, color: C.m, margin: '-4px 0 10px' }}>Vendedor: <strong style={{ color: C.esp }}>{base.ven[0][1] || base.ven[0][0]}</strong>{base.ven[0][0] ? ` (${base.ven[0][0]})` : ''}</div>
+      )}
 
       {modelo && semVendas && (
         <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: '36px 24px', textAlign: 'center', color: C.m }}>
@@ -640,7 +646,7 @@ export default function MeuPainelV6() {
             {/* Do que vive a empresa: donut com alternância faturamento/volume */}
             <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Do que vive a {nomeEmpresa}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{base?.modo === 'vendedor' ? 'Do que vivem as suas vendas' : `Do que vive a ${nomeEmpresa}`}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
                 {vendePorPeso && (
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(['val', 'kg'] as const).map((m) => (
