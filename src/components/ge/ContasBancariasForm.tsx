@@ -1,6 +1,10 @@
 'use client'
 
 import { useState } from 'react'
+import {
+  Landmark, PiggyBank, Wallet, ArrowLeftRight, CreditCard, TrendingUp, Lock, X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
@@ -9,15 +13,18 @@ import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 // RD-95: chaves ge.contas_bancarias.form.* cadastradas na rota canônica (o formulário abre dentro dela).
 const ROTA_AJUDA = '/dashboard/cadastros/contas-bancarias'
 
-const TIPOS = [
-  { value: 'corrente', label: 'Conta Corrente', icone: '🏦' },
-  { value: 'poupanca', label: 'Poupança', icone: '🐷' },
-  { value: 'caixinha', label: 'Caixinha / Cofre', icone: '💰' },
-  { value: 'permuta', label: 'Permuta', icone: '🔄' },
-  { value: 'cartao', label: 'Cartão de Crédito', icone: '💳' },
-  { value: 'investimento', label: 'Investimento', icone: '📈' },
+// RD-106: ícone lucide, nunca emoji.
+const TIPOS: { value: string; label: string; Icone: LucideIcon }[] = [
+  { value: 'corrente', label: 'Conta Corrente', Icone: Landmark },
+  { value: 'poupanca', label: 'Poupança', Icone: PiggyBank },
+  { value: 'caixinha', label: 'Caixinha / Cofre', Icone: Wallet },
+  { value: 'permuta', label: 'Permuta', Icone: ArrowLeftRight },
+  { value: 'cartao', label: 'Cartão de Crédito', Icone: CreditCard },
+  { value: 'investimento', label: 'Investimento', Icone: TrendingUp },
 ]
 
+// Paleta do seletor "Cor identificadora" — valor escolhido pelo usuário (DADO da conta, não cromo da tela);
+// precisa de cores variadas e distinguíveis, por isso fica fora da tokenização de RD-106.
 const CORES_SUGERIDAS = ['#3D2314', '#C8941A', '#3B6D11', '#A32D2D', '#854F0B', '#3B82F6', '#8B5CF6', '#EC4899']
 
 // Schema real: erp_banco_contas usa `tipo_conta` (não `tipo`) e NÃO tem
@@ -57,11 +64,11 @@ interface Props {
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '8px 12px',
-  border: '0.5px solid rgba(61,35,20,0.25)',
-  borderRadius: 6,
-  fontSize: 13,
-  color: '#3D2314',
-  background: '#FFFFFF',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 25%, transparent)',
+  borderRadius: 'var(--ps-raio-campo, 8px)',
+  fontSize: 'var(--ps-fs-sm, 14px)',
+  color: 'var(--ps-texto, #2A1E16)',
+  background: 'var(--ps-superficie, #FFFFFF)',
   boxSizing: 'border-box',
 }
 
@@ -157,7 +164,7 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(61,35,20,0.5)',
+        background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -168,8 +175,8 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
       {/* Clicar fora NÃO fecha (evita perder o que foi digitado). Só X / Cancelar fecham. */}
       <div
         style={{
-          background: '#FAF7F2',
-          borderRadius: 12,
+          background: 'var(--ps-fundo, #FFFFFF)',
+          borderRadius: 'var(--ps-raio-cartao, 12px)',
           maxWidth: 580,
           width: '100%',
           maxHeight: '90vh',
@@ -178,35 +185,35 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
       >
         <div
           style={{
-            background: '#3D2314',
-            color: '#FAF7F2',
+            background: 'var(--ps-estrutura, #3D2314)',
+            color: 'var(--ps-superficie, #FFFFFF)',
             padding: '16px 20px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderTopLeftRadius: 12,
-            borderTopRightRadius: 12,
+            borderTopLeftRadius: 'var(--ps-raio-cartao, 12px)',
+            borderTopRightRadius: 'var(--ps-raio-cartao, 12px)',
             position: 'sticky',
             top: 0,
             zIndex: 1,
           }}
         >
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
+          <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600 }}>
             {conta?.id ? 'Editar' : 'Nova'} conta bancária
           </h2>
           <button
             type="button"
             onClick={tentarFechar}
             aria-label="Fechar"
-            style={{ background: 'transparent', color: '#FAF7F2', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}
+            style={{ background: 'transparent', color: 'var(--ps-superficie, #FFFFFF)', border: 'none', cursor: 'pointer', lineHeight: 1, display: 'inline-flex', padding: 0 }}
           >
-            ×
+            <X size={22} strokeWidth={1.75} aria-hidden />
           </button>
         </div>
 
         <div style={{ padding: 24 }}>
           {erro && (
-            <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>
+            <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho, #F87171) 14%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-vermelho, #F87171)', padding: '10px 14px', borderRadius: 'var(--ps-raio-campo, 8px)', marginBottom: 16, fontSize: 'var(--ps-fs-sm, 14px)' }}>
               {erro}
             </div>
           )}
@@ -219,18 +226,19 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 6 }}>
               {TIPOS.map((t) => {
                 const ativo = tipoConta === t.value
+                const TipoIcone = t.Icone
                 return (
                   <button
                     key={t.value}
                     type="button"
                     onClick={() => setTipoConta(t.value)}
                     style={{
-                      background: ativo ? '#3D2314' : '#FFFFFF',
-                      color: ativo ? '#FAF7F2' : '#3D2314',
-                      border: `0.5px solid ${ativo ? '#3D2314' : 'rgba(61,35,20,0.15)'}`,
+                      background: ativo ? 'var(--ps-estrutura, #3D2314)' : 'var(--ps-superficie, #FFFFFF)',
+                      color: ativo ? 'var(--ps-superficie, #FFFFFF)' : 'var(--ps-texto, #2A1E16)',
+                      border: `0.5px solid ${ativo ? 'var(--ps-estrutura, #3D2314)' : 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 15%, transparent)'}`,
                       padding: '10px 8px',
-                      borderRadius: 6,
-                      fontSize: 11,
+                      borderRadius: 'var(--ps-raio-botao, 8px)',
+                      fontSize: 'var(--ps-fs-xs, 12px)',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
@@ -238,7 +246,7 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
                       gap: 4,
                     }}
                   >
-                    <span style={{ fontSize: 18 }} aria-hidden>{t.icone}</span>
+                    <TipoIcone size={18} strokeWidth={1.75} aria-hidden />
                     <span>{t.label}</span>
                   </button>
                 )
@@ -273,9 +281,9 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
           </Campo>
 
           {ehCartao && (
-            <div style={{ background: 'rgba(59,109,17,0.05)', border: '0.5px solid rgba(59,109,17,0.25)', borderRadius: 8, padding: 14, marginBottom: 14 }}>
-              <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginBottom: 12 }}>
-                💳 Cartão de crédito
+            <div style={{ background: 'color-mix(in srgb, var(--ps-verde, #34D399) 8%, var(--ps-superficie, #FFFFFF))', border: '0.5px solid color-mix(in srgb, var(--ps-verde, #34D399) 30%, transparent)', borderRadius: 'var(--ps-raio-campo, 8px)', padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <CreditCard size={14} strokeWidth={1.75} aria-hidden /> Cartão de crédito
               </div>
 
               <Campo ajuda="ge.contas_bancarias.form.cc_vinculada" label="Conta corrente vinculada" hint="A fatura deste cartão debita desta conta">
@@ -288,7 +296,7 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
                   ))}
                 </select>
                 {contasCorrentes.length === 0 && (
-                  <div style={{ fontSize: 11, color: '#854F0B', marginTop: 4 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', marginTop: 4 }}>
                     Cadastre uma conta corrente primeiro pra poder vincular.
                   </div>
                 )}
@@ -330,8 +338,8 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
                   maxLength={4}
                   style={{ ...inputStyle, maxWidth: 120, letterSpacing: 2, fontFamily: 'ui-monospace, monospace' }}
                 />
-                <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)', marginTop: 4 }}>
-                  🔒 Por segurança, o sistema guarda só os 4 últimos dígitos — nunca o número completo.
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Lock size={12} strokeWidth={1.75} aria-hidden /> Por segurança, o sistema guarda só os 4 últimos dígitos — nunca o número completo.
                 </div>
               </Campo>
             </div>
@@ -348,10 +356,10 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
                   style={{
                     width: 28,
                     height: 28,
-                    borderRadius: 6,
+                    borderRadius: 'var(--ps-raio-botao, 8px)',
                     background: c,
                     cursor: 'pointer',
-                    border: cor === c ? '2px solid #3D2314' : '0.5px solid rgba(61,35,20,0.15)',
+                    border: cor === c ? '2px solid var(--ps-estrutura, #3D2314)' : '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 15%, transparent)',
                   }}
                   title={c}
                 />
@@ -359,41 +367,41 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
             </div>
           </Campo>
 
-          <div style={{ background: 'rgba(200,148,26,0.08)', border: '0.5px solid rgba(200,148,26,0.3)', borderRadius: 8, padding: 14, marginTop: 8 }}>
+          <div style={{ background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 8%, var(--ps-superficie, #FFFFFF))', border: '0.5px solid color-mix(in srgb, var(--ps-destaque, #C8941A) 30%, transparent)', borderRadius: 'var(--ps-raio-campo, 8px)', padding: 14, marginTop: 8 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-              <input type="checkbox" checked={somaNoSaldo} onChange={(e) => setSomaNoSaldo(e.target.checked)} style={{ width: 18, height: 18, accentColor: '#C8941A' }} />
+              <input type="checkbox" checked={somaNoSaldo} onChange={(e) => setSomaNoSaldo(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ps-destaque, #C8941A)' }} />
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center' }}>Somar no saldo consolidado<AjudaCampo chave="ge.contas_bancarias.form.soma_saldo" rota={ROTA_AJUDA} /></div>
-                <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>
+                <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', display: 'flex', alignItems: 'center' }}>Somar no saldo consolidado<AjudaCampo chave="ge.contas_bancarias.form.soma_saldo" rota={ROTA_AJUDA} /></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>
                   Marque para contas operacionais. Desmarque para cartões de crédito ou investimentos que você quer ver separado.
                 </div>
               </div>
             </label>
           </div>
 
-          <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.15)', borderRadius: 8, padding: 14, marginTop: 8 }}>
-            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginBottom: 10 }}>
+          <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 15%, transparent)', borderRadius: 'var(--ps-raio-campo, 8px)', padding: 14, marginTop: 8 }}>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginBottom: 10 }}>
               Onde considerar esta conta
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', padding: '6px 0' }}>
-              <input type="checkbox" checked={incluirResumo} onChange={(e) => setIncluirResumo(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#C8941A' }} />
+              <input type="checkbox" checked={incluirResumo} onChange={(e) => setIncluirResumo(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--ps-destaque, #C8941A)' }} />
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center' }}>Incluir no Resumo<AjudaCampo chave="ge.contas_bancarias.form.incluir_resumo" rota={ROTA_AJUDA} /></div>
-                <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>Aparece no saldo total do hub</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', display: 'flex', alignItems: 'center' }}>Incluir no Resumo<AjudaCampo chave="ge.contas_bancarias.form.incluir_resumo" rota={ROTA_AJUDA} /></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>Aparece no saldo total do hub</div>
               </div>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', padding: '6px 0' }}>
-              <input type="checkbox" checked={incluirFluxo} onChange={(e) => setIncluirFluxo(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#C8941A' }} />
+              <input type="checkbox" checked={incluirFluxo} onChange={(e) => setIncluirFluxo(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--ps-destaque, #C8941A)' }} />
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center' }}>Incluir no Fluxo de Caixa<AjudaCampo chave="ge.contas_bancarias.form.incluir_fluxo" rota={ROTA_AJUDA} /></div>
-                <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>Movimentos somam na visão diária</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', display: 'flex', alignItems: 'center' }}>Incluir no Fluxo de Caixa<AjudaCampo chave="ge.contas_bancarias.form.incluir_fluxo" rota={ROTA_AJUDA} /></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>Movimentos somam na visão diária</div>
               </div>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', padding: '6px 0' }}>
-              <input type="checkbox" checked={incluirOrcamento} onChange={(e) => setIncluirOrcamento(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#C8941A' }} />
+              <input type="checkbox" checked={incluirOrcamento} onChange={(e) => setIncluirOrcamento(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--ps-destaque, #C8941A)' }} />
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center' }}>Incluir no Orçamento<AjudaCampo chave="ge.contas_bancarias.form.incluir_orcamento" rota={ROTA_AJUDA} /></div>
-                <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>Lançamentos entram no Budget Anual</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', display: 'flex', alignItems: 'center' }}>Incluir no Orçamento<AjudaCampo chave="ge.contas_bancarias.form.incluir_orcamento" rota={ROTA_AJUDA} /></div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)' }}>Lançamentos entram no Budget Anual</div>
               </div>
             </label>
           </div>
@@ -403,7 +411,7 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
               type="button"
               onClick={tentarFechar}
               disabled={salvando}
-              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}
+              style={{ background: 'transparent', color: 'var(--ps-texto, #2A1E16)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 25%, transparent)', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}
             >
               Cancelar
             </button>
@@ -411,7 +419,7 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
               type="button"
               onClick={handleSalvar}
               disabled={salvando}
-              style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}
+              style={{ background: 'var(--ps-destaque, #C8941A)', color: 'var(--ps-estrutura, #3D2314)', border: 'none', padding: '10px 24px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}
             >
               {salvando ? 'Salvando...' : conta?.id ? 'Salvar alterações' : 'Cadastrar conta'}
             </button>
@@ -425,12 +433,12 @@ export default function ContasBancariasForm({ companyId, conta, contas = [], onC
 function Campo({ label, hint, ajuda, children }: { label: string; hint?: string; ajuda?: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
+      <label style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
         {label}
         {ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}
       </label>
       {children}
-      {hint && <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)', marginTop: 4 }}>{hint}</div>}
+      {hint && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', marginTop: 4 }}>{hint}</div>}
     </div>
   )
 }

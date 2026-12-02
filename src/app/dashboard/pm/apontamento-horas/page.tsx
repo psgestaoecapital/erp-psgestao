@@ -16,6 +16,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import Modal from '@/components/ui/Modal'
 
 // Tokens do padrão de tela (RD-106): publicados pelo ThemeApplier como variáveis CSS --ps-*.
 const ESTRUT = 'var(--ps-texto)'; const SURF = 'var(--ps-superficie)'; const DOURADO = 'var(--ps-destaque)'
@@ -60,6 +61,8 @@ export default function ApontamentoHorasPage() {
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
   const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
+  const [excluirAlvo, setExcluirAlvo] = useState<Linha | null>(null)
   // mapa id→job p/ a tabela resolver o nome mesmo quando o job não está na lista do seletor (corte de 1000 do PostgREST)
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
@@ -151,6 +154,26 @@ export default function ApontamentoHorasPage() {
     return Array.from(m.values()).sort((a, b) => b.horas - a.horas)
   }, [linhasVis, jobMap])
 
+  // Confiança das horas (fatia D · relógio automático): quanto das horas à vista foi MEDIDO/CONFIRMADO pelo
+  // sistema × digitado à mão. Usa a MESMA base dos totais (linhasVis), então o resumo é honesto com o que está
+  // na tela (RD-38). "Firme" = origem sistema/conector/confirmada; manual fica à parte — os painéis de custo e
+  // produtividade usam essa procedência para sinalizar o quanto confiar na margem.
+  const porOrigem = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of linhasVis) {
+      const o = l.origem ?? 'manual'
+      m.set(o, (m.get(o) ?? 0) + Number(l.horas ?? 0))
+    }
+    const ordem = ['sistema', 'conector', 'confirmada', 'manual']
+    const itens = Array.from(m.entries())
+      .map(([origem, horas]) => ({ origem, horas }))
+      .sort((a, b) => ordem.indexOf(a.origem) - ordem.indexOf(b.origem))
+    const total = itens.reduce((s, i) => s + i.horas, 0)
+    const firme = itens.filter((i) => i.origem !== 'manual').reduce((s, i) => s + i.horas, 0)
+    const pctFirme = total > 0 ? (firme / total) * 100 : 0
+    return { itens, total, pctFirme }
+  }, [linhasVis])
+
   // Fechar o dia (fatia C write): só o que o sistema inferiu e a pessoa ainda não lançou entra como confirmado.
   const aConfirmar = useMemo(() => {
     const js = (fechamento?.jobs ?? []).filter((j) => !j.ja_lancado && Number(j.horas_sugerida ?? 0) > 0)
@@ -208,15 +231,16 @@ export default function ApontamentoHorasPage() {
   }
 
   // Excluir um lançamento errado (RD-98 p4): soft-delete rastreável no servidor (excluido_em + quem + audit_log).
-  async function excluir(l: Linha) {
-    if (!empresa || busy) return
-    const h = Number(l.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
-    if (!window.confirm(`Excluir o lançamento de ${h}h? A exclusão fica registrada (quem e quando).`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluir().
+  function excluir(l: Linha) { if (!busy) setExcluirAlvo(l) }
+  async function confirmarExcluir() {
+    const l = excluirAlvo
+    if (!empresa || !l || busy) return
     setBusy(true)
     const { error } = await supabase.rpc('fn_pm_timesheet_excluir', { p_company_id: empresa, p_id: l.id })
     setBusy(false)
     if (error) { setToast(erroAmigavel(error, 'Não foi possível excluir o lançamento. Tente de novo.')); return }
-    setToast('Lançamento EXCLUÍDO'); void carregar()
+    setExcluirAlvo(null); setToast('Lançamento EXCLUÍDO'); void carregar()
   }
 
   const elapsed = rodando != null ? Math.floor((Date.now() - rodando) / 1000) : 0
@@ -377,6 +401,34 @@ export default function ApontamentoHorasPage() {
             </div>
           </section>
         )}
+        {/* Confiança das horas (fatia D): resumo da procedência das horas à vista, com a parte firme (medida/confirmada
+            pelo sistema) × manual — para saber o quanto confiar no custo/produtividade antes de ler a margem. */}
+        {!loading && porOrigem.total > 0 && (
+          <section data-testid="apont-confianca-horas" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Confiança das horas (nestes lançamentos)</span>
+              <AjudaCampo chave="pm.apontamento.confianca_horas" />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <span data-testid="apont-confianca-pct" style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: porOrigem.pctFirme >= 50 ? GREEN : ESTRUT, fontVariantNumeric: 'tabular-nums' }}>{porOrigem.pctFirme.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%</span>
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>das horas foram medidas ou confirmadas pelo sistema</span>
+            </div>
+            <div aria-hidden style={{ height: 8, borderRadius: 999, background: BORDA, overflow: 'hidden', marginBottom: 10 }}>
+              <div style={{ width: `${Math.min(100, Math.max(0, porOrigem.pctFirme))}%`, height: '100%', background: GREEN }} />
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {porOrigem.itens.map((g) => (
+                <div key={g.origem} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                  <span style={{ color: ESTRUT }}>{origemLabel(g.origem)}</span>
+                  <span style={{ display: 'flex', gap: 12, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    <b>{g.horas.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</b>
+                    <span style={{ color: TEXTM, width: 48, textAlign: 'right' }}>{porOrigem.total > 0 ? ((g.horas / porOrigem.total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '0'}%</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {/* Honestidade do dado (RD-98): só horas vinculadas a um job entram na margem do job. */}
         {!loading && linhas.length > 0 && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 8 }}>
@@ -427,6 +479,22 @@ export default function ApontamentoHorasPage() {
               </table>
             </div>
           )}
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir o lançamento de ${Number(excluirAlvo?.horas ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h?`}
+        subtitle="A exclusão fica registrada (quem e quando)."
+        footer={<>
+          <button type="button" disabled={busy} onClick={() => setExcluirAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" disabled={busy} onClick={() => void confirmarExcluir()} data-testid="apont-excluir-confirmar"
+            style={{ border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir lançamento</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          O lançamento sai da lista de horas. A ação fica no histórico de auditoria e pode ser recuperada pelo suporte.
+        </p>
+      </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
   )
@@ -443,10 +511,10 @@ function Th({ children }: { children?: React.ReactNode }) { return <th style={{ 
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESTRUT, ...style }}>{children}</td> }
 const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)', minHeight: 40, background: SURF, color: ESTRUT }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs)', color: TEXTM }
-const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnStop: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: RED, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESTRUT, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', minHeight: 40 }
 const btnDel: CSSProperties = { border: `1px solid ${BORDA}`, color: RED, background: SURF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 60 }
 // "?" (RD-95) nas colunas da tabela: rótulo + AjudaCampo lado a lado no cabeçalho.
 const THWRAP: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }

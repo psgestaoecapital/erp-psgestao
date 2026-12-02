@@ -34,10 +34,10 @@ type Lanc = { id: string; contrato_id: string; cliente_id: string | null; compet
 
 // Selo de etapa por semáforo FIXO (fg = token; fundo = tinta suave rgba). Lançada = dourado (marca), demais = semáforo.
 const ST: Record<string, { rot: string; fg: string; bg: string }> = {
-  lancada: { rot: 'Lançada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  enviada: { rot: 'Enviada', fg: AMARELO, bg: 'rgba(200,148,26,0.12)' },
-  paga: { rot: 'Paga', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  lancada: { rot: 'Lançada', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  enviada: { rot: 'Enviada', fg: AMARELO, bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
+  paga: { rot: 'Paga', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
 
 export default function CobrancaPage() {
@@ -251,9 +251,9 @@ export default function CobrancaPage() {
 
 const card: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: '14px 16px' }
 // Selo de status em pílula — fg = token de semáforo/marca, fundo = tinta suave rgba (nunca hex solto).
-const chipStyle = (s: { fg: string; bg: string } | null): CSSProperties => ({ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s ? s.fg : TEXTM, background: s ? s.bg : 'rgba(107,93,80,0.10)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
-function btn(cor: string, texto = 'white'): CSSProperties { return { background: cor, color: texto, border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
+const chipStyle = (s: { fg: string; bg: string } | null): CSSProperties => ({ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s ? s.fg : TEXTM, background: s ? s.bg : 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
+function btn(cor: string, texto = 'var(--ps-contraste, var(--ps-fundo))'): CSSProperties { return { background: cor, color: texto, border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
 function btnGhost(cor: string): CSSProperties { return { background: SUPERF, color: cor, border: `1px solid ${cor}`, borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70 }
-const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 'var(--ps-space-5, 24px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)', boxShadow: 'var(--ps-sombra, 0 10px 30px rgba(42,30,22,0.18))' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 80 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70 }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 'var(--ps-space-5, 24px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)', boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 80 }

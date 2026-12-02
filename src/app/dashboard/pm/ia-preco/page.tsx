@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 
@@ -45,6 +46,8 @@ export default function IaPrecoPage() {
   const [calculando, setCalculando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
+  const [excluirAlvo, setExcluirAlvo] = useState<Margem | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -94,14 +97,16 @@ export default function IaPrecoPage() {
     setSalvando(false)
   }, [empresa, servicoSel, margemInput, carregar])
 
-  const excluirMargem = useCallback(async (m: Margem) => {
-    if (!empresa) return
-    if (!window.confirm(`Excluir a margem-alvo de "${m.servico_nome}"? A tela volta a usar a margem geral ou o padrão.`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluirMargem().
+  const excluirMargem = useCallback((m: Margem) => { setExcluirAlvo(m) }, [])
+  const confirmarExcluirMargem = useCallback(async () => {
+    const m = excluirAlvo
+    if (!empresa || !m) return
     const { data, error } = await supabase.rpc('fn_pm_margem_alvo_excluir', { p_id: m.id })
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || !r?.ok) { setMsg({ tipo: 'erro', texto: error ? erroAmigavel(error, 'Não foi possível excluir a margem-alvo. Tente de novo.') : codigoAmigavel(r?.erro, 'Não foi possível excluir a margem-alvo. Tente de novo.') }) }
-    else { setMsg({ tipo: 'ok', texto: 'Margem-alvo excluída.' }); await carregar() }
-  }, [empresa, carregar])
+    else { setExcluirAlvo(null); setMsg({ tipo: 'ok', texto: 'Margem-alvo excluída.' }); await carregar() }
+  }, [empresa, excluirAlvo, carregar])
 
   const usarNaProposta = useCallback(() => {
     if (!resultado?.preco_sugerido) return
@@ -140,7 +145,7 @@ export default function IaPrecoPage() {
                 style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
             </label>
             <button type="button" onClick={() => void sugerir()} disabled={calculando} data-testid="iapreco-sugerir"
-              style={{ background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
+              style={{ background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
               {calculando ? 'Calculando…' : 'Sugerir preço'}
             </button>
           </div>
@@ -203,7 +208,7 @@ export default function IaPrecoPage() {
                   style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
               </label>
               <button type="button" onClick={() => void salvarMargem()} disabled={salvando} data-testid="iapreco-salvar-margem"
-                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
+                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? 'Salvando…' : margemEmEdicao ? 'Salvar alteração' : (servicoSel ? 'Incluir margem do serviço' : 'Incluir margem geral')}<AjudaCampo chave="pm.ia_preco.margem_alvo_salvar" />
               </button>
               {margemEmEdicao && (
@@ -237,6 +242,22 @@ export default function IaPrecoPage() {
               </div>
             )}
         </section>
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a margem-alvo de "${excluirAlvo?.servico_nome ?? ''}"?`}
+        subtitle="A tela volta a usar a margem geral ou o padrão."
+        footer={<>
+          <button type="button" onClick={() => setExcluirAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" onClick={() => void confirmarExcluirMargem()} data-testid="iapreco-excluir-confirmar"
+            style={{ border: 'none', background: RED, color: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir margem-alvo</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          Esta margem-alvo deixa de valer. Você pode incluí-la de novo depois, a qualquer momento.
+        </p>
+      </Modal>
     </PaginaPremium>
   )
 }

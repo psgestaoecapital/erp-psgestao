@@ -41,7 +41,7 @@ export function FormularioLateral({ aberto, aoFechar, titulo, subtitulo, ajudaCh
       <div
         onClick={aoFechar}
         aria-hidden
-        style={{ position: 'absolute', inset: 0, background: 'rgba(42,30,22,0.35)' }}
+        style={{ position: 'absolute', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 35%, transparent)' }}
       />
       <aside
         style={{
@@ -51,10 +51,10 @@ export function FormularioLateral({ aberto, aoFechar, titulo, subtitulo, ajudaCh
           maxWidth: 'var(--ps-formulario-max, 720px)',
           background: 'var(--ps-superficie, #FFFFFF)',
           color: 'var(--ps-texto, #2A1E16)',
-          boxShadow: '-8px 0 24px rgba(42,30,22,0.12)',
+          boxShadow: '-8px 0 24px color-mix(in srgb, var(--ps-texto, #2A1E16) 12%, transparent)',
           display: 'flex',
           flexDirection: 'column',
-          fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans")',
+          fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif',
         }}
       >
         <header
@@ -66,7 +66,7 @@ export function FormularioLateral({ aberto, aoFechar, titulo, subtitulo, ajudaCh
               <h2
                 className="truncate"
                 style={{
-                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans")',
+                  fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
                   fontSize: 'var(--ps-fs-lg, 20px)',
                   fontWeight: 600,
                   margin: 0,
