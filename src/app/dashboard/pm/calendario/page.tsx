@@ -22,7 +22,7 @@ import {
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
 } from "@/lib/pm/social";
 
-type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null; link_publicado: string | null };
+type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null; link_publicado?: string | null };
 type Visao = "semana" | "mes";
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
@@ -75,7 +75,10 @@ export default function CalendarioPage() {
     if (!empresa || !dias.length) { setLoading(false); return; }
     setLoading(true);
     const { de, ate } = intervaloISO(dias[0], dias[dias.length - 1]);
-    let q = supabase.from("agency_posts").select("id, planejamento_id, cliente_id, assunto, publicar_em, redes, servico_id, status, job_id, link_publicado")
+    // select("*") (não lista link_publicado explicitamente): a coluna é aditiva da #7263 e pode ainda não
+    // existir na main quando este front publica. Com "*" o PostgREST nunca devolve 400 por coluna ausente
+    // (independe da ordem de merge, igual à #7274); link_publicado é lido de forma opcional abaixo.
+    let q = supabase.from("agency_posts").select("*")
       .eq("company_id", empresa).is("excluido_em", null).gte("publicar_em", de).lt("publicar_em", ate).order("publicar_em");
     if (cliente) q = q.eq("cliente_id", cliente);
     if (status) q = q.eq("status", status);
