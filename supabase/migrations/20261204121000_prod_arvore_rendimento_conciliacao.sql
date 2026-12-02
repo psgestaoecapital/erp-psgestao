@@ -138,7 +138,7 @@ GRANT EXECUTE ON FUNCTION public.fn_prod_rendimento_teste_salvar(uuid,uuid,uuid,
 
 -- 5) Ajuda "?" (RD-95) da montagem da árvore e da conciliação.
 INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
-SELECT v.chave, 'Rendimento', v.rotulo, v.o_que, v.para_que, v.exemplo, v.erro, v.ordem, '/dashboard/produtividade/rendimento', 'industria', 'publicado'
+SELECT v.chave, v.grupo, v.rotulo, v.o_que, v.para_que, v.exemplo, v.erro, v.ordem, '/dashboard/produtividade/rendimento', 'industria', 'publicado'
 FROM (VALUES
   ('prod.rend.montar_arvore', 'Montar árvore', 'Montar a árvore da bola',
    'Escolha a bola (origem) e o período; o sistema lista os cortes que saíram nos mesmos dias. Marque os que saem dessa bola (inclusive osso, sebo, aparas e quebra).',
@@ -155,6 +155,6 @@ FROM (VALUES
   ('prod.rend.tolerancia', 'Conciliação', 'Tolerância (p.p.)',
    'Quantos pontos percentuais de desvio entre esperado e real ainda são verdes (padrão ±3).',
    'O semáforo é só de desempenho — não bloqueia nada.', '±3 p.p.', 'Apertar demais e ver tudo vermelho por ruído normal.', 83)
-) AS v(chave, rotulo, o_que, para_que, exemplo, erro, ordem)
+) AS v(chave, grupo, rotulo, o_que, para_que, exemplo, erro, ordem)
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='erp_ajuda_campo')
 ON CONFLICT (chave) DO NOTHING;
