@@ -53,8 +53,7 @@ CREATE OR REPLACE FUNCTION public.fn_revenda_negociacao_vincular_nota(
   p_company_id uuid,
   p_nota_id uuid,
   p_tipo text,
-  p_veiculo_id uuid,
-  p_created_by uuid DEFAULT NULL
+  p_veiculo_id uuid
 ) RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -67,6 +66,10 @@ BEGIN
     RETURN NULL;  -- FASE 1: só compra e venda; os demais tipos entram na FASE 2.
   END IF;
 
+  -- Guarda de empresa (SECURITY DEFINER grava): chamador sem acesso à empresa do registro é barrado;
+  -- sem sessão (service_role, o caminho da emissão) e admin passam (fn__guarda_empresa).
+  PERFORM public.fn__guarda_empresa(p_company_id);
+
   IF p_tipo = 'venda' THEN
     SELECT id INTO v_neg FROM public.revenda_negociacao
       WHERE company_id = p_company_id AND tipo = 'venda'
@@ -75,7 +78,7 @@ BEGIN
       ORDER BY criado_em DESC LIMIT 1;
     IF v_neg IS NULL THEN
       INSERT INTO public.revenda_negociacao (company_id, tipo, status, veiculo_saida_id, created_by)
-      VALUES (p_company_id, 'venda', 'aberta', p_veiculo_id, p_created_by)
+      VALUES (p_company_id, 'venda', 'aberta', p_veiculo_id, auth.uid())
       RETURNING id INTO v_neg;
     END IF;
   ELSE  -- compra
@@ -86,7 +89,7 @@ BEGIN
       ORDER BY criado_em DESC LIMIT 1;
     IF v_neg IS NULL THEN
       INSERT INTO public.revenda_negociacao (company_id, tipo, status, veiculo_entrada_id, created_by)
-      VALUES (p_company_id, 'compra', 'aberta', p_veiculo_id, p_created_by)
+      VALUES (p_company_id, 'compra', 'aberta', p_veiculo_id, auth.uid())
       RETURNING id INTO v_neg;
     END IF;
   END IF;
@@ -99,8 +102,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.fn_revenda_negociacao_vincular_nota(uuid, uuid, text, uuid, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_revenda_negociacao_vincular_nota(uuid, uuid, text, uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_revenda_negociacao_vincular_nota(uuid, uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_revenda_negociacao_vincular_nota(uuid, uuid, text, uuid) TO authenticated, service_role;
 
 COMMENT ON TABLE public.revenda_negociacao IS 'Revenda · a Negociação (o negócio). FASE 1: fundação; compra/venda criam/vinculam automático. FASE 2: troca/consignacao/devolucao.';
 COMMENT ON COLUMN public.erp_nfe_emitidas.negociacao_id IS 'Revenda · negócio (revenda_negociacao) ao qual esta NF-e pertence. Aditivo (FASE 1).';

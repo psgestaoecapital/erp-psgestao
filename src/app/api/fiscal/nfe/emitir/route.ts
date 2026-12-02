@@ -479,13 +479,13 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // (idempotente em reemissão). Os tipos troca/consignacao/devolucao entram na FASE 2.
     if (registroId && body.vendaVeiculoId) {
       const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
-        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'venda', p_veiculo_id: body.vendaVeiculoId, p_created_by: userId,
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'venda', p_veiculo_id: body.vendaVeiculoId,
       })
       if (nErr) console.error('[nfe/emitir] negociação da venda não vinculada', registroId, nErr.message)
     }
     if (registroId && body.entradaVeiculoId) {
       const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
-        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'compra', p_veiculo_id: body.entradaVeiculoId, p_created_by: userId,
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'compra', p_veiculo_id: body.entradaVeiculoId,
       })
       if (nErr) console.error('[nfe/emitir] negociação da compra não vinculada', registroId, nErr.message)
     }
