@@ -400,11 +400,15 @@ export default function PortalClientePage() {
                 <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto-suave)' }}>
                   {consolidado.length} cliente{consolidado.length === 1 ? '' : 's'} · {totalConsol} produç{totalConsol === 1 ? 'ão' : 'ões'}
                 </span>
+                <AjudaCampo chave="pm.portal.consolidado" rota="/dashboard/pm/portal-cliente" />
               </h2>
-              <button type="button" onClick={() => setApresentacao(true)} disabled={carregando || !consolidado.length}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: (carregando || !consolidado.length) ? 'not-allowed' : 'pointer', opacity: (carregando || !consolidado.length) ? 0.5 : 1 }}>
-                <Maximize2 size={15} aria-hidden /> Modo apresentação
-              </button>
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button type="button" onClick={() => setApresentacao(true)} disabled={carregando || !consolidado.length}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: (carregando || !consolidado.length) ? 'not-allowed' : 'pointer', opacity: (carregando || !consolidado.length) ? 0.5 : 1 }}>
+                  <Maximize2 size={15} aria-hidden /> Modo apresentação
+                </button>
+                <AjudaCampo chave="pm.portal.modo_apresentacao" rota="/dashboard/pm/portal-cliente" />
+              </span>
             </div>
             {carregando ? <Esqueleto linhas={4} /> : tabelaConsol}
           </section>
