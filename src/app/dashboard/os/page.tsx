@@ -653,7 +653,7 @@ function ModalNovaOS({
 
   async function salvar(forcar = false) {
     setErroLocal(null)
-    if (!descricao.trim()) { setErroLocal('Descrição do serviço é obrigatória.'); return }
+    // #jordana · descrição do serviço é OPCIONAL (o banco usa os nomes dos serviços dos itens quando vazia)
     if (!companyIdAtiva) { setErroLocal('Selecione uma empresa antes de criar a OS.'); return }
     // Aviso (não bloqueio): já existe OS não-finalizada pra esta placa? Genérico: sem placa, pula.
     const placaTrim = placa.trim()
@@ -712,11 +712,11 @@ function ModalNovaOS({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
-            <label style={lbl}>Descrição do serviço *</label>
+            <label style={lbl}>Descrição do serviço (opcional)<AjudaCampo chave="oficina.os.descricao_servico" rota="/dashboard/os" /></label>
             <textarea
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              placeholder="Ex.: Troca de pastilhas dianteiras"
+              placeholder="Opcional · ex.: Troca de pastilhas dianteiras"
               style={{ ...inp, minHeight: 70, resize: 'vertical' }}
               data-testid="os-nova-descricao"
             />
@@ -867,7 +867,7 @@ function ModalNovaOS({
 
           <button
             onClick={() => void salvar()}
-            disabled={salvando || !descricao.trim()}
+            disabled={salvando}
             style={{
               minHeight: 48, padding: '12px 18px', borderRadius: 10,
               background: salvando || !descricao.trim() ? C.cream : C.gold,
