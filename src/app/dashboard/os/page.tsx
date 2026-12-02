@@ -576,6 +576,14 @@ function ModalNovaOS({
   const [avisoPlaca, setAvisoPlaca] = useState<{ id: string; numero: string; status?: string } | null>(null)
   // RD-41 · ramo dirige labels/campos (automotiva pede placa/veículo; retífica etc. não).
   const { config: ramo } = useOficinaRamo(companyIdAtiva)
+  // SPEC3 (163) · OS simplificada: esconde "Defeito relatado" no Nova OS. Por empresa, RLS.
+  const [osSimplificada, setOsSimplificada] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    void supabase.from('erp_oficina_parametros').select('os_campos_simplificados').eq('company_id', companyIdAtiva).maybeSingle()
+      .then(({ data }) => { if (vivo) setOsSimplificada(!!(data as { os_campos_simplificados?: boolean | null } | null)?.os_campos_simplificados) })
+    return () => { vivo = false }
+  }, [companyIdAtiva])
   // cliente
   const [busca, setBusca] = useState('')
   const [resultados, setResultados] = useState<Cliente[]>([])
@@ -881,6 +889,8 @@ function ModalNovaOS({
             </div>
           )}
 
+          {/* SPEC3 · OS simplificada (163): esconde "Defeito relatado" também no Nova OS. */}
+          {!osSimplificada && (
           <div>
             <label style={lbl}>Defeito relatado (opcional)</label>
             <textarea
@@ -890,6 +900,7 @@ function ModalNovaOS({
               style={{ ...inp, minHeight: 60, resize: 'vertical' }}
             />
           </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>

@@ -56,6 +56,8 @@ interface Parametros {
   modelo_atendimento?: 'tablet' | 'centralizado'   // #135
   modo_baixa_estoque?: 'faturamento' | 'baixar_estoque'   // #9726 · quando a baixa de estoque acontece
   trabalha_com_aprovacao?: boolean   // #ajuste3 · só centralizado: OS passa (ou não) pela aprovação do cliente
+  mecanico_por_servico?: boolean   // SPEC3 (163) · comissão rateada por serviço (mecânicos de cada item)
+  os_campos_simplificados?: boolean   // SPEC3 (163) · esconde Equipamento/Item, Problema relatado e Obs. ao cliente
 }
 
 interface DetalheCusto { categoria: string; rotulo: string; valor: number; pct?: number }
@@ -126,7 +128,7 @@ export default function TemparioPage() {
         .eq('company_id', companyIdAtiva).eq('excluida', false)
         .order('categoria', { ascending: true }).order('nome', { ascending: true }).limit(500),
       supabase.from('erp_oficina_parametros')
-        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque, trabalha_com_aprovacao')
+        .select('company_id, horas_produtivas_mes, margem_alvo_mao_obra_pct, margem_alvo_peca_pct, custo_hora_manual, modelo_atendimento, modo_baixa_estoque, trabalha_com_aprovacao, mecanico_por_servico, os_campos_simplificados')
         .eq('company_id', companyIdAtiva).maybeSingle(),
     ])
     if (e1) setErro(erroAmigavel(e1, 'Não foi possível carregar os serviços. Tente de novo.'))
@@ -135,6 +137,7 @@ export default function TemparioPage() {
       company_id: companyIdAtiva, horas_produtivas_mes: 160,
       margem_alvo_mao_obra_pct: 30, margem_alvo_peca_pct: 40, custo_hora_manual: null, modelo_atendimento: 'tablet',
       modo_baixa_estoque: 'faturamento', trabalha_com_aprovacao: true,
+      mecanico_por_servico: false, os_campos_simplificados: false,
     })
     // PASSO 2 · custo homem-hora automático dos custos reais de GE
     const { data: ch } = await supabase.rpc('fn_oficina_custo_hora', { p_company_id: companyIdAtiva })
@@ -528,6 +531,8 @@ function ModalParametros({
   const [modelo, setModelo] = useState<'tablet' | 'centralizado'>(params.modelo_atendimento === 'centralizado' ? 'centralizado' : 'tablet')
   const [modoBaixa, setModoBaixa] = useState<'faturamento' | 'baixar_estoque'>(params.modo_baixa_estoque === 'baixar_estoque' ? 'baixar_estoque' : 'faturamento')
   const [trabalhaAprov, setTrabalhaAprov] = useState<boolean>(params.trabalha_com_aprovacao !== false)   // #ajuste3
+  const [mecPorServico, setMecPorServico] = useState<boolean>(params.mecanico_por_servico === true)   // SPEC3
+  const [osSimplificada, setOsSimplificada] = useState<boolean>(params.os_campos_simplificados === true)   // SPEC3
   const [salvando, setSalvando] = useState(false)
 
   async function salvar() {
@@ -542,6 +547,8 @@ function ModalParametros({
       modelo_atendimento: modelo,
       modo_baixa_estoque: modoBaixa,
       trabalha_com_aprovacao: modelo === 'centralizado' ? trabalhaAprov : true,   // #ajuste3 · tablet é sempre com aprovação
+      mecanico_por_servico: mecPorServico,   // SPEC3
+      os_campos_simplificados: osSimplificada,   // SPEC3
       alterado_em: new Date().toISOString(),
     }, { onConflict: 'company_id' })
     setSalvando(false)
@@ -607,6 +614,33 @@ function ModalParametros({
             </div>
           </label>
         )}
+        {/* SPEC3 (pedido Jordana) · comissão por serviço + OS simplificada (por empresa, padrão Não) */}
+        <label style={{ display: 'block' }}>
+          <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>Comissão por serviço<AjudaCampo chave="oficina.param.mecanico_por_servico" /></span>
+          <select value={mecPorServico ? 'sim' : 'nao'} onChange={(e) => setMecPorServico(e.target.value === 'sim')}
+            data-testid="param-mecanico-por-servico" style={inp}>
+            <option value="nao">Não — comissão dividida igual entre os mecânicos da OS (padrão)</option>
+            <option value="sim">Sim — cada serviço tem seus mecânicos e a comissão é dividida por serviço</option>
+          </select>
+          <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>
+            {mecPorServico
+              ? 'Cada serviço da OS aceita um ou mais mecânicos; o valor do serviço é dividido igualmente entre eles no relatório Serviços por mecânico.'
+              : 'A comissão de serviços é dividida igualmente entre os mecânicos indicados na OS inteira.'}
+          </div>
+        </label>
+        <label style={{ display: 'block' }}>
+          <span style={{ ...lbl, display: 'flex', alignItems: 'center' }}>OS simplificada<AjudaCampo chave="oficina.param.os_campos_simplificados" /></span>
+          <select value={osSimplificada ? 'sim' : 'nao'} onChange={(e) => setOsSimplificada(e.target.value === 'sim')}
+            data-testid="param-os-campos-simplificados" style={inp}>
+            <option value="nao">Não — a OS mostra todos os campos (padrão)</option>
+            <option value="sim">Sim — esconde Equipamento/Item, Problema relatado e Observações ao cliente</option>
+          </select>
+          <div style={{ fontSize: 11, color: C.espressoL, marginTop: 4 }}>
+            {osSimplificada
+              ? 'A tela de OS fica mais enxuta. As Observações internas continuam. Os dados antigos continuam salvos no banco.'
+              : 'A tela de OS mostra Equipamento/Item, Problema relatado e Observações ao cliente.'}
+          </div>
+        </label>
         <button onClick={salvar} disabled={salvando} style={{
           minHeight: 48, padding: '12px 18px', borderRadius: 10, background: salvando ? C.cream : C.gold,
           color: salvando ? C.espressoL : C.white, border: 'none', fontSize: 14, fontWeight: 700, cursor: salvando ? 'not-allowed' : 'pointer',
