@@ -45,6 +45,7 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
   const [mecanico, setMecanico] = useState(mecanicoNome ?? '')
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [msgErro, setMsgErro] = useState(false)   // cor do aviso (sem emoji · gate de ícones premium)
   const [solicitarAberto, setSolicitarAberto] = useState(false)
   // SPEC4 · conferência de execução (modelo tablet, só onde o parâmetro está ligado)
   const [exigeConf, setExigeConf] = useState(false)
@@ -88,8 +89,8 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
     const { data, error } = await supabase.rpc('fn_oficina_peca_marcar_trocada', { p_company_id: companyId, p_solicitacao_id: pc.id })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setMsg('❌ ' + (error?.message || j?.erro || 'falha')); return }
-    setMsg('✅ Peça marcada como trocada.'); void carregar()
+    if (error || !j?.ok) { setMsg(error?.message || j?.erro || 'falha'); setMsgErro(true); return }
+    setMsg('Peça marcada como trocada.'); setMsgErro(false); void carregar()
   }
 
   const iniciar = async (it: ItemAp) => {
@@ -99,7 +100,7 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
     })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + (error?.message || j?.erro)); return }
+    if (error || j?.ok === false) { setMsg((error?.message || j?.erro) ?? 'falha'); setMsgErro(true); return }
     void carregar()
   }
   const concluir = async (it: ItemAp) => {
@@ -110,8 +111,8 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
     })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string; tempo_real_h?: number } | null
-    if (error || j?.ok === false) { setMsg('❌ ' + (error?.message || j?.erro)); return }
-    setMsg(`✅ ${fmtH(j?.tempo_real_h)} registradas.`); void carregar()
+    if (error || j?.ok === false) { setMsg((error?.message || j?.erro) ?? 'falha'); setMsgErro(true); return }
+    setMsg(`${fmtH(j?.tempo_real_h)} registradas.`); setMsgErro(false); void carregar()
   }
 
   // SPEC4 · conferência: marcar/desmarcar feito, marcar pronta, liberar com justificativa (master)
@@ -120,7 +121,7 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
     const { data, error } = await supabase.rpc('fn_oficina_item_marcar_feito', { p_company_id: companyId, p_os_id: osId, p_item_id: it.id, p_mecanico_nome: mecanico || null })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setMsg('❌ ' + (error ? erroAmigavel(error) : j?.erro ?? 'falha')); return }
+    if (error || !j?.ok) { setMsg(error ? erroAmigavel(error) : j?.erro ?? 'falha'); setMsgErro(true); return }
     void carregar()
   }
   const desmarcarFeito = async (it: ItemConf) => {
@@ -128,23 +129,23 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
     const { data, error } = await supabase.rpc('fn_oficina_item_desmarcar_feito', { p_company_id: companyId, p_os_id: osId, p_item_id: it.id })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setMsg('❌ ' + (error ? erroAmigavel(error) : j?.erro ?? 'falha')); return }
+    if (error || !j?.ok) { setMsg(error ? erroAmigavel(error) : j?.erro ?? 'falha'); setMsgErro(true); return }
     void carregar()
   }
   const marcarPronta = async () => {
     setBusy('__pronta__')
     const { error } = await supabase.from('erp_os').update({ status: 'pronta', updated_at: new Date().toISOString() }).eq('id', osId).eq('company_id', companyId)
     setBusy(null)
-    if (error) { setMsg('❌ ' + erroAmigavel(error)); return }   // trava do banco chega clara (RD-74)
-    setMsg('✅ OS marcada como pronta.'); onAtualizou?.(); setTimeout(onFechar, 900)
+    if (error) { setMsg(erroAmigavel(error)); setMsgErro(true); return }   // trava do banco chega clara (RD-74)
+    setMsg('OS marcada como pronta.'); setMsgErro(false); onAtualizou?.(); setTimeout(onFechar, 900)
   }
   const liberarComJust = async () => {
     setBusy('__lib__')
     const { data, error } = await supabase.rpc('fn_oficina_os_pronta_com_justificativa', { p_company_id: companyId, p_os_id: osId, p_justificativa: justTexto })
     setBusy(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setMsg('❌ ' + (error ? erroAmigavel(error) : j?.erro ?? 'falha')); return }
-    setMsg('✅ OS liberada como pronta (com justificativa).'); setJustAberta(false); setJustTexto(''); onAtualizou?.(); setTimeout(onFechar, 900)
+    if (error || !j?.ok) { setMsg(error ? erroAmigavel(error) : j?.erro ?? 'falha'); setMsgErro(true); return }
+    setMsg('OS liberada como pronta (com justificativa).'); setMsgErro(false); setJustAberta(false); setJustTexto(''); onAtualizou?.(); setTimeout(onFechar, 900)
   }
 
   if (!aberto) return null
@@ -338,7 +339,7 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
             chaveEnviar="oficina.patio.fotos_enviar" chaveLegenda="oficina.patio.foto_legenda" rotaAjuda="/dashboard/oficina/patio" testId="execucao-fotos" />
         </div>
 
-        {msg && <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, background: msg.startsWith('❌') ? '#FCEBEB' : '#EAF3DE', color: msg.startsWith('❌') ? '#791F1F' : OK, fontSize: 13 }}>{msg}</div>}
+        {msg && <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, background: msgErro ? '#FCEBEB' : '#EAF3DE', color: msgErro ? '#791F1F' : OK, fontSize: 13 }}>{msg}</div>}
 
         <button onClick={onFechar} style={{ marginTop: 14, width: '100%', padding: '12px', borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Fechar</button>
       </div>
