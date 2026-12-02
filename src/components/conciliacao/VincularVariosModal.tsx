@@ -273,6 +273,33 @@ export default function VincularVariosModal({
     onClose()
   }
 
+  // SPEC receita antecipada: concilia o crédito como ANTECIPAÇÃO — o "desconto" de cada título é a TAXA.
+  // NÃO dá baixa nem muda o título; grava a antecipação e marca o movimento. Exige todos os títulos marcados.
+  async function fecharAntecipacao() {
+    const itens = resumo?.itens ?? []
+    if (itens.length === 0) return
+    const somaAj = Math.round(itens.reduce((s, v) => s + netDe(v), 0) * 100) / 100
+    const saldo = Math.round((Math.abs(valorMovimento) - somaAj) * 100) / 100
+    if (Math.abs(saldo) > 0.05) return
+    const somaTaxa = Math.round(itens.reduce((s, v) => s + descDe(v), 0) * 100) / 100
+    const pAjustes = itens.filter((v) => descDe(v) > 0).map((v) => ({ lancamento_id: v.lancamento_id, desconto: descDe(v) }))
+    if (!window.confirm(`CONCILIAR como ANTECIPAÇÃO?\n\nO título continua EM ABERTO até o cliente pagar. ` +
+      `Taxa total de antecipação: R$ ${fmt(somaTaxa)}. O crédito entra no caixa uma vez.`)) return
+    setFechando(true); setErro(null)
+    const { data: { user } } = await supabase.auth.getUser()
+    const { data, error } = await supabase.rpc('fn_conciliacao_fechar_antecipacao', {
+      p_movimento_id: movimentoId, p_operador_id: user?.id ?? null, p_tolerancia: 0.05, p_ajustes: pAjustes })
+    setFechando(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok: boolean; erro?: string; msg?: string }
+    if (!r.ok) {
+      setErro(r.erro === 'soma nao fecha com o crédito' ? 'A soma dos títulos (menos a taxa) não fecha com o crédito do banco.'
+        : (r.msg ?? r.erro ?? 'Erro ao conciliar como antecipação')); return
+    }
+    onConciliado?.()
+    onClose()
+  }
+
   // #22 · entra no modo rateio: busca o saldo real de cada título vinculado e pré-preenche a
   // distribuição por ordem de vencimento (mais antigo primeiro) até esgotar o valor do movimento.
   async function entrarRateio() {
@@ -646,6 +673,17 @@ export default function VincularVariosModal({
               >
                 {fechando ? 'Conciliando…' : '✅ Conciliar fatura'}
               </button>
+            )}
+            {/* SPEC receita antecipada: só crédito (natureza='credito'); o título segue em aberto */}
+            {!modoRateio && natureza === 'credito' && (
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button onClick={() => void fecharAntecipacao()} disabled={!fechaAjuste || fechando}
+                  data-testid="conciliar-antecipacao" style={ghostBtn}
+                  title="O crédito é a antecipação de títulos marcados. O título continua em aberto até o cliente pagar.">
+                  Conciliar como antecipação
+                </button>
+                <AjudaCampo chave="financeiro.conciliacao.antecipacao" rota={ROTA} />
+              </span>
             )}
           </div>
         </div>
