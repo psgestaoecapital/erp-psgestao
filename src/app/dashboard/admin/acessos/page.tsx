@@ -59,7 +59,7 @@ type Pessoa = {
 };
 type Contexto = { empresa: Empresa; areas_contratadas: Area[]; plantas: Planta[]; master: Master[]; pessoas: Pessoa[] };
 // F3 (emergência LGPD): função RBAC da empresa = o que a pessoa VÊ no menu (fonte user_scope.papel_slug, a mesma de F1/F2).
-type ConvitePendente = { id: string; email: string; created_at: string; expires_at: string | null };
+type ConvitePendente = { id: string; email: string; created_at: string; expires_at: string | null; invite_code?: string | null; vendedor_codigo?: string | null; papel_slug?: string | null };
 type Envios = { convites_pendentes: ConvitePendente[]; ultimos_envios: Record<string, UltimoEnvio> };
 
 // "Enviar link de acesso" (CEO 29/09): convite pendente → reenvia o convite; tem conta e nunca entrou → convite com
@@ -240,8 +240,8 @@ export default function AcessosCascataPage() {
             </button>
           </div>
           {addOpen && (
-            <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac}
-              onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); }} />
+            <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac} equipeVend={equipeVend}
+              onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); void carregarEnvios(companyId); }} />
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {ctx.pessoas.map((p) => (
@@ -263,8 +263,8 @@ export default function AcessosCascataPage() {
               <div style={{ marginTop: 18 }}><Secao icon={<Send size={15} color={GO} />} titulo={`Convites pendentes · ${envios.convites_pendentes.length}`} /></div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {envios.convites_pendentes.map((c) => (
-                  <ConviteRow key={c.id} c={c} companyId={companyId} ultimoEnvio={envios.ultimos_envios[c.id]}
-                    onEnviado={(e) => { registrarEnvio(c.id, e); void carregarEnvios(companyId); }} />
+                  <ConviteRow key={c.id} c={c} companyId={companyId} ultimoEnvio={envios.ultimos_envios[c.id]} equipeVend={equipeVend}
+                    onEnviado={(e) => { registrarEnvio(c.id, e); void carregarEnvios(companyId); }} onTrocado={() => void carregarEnvios(companyId)} />
                 ))}
               </div>
             </>
@@ -647,18 +647,32 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
   );
 }
 
-function ConviteRow({ c, companyId, ultimoEnvio, onEnviado }: { c: ConvitePendente; companyId: string; ultimoEnvio?: UltimoEnvio; onEnviado: (e: UltimoEnvio) => void }) {
+function ConviteRow({ c, companyId, ultimoEnvio, equipeVend, onEnviado, onTrocado }: { c: ConvitePendente; companyId: string; ultimoEnvio?: UltimoEnvio; equipeVend: MembroVend[]; onEnviado: (e: UltimoEnvio) => void; onTrocado: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [trocando, setTrocando] = useState(false);
   const expira = c.expires_at ? new Date(c.expires_at) : null;
   const [agora] = useState(() => Date.now());
   const vencido = !!expira && expira.getTime() < agora;
+  const link = typeof window !== "undefined" && c.invite_code ? `${window.location.origin}/convite?code=${c.invite_code}` : "";
   async function reenviar() {
     if (!confirm(`Reenviar o convite para ${c.email}?${vencido ? "\n\nO convite está vencido — a validade é renovada por 14 dias." : ""}`)) return;
     setBusy(true); setMsg(null);
     const r = await chamarEnviarLink(companyId, { invite_id: c.id });
     setBusy(false); setMsg({ ok: r.ok, t: r.t });
     if (r.ok) onEnviado(r.envio);
+  }
+  async function copiarLink() {
+    if (!link) { setMsg({ ok: false, t: "Sem link para copiar." }); return; }
+    try { await navigator.clipboard.writeText(link); setMsg({ ok: true, t: "Link copiado." }); } catch { setMsg({ ok: true, t: link }); }
+  }
+  async function trocarCodigo(cod: string) {
+    setTrocando(true); setMsg(null);
+    const { data, error } = await supabase.rpc("fn_acessos_convite_trocar_codigo", { p_invite_id: c.id, p_codigo: cod || null });
+    const r = data as { ok?: boolean; erro?: string } | null;
+    setTrocando(false);
+    if (error || !r?.ok) { setMsg({ ok: false, t: r?.erro === "codigo_inexistente" ? "Código não existe nesta empresa." : (error?.message || "Não foi possível trocar o código.") }); return; }
+    setMsg({ ok: true, t: cod ? `Código ${cod} ligado ao convite.` : "Código removido do convite." }); onTrocado();
   }
   const ultimo = textoUltimoEnvio(ultimoEnvio);
   return (
@@ -668,12 +682,24 @@ function ConviteRow({ c, companyId, ultimoEnvio, onEnviado }: { c: ConvitePenden
         <div style={{ fontSize: 11, color: vencido ? R : TXD }}>
           Convidado em {new Date(c.created_at).toLocaleDateString("pt-BR")}{expira ? ` · ${vencido ? "venceu" : "vale até"} ${expira.toLocaleDateString("pt-BR")}` : ""}
         </div>
+        {c.vendedor_codigo && <div style={{ fontSize: 11.5, color: TX, fontWeight: 600 }}>Vendedor {c.vendedor_codigo} · e-mail enviado · aguardando aceite</div>}
         {ultimo && <div data-testid="ultimo-envio" style={{ fontSize: 11, color: TXM }}>{ultimo}</div>}
       </div>
-      <button data-testid="enviar-link" disabled={busy} onClick={() => void reenviar()}
-        style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "8px 12px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
-        <Send size={14} color={GO} /> {busy ? "Enviando…" : "Enviar link de acesso"}
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <button data-testid="enviar-link" disabled={busy} onClick={() => void reenviar()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "8px 12px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
+          <Send size={14} color={GO} /> {busy ? "Enviando…" : "Reenviar e-mail"}
+        </button>
+        {link && <button type="button" data-testid="convite-copiar" onClick={() => void copiarLink()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 12px", fontWeight: 600, cursor: "pointer" }}>Copiar link</button>}
+        <label data-ajuda="acessos.vendedor_codigo" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: TXM }}>Trocar código
+          <select data-testid="convite-trocar-codigo" value={c.vendedor_codigo ?? ""} disabled={trocando} onChange={(e) => void trocarCodigo(e.target.value)}
+            style={{ padding: "6px 8px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, maxWidth: 180 }}>
+            <option value="">— sem código —</option>
+            {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}</option>)}
+          </select>
+        </label>
+      </div>
       {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.ok ? G : R, width: "100%" }}>{msg.t}</span>}
     </div>
   );
@@ -689,14 +715,16 @@ const PAPEIS_GESTAO: { v: string; l: string }[] = [
 
 // GAP 1 · incluir pessoa nova (genérico p/ qualquer empresa/áreas). Vincula direto se o e-mail já
 // existe; senão gera convite por link. Backend: fn_acessos_convidar_pessoa (guards no servidor).
-function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onClose, onSaved }: {
-  areasContratadas: Area[]; plantas: Planta[]; companyId: string; papeisRbac: PapelRbac[]; onClose: () => void; onSaved: () => void;
+function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equipeVend, onClose, onSaved }: {
+  areasContratadas: Area[]; plantas: Planta[]; companyId: string; papeisRbac: PapelRbac[]; equipeVend: MembroVend[]; onClose: () => void; onSaved: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [nome, setNome] = useState("");
   const [role, setRole] = useState("viewer");
   const [papel, setPapel] = useState("CLIENT_VIEWER");
   const [papelSlug, setPapelSlug] = useState("");
+  const [codigoVend, setCodigoVend] = useState("");
+  const ehVendedor = papelSlug === PAPEL_VENDEDOR;
   const [nivelTocado, setNivelTocado] = useState(false);
   // Ao escolher a função real, o nível acompanha a camada (coerência), enquanto a pessoa não mexer no nível à mão.
   function escolherFuncao(slug: string) {
@@ -723,6 +751,8 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
     // LGPD (CEO 01/12): cadastro nasce fechado — exige ao menos 1 área e, se a vertical tem funções, a Função.
     if (areas.size === 0) { setMsg({ ok: false, t: "Escolha ao menos uma área: o cadastro não nasce com tudo liberado." }); return; }
     if (funcaoObrigatoria && !papelSlug) { setMsg({ ok: false, t: "Escolha a Função (obrigatória nesta vertical) — é ela que define o que a pessoa vê." }); return; }
+    // Um passo: Vendedor Comercial exige o código já aqui (nada de "escolha depois").
+    if (ehVendedor && !codigoVend) { setMsg({ ok: false, t: "Escolha o código do vendedor: sem ele o painel não sabe qual carteira mostrar." }); return; }
     setSalvando(true); setMsg(null); setLink(null);
     const horario = (dias.size || ini || fim)
       ? { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true }
@@ -732,29 +762,35 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
       p_company_id: companyId, p_email: email, p_nome: nome || null,
       p_areas: Array.from(areas), p_role: role, p_plantas: Array.from(plantasSel),
       p_horario: horario, p_papel_gestao: papel, p_base_url: origin,
+      p_papel_slug: papelSlug || null, p_vendedor_codigo: ehVendedor ? codigoVend : null,
     });
     setSalvando(false);
     const res = data as { ok?: boolean; erro?: string; acao?: string; link?: string; email_enviado?: boolean } | null;
     if (error || !res?.ok) { setMsg({ ok: false, t: error?.message || res?.erro || "Falha ao adicionar." }); return; }
     if (res.acao === "vinculado") {
-      // Pessoa já tem login: aplica a função real agora (user_scope.papel_slug, RPC com guarda).
+      // Pessoa já tem login: aplica a função real E o código agora (uma ação). RPCs com guarda.
       const uid = (res as { user_id?: string }).user_id;
       if (papelSlug && uid) {
         const { data: pd, error: pe } = await supabase.rpc("fn_acessos_definir_papel_rbac", { p_company_id: companyId, p_user_id: uid, p_papel_slug: papelSlug });
         const pr = pd as { ok?: boolean; erro?: string } | null;
         if (pe || !pr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}. Abra a pessoa na lista e salve a função.` }); onSaved(); return; }
       }
-      const avisoCodigo = papelSlug === PAPEL_VENDEDOR ? " Agora abra a pessoa na lista e escolha o código do vendedor (carteira do painel)." : "";
-      setMsg({ ok: true, t: "Pessoa vinculada — já tem login e agora acessa esta empresa." + (papelSlug ? " Função aplicada." : "") + avisoCodigo });
+      let tCod = "";
+      if (ehVendedor && codigoVend && uid) {
+        const { data: cd, error: ce } = await supabase.rpc("fn_com_vendedor_acesso_salvar", { p_company_id: companyId, p_codigo: codigoVend, p_user_id: uid });
+        const cr = cd as { ok?: boolean; erro?: string } | null;
+        if (ce || !cr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada e função aplicada, mas o código ${codigoVend} não ligou: ${ce?.message || cr?.erro || "falha"}. Ligue em Administração › Vendedores.` }); onSaved(); return; }
+        tCod = ` Código ${codigoVend} ligado.`;
+      }
+      setMsg({ ok: true, t: `Pronto: ${nome || email} já acessa como ${ehVendedor ? `vendedor ${codigoVend}` : "usuário"}.${papelSlug ? " Função aplicada." : ""}${tCod}` });
       onSaved();
     } else {
-      // 🅲 · email + link (os dois). Se o provedor de email ainda não está no Vault, o email
-      // não sai — mas o link fica visível pra enviar manualmente (nunca deixa a pessoa na mão).
+      // Convite: papel e código ficam guardados no convite e são aplicados SOZINHOS ao aceitar (um passo).
       const full = origin + (res.link || "");
-      const avisoFuncao = papelSlug ? " A função escolhida é aplicada quando a pessoa aceitar: abra-a na lista e salve." : "";
+      const aplica = ehVendedor ? ` A função e o código ${codigoVend} são aplicados sozinhos quando a pessoa aceitar.` : (papelSlug ? " A função é aplicada sozinha quando a pessoa aceitar." : "");
       setMsg({ ok: true, t: (res.email_enviado
-        ? `Convite criado e email enviado para ${email}. O link também está aqui pra copiar.`
-        : "Convite criado. O email ainda não sai (provedor não configurado no Vault) — copie o link e envie.") + avisoFuncao });
+        ? `Convite enviado para ${email}. O link também está aqui — pode copiar ou mandar no WhatsApp.`
+        : "Convite criado. O e-mail não saiu (provedor não configurado) — copie o link ou mande no WhatsApp.") + aplica });
       setLink(full);
     }
   }
@@ -781,6 +817,22 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           </div>
         )}
       </Field>
+      {ehVendedor && (
+        <Field icon={<Users size={14} color={GO} />} label="Código do vendedor *">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <select data-testid="novo-vendedor-codigo" aria-label="Código do vendedor" value={codigoVend} onChange={(e) => setCodigoVend(e.target.value)}
+              style={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380, border: `1px solid ${codigoVend ? BD : R}` }}>
+              <option value="">Escolha o código…</option>
+              {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => {
+                const dono = equipeVend.find((x) => x.codigo === m.codigo && x.ativo && x.user_id);
+                return <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}{m.cargo ? ` · ${m.cargo}` : ""}{dono ? ` · hoje: ${dono.usuario ?? "outro"}` : ""}</option>;
+              })}
+            </select>
+            <AjudaCampo chave="acessos.vendedor_codigo" rota="/dashboard/admin/acessos" />
+          </div>
+          {equipeVend.length === 0 && <span style={{ display: "block", marginTop: 4, color: TXM, fontSize: 12 }}>Nenhum código chegou do ERP de origem para esta empresa.</span>}
+        </Field>
+      )}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -826,7 +878,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button disabled={salvando} onClick={() => void enviar()}
           style={{ display: "inline-flex", alignItems: "center", gap: 6, background: GO, color: "#fff", border: "none", borderRadius: 8, padding: "9px 18px", fontWeight: 700, cursor: salvando ? "default" : "pointer", opacity: salvando ? 0.6 : 1 }}>
-          <UserPlus size={15} /> {salvando ? "Enviando…" : "Adicionar"}
+          <UserPlus size={15} /> {salvando ? "Enviando…" : "Adicionar e enviar acesso"}
         </button>
         <button onClick={onClose} style={{ background: "none", border: `1px solid ${BD}`, borderRadius: 8, padding: "9px 16px", color: TXM, cursor: "pointer", fontWeight: 600 }}>Cancelar</button>
         {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.ok ? G : R }}>{msg.t}</span>}
@@ -837,6 +889,8 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} style={{ ...inp, flex: 1, minWidth: 220, fontSize: 12 }} />
           <button onClick={() => { if (typeof navigator !== "undefined" && navigator.clipboard) void navigator.clipboard.writeText(link); }}
             style={{ background: GO, color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>Copiar</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(`Seu acesso ao PS Gestão: ${link}`)}`} target="_blank" rel="noreferrer"
+            style={{ background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12, textDecoration: "none" }}>WhatsApp</a>
         </div>
       )}
     </div>
