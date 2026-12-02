@@ -8,6 +8,7 @@
 // modal (nada de window.confirm). SÓ apresentação — as RPCs do cofre/eventos ficam intactas. Mobile-first (390px).
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -120,7 +121,9 @@ export default function BotSlackPage() {
     })
     setBusy(false)
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setErro((r.data as { erro?: string })?.erro || 'Não foi possível conectar o canal. Confira o webhook e tente de novo.'); return
+      setErro(r.error
+        ? erroAmigavel(r.error, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')); return
     }
     setWebhook(''); setToast(demo
       ? 'Canal conectado. Os avisos marcados são detectados e, nesta demonstração, a entrega ao Slack é simulada — veja no histórico abaixo cada aviso como "Enviada".'
@@ -133,7 +136,11 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_eventos_salvar', { p_company_id: empresa, p_eventos: next })
     setBusy(false)
-    if (r.error || !(r.data as { ok?: boolean })?.ok) { setToast('Não foi possível salvar os avisos.'); await carregar(); return }
+    if (r.error || !(r.data as { ok?: boolean })?.ok) {
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível salvar os avisos.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível salvar os avisos.')); await carregar(); return
+    }
     setToast('Avisos atualizados.')
   }
 
@@ -149,7 +156,9 @@ export default function BotSlackPage() {
     setTestando(true); setErro(null)
     const r = await supabase.rpc('fn_pm_bot_testar', { p_company_id: empresa })
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setToast((r.data as { erro?: string })?.erro || 'Não foi possível enviar o teste.'); setTestando(false); return
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível enviar o teste.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível enviar o teste.')); setTestando(false); return
     }
     setToast('Teste enviado. Acompanhe o status (Na fila → Enviada) no histórico abaixo.')
     // o resultado chega em segundos (motor assíncrono): recarrega agora e de novo em 2,5 s
@@ -164,7 +173,7 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_desconectar', { p_company_id: empresa })
     setBusy(false)
-    if (r.error) { setToast('Não foi possível desconectar.'); return }
+    if (r.error) { setToast(erroAmigavel(r.error, 'Não foi possível desconectar.')); return }
     setToast('Canal desconectado.'); await carregar()
   }
 
