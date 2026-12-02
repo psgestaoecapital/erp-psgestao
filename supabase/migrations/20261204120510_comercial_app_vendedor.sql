@@ -38,6 +38,10 @@ AS $fn$
   ORDER BY trim(f.raw->>'Cod_cadastro'), f.imported_at DESC
 $fn$;
 
+-- Bloco interno (hierarquia/nome): chamada pelas demais funcoes SECURITY DEFINER como dono; nao e RPC de tela.
+REVOKE ALL ON FUNCTION public.fn_com_equipe(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_com_equipe(uuid) TO service_role;
+
 -- =====================================================================================================
 -- 2) fn_bi_comercial_referencia_empresa — agregados da empresa (sem identidade), para o "indice vs media".
 -- =====================================================================================================
@@ -317,6 +321,9 @@ BEGIN
                ) s));
 END $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_com_vendedor_acesso_listar(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_com_vendedor_acesso_listar(uuid) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.fn_com_vendedor_acesso_salvar(p_company_id uuid, p_codigo text, p_user_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
 AS $fn$
@@ -341,6 +348,9 @@ BEGIN
   ON CONFLICT (company_id, user_id) DO UPDATE SET codigo = EXCLUDED.codigo, ativo = true, atualizado_em = now(), atualizado_por = v_uid;
   RETURN jsonb_build_object('ok', true, 'acao', 'vinculado');
 END $fn$;
+
+REVOKE ALL ON FUNCTION public.fn_com_vendedor_acesso_salvar(uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_com_vendedor_acesso_salvar(uuid, text, uuid) TO authenticated, service_role;
 
 -- =====================================================================================================
 -- 5) Ajuda RD-95 — chaves novas da tela do app do vendedor e de Administracao > Vendedores.
