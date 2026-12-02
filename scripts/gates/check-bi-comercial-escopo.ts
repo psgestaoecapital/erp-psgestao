@@ -28,6 +28,14 @@ const EXCECOES: Record<string, string> = {
   // Auto-escopo proprio: le com_vendedor_acesso + fn_com_equipe e restringe a venda a subarvore do vinculo do
   // usuario (vendedor ve o dele; supervisor a equipe dele). Nao usa fn_bi_comercial_scope, mas e escopada.
   fn_bi_comercial_painel: 'auto-escopo via com_vendedor_acesso + fn_com_equipe (subarvore do vinculo)',
+  // Bloco de montagem da equipe/hierarquia: le a MV so para o NOME do vendedor (fallback), nunca valor de venda;
+  // sem EXECUTE para authenticated (so postgres/service_role).
+  fn_com_equipe: 'hierarquia/nome; le a MV so para o nome (nao valor); sem EXECUTE para authenticated',
+  // Administracao > Vendedores: funcoes de ADMIN, guardadas por fn_com_vendedor_acesso_pode (dono/admin da empresa),
+  // nunca executaveis por um vendedor comum — por isso nao usam o escopo de vendedor.
+  fn_com_vendedor_acesso_listar: 'admin-only (fn_com_vendedor_acesso_pode); nao e acessivel ao vendedor',
+  fn_com_vendedor_acesso_previa: 'admin-only (fn_com_vendedor_acesso_pode); nao e acessivel ao vendedor',
+  fn_com_vendedor_acesso_salvar: 'admin-only (fn_com_vendedor_acesso_pode); nao e acessivel ao vendedor',
 }
 
 // Corpo de uma funcao (do cabeçalho ate o fecho do dollar-tag). Generico para qualquer dollar-tag.
