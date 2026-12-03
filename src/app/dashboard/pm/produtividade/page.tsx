@@ -81,6 +81,26 @@ type ServicoChecklist = {
 };
 type ChecklistResp = { ok: boolean; servicos: ServicoChecklist[] };
 
+// Retorno de fn_pm_cliente_parado (banco #7400): jobs ativos parados aguardando o cliente, agrupados por cliente.
+type JobParado = { job_id: string; titulo: string | null; dias: number; motivo: string | null };
+type ClienteParado = {
+  cliente_id: string | null;
+  cliente: string;
+  jobs_parados: number;
+  dias_max: number;
+  dias_min: number;
+  jobs: JobParado[];
+};
+type ClienteParadoResp = {
+  gerado_em: string;
+  dias_min: number;
+  total_clientes: number;
+  total_jobs: number;
+  clientes: ClienteParado[];
+  mensagem: string;
+};
+const DIAS_PARADO = [3, 5, 7, 14];
+
 // Segunda-feira da semana de uma data (igual ao date_trunc('week') do Postgres).
 function segundaDaSemana(d: Date): Date {
   const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -125,6 +145,11 @@ export default function ProdutividadePage() {
   const [checklist, setChecklist] = useState<ServicoChecklist[]>([]);
   const [checklistErro, setChecklistErro] = useState<string | null>(null);
   const [checklistCarregando, setChecklistCarregando] = useState(true);
+  // Cobrança do cliente parado (tela 115): jobs ativos aguardando o cliente há N dias ou mais, por cliente.
+  const [parado, setParado] = useState<ClienteParadoResp | null>(null);
+  const [paradoErro, setParadoErro] = useState<string | null>(null);
+  const [paradoCarregando, setParadoCarregando] = useState(true);
+  const [paradoDias, setParadoDias] = useState(3);
 
   useEffect(() => {
     if (!empresa) { setPondCarregando(false); return; }
@@ -164,6 +189,25 @@ export default function ProdutividadePage() {
     })();
     return () => { vivo = false; };
   }, [empresa]);
+
+  useEffect(() => {
+    if (!empresa) { setParadoCarregando(false); return; }
+    let vivo = true;
+    setParadoCarregando(true); setParadoErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_cliente_parado", { p_company_id: empresa, p_dias_min: paradoDias });
+      if (!vivo) return;
+      if (error) {
+        console.error("cliente parado: falha ao carregar", error);
+        setParadoErro(erroAmigavel(error, "Não foi possível carregar os clientes parados. Tente de novo."));
+        setParadoCarregando(false);
+        return;
+      }
+      setParado((data ?? null) as ClienteParadoResp | null);
+      setParadoCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa, paradoDias]);
 
   useEffect(() => {
     if (!empresa) { setCarregando(false); return; }
@@ -353,6 +397,82 @@ export default function ProdutividadePage() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Clientes parados
+              <AjudaCampo chave="pm.cliente_parado.painel" rota={ROTA} />
+            </h2>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Parado há:</span>
+              {DIAS_PARADO.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setParadoDias(d)}
+                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+                >
+                  {d}+ dias
+                </button>
+              ))}
+              <AjudaCampo chave="pm.cliente_parado.dias_min" rota={ROTA} />
+            </div>
+          </div>
+
+          {paradoCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : paradoErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{paradoErro}</p>
+          ) : !parado || parado.total_jobs === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              {parado?.mensagem ?? `Nenhum cliente parado há ${paradoDias} dia(s) ou mais.`}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{parado.mensagem}</p>
+              <div className="space-y-3">
+                {parado.clientes.map((c) => (
+                  <div key={c.cliente_id ?? c.cliente} className={cartao}>
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{c.cliente}</span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold"
+                        style={{
+                          background: c.dias_max >= 7
+                            ? "color-mix(in srgb, var(--ps-vermelho) 20%, var(--ps-superficie))"
+                            : "color-mix(in srgb, var(--ps-amarelo) 24%, var(--ps-superficie))",
+                          color: "var(--ps-texto)",
+                        }}
+                      >
+                        {c.dias_max} {c.dias_max === 1 ? "dia" : "dias"} parado
+                        <AjudaCampo chave="pm.cliente_parado.dias_max" rota={ROTA} />
+                      </span>
+                    </div>
+                    <p className="mb-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {c.jobs_parados} {c.jobs_parados === 1 ? "job parado" : "jobs parados"} aguardando o cliente
+                      <AjudaCampo chave="pm.cliente_parado.jobs" rota={ROTA} />
+                    </p>
+                    <ul className="space-y-1">
+                      {c.jobs.map((j) => (
+                        <li key={j.job_id} className="flex flex-wrap items-baseline gap-x-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                          <span className="font-medium">{j.titulo ?? "Job sem título"}</span>
+                          <span className="text-[color:var(--ps-texto-suave)]">· {j.dias} {j.dias === 1 ? "dia" : "dias"}</span>
+                          {j.motivo && <span className="text-[color:var(--ps-texto-suave)]">· {j.motivo}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            Job parado no cliente não vira entrega. Acione o cliente para destravar e volte a produzir.
+          </p>
         </section>
       )}
 
