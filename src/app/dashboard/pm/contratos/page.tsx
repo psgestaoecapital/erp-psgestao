@@ -66,6 +66,9 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Lembrete de faturar (tela 113 · req 79d9b0b6): por fee recorrente ativo, se a competência atual ainda NÃO tem
+// cobrança válida (não estornada), lido de fn_pm_fee_lembrete_faturar (uma chamada). Só leitura; não lança cobrança.
+type LembreteFaturarFee = { precisa_faturar: boolean; fee_mensal: number | null; ult_comp_faturada: string | null; competencia_atual: string | null }
 // Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
 type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
 // Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
@@ -83,6 +86,7 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [lembrete, setLembrete] = useState<Record<string, LembreteFaturarFee>>({})
   const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
   const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
@@ -102,6 +106,7 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarLembrete()
     void carregarQueima()
     void carregarRollover()
   }
@@ -140,6 +145,16 @@ export default function ContratosPage() {
     for (const r of (pl.data ?? []) as { id: string; fee_id: string }[]) if (e[r.fee_id]) e[r.fee_id].planId = r.id
     for (const r of (jb.data ?? []) as { contrato_id: string }[]) if (e[r.contrato_id]) e[r.contrato_id].jobsMes++
     setEsteira(e)
+  }
+
+  // Lembrete de faturar por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela). Só leitura — não lança cobrança.
+  async function carregarLembrete() {
+    if (!empresa) { setLembrete({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_lembrete_faturar', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (LembreteFaturarFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setLembrete({}); return }
+    setLembrete(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   async function planejarMes(c: Contrato) {
@@ -402,6 +417,22 @@ export default function ContratosPage() {
                             <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {(() => {
+                          // Lembrete de faturar (tela 113 · req 79d9b0b6): avisa quando o fee recorrente ativo ainda NÃO
+                          // tem a cobrança da competência atual (ou a última foi estornada). Só leitura — não lança nada;
+                          // o lançamento segue pela via da GE. Cor pelo semáforo (token âmbar), sem hex. Só aparece quando falta.
+                          const lf = lembrete[c.contrato_id]
+                          if (!lf || !lf.precisa_faturar) return null
+                          const compAtual = lf.competencia_atual ? rotuloMes(lf.competencia_atual.slice(0, 7)) : ''
+                          const ult = lf.ult_comp_faturada ? rotuloMes(lf.ult_comp_faturada.slice(0, 7)) : null
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-lembrete-faturar">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Falta faturar<AjudaCampo chave="pm.fees.lembrete_faturar" /></span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: AMBER, background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 999, padding: '3px 10px' }}><AlertTriangle size={13} aria-hidden style={{ flexShrink: 0 }} />{compAtual ? `cobrança de ${compAtual} não lançada` : 'cobrança do mês não lançada'}</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{ult ? `última faturada: ${ult}` : 'nunca faturado'}{lf.fee_mensal ? ` · ${brl(lf.fee_mensal)}/mês` : ''}</span>
+                            </div>
+                          )
+                        })()}
                         {q && q.n_itens_limite > 0 && (() => {
                           // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
                           const pct = q.pct ?? 0

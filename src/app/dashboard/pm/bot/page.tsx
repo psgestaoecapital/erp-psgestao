@@ -14,7 +14,7 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { MessageSquare, Lock, Sparkles, ArrowRight } from 'lucide-react'
+import { MessageSquare, Lock, Sparkles, ArrowRight, UserCheck, CalendarRange, PhoneCall, FileText, ListChecks, Activity, Clock, Receipt, Gauge, CheckCircle2 } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/bot'
 const TEXTO = 'var(--ps-texto)'
@@ -27,12 +27,87 @@ const ESTRUT = 'var(--ps-estrutura)'
 const ICONE = 'var(--ps-icone)'
 const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
+const AMARELO = 'var(--ps-amarelo)'
 
 type EvKey = 'novo_job' | 'aprovacao_pendente' | 'prazo_24h' | 'job_atrasado' | 'estouro_horas'
 type Eventos = Record<EvKey, boolean>
 type Config = { conectado: boolean; canal_nome: string | null; eventos: Eventos; conectado_em: string | null }
 type EnvioStatus = 'enfileirado' | 'enviado' | 'falhou'
 type Envio = { id: string; evento: string; titulo: string | null; texto: string | null; status: EnvioStatus; http_status: number | null; erro: string | null; criado_em: string; enviado_em: string | null }
+
+// Agentes que pedem sua aprovação (tela 125 · req 3f32b65e) — cada agente adianta o trabalho sozinho e
+// leva você ao lugar de revisar/aprovar. A cobrança de aprovação parada é viva (fn_pm_cliente_parado, já
+// na main); os demais levam à tela real onde você conclui. Leitura pura; nenhum botão morto (RD-98).
+type CobrancaParada = { total_clientes: number; total_jobs: number; dias_min: number }
+// Rascunho do mês seguinte (fn_pm_planejamento_mes_seguinte, na main desde #7472): clientes com fee recorrente
+// ativo e os job(s) sugeridos repetindo a carga do mês atual. Leitura pura; o agente adianta e leva ao Planejamento.
+type PlanoMes = { clientes: number; jobs_sugeridos: number; mes_seguinte: { de: string; ate: string } }
+// Relatório mensal ao cliente (fn_pm_portal_relatorio_mensal, já na main): contratado × entregue do mês corrente,
+// por contrato. O agente resume o progresso para você revisar e gerar o relatório. Leitura pura.
+type RelatorioMes = { clientes: number; entregue: number; contratado: number; pct: number }
+type AgenteKey = 'plano' | 'cobranca' | 'relatorio' | 'apontamento'
+const MESES_ABREV = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+// Rótulo de mês sem construir Date (evita o deslize de fuso de "2027-01-01" para dez/2026).
+const mesRotulo = (iso: string | null | undefined) => {
+  if (!iso) return 'o próximo mês'
+  const [y, m] = iso.split('-')
+  const i = Number(m) - 1
+  return (MESES_ABREV[i] ?? m) + '/' + y
+}
+const AGENTES_DEF: { key: AgenteKey; chave: string; icon: typeof CalendarRange; titulo: string; href: string; cta: string }[] = [
+  { key: 'plano', chave: 'pm.bot.agente_plano_mes', icon: CalendarRange, titulo: 'Rascunho do planejamento do mês seguinte', href: '/dashboard/pm/planejamento', cta: 'Abrir o planejamento' },
+  { key: 'cobranca', chave: 'pm.bot.agente_cobranca', icon: PhoneCall, titulo: 'Cobrança de aprovação parada', href: '/dashboard/pm/aprovacao', cta: 'Ver aprovações paradas' },
+  { key: 'relatorio', chave: 'pm.bot.agente_relatorio', icon: FileText, titulo: 'Relatório mensal ao cliente', href: '/dashboard/pm/relatorio-documentos', cta: 'Abrir os relatórios' },
+  { key: 'apontamento', chave: 'pm.bot.agente_apontamento', icon: ListChecks, titulo: 'Sugestão do apontamento do dia', href: '/dashboard/pm/meu-dia', cta: 'Revisar meu dia' },
+]
+function resumoAgente(key: AgenteKey, cobranca: CobrancaParada | null, erro: boolean, plano: PlanoMes | null, planoErro: boolean, relatorio: RelatorioMes | null, relatorioErro: boolean): { texto: string; aceso: boolean } {
+  switch (key) {
+    case 'cobranca':
+      if (erro) return { texto: 'Não foi possível verificar a cobrança agora. Toque em Atualizar para tentar de novo.', aceso: false }
+      if (!cobranca || cobranca.total_jobs === 0) return { texto: `Nenhuma entrega parada esperando aprovação do cliente há ${cobranca?.dias_min ?? 3} dias ou mais.`, aceso: false }
+      return { texto: `${cobranca.total_clientes} cliente(s) · ${cobranca.total_jobs} job(s) parado(s) há ${cobranca.dias_min} dia(s) ou mais — avalie cobrar ou acionar o cliente.`, aceso: true }
+    case 'plano':
+      if (planoErro) return { texto: 'Não foi possível montar o rascunho do próximo mês agora. Toque em Atualizar para tentar de novo.', aceso: false }
+      if (!plano || plano.clientes === 0) return { texto: 'Nenhum cliente com fee recorrente ativo para planejar o próximo mês. Cadastre o fee do cliente e o agente propõe o mês.', aceso: false }
+      return { texto: `${plano.clientes} cliente(s) com fee · ${plano.jobs_sugeridos} job(s) sugerido(s) para ${mesRotulo(plano.mes_seguinte.de)}, repetindo a carga do mês atual. Revise e gere o mês no Planejamento.`, aceso: true }
+    case 'relatorio':
+      if (relatorioErro) return { texto: 'Não foi possível montar o resumo do relatório agora. Toque em Atualizar para tentar de novo.', aceso: false }
+      if (!relatorio || relatorio.clientes === 0) return { texto: 'Nenhum contrato ativo para o relatório deste mês. Cadastre o contrato do cliente e o agente resume o mês.', aceso: false }
+      return { texto: `${relatorio.clientes} cliente(s) com contrato · ${relatorio.entregue}/${relatorio.contratado} entregas (${relatorio.pct}% do contratado) neste mês. Revise e gere o relatório.`, aceso: true }
+    case 'apontamento':
+      return { texto: 'O agente sugere as horas do seu dia pelas ações que você fez no sistema; revise e confirme em Meu dia.', aceso: true }
+  }
+}
+
+// Sinais dos agentes operacionais (tela 125 · req 89bbb968) — leitura de fn_pm_agente_sinais (PR de banco #7455).
+type SinalItem = { total: number; amostra: unknown[] }
+type SinaisAgentes = {
+  ok?: boolean
+  timesheet_incompleto: SinalItem
+  fatura_sem_dado: SinalItem
+  orcamento_em_risco: SinalItem & { estourado: number }
+}
+
+type SinalDef = { key: 'timesheet' | 'fatura' | 'orcamento'; chave: string; icon: typeof Clock; titulo: string; href: string; cta: string }
+const SINAIS_DEF: SinalDef[] = [
+  { key: 'timesheet', chave: 'pm.bot.sinal_timesheet', icon: Clock, titulo: 'Timesheet incompleto', href: '/dashboard/pm/apontamento-horas', cta: 'Completar apontamentos' },
+  { key: 'fatura', chave: 'pm.bot.sinal_fatura', icon: Receipt, titulo: 'Fatura sem dado', href: '/dashboard/pm/fees', cta: 'Completar cobranças' },
+  { key: 'orcamento', chave: 'pm.bot.sinal_orcamento', icon: Gauge, titulo: 'Orçamento em risco', href: '/dashboard/pm/painel-jobs', cta: 'Ver jobs em risco' },
+]
+const plural = (n: number) => (n > 1 ? 's' : '')
+function resumoSinal(key: SinalDef['key'], s: SinaisAgentes): { total: number; detalhe: string; urgente: boolean } {
+  if (key === 'timesheet') {
+    const t = s.timesheet_incompleto?.total ?? 0
+    return { total: t, detalhe: t ? `${t} apontamento${plural(t)} sem horas ou sem job` : 'Nenhum apontamento pendente', urgente: false }
+  }
+  if (key === 'fatura') {
+    const t = s.fatura_sem_dado?.total ?? 0
+    return { total: t, detalhe: t ? `${t} cobrança${plural(t)} sem cliente ou sem valor` : 'Nenhuma cobrança com dado faltando', urgente: false }
+  }
+  const t = s.orcamento_em_risco?.total ?? 0
+  const e = s.orcamento_em_risco?.estourado ?? 0
+  return { total: t, detalhe: t ? `${t} job${plural(t)} em risco${e ? ` · ${e} já estourou o previsto` : ''}` : 'Nenhum job perto do limite de horas', urgente: e > 0 }
+}
 
 // Selo de status do envio: fg = token de semáforo, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_UI: Record<EnvioStatus, { rotulo: string; bg: string; fg: string }> = {
@@ -86,6 +161,76 @@ export default function BotSlackPage() {
   // e o cron pm-bot-envio-reaper reprocessa envios que falharam.
   const [demo, setDemo] = useState(false)
 
+  // Cobrança de aprovação parada (tela 125 · req 3f32b65e): leitura de fn_pm_cliente_parado (já na main).
+  // Carrega à parte para que um erro aqui não derrube a configuração do bot — estado honesto na tela.
+  const [cobranca, setCobranca] = useState<CobrancaParada | null>(null)
+  const [cobrancaErro, setCobrancaErro] = useState(false)
+
+  const carregarCobranca = useCallback(async () => {
+    if (!empresa) { setCobranca(null); return }
+    setCobrancaErro(false)
+    const r = await supabase.rpc('fn_pm_cliente_parado', { p_company_id: empresa, p_dias_min: 3 })
+    if (r.error || !r.data) { setCobrancaErro(true); setCobranca(null); return }
+    const d = r.data as { total_clientes?: number; total_jobs?: number; dias_min?: number }
+    setCobranca({ total_clientes: d.total_clientes ?? 0, total_jobs: d.total_jobs ?? 0, dias_min: d.dias_min ?? 3 })
+  }, [empresa])
+
+  // Rascunho do mês seguinte (tela 125 · req b287bdb1/3f32b65e): leitura de fn_pm_planejamento_mes_seguinte.
+  // Carrega à parte para que um erro aqui não derrube a configuração do bot — estado honesto na tela.
+  const [plano, setPlano] = useState<PlanoMes | null>(null)
+  const [planoErro, setPlanoErro] = useState(false)
+
+  const carregarPlano = useCallback(async () => {
+    if (!empresa) { setPlano(null); return }
+    setPlanoErro(false)
+    const r = await supabase.rpc('fn_pm_planejamento_mes_seguinte', { p_company_id: empresa })
+    const d = r.data as { ok?: boolean; totais?: { clientes?: number; jobs_sugeridos?: number }; mes_seguinte?: { de?: string; ate?: string } } | null
+    if (r.error || !d?.ok) { setPlanoErro(true); setPlano(null); return }
+    setPlano({
+      clientes: d.totais?.clientes ?? 0,
+      jobs_sugeridos: d.totais?.jobs_sugeridos ?? 0,
+      mes_seguinte: { de: d.mes_seguinte?.de ?? '', ate: d.mes_seguinte?.ate ?? '' },
+    })
+  }, [empresa])
+
+  // Resumo do relatório mensal (tela 125 · req 3f32b65e): leitura de fn_pm_portal_relatorio_mensal do mês corrente.
+  // Carrega à parte para que um erro aqui não derrube a configuração do bot — estado honesto na tela.
+  const [relatorio, setRelatorio] = useState<RelatorioMes | null>(null)
+  const [relatorioErro, setRelatorioErro] = useState(false)
+
+  const carregarRelatorio = useCallback(async () => {
+    if (!empresa) { setRelatorio(null); return }
+    setRelatorioErro(false)
+    const mes = new Date()
+    const mesIso = `${mes.getFullYear()}-${String(mes.getMonth() + 1).padStart(2, '0')}-01`
+    const r = await supabase.rpc('fn_pm_portal_relatorio_mensal', { p_company_id: empresa, p_mes: mesIso })
+    const d = r.data as { ok?: boolean; linhas?: { cliente_id?: string }[]; totais?: { pct?: number; entregue?: number; contratado?: number } } | null
+    if (r.error || !d?.ok) { setRelatorioErro(true); setRelatorio(null); return }
+    const linhas = Array.isArray(d.linhas) ? d.linhas : []
+    const clientes = new Set(linhas.map((l) => l.cliente_id).filter(Boolean)).size
+    setRelatorio({
+      clientes,
+      entregue: d.totais?.entregue ?? 0,
+      contratado: d.totais?.contratado ?? 0,
+      pct: d.totais?.pct ?? 0,
+    })
+  }, [empresa])
+
+  // Sinais dos agentes (tela 125 · req 89bbb968): leitura de fn_pm_agente_sinais. Carrega à parte para que
+  // um erro aqui (ex.: função ainda não publicada) não derrube a configuração do bot — estado honesto na tela.
+  const [sinais, setSinais] = useState<SinaisAgentes | null>(null)
+  const [sinaisLoading, setSinaisLoading] = useState(true)
+  const [sinaisErro, setSinaisErro] = useState(false)
+
+  const carregarSinais = useCallback(async () => {
+    if (!empresa) { setSinais(null); setSinaisLoading(false); return }
+    setSinaisLoading(true); setSinaisErro(false)
+    const r = await supabase.rpc('fn_pm_agente_sinais', { p_company_id: empresa })
+    if (r.error || !(r.data as { ok?: boolean } | null)?.ok) { setSinaisErro(true); setSinais(null); setSinaisLoading(false); return }
+    setSinais(r.data as SinaisAgentes)
+    setSinaisLoading(false)
+  }, [empresa])
+
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return }
     const r = await supabase.rpc('fn_pm_bot_envio_listar', { p_company_id: empresa, p_limite: 20 })
@@ -108,6 +253,10 @@ export default function BotSlackPage() {
   }, [empresa, carregarHistorico])
 
   useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => { void carregarCobranca() }, [carregarCobranca])
+  useEffect(() => { void carregarPlano() }, [carregarPlano])
+  useEffect(() => { void carregarRelatorio() }, [carregarRelatorio])
+  useEffect(() => { void carregarSinais() }, [carregarSinais])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
   const conectar = async () => {
@@ -222,6 +371,54 @@ export default function BotSlackPage() {
             </Link>
           </div>
         </div>
+      </div>
+
+      {/* Sinais dos agentes operacionais (tela 125 · req 89bbb968): regra sobre o dado da PRÓPRIA empresa aponta
+          timesheet incompleto, fatura sem dado e orçamento em risco, e leva ao lugar de corrigir. Lê fn_pm_agente_sinais
+          (PR de banco #7455); até ela entrar na main, mostra estado honesto. Front-only, leitura pura. */}
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Activity size={18} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
+          <div style={{ ...label, marginBottom: 0 }}>Sinais dos agentes <AjudaCampo chave="pm.bot.sinais_painel" rota={ROTA} /></div>
+          <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarSinais()} disabled={sinaisLoading}>Atualizar</button>
+        </div>
+        <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+          Os agentes varrem os dados da sua agência e apontam o que precisa de atenção agora — sem você procurar.
+        </p>
+        {sinaisLoading ? (
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>Verificando os sinais…</p>
+        ) : sinaisErro || !sinais ? (
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>
+            Não foi possível carregar os sinais agora. Toque em <strong>Atualizar</strong> para tentar de novo.
+          </p>
+        ) : (
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            {SINAIS_DEF.map((d) => {
+              const r = resumoSinal(d.key, sinais)
+              const cor = r.total === 0 ? VERDE : r.urgente ? VERMELHO : AMARELO
+              const Icone = d.icon
+              return (
+                <div key={d.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 0', borderTop: `1px solid ${BORDA}` }}>
+                  <span aria-hidden style={{ display: 'inline-flex', width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: `color-mix(in srgb, ${cor} 14%, transparent)`, color: cor }}>
+                    {r.total === 0 ? <CheckCircle2 size={18} strokeWidth={1.75} /> : <Icone size={18} strokeWidth={1.75} />}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                      {d.titulo} <AjudaCampo chave={d.chave} rota={ROTA} />
+                    </span>
+                    <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', display: 'block' }}>{r.detalhe}</span>
+                    {r.total > 0 && (
+                      <Link href={d.href} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', marginTop: 8, padding: '6px 12px' }}>
+                        {d.cta} <ArrowRight size={13} strokeWidth={2} aria-hidden />
+                      </Link>
+                    )}
+                  </span>
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: cor, flexShrink: 0 }}>{r.total}</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Situação */}
@@ -360,6 +557,52 @@ export default function BotSlackPage() {
           )}
         </div>
       )}
+
+      {/* Agentes que pedem sua aprovação (tela 125 · req 3f32b65e): cada agente adianta o trabalho e leva
+          você ao lugar de aprovar. A cobrança de aprovação parada é viva (fn_pm_cliente_parado); os demais
+          levam à tela real onde você conclui. Leitura pura, nenhum botão morto (RD-98). */}
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <UserCheck size={18} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
+          <div style={{ ...label, marginBottom: 0 }}>Agentes que pedem sua aprovação <AjudaCampo chave="pm.bot.agentes_aprovacao" rota={ROTA} /></div>
+          <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => { void carregarCobranca(); void carregarPlano(); void carregarRelatorio() }}>Atualizar</button>
+        </div>
+        <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+          Os agentes adiantam o trabalho sozinhos e só pedem que você revise e aprove. A decisão é sempre sua.
+        </p>
+        <div style={{ marginTop: 'var(--ps-space-3)' }}>
+          {AGENTES_DEF.map((a) => {
+            const r = resumoAgente(a.key, cobranca, cobrancaErro, plano, planoErro, relatorio, relatorioErro)
+            const Icone = a.icon
+            const cor = r.aceso ? DESTAQUE : ICONE
+            return (
+              <div key={a.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 0', borderTop: `1px solid ${BORDA}` }}>
+                <span aria-hidden style={{ display: 'inline-flex', width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: `color-mix(in srgb, ${cor} 14%, transparent)`, color: cor }}>
+                  <Icone size={18} strokeWidth={1.75} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                    {a.titulo} <AjudaCampo chave={a.chave} rota={ROTA} />
+                  </span>
+                  <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', display: 'block' }}>{r.texto}</span>
+                  <Link href={a.href} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', marginTop: 8, padding: '6px 12px' }}>
+                    {a.cta} <ArrowRight size={13} strokeWidth={2} aria-hidden />
+                  </Link>
+                </span>
+                {a.key === 'cobranca' && r.aceso && cobranca && (
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }}>{cobranca.total_jobs}</span>
+                )}
+                {a.key === 'plano' && r.aceso && plano && (
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }}>{plano.jobs_sugeridos}</span>
+                )}
+                {a.key === 'relatorio' && r.aceso && relatorio && (
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }}>{relatorio.pct}%</span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
 
       {/* O que o bot já faz (honesto, RD-38/RD-98) */}
       <div style={{ ...card, background: FUNDO }}>
