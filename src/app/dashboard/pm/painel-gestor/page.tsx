@@ -104,7 +104,12 @@ export default function PainelGestorPage() {
                 <AjudaCampo chave="pm.painel_gestor.filtro_janela" rota={ROTA} />
               </div>
             </div>
-            {cob.length === 0 ? <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>Sem equipe cadastrada.</p> : (
+            {cob.length === 0 ? (
+              <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>
+                Sem equipe cadastrada.{" "}
+                <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Cadastrar a equipe →</Link>
+              </p>
+            ) : (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {cob.map((c) => (
                   <li key={c.id} className="flex items-center justify-between" style={{ gap: "var(--ps-space-2)", padding: "8px 0", fontSize: "var(--ps-fs-sm)", borderTop: "1px solid var(--ps-borda)" }}>
