@@ -796,6 +796,42 @@ autorizacao() {
   echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
 }
 
+# ITEM 2 (CEO 02/12) — CI QUE NÃO DISPAROU → a fila reacende. Um `git push` de SESSÃO (do Code) NÃO gera o evento
+# `pull_request`, então build-pr/check-migrations podem NUNCA rodar e a PR fica presa em "ainda não rodou" para sempre
+# (hoje 12 PRs). Quando a fila vê a PR Ready SEM o build-pr e o head tem mais de REACENDE_IDADE_MIN (20) min, faz
+# close+reopen pela API (o evento do PAT reacende build-pr E check-migrations — AMBOS rodam em `reopened`). Guardas:
+#  · 1× por SHA PERSISTENTE entre rodadas (marca de comentário <!-- fila:reacende-$sha -->; $TMPF é por-rodada e não serve);
+#  · teto REACENDE_MAX (3) por rodada; · idade >= 20 min (dá tempo de o CI disparar sozinho, se fosse disparar);
+#  · REABRE com retry — NUNCA deixa a PR fechada (se o reopen falhar, erro alto + intervenção, não repete). so_docs não
+#    chega aqui (estado_checks devolve ok antes do build-pr). Ecoa 0 quando reacendeu; 1 em qualquer guarda (segue a fila).
+REACENDE_MAX=${REACENDE_MAX:-3}
+REACENDE_IDADE_MIN=${REACENDE_IDADE_MIN:-20}
+reacendidos=0
+reacender_ci_parado() {
+  local n=$1 sha=$2 criado idade_s tent ok=0 agora
+  # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
+  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+    log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
+  fi
+  [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
+  criado=$(api "repos/$REPO/commits/$sha" --jq '.commit.committer.date' 2> /dev/null || true)
+  [ -n "$criado" ] || { log "#$n: não li a data do head $sha para decidir o reacende — segue"; return 1; }
+  agora=$(date -u +%s)
+  idade_s=$(( agora - $(date -u -d "$criado" +%s 2> /dev/null || echo "$agora") ))
+  if [ "$idade_s" -lt $((REACENDE_IDADE_MIN * 60)) ]; then
+    log "#$n: build-pr ainda não rodou, mas o head tem $((idade_s / 60)) min (< $REACENDE_IDADE_MIN) — ainda pode disparar sozinho, espera"; return 1
+  fi
+  api -X PATCH "repos/$REPO/pulls/$n" -f state=closed > /dev/null 2>&1 || { log "#$n: não consegui fechar para reacender o CI — segue"; return 1; }
+  sleep 2
+  for tent in 1 2 3 4; do api -X PATCH "repos/$REPO/pulls/$n" -f state=open > /dev/null 2>&1 && { ok=1; break; }; sleep $((tent * 2)); done
+  [ "$ok" = 1 ] || { log "::error::#$n: FECHEI mas NÃO consegui REABRIR no reacende do CI — REABRA MANUALMENTE a PR $n"; echo "::error::fila: #$n fechada e não reaberta (reacende) — intervenção humana"; return 1; }
+  reacendidos=$((reacendidos + 1))
+  comentar "$n" "🔄 **Fila de merge:** o CI (build-pr/check-migrations) não havia disparado no commit \`${sha:0:7}\` — um \`git push\` de sessão não gera o evento \`pull_request\`. Reabri a PR (close+reopen) para reacender os checks.
+<!-- fila:reacende-$sha -->"
+  log "#$n: CI não havia disparado (head $((idade_s / 60)) min) — close+reopen reacendeu ($reacendidos/$REACENDE_MAX)"
+  return 0
+}
+
 git fetch -q origin main
 MAIN0=$(git rev-parse origin/main)   # main do INÍCIO da rodada: o `atras` é medido contra ela, não contra a main viva
                                      # (que muda a cada merge do lote). Assim a PR em dia no começo não vira "atrás" sozinha.
@@ -1198,7 +1234,11 @@ for n in $fila; do
     # Só conta como "em preparo" o PREVIEW que a própria fila dispara: PR VIA RÁPIDA com check rodando (não "gates ainda
     # não rodaram", que é PR estagnada). A aceitação (demo-e2e, serial/lenta) das PRs via REVISADA NÃO é preparo da fila —
     # contá-la inflava o em_preparo (13-14 no run 9299) e esfomeava as via-rápida atrás da main. (Correção da regressão do #2361.)
-    esperar:*) { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+    esperar:*)
+      # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
+      # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
+      if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
+      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
