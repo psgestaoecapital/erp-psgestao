@@ -66,7 +66,8 @@ async function main() {
   // CEO 03/12: publicação não depende só do pull_request_target — cron */20 com DIAS=1 e a própria fila grava a 'publicada'
   ok(/schedule:\s*\n\s*- cron: '\*\/20 \* \* \* \*'/.test(wf) && /DIAS: \$\{\{ inputs\.dias \|\| '1' \}\}/.test(wf),
     'workflow: cron a cada 20 min rodando a carga com DIAS=1')
-  ok(/GITHUB_EVENT_NAME === 'schedule'\) return carga\(\)/.test(ler('scripts/dev/registrar-entrega.mjs')), 'script: o cron (schedule) roda a carga idempotente')
+  ok(/\['workflow_dispatch', 'schedule', 'push'\]\.includes\(process\.env\.GITHUB_EVENT_NAME/.test(ler('scripts/dev/registrar-entrega.mjs')), 'script: cron (schedule) e push na main rodam a carga idempotente')
+  ok(/push:\s*\n\s*branches: \[main\]/.test(wf), 'workflow: cada push na main (merge pela fila ou à mão) roda a carga DIAS=1')
   {
     const fm = ler('scripts/merge/fila-merge.sh')
     const merge = fm.indexOf('if out=$(api -X PUT "repos/$REPO/pulls/$n/merge"')
@@ -75,6 +76,14 @@ async function main() {
     ok(/erp_dev_entrega\?on_conflict=pr_numero,evento,sha/.test(fm) && /evento=in\.\(aberta,pronta\)&select=code/.test(fm),
       'fila-merge: mesmo upsert do registrar-entrega, Code = o de aberta/pronta')
     ok(/gravar_ordem_fila "\$fila" "\$_frente"/.test(fm), 'fila-merge: grava a ordem real da rodada (FILA_FRENTE primeiro)')
+  }
+
+  // CEO 03/12 (conserto da #7578): erp_agente_rotina tem SELECT por coluna — a coluna pausado_ate precisa do próprio GRANT,
+  // senão a tela não lê a pausa e mostra Dev 1/Dev 2 como "Travado"
+  {
+    const grant = readdirSync(dir).filter((f) => /\.sql$/.test(f)).map((f) => ler(join(dir, f)).replace(/--[^\n]*/g, ''))
+      .some((q) => /GRANT SELECT \(pausado_ate\) ON public\.erp_agente_rotina TO authenticated/.test(q))
+    ok(grant, 'pausado_ate legível pela tela (GRANT SELECT por coluna em erp_agente_rotina)')
   }
 
   // ── (3) script real × Supabase simulado ─────────────────────────────────────────────────────────────────────────
