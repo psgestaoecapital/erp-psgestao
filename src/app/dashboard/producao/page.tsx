@@ -217,26 +217,29 @@ function ProducaoPageInner() {
       // determinístico: ordena a lista do usuário não-admin (o banco não garante ordem)
       d.sort((a, b) => (a.nome_fantasia ?? a.razao_social ?? '').localeCompare(b.nome_fantasia ?? b.razao_social ?? ''))
     }
-    setCompanies(d)
     const s = empresaParam || (typeof window !== 'undefined' ? localStorage.getItem('ps_empresa_sel') : '') || ''
-    const m = s ? d.find((c) => c.id === s) : null
-    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM dado de agência
-    // nesta tela, em vez de cair no primeiro da lista (conta com muitas empresas abria o
-    // Workspace zerado numa empresa sem jobs, apesar de haver jobs reais noutra). RD-98 pilar 1.
-    let padrao = d[0]?.id ?? ''
-    if (!m && d.length > 1) {
+    // Seletor só com as empresas que USAM P&M (têm job ou cliente de agência). Numa conta com
+    // muitas empresas (o admin vê todas), a lista trazia todas e o gestor caía numa empresa sem
+    // P&M, com o Workspace zerado. A fonte é a fn_pm_empresas_com_agencia (SECURITY DEFINER, uma
+    // consulta por empresa, sem teto de linhas). Mantém sempre a empresa já escolhida
+    // (param/localStorage). Se NENHUMA usa P&M ainda, não esvazia o seletor — estado honesto
+    // (RD-98 pilar 1): mantém a lista como está.
+    let comJobs = new Set<string>()
+    if (d.length > 1) {
       const ids = d.map((c) => c.id)
-      const { data: jrows } = await supabase.from('agency_jobs').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-      const comJobs = new Set((jrows ?? []).map((r: { company_id: string }) => r.company_id))
-      const comData = d.find((c) => comJobs.has(c.id))
-      if (comData) {
-        padrao = comData.id
-      } else {
-        const { data: crows } = await supabase.from('agency_clientes').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-        const comCli = new Set((crows ?? []).map((r: { company_id: string }) => r.company_id))
-        padrao = d.find((c) => comCli.has(c.id))?.id ?? padrao
-      }
+      const { data: ag } = await supabase.rpc('fn_pm_empresas_com_agencia', { p_company_ids: ids })
+      const rows = (ag ?? []) as Array<{ company_id: string; tem_job: boolean }>
+      const comData = new Set(rows.map((r) => r.company_id))
+      comJobs = new Set(rows.filter((r) => r.tem_job).map((r) => r.company_id))
+      const filtrada = d.filter((c) => comData.has(c.id) || c.id === s)
+      if (filtrada.length > 0) d = filtrada
     }
+    setCompanies(d)
+    const m = s ? d.find((c) => c.id === s) : null
+    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM job (Workspace cheio),
+    // depois qualquer uma da lista (que já só tem empresa com P&M).
+    let padrao = d[0]?.id ?? ''
+    if (!m && d.length > 1) padrao = d.find((c) => comJobs.has(c.id))?.id ?? padrao
     setSel(m ? m.id : padrao)
     setLoading(false)
   }
