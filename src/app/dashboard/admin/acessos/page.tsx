@@ -572,7 +572,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
               Grava user_scope.papel_slug no MESMO Salvar (fn_acessos_salvar_pessoa → fn_acessos_definir_papel_rbac).
               Em branco = o nível manda (RD-97). Vendedor Comercial exige o código do vendedor (carteira do painel). */}
           <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz" : "Papel na empresa (função real — o que a pessoa VÊ e faz)"}>
-            <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real"
+            <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real" agencia={ehAgencia(areasContratadas)}
               selectStyle={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }} />
           </Field>
           {ehVendedor && (
@@ -805,7 +805,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
         </Field>
       </div>
       <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz *" : (funcaoObrigatoria ? "Papel na empresa (função real — o que a pessoa VÊ e faz) *" : "Papel na empresa (função real — o que a pessoa VÊ e faz)")}>
-        <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real"
+        <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real" agencia={ehAgencia(areasContratadas)}
           selectStyle={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380 }} />
         {!funcaoObrigatoria && (
           <div style={{ fontSize: 11.5, color: TXM, marginTop: 4 }}>
