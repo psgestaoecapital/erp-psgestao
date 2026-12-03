@@ -494,8 +494,13 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // (entrada) → tipo 'compra'; venda → tipo 'venda'. A RPC reutiliza o negócio aberto do veículo
     // (idempotente em reemissão). Os tipos troca/consignacao/devolucao entram na FASE 2.
     if (registroId && body.vendaVeiculoId) {
+      // FASE 2b · venda de CONSIGNADO vincula ao MESMO negócio da consignação (lado saída), chaveado pelo ID do
+      // VEÍCULO (igual à entrada/retorno). Venda normal segue como negócio 'venda' à parte (id da venda, Fase 1).
+      const ehConsignada = vendaVeic?.operacaoNome === 'consignacao_venda'
       const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
-        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'venda', p_veiculo_id: body.vendaVeiculoId,
+        p_company_id: body.companyId, p_nota_id: registroId,
+        p_tipo: ehConsignada ? 'consignacao_venda' : 'venda',
+        p_veiculo_id: ehConsignada ? vendaVeic?.veiculo.id : body.vendaVeiculoId,
       })
       if (nErr) console.error('[nfe/emitir] negociação da venda não vinculada', registroId, nErr.message)
     }
