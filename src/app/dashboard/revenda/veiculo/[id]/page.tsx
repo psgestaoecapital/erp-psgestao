@@ -44,7 +44,7 @@ const SIT = ['em_preparacao', 'disponivel', 'reservado', 'vendido', 'entregue', 
 const TIPOS: { v: string; l: string }[] = [{ v: 'carro', l: 'carro' }, { v: 'moto', l: 'moto' }, { v: 'caminhao', l: 'caminhão' }, { v: 'maquina', l: 'máquina' }]
 const CATS = ['aquisicao', 'documentacao', 'despachante', 'preparacao', 'peca', 'mao_de_obra', 'debito_assumido', 'frete', 'comissao', 'outro']
 
-type Veic = { id: string; company_id: string; chassi: string; placa: string | null; marca: string | null; modelo: string | null; versao: string | null; ano_fabricacao: number | null; ano_modelo: number | null; cor: string | null; combustivel: string | null; potencia_cv: number | null; cilindradas: number | null; portas: number | null; cambio: string | null; renavam: string | null; km_entrada: number | null; km_atual: number | null; situacao: string; origem: string | null; data_entrada: string; valor_aquisicao: number | null; tipo: string | null; crlv_storage_path: string | null; preco_venda: number | null; observacao: string | null; anuncio_texto: string | null; tem_manual?: boolean | null; tem_chave_reserva?: boolean | null }
+type Veic = { id: string; company_id: string; chassi: string; placa: string | null; marca: string | null; modelo: string | null; versao: string | null; ano_fabricacao: number | null; ano_modelo: number | null; cor: string | null; combustivel: string | null; potencia_cv: number | null; cilindradas: number | null; portas: number | null; cambio: string | null; renavam: string | null; km_entrada: number | null; km_atual: number | null; situacao: string; origem: string | null; data_entrada: string; valor_aquisicao: number | null; tipo: string | null; crlv_storage_path: string | null; preco_venda: number | null; observacao: string | null; anuncio_texto: string | null; tem_manual?: boolean | null; tem_chave_reserva?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null }
 type Compl = { fiscais_faltantes: string[] | null; sugestao_ano_chassi: number | null }
 type Custo = { id: string; categoria: string; descricao: string | null; valor: number; fornecedor_nome: string | null; data_custo: string; entra_base_fiscal: boolean | null; pagar_id: string | null }
 type Evento = { id: string; tipo: string; descricao: string | null; data_evento: string }
@@ -92,6 +92,12 @@ function Inner() {
   const [nfseAberto, setNfseAberto] = useState(false)   // #NFS-e · modal de emissão da nota de serviço (intermediação)
   const [nfses, setNfses] = useState<NotaServico[]>([])  // #bug NFS-e · notas de serviço deste veículo
   const [nfseBusy, setNfseBusy] = useState<string | null>(null)  // id da NFS-e sendo acompanhada
+  // Revenda · comissão de intermediação (consignação · 10.05): modal de valor + notas já emitidas deste veículo
+  const [nfsesComissao, setNfsesComissao] = useState<NotaServico[]>([])
+  const [comissaoAberta, setComissaoAberta] = useState(false)
+  const [comissaoValor, setComissaoValor] = useState('')
+  const [comissaoBusy, setComissaoBusy] = useState(false)
+  const [comissaoErro, setComissaoErro] = useState<string | null>(null)
   // #bug ambiente NFS-e · o modal usa o ambiente da NFS-e (config.ambiente), via carregarProducaoDisponivel.
   // Sem isto o modal caía no default 'homologacao' (banner "Homologação") enquanto a emissão vai pelo config.ambiente
   // (producao) — banner mentiroso sobre nota REAL. carregarProducaoDisponivel lê o campo da NFS-e, nunca ambiente_nfe.
@@ -151,6 +157,12 @@ function Inner() {
       .eq('origem_tipo', 'veic_intermediacao').eq('origem_id', id)
       .order('data_emissao', { ascending: false })
     setNfses((nfseRows as NotaServico[]) ?? [])
+    // Revenda · NFS-e de COMISSÃO de intermediação (consignação · 10.05) deste veículo (origem própria).
+    const { data: comRows } = await supabase.from('erp_nfse_emitidas')
+      .select('id,numero,status,valor_servicos,data_emissao,pdf_url,xml_url,codigo_verificacao')
+      .eq('origem_tipo', 'veic_comissao_consignacao').eq('origem_id', id)
+      .order('data_emissao', { ascending: false })
+    setNfsesComissao((comRows as NotaServico[]) ?? [])
     setCompl((cp.data as Compl | null) ?? null)
     const m = (cfg.data as { margem_alvo_pct?: number } | null)?.margem_alvo_pct
     if (m != null) setMargem(Number(m))
@@ -316,6 +328,27 @@ function Inner() {
       setErro(e instanceof Error ? e.message : 'Falha ao emitir a NF-e de consignação (entrada)')
     } finally {
       setEntConsBusy(false)
+    }
+  }
+
+  // AJUSTE · NFS-e de COMISSÃO de intermediação da consignação (LC116 10.05). Caminho próprio keyed pelo veículo:
+  // tomador = consignante, serviço 10.05 cadastrado da empresa, valor = a comissão informada. O backend resolve
+  // serviço/ISS/RT/IBS-CBS e endereço/IBGE do consignante (RD-38 lido vivo) — a tela só manda id + valor.
+  async function emitirComissao() {
+    if (!v) return
+    const valor = Number(String(comissaoValor).replace(/\./g, '').replace(',', '.'))
+    if (!Number.isFinite(valor) || valor <= 0) { setComissaoErro('Informe o valor da comissão (maior que zero).'); return }
+    setComissaoErro(null); setErro(null); setMsg(null); setComissaoBusy(true)
+    try {
+      const res = await authFetch('/api/fiscal/nfse/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, comissaoConsignacaoVeiculoId: id, valorComissao: valor }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j?.ok === false) { setComissaoErro(j?.mensagem ?? j?.message ?? `Não foi possível emitir a NFS-e de comissão (erro ${res.status}).`); return }
+      setComissaoAberta(false); setComissaoValor('')
+      setMsg(`NFS-e de comissão (consignação · 10.05) ${j?.status ?? 'enviada'}${j?.numero ? ` · nº ${j.numero}` : ''}.`); void carregar()
+    } catch (e) {
+      setComissaoErro(e instanceof Error ? e.message : 'Falha ao emitir a NFS-e de comissão')
+    } finally {
+      setComissaoBusy(false)
     }
   }
 
@@ -561,6 +594,53 @@ function Inner() {
         </Bloco>
       )}
 
+      {/* AJUSTE · NFS-e de COMISSÃO de intermediação (consignação · LC116 10.05). Só para veículo consignado. Tomador =
+          consignante; o serviço 10.05, o ISS e a tributação da Reforma vêm do serviço cadastrado da empresa (backend).
+          Valor = comissão informada (sugerido preço de venda − valor combinado). Reemissão travada quando já há nota efetiva. */}
+      {consignado && (() => {
+        const temEfetiva = nfsesComissao.some((n) => { const s = (n.status ?? '').toLowerCase(); return s === 'autorizada' || s === 'processando' })
+        const sugestao = (v.preco_venda != null && v.consignante_valor_combinado != null) ? Number(v.preco_venda) - Number(v.consignante_valor_combinado) : null
+        return (
+          <Bloco titulo="Nota de serviço (NFS-e) — comissão de intermediação (consignação)">
+            <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+              Emite a <b>NFS-e da comissão</b> de intermediação da venda do veículo consignado (serviço LC&nbsp;116 · 10.05).
+              O tomador é o <b>consignante</b>{v.consignante_nome ? <> (<b>{v.consignante_nome}</b>)</> : null}: confira nome,
+              documento e <b>endereço</b> na seção Consignação acima — a prefeitura não aceita sem o município do tomador.
+              O código do serviço, o ISS e a tributação da Reforma (IBS/CBS) vêm do serviço cadastrado da empresa;
+              consignante pessoa física não tem retenção federal. Teste primeiro em homologação.
+              <AjudaCampo chave="revenda.veiculo.nfse_comissao_consignacao" rota="/dashboard/revenda/veiculo" />
+            </div>
+            {temEfetiva ? (
+              <div style={{ fontSize: 12.5, color: C.espM }}>Já há uma NFS-e de comissão efetiva deste veículo. Para emitir outra, cancele a anterior.</div>
+            ) : (
+              <button onClick={() => { setComissaoErro(null); setComissaoValor(sugestao != null && sugestao > 0 ? numeroParaMoeda(sugestao) : ''); setComissaoAberta(true) }} style={{ padding: '8px 14px', border: `1px solid ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: 'pointer' }}>
+                Emitir NFS-e de comissão (consignação)
+              </button>
+            )}
+            {nfsesComissao.map((n) => {
+              const st = (n.status ?? '').toLowerCase()
+              const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || st === 'rejeitada' || st.includes('erro')) ? C.red : C.gold
+              return (
+                <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
+                  <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+                  <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
+                  {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
+                  {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
+                  <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center' }}>
+                    {n.pdf_url
+                      ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
+                      : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
+                    <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
+                      {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
+          </Bloco>
+        )
+      })()}
+
       {/* NFS-e Nacional · item 2+4: nota de SERVIÇO de intermediação de financiamento (retorno do banco). Só quando a
           venda teve financiamento com banco. Reusa o emissor nacional (NFSeEmitirGovModal → /api/fiscal/nfse/emitir);
           código de tributação 10.02.01, tomador = banco (PJ), valor = retorno do banco. CST/ISS vêm da parametrização. */}
@@ -673,6 +753,29 @@ function Inner() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setConfirmacao(null)} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
               <button onClick={() => { const a = confirmacao.acao; setConfirmacao(null); a() }} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer' }}>{confirmacao.rotulo}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {comissaoAberta && v && (
+        <Modal titulo="Emitir NFS-e de comissão (consignação · 10.05)" onClose={() => { if (!comissaoBusy) setComissaoAberta(false) }} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div style={{ color: C.espM }}>
+              Tomador: <b>{v.consignante_nome || 'consignante (preencha na seção Consignação)'}</b>. O serviço 10.05, o ISS e a
+              tributação da Reforma vêm do serviço cadastrado da empresa. Informe o valor da comissão de intermediação.
+            </div>
+            <label style={{ display: 'grid', gap: 4 }}>
+              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+                Valor da comissão (R$)
+                <AjudaCampo chave="revenda.veiculo.comissao_valor" rota="/dashboard/revenda/veiculo" />
+              </span>
+              <CampoMoeda value={comissaoValor} onChange={setComissaoValor} placeholder="valor da comissão (R$)" style={{ ...inp, width: 200 }} testId="comissao-valor" />
+            </label>
+            {comissaoErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{comissaoErro}</div>}
+            <div style={{ fontSize: 11, color: C.espL }}>Isso TRANSMITE a NFS-e no ambiente fiscal configurado. Teste primeiro em homologação.</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setComissaoAberta(false)} disabled={comissaoBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: comissaoBusy ? 'wait' : 'pointer' }}>Cancelar</button>
+              <button onClick={() => void emitirComissao()} disabled={comissaoBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: comissaoBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: comissaoBusy ? 'wait' : 'pointer' }}>{comissaoBusy ? 'Emitindo…' : 'Emitir NFS-e de comissão'}</button>
             </div>
           </div>
         </Modal>
