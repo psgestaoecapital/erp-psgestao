@@ -246,6 +246,9 @@ BEGIN
 
   WITH base AS (
     SELECT v.*, h.contratante, h.lado_chaves, h.data_prevista_chaves,
+           -- chaves ainda não decididas: mostra o saldo de hoje (o título nasce com ele)
+           CASE WHEN v.item_tipo = 'chaves' AND v.decisao <> 'vinculado'
+                THEN (SELECT sc.saldo_reais FROM public.fn__permuta_saldo_chaves(h.id) sc LIMIT 1) ELSE v.valor END AS valor_atual,
            public.fn__permuta_unidade_rotulo(h.id) AS unidade,
            CASE v.item_tipo
              WHEN 'movimento' THEN (SELECT concat_ws(' · ', COALESCE(NULLIF(btrim(m.historico),''),
@@ -298,7 +301,7 @@ BEGIN
       'item_tipo', item_tipo, 'item_id', item_id, 'item_descr', item_descr, 'item_data', item_data,
       'item_excluido', item_excluido, 'parcela_baixada', parcela_baixada,
       'vencida', (item_tipo = 'parcela' AND NOT COALESCE(parcela_baixada, false) AND item_data < current_date),
-      'valor', round(valor, 2), 'decisao', decisao, 'motivo', motivo,
+      'valor', round(valor_atual, 2), 'decisao', decisao, 'motivo', motivo,
       'titulo_tipo', titulo_tipo, 'titulo_id', titulo_id, 'titulo_descricao', titulo_descricao,
       'titulo_status', titulo_status, 'titulo_valor', round(titulo_valor, 2), 'titulo_vencimento', titulo_vencimento,
       'titulo_numero', titulo_numero, 'titulo_rota',
@@ -309,7 +312,7 @@ BEGIN
       ORDER BY unidade, item_data NULLS LAST, criado_em), '[]'::jsonb),
     jsonb_build_object(
       'pendentes',        count(*) FILTER (WHERE decisao = 'pendente'),
-      'pendentes_valor',  round(COALESCE(sum(valor) FILTER (WHERE decisao = 'pendente'), 0), 2),
+      'pendentes_valor',  round(COALESCE(sum(valor_atual) FILTER (WHERE decisao = 'pendente'), 0), 2),
       'vinculados',       count(*) FILTER (WHERE decisao = 'vinculado'),
       'vinculados_valor', round(COALESCE(sum(valor) FILTER (WHERE decisao = 'vinculado'), 0), 2),
       'nao_vincular',     count(*) FILTER (WHERE decisao = 'nao_vincular'))
@@ -698,7 +701,8 @@ BEGIN
      WHERE p.deleted_at IS NULL GROUP BY p.permuta_id
   ), vin AS (
     SELECT v.permuta_id, count(*) FILTER (WHERE v.decisao = 'pendente') n_pend,
-           sum(v.valor) FILTER (WHERE v.decisao = 'pendente') v_pend
+           sum(CASE WHEN v.item_tipo = 'chaves' THEN (SELECT sc.saldo_reais FROM public.fn__permuta_saldo_chaves(v.permuta_id) sc LIMIT 1)
+                    ELSE v.valor END) FILTER (WHERE v.decisao = 'pendente') v_pend
       FROM public.hub_permuta_vinculo_fin v JOIN h ON h.id = v.permuta_id GROUP BY v.permuta_id
   ), calc AS (
     SELECT h.*, cot.num_vig, cot.comp_vig, cot.fonte_vig, cot.num_base,
