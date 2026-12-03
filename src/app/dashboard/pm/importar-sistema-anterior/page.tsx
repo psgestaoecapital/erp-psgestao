@@ -63,6 +63,7 @@ export default function ImportarSigaPage() {
   const [historico, setHistorico] = useState<ImportacaoHist[]>([]);
   const [ligacoes, setLigacoes] = useState<Ligacao[] | null>(null);
   const [ligando, setLigando] = useState(false);
+  const [salvandoLigacao, setSalvandoLigacao] = useState<string | null>(null);
 
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return; }
@@ -164,6 +165,26 @@ export default function ImportarSigaPage() {
     await Promise.all(Array.from({ length: Math.min(6, nomes.length) }, worker));
     setLigacoes(out);
     setLigando(false);
+  }
+
+  // Ligar um cliente pendente a um dos parecidos (escolha da pessoa). Guarda o vínculo aprendido: a próxima
+  // importação liga sozinha. O destino é o cliente da AGÊNCIA (agency_clientes); se ainda não existe o espelho,
+  // fn_pm_cliente_garantir o cria a partir do cliente do cadastro. Nada do cadastro é alterado (só lemos/criamos o espelho).
+  async function escolherCliente(nome: string, s: SugestaoCliente) {
+    if (!empresa || salvandoLigacao) return;
+    setSalvandoLigacao(nome); setErro(null);
+    try {
+      let agencyId = s.agency_cliente_id;
+      if (!agencyId) {
+        const { data, error } = await supabase.rpc("fn_pm_cliente_garantir", { p_company_id: empresa, p_erp_cliente_id: s.erp_cliente_id });
+        if (error || !data) { setErro(erroAmigavel(error, "Não consegui preparar este cliente na agência. Tente de novo.")); return; }
+        agencyId = data as string;
+      }
+      const { data, error } = await supabase.rpc("fn_pm_importacao_vinculo_salvar", { p_company_id: empresa, p_tipo: "cliente", p_texto_origem: nome, p_destino_id: agencyId });
+      const r = data as { ok?: boolean; erro?: string; detalhe?: string } | null;
+      if (error || !r?.ok) { setErro(r?.detalhe || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível ligar o cliente.") : erroAmigavel(error, "Não foi possível ligar o cliente."))); return; }
+      setLigacoes((ls) => ls ? ls.map((l) => l.nome === nome ? { ...l, via: "aprendido", match: { nome: s.nome, ambiguo: false }, sugestoes: [] } : l) : ls);
+    } finally { setSalvandoLigacao(null); }
   }
 
   async function chamar(gravar: boolean) {
@@ -296,9 +317,21 @@ export default function ImportarSigaPage() {
                                   <CheckCircle2 size={13} className="shrink-0" /> {l.match.nome ?? "—"}{l.match.ambiguo ? " · há cadastros duplicados, confira" : ""}
                                 </span>
                               ) : l.sugestoes.length ? (
-                                <span style={{ color: TX_AMBAR }}>Parecidos: {l.sugestoes.map((s) => `${s.nome} (${Math.round(s.score * 100)}%)`).join(" · ")}</span>
+                                <div className="flex flex-col gap-1">
+                                  <span style={{ color: TX_AMBAR }}>Parecidos — escolha para ligar:</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {l.sugestoes.map((s) => (
+                                      <button key={s.erp_cliente_id} type="button" disabled={salvandoLigacao != null}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)] disabled:opacity-40"
+                                        onClick={() => void escolherCliente(l.nome, s)} data-testid="siga-cliente-escolher">
+                                        <Link2 size={12} className="shrink-0" /> {s.nome} ({Math.round(s.score * 100)}%)
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {salvandoLigacao === l.nome && <span className="text-[color:var(--ps-texto-suave)]">Ligando…</span>}
+                                </div>
                               ) : (
-                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — crie o cliente ou procure o certo</span>
+                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — criar o cliente ou procurar outro chega em seguida</span>
                               )}
                             </td>
                           </tr>
@@ -306,7 +339,7 @@ export default function ImportarSigaPage() {
                       </tbody>
                     </table>
                   </div>
-                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Em breve você poderá escolher o cliente certo ou criar um novo direto daqui; por ora a ligação automática já casa os nomes iguais e os de CNPJ.</p>}
+                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Escolha um dos parecidos para ligar o cliente — a escolha fica guardada e a próxima importação liga sozinha. Criar um cliente novo ou procurar outro chega em seguida.</p>}
                 </>
               );
             })()}
