@@ -14,7 +14,7 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { MessageSquare, Lock, Sparkles, ArrowRight, Activity, Clock, Receipt, Gauge, CheckCircle2 } from 'lucide-react'
+import { MessageSquare, Lock, Sparkles, ArrowRight, Activity, Clock, Receipt, Gauge, CheckCircle2, ShieldCheck, CalendarRange, FileText } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/bot'
 const TEXTO = 'var(--ps-texto)'
@@ -80,6 +80,18 @@ const EVENTOS_DEF: { key: EvKey; chave: string; titulo: string; descricao: strin
   { key: 'estouro_horas', chave: 'pm.bot.ev_estouro_horas', titulo: 'Estouro de horas do contrato', descricao: 'Quando as horas apontadas passam (ou chegam perto) das contratadas.' },
 ]
 const EVENTOS_VAZIO: Eventos = { novo_job: true, aprovacao_pendente: true, prazo_24h: true, job_atrasado: true, estouro_horas: true }
+
+// Agentes que pedem sua aprovação (tela 125 · req 3f32b65e): diferente dos Sinais (que só apontam), estes
+// agentes PREPARAM um rascunho e NÃO fazem nada sozinhos — esperam o seu OK antes de enviar/aplicar.
+// Chaves de ajuda já no banco (pm.bot.agente_*). O motor de rascunho entra em fatia seguinte; por isso a
+// situação de cada agente é HONESTA (RD-38/RD-98): aqui o usuário já entende o que cada um vai preparar.
+type AgenteAprovacaoDef = { chave: string; icon: typeof Clock; titulo: string; prepara: string }
+const AGENTES_APROVACAO_DEF: AgenteAprovacaoDef[] = [
+  { chave: 'pm.bot.agente_apontamento', icon: Clock, titulo: 'Sugestão do apontamento do dia', prepara: 'Monta um rascunho das horas do seu dia a partir dos jobs em que você trabalhou, para você conferir e aprovar.' },
+  { chave: 'pm.bot.agente_cobranca', icon: Receipt, titulo: 'Cobrança de aprovação parada', prepara: 'Redige a mensagem de lembrete quando uma entrega está parada esperando o cliente aprovar — você revisa antes de enviar.' },
+  { chave: 'pm.bot.agente_plano_mes', icon: CalendarRange, titulo: 'Rascunho do planejamento do mês seguinte', prepara: 'Propõe um primeiro plano do próximo mês com base nos contratos e no histórico, para você ajustar e confirmar.' },
+  { chave: 'pm.bot.agente_relatorio', icon: FileText, titulo: 'Relatório mensal ao cliente', prepara: 'Prepara o rascunho do relatório do mês com o que foi entregue, para você revisar antes de mandar ao cliente.' },
+]
 
 const sFmt = (s: string | null) => {
   if (!s) return '—'
@@ -317,6 +329,39 @@ export default function BotSlackPage() {
             })}
           </div>
         )}
+      </div>
+
+      {/* Agentes que pedem sua aprovação (tela 125 · req 3f32b65e): ao contrário dos Sinais (só apontam), estes
+          agentes PREPARAM um rascunho e nunca agem sozinhos — nada é enviado/aplicado sem o seu OK. Front-only,
+          leitura pura; o motor de rascunho entra em fatia seguinte, por isso a situação é honesta (RD-38/RD-98). */}
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <ShieldCheck size={18} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
+          <div style={{ ...label, marginBottom: 0 }}>Agentes que pedem sua aprovação <AjudaCampo chave="pm.bot.agentes_aprovacao" rota={ROTA} /></div>
+        </div>
+        <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+          Estes agentes preparam um rascunho para você e <strong>não enviam nem aplicam nada sem a sua aprovação</strong>.
+          Você sempre revisa antes.
+        </p>
+        <div style={{ marginTop: 'var(--ps-space-3)' }}>
+          {AGENTES_APROVACAO_DEF.map((a) => {
+            const Icone = a.icon
+            return (
+              <div key={a.chave} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 0', borderTop: `1px solid ${BORDA}` }}>
+                <span aria-hidden style={{ display: 'inline-flex', width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: `color-mix(in srgb, ${DESTAQUE} 14%, transparent)`, color: DESTAQUE }}>
+                  <Icone size={18} strokeWidth={1.75} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                    {a.titulo} <AjudaCampo chave={a.chave} rota={ROTA} />
+                  </span>
+                  <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', display: 'block' }}>{a.prepara}</span>
+                </span>
+                <span style={{ flexShrink: 0, fontWeight: 700, fontSize: 'var(--ps-fs-xs)', color: TEXTM, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '3px 8px', whiteSpace: 'nowrap' }}>Em preparação</span>
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       {/* Situação */}
