@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History } from "lucide-react";
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
@@ -24,6 +24,12 @@ import { CAMPOS, MOTIVO_TEXTO, adivinharMapa, ehCsv, selecionar, textoCsv, type 
 
 type Conferencia = { ok: boolean; erro?: string; mensagem?: string; total: number; novos: number; ja_existem: number; gravados: number;
   clientes_nao_encontrados: string[] | null; responsaveis_nao_encontrados: string[] | null; pecas_nao_encontradas: string[] | null };
+// Passo "Ligar clientes": o nome escrito no sistema anterior → cliente do cadastro, pelo resolvedor canônico
+// (fn_pm_importacao_resolver_cliente, PR #7493). Prévia honesta: só mostra quem casa sozinho e quem precisa de você.
+type SugestaoCliente = { erp_cliente_id: string; agency_cliente_id: string | null; nome: string; score: number };
+type MatchCliente = { nome: string | null; ambiguo: boolean };
+type ViaLigacao = "aprendido" | "cnpj" | "nome_exato" | "sugestao" | "sem_match" | "texto_vazio" | "erro";
+type Ligacao = { nome: string; via: ViaLigacao; match: MatchCliente | null; sugestoes: SugestaoCliente[] };
 type ImportacaoHist = { id: string; importado_em: string; total: number; novos: number; ja_existem: number; gravados: number;
   n_clientes_nao_encontrados: number; n_responsaveis_nao_encontrados: number; importado_por_nome: string | null };
 
@@ -55,6 +61,8 @@ export default function ImportarSigaPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [feito, setFeito] = useState<number | null>(null);
   const [historico, setHistorico] = useState<ImportacaoHist[]>([]);
+  const [ligacoes, setLigacoes] = useState<Ligacao[] | null>(null);
+  const [ligando, setLigando] = useState(false);
 
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return; }
@@ -66,7 +74,7 @@ export default function ImportarSigaPage() {
   useEffect(() => { void carregarHistorico(); }, [carregarHistorico]);
 
   async function ler(f: File) {
-    setErro(null); setConf(null); setFeito(null);
+    setErro(null); setConf(null); setFeito(null); setLigacoes(null);
     try {
       // CSV: texto com acentos certos e datas sem conversão (lidas por dataSiga, dd/mm/aaaa); Excel: como está
       const wb = ehCsv(f.name, f.type)
@@ -88,6 +96,38 @@ export default function ImportarSigaPage() {
     return r;
   }, [sel]);
   const faltaObrigatorio = CAMPOS.filter((c) => c.obrigatorio && mapa[c.id] == null);
+
+  // Nomes de cliente distintos dos jobs que entram (sem repetir, preservando o texto do sistema anterior).
+  const clientesDistintos = useMemo(() => {
+    const vistos = new Map<string, string>();
+    for (const l of sel?.entra ?? []) {
+      const c = (l.cliente ?? "").trim();
+      if (c && !vistos.has(c.toLowerCase())) vistos.set(c.toLowerCase(), c);
+    }
+    return [...vistos.values()];
+  }, [sel]);
+
+  // Pergunta ao resolvedor canônico, cliente por cliente (prévia, nada é gravado). Pool pequeno para não enfileirar 67 de uma vez.
+  async function ligarClientes() {
+    if (!empresa || !clientesDistintos.length) return;
+    setLigando(true); setErro(null); setLigacoes(null);
+    const nomes = clientesDistintos;
+    const out: Ligacao[] = new Array(nomes.length);
+    let i = 0;
+    const worker = async () => {
+      while (i < nomes.length) {
+        const k = i++; const nome = nomes[k];
+        const { data, error } = await supabase.rpc("fn_pm_importacao_resolver_cliente", { p_company_id: empresa, p_nome: nome, p_cnpj: null });
+        const r = data as { ok?: boolean; via?: ViaLigacao; match?: MatchCliente | null; sugestoes?: SugestaoCliente[] } | null;
+        out[k] = (error || !r?.ok)
+          ? { nome, via: "erro", match: null, sugestoes: [] }
+          : { nome, via: (r.via ?? "sem_match"), match: r.match ?? null, sugestoes: Array.isArray(r.sugestoes) ? r.sugestoes : [] };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, nomes.length) }, worker));
+    setLigacoes(out);
+    setLigando(false);
+  }
 
   async function chamar(gravar: boolean) {
     if (!empresa || !sel) return;
@@ -170,6 +210,59 @@ export default function ImportarSigaPage() {
               ))}
             </div>
             {!!faltaObrigatorio.length && <div className="mt-2 text-[length:var(--ps-fs-xs)]" style={{ color: TX_VERMELHO }}>Escolha a coluna de: {faltaObrigatorio.map((c) => c.rotulo).join(", ")}.</div>}
+          </section>
+        )}
+
+        {sel && !faltaObrigatorio.length && mapa.cliente != null && !!clientesDistintos.length && (
+          <section className={card} data-testid="siga-ligar-clientes">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold"><Users size={13} className="mr-1.5 text-[color:var(--ps-destaque)]" />Ligar clientes do sistema anterior<AjudaCampo chave="pm.importacao.clientes" /></span>
+              <button className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] disabled:opacity-40" disabled={ligando} onClick={() => void ligarClientes()} data-testid="siga-ligar-rodar">
+                <Link2 size={14} /> {ligando ? "Ligando…" : ligacoes ? "Ligar de novo" : "Ligar clientes"}
+              </button>
+            </div>
+            {!ligacoes && !ligando && (
+              <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {clientesDistintos.length} cliente(s) diferente(s) na planilha. Clique em <span className="font-medium">Ligar clientes</span> para ver quais casam sozinhos com o seu cadastro e quais precisam da sua escolha. Nada é gravado nesta prévia.
+              </p>
+            )}
+            {ligacoes && (() => {
+              const ligados = ligacoes.filter((l) => l.match != null).length;
+              const pendentes = ligacoes.length - ligados;
+              return (
+                <>
+                  <FaixaKpi itens={[
+                    { rotulo: "Casam sozinhos", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-ligados" style={{ color: VERDE }}>{ligados}</span> },
+                    { rotulo: "De", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-total">{ligacoes.length}</span> },
+                    { rotulo: "Precisam de você", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-pendentes" style={{ color: pendentes ? AMBAR : "var(--ps-texto-suave)" }}>{pendentes}</span> },
+                  ]} />
+                  <div className="mt-3 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+                    <table className="w-full text-[length:var(--ps-fs-xs)]">
+                      <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">No sistema anterior</th><th className="px-2">No seu cadastro</th></tr></thead>
+                      <tbody>
+                        {ligacoes.map((l) => (
+                          <tr key={l.nome} className="border-t border-[color:var(--ps-borda)] align-top">
+                            <td className="px-2 py-1.5">{l.nome}</td>
+                            <td className="px-2 py-1.5">
+                              {l.match ? (
+                                <span className="flex items-center gap-1.5" style={{ color: l.match.ambiguo ? TX_AMBAR : TX_VERDE }}>
+                                  <CheckCircle2 size={13} className="shrink-0" /> {l.match.nome ?? "—"}{l.match.ambiguo ? " · há cadastros duplicados, confira" : ""}
+                                </span>
+                              ) : l.sugestoes.length ? (
+                                <span style={{ color: TX_AMBAR }}>Parecidos: {l.sugestoes.map((s) => `${s.nome} (${Math.round(s.score * 100)}%)`).join(" · ")}</span>
+                              ) : (
+                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — crie o cliente ou procure o certo</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Em breve você poderá escolher o cliente certo ou criar um novo direto daqui; por ora a ligação automática já casa os nomes iguais e os de CNPJ.</p>}
+                </>
+              );
+            })()}
           </section>
         )}
 
