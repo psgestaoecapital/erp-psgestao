@@ -102,3 +102,8 @@ BEGIN
   RETURN v_result;
 END
 $function$;
+
+-- Guarda de função (REVOKE anon + GRANT por papel): mantém o estado vivo (authenticated + service_role),
+-- deixando explícito no texto da migration que a RPC de leitura não é aberta a anônimo.
+REVOKE ALL ON FUNCTION public.fn_acessos_papeis_rbac(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_acessos_papeis_rbac(uuid) TO authenticated, service_role;
