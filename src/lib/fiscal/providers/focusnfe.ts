@@ -23,6 +23,20 @@ import type {
   FocusNFeAPIError,
 } from './focusnfe.types'
 
+// CST do IBS/CBS SEM grupo de valores (NT da Reforma Tributária). Família de DESONERAÇÃO TOTAL: o item leva
+// apenas CST + cClassTrib (ibs_cbs_situacao_tributaria + ibs_cbs_classificacao_tributaria), e o subgrupo de
+// valores (base de cálculo, alíquotas e valores de IBS/CBS) é PROIBIDO — enviá-lo gera a rejeição da SEFAZ
+// "Grupo IBS/CBS informado indevidamente". PROVADO: CST 410 (imunidade/não incidência) foi rejeitado com os
+// valores (entrada de compra de veículo usado de PF); a venda tributada (CST 000) leva os valores e AUTORIZA —
+// ou seja, a presença dos valores é definida pelo CST. Lista conservadora (RD-38, núcleo compartilhado): só a
+// família de desoneração total 4xx — 400 (isenção) e 410 (imunidade/não incidência). Diferimento (510),
+// suspensão (550) e monofásica (620) têm subgrupos próprios e NÃO entram aqui sem prova; o revisor/NT estende
+// a lista conforme a nota técnica se necessário.
+const IBS_CBS_CST_SEM_VALORES = new Set(['400', '410'])
+function cstIbsCbsSemValores(cst: string | null | undefined): boolean {
+  return cst != null && IBS_CBS_CST_SEM_VALORES.has(String(cst).trim())
+}
+
 interface FocusNFeClientOptions {
   apiKey: string
   ambiente: FiscalAmbiente
@@ -179,11 +193,18 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   if (o && (o.cno || o.inscricaoImobiliaria || o.logradouro)) {
     if (o.cno) p.codigo_obra = String(o.cno).trim()                                  // cObra (preserva o formato do CNO)
     if (o.inscricaoImobiliaria) p.inscricao_imobiliaria = String(o.inscricaoImobiliaria).trim()  // inscImobFisc
-    if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
-    if (o.logradouro) p.logradouro_obra = o.logradouro
-    if (o.numero) p.numero_obra = o.numero
-    if (o.complemento) p.complemento_obra = o.complemento
-    if (o.bairro) p.bairro_obra = o.bairro
+    // #R.R(07.02) · no layout NACIONAL o grupo obra é uma ESCOLHA: cObra (CNO) | inscImobFisc | endereço (end).
+    // Com cObra (ou inscImobFisc) presente, enviar o endereço faz o schema do ADN rejeitar a DPS:
+    //   "45:0 ERROR: Element 'end': This element is not expected. -- xpath: /DPS/infDPS/serv/obra/end".
+    // Prova (RD-38): a R.R autorizava com SÓ endereço (notas 59/62/63); ao ganhar CNO na obra, passou a enviar
+    // cObra + endereço juntos e começou a falhar. Então o endereço (end) só vai quando NÃO há identificador.
+    if (!o.cno && !o.inscricaoImobiliaria) {
+      if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
+      if (o.logradouro) p.logradouro_obra = o.logradouro
+      if (o.numero) p.numero_obra = o.numero
+      if (o.complemento) p.complemento_obra = o.complemento
+      if (o.bairro) p.bairro_obra = o.bairro
+    }
     // #82② · cLocIncid: o ISS da obra incide no MUNICÍPIO DA OBRA (fica FORA do grupo obra).
     if (o.codigoMunicipio) p.codigo_municipio_prestacao = Number(String(o.codigoMunicipio).replace(/\D/g, ''))
   }
@@ -642,7 +663,10 @@ export class FocusNFeProvider implements FiscalProvider {
       // gated por consumidor final). Campo único de até 5000 — o route já concatenou eventuais observações.
       ...(req.observacoes ? { informacoes_adicionais_contribuinte: sanitizeTextoFiscal(req.observacoes).slice(0, 5000) } : {}),
       // #5684 · totais IBS/CBS (raiz do payload; só quando a nota traz IBS/CBS por item)
-      ...(req.ibsCbsTotais ? {
+      // Coerente com o item (NT da Reforma): se NENHUM item carrega valores (todos de CST não-tributado, ex.:
+      // entrada de veículo com CST 410), os totais de IBS/CBS também NÃO vão — senão a raiz alega valores que
+      // nenhum item tem. Com ao menos um item tributado (venda CST 000), os totais seguem como hoje.
+      ...(req.ibsCbsTotais && req.itens.some((it) => it.ibsCbs && !cstIbsCbsSemValores(it.ibsCbs.cst)) ? {
         ibs_cbs_base_calculo: req.ibsCbsTotais.baseCalculo,
         cbs_valor_total: req.ibsCbsTotais.cbsValor,
         ibs_uf_valor_total: req.ibsCbsTotais.ibsUfValor,
@@ -689,7 +713,13 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.icms?.reducaoBase != null ? { icms_reducao_base_calculo: item.icms.reducaoBase } : {}),
         ...(item.icms?.cBenef ? { codigo_beneficio_fiscal: item.icms.cBenef } : {}),
         // #5684 · IBS/CBS por item (nomes Focus: guia da reforma tributária). Só sai quando o item traz o grupo.
-        ...(item.ibsCbs ? {
+        // CIENTE DO CST (NT da Reforma): CST da família não-tributada (desoneração total: 400/410) leva SÓ
+        // CST + cClassTrib, SEM o subgrupo de valores — mandar valores aí gera "Grupo IBS/CBS informado
+        // indevidamente". CST tributado (000 etc.) mantém base/alíquotas/valores como hoje (venda intacta).
+        ...(item.ibsCbs ? (cstIbsCbsSemValores(item.ibsCbs.cst) ? {
+          ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
+          ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
+        } : {
           ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
           ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
           ibs_cbs_base_calculo: item.ibsCbs.baseCalculo,
@@ -697,7 +727,7 @@ export class FocusNFeProvider implements FiscalProvider {
           ibs_uf_aliquota: item.ibsCbs.ibsUfAliquota, ibs_uf_valor: item.ibsCbs.ibsUfValor,
           ibs_mun_aliquota: item.ibsCbs.ibsMunAliquota, ibs_mun_valor: item.ibsCbs.ibsMunValor,
           ibs_valor_total: item.ibsCbs.ibsValorTotal,
-        } : {}),
+        }) : {}),
         // #5684 · bloco do veículo (veicProd). NÃO existe campo RENAVAM aqui (vai nas Informações Complementares).
         ...(item.veiculo ? {
           veiculo_tipo_operacao: item.veiculo.tipoOperacao, veiculo_chassi: item.veiculo.chassi,

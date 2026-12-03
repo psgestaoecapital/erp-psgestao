@@ -613,21 +613,37 @@ function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: strin
   const [busy, setBusy] = useState(false)
   async function salvar() {
     setBusy(true)
+    // #entrada-uf · nova compra PF nasce com UF: se o vendedor tem CEP mas a UF ficou vazia, deriva do CEP (mesma
+    // fonte do /api/cep-lookup) antes de gravar. Sem rede/CEP inválido → grava sem UF; o build da entrada tem o mesmo
+    // fallback (não trava à toa) e a validação clara cobre o resto.
+    // FASE 3 · remetente capturado para compra PF, compra PJ e troca (todas emitem NF-e de entrada).
+    const ORIGENS_REM = ['compra_pf', 'compra_pj', 'troca']
+    const temRem = ORIGENS_REM.includes(f.origem)
+    const vend = { ...f.vendedor }
+    const cepDig = vend.cep.replace(/\D/g, '')
+    if (temRem && cepDig.length === 8 && !vend.uf.trim()) {
+      try {
+        const r = await fetch(`/api/cep-lookup?cep=${cepDig}`)
+        if (r.ok) { const d = await r.json() as { uf?: string; cidade?: string }; if (d?.uf) vend.uf = String(d.uf); if (!vend.municipio.trim() && d?.cidade) vend.municipio = String(d.cidade) }
+      } catch { /* offline/CEP inválido: grava sem UF, o fallback do build cobre */ }
+    }
     const { data: { session } } = await supabase.auth.getSession(); const user = session?.user
     const { data, error } = await supabase.rpc('fn_veic_criar', {
       p_company_id: companyId,
       // números vão como TEXTO: o banco aceita formato BR ("72.956,00") — Number() dava NaN e o valor sumia
       p_veiculo: { chassi: f.chassi.trim(), placa: f.placa.trim() || null, marca: f.marca.trim() || null, modelo: f.modelo.trim() || null, ano_modelo: f.ano_modelo.trim() || null, cor: f.cor.trim() || null, origem: f.origem, valor_aquisicao: f.valor_aquisicao.trim() || null, km_entrada: f.km_entrada.trim() || null, km_atual: f.km_entrada.trim() || null, tem_manual: f.tem_manual || null, tem_chave_reserva: f.tem_chave_reserva || null,
-        // #9787 · só envia o remetente PF quando origem = compra PF e há ao menos nome ou CPF (ausente => coluna fica NULL, comportamento idêntico ao de hoje)
-        ...(f.origem === 'compra_pf' && (f.vendedor.nome.trim() || f.vendedor.cpf.trim()) ? { vendedor_pf: {
-          nome: f.vendedor.nome.trim() || null,
-          cpf: f.vendedor.cpf.replace(/\D/g, '') || null,
-          cep: f.vendedor.cep.replace(/\D/g, '') || null,
-          logradouro: f.vendedor.logradouro.trim() || null,
-          numero: f.vendedor.numero.trim() || null,
-          bairro: f.vendedor.bairro.trim() || null,
-          municipio: f.vendedor.municipio.trim() || null,
-          uf: f.vendedor.uf.trim().toUpperCase() || null,
+        // #9787 + FASE 3 · remetente da entrada (compra PF/PJ e troca) no MESMO jsonb vendedor_pf. `documento` guarda
+        // CPF ou CNPJ (o builder deriva PF/PJ pelo tamanho); mantém `cpf` por retrocompat. Ausente => coluna NULL.
+        ...(temRem && (vend.nome.trim() || vend.cpf.trim()) ? { vendedor_pf: {
+          nome: vend.nome.trim() || null,
+          documento: vend.cpf.replace(/\D/g, '') || null,
+          cpf: vend.cpf.replace(/\D/g, '') || null,
+          cep: vend.cep.replace(/\D/g, '') || null,
+          logradouro: vend.logradouro.trim() || null,
+          numero: vend.numero.trim() || null,
+          bairro: vend.bairro.trim() || null,
+          municipio: vend.municipio.trim() || null,
+          uf: vend.uf.trim().toUpperCase() || null,
         } } : {}) },
       p_user: user?.id ?? null,
     })
@@ -667,15 +683,16 @@ function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: strin
           </Rot>
           <Rot t="Valor de aquisição"><CampoMoeda value={f.valor_aquisicao} onChange={(v) => setF({ ...f, valor_aquisicao: v })} placeholder="ex.: R$ 72.956,00" style={inpW} /></Rot>
         </div>
-        {/* #9787 · dados do vendedor PF — só na compra PF; são o remetente da NF-e de entrada */}
-        {f.origem === 'compra_pf' && (
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
+        {/* #9787 + FASE 3 · remetente da NF-e de entrada — compra PF, compra PJ e troca. data-ajuda no container cobre
+            o grupo (RD-95); o "?" visível fica no título. Rótulos por origem (PF: vendedor; PJ: fornecedor; troca: quem entregou). */}
+        {['compra_pf', 'compra_pj', 'troca'].includes(f.origem) && (
+          <div data-ajuda="revenda.patio.vendedor_pf" style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }} className="inline-flex items-center">
-              Vendedor (pessoa física)<AjudaCampo chave="revenda.patio.vendedor_pf" rota={ROTA} />
+              {f.origem === 'compra_pj' ? 'Fornecedor (pessoa jurídica)' : f.origem === 'troca' ? 'Quem entregou o veículo na troca' : 'Vendedor (pessoa física)'}<AjudaCampo chave="revenda.patio.vendedor_pf" rota={ROTA} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <Rot t="Nome" full><input value={f.vendedor.nome} onChange={(e) => setVend('nome', e.target.value)} placeholder="quem vendeu o veículo" style={inpW} /></Rot>
-              <Rot t="CPF"><input value={f.vendedor.cpf} onChange={(e) => setVend('cpf', e.target.value)} inputMode="numeric" placeholder="000.000.000-00" style={inpW} /></Rot>
+              <Rot t={f.origem === 'compra_pj' ? 'Razão social' : 'Nome'} full><input value={f.vendedor.nome} onChange={(e) => setVend('nome', e.target.value)} placeholder="quem entregou o veículo" style={inpW} /></Rot>
+              <Rot t={f.origem === 'compra_pj' ? 'CNPJ' : 'CPF/CNPJ'}><input value={f.vendedor.cpf} onChange={(e) => setVend('cpf', e.target.value)} inputMode="numeric" placeholder={f.origem === 'compra_pj' ? '00.000.000/0000-00' : 'CPF ou CNPJ'} style={inpW} /></Rot>
               <Rot t="CEP"><input value={f.vendedor.cep} onChange={(e) => setVend('cep', e.target.value)} inputMode="numeric" placeholder="00000-000" style={inpW} /></Rot>
               <Rot t="Logradouro"><input value={f.vendedor.logradouro} onChange={(e) => setVend('logradouro', e.target.value)} placeholder="rua/avenida" style={inpW} /></Rot>
               <Rot t="Número"><input value={f.vendedor.numero} onChange={(e) => setVend('numero', e.target.value)} placeholder="nº" style={inpW} /></Rot>

@@ -44,7 +44,7 @@ export default function AprovacoesSocios() {
     setEnviando(false)
     const r = data as { ok: boolean; erro?: string } | null
     if (error || !r?.ok) { setAviso({ ok: false, texto: ERROS[r?.erro ?? ''] ?? `Não gravou: ${error?.message ?? r?.erro}` }); void carregar(); return }
-    setAviso({ ok: true, texto: `#${it.pr_numero} ${decisao === 'aprovada' ? 'aprovada' : 'recusada'}. Vai para o GitHub em até 15 min.` })
+    setAviso({ ok: true, texto: `#${it.pr_numero} ${decisao === 'aprovada' ? 'aprovada — a fila publica sozinho quando os testes passarem (até ~15 min), sem depender do revisor' : 'recusada'}.` })
     setAberto(null); void carregar()
   }
 
@@ -89,6 +89,7 @@ export default function AprovacoesSocios() {
                 <button disabled={enviando} onClick={() => void decidir(it, 'recusada')} style={btnDel}>Recusar</button>
                 <AjudaCampo chave="dev.aprovar.botao" rota={ROTA} />
               </div>
+              <div style={{ fontSize: 11.5, color: TXM, marginTop: 6 }}>Publica sozinho quando os testes passarem (até ~15 min), sem depender do revisor nem do CEO.</div>
             </div>
           )}
         </div>

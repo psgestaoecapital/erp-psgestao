@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import Modal from '@/components/ui/Modal'
 
 type Unidade = { id: string; nome: string }
 type Turno = { turno_id: string; data: string; turno: string; unidade_id: string; unidade_nome: string; custo_por_kg: number | null; kg_produzido: number | null; margem_bruta: number | null }
@@ -23,12 +24,20 @@ export default function ApontamentoPage() {
     receita_turno: '',
   })
   const [loading, setLoading] = useState(false)
-  const [msg, setMsg] = useState('')
+  // Aviso com TIPO explícito (ok/erro/info) — sem glifo no texto (RD-106: nada de emoji como ícone)
+  // e sem inferir a cor por prefixo do texto.
+  const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'erro' | 'info' } | null>(null)
+  const avisar = (texto: string, tipo: 'ok' | 'erro' | 'info' = 'info') => setAviso({ texto, tipo })
   const [unidades, setUnidades] = useState<Unidade[]>([])
   const [carregandoUni, setCarregandoUni] = useState(false)
   const [turnos, setTurnos] = useState<Turno[]>([])
   const [novaUnidadeNome, setNovaUnidadeNome] = useState('')
   const [criandoUnidade, setCriandoUnidade] = useState(false)
+  // Exclusão de turno com MOTIVO (RD-98) via modal do kit — nunca window.confirm (RD-106).
+  const [excluirTurno, setExcluirTurno] = useState<Turno | null>(null)
+  const [motivoExclusao, setMotivoExclusao] = useState('')
+  const [excluindo, setExcluindo] = useState(false)
+  const [erroExclusao, setErroExclusao] = useState('')
 
   const set = (k: string, v: string) => setForm(f => ({...f,[k]:v}))
 
@@ -46,21 +55,35 @@ export default function ApontamentoPage() {
   // Carrega um turno salvo no formulário para CORRIGIR (o POST faz upsert por unidade+data+turno).
   const corrigir = (t: Turno) => {
     setForm(f => ({ ...f, unidade_id: t.unidade_id, data: t.data, turno: t.turno }))
-    setMsg('✎ Corrigindo o turno '+t.turno+' de '+t.data.split('-').reverse().join('/')+' — revise os números e clique em Registrar para substituir.')
+    avisar('Corrigindo o turno '+t.turno+' de '+t.data.split('-').reverse().join('/')+' — revise os números e clique em Registrar para substituir.', 'info')
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // RD-98 p2: EXCLUIR um turno registrado, de forma rastreável (soft-delete + audit no servidor).
-  const excluir = async (t: Turno) => {
-    if (!companyId) return
-    const quando = t.data.split('-').reverse().join('/')
-    if (!window.confirm(`Excluir o turno ${t.turno} de ${quando} (${t.unidade_nome})?\n\nO registro é preservado e sai das listas e dos indicadores do dia. Para reabrir, basta registrar o mesmo turno de novo.`)) return
-    const qs = new URLSearchParams({ turno_id: t.turno_id, company_id: companyId })
-    const r = await fetch('/api/industrial/bovinos/apontamento?' + qs.toString(), { method: 'DELETE', credentials: 'include' })
-    const d = await r.json().catch(() => ({}))
-    if (!r.ok || d?.error) { setMsg('✗ ' + erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
-    setMsg(`🗑 Turno ${t.turno} de ${quando} excluído.`)
-    recarregarTurnos()
+  // RD-98 p2: EXCLUIR um turno registrado, de forma rastreável (soft-delete + motivo + audit no servidor).
+  // Abre o modal do kit para capturar o motivo — nunca window.confirm (RD-106).
+  const pedirExclusao = (t: Turno) => { setErroExclusao(''); setMotivoExclusao(''); setExcluirTurno(t) }
+
+  const confirmarExclusao = async () => {
+    const t = excluirTurno
+    if (!t || !companyId) return
+    const motivo = motivoExclusao.trim()
+    if (!motivo) { setErroExclusao('Informe o motivo da exclusão.'); return }
+    setExcluindo(true); setErroExclusao('')
+    try {
+      const quando = t.data.split('-').reverse().join('/')
+      // Motivo e ids no CORPO JSON (nunca na URL — a query fica nos logs de acesso).
+      const r = await fetch('/api/industrial/bovinos/apontamento', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ turno_id: t.turno_id, company_id: companyId, motivo }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok || d?.error) { setErroExclusao(erroAmigavel(d?.error || `Falha ao excluir (HTTP ${r.status})`)); return }
+      setExcluirTurno(null)
+      avisar(`Turno ${t.turno} de ${quando} excluído.`, 'ok')
+      recarregarTurnos()
+    } finally { setExcluindo(false) }
   }
 
   // Carrega as unidades/plantas ativas da empresa selecionada (via API com guarda de empresa).
@@ -88,10 +111,10 @@ export default function ApontamentoPage() {
   // Cadastro rápido da unidade no próprio estado vazio (critério d do PDCA): quem ainda não tem planta
   // cadastrada cria uma aqui mesmo e já libera o apontamento, sem precisar sair da tela procurar onde cadastrar.
   async function criarUnidade() {
-    if (!companyId) { setMsg('✗ Escolha uma empresa específica no topo antes de cadastrar a unidade.'); return }
+    if (!companyId) { avisar('Escolha uma empresa específica no topo antes de cadastrar a unidade.', 'erro'); return }
     const nome = novaUnidadeNome.trim()
-    if (!nome) { setMsg('✗ Dê um nome para a unidade/planta antes de cadastrar.'); return }
-    setCriandoUnidade(true); setMsg('')
+    if (!nome) { avisar('Dê um nome para a unidade/planta antes de cadastrar.', 'erro'); return }
+    setCriandoUnidade(true); setAviso(null)
     try {
       const r = await fetch('/api/industrial/unidades', {
         method: 'POST', credentials: 'include',
@@ -104,15 +127,15 @@ export default function ApontamentoPage() {
       setUnidades(us => [...us, nova].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))
       setForm(f => ({ ...f, unidade_id: nova.id }))
       setNovaUnidadeNome('')
-      setMsg('✓ Unidade “' + nova.nome + '” cadastrada. Já pode apontar a produção do turno.')
+      avisar('Unidade “' + nova.nome + '” cadastrada. Já pode apontar a produção do turno.', 'ok')
     } catch (e: any) {
-      setMsg('✗ ' + erroAmigavel(e, 'Não foi possível cadastrar a unidade agora.'))
+      avisar(erroAmigavel(e, 'Não foi possível cadastrar a unidade agora.'), 'erro')
     } finally { setCriandoUnidade(false) }
   }
 
   async function salvar() {
-    if (!form.unidade_id) { setMsg('✗ Escolha a unidade/planta antes de registrar o turno.'); return }
-    setLoading(true); setMsg('')
+    if (!form.unidade_id) { avisar('Escolha a unidade/planta antes de registrar o turno.', 'erro'); return }
+    setLoading(true); setAviso(null)
     try {
       const payload = { ...form }
       Object.keys(payload).forEach(k => {
@@ -125,10 +148,10 @@ export default function ApontamentoPage() {
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error)
-      setMsg('✓ Turno registrado! Custo/kg: R$ '+d.custo_kg?.toFixed(4))
+      avisar('Turno registrado! Custo/kg: R$ '+d.custo_kg?.toFixed(4), 'ok')
       recarregarTurnos()
       setTimeout(()=>router.push('/dashboard/industrial/ceo'), 1500)
-    } catch(e:any) { setMsg('✗ '+erroAmigavel(e, 'Não foi possível registrar o turno agora.')) } finally { setLoading(false) }
+    } catch(e:any) { avisar(erroAmigavel(e, 'Não foi possível registrar o turno agora.'), 'erro') } finally { setLoading(false) }
   }
 
   const campo = (k: string, l: string, t='number', obrig=false) => (
@@ -145,15 +168,20 @@ export default function ApontamentoPage() {
   return (
     <div className='p-6 max-w-2xl mx-auto space-y-6'>
       <h1 className='text-xl font-bold'>Apontamento de Produção — Bovinos</h1>
-      {msg && <div className={'p-3 rounded text-sm '+(msg.startsWith('✓')?'bg-green-50 text-green-800':'bg-red-50 text-red-800')}>{msg}</div>}
+      {aviso && (
+        <div className='p-3 rounded text-sm' style={{
+          background: `color-mix(in srgb, var(--ps-${aviso.tipo === 'ok' ? 'verde' : aviso.tipo === 'erro' ? 'vermelho' : 'amarelo'}) 12%, transparent)`,
+          color: aviso.tipo === 'info' ? 'var(--ps-texto)' : `var(--ps-${aviso.tipo === 'ok' ? 'verde' : 'vermelho'})`,
+        }}>{aviso.texto}</div>
+      )}
 
       {semEmpresa && (
-        <div className='p-3 rounded text-sm bg-amber-50 text-amber-800'>
+        <div className='p-3 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-texto)' }}>
           Escolha uma <strong>empresa específica</strong> no seletor de empresa, no topo da tela, para apontar a produção (não funciona no consolidado nem em grupo).
         </div>
       )}
       {semUnidade && (
-        <div className='p-4 rounded text-sm bg-amber-50 text-amber-900 space-y-3'>
+        <div className='p-4 rounded text-sm space-y-3' style={{ background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-texto)' }}>
           <div className='space-y-1'>
             <div className='font-medium'>Nenhuma unidade/planta cadastrada nesta empresa.</div>
             <div>O apontamento é sempre por unidade (planta/frigorífico). Cadastre a primeira unidade abaixo para liberar o apontamento de produção.</div>
@@ -166,10 +194,11 @@ export default function ApontamentoPage() {
                 onChange={e => setNovaUnidadeNome(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); criarUnidade() } }}
                 placeholder='Ex.: Planta Matriz — Abate'
-                className='w-full border rounded px-3 py-2 text-sm bg-white' />
+                className='w-full border rounded px-3 py-2 text-sm bg-background' />
             </label>
             <button type='button' onClick={criarUnidade} disabled={criandoUnidade || !novaUnidadeNome.trim()}
-              className='rounded px-4 py-2 text-sm font-medium bg-amber-700 text-white disabled:opacity-50'>
+              style={{ background: 'var(--ps-amarelo)', color: 'var(--ps-contraste)' }}
+              className='rounded px-4 py-2 text-sm font-medium disabled:opacity-50'>
               {criandoUnidade ? 'Cadastrando…' : 'Cadastrar unidade'}
             </button>
           </div>
@@ -230,7 +259,7 @@ export default function ApontamentoPage() {
 
       <button onClick={salvar} disabled={loading || !form.unidade_id}
         className='w-full bg-primary text-primary-foreground py-3 rounded font-medium disabled:opacity-50'>
-        {loading ? 'Salvando...' : 'Registrar Turno →'}
+        {loading ? 'Salvando…' : 'Registrar Turno'}
       </button>
 
       {!!companyId && (
@@ -265,7 +294,7 @@ export default function ApontamentoPage() {
                     <td className='px-3 py-2 text-right'>{t.custo_por_kg != null ? 'R$ '+t.custo_por_kg.toFixed(4) : '—'}</td>
                     <td className='px-3 py-2 text-right whitespace-nowrap'>
                       <button onClick={() => corrigir(t)} className='text-xs text-primary underline underline-offset-2'>Corrigir</button>
-                      <button onClick={() => excluir(t)} className='text-xs text-red-600 underline underline-offset-2 ml-3'>Excluir</button>
+                      <button onClick={() => pedirExclusao(t)} style={{ color: 'var(--ps-vermelho)' }} className='text-xs underline underline-offset-2 ml-3'>Excluir</button>
                     </td>
                   </tr>
                 ))}
@@ -274,6 +303,40 @@ export default function ApontamentoPage() {
           )}
         </div>
       )}
+
+      <Modal
+        open={!!excluirTurno}
+        onClose={() => { if (!excluindo) setExcluirTurno(null) }}
+        title='Excluir turno registrado'
+        subtitle={excluirTurno ? `${excluirTurno.turno} · ${excluirTurno.data.split('-').reverse().join('/')} · ${excluirTurno.unidade_nome}` : undefined}
+        footer={
+          <>
+            <button type='button' onClick={() => setExcluirTurno(null)} disabled={excluindo}
+              className='px-4 py-2 rounded text-sm border bg-background disabled:opacity-50'>Voltar</button>
+            <button type='button' onClick={confirmarExclusao} disabled={excluindo || !motivoExclusao.trim()}
+              style={{ background: 'var(--ps-vermelho)', color: 'var(--ps-contraste)' }}
+              className='px-4 py-2 rounded text-sm font-medium disabled:opacity-50'>
+              {excluindo ? 'Excluindo…' : 'Excluir turno'}
+            </button>
+          </>
+        }
+      >
+        <div className='space-y-3 text-sm'>
+          <p className='text-muted-foreground'>
+            O registro é preservado (soft-delete) e sai das listas e dos indicadores do dia. Para reabrir, basta registrar o mesmo turno de novo.
+          </p>
+          <label className='block'>
+            <span className='text-xs uppercase tracking-wide flex items-center mb-1'>Motivo da exclusão *<AjudaCampo chave='industria.apontamento.motivo_exclusao' rota='/dashboard/industrial/apontamento' /></span>
+            <textarea
+              value={motivoExclusao}
+              onChange={e => setMotivoExclusao(e.target.value)}
+              placeholder='Ex.: turno lançado em duplicidade, aberto por engano…'
+              rows={3}
+              className='w-full border rounded px-3 py-2 text-sm' />
+          </label>
+          {erroExclusao && <div className='p-2 rounded text-sm' style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: 'var(--ps-vermelho)' }}>{erroExclusao}</div>}
+        </div>
+      </Modal>
     </div>
   )
 }

@@ -15,9 +15,9 @@ function desenhar(ts: Trecho[], k = ""): ReactNode[] {
 
 export function BriefingTexto({ texto, vazio = "Sem texto de briefing.", testid = "briefing-formatado" }: { texto: string | null | undefined; vazio?: string; testid?: string }) {
   const bs = blocos(texto);
-  if (!bs.length) return <p className="text-[13px] italic text-[#3D2314]/50" data-testid={testid}>{vazio}</p>;
+  if (!bs.length) return <p className="text-[13px] italic text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]" data-testid={testid}>{vazio}</p>;
   return (
-    <div className="space-y-2 text-[13.5px] leading-relaxed text-[#3D2314]" data-testid={testid}>
+    <div className="space-y-2 text-[13.5px] leading-relaxed text-[color:var(--ps-estrutura,#3D2314)]" data-testid={testid}>
       {bs.map((b, i) => b.t === "lista"
         ? (b.numerada
           ? <ol key={i} className="list-decimal space-y-0.5 pl-5">{b.itens.map((it, j) => <li key={j}>{desenhar(it)}</li>)}</ol>
