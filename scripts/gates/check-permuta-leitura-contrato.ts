@@ -6,7 +6,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
-  numeroBR, dataISO, mesISO, recorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio,
+  numeroBR, dataISO, mesISO, recorrencia, rotuloRecorrencia, partesRecorrencia, codigoRecorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio,
   diffAditivo, custoUsd, VERSAO_LEITURA, type PayloadAplicar,
 } from '../../src/lib/permutas/leituraContrato'
 import { LEITURA_DEMO, SHA256_CONTRATO_DEMO } from '../../src/lib/permutas/leituraDemo'
@@ -26,6 +26,9 @@ ok(dataISO('31/02/2027') === null, 'dataISO: 31/02 não existe → null')
 ok(dataISO('dez/2029') === '2029-12-31', 'dataISO: "dez/2029" → último dia do mês')
 ok(mesISO('novembro/2026') === '2026-11-01', 'mesISO: novembro/2026 → 2026-11-01')
 ok(recorrencia('todo dia 25') === 'mensal:25' && recorrencia(null) === null, 'recorrência: "todo dia 25" → mensal:25')
+ok(rotuloRecorrencia('mensal:25') === 'Todo mês, dia 25' && rotuloRecorrencia(null) === 'Uma vez' && rotuloRecorrencia('semanal:1') === 'Toda semana, segunda' && rotuloRecorrencia('anual:03-15') === 'Todo ano, 15 de mar', 'recorrência: rótulo em português (nunca o código)')
+ok(codigoRecorrencia('mensal', 5, null) === 'mensal:5' && codigoRecorrencia('anual', 15, 3) === 'anual:03-15' && codigoRecorrencia('uma_vez', 5, null) === null && codigoRecorrencia('mensal', null, null) === null, 'recorrência: seletor → código válido')
+ok(JSON.stringify(partesRecorrencia('anual:03-15')) === JSON.stringify({ tipo: 'anual', dia: 15, mes: 3 }) && partesRecorrencia('lixo').tipo === 'uma_vez', 'recorrência: código → partes do seletor')
 ok((extrairJson('```json\n{"a":1}\n```') as { a: number }).a === 1, 'extrairJson: tira a cerca ```json')
 ok((extrairJson('Segue: {"a":2} fim') as { a: number }).a === 2, 'extrairJson: acha o objeto no meio do texto')
 
