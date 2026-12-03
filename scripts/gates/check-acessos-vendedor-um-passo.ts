@@ -6,7 +6,7 @@ let falhas = 0
 const req = (c: boolean, m: string) => { if (!c) { falhas++; console.error(`✗ ${m}`) } else console.log(`✓ ${m}`) }
 const ler = (p: string) => (existsSync(p) ? readFileSync(p, 'utf8') : '')
 
-const MIG = 'supabase/migrations/20261204143000_acessos_vendedor_um_passo.sql'
+const MIG = 'supabase/migrations/20261205070045_acessos_vendedor_um_passo.sql'
 const PAGE = 'src/app/dashboard/admin/acessos/page.tsx'
 const ROUTE = 'src/app/api/acessos/enviar-link/route.ts'
 

@@ -4,7 +4,7 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings } from 'lucide-react'
+import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings, ChevronUp, ChevronDown } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
@@ -436,7 +436,8 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
     setCarregando(false)
     if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar as etapas. Tente de novo.')); return }
     const j = data as { etapas?: Etapa[] } | null
-    setRows((j?.etapas ?? []) as Etapa[])
+    // ordena pela sequência do template (ordem), nome como desempate — o job herda nesta ordem
+    setRows(((j?.etapas ?? []) as Etapa[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
   }, [companyId, servico.id])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void recarregar() }, [recarregar])
@@ -464,6 +465,23 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
     await recarregar()
   }
   function patch(id: string, p: Partial<Etapa>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
+  // reordena a etapa na sequência do template; normaliza a ordem (1..n) corrigindo empates antigos (ordem=0)
+  async function mover(idx: number, dir: -1 | 1) {
+    const alvo = idx + dir
+    if (alvo < 0 || alvo >= rows.length) return
+    const arr = rows.slice()
+    const [it] = arr.splice(idx, 1)
+    arr.splice(alvo, 0, it)
+    setBusy(true); setMsg(null)
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].ordem !== i + 1) {
+        const { error } = await supabase.rpc('fn_agency_servico_etapa_salvar', { p_company_id: companyId, p_payload: { ...arr[i], ordem: i + 1, servico_id: servico.id } })
+        if (error) { setBusy(false); setMsg(erroAmigavel(error, 'Não foi possível reordenar as etapas. Tente de novo.')); return }
+      }
+    }
+    setBusy(false)
+    await recarregar()
+  }
   return (
     <Modal titulo={`Etapas · ${servico.nome}`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
@@ -478,9 +496,13 @@ function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Excluir<AjudaCampo chave="pm.servico.etapa_excluir" /></span>
           </div>
         )}
-        {rows.map(e => (
+        {rows.map((e, i) => (
           <div key={e.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <span style={{ display: 'inline-flex', flexDirection: 'column', marginRight: 2 }}>
+                <button type="button" disabled={busy || i === 0} onClick={() => void mover(i, -1)} title="Subir etapa" aria-label="Subir etapa" style={btnOrd(busy || i === 0)}><ChevronUp size={12} strokeWidth={2} aria-hidden /></button>
+                <button type="button" disabled={busy || i === rows.length - 1} onClick={() => void mover(i, 1)} title="Descer etapa" aria-label="Descer etapa" style={btnOrd(busy || i === rows.length - 1)}><ChevronDown size={12} strokeWidth={2} aria-hidden /></button>
+              </span>
               <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
             </span>
             <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
@@ -519,3 +541,4 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
 const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }
+const btnOrd = (off: boolean): CSSProperties => ({ border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: TEXTM, borderRadius: 4, padding: '0 3px', lineHeight: 1, cursor: off ? 'default' : 'pointer', opacity: off ? 0.4 : 1, display: 'inline-flex', alignItems: 'center' })

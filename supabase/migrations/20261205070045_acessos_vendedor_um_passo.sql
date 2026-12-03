@@ -207,8 +207,11 @@ BEGIN
     inv.created_by, now());
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.fn_provisionar_acesso_por_invite(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_provisionar_acesso_por_invite(uuid) TO authenticated, service_role;
+-- Superfície mínima: função de PROVISIONAMENTO chamada SÓ pelo gatilho (fn_invite_consumido_criar_vinculo,
+-- SECURITY DEFINER) quando o convite é consumido — nunca interativa e sem conferir o chamador. Não deixamos
+-- usuário logado executá-la direto (evita provisionar acesso de um convite arbitrário). Só service_role.
+REVOKE ALL ON FUNCTION public.fn_provisionar_acesso_por_invite(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_provisionar_acesso_por_invite(uuid) TO service_role;
 
 -- 4) Trocar o código de um convite pendente (só dono/gerente/admin). Valida o código como o convidar.
 CREATE OR REPLACE FUNCTION public.fn_acessos_convite_trocar_codigo(p_invite_id uuid, p_codigo text)

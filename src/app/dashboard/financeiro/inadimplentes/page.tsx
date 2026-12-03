@@ -152,6 +152,16 @@ export default function InadimplentesPage() {
   const [acaoLoading, setAcaoLoading] = useState(false)
   const [ordem, setOrdem] = useState<'valor' | 'atraso'>('valor')
   const [empresaNome, setEmpresaNome] = useState<string>('')
+  const [antecipadoIds, setAntecipadoIds] = useState<Set<string>>(new Set())   // SPEC receita antecipada: selo
+
+  // SPEC receita antecipada: títulos marcados como antecipados (selo "Antecipado" na lista)
+  useEffect(() => {
+    if (!empresaUnica) { setAntecipadoIds(new Set()); return }
+    let ok = true
+    void supabase.from('erp_receber').select('id').eq('company_id', empresaUnica).eq('antecipado', true)
+      .then(({ data: ant }) => { if (ok) setAntecipadoIds(new Set(((ant ?? []) as Array<{ id: string }>).map((r) => r.id))) })
+    return () => { ok = false }
+  }, [empresaUnica, reloadKey])
 
   useEffect(() => {
     let ignore = false
@@ -303,6 +313,7 @@ export default function InadimplentesPage() {
             onOrdemChange={setOrdem}
             onExportCSV={() => exportarCSVInadimplentes(clientesAtrasados)}
             empresaNome={empresaNome}
+            antecipadoIds={antecipadoIds}
           />
         )}
 
@@ -329,7 +340,7 @@ function ConteudoAtrasadas({
   clientes, totalValor, selecionados, todosIds, onToggleSelect,
   onSelectAll, onClearAll, expandido, onToggleCliente,
   onMarcarPago, onRenegociar, acaoLoading,
-  ordem, onOrdemChange, onExportCSV, empresaNome,
+  ordem, onOrdemChange, onExportCSV, empresaNome, antecipadoIds,
 }: {
   clientes: ClienteAtrasado[]
   totalValor: number
@@ -342,6 +353,7 @@ function ConteudoAtrasadas({
   onOrdemChange: (o: 'valor' | 'atraso') => void
   onExportCSV: () => void
   empresaNome: string
+  antecipadoIds: Set<string>
   expandido: Set<string>
   onToggleCliente: (k: string) => void
   onMarcarPago: (id: string) => void
@@ -438,6 +450,12 @@ function ConteudoAtrasadas({
                           <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314' }}>{conta.descricao ?? '(sem descrição)'}</div>
                           <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)', marginTop: 2 }}>
                             venc {fmtDate(conta.vencimento)} · {conta.dias_atraso} dias atraso
+                            {antecipadoIds.has(conta.id) && (
+                              <span data-testid="inad-selo-antecipado" title="Recebível antecipado no banco — ainda não pago pelo cliente"
+                                style={{ marginLeft: 6, fontSize: 9, background: 'color-mix(in srgb, var(--ps-destaque,#C8941A) 18%, transparent)', color: '#8A5A0B', padding: '1px 6px', borderRadius: 3, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                                antecipado
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: '#A32D2D', minWidth: 100, textAlign: 'right' }}>
