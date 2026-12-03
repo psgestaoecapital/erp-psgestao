@@ -18,6 +18,9 @@ COMMENT ON COLUMN public.agency_jobs.aprovacao_peca_versao IS
 COMMENT ON COLUMN public.agency_jobs.aprovacao_peca_id IS
   'Id da peça final travada no momento da aprovação do cliente (F4 · auditoria 02/12).';
 
+-- ci-allow-anon: fn_pm_job_aprovar_publico — aprovação PÚBLICA por token (lista ANON_APROVADAS do CEO);
+-- SECURITY DEFINER sem REVOKE anon de propósito: o cliente é anônimo e o TOKEN é a única chave,
+-- a empresa/vendedor saem do próprio job casado pelo token (ver ci-sem-guarda abaixo).
 CREATE OR REPLACE FUNCTION public.fn_pm_job_aprovar_publico(p_token text, p_nome text DEFAULT NULL::text, p_ip text DEFAULT NULL::text, p_user_agent text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
