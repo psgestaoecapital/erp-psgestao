@@ -796,6 +796,42 @@ autorizacao() {
   echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
 }
 
+# ITEM 2 (CEO 02/12) — CI QUE NÃO DISPAROU → a fila reacende. Um `git push` de SESSÃO (do Code) NÃO gera o evento
+# `pull_request`, então build-pr/check-migrations podem NUNCA rodar e a PR fica presa em "ainda não rodou" para sempre
+# (hoje 12 PRs). Quando a fila vê a PR Ready SEM o build-pr e o head tem mais de REACENDE_IDADE_MIN (20) min, faz
+# close+reopen pela API (o evento do PAT reacende build-pr E check-migrations — AMBOS rodam em `reopened`). Guardas:
+#  · 1× por SHA PERSISTENTE entre rodadas (marca de comentário <!-- fila:reacende-$sha -->; $TMPF é por-rodada e não serve);
+#  · teto REACENDE_MAX (3) por rodada; · idade >= 20 min (dá tempo de o CI disparar sozinho, se fosse disparar);
+#  · REABRE com retry — NUNCA deixa a PR fechada (se o reopen falhar, erro alto + intervenção, não repete). so_docs não
+#    chega aqui (estado_checks devolve ok antes do build-pr). Ecoa 0 quando reacendeu; 1 em qualquer guarda (segue a fila).
+REACENDE_MAX=${REACENDE_MAX:-3}
+REACENDE_IDADE_MIN=${REACENDE_IDADE_MIN:-20}
+reacendidos=0
+reacender_ci_parado() {
+  local n=$1 sha=$2 criado idade_s tent ok=0 agora
+  # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
+  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+    log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
+  fi
+  [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
+  criado=$(api "repos/$REPO/commits/$sha" --jq '.commit.committer.date' 2> /dev/null || true)
+  [ -n "$criado" ] || { log "#$n: não li a data do head $sha para decidir o reacende — segue"; return 1; }
+  agora=$(date -u +%s)
+  idade_s=$(( agora - $(date -u -d "$criado" +%s 2> /dev/null || echo "$agora") ))
+  if [ "$idade_s" -lt $((REACENDE_IDADE_MIN * 60)) ]; then
+    log "#$n: build-pr ainda não rodou, mas o head tem $((idade_s / 60)) min (< $REACENDE_IDADE_MIN) — ainda pode disparar sozinho, espera"; return 1
+  fi
+  api -X PATCH "repos/$REPO/pulls/$n" -f state=closed > /dev/null 2>&1 || { log "#$n: não consegui fechar para reacender o CI — segue"; return 1; }
+  sleep 2
+  for tent in 1 2 3 4; do api -X PATCH "repos/$REPO/pulls/$n" -f state=open > /dev/null 2>&1 && { ok=1; break; }; sleep $((tent * 2)); done
+  [ "$ok" = 1 ] || { log "::error::#$n: FECHEI mas NÃO consegui REABRIR no reacende do CI — REABRA MANUALMENTE a PR $n"; echo "::error::fila: #$n fechada e não reaberta (reacende) — intervenção humana"; return 1; }
+  reacendidos=$((reacendidos + 1))
+  comentar "$n" "🔄 **Fila de merge:** o CI (build-pr/check-migrations) não havia disparado no commit \`${sha:0:7}\` — um \`git push\` de sessão não gera o evento \`pull_request\`. Reabri a PR (close+reopen) para reacender os checks.
+<!-- fila:reacende-$sha -->"
+  log "#$n: CI não havia disparado (head $((idade_s / 60)) min) — close+reopen reacendeu ($reacendidos/$REACENDE_MAX)"
+  return 0
+}
+
 git fetch -q origin main
 MAIN0=$(git rev-parse origin/main)   # main do INÍCIO da rodada: o `atras` é medido contra ela, não contra a main viva
                                      # (que muda a cada merge do lote). Assim a PR em dia no começo não vira "atrás" sozinha.
@@ -826,16 +862,22 @@ fila=$(while read -r linha; do
 # com a label 'hub' (não só as de hoje; vale para as próximas ondas conforme ficarem prontas). Depois a FILA_PRIORIDADE
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
 # (CEO: "sem trava nenhuma; reauditamos depois") — só as travas ESTRUTURAIS ficam (gates/build/deploy).
-_hub=''; for hn in $fila; do jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# FRIOESTE PRIMEIRO (CEO 03/12 07:19 — cliente Frioeste, reuniões agora; Eng. Chefe a183e9bc): lista fixa de PRs NO
+# CÓDIGO (variável, sem evento de label), ANTES de hub e prioridade. Só REORDENA — a PR continua exigindo MERGE
+# AUTORIZADO (se revisada), gates, build/preview e aceitação; NÃO libera via rápida, NÃO mexe em crítica-solo nem
+# patch-id. PR já publicada some da fila sozinha. Ajuste a lista aqui (ou via env FILA_FRENTE) conforme a ordem do CEO.
+FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
+_frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && _frente="$_frente $f"; done
+_hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
 # Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
 # PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
 # aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
-# Só reordena. (PR já na frente por 'hub' não reconta aqui.)
-_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
+# Só reordena. (PR já na frente por 'frente' ou 'hub' não reconta aqui.)
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_frente" && continue; grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_hub $_prioridade $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_frente" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_frente" || grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_frente $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
 
 # próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
@@ -1198,7 +1240,11 @@ for n in $fila; do
     # Só conta como "em preparo" o PREVIEW que a própria fila dispara: PR VIA RÁPIDA com check rodando (não "gates ainda
     # não rodaram", que é PR estagnada). A aceitação (demo-e2e, serial/lenta) das PRs via REVISADA NÃO é preparo da fila —
     # contá-la inflava o em_preparo (13-14 no run 9299) e esfomeava as via-rápida atrás da main. (Correção da regressão do #2361.)
-    esperar:*) { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+    esperar:*)
+      # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
+      # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
+      if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
+      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
