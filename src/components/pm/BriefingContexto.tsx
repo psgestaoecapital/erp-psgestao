@@ -9,10 +9,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 type Kit = { tom_de_voz?: string; cores?: { nome?: string; hex?: string }[]; termos_proibidos?: string[]; termos_obrigatorios?: string[] }
 type Job = { id: string; titulo: string | null; aprovado_em_cliente: string | null; aprovacao_ajustes_em: string | null; aprovacao_ajustes_texto: string | null }
-type DataCom = { data: string; nome: string; segmento: string | null }
+// fn_pm_datas_comemorativas (tela 128 · req 4934fb45 · #7428): catálogo curado por SEGMENTO do cliente,
+// já com uma sugestão de pauta para cada data — a equipe vê "o que vem aí" sem montar do zero.
+type DataCom = { data: string; nome: string; dias_ate?: number; sugestao_pauta?: string | null; geral?: boolean }
 
 const fmtData = (s: string) => { try { return new Date(s + (s.length === 10 ? 'T00:00:00' : '')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) } catch { return s } }
 
@@ -27,9 +30,6 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
   const carregar = useCallback(async () => {
     if (!clienteId || !empresa) { setKit(null); setAprovados([]); setReprovados([]); setDatas([]); setSegmento(null); return }
     setCarregando(true)
-    const hoje = new Date()
-    const ate = new Date(hoje); ate.setMonth(ate.getMonth() + 3)
-    const iso = (d: Date) => d.toISOString().slice(0, 10)
 
     const [cli, marca, jobs] = await Promise.all([
       supabase.from('agency_clientes').select('segmento').eq('id', clienteId).maybeSingle(),
@@ -48,8 +48,10 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
     setAprovados(todos.filter((j) => j.aprovado_em_cliente).sort((a, b) => (b.aprovado_em_cliente! > a.aprovado_em_cliente! ? 1 : -1)).slice(0, 5))
     setReprovados(todos.filter((j) => j.aprovacao_ajustes_em && (j.aprovacao_ajustes_texto || '').trim()).sort((a, b) => (b.aprovacao_ajustes_em! > a.aprovacao_ajustes_em! ? 1 : -1)).slice(0, 5))
 
-    const dt = await supabase.rpc('fn_agency_datas_segmento', { p_segmento: seg, p_de: iso(hoje), p_ate: iso(ate) })
-    setDatas(dt.error ? [] : ((dt.data ?? []) as DataCom[]).slice(0, 12))
+    // Datas comemorativas do SEGMENTO do cliente nos próximos 90 dias, já com sugestão de pauta (#7428).
+    const dt = await supabase.rpc('fn_pm_datas_comemorativas', { p_cliente_id: clienteId, p_dias: 90 })
+    const resp = dt.data as { ok?: boolean; datas?: DataCom[] } | null
+    setDatas(dt.error || !resp?.ok ? [] : (resp.datas ?? []).slice(0, 12))
     setCarregando(false)
   }, [clienteId, empresa])
 
@@ -118,12 +120,15 @@ export function BriefingContexto({ clienteId, clienteNome, empresa }: { clienteI
         )}
       </section>
 
-      {/* Datas comemorativas */}
+      {/* Datas comemorativas do segmento (#7428 · sugestão de pauta por data) */}
       <section style={sec}>
-        <h4 style={h4}>Datas do próximo trimestre</h4>
+        <h4 style={h4}>Datas comemorativas<AjudaCampo chave="pm.briefing.datas_comemorativas" rota="/dashboard/pm/briefings" /></h4>
         {datas.length === 0 ? <p style={vazio}>Nenhuma data comemorativa no período.</p> : (
           <ul style={ul}>{datas.map((d, i) => (
-            <li key={i} style={li}><b style={{ color: 'var(--ps-texto)' }}>{fmtData(d.data)}</b> <span style={dim}>· {d.nome}</span></li>
+            <li key={i} style={li}>
+              <div><b style={{ color: 'var(--ps-texto)' }}>{fmtData(d.data)}</b> <span style={dim}>· {d.nome}</span>{typeof d.dias_ate === 'number' ? <span style={dim}> · em {d.dias_ate} dia{d.dias_ate === 1 ? '' : 's'}</span> : null}</div>
+              {d.sugestao_pauta ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>{d.sugestao_pauta}</div> : null}
+            </li>
           ))}</ul>
         )}
       </section>
