@@ -437,7 +437,7 @@ export default function PropostasHubPage() {
             <div style={card}>
               <div style={{ fontSize: 11, color: MUT, display: 'flex', alignItems: 'center', gap: 4 }}>Taxa de aprovação <AjudaCampo chave="projetos.propostas.taxa_aprovacao" /></div>
               <div data-testid="hub-propostas-taxa" style={{ fontSize: 18, fontWeight: 700 }}>{r.taxaAprovacao === null ? '—' : `${r.taxaAprovacao}%`}</div>
-              <div style={{ fontSize: 12, color: MUT }}>{r.taxaAprovacao === null ? 'nenhum cliente respondeu ainda' : 'das propostas já respondidas'}</div>
+              <div style={{ fontSize: 12, color: MUT }}>{r.taxaAprovacao === null ? 'nenhum cliente respondeu ainda' : `${r.ganhas} de ${r.decididas} respondida${r.decididas === 1 ? '' : 's'}`}</div>
             </div>
             <div style={{ ...card, borderColor: r.aVencer ? '#F59E0B' : LINE }}>
               <div style={{ fontSize: 11, color: MUT, display: 'flex', alignItems: 'center', gap: 4 }}>Vencem em 7 dias <AjudaCampo chave="projetos.propostas.a_vencer" /></div>

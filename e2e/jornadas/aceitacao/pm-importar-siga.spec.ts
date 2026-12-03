@@ -77,4 +77,22 @@ test.describe('PM-J — importar jobs do SIGA', () => {
     const [job] = await dbSelect<{ titulo: string }>('agency_jobs', `company_id=eq.${DEMO_PM}&numero=eq.${NUM_TIT}&select=titulo`)
     expect(job.titulo, 'a data embutida "(05/05)" sai do título na importação').toBe('Lançamento coleção verão')
   })
+
+  // CEO 03/12: clicar em "Escolher arquivo" BAIXAVA a planilha padrão (o bloco era um <label> e o clique ia ao botão
+  // "Baixar planilha padrão"). O clique de verdade tem de abrir o seletor de arquivo e não baixar nada; o botão de baixar
+  // continua baixando o modelo.
+  test('clicar na área de envio abre o seletor de arquivo (não baixa a planilha)', async ({ page }) => {
+    await page.addInitScript((id) => { try { window.localStorage.setItem('ps_empresa_sel', id) } catch { /* noop */ } }, DEMO_PM)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/dashboard/pm/importar-sistema-anterior')
+    await aguardarConteudo(page)
+    let baixou = false
+    page.on('download', () => { baixou = true })
+    const [seletor] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.getByTestId('siga-area-arquivo').click()])
+    expect(seletor.isMultiple()).toBe(false)
+    await page.waitForTimeout(500)
+    expect(baixou, 'clicar na área de envio não pode baixar a planilha').toBe(false)
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('siga-baixar-modelo').click()])
+    expect(download.suggestedFilename()).toBe('planilha-padrao-ps-pauta.xlsx')
+  })
 })
