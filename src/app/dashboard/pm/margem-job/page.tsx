@@ -205,6 +205,18 @@ export default function MargemJobPage() {
     if (!simAtual) return
     setSimValor(brl(simAtual.valor ?? 0)); setSimCusto(brl(simAtual.custo ?? 0)); setSimMeta('50')
   }, [simAtual])
+  // F13 (auditoria P&M 02/12): no simulador, o custo pré-preenchido do job (ex.: R$ 7.080 num carrossel de R$ 151)
+  // parecia um erro. Ele é o CUSTO MEDIDO: horas apontadas × custo/hora (+ terceiros), da MESMA fonte que a coluna
+  // Custo (fn_pm_job_custos). Esta composição explica a origem na tela — sem mexer no cálculo.
+  const simComposicao = useMemo(() => {
+    if (!simAtual) return null
+    const ap = ts.find((x) => x.job_id === simAtual.j.id)
+    const cf = custoPorJob[simAtual.j.id]
+    const horas = ap?.horas ?? 0
+    const custoHoras = ap?.custo_total ?? 0
+    const terceiros = cf ? (cf.terceiros_evento + cf.terceiros_vinculados) : 0
+    return { horas, custoHoras, terceiros }
+  }, [simAtual, ts, custoPorJob])
 
   // grava o custo/hora inline pelo MESMO caminho da tela Equipe (RLS por empresa; direito de UPDATE da coluna é de quem
   // vê salário). A leitura do valor continua só pela função protegida — aqui só gravamos o que o usuário digitou.
@@ -438,6 +450,12 @@ export default function MargemJobPage() {
               <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Custo (contratação)<AjudaCampo chave="pm.margem.col_custo" /></span>
               <CampoMoeda testId="margem-sim-custo" value={simCusto} onChange={setSimCusto} placeholder="R$ 0,00"
                 style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', width: '100%' }} />
+              {simComposicao && (simComposicao.horas > 0 || simComposicao.terceiros > 0) && (
+                <span data-testid="margem-sim-custo-origem" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  Custo medido do job: {simComposicao.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h apontadas ({brl(simComposicao.custoHoras)})
+                  {simComposicao.terceiros > 0 ? ` + terceiros ${brl(simComposicao.terceiros)}` : ''}.
+                </span>
+              )}
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Meta de margem (%)<AjudaCampo chave="pm.margem.sim_meta" /></span>
