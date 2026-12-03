@@ -8,7 +8,7 @@
 //   C) se a chamada final também vier vazia → resposta mínima a partir dos toolResults (divergência por conta);
 //   D) caminho normal (texto) → sem chamada final extra e motivoFim='texto';
 //   E) erroLegivel: timeout do Postgres vira texto acionável.
-import { rodarAgente, respostaMinima, erroLegivel, type ToolResult, type RespostaApi } from '../../src/lib/consultor/agente'
+import { rodarAgente, analisarComTrava, respostaMinima, erroLegivel, RESERVA_REDACAO_MS, type ToolResult, type RespostaApi } from '../../src/lib/consultor/agente'
 
 let falhas = 0
 const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.error('✗', msg) } else console.log('✓', msg) }
@@ -89,9 +89,37 @@ async function main() {
     ok(r.motivoFim === 'texto' && r.resposta.includes('conciliado'), 'D) motivoFim = texto no fluxo normal')
   }
 
+  // F) PRAZO (prod 01/12, empresa PS Gestão): o modelo pede ferramenta sem parar. Com o prazo curto, o laço para de
+  //    consultar quando só sobra a reserva da redação e AINDA redige (chamada final sem ferramentas) — nunca vazio.
+  {
+    const m = mock([{ content: [uso('divergencia_saldo')], stop_reason: 'tool_use' }])
+    const lento = async (b: Record<string, unknown>) => { await new Promise((r) => setTimeout(r, 40)); return temTools(b)
+      ? m.chamarApi(b) : { content: [txt('Resposta direta: diagnóstico com o que foi apurado.')], stop_reason: 'end_turn' } as RespostaApi }
+    const t0 = Date.now()
+    const r = await rodarAgente({ ...base, pergunta: 'faça um diagnóstico completo', chamarApi: lento, prazoMs: RESERVA_REDACAO_MS + 150, maxRounds: 50 })
+    ok(r.limiteTempo, 'F) prazo curto → limiteTempo (parou de consultar antes do teto)')
+    ok(r.resposta.includes('diagnóstico'), 'F) mesmo parando por tempo, redige a resposta (nunca vazio)')
+    ok(Date.now() - t0 < 2_000, 'F) não ficou consultando até o fim das 50 rodadas')
+  }
+
+  // G) trava de número SEM tempo para revisar → não roda a 2ª análise (que estourava o teto da função); sai com aviso.
+  {
+    let execucoes = 0
+    const r = await analisarComTrava({
+      pergunta: 'quanto a receber', historico: [], deadline: Date.now() + 10_000,
+      rodar: async () => { execucoes++; return { resposta: 'Total: R$ 9.999,99', toolResults: [], rounds: 1, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, limiteTempo: false, limiteRodadas: false, motivoFim: 'texto', custoUsd: 0 } },
+    })
+    ok(execucoes === 1, 'G) sem tempo para a revisão → não roda a 2ª análise')
+    ok(r.inventados.length > 0, 'G) o valor não confirmado volta em numeros_a_conferir (a tela avisa)')
+  }
+
   // E) erroLegivel: timeout do Postgres → texto acionável (item 3).
   ok(/demorou demais/.test(erroLegivel('canceling statement due to statement timeout')), 'E) timeout → "a consulta demorou demais; tente de outro jeito"')
-  ok(erroLegivel('relação X não existe') === 'relação X não existe', 'E) erro comum é preservado')
+  // FC Pisos 01/12: o erro ao modelo/usuário NÃO repete jargão (nome de tabela/coluna/SQLSTATE). Erro técnico conhecido
+  // vira dica de correção sem jargão; erro desconhecido vira uma linha genérica (nunca o texto cru do banco).
+  ok(/relação não existe na camada/.test(erroLegivel('relação X não existe')), 'E) erro técnico de relação vira dica sem jargão')
+  ok(/coluna não existe/.test(erroLegivel('column "criado_em" does not exist')), 'E) coluna inexistente vira dica (use só o dicionário)')
+  ok(erroLegivel('algo cru e estranho do banco') === 'não foi possível concluir esta consulta; tente de outro jeito (outra relação ou outra ferramenta)', 'E) erro desconhecido vira linha genérica, sem jargão')
 
   // respostaMinima direta (sem divergência) → genérico honesto, não vazio.
   const generico = respostaMinima([{ nome: 'listagem', input: { tipo: 'receber' }, saida: { ok: true } } as ToolResult])

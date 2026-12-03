@@ -235,6 +235,18 @@ export default function PautaPage() {
     } else if (pag === 1) setPrazos({});
   }, [empresa, filtrosAtivos, aba, agrup]);
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
+  // F5 (Eng. Chefe 02/12): o filtro guardado da última visita (ex.: aba Publicada + Sem atendimento) podia esconder
+  // TODOS os jobs e a Pauta parecia vazia. Restaura o filtro salvo só quando ele traz resultado; se não trouxer e a
+  // empresa TEM jobs, cai para "Todas" nesta visita (sem apagar a preferência — basta filtrar de novo) e avisa.
+  const quedaPref = useRef(false);
+  useEffect(() => { quedaPref.current = false; }, [empresa]);
+  useEffect(() => {
+    if (!prefCarregada || carregando || quedaPref.current) return;
+    if (!daPreferencia || contagemJob !== "tem" || (lista?.total ?? 0) > 0) return;
+    quedaPref.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- queda derivada: filtro salvo sem resultado volta a "Todas"
+    setFiltros({}); setRascunho({}); setAba("todas"); setDaPreferencia(false); setAviso({ texto: "Seu filtro salvo não tem nenhum job agora — mostrando todos. É só filtrar de novo quando quiser." });
+  }, [prefCarregada, carregando, daPreferencia, contagemJob, lista]);
   // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
   useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
   // #12648 (detalhe da #7123): Esc fecha o job aberto (antes só o X fechava).
@@ -413,22 +425,14 @@ export default function PautaPage() {
         </div>
       </header>
 
-      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — Responsável e Cliente aplicam na hora e
+      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — na ordem pedida pela agência (01/12):
+          Cliente · Responsável · Período. O Atendimento saiu da barra (pedido da agência); continua no painel "Filtro"
+          e, se estiver aplicado, aparece como chip com X — nunca filtra escondido. Responsável e Cliente aplicam na hora e
           ficam guardados por pessoa (o botão "Filtro" segue para os demais critérios). Cada filtro ativo vira um
           chip com X; "Limpar" volta a mostrar todos. No celular, a barra rola na horizontal. (Atendimento: #12648, via fn__pauta_filtrar.
           A barra usa chaves de ajuda próprias (pm.pauta.barra.*), diferentes das do painel: nunca há dois "?" com o mesmo data-testid.) */}
       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-3 py-2 print:hidden sm:flex-wrap" data-testid="pauta-barra-filtros">
         <span className="shrink-0 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Filtrar por</span>
-        <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
-            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Responsável: todos</option>
-            {userId && <option value={userId}>Eu</option>}
-            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-          <AjudaCampo chave="pm.pauta.barra.responsavel" />
-        </span>
         <span className="inline-flex shrink-0 items-center">
           <select className={btn} aria-label="Cliente" data-testid="pauta-barra-cliente"
             value={filtros.clientes?.length === 1 ? filtros.clientes[0] : ""}
@@ -439,14 +443,14 @@ export default function PautaPage() {
           <AjudaCampo chave="pm.pauta.barra.cliente" />
         </span>
         <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Atendimento" data-testid="pauta-barra-atendimento"
-            value={filtros.atendimentos?.length === 1 ? filtros.atendimentos[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, atendimentos: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Atendimento: todos</option>
-            <option value={SEM_ATENDIMENTO}>Sem atendimento</option>
-            {atendimentos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
+            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
+            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Responsável: todos</option>
+            {userId && <option value={userId}>Eu</option>}
+            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
-          <AjudaCampo chave="pm.pauta.barra.atendimento" />
+          <AjudaCampo chave="pm.pauta.barra.responsavel" />
         </span>
         <span className="inline-flex shrink-0 items-center gap-1" data-testid="pauta-barra-periodo">
           <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Período</span>
@@ -776,6 +780,9 @@ export default function PautaPage() {
             )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
+                // F10 (Eng. Chefe 02/12): o cabeçalho do modal lê `aberto.status`; sem isto ele seguia
+                // "Não iniciada" depois de "Começar produção" (o banco já estava em_producao). Espelha a nova situação.
+                setAberto((a) => (a && a.id === id ? { ...a, status } : a));
                 if (!userId) return;
                 const a = await lerCronometroAberto(userId);
                 const sug = sugestaoCronometro(status, id, a?.job_id ?? null);

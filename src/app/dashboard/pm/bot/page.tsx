@@ -8,11 +8,13 @@
 // modal (nada de window.confirm). SÓ apresentação — as RPCs do cofre/eventos ficam intactas. Mobile-first (390px).
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { MessageSquare, Lock } from 'lucide-react'
+import Link from 'next/link'
+import { MessageSquare, Lock, Sparkles, ArrowRight, Activity, Clock, Receipt, Gauge, CheckCircle2 } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/bot'
 const TEXTO = 'var(--ps-texto)'
@@ -25,12 +27,43 @@ const ESTRUT = 'var(--ps-estrutura)'
 const ICONE = 'var(--ps-icone)'
 const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
+const AMARELO = 'var(--ps-amarelo)'
 
 type EvKey = 'novo_job' | 'aprovacao_pendente' | 'prazo_24h' | 'job_atrasado' | 'estouro_horas'
 type Eventos = Record<EvKey, boolean>
 type Config = { conectado: boolean; canal_nome: string | null; eventos: Eventos; conectado_em: string | null }
 type EnvioStatus = 'enfileirado' | 'enviado' | 'falhou'
 type Envio = { id: string; evento: string; titulo: string | null; texto: string | null; status: EnvioStatus; http_status: number | null; erro: string | null; criado_em: string; enviado_em: string | null }
+
+// Sinais dos agentes operacionais (tela 125 · req 89bbb968) — leitura de fn_pm_agente_sinais (PR de banco #7455).
+type SinalItem = { total: number; amostra: unknown[] }
+type SinaisAgentes = {
+  ok?: boolean
+  timesheet_incompleto: SinalItem
+  fatura_sem_dado: SinalItem
+  orcamento_em_risco: SinalItem & { estourado: number }
+}
+
+type SinalDef = { key: 'timesheet' | 'fatura' | 'orcamento'; chave: string; icon: typeof Clock; titulo: string; href: string; cta: string }
+const SINAIS_DEF: SinalDef[] = [
+  { key: 'timesheet', chave: 'pm.bot.sinal_timesheet', icon: Clock, titulo: 'Timesheet incompleto', href: '/dashboard/pm/apontamento-horas', cta: 'Completar apontamentos' },
+  { key: 'fatura', chave: 'pm.bot.sinal_fatura', icon: Receipt, titulo: 'Fatura sem dado', href: '/dashboard/pm/fees', cta: 'Completar cobranças' },
+  { key: 'orcamento', chave: 'pm.bot.sinal_orcamento', icon: Gauge, titulo: 'Orçamento em risco', href: '/dashboard/pm/painel-jobs', cta: 'Ver jobs em risco' },
+]
+const plural = (n: number) => (n > 1 ? 's' : '')
+function resumoSinal(key: SinalDef['key'], s: SinaisAgentes): { total: number; detalhe: string; urgente: boolean } {
+  if (key === 'timesheet') {
+    const t = s.timesheet_incompleto?.total ?? 0
+    return { total: t, detalhe: t ? `${t} apontamento${plural(t)} sem horas ou sem job` : 'Nenhum apontamento pendente', urgente: false }
+  }
+  if (key === 'fatura') {
+    const t = s.fatura_sem_dado?.total ?? 0
+    return { total: t, detalhe: t ? `${t} cobrança${plural(t)} sem cliente ou sem valor` : 'Nenhuma cobrança com dado faltando', urgente: false }
+  }
+  const t = s.orcamento_em_risco?.total ?? 0
+  const e = s.orcamento_em_risco?.estourado ?? 0
+  return { total: t, detalhe: t ? `${t} job${plural(t)} em risco${e ? ` · ${e} já estourou o previsto` : ''}` : 'Nenhum job perto do limite de horas', urgente: e > 0 }
+}
 
 // Selo de status do envio: fg = token de semáforo, fundo = tinta suave rgba (nunca hex solto).
 const STATUS_UI: Record<EnvioStatus, { rotulo: string; bg: string; fg: string }> = {
@@ -84,6 +117,21 @@ export default function BotSlackPage() {
   // e o cron pm-bot-envio-reaper reprocessa envios que falharam.
   const [demo, setDemo] = useState(false)
 
+  // Sinais dos agentes (tela 125 · req 89bbb968): leitura de fn_pm_agente_sinais. Carrega à parte para que
+  // um erro aqui (ex.: função ainda não publicada) não derrube a configuração do bot — estado honesto na tela.
+  const [sinais, setSinais] = useState<SinaisAgentes | null>(null)
+  const [sinaisLoading, setSinaisLoading] = useState(true)
+  const [sinaisErro, setSinaisErro] = useState(false)
+
+  const carregarSinais = useCallback(async () => {
+    if (!empresa) { setSinais(null); setSinaisLoading(false); return }
+    setSinaisLoading(true); setSinaisErro(false)
+    const r = await supabase.rpc('fn_pm_agente_sinais', { p_company_id: empresa })
+    if (r.error || !(r.data as { ok?: boolean } | null)?.ok) { setSinaisErro(true); setSinais(null); setSinaisLoading(false); return }
+    setSinais(r.data as SinaisAgentes)
+    setSinaisLoading(false)
+  }, [empresa])
+
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return }
     const r = await supabase.rpc('fn_pm_bot_envio_listar', { p_company_id: empresa, p_limite: 20 })
@@ -106,6 +154,7 @@ export default function BotSlackPage() {
   }, [empresa, carregarHistorico])
 
   useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => { void carregarSinais() }, [carregarSinais])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
   const conectar = async () => {
@@ -120,7 +169,9 @@ export default function BotSlackPage() {
     })
     setBusy(false)
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setErro((r.data as { erro?: string })?.erro || 'Não foi possível conectar o canal. Confira o webhook e tente de novo.'); return
+      setErro(r.error
+        ? erroAmigavel(r.error, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível conectar o canal. Confira o webhook e tente de novo.')); return
     }
     setWebhook(''); setToast(demo
       ? 'Canal conectado. Os avisos marcados são detectados e, nesta demonstração, a entrega ao Slack é simulada — veja no histórico abaixo cada aviso como "Enviada".'
@@ -133,7 +184,11 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_eventos_salvar', { p_company_id: empresa, p_eventos: next })
     setBusy(false)
-    if (r.error || !(r.data as { ok?: boolean })?.ok) { setToast('Não foi possível salvar os avisos.'); await carregar(); return }
+    if (r.error || !(r.data as { ok?: boolean })?.ok) {
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível salvar os avisos.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível salvar os avisos.')); await carregar(); return
+    }
     setToast('Avisos atualizados.')
   }
 
@@ -149,7 +204,9 @@ export default function BotSlackPage() {
     setTestando(true); setErro(null)
     const r = await supabase.rpc('fn_pm_bot_testar', { p_company_id: empresa })
     if (r.error || !(r.data as { ok?: boolean })?.ok) {
-      setToast((r.data as { erro?: string })?.erro || 'Não foi possível enviar o teste.'); setTestando(false); return
+      setToast(r.error
+        ? erroAmigavel(r.error, 'Não foi possível enviar o teste.')
+        : codigoAmigavel((r.data as { erro?: string })?.erro, 'Não foi possível enviar o teste.')); setTestando(false); return
     }
     setToast('Teste enviado. Acompanhe o status (Na fila → Enviada) no histórico abaixo.')
     // o resultado chega em segundos (motor assíncrono): recarrega agora e de novo em 2,5 s
@@ -164,7 +221,7 @@ export default function BotSlackPage() {
     setBusy(true)
     const r = await supabase.rpc('fn_pm_bot_desconectar', { p_company_id: empresa })
     setBusy(false)
-    if (r.error) { setToast('Não foi possível desconectar.'); return }
+    if (r.error) { setToast(erroAmigavel(r.error, 'Não foi possível desconectar.')); return }
     setToast('Canal desconectado.'); await carregar()
   }
 
@@ -191,6 +248,75 @@ export default function BotSlackPage() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 'var(--ps-space-2)' }}>
         <MessageSquare size={22} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
         <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Notificações da agência no seu canal do Slack.</span>
+      </div>
+
+      {/* Assistente em linguagem natural (tela 125 · req 660e89e8): reaproveita o Consultor IA, que consulta os
+          dados da PRÓPRIA empresa e explica com números e links. Front-only: só um atalho para a rota real. */}
+      <div style={{ ...card, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+        <span aria-hidden style={{ display: 'inline-flex', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', color: DESTAQUE }}>
+          <Sparkles size={20} strokeWidth={1.75} />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>Assistente em linguagem natural</div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+            Pergunte sobre os jobs, a margem e as horas da sua agência: o Consultor IA consulta os dados desta
+            empresa e responde com números e links para onde conferir.
+          </p>
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            <Link href="/dashboard/consultor-ia" data-testid="bot-abrir-consultor-ia"
+              style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+              Abrir o Consultor IA <ArrowRight size={14} strokeWidth={2} aria-hidden />
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Sinais dos agentes operacionais (tela 125 · req 89bbb968): regra sobre o dado da PRÓPRIA empresa aponta
+          timesheet incompleto, fatura sem dado e orçamento em risco, e leva ao lugar de corrigir. Lê fn_pm_agente_sinais
+          (PR de banco #7455); até ela entrar na main, mostra estado honesto. Front-only, leitura pura. */}
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Activity size={18} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
+          <div style={{ ...label, marginBottom: 0 }}>Sinais dos agentes <AjudaCampo chave="pm.bot.sinais_painel" rota={ROTA} /></div>
+          <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarSinais()} disabled={sinaisLoading}>Atualizar</button>
+        </div>
+        <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+          Os agentes varrem os dados da sua agência e apontam o que precisa de atenção agora — sem você procurar.
+        </p>
+        {sinaisLoading ? (
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>Verificando os sinais…</p>
+        ) : sinaisErro || !sinais ? (
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>
+            Não foi possível carregar os sinais agora. Toque em <strong>Atualizar</strong> para tentar de novo.
+          </p>
+        ) : (
+          <div style={{ marginTop: 'var(--ps-space-3)' }}>
+            {SINAIS_DEF.map((d) => {
+              const r = resumoSinal(d.key, sinais)
+              const cor = r.total === 0 ? VERDE : r.urgente ? VERMELHO : AMARELO
+              const Icone = d.icon
+              return (
+                <div key={d.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 0', borderTop: `1px solid ${BORDA}` }}>
+                  <span aria-hidden style={{ display: 'inline-flex', width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: `color-mix(in srgb, ${cor} 14%, transparent)`, color: cor }}>
+                    {r.total === 0 ? <CheckCircle2 size={18} strokeWidth={1.75} /> : <Icone size={18} strokeWidth={1.75} />}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                      {d.titulo} <AjudaCampo chave={d.chave} rota={ROTA} />
+                    </span>
+                    <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', display: 'block' }}>{r.detalhe}</span>
+                    {r.total > 0 && (
+                      <Link href={d.href} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', marginTop: 8, padding: '6px 12px' }}>
+                        {d.cta} <ArrowRight size={13} strokeWidth={2} aria-hidden />
+                      </Link>
+                    )}
+                  </span>
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: cor, flexShrink: 0 }}>{r.total}</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       {/* Situação */}

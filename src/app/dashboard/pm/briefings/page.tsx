@@ -74,10 +74,12 @@ export default function BriefingsPage() {
   const [conversa, setConversa] = useState('')
   const [montando, setMontando] = useState(false)
   const [faltando, setFaltando] = useState<string[]>([])
+  // #a615b1d2 · a IA também sugere o planejamento (etapas na ordem, do briefing à entrega).
+  const [planejamento, setPlanejamento] = useState<string[]>([])
 
   async function montarDaConversa() {
     if (!empresa || conversa.trim().length < 10) { setToast({ texto: 'Cole a conversa com o cliente (algumas linhas).' }); return }
-    setMontando(true); setFaltando([])
+    setMontando(true); setFaltando([]); setPlanejamento([])
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const r = await fetch('/api/pm/briefing/da-conversa', {
@@ -87,7 +89,10 @@ export default function BriefingsPage() {
       const j = await r.json()
       if (!j.ok) { setToast({ texto: j.aviso || j.erro || 'Não consegui montar o briefing.' }); setMontando(false); return }
       const b = j.briefing as { titulo_sugerido: string; objetivo: string; publico_alvo: string; pecas: string[]; prazo_desejado: string; referencias: string }
+      const plano = Array.isArray(j.planejamento) ? (j.planejamento as string[]) : []
       const pecasTxt = (b.pecas || []).length ? `Peças:\n${(b.pecas || []).map((p) => `- ${p}`).join('\n')}` : ''
+      const planoTxt = plano.length ? `Planejamento sugerido:\n${plano.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : ''
+      const anexo = [pecasTxt, planoTxt].filter(Boolean).join('\n\n')
       setForm((f) => ({
         ...f,
         titulo: f.titulo.trim() ? f.titulo : (b.titulo_sugerido || f.titulo),
@@ -95,8 +100,9 @@ export default function BriefingsPage() {
         publico_alvo: b.publico_alvo || f.publico_alvo,
         prazo_desejado: b.prazo_desejado || f.prazo_desejado,
         referencias: b.referencias || f.referencias,
-        descricao: pecasTxt ? (f.descricao ? `${f.descricao}\n\n${pecasTxt}` : pecasTxt) : f.descricao,
+        descricao: anexo ? (f.descricao ? `${f.descricao}\n\n${anexo}` : anexo) : f.descricao,
       }))
+      setPlanejamento(plano)
       setFaltando(Array.isArray(j.faltando) ? j.faltando : [])
       setConversaAberta(false); setConversa('')
       setToast({ texto: 'Briefing montado — confira e edite antes de salvar.' })
@@ -133,25 +139,38 @@ export default function BriefingsPage() {
       setAtendOpts(((data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
     })()
   }, [empresa])
-  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente (CEO 28/10, V30 §00-F).
+  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente,
+  // nascido pré-preenchido com o escopo do fee (Z1 · req e65d58a6; CEO 28/10, V30 §00-F).
   useEffect(() => {
     if (!empresa) return
     let feeId: string | null = null
     try { feeId = new URLSearchParams(window.location.search).get('fee') } catch { return }
     if (!feeId) return
     void (async () => {
-      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
+      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, proposta_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
       if (!f) return
-      const fee = f as { id: string; cliente_id: string | null; responsavel_id: string | null }
+      const fee = f as { id: string; cliente_id: string | null; proposta_id: string | null; responsavel_id: string | null }
       let nome = ''
       if (fee.cliente_id) {
         const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia').eq('id', fee.cliente_id).maybeSingle()
         const c = cl as { nome: string; nome_fantasia: string | null } | null
         nome = c ? (c.nome_fantasia || c.nome) : ''
       }
+      // Escopo herdado do fee: vem do contrato da proposta, pela mesma fonte do botão "Iniciar briefing"
+      // (fn_pm_briefing_disponiveis, SECURITY DEFINER com guarda de empresa). Sem escopo → campos vazios.
+      let objetivo = ''; let descricao = ''
+      if (fee.proposta_id) {
+        const { data: disp } = await supabase.rpc('fn_pm_briefing_disponiveis', { p_company_id: empresa })
+        const match = ((disp ?? []) as Disponivel[]).find((d) => d.proposta_id === fee.proposta_id)
+        if (match) {
+          objetivo = (match.objeto || match.escopo || '').slice(0, 2000)
+          descricao = match.condicoes ? `Escopo do fee: ${match.condicoes}`.slice(0, 2000) : ''
+        }
+      }
       const mes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-      // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar)
-      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
+      // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar).
+      // Z1 · e65d58a6: nasce pré-preenchido com o escopo do fee (objetivo/descrição herdados da proposta).
+      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
@@ -402,6 +421,17 @@ export default function BriefingsPage() {
                         <button type="button" disabled={montando} onClick={() => void montarDaConversa()} data-testid="briefing-conversa-montar"
                           className="rounded-lg bg-[color:var(--ps-texto)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-white disabled:opacity-40">{montando ? 'Montando…' : 'Montar briefing'}</button>
                       </div>
+                    </div>
+                  )}
+                  {planejamento.length > 0 && (
+                    <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-2" data-testid="briefing-planejamento">
+                      <div className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">
+                        Planejamento sugerido<AjudaCampo chave="pm.briefing.planejamento_sugerido" rota="/dashboard/pm/briefings" />
+                      </div>
+                      <ol className="mt-1 list-decimal pl-4 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                        {planejamento.map((p, i) => <li key={i}>{p}</li>)}
+                      </ol>
+                      <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Já entrou no texto do briefing — confira e edite antes de salvar.</p>
                     </div>
                   )}
                   {faltando.length > 0 && (
