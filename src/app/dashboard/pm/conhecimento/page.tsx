@@ -20,6 +20,7 @@ import { FormularioLateral, CampoFormulario } from '@/components/comum/Formulari
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, ErroAmigavel, Esqueleto } from '@/components/comum/EstadosTela'
 import Modal from '@/components/ui/Modal'
+import QuadroBranco from './QuadroBranco'
 
 const BORDA = 'var(--ps-borda)'
 const TEXTO = 'var(--ps-texto)'
@@ -101,6 +102,9 @@ export default function ConhecimentoPage() {
   const [excluir, setExcluir] = useState<Pagina | null>(null)
   const [excluindo, setExcluindo] = useState(false)
 
+  // Tela 127 reúne dois blocos do requisito do blueprint: a wiki (d4e7f691) e o quadro branco (16ef3723).
+  const [aba, setAba] = useState<'wiki' | 'quadro'>('wiki')
+
   async function carregar() {
     if (!companyId) { setLoading(false); return }
     setLoading(true); setErro(null)
@@ -179,11 +183,18 @@ export default function ConhecimentoPage() {
     { chave: 'atualizado', titulo: 'Atualizada em', alinhar: 'fim', render: (p) => dataHoraBr(p.atualizado_em) },
   ]
 
-  const acaoPrincipal = (
+  const acaoPrincipal = aba === 'wiki' ? (
     <button type="button" style={botaoPrimario} onClick={abrirNovo} disabled={!companyId}>
       <Plus size={16} strokeWidth={2} /> Nova página
     </button>
-  )
+  ) : undefined
+
+  const abaBotao = (id: 'wiki' | 'quadro'): CSSProperties => ({
+    ...botaoBase,
+    background: aba === id ? 'var(--ps-destaque)' : SUPERF,
+    color: aba === id ? 'var(--ps-destaque-contraste)' : TEXTO,
+    border: aba === id ? 'none' : `1px solid ${BORDA}`,
+  })
 
   return (
     <PaginaPremium
@@ -192,7 +203,18 @@ export default function ConhecimentoPage() {
       ajudaChave="pm.conhecimento.titulo"
       acaoPrincipal={acaoPrincipal}
     >
-      {!companyId ? (
+      <div role="tablist" aria-label="Seções do Conhecimento" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        <button type="button" role="tab" aria-selected={aba === 'wiki'} style={abaBotao('wiki')} onClick={() => setAba('wiki')}>
+          Wiki e documentos
+        </button>
+        <button type="button" role="tab" aria-selected={aba === 'quadro'} style={abaBotao('quadro')} onClick={() => setAba('quadro')}>
+          Quadro branco
+        </button>
+      </div>
+
+      {aba === 'quadro' ? (
+        <QuadroBranco companyId={companyId} />
+      ) : !companyId ? (
         <EstadoVazio
           icone={<BookOpen size={28} strokeWidth={1.5} />}
           titulo="Escolha uma empresa"
