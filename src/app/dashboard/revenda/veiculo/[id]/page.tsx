@@ -56,7 +56,7 @@ type Nota = { id: string; numero: string | null; serie: string | null; status: s
 const cfopDaNota = (n: Nota): string | null => { const it = Array.isArray(n.itens) ? n.itens.find((x) => x?.cfop) : null; return it?.cfop ?? null }
 const SELECT_NFE_VEIC = 'id,numero,serie,status,natureza_operacao,valor_total,danfe_url,xml_url,modelo,ambiente,data_emissao,itens'
 // origem_tipo das notas de ENTRADA/DEVOLUÇÃO do veículo (ligadas por origem_id = veículo). A venda liga por veic_venda.nfe_id.
-const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno']
+const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno', 'veic_consignacao_entrada']
 // #bug NFS-e · nota de serviço (intermediação) deste veículo — ligada por origem_tipo/origem_id em erp_nfse_emitidas
 type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null }
 // Onda 1 · composição real do negócio (fn_veic_venda_composicao). As duas margens, badge de incerteza honesto.
@@ -302,6 +302,23 @@ function Inner() {
     }
   }
 
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante.
+  const [entConsBusy, setEntConsBusy] = useState(false)
+  async function emitirConsignacaoEntrada() {
+    if (!v) return
+    setErro(null); setMsg(null); setEntConsBusy(true)
+    try {
+      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, consignacaoEntradaVeiculoId: id, apenasPrevia: false }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j?.ok === false) { setErro(j?.mensagem ?? j?.message ?? `Não foi possível emitir a NF-e de consignação (erro ${res.status}).`); return }
+      setMsg(`NF-e de consignação (entrada) ${j?.status ?? 'enviada'}${j?.chave ? ` · chave ${j.chave}` : ''}.`); void carregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao emitir a NF-e de consignação (entrada)')
+    } finally {
+      setEntConsBusy(false)
+    }
+  }
+
   if (!v) return <div style={{ padding: 28, color: C.espM, background: C.bg, minHeight: '100vh' }}>{erro ?? 'Carregando veículo…'}</div>
   // #115 (Fábio/Alliance): consignado não tem custo de aquisição nem preço mínimo — só valor de venda.
   const consignado = v.origem === 'consignacao'
@@ -517,6 +534,18 @@ function Inner() {
             </button>
           </div>
           <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>A emissão transmite à SEFAZ no ambiente fiscal configurado (homologação × produção). Teste primeiro em homologação.</div>
+        </Bloco>
+      )}
+
+      {/* FASE 2 · entrada em consignação (entrada, tpNF=0) — só para veículo consignado. Destinatário = consignante. */}
+      {v.origem === 'consignacao' && (
+        <Bloco titulo="NF-e de consignação (entrada)">
+          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+            Emite a NF-e de <b>entrada</b> do veículo recebido em consignação. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_entrada</code>); o destinatário é o <b>consignante</b> (preencha nome, documento e <b>endereço</b> na seção Consignação acima — a nota não autoriza sem o endereço). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
+          </div>
+          <button onClick={() => setConfirmacao({ titulo: 'Emitir NF-e de consignação (entrada)', rotulo: 'Emitir entrada', texto: 'Isso TRANSMITE a NF-e de ENTRADA em consignação no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void emitirConsignacaoEntrada() })} disabled={entConsBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: entConsBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: entConsBusy ? 'wait' : 'pointer' }}>
+            {entConsBusy ? 'Emitindo…' : 'Emitir NF-e de consignação (entrada)'}
+          </button>
         </Bloco>
       )}
 
@@ -1775,11 +1804,17 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
     valor_fipe: numeroParaMoeda(vf.valor_fipe), ncm: vf.ncm ?? '', lugares: vf.lugares == null ? '' : String(vf.lugares),
   })
   // Chamado #34 (Alliance): veículo consignado — dono e valor combinado (comissão da loja NÃO entra: é do acerto na venda)
-  const vc = v as unknown as { consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null }
+  const vc = v as unknown as { consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null; consignante_endereco?: { logradouro?: string | null; numero?: string | null; bairro?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null } | null }
   const [cons, setCons] = useState({
     consignado: !!vc.consignado, nome: vc.consignante_nome ?? '', documento: vc.consignante_documento ?? '',
     // #6874: valor combinado com máscara R$ ao digitar (CampoMoeda)
     valor: numeroParaMoeda(vc.consignante_valor_combinado),
+    // FASE 2 · endereço do consignante (destinatário das NF-e de consignação — a nota não autoriza sem ele)
+    end: {
+      logradouro: vc.consignante_endereco?.logradouro ?? '', numero: vc.consignante_endereco?.numero ?? '',
+      bairro: vc.consignante_endereco?.bairro ?? '', cidade: vc.consignante_endereco?.cidade ?? '',
+      uf: vc.consignante_endereco?.uf ?? '', cep: vc.consignante_endereco?.cep ?? '',
+    },
   })
   const [consBusy, setConsBusy] = useState(false)
   const [consMsg, setConsMsg] = useState<{ ok: boolean; t: string } | null>(null)
@@ -1805,6 +1840,12 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
       p_documento: cons.consignado ? (doc || null) : null,
       p_valor: cons.consignado ? valor : null,
       p_user: session?.user?.id ?? null,
+      // FASE 2 · endereço do consignante (só quando consignado). CEP/UF normalizados; vazio vira null.
+      p_endereco: cons.consignado ? {
+        logradouro: cons.end.logradouro.trim() || null, numero: cons.end.numero.trim() || null,
+        bairro: cons.end.bairro.trim() || null, cidade: cons.end.cidade.trim() || null,
+        uf: cons.end.uf.trim().toUpperCase() || null, cep: cons.end.cep.replace(/\D/g, '') || null,
+      } : null,
     })
     setConsBusy(false)
     const r = data as { ok?: boolean; erro?: string } | null
@@ -1965,6 +2006,18 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <CampoMoeda id="campo-consignante_valor_combinado" value={cons.valor} onChange={(v) => setCons({ ...cons, valor: v })} placeholder="valor combinado (R$)" style={{ ...inp, width: 160 }} />
               <AjudaCampo chave="revenda.veiculo.consignante_valor_combinado" rota="/dashboard/revenda/veiculo" />
+            </label>
+            {/* FASE 2 · endereço do consignante (destinatário das NF-e de consignação). Um "?" cobre o grupo (RD-95). */}
+            <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.espM }}>
+                Endereço do consignante <AjudaCampo chave="revenda.veiculo.consignante_endereco" rota="/dashboard/revenda/veiculo" />
+              </span>
+              <input id="campo-consignante_end_logradouro" value={cons.end.logradouro} onChange={(e) => setCons({ ...cons, end: { ...cons.end, logradouro: e.target.value } })} placeholder="logradouro" style={{ ...inp, width: 220 }} />
+              <input id="campo-consignante_end_numero" value={cons.end.numero} onChange={(e) => setCons({ ...cons, end: { ...cons.end, numero: e.target.value } })} placeholder="nº" style={{ ...inp, width: 70 }} />
+              <input id="campo-consignante_end_bairro" value={cons.end.bairro} onChange={(e) => setCons({ ...cons, end: { ...cons.end, bairro: e.target.value } })} placeholder="bairro" style={{ ...inp, width: 150 }} />
+              <input id="campo-consignante_end_cidade" value={cons.end.cidade} onChange={(e) => setCons({ ...cons, end: { ...cons.end, cidade: e.target.value } })} placeholder="município" style={{ ...inp, width: 160 }} />
+              <input id="campo-consignante_end_uf" value={cons.end.uf} onChange={(e) => setCons({ ...cons, end: { ...cons.end, uf: e.target.value.toUpperCase().slice(0, 2) } })} placeholder="UF" maxLength={2} style={{ ...inp, width: 56 }} />
+              <input id="campo-consignante_end_cep" value={cons.end.cep} onChange={(e) => setCons({ ...cons, end: { ...cons.end, cep: e.target.value } })} inputMode="numeric" placeholder="CEP" style={{ ...inp, width: 110 }} />
             </label>
           </>)}
           <button type="button" disabled={consBusy} onClick={() => void salvarConsignacao()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: consBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: consBusy ? 'not-allowed' : 'pointer' }}>{consBusy ? 'Salvando…' : 'Salvar consignação'}</button>
