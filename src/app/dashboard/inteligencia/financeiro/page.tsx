@@ -10,6 +10,7 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Lock, Info } from 'lucide-react'
 import { brlc, fraseResumo, leituras, mesRot, pct, situacaoInadimplencia, situacaoMargem, varp, type PainelFin } from './leitura'
+import DreGerencialIndustria from '@/components/inteligencia/DreGerencialIndustria'
 
 const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f', verde: '#3f7d4e' }
 const ROTA = '/dashboard/inteligencia/financeiro'
@@ -103,6 +104,7 @@ export default function BiFinanceiro() {
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [dica, setDica] = useState<string | null>(null)
+  const [aba, setAba] = useState<'titulos' | 'dre'>('titulos')
   const iv = useMemo(() => intervalo(per), [per])
 
   // Só a última requisição vale; AbortError do refresh de sessão re-tenta (mesmo padrão do BI da Planta).
@@ -159,6 +161,20 @@ export default function BiFinanceiro() {
           </div>
         </header>
 
+        {empresa && (
+          <div role="tablist" aria-label="Visões do financeiro" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderBottom: `1px solid ${C.bd}`, paddingBottom: 2 }}>
+            {([['titulos', 'Títulos (a receber e a pagar)'], ['dre', 'DRE gerencial']] as const).map(([k, rot]) => (
+              <button key={k} type="button" role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
+                style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, padding: '8px 14px', cursor: 'pointer', border: 0, borderBottom: `3px solid ${aba === k ? C.gold : 'transparent'}`, background: 'none', color: aba === k ? C.esp : C.m }}>
+                {rot}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {empresa && aba === 'dre' && <DreGerencialIndustria companyIds={companyIds} empresaNome={selInfo.nome} />}
+
+        {aba === 'titulos' && (<>
         <div style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: '10px 22px', alignItems: 'end' }}>
           <div style={{ display: 'grid', gap: 2 }}>
             <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Visão<AjudaCampo chave="fin.bi.regime" rota={ROTA} /></span>
@@ -344,6 +360,7 @@ export default function BiFinanceiro() {
             </footer>
           </>
         )}
+        </>)}
       </div>
     </div>
   )

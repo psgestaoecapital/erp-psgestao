@@ -172,12 +172,12 @@ export function montarItemVeiculo(d: DadosVendaVeiculo, ufEmitente: string | und
   // #bug consignação · grupo ICMS estritamente pelo CST: redução/cBenef só na CST 20; CST não tributada (ex.:
   // consignacao_venda CST 41) sai só com o CST, mesmo com SC820019/redução sobrando no perfil.
   const icms = icmsVeiculoPorCst(cst, valor, aliq, op.reducaoBasePct, op.cbenef)
-  // conserto-main: o cBenef NÃO vai no grupo ICMS da CST não-tributada (41). A #7484 foi mergeada no SHA errado
-  // (d100d9da, com o reanexo do cBenef) em vez do revert (45d9c9c4), deixando a main com o bug fiscal e o gate
-  // check-consig-cst-nao-tributada vermelho. Prova de solo (Fase 2c): a entrada autorizada nº 511 NÃO leva cBenef
-  // em lugar nenhum — o benefício é declarado pela cClassTrib 410999. cBenef no ICMS gera "cBenef incompatível com
-  // CST e UF". Revertido ao estado bom (gate 26/11 verde). Onde o cBenef da SAÍDA entra (grupo IBS/CBS?) aguarda a
-  // definição da contadora — tratado em PR própria.
+  // FASE 2d (contadora Adriana 03/12): a SAÍDA de consignado é INTERMEDIAÇÃO (PF) — na saída (CFOP 5949, CST 41 não
+  // tributada) a SEFAZ EXIGE o cBenef (cStat 930 sem ele); o valor é SC999999 (genérico "não-tributada"), NUNCA o
+  // SC820019 (específico, que dá "cBenef incompatível com CST e UF"). Só a VENDA de consignado (operacaoNome
+  // consignacao_venda) anexa o cBenef do perfil aqui; venda normal (CST 20) usa o cBenef pelo ramo do CST 20; entrada
+  // segue sem cBenef (autoriza assim). O perfil guarda SC999999 (migration 20261205121330).
+  if (cst !== '20' && d.operacaoNome === 'consignacao_venda' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`CST ${cst || '(vazio)'} do perfil não é o 20 (redução de base) — ICMS não calculado aqui; confira com o contador.`)
 
   const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
@@ -358,9 +358,12 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
   if (!natureza) throw new FiscalError('PAYLOAD_INVALIDO', `Natureza da operação '${d.operacao}' não configurada no perfil fiscal aprovado`)
 
   const cst = cstRegimeNormal(op.cstOuCsosn)
-  // #bug consignação · grupo ICMS estritamente pelo CST: compra PF / consignacao_retorno (CST 41, não tributada) sai
-  // só com o CST — sem cBenef nem redução, mesmo que o perfil traga SC820019/redução (pacote do CST 20) por engano.
+  // #bug consignação · grupo ICMS estritamente pelo CST: a ENTRADA (compra PF/PJ, troca, consignacao_entrada) sai só
+  // com o CST, sem cBenef nem redução — autoriza assim (nº 511). FASE 2d (contadora 03/12): só a SAÍDA de consignado
+  // via este montador (consignacao_retorno, CFOP 5949) anexa o cBenef do perfil (SC999999 genérico — a SEFAZ exige na
+  // saída, cStat 930 sem ele; NUNCA SC820019, que dá "incompatível com CST e UF"). Perfil em SC999999 (migration).
   const icms = icmsVeiculoPorCst(cst, valor, ALIQUOTA_ICMS_VENDA_VEICULO_PADRAO, op.reducaoBasePct, op.cbenef)
+  if (d.operacao === 'consignacao_retorno' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`ICMS pelo CST ${cst || '(vazio)'} do perfil (entrada) — sem cálculo de base/valor; confira com o contador.`)
 
   const veiculo: NonNullable<NFeProdutoItem['veiculo']> = {
