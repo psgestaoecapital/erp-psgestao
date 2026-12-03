@@ -4,6 +4,8 @@
 -- além do que já devolvia, trazer a ÚLTIMA peça final do job (versão, título, descrição, link e arquivo).
 -- Aditiva no comportamento (nenhum campo some), sem DDL de estrutura, sem tocar dado de empresa. O token continua
 -- sendo a única chave e só expõe a peça do PRÓPRIO job (filtro por job_id + company_id).
+-- ci-allow-anon: fn_pm_job_aprovacao_por_token — leitura PÚBLICA da aprovação por token (>=20 chars), SECURITY DEFINER
+-- na lista ANON_APROVADAS (CEO); o token é a única chave e só expõe a peça do PRÓPRIO job (job_id + company_id).
 CREATE OR REPLACE FUNCTION public.fn_pm_job_aprovacao_por_token(p_token text)
  RETURNS jsonb
  LANGUAGE plpgsql
