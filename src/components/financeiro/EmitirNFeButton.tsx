@@ -16,17 +16,20 @@ function temProdutosAtivos(companyId: string): Promise<boolean> {
   const agora = Date.now()
   const atual = temProdutosCache.get(companyId)
   if (atual && agora - atual.ts < TEM_PRODUTOS_TTL_MS) return atual.promise
-  const promise = supabase
-    .from('erp_produtos')
-    .select('id', { count: 'exact', head: true })
-    .eq('company_id', companyId)
-    .eq('ativo', true)
-    .then(({ count }) => (count ?? 0) > 0)
-    .catch(() => {
-      // falha transitória não deve ficar grudada no cache: solta para tentar de novo depois
-      temProdutosCache.delete(companyId)
-      return false
-    })
+  // O construtor do PostgREST é um "thenable" (PromiseLike), sem .catch(); Promise.resolve(...) o
+  // transforma num Promise de verdade para tratar a falha transitória sem quebrar o type check.
+  const promise = Promise.resolve(
+    supabase
+      .from('erp_produtos')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', companyId)
+      .eq('ativo', true)
+      .then(({ count }) => (count ?? 0) > 0),
+  ).catch(() => {
+    // falha transitória não deve ficar grudada no cache: solta para tentar de novo depois
+    temProdutosCache.delete(companyId)
+    return false
+  })
   temProdutosCache.set(companyId, { ts: agora, promise })
   return promise
 }
