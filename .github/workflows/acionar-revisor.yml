@@ -11,7 +11,11 @@ name: Acionar revisor
 #  · segredos REVISOR_ROTINA_URL / REVISOR_ROTINA_TOKEN ausentes = ::warning com o passo a passo, sem falhar a PR.
 on:
   pull_request_target:
-    types: [labeled, synchronize, ready_for_review]
+    types: [labeled, ready_for_review]
+  # CEO/Eng. Chefe 02/12 (startup_failure / saturação de runner): tirado o `synchronize` — acordar o revisor a cada push
+  # de cada PR era amplificador por-PR e é coberto pela varredura */15 abaixo + pelo patch-id: uma nova versão do ramo
+  # muda o patch-id e INVALIDA o "MERGE AUTORIZADO" anterior, então a fila nunca publica conteúdo não revisado; a
+  # varredura reacorda o revisor em ≤15 min. Não afrouxa a via revisada (só ≤15 min de latência no re-despertar).
   # CEO 23/10: varredura a cada 15 min — o revisor acorda, passa por TODAS as PRs pendentes da alçada dele num run só,
   # e para até ser acordado de novo (sessão curta, sem loop). (Era */5; 15 min reduz 3× os despertares e basta.)
   schedule:
