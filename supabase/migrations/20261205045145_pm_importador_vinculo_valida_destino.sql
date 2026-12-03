@@ -58,3 +58,7 @@ BEGIN
   RETURNING id INTO v_id;
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END $function$;
+
+-- Guarda da função recriada (SECURITY DEFINER): fecha para anon/PUBLIC, abre só a quem está logado e ao sistema.
+REVOKE ALL ON FUNCTION public.fn_pm_importacao_vinculo_salvar(uuid, text, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_importacao_vinculo_salvar(uuid, text, text, uuid) TO authenticated, service_role;
