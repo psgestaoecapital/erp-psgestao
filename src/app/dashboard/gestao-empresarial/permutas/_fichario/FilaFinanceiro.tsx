@@ -209,7 +209,12 @@ function ListaCelular({ itens, sel, aoSelecionar, situacao, aoPedir, aoAbrirUnid
   if (itens.length === 0) return <EstadoVazio titulo="Nada nesta situação" descricao="Mude o filtro de situação ou de tipo para ver outros itens." />
   const alternar = (id: string) => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); aoSelecionar(n) }
   const mini = { ...botao(), minHeight: 36, paddingInline: T.s3, fontSize: T.fsXs }
+  const todos = itens.every(i => sel.has(i.id))
   return (
+    <>
+    <button type="button" onClick={() => aoSelecionar(todos ? new Set() : new Set(itens.map(i => i.id)))} style={{ ...mini, marginBottom: T.s2 }} data-testid="permutas-fila-marcar-todos">
+      {todos ? 'Desmarcar todos' : `Marcar todos (${itens.length})`}
+    </button>
     <ul data-testid="permutas-fila-celular" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: T.s2 }}>
       {itens.map(i => (
         <li key={i.id} style={{ border: `1px solid ${sel.has(i.id) ? T.destaque : T.borda}`, borderRadius: T.raioCartao, background: T.superficie, padding: T.s3, display: 'flex', flexDirection: 'column', gap: T.s2 }}>
@@ -238,6 +243,7 @@ function ListaCelular({ itens, sel, aoSelecionar, situacao, aoPedir, aoAbrirUnid
         </li>
       ))}
     </ul>
+    </>
   )
 }
 
