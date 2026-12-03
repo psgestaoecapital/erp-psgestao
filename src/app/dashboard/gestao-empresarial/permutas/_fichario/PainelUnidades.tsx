@@ -1,11 +1,11 @@
 'use client'
 // Permutas 2.0 · fatia 3a (CEO 03/12) — lista: KPIs do grupo + um cartão por unidade, tudo de fn_permuta_painel
 // (uma chamada; a tela só mostra o que o banco calcula). Toque no cartão abre a ficha da unidade.
-import { Building2, CalendarClock, KeyRound, Pencil, Trash2, Wallet } from 'lucide-react'
+import { AlertTriangle, Building2, CalendarClock, KeyRound, Pencil, Trash2, Wallet } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
-import { ROTA, T, brl, botao, dataBr, mesAno, num3, selo, tom, un6, type Painel, type Unidade } from './comum'
+import { ROTA, T, brl, botao, dataBr, mesAno, num3, composicaoContrato, partesImovelDinheiro, selo, tom, un6, type IndiceFaltando, type Painel, type Unidade } from './comum'
 
 type Props = {
   painel: Painel | null
@@ -17,12 +17,14 @@ type Props = {
   aoExcluir: (u: Unidade) => void
   aoIncluir: () => void
   aoAbrirFila?: () => void
+  aoAbrirIndices?: () => void
 }
 
-export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, aoEditar, aoExcluir, aoIncluir, aoAbrirFila }: Props) {
+export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, aoEditar, aoExcluir, aoIncluir, aoAbrirFila, aoAbrirIndices }: Props) {
   const k = painel?.kpis
   const unidades = painel?.unidades ?? []
   const anos = Object.entries(k?.a_receber_por_ano ?? {})
+  const det = k?.a_receber_por_ano_detalhe ?? {}
 
   if (erro) return <ErroAmigavel descricao={erro} aoTentar={aoTentar} />
 
@@ -34,7 +36,7 @@ export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, ao
           { rotulo: 'Contratos ativos', ajudaChave: 'ge.permutas.painel.contratos', valor: String(k?.contratos_ativos ?? 0), apoio: `de ${k?.contratos ?? 0} unidade${(k?.contratos ?? 0) === 1 ? '' : 's'}` },
           { rotulo: 'Valor contratado hoje', ajudaChave: 'ge.permutas.painel.contratado', valor: brl(k?.valor_contratado_hoje) },
           { rotulo: 'Recebido', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(k?.recebido) },
-          { rotulo: 'Saldo a receber', ajudaChave: 'ge.permutas.painel.saldo', valor: brl(k?.saldo_a_receber) },
+          { rotulo: 'Saldo a receber', ajudaChave: 'ge.permutas.painel.saldo', valor: brl(k?.saldo_a_receber), apoio: partesImovelDinheiro(k?.saldo_imovel, k?.saldo_dinheiro) || undefined },
           {
             rotulo: 'Aguardando o financeiro', ajudaChave: 'ge.permutas.fin.fila',
             valor: String(k?.aguardando_financeiro ?? 0),
@@ -46,14 +48,22 @@ export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, ao
         ]}
       />
 
+      {(k?.indices_faltando ?? []).map(f => <AvisoIndiceFaltando key={`${f.indice}-${f.competencia}`} f={f} aoAbrirIndices={aoAbrirIndices} />)}
+
       {anos.length > 0 && (
         <section aria-label="A receber por ano" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: T.s2, marginBottom: T.s5 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: T.fsSm, fontWeight: 600, color: T.suave }}>
             A receber por ano<AjudaCampo chave="ge.permutas.painel.por_ano" rota={ROTA} />
           </span>
+          {(Number(k?.saldo_dinheiro) > 0.005 || Number(k?.saldo_imovel) > 0.005) && (
+            <span data-testid="permutas-saldo-composicao" style={{ fontSize: T.fsSm, color: T.texto, flexBasis: '100%' }}>
+              Total {brl(k?.saldo_a_receber)} = {partesImovelDinheiro(k?.saldo_imovel, k?.saldo_dinheiro).replace(' · ', ' + ')} (o mesmo do saldo a receber)
+            </span>
+          )}
           {anos.map(([ano, v]) => (
             <span key={ano} style={{ ...selo(T.texto), fontSize: T.fsSm, paddingBlock: T.s1 }}>
               <strong>{ano === 'sem_data' ? 'Sem data' : ano}</strong> {brl(v)}
+              {det[ano] && <span style={{ fontWeight: 400, color: T.suave }}>· {partesImovelDinheiro(det[ano].imovel, det[ano].dinheiro)}</span>}
             </span>
           ))}
         </section>
@@ -120,9 +130,12 @@ function CartaoUnidade({ u, aoAbrir, aoEditar, aoExcluir }: { u: Unidade; aoAbri
         </div>
 
         <dl style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: `${T.s2} ${T.s4}`, margin: 0 }}>
-          <Dado rotulo="Contrato" valor={brl(u.contrato_base_rs)} apoio={indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$'} />
+          {Number(u.valor_dinheiro) > 0.005
+            ? <Dado rotulo="Contrato" valor={brl(u.valor_contrato_total)} apoio={composicaoContrato(u)} />
+            : <Dado rotulo="Contrato" valor={brl(u.contrato_base_rs)} apoio={indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$'} />}
           <Dado rotulo="Pago" valor={brl(u.pago_rs)} apoio={u.ultimo_pagamento ? `último em ${dataBr(u.ultimo_pagamento)}` : 'nenhum pagamento'} />
-          <Dado rotulo="Saldo hoje" valor={brl(u.saldo_rs)} forte apoio={indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined} />
+          <Dado rotulo="Saldo hoje" valor={brl(u.saldo_total ?? u.saldo_rs)} forte
+            apoio={Number(u.saldo_dinheiro) > 0.005 ? partesImovelDinheiro(u.saldo_imovel, u.saldo_dinheiro) : indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined} />
           <Dado rotulo="Aditivos" valor={u.aditivos ? brl(u.aditivos_fixos_rs) : '—'} apoio={u.aditivos ? (u.aditivos_fixos_saldo > 0.005 ? `saldo ${brl(u.aditivos_fixos_saldo)}` : 'quitados') : 'nenhum'} />
         </dl>
 
@@ -130,6 +143,11 @@ function CartaoUnidade({ u, aoAbrir, aoEditar, aoExcluir }: { u: Unidade; aoAbri
           <div style={{ fontSize: T.fsXs, color: T.suave }}>
             Cotação {u.indice} {num3(u.cotacao_hoje)} · {mesAno(u.cotacao_competencia)}{u.cotacao_fonte ? ` · ${u.cotacao_fonte}` : ''}
           </div>
+        )}
+        {u.indice_base_falta && u.data_base && (
+          <span style={{ ...selo(T.amarelo), whiteSpace: 'normal' }} data-testid="permutas-falta-indice-cartao">
+            <AlertTriangle size={14} aria-hidden />Falta o {u.indice} de {mesAno(u.data_base)}: valores provisórios
+          </span>
         )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: T.s2 }}>
@@ -168,6 +186,25 @@ function Dado({ rotulo, valor, apoio, forte }: { rotulo: string; valor: string; 
       <dt style={{ fontSize: T.fsXs, color: T.suave }}>{rotulo}</dt>
       <dd style={{ margin: 0, fontSize: forte ? T.fsBase : T.fsSm, fontWeight: forte ? 700 : 600, color: T.texto, fontVariantNumeric: 'tabular-nums' }}>{valor}</dd>
       {apoio && <dd style={{ margin: 0, fontSize: T.fsXs, color: T.suave, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{apoio}</dd>}
+    </div>
+  )
+}
+
+/** Aviso: a série do índice não tem o mês-base de algum contrato (o cálculo usa o mês anterior, provisório) */
+export function AvisoIndiceFaltando({ f, aoAbrirIndices }: { f: IndiceFaltando; aoAbrirIndices?: () => void }) {
+  return (
+    <div role="alert" data-testid="permutas-falta-indice" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: T.s2, padding: `${T.s3} ${T.s4}`, marginBottom: T.s4, borderRadius: T.raioCartao, background: tom(T.amarelo, 14), border: `1px solid ${tom(T.amarelo, 60)}`, color: T.texto, fontSize: T.fsSm }}>
+      <AlertTriangle size={18} aria-hidden style={{ color: T.amarelo, flexShrink: 0 }} />
+      <span style={{ flex: '1 1 260px', minWidth: 0 }}>
+        <strong>Falta o {f.indice} de {mesAno(f.competencia)}</strong>: lance em Índices para o reajuste sair certo.
+        <span style={{ color: T.suave }}> Até lá, {f.unidades === 1 ? 'a unidade usa' : `as ${f.unidades} unidades usam`} o último mês lançado antes dele, e os valores são provisórios.</span>
+      </span>
+      {aoAbrirIndices && (
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <button type="button" onClick={aoAbrirIndices} style={botao('principal')} data-testid="permutas-falta-indice-abrir">Lançar em Índices</button>
+          <AjudaCampo chave="ge.permutas.indice.falta_base" rota={ROTA} />
+        </span>
+      )}
     </div>
   )
 }
