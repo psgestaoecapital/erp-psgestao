@@ -172,13 +172,6 @@ export function montarItemVeiculo(d: DadosVendaVeiculo, ufEmitente: string | und
   // #bug consignação · grupo ICMS estritamente pelo CST: redução/cBenef só na CST 20; CST não tributada (ex.:
   // consignacao_venda CST 41) sai só com o CST, mesmo com SC820019/redução sobrando no perfil.
   const icms = icmsVeiculoPorCst(cst, valor, aliq, op.reducaoBasePct, op.cbenef)
-  // Reforma / consignação (consignacao_venda · CST não-tributada 41 COM benefício no perfil V2 validado pela
-  // contabilidade): a SEFAZ passou a EXIGIR o cBenef quando o CST declara benefício — a venda do consignado era
-  // REJEITADA com "CST com beneficio fiscal e nao informado o codigo de beneficio fiscal". icmsVeiculoPorCst tira o
-  // cBenef das CSTs não-tributadas (regra pré-Reforma, mantida para as outras operações); na VENDA reanexa o cBenef
-  // do perfil quando houver um (honra o perfil INTEIRO). A entrada em consignação usa SC999999 (sem benefício) e
-  // segue sem cBenef pelo seu próprio montador — este reanexo é só da venda.
-  if (cst !== '20' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`CST ${cst || '(vazio)'} do perfil não é o 20 (redução de base) — ICMS não calculado aqui; confira com o contador.`)
 
   const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
