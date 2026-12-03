@@ -375,7 +375,7 @@ VALUES (
   '🎯',
   '2_svc',
   2,
-  true,
+  false,  -- ativo=false: o menu só liga (ativo=true) na PR PE-1b, junto com a tela (evita 404 no menu antes da rota existir)
   true,
   false,
   false,
