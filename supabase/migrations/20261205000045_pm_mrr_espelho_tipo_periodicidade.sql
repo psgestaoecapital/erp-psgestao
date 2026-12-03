@@ -118,29 +118,14 @@ UPDATE public.agency_contratos ac
    AND ac.tipo IS DISTINCT FROM (CASE WHEN COALESCE(gc.periodicidade,'mensal') IN ('mensal','bimestral','trimestral','semestral','anual')
                                       THEN 'recorrente' ELSE 'projeto' END);
 
--- ── (3) cria o espelho que falta (contrato ativo de receita, empresa que usa P&M) ──
--- (3a) garante o perfil P&M do cliente (agency_clientes) para os contratos sem espelho
-INSERT INTO public.agency_clientes (company_id, erp_cliente_id, nome)
-SELECT DISTINCT gc.company_id, gc.cliente_id,
-       COALESCE(NULLIF(btrim(ec.nome_fantasia),''), NULLIF(btrim(ec.razao_social),''), 'Cliente')
-  FROM public.erp_contratos gc
-  LEFT JOIN public.erp_clientes ec ON ec.id = gc.cliente_id
- WHERE gc.status='ativo' AND COALESCE(gc.natureza,'receita')='receita' AND gc.cliente_id IS NOT NULL
-   AND EXISTS (SELECT 1 FROM public.agency_servico s WHERE s.company_id = gc.company_id)
-   AND NOT EXISTS (SELECT 1 FROM public.agency_contratos ac WHERE ac.erp_contrato_id = gc.id)
-   AND NOT EXISTS (SELECT 1 FROM public.agency_clientes a WHERE a.company_id = gc.company_id AND a.erp_cliente_id = gc.cliente_id);
-
--- (3b) cria o espelho (tipo pela periodicidade), idempotente por erp_contrato_id
-INSERT INTO public.agency_contratos (company_id, cliente_id, erp_cliente_id, tipo, fee_mensal, valor_projeto,
-       dia_vencimento, data_inicio, data_fim, status, responsavel_id, erp_contrato_id, observacoes)
-SELECT gc.company_id,
-       (SELECT a.id FROM public.agency_clientes a WHERE a.company_id = gc.company_id AND a.erp_cliente_id = gc.cliente_id LIMIT 1),
-       gc.cliente_id,
-       CASE WHEN COALESCE(gc.periodicidade,'mensal') IN ('mensal','bimestral','trimestral','semestral','anual') THEN 'recorrente' ELSE 'projeto' END,
-       COALESCE(gc.valor_atual, gc.valor_mensal),
-       CASE WHEN COALESCE(gc.periodicidade,'mensal') IN ('mensal','bimestral','trimestral','semestral','anual') THEN NULL ELSE COALESCE(gc.valor_atual, gc.valor_mensal) END,
-       gc.dia_vencimento, gc.data_inicio, gc.data_fim, 'ativo', gc.solicitante_id, gc.id,
-       format('Fee reconciliado na correção do espelho (contrato %s).', COALESCE(gc.numero, gc.id::text))
+-- ── (3) cria o espelho que falta pela FUNÇÃO CANÔNICA (não por INSERT direto) ──
+-- (AJUSTE Eng. Chefe 02/12) O INSERT direto nascia SEM agency_contrato_itens e com o cliente
+-- resolvido "na mão", diferente do caminho normal do fee. Chamamos fn_pm_fee_gerar_do_contrato,
+-- que é idempotente (1 fee por contrato da GE), resolve o cliente por fn_agency_cliente_resolver
+-- e cria o item do contrato. Em migration não há JWT → v_interno=true, então a guarda de acesso
+-- da função passa. Mesmo filtro da reconciliação (contrato ativo de receita, empresa que usa P&M,
+-- ainda sem espelho).
+SELECT public.fn_pm_fee_gerar_do_contrato(gc.id)
   FROM public.erp_contratos gc
  WHERE gc.status='ativo' AND COALESCE(gc.natureza,'receita')='receita'
    AND EXISTS (SELECT 1 FROM public.agency_servico s WHERE s.company_id = gc.company_id)
