@@ -714,16 +714,31 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
           if (nfseReq.opcaoSimplesNacional === 1) {
             const muniPrest = String(nfseReq.obra?.codigoMunicipio || nfseReq.prestador.codigoMunicipio || '').replace(/\D/g, '')
             let lc116: string | null = null
+            let issNoLocalPrestacao: boolean | null = null
+            let aliqServico: number | null = null
             if (body.servicoId) {
-              const { data: sv } = await supabaseAdmin.from('erp_servicos').select('codigo_lc116').eq('id', body.servicoId).maybeSingle()
+              const { data: sv } = await supabaseAdmin.from('erp_servicos')
+                .select('codigo_lc116, aliquota_iss, iss_no_local_prestacao').eq('id', body.servicoId).maybeSingle()
               lc116 = (sv?.codigo_lc116 as string | null) ?? null
+              issNoLocalPrestacao = (sv?.iss_no_local_prestacao as boolean | null) ?? null
+              aliqServico = sv?.aliquota_iss != null ? Number(sv.aliquota_iss) : null
             }
             if (!lc116) {
               const cs = String(nfseReq.codigoServico ?? '').replace(/\D/g, '')
               if (cs.length >= 4) lc116 = cs.slice(0, 2) + '.' + cs.slice(2, 4) // 070501 -> 07.05
             }
+            // RESOLUÇÃO DA ALÍQUOTA DE ISS pelo LOCAL DE INCIDÊNCIA do serviço (LC 116/2003, art. 3º):
+            //  • iss_no_local_prestacao = FALSE → ISS devido na SEDE (regra geral do art. 3º): a alíquota é a do
+            //    município da sede, que o próprio CADASTRO DO SERVIÇO declara (erp_servicos.aliquota_iss). NÃO exige
+            //    linha em "ISS por município" (fiscal_iss_municipio) para o município da sede.
+            //  • caso contrário (TRUE, ou NÃO informado) → ISS devido no LOCAL DA PRESTAÇÃO (incisos/exceções do
+            //    art. 3º): a alíquota vem de fiscal_iss_municipio pelo IBGE da prestação + LC116 (comportamento
+            //    atual, preservado — só muda quando o serviço diz explicitamente que o ISS é na sede).
             let aliqMunic: number | null = null
-            if (muniPrest.length === 7 && lc116) {
+            const issNaSede = issNoLocalPrestacao === false
+            if (issNaSede) {
+              aliqMunic = aliqServico
+            } else if (muniPrest.length === 7 && lc116) {
               const hoje = dataBrasil()   // #1944 · vigência no dia de Brasília
               const { data: issRows } = await supabaseAdmin
                 .from('fiscal_iss_municipio')
@@ -736,15 +751,18 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
                 .find((r) => !r.vigencia_fim || String(r.vigencia_fim) >= hoje)
               if (vig?.aliquota != null) aliqMunic = Number(vig.aliquota)
             }
-            // RD-93: a alíquota do ISS é a do MUNICÍPIO DE INCIDÊNCIA (tabela por município), nunca a do cadastro do
-            // serviço nem a digitada na tela. Serve só às contas internas (ISS retido no título, trava de ISS zerado);
-            // para o não optante ela NÃO vai na DPS — o Ambiente Nacional aplica a parametrizada (NF 418/421: 3,00).
+            // RD-93: a alíquota do ISS é a do MUNICÍPIO DE INCIDÊNCIA — sede (cadastro do serviço) quando o ISS é
+            // devido na sede; senão a do município da prestação (tabela) — nunca a digitada na tela. Serve às contas
+            // internas (ISS retido no título, trava de ISS zerado); para o não optante ela NÃO vai na DPS — o Ambiente
+            // Nacional aplica a parametrizada (NF 418/421: 3,00).
             nfseReq.aliquotaIss = aliqMunic != null && aliqMunic > 0 ? aliqMunic : 0
             if (!(Number(nfseReq.aliquotaIss ?? 0) > 0)) {
               return NextResponse.json({
                 ok: false,
                 iss_municipio_pendente: true,
-                mensagem: `Alíquota de ISS não configurada para o município da prestação${muniPrest ? ` (IBGE ${muniPrest})` : ''}${lc116 ? ` / LC ${lc116}` : ''}. Empresa de REGIME NORMAL não pode emitir NFS-e com ISS zerado. Cadastre a alíquota em Configurações › Fiscal › ISS por município e emita de novo.`,
+                mensagem: issNaSede
+                  ? `Alíquota de ISS não configurada no cadastro do serviço${lc116 ? ` (LC ${lc116})` : ''}. Este serviço tem o ISS devido na sede e a empresa é de REGIME NORMAL — não pode emitir NFS-e com ISS zerado. Cadastre a alíquota de ISS em Cadastros › Serviços e emita de novo.`
+                  : `Alíquota de ISS não configurada para o município da prestação${muniPrest ? ` (IBGE ${muniPrest})` : ''}${lc116 ? ` / LC ${lc116}` : ''}. Empresa de REGIME NORMAL não pode emitir NFS-e com ISS zerado. Cadastre a alíquota em Configurações › Fiscal › ISS por município e emita de novo.`,
               }, { status: 400 })
             }
             // E0713 (FC Pisos · Focus #243166): o Ambiente Nacional exige tributos aproximados (Lei 12.741)
