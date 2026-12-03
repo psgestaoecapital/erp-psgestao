@@ -160,7 +160,7 @@ export default function PortalClientePage() {
 
       // Peças entregues (aprovadas) pela RPC já existente da Biblioteca — leitura, RLS por empresa.
       const pmap: Record<string, PecaMin[]> = {}
-      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_cliente_id: null })
+      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_company_id: empresa, p_cliente_id: null })
       const pecas = (pd && (pd as { pecas?: PecaMin[] }).pecas) || []
       for (const p of pecas as PecaMin[]) {
         if (!p.job_id) continue
