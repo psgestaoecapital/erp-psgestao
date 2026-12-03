@@ -77,6 +77,14 @@ async function main() {
     ok(/gravar_ordem_fila "\$fila" "\$_frente"/.test(fm), 'fila-merge: grava a ordem real da rodada (FILA_FRENTE primeiro)')
   }
 
+  // CEO 03/12 (conserto da #7578): erp_agente_rotina tem SELECT por coluna — a coluna pausado_ate precisa do próprio GRANT,
+  // senão a tela não lê a pausa e mostra Dev 1/Dev 2 como "Travado"
+  {
+    const grant = readdirSync(dir).filter((f) => /\.sql$/.test(f)).map((f) => ler(join(dir, f)).replace(/--[^\n]*/g, ''))
+      .some((q) => /GRANT SELECT \(pausado_ate\) ON public\.erp_agente_rotina TO authenticated/.test(q))
+    ok(grant, 'pausado_ate legível pela tela (GRANT SELECT por coluna em erp_agente_rotina)')
+  }
+
   // ── (3) script real × Supabase simulado ─────────────────────────────────────────────────────────────────────────
   type Req = { metodo: string; url: string; corpo: unknown }
   const reqs: Req[] = []
