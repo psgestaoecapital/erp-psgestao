@@ -22,7 +22,10 @@ const C = {
   m: 'var(--ps-texto-suave)',
   ok: 'color-mix(in srgb, var(--ps-verde) 60%, var(--ps-estrutura))',
   warn: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-estrutura))',
-  bad: 'var(--ps-vermelho)',
+  // bad = tom ESCURO do vermelho para TEXTO (contraste ≥ 4,5:1 em fundo claro), igual a ok/warn.
+  bad: 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-estrutura))',
+  // badFill = token claro do vermelho só para PREENCHIMENTO/BORDA (barras, moldura de alerta).
+  badFill: 'var(--ps-vermelho)',
   bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
   azul: 'var(--ps-grafico-1)',
   verde: 'var(--ps-grafico-2)',
@@ -190,7 +193,7 @@ export default function BiFinanceiro() {
         </div>
 
         {!empresa && <div style={card}>Escolha uma empresa no topo para ver o painel.</div>}
-        {erro && <div role="alert" style={{ ...card, borderColor: C.bad, color: C.bad }}>{erro}</div>}
+        {erro && <div role="alert" style={{ ...card, borderColor: C.badFill, color: C.bad }}>{erro}</div>}
         {p && !p.ok && <div style={{ ...card, borderLeft: `5px solid ${C.warn}` }}>{p.mensagem}</div>}
         {carregando && !p && <div style={card}>Carregando…</div>}
         {semMov && (
@@ -312,7 +315,7 @@ export default function BiFinanceiro() {
               <div style={grade(300)}>
                 <div style={{ display: 'grid', gap: 6 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--ps-fs-xl, 28px)' }}>{brl(ok.impostos.total)} <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>({pct(ok.impostos.pct_despesa, 2)} da despesa)</span></div>
-                  <BarrasH cor={C.bad} fmt={(v) => brl(v)} dados={ok.impostos.por_tipo.map((x) => ({ rot: x.tipo, v: x.valor }))} />
+                  <BarrasH cor={C.badFill} fmt={(v) => brl(v)} dados={ok.impostos.por_tipo.map((x) => ({ rot: x.tipo, v: x.valor }))} />
                   {ok.impostos.credores.length > 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Credores: {ok.impostos.credores.map((x) => `${cap(x.credor)} (${brl(x.valor)})`).join(' · ')}</div>}
                 </div>
                 <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'grid', gap: 4 }}>
