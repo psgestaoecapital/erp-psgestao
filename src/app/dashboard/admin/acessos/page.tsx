@@ -10,6 +10,7 @@ import { textoUltimoEnvio, type UltimoEnvio } from "@/lib/acessos/enviarLink";
 import NovaEmpresaWizard from "./_components/NovaEmpresaWizard";
 import EquipePsSection from "./_components/EquipePsSection";
 import { SeletorPapelReal, nivelSugerido, type PapelRbac } from "./_components/SeletorPapelReal";
+import AtribuirFuncaoEmLote from "./_components/AtribuirFuncaoEmLote";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
 const GO = "var(--ps-gold,#C8941A)", BG = "var(--ps-bg,#FAF7F2)", BG2 = "var(--ps-bg2,#FFFFFF)", BG3 = "var(--ps-bg3,#F0ECE3)",
@@ -242,6 +243,11 @@ export default function AcessosCascataPage() {
           {addOpen && (
             <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac}
               onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); }} />
+          )}
+          {/* Atribuir função em lote (PARTE 2): uma função para várias pessoas de uma vez (reusa a RPC com guarda). */}
+          {ctx.pessoas.length > 0 && (
+            <AtribuirFuncaoEmLote companyId={companyId} pessoas={ctx.pessoas} papeisRbac={papeisRbac} papelAtual={papelAtual}
+              onSaved={() => void carregar(companyId)} />
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {ctx.pessoas.map((p) => (
