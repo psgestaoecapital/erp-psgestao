@@ -7,8 +7,6 @@ import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-buil
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
 import { notaEspelhoDeNFeReq } from '@/lib/fiscal/espelhoNota'
-import { danfeDeNFeRequest } from '@/lib/fiscal/danfeDados'
-import { carregarEmitenteDanfe } from '@/lib/fiscal/danfeEmitente'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { guardarXmlNota } from '@/lib/fiscal/guardarXmlNota'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
@@ -173,29 +171,25 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // operação está liberada (emite_nfe_autorizada) e apenasPrevia=false, NÃO retorna aqui — cai no caminho de
     // validação + transmissão abaixo (o mesmo motor da venda), agora com tpNF=0 e PIS/COFINS do perfil.
     if ((entradaVeic || devolucaoVendaVeic) && body.apenasPrevia) {
-      const d = nfeReq.destinatario
-      const end = d.endereco
-      const valorProdutosEntrada = nfeReq.itens.reduce((acc, i) => acc + i.valorTotal, 0)
+      // Espelho da ENTRADA/DEVOLUÇÃO pelo MESMO montador da venda (notaEspelhoDeNFeReq): devolve `destinatario`
+      // (contraparte), consumidorFinal, ibsCbs por item, totais.ibsCbs e o `danfe` completo. Fix da DEVOLUÇÃO de venda
+      // (#7588): o card de conferência de /dashboard/revenda/vendas e o espelho em PDF (espelhoPdf) leem
+      // `nota.destinatario` — a versão anterior só trazia `remetente`, então o card derrubava a página (error boundary:
+      // "This page couldn't load") e a emissão real nunca era confirmada. A ficha do veículo (/revenda/veiculo, modal
+      // previaEnt) lê `nota.remetente`: mantido como ALIAS da contraparte para não regredir as entradas de compra/
+      // consignação. Nada é removido; o DANFE do espelho continua como ENTRADA (tpNF=0).
+      const espelho = await notaEspelhoDeNFeReq(nfeReq, body.companyId)
       const nota = {
+        ...espelho,
         tipoOperacao: 'entrada' as const,
         operacao: (entradaVeic ?? devolucaoVendaVeic)!.operacao,
-        naturezaOperacao: nfeReq.naturezaOperacao,
-        serie: nfeReq.serie,
-        finalidade: nfeReq.finalidade,
         remetente: {
-          razaoSocial: d.razaoSocial,
-          documento: d.cnpj || d.cpf || null,
-          tipoDocumento: d.cnpj ? 'CNPJ' : (d.cpf ? 'CPF' : null),
-          endereco: end ? [end.logradouro, end.numero, end.bairro, end.cidade, end.uf, end.cep].filter(Boolean).join(', ') : null,
+          razaoSocial: espelho.destinatario.razaoSocial,
+          documento: espelho.destinatario.documento,
+          tipoDocumento: espelho.destinatario.tipoDocumento,
+          endereco: espelho.destinatario.endereco,
         },
-        itens: nfeReq.itens.map((it) => ({
-          descricao: it.descricao, ncm: it.ncm ?? null, cfop: it.cfop ?? null,
-          cst: it.icms?.cst ?? null, cBenef: it.icms?.cBenef ?? null, chassi: it.veiculo?.chassi ?? null,
-          icmsBase: it.icms?.base ?? null, icmsValor: it.icms?.valor ?? null, valorTotal: it.valorTotal,
-        })),
-        totais: { produtos: valorProdutosEntrada },
-        // #11234 · dados completos do DANFE (nota de ENTRADA: tpNF = 0)
-        danfe: { ...danfeDeNFeRequest(nfeReq, await carregarEmitenteDanfe(body.companyId)), tipoOperacao: 0 as const },
+        danfe: { ...espelho.danfe, tipoOperacao: 0 as const },
       }
       return NextResponse.json({
         ok: true,
