@@ -17,6 +17,22 @@ import { fmtMoedaDre, valorComSinalDre, ehNegativoDre, COR_VALOR_NEGATIVO } from
 const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', creme: '#F2EBDF', bg2: '#F0ECE3' }
 const ROTA = '/dashboard/inteligencia/financeiro'
 const REGIMES = [{ k: 'competencia', rot: 'Competência' }, { k: 'caixa', rot: 'Caixa' }] as const
+// Enquadramento da grade (CEO 03/12): valor em R$ · R$ mil · R$ mi. Padrão R$ mil (números curtos cabem em 1920 px).
+// O cabeçalho mostra a unidade; o balão e o detalhe da nota continuam com o valor COMPLETO (fmtMoedaDre).
+const UNIDADES = [
+  { k: 'real', rot: 'R$', cab: 'R$', div: 1, dec: 2 },
+  { k: 'mil', rot: 'R$ mil', cab: 'R$ mil', div: 1000, dec: 0 },
+  { k: 'mi', rot: 'R$ mi', cab: 'R$ mi', div: 1_000_000, dec: 1 },
+] as const
+type UnidadeK = (typeof UNIDADES)[number]['k']
+function fmtGrade(n: number, uk: UnidadeK): string {
+  if (uk === 'real') return fmtMoedaDre(n)
+  const u = UNIDADES.find((x) => x.k === uk)!
+  const r = n / u.div
+  const neg = Math.round(r * 10 ** u.dec) < 0
+  const txt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: u.dec, maximumFractionDigits: u.dec }).format(Math.abs(r))
+  return neg ? `-${txt}` : txt
+}
 
 type Coluna = { ym: string; label: string; ano?: number; mes?: number; projecao?: boolean }
 type Linha = {
@@ -73,10 +89,32 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
   }, [companyIds, ano, regime])
   useEffect(() => { void carregar() }, [carregar])
 
+  const [unidade, setUnidade] = useState<UnidadeK>('mil')
+  const [mostrarTodas, setMostrarTodas] = useState(false)
+
   const colunas = useMemo(() => d?.meses ?? [], [d])
   const linhas = useMemo(() => d?.linhas ?? [], [d])
   const totalLinha = useCallback((l: Linha) => colunas.reduce((s, c) => s + (l.valores_mes?.[c.ym] ?? 0), 0), [colunas])
   const vazio = !!d && linhas.length === 0
+
+  // Enquadramento: linhas de resultado que repetem EXATAMENTE a linha anterior (ex.: EBIT = EBITDA quando não há
+  // depreciação/IR) ficam recolhidas até "mostrar todas as linhas". Comparação ao centavo em todos os meses + total.
+  const r2 = (n: number) => Math.round(n * 100)
+  const mesmaLinha = useCallback((a: Linha, b: Linha) =>
+    r2(totalLinha(a)) === r2(totalLinha(b)) &&
+    colunas.every((c) => r2(a.valores_mes?.[c.ym] ?? 0) === r2(b.valores_mes?.[c.ym] ?? 0)), [colunas, totalLinha])
+  const redundantes = useMemo(() => {
+    const set = new Set<number>()
+    for (let i = 1; i < linhas.length; i++) {
+      const cur = linhas[i], prev = linhas[i - 1]
+      if (cur.kind === 'resultado' && prev.kind !== 'grupo' && mesmaLinha(cur, prev)) set.add(i)
+    }
+    return set
+  }, [linhas, mesmaLinha])
+  const temRedundante = redundantes.size > 0
+  const linhasView = useMemo(
+    () => linhas.map((l, i) => ({ l, i })).filter(({ i }) => mostrarTodas || !redundantes.has(i)),
+    [linhas, mostrarTodas, redundantes])
 
   // DRE-2b · drill
   const [drill, setDrill] = useState<DrillCtx | null>(null)
@@ -138,6 +176,12 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
             <button type="button" onClick={() => setAno((a) => Math.min(anoAtual, a + 1))} aria-label="Próximo ano" style={pill(false)}>▸</button>
           </div>
         </div>
+        <div style={{ display: 'grid', gap: 2 }}>
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Valores em<AjudaCampo chave="ind.dre_ger.unidade" rota={ROTA} /></span>
+          <div role="group" aria-label="Unidade dos valores" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {UNIDADES.map((u) => <button key={u.k} type="button" onClick={() => setUnidade(u.k)} aria-pressed={unidade === u.k} style={pill(unidade === u.k)}>{u.rot}</button>)}
+          </div>
+        </div>
         <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           <Info size={13} strokeWidth={1.5} /> Gerencial, não contábil — montado a partir do ATAK. O oficial é o DRE da Gestão Empresarial.
         </span>
@@ -146,12 +190,23 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
 
       {erro && <div role="alert" style={{ background: '#fff', border: `1px solid #C0392B`, color: '#C0392B', borderRadius: 14, padding: 16, fontSize: 'var(--ps-fs-sm, 14px)' }}>{erro}</div>}
 
-      {vazio && (
+      {vazio && regime === 'caixa' && (
+        <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderLeft: `5px solid ${C.warn}`, borderRadius: 14, padding: 16, display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>A visão Caixa ainda não está montada para esta empresa — use Competência<AjudaCampo chave="ind.dre_ger.regime" rota={ROTA} /></div>
+          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>
+            O DRE gerencial por regime de Caixa (o que foi pago e recebido) ainda não foi montado para {empresaNome}. A visão por
+            Competência (receita e custos pela data da nota) está pronta e com os números do ano.
+          </div>
+          <button type="button" onClick={() => setRegime('competencia')} style={{ ...pill(false), justifySelf: 'start' }}>Ver em Competência</button>
+        </div>
+      )}
+
+      {vazio && regime !== 'caixa' && (
         <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderLeft: `5px solid ${C.warn}`, borderRadius: 14, padding: 16, display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>Ainda sem DRE gerencial para {empresaNome} em {ano}<AjudaCampo chave="ind.dre_ger.grade" rota={ROTA} /></div>
           <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>
             O DRE gerencial é montado a partir das notas e títulos do ATAK (receita, custos, folha). Os números deste ano ainda não foram
-            carregados para o painel. Peça à direção para carregar o DRE gerencial do período; assim que carregar, a grade aparece aqui, mês a mês.
+            carregados para o painel. Assim que o período for carregado, a grade aparece aqui, mês a mês.
           </div>
         </div>
       )}
@@ -161,21 +216,24 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
           <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 720 }}>
             <thead>
               <tr>
-                <th style={{ ...th, textAlign: 'left', left: 0, position: 'sticky', zIndex: 3 }}>
-                  Conta<AjudaCampo chave="ind.dre_ger.grade" rota={ROTA} />
+                <th style={{ ...th, textAlign: 'left', left: 0, position: 'sticky', zIndex: 3, width: 220, minWidth: 220, maxWidth: 220 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Conta <span style={{ fontWeight: 400, color: C.m }}>· {UNIDADES.find((u) => u.k === unidade)?.cab}</span><AjudaCampo chave="ind.dre_ger.grade" rota={ROTA} /></span>
                 </th>
-                {colunas.map((c) => <th key={c.ym} style={th}>{c.label}</th>)}
-                <th style={{ ...th, right: 0, position: 'sticky', borderLeft: `2px solid ${C.bd}`, zIndex: 3 }}>Total</th>
+                {colunas.map((c) => <th key={c.ym} style={{ ...th, minWidth: 74 }}>{c.label}</th>)}
+                <th style={{ ...th, right: 0, position: 'sticky', borderLeft: `2px solid ${C.bd}`, zIndex: 3, minWidth: 84 }}>Total</th>
               </tr>
             </thead>
             <tbody>
-              {linhas.map((l) => {
+              {linhasView.map(({ l }) => {
                 const bold = l.kind === 'resultado' || l.kind === 'grupo'
+                const subconta = l.kind === 'conta' && l.nivel > 0
+                const fs = subconta ? 'var(--ps-fs-xs, 12px)' : 'var(--ps-fs-sm, 14px)'
                 const tot = totalLinha(l)
                 const totDisp = valorComSinalDre(tot, l.sinal)
+                const fundo = l.kind === 'resultado' ? '#FBF7EF' : '#fff'
                 return (
-                  <tr key={`${l.kind}-${l.codigo}-${l.ordem}`} style={{ background: l.kind === 'resultado' ? '#FBF7EF' : '#fff' }}>
-                    <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', position: 'sticky', left: 0, background: l.kind === 'resultado' ? '#FBF7EF' : '#fff', paddingLeft: 12 + l.nivel * 18, fontWeight: bold ? 700 : 500, color: C.esp, zIndex: 1 }}>{l.nome}</td>
+                  <tr key={`${l.kind}-${l.codigo}-${l.ordem}`} style={{ background: fundo }}>
+                    <td title={l.nome} style={{ ...td, textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220, width: 220, position: 'sticky', left: 0, background: fundo, paddingLeft: 12 + l.nivel * 16, fontWeight: bold ? 700 : 500, fontSize: fs, color: C.esp, zIndex: 1 }}>{l.nome}</td>
                     {colunas.map((c) => {
                       const v = l.valores_mes?.[c.ym]
                       const disp = v != null ? valorComSinalDre(v, l.sinal) : null
@@ -187,14 +245,14 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
                           onKeyDown={drilavel ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirDrill(l, c, v as number) } } : undefined}
                           role={drilavel ? 'button' : undefined}
                           tabIndex={drilavel ? 0 : undefined}
-                          title={drilavel ? `De onde vem: ${l.nome} · ${c.label}` : undefined}
-                          style={{ ...td, fontWeight: bold ? 700 : 400, color: disp != null && ehNegativoDre(disp) ? COR_VALOR_NEGATIVO : C.esp, cursor: drilavel ? 'pointer' : 'default', textDecoration: drilavel ? 'underline dotted' : undefined, textDecorationColor: drilavel ? C.bd : undefined, textUnderlineOffset: 3 }}
+                          title={drilavel ? `De onde vem: ${l.nome} · ${c.label} · ${fmtMoedaDre(disp as number)}` : undefined}
+                          style={{ ...td, fontSize: fs, fontWeight: bold ? 700 : 400, color: disp != null && ehNegativoDre(disp) ? COR_VALOR_NEGATIVO : C.esp, cursor: drilavel ? 'pointer' : 'default', textDecoration: drilavel ? 'underline dotted' : undefined, textDecorationColor: drilavel ? C.bd : undefined, textUnderlineOffset: 3 }}
                         >
-                          {disp != null ? fmtMoedaDre(disp) : ''}
+                          {disp != null ? fmtGrade(disp, unidade) : ''}
                         </td>
                       )
                     })}
-                    <td style={{ ...td, position: 'sticky', right: 0, borderLeft: `2px solid ${C.bd}`, background: C.creme, fontWeight: 700, color: ehNegativoDre(totDisp) ? COR_VALOR_NEGATIVO : C.esp, zIndex: 1 }}>{fmtMoedaDre(totDisp)}</td>
+                    <td style={{ ...td, position: 'sticky', right: 0, borderLeft: `2px solid ${C.bd}`, background: C.creme, fontWeight: 700, fontSize: fs, color: ehNegativoDre(totDisp) ? COR_VALOR_NEGATIVO : C.esp, zIndex: 1 }}>{fmtGrade(totDisp, unidade)}</td>
                   </tr>
                 )
               })}
@@ -204,9 +262,16 @@ export default function DreGerencialIndustria({ companyIds, empresaNome }: { com
       )}
 
       {!vazio && linhas.length > 0 && (
-        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, margin: 0, fontStyle: 'italic' }}>
-          Valores em reais; deduções, custos e despesas já com sinal; resultados negativos em vermelho. Clique no valor de um mês de uma conta para ver de onde ele vem. {d?.empresas} CNPJ(s) · {regime === 'caixa' ? 'caixa' : 'competência'}.
-        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', alignItems: 'center' }}>
+          {temRedundante && (
+            <button type="button" onClick={() => setMostrarTodas((v) => !v)} aria-pressed={mostrarTodas} style={{ ...pill(mostrarTodas), fontSize: 'var(--ps-fs-xs, 12px)', padding: '5px 11px' }}>
+              {mostrarTodas ? 'Recolher linhas repetidas' : 'Mostrar todas as linhas'}
+            </button>
+          )}
+          <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, margin: 0, fontStyle: 'italic' }}>
+            Valores em {UNIDADES.find((u) => u.k === unidade)?.rot}; deduções, custos e despesas já com sinal; resultados negativos em vermelho. O valor completo aparece no detalhe de cada conta. {d?.empresas} CNPJ(s) · {regime === 'caixa' ? 'caixa' : 'competência'}.
+          </p>
+        </div>
       )}
 
       {drill && (
