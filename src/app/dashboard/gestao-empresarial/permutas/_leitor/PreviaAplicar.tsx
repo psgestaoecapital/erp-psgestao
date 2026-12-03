@@ -6,7 +6,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { INDICES, TIPOS_OBRIGACAO, TIPOS_PARCELA, PAPEIS_PARTE, brl, validarPayload, temBloqueio, type PayloadAplicar, type PermutaLeituraV1 } from '@/lib/permutas/leituraContrato'
 import { T, cartao, rotulo, btnPrimario, btnSecundario, campo, selo, tom } from './tokens'
 import { ROTA } from './PainelContrato'
-import { Texto, Numero, Escolha, Marca, Grade } from './Campos'
+import { Texto, Numero, Escolha, Marca, Grade, Recorrencia } from './Campos'
 import { aplicarLeitura } from './api'
 
 const ROT: Record<string, string> = {
@@ -146,7 +146,7 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
             <Escolha rot="Tipo" chave="ge.permutas.previa.obrigacao" valor={o.tipo} onChange={(v) => setLinha('obrigacoes', i, { tipo: v ?? 'outro' })} opcoes={op(TIPOS_OBRIGACAO)} />
             <Texto rot="O quê" chave="ge.permutas.previa.obrigacao" valor={o.descricao} onChange={(v) => setLinha('obrigacoes', i, { descricao: v ?? '' })} />
             <Texto rot="Até" tipo="date" chave="ge.permutas.previa.obrigacao" valor={o.data_limite} onChange={(v) => setLinha('obrigacoes', i, { data_limite: v })} />
-            <Texto rot="Repete" chave="ge.permutas.previa.obrigacao" valor={o.recorrencia} placeholder="mensal:25" onChange={(v) => setLinha('obrigacoes', i, { recorrencia: v })} />
+            <Recorrencia chave="ge.permutas.previa.repete" valor={o.recorrencia} onChange={(v) => setLinha('obrigacoes', i, { recorrencia: v })} />
             <span style={{ display: 'inline-flex', alignItems: 'center' }}><button type="button" onClick={() => tirar('obrigacoes', i)} style={btnMini}>Tirar</button><AjudaCampo chave="ge.permutas.previa.remover" rota={ROTA} /></span>
           </div>
         ))}

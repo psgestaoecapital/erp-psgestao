@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { T, campo, tom } from './tokens'
 import { ROTA } from './PainelContrato'
+import { NOMES_DIA_SEMANA, NOMES_MES, codigoRecorrencia, partesRecorrencia, type TipoRecorrencia } from '@/lib/permutas/leituraContrato'
 
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: T.s1, fontSize: T.xs, color: T.suave, minWidth: 0 }
 const marcaBaixa = (baixa?: boolean): CSSProperties => (baixa ? { background: tom(T.amarelo, 16), borderColor: tom(T.amarelo, 70) } : {})
@@ -53,4 +54,45 @@ export function Marca({ rot, chave, valor, onChange }: { rot: string; chave: str
 
 export function Grade({ children, min = 180 }: { children: ReactNode; min?: number }) {
   return <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))`, gap: T.s3 }}>{children}</div>
+}
+
+/** "Repete": seletor em português (Uma vez · Todo mês, dia N · Toda semana · Todo ano); guarda o código por dentro */
+export function Recorrencia({ chave, valor, onChange }: { chave: string; valor: string | null; onChange: (v: string | null) => void }) {
+  const p = partesRecorrencia(valor)
+  const mudar = (tipo: TipoRecorrencia, dia: number | null, mes: number | null) => {
+    const padraoDia = tipo === 'semanal' ? 1 : tipo === 'uma_vez' ? null : (dia ?? 1)
+    onChange(codigoRecorrencia(tipo, tipo === p.tipo ? dia : padraoDia, tipo === 'anual' ? (mes ?? 1) : null))
+  }
+  const dias = Array.from({ length: 31 }, (_, i) => i + 1)
+  return (
+    <label style={{ ...lbl, gridColumn: 'span 2' }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center' }}>Repete<AjudaCampo chave={chave} rota={ROTA} /></span>
+      <span style={{ display: 'flex', gap: T.s1, minWidth: 0 }}>
+        <select value={p.tipo} onChange={(e) => mudar(e.target.value as TipoRecorrencia, p.dia, p.mes)} style={{ ...campo, flex: 1, minWidth: 0 }} data-testid="permutas-repete">
+          <option value="uma_vez">Uma vez</option>
+          <option value="mensal">Todo mês</option>
+          <option value="semanal">Toda semana</option>
+          <option value="anual">Todo ano</option>
+        </select>
+        {p.tipo === 'mensal' && (
+          <select aria-label="Dia do mês" value={p.dia ?? 1} onChange={(e) => mudar('mensal', Number(e.target.value), null)} style={{ ...campo, flex: 1, minWidth: 0 }}>
+            {dias.map((d) => <option key={d} value={d}>dia {d}</option>)}
+          </select>
+        )}
+        {p.tipo === 'semanal' && (
+          <select aria-label="Dia da semana" value={p.dia ?? 1} onChange={(e) => mudar('semanal', Number(e.target.value), null)} style={{ ...campo, flex: 1, minWidth: 0 }}>
+            {NOMES_DIA_SEMANA.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
+          </select>
+        )}
+        {p.tipo === 'anual' && <>
+          <select aria-label="Dia" value={p.dia ?? 1} onChange={(e) => mudar('anual', Number(e.target.value), p.mes)} style={{ ...campo, flex: 1, minWidth: 0 }}>
+            {dias.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <select aria-label="Mês" value={p.mes ?? 1} onChange={(e) => mudar('anual', p.dia, Number(e.target.value))} style={{ ...campo, flex: 1, minWidth: 0 }}>
+            {NOMES_MES.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
+          </select>
+        </>}
+      </span>
+    </label>
+  )
 }
