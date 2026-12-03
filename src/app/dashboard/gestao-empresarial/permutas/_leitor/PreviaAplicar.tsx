@@ -9,7 +9,13 @@ import { ROTA } from './PainelContrato'
 import { Texto, Numero, Escolha, Marca, Grade } from './Campos'
 import { aplicarLeitura } from './api'
 
-const op = (l: readonly string[]) => l.map((v) => ({ v, l: v }))
+const ROT: Record<string, string> = {
+  contratante: 'Contratante', contratada: 'Contratada', permutante: 'Permutante', vendedora: 'Vendedora', compradora: 'Compradora', interveniente: 'Interveniente',
+  corretor: 'Corretor', testemunha: 'Testemunha', outro: 'Outro', entrada: 'Entrada', mensal: 'Mensal', reforco: 'Reforço', chaves: 'Chaves', final: 'Final',
+  permuta: 'Permuta', pagamento: 'Pagamento', entrega_servico: 'Entrega de serviço', entrega_imovel: 'Entrega do imóvel', documento: 'Documento',
+  medicao: 'Medição', nota_fiscal: 'Nota fiscal', producao_minima: 'Produção mínima', escritura: 'Escritura', garantia: 'Garantia',
+}
+const op = (l: readonly string[]) => l.map((v) => ({ v, l: ROT[v] ?? v }))
 const btnMini: CSSProperties = { background: 'none', border: 'none', color: T.vermelho, cursor: 'pointer', fontSize: T.xs, padding: 0 }
 
 function Bloco({ titulo, chave, children, acao }: { titulo: string; chave: string; children: React.ReactNode; acao?: React.ReactNode }) {
@@ -98,7 +104,7 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
 
       <Bloco titulo={`Partes (${p.partes.length})`} chave="ge.permutas.leitor.partes">
         {p.partes.map((pt, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr)) auto', gap: T.s2, alignItems: 'end', marginBottom: T.s2 }}>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: T.s2, alignItems: 'end', paddingBottom: T.s3, marginBottom: T.s3, borderBottom: `1px solid ${T.borda}` }}>
             <Escolha rot="Papel" chave="ge.permutas.previa.parte_papel" valor={pt.papel} onChange={(v) => setLinha('partes', i, { papel: v ?? 'outro' })} opcoes={op([...PAPEIS_PARTE, 'outro'])} />
             <Texto rot="Nome" chave="ge.permutas.previa.parte_nome" valor={pt.nome} onChange={(v) => setLinha('partes', i, { nome: v ?? '' })} />
             <Texto rot="CNPJ" chave="ge.permutas.previa.parte_doc" valor={pt.cnpj_cpf} onChange={(v) => setLinha('partes', i, { cnpj_cpf: v })} />
@@ -109,7 +115,7 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
 
       <Bloco titulo={`Imóveis (${p.unidades.length})`} chave="ge.permutas.previa.unidade">
         {p.unidades.map((u, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr)) auto', gap: T.s2, alignItems: 'end', marginBottom: T.s2 }}>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: T.s2, alignItems: 'end', paddingBottom: T.s3, marginBottom: T.s3, borderBottom: `1px solid ${T.borda}` }}>
             <Texto rot="Edifício" chave="ge.permutas.previa.unidade" valor={u.edificio} onChange={(v) => setLinha('unidades', i, { edificio: v })} />
             <Texto rot="Unidade" chave="ge.permutas.previa.unidade" valor={u.unidade} onChange={(v) => setLinha('unidades', i, { unidade: v })} />
             <Texto rot="Vagas" chave="ge.permutas.previa.unidade" valor={u.vagas} onChange={(v) => setLinha('unidades', i, { vagas: v })} />
@@ -122,8 +128,8 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
 
       <Bloco titulo={`Parcelas (${p.parcelas.length}) · soma em dinheiro R$ ${brl(p.parcelas.reduce((s, x) => s + (x.valor_dinheiro ?? 0), 0))}`} chave="ge.permutas.previa.parcela">
         {p.parcelas.map((x, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '56px repeat(auto-fill, minmax(130px, 1fr)) auto', gap: T.s2, alignItems: 'end', marginBottom: T.s2 }}>
-            <strong style={{ fontSize: T.sm, paddingBottom: T.s2 }}>{x.numero ?? i + 1}{x.total_parcelas ? `/${x.total_parcelas}` : ''}</strong>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: T.s2, alignItems: 'end', paddingBottom: T.s3, marginBottom: T.s3, borderBottom: `1px solid ${T.borda}` }}>
+            <strong style={{ fontSize: T.sm, alignSelf: 'center' }}>Parcela {x.numero ?? i + 1}{x.total_parcelas ? `/${x.total_parcelas}` : ''}</strong>
             <Escolha rot="Tipo" chave="ge.permutas.previa.parcela" valor={x.tipo} onChange={(v) => setLinha('parcelas', i, { tipo: v ?? 'mensal' })} opcoes={op(TIPOS_PARCELA)} />
             <Texto rot="Vencimento" tipo="date" chave="ge.permutas.previa.parcela" valor={x.vencimento} onChange={(v) => setLinha('parcelas', i, { vencimento: v })} />
             <Numero rot="Dinheiro" sufixo="R$" chave="ge.permutas.previa.parcela" valor={x.valor_dinheiro} onChange={(v) => setLinha('parcelas', i, { valor_dinheiro: v })} />
@@ -135,7 +141,7 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
 
       <Bloco titulo={`Obrigações (${p.obrigacoes.length})`} chave="ge.permutas.previa.obrigacao">
         {p.obrigacoes.map((o, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr)) auto', gap: T.s2, alignItems: 'end', marginBottom: T.s2 }}>
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: T.s2, alignItems: 'end', paddingBottom: T.s3, marginBottom: T.s3, borderBottom: `1px solid ${T.borda}` }}>
             <Escolha rot="Lado" chave="ge.permutas.previa.obrigacao" valor={o.lado} onChange={(v) => setLinha('obrigacoes', i, { lado: (v as 'nossa' | 'deles') ?? 'nossa' })} opcoes={[{ v: 'nossa', l: 'Nós fazemos' }, { v: 'deles', l: 'Eles fazem' }]} />
             <Escolha rot="Tipo" chave="ge.permutas.previa.obrigacao" valor={o.tipo} onChange={(v) => setLinha('obrigacoes', i, { tipo: v ?? 'outro' })} opcoes={op(TIPOS_OBRIGACAO)} />
             <Texto rot="O quê" chave="ge.permutas.previa.obrigacao" valor={o.descricao} onChange={(v) => setLinha('obrigacoes', i, { descricao: v ?? '' })} />
@@ -147,7 +153,7 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
       </Bloco>
 
       <Bloco titulo="Validações" chave="ge.permutas.leitor.validacoes">
-        {problemas.length === 0 && <div style={selo(T.verde)}>Tudo confere: as contas fecham e as datas fazem sentido.</div>}
+        {problemas.length === 0 && <div style={{ ...selo(T.verde), whiteSpace: 'normal' }}>Tudo confere: as contas fecham e as datas fazem sentido.</div>}
         {problemas.map((x, i) => (
           <div key={i} style={{ padding: `${T.s2} ${T.s3}`, marginBottom: T.s2, borderRadius: T.raioCampo, background: tom(x.severidade === 'bloqueio' ? T.vermelho : T.amarelo, 12) }}>
             <span style={selo(x.severidade === 'bloqueio' ? T.vermelho : T.amarelo)}>{x.severidade === 'bloqueio' ? 'Precisa resolver' : 'Atenção'}</span>

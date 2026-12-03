@@ -66,7 +66,7 @@ export function PainelContrato({ l, demo }: { l: PermutaLeituraV1; demo?: boolea
 
   return (
     <div>
-      {demo && <div style={{ ...selo(T.destaque), marginBottom: T.s3 }}>Leitura de demonstração (contrato de exemplo da DEMO)</div>}
+      {demo && <div style={{ ...selo(T.destaque), marginBottom: T.s3, whiteSpace: 'normal' }}>Leitura de demonstração (contrato de exemplo da DEMO)</div>}
 
       {/* alertas primeiro: é o que pede ação */}
       {l.alertas.length > 0 && (
@@ -124,7 +124,7 @@ export function PainelContrato({ l, demo }: { l: PermutaLeituraV1; demo?: boolea
         <LinhaCampo rot="Em permuta" c={l.valores.parte_permuta.valor} fmt={moeda} />
         <LinhaCampo rot="Em dinheiro" c={l.valores.parte_dinheiro.valor} fmt={moeda} />
         <LinhaCampo rot="Valor em índice" c={l.valores.total_em_indice} fmt={(v) => String(v).replace('.', ',')} />
-        <div style={{ ...selo(somaOk ? T.verde : T.vermelho), marginTop: T.s2 }}>
+        <div style={{ ...selo(somaOk ? T.verde : T.vermelho), marginTop: T.s2, whiteSpace: 'normal' }}>
           {somaOk ? `Conta conferida: ${moeda(payload.permuta.valor_permuta)} + ${moeda(payload.permuta.valor_dinheiro)} = ${moeda(payload.permuta.valor_total)}` : 'A conta não fecha: veja na prévia'}
         </div>
       </Secao>

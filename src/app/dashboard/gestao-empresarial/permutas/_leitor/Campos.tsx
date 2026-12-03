@@ -23,7 +23,7 @@ export function Numero({ rot, chave, valor, onChange, baixa, sufixo }: { rot: st
   return (
     <label style={lbl}>
       <span style={{ display: 'inline-flex', alignItems: 'center' }}>{rot}{sufixo ? ` (${sufixo})` : ''}<AjudaCampo chave={chave} rota={ROTA} /></span>
-      <input inputMode="decimal" defaultValue={valor == null ? '' : String(valor).replace('.', ',')}
+      <input inputMode="decimal" defaultValue={valor == null ? '' : valor.toLocaleString('pt-BR', { maximumFractionDigits: 6 })}
         onBlur={(e) => { const s = e.target.value.trim(); if (!s) return onChange(null); const n = Number(s.replace(/\./g, '').replace(',', '.')); onChange(Number.isFinite(n) ? n : null) }}
         style={{ ...campo, ...marcaBaixa(baixa), textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
     </label>
