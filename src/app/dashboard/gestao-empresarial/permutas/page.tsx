@@ -11,6 +11,9 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { LeitorContrato } from './_leitor/LeitorContrato'
+import { FichaContrato, SeloObrigacoes } from './_leitor/FichaContrato'
+import { listarObrigacoes, type SeloPermuta } from './_leitor/api'
 
 const ROTA = '/dashboard/gestao-empresarial/permutas'
 const C = { bg: '#FAF7F2', bg2: '#F0ECE3', card: '#fff', tx: '#3D2314', txm: '#6B5D4F', txd: '#9C8E80', bd: '#E7DED3', gold: '#C8941A', verde: '#3f7d4e', verm: '#A32D2D', azul: '#2F6F9F' }
@@ -59,6 +62,8 @@ export default function PermutasPage() {
   const [excluir, setExcluir] = useState<Permuta | null>(null)        // RD-98 p2: excluir permuta na UI
   const [extratoId, setExtratoId] = useState<string | null>(null)
   const [movDe, setMovDe] = useState<string | null>(null)
+  const [leitor, setLeitor] = useState<boolean>(false)                // leitor de contrato com IA
+  const [selos, setSelos] = useState<SeloPermuta>({})                  // obrigações atrasadas/vencendo por permuta
 
   const idsAtivos = useMemo(() => filtro === 'todas' || filtro === 'consolidado'
     ? idsKey.split(',').filter(Boolean) : [filtro], [filtro, idsKey])
@@ -76,6 +81,8 @@ export default function PermutasPage() {
       const c = dc as { ok: boolean; consolidado?: { permuta_a_receber: number; saldo: number }; intragrupo_eliminado?: { permutas: number } } | null
       setCons(c?.ok ? { permuta_a_receber: c.consolidado?.permuta_a_receber ?? 0, saldo: c.consolidado?.saldo ?? 0, intragrupo: c.intragrupo_eliminado?.permutas ?? 0 } : null)
     } else setCons(null)
+    const ob = await listarObrigacoes(alvo)
+    setSelos(ob.porPermuta)
     setCarregando(false)
   }, [idsKey, filtro])
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -91,7 +98,8 @@ export default function PermutasPage() {
         <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, color: C.txm }}>Como funciona<AjudaCampo chave="hub.permutas.como" rota={ROTA} /></span>
         <span style={{ flex: 1 }} />
         <button type="button" onClick={() => setIndices(true)} style={btnGhostHdr}>Índices<AjudaCampo chave="ge.permutas.indices.abrir" rota={ROTA} /></button>
-        <button type="button" onClick={() => setCadastro(true)} style={btnGold}>+ Incluir permuta<AjudaCampo chave="hub.permutas.incluir" rota={ROTA} /></button>
+        <button type="button" onClick={() => setCadastro(true)} style={btnGhostHdr}>+ Incluir permuta<AjudaCampo chave="hub.permutas.incluir" rota={ROTA} /></button>
+        <button type="button" onClick={() => setLeitor(true)} style={btnGold}>+ Nova permuta pelo contrato<AjudaCampo chave="ge.permutas.leitor.abrir" rota={ROTA} /></button>
       </div>
 
       {/* chips multi-CNPJ */}
@@ -138,7 +146,7 @@ export default function PermutasPage() {
                 const st = statusInfo[p.status] ?? statusInfo.em_andamento
                 return (
                   <tr key={p.id} onClick={() => setExtratoId(p.id)} style={{ borderTop: `0.5px solid ${C.bd}`, cursor: 'pointer' }}>
-                    <td style={tdL}><div style={{ fontWeight: 700, color: C.tx }}>{p.ativo_descr}</div>{p.obra && <div style={{ fontSize: 11, color: C.txm }}>{p.obra}</div>}</td>
+                    <td style={tdL}><div style={{ fontWeight: 700, color: C.tx }}>{p.ativo_descr}</div>{p.obra && <div style={{ fontSize: 11, color: C.txm }}>{p.obra}</div>}<SeloObrigacoes s={selos[p.id]} /></td>
                     <td style={{ ...tdL, color: C.txm }}>{p.empresa}</td>
                     <td style={tdR}>{brl(p.valor_atualizado)}</td>
                     <td style={{ ...tdR, color: C.verde }}>{brl(p.quitado)}</td>
@@ -173,6 +181,8 @@ export default function PermutasPage() {
       {editarId && <CadastroModal permutaId={editarId} empresas={empresasGrupo} onClose={() => setEditarId(null)} onSalvo={() => { setEditarId(null); void carregar() }} />}
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
       {extratoId && <ExtratoModal id={extratoId} onClose={() => setExtratoId(null)} onMovimento={() => { setMovDe(extratoId); }} onMudou={() => void carregar()} />}
+      {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+        onFechar={() => setLeitor(false)} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setExtratoId(pid) }} />}
       {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); void carregar() }} />}
     </div>
   )
@@ -727,6 +737,7 @@ function ExtratoModal({ id, onClose, onMovimento, onMudou }: { id: string; onClo
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.txm }}>Extrato<AjudaCampo chave="hub.permutas.extrato" rota={ROTA} /></span>
       {cab && <button type="button" onClick={imprimirFichario} style={{ ...btnGhostHdr, fontSize: 12 }}>Imprimir / PDF do fichário<AjudaCampo chave="ge.permutas.fichario.imprimir" rota={ROTA} /></button>}
     </div>
+    <FichaContrato permutaId={id} onMudou={() => { void carregar(); onMudou() }} />
     {carregando ? <div style={{ color: C.txm, padding: 12 }}>Carregando…</div> : cab && <>
       <div style={{ background: C.bg, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px', marginBottom: 12, fontSize: 13.5 }}>
         <span>Valor do contrato <strong>{brl(cab.valor_permuta)}</strong></span>
