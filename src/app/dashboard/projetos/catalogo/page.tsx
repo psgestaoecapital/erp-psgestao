@@ -159,6 +159,7 @@ export default function CatalogoServicosPage() {
   // Detalhe da composição (material, mão de obra, equipamento, impostos e margem) aberto pelo selo de BOM, sem sair da tela.
   const [bomDe, setBomDe] = useState<Servico | null>(null);
   const [precos, setPrecos] = useState<Record<string, PrecoServico>>({});
+  const [semCustoFixo, setSemCustoFixo] = useState(false);
   // Exclusão rastreável (RD-98): pede o motivo; o serviço sai da lista mas nada é apagado.
   const [excluindo, setExcluindo] = useState<Servico | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -214,6 +215,7 @@ export default function CatalogoServicosPage() {
       const mapa: Record<string, PrecoServico> = {};
       if (!preR.error) {
         for (const p of ((preR.data as any)?.servicos ?? []) as PrecoServico[]) mapa[p.servico_id] = p;
+        setSemCustoFixo(!!(preR.data as { sem_custo_fixo?: boolean } | null)?.sem_custo_fixo);
       }
       setPrecos(mapa);
     } catch (e: any) {
@@ -821,6 +823,18 @@ export default function CatalogoServicosPage() {
       {aba === "meu" && (
       <>
       {erro && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</div>}
+      {semCustoFixo && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span><b>Seus preços estão sem custo fixo.</b> Preencha o custo fixo por m² (ou o custo fixo mensal e a meta de produção) para o preço cobrir a estrutura.</span>
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/projetos/configuracoes?aba=precificacao")}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            <Settings2 className="h-3.5 w-3.5" /> Configurações › Precificação
+          </button>
+        </div>
+      )}
       {aviso && (
         <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">✓ {aviso}</div>
       )}
