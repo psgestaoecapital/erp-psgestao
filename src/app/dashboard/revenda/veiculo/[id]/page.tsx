@@ -24,7 +24,7 @@ type PreviaEntradaNota = {
 // origem do veículo → operação fiscal de entrada (marco 2: compra PF/PJ e troca; consignação no marco seguinte)
 const OP_ENTRADA_POR_ORIGEM: Record<string, string | undefined> = { compra_pf: 'compra_pf', compra_pj: 'compra_pj', troca: 'troca_entrada' }
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
-import { moedaMascara, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { moedaMascara, numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-mascara'
 import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
 import { parseNumBR } from '@/lib/num'
 import { baixarEspelhoNFePdf } from '@/lib/fiscal/espelhoPdf'
@@ -336,8 +336,11 @@ function Inner() {
   // serviço/ISS/RT/IBS-CBS e endereço/IBGE do consignante (RD-38 lido vivo) — a tela só manda id + valor.
   async function emitirComissao() {
     if (!v) return
-    const valor = Number(String(comissaoValor).replace(/\./g, '').replace(',', '.'))
-    if (!Number.isFinite(valor) || valor <= 0) { setComissaoErro('Informe o valor da comissão (maior que zero).'); return }
+    // Fix (#7595): o campo usa máscara de moeda (CampoMoeda → "R$ 3.000,00"); a conta antiga
+    // Number("R$ 3000.00") dava NaN e travava em "maior que zero". Usa o MESMO parser do modal de
+    // "Registrar venda" (moedaParaNumero), que tira R$/milhar e converte a vírgula decimal.
+    const valor = moedaParaNumero(comissaoValor)
+    if (valor == null || !(valor > 0)) { setComissaoErro('Informe o valor da comissão (maior que zero).'); return }
     setComissaoErro(null); setErro(null); setMsg(null); setComissaoBusy(true)
     try {
       const res = await authFetch('/api/fiscal/nfse/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, comissaoConsignacaoVeiculoId: id, valorComissao: valor }) })
