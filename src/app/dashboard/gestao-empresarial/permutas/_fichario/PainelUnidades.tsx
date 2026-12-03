@@ -55,6 +55,11 @@ export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, ao
           <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: T.fsSm, fontWeight: 600, color: T.suave }}>
             A receber por ano<AjudaCampo chave="ge.permutas.painel.por_ano" rota={ROTA} />
           </span>
+          {(Number(k?.saldo_dinheiro) > 0.005 || Number(k?.saldo_imovel) > 0.005) && (
+            <span data-testid="permutas-saldo-composicao" style={{ fontSize: T.fsSm, color: T.texto, flexBasis: '100%' }}>
+              Total {brl(k?.saldo_a_receber)} = {partesImovelDinheiro(k?.saldo_imovel, k?.saldo_dinheiro).replace(' · ', ' + ')} (o mesmo do saldo a receber)
+            </span>
+          )}
           {anos.map(([ano, v]) => (
             <span key={ano} style={{ ...selo(T.texto), fontSize: T.fsSm, paddingBlock: T.s1 }}>
               <strong>{ano === 'sem_data' ? 'Sem data' : ano}</strong> {brl(v)}

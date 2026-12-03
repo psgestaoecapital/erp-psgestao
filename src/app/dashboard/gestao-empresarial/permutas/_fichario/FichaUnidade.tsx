@@ -240,12 +240,25 @@ function Cabecalho({ ficha, grande, aoAbrirIndices }: { ficha: Ficha; grande?: b
           )}
         </div>
       )}
+      {Number(u.valor_dinheiro) > 0.005 && (
+        <dl data-testid="permutas-ficha-composicao" style={{ display: 'flex', flexWrap: 'wrap', gap: `${T.s1} ${T.s5}`, margin: `0 0 ${T.s3}`, fontSize: T.fsSm, color: T.texto }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: T.s1 }}>
+            <dt style={{ color: T.suave }}>Contrato</dt>
+            <dd style={{ margin: 0 }}><strong>{brl(u.valor_contrato_total)}</strong> · {composicaoContrato(u)}</dd>
+            <AjudaCampo chave="ge.permutas.ficha.contrato_total" rota={ROTA} testid="composicao-contrato" />
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: T.s1 }}>
+            <dt style={{ color: T.suave }}>Saldo hoje</dt>
+            <dd style={{ margin: 0 }}><strong>{brl(u.saldo_total)}</strong> · {partesImovelDinheiro(u.saldo_imovel, u.saldo_dinheiro)}{indexado ? ` (imóvel = ${un6(u.saldo_unidades)} ${u.indice})` : ''}</dd>
+            <AjudaCampo chave="ge.permutas.painel.saldo" rota={ROTA} testid="composicao-saldo" />
+          </div>
+        </dl>
+      )}
       <FaixaKpi itens={[
         ...(Number(u.valor_dinheiro) > 0.005 ? [
           { rotulo: 'Contrato', ajudaChave: 'ge.permutas.ficha.contrato_total', valor: brl(u.valor_contrato_total), apoio: composicaoContrato(u) },
           { rotulo: 'Pago do imóvel', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
           { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.painel.saldo', valor: brl(u.saldo_total), apoio: partesImovelDinheiro(u.saldo_imovel, u.saldo_dinheiro) },
-          { rotulo: 'Saldo do imóvel', ajudaChave: 'ge.permutas.saldo_unidades', valor: brl(u.saldo_rs), apoio: indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined },
         ] : [
           { rotulo: 'Contrato', ajudaChave: 'hub.permutas.valor_permuta', valor: brl(u.contrato_base_rs), apoio: indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$' },
           { rotulo: 'Pago', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
