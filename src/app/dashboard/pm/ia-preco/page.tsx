@@ -27,6 +27,9 @@ type Resultado = {
   custo_direto: number | null; custo_indireto: number | null; custo_indireto_hora: number | null
   indiretas_periodo: number | null; horas_periodo: number | null
   n_jobs_real: number; n_jobs_estimado: number; horas_media: number | null
+  // tela 135 item 5 (req de05cacd): quando não há horas de jobs, a base de horas do rateio é o
+  // tempo padrão aprendido nas últimas 4 semanas. Campos opcionais: só vêm quando a função nova está no banco.
+  horas_padrao?: number | null; fonte_horas?: 'jobs' | 'tempo_padrao' | 'sem_dado'
   valor_medio_praticado: number | null; n_jobs_valor: number
   preco_sugerido: number | null; lucro_estimado: number | null; markup_pct: number | null
 }
@@ -179,7 +182,11 @@ export default function IaPrecoPage() {
                 <Kpi l="Markup" v={resultado.markup_pct == null ? '—' : `${resultado.markup_pct.toFixed(1)}%`} ajuda="pm.ia_preco.markup" testid="iapreco-markup" />
               </div>
               <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas médias: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_media == null ? '—' : `${resultado.horas_media.toLocaleString('pt-BR')} h`}</b><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                {resultado.fonte_horas === 'tempo_padrao' ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas (tempo padrão aprendido): <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_padrao == null ? '—' : `${resultado.horas_padrao.toLocaleString('pt-BR')} h`}</b> <span style={{ marginLeft: 3 }}>(sem jobs semelhantes: base aprendida em 4 semanas)</span><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                ) : (
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas médias: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_media == null ? '—' : `${resultado.horas_media.toLocaleString('pt-BR')} h`}</b><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                )}
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Valor médio praticado: <b style={{ color: ESTRUT, marginLeft: 4 }}>{brl(resultado.valor_medio_praticado)}</b> <span style={{ marginLeft: 3 }}>({resultado.n_jobs_valor} job{resultado.n_jobs_valor === 1 ? '' : 's'})</span><AjudaCampo chave="pm.ia_preco.valor_praticado" /></span>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Base histórica: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.n_jobs_real} com custo real · {resultado.n_jobs_estimado} estimado</b><AjudaCampo chave="pm.ia_preco.n_jobs" /></span>
               </div>
