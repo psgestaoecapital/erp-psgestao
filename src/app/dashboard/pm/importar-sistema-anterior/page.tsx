@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users } from "lucide-react";
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users, Download } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
@@ -63,6 +63,7 @@ export default function ImportarSigaPage() {
   const [historico, setHistorico] = useState<ImportacaoHist[]>([]);
   const [ligacoes, setLigacoes] = useState<Ligacao[] | null>(null);
   const [ligando, setLigando] = useState(false);
+  const [salvandoLigacao, setSalvandoLigacao] = useState<string | null>(null);
 
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return; }
@@ -72,6 +73,43 @@ export default function ImportarSigaPage() {
   }, [empresa]);
 
   useEffect(() => { void carregarHistorico(); }, [carregarHistorico]);
+
+  // Planilha padrão PS (.xlsx) para a agência preencher quando não tem exportação do sistema anterior. As colunas têm os
+  // MESMOS rótulos que o mapeador reconhece sozinho (adivinharMapa), então a planilha baixada já volta mapeada. Puro
+  // front: monta o arquivo no navegador com a mesma lib de leitura (xlsx), sem rede. Não grava nada.
+  function baixarModelo() {
+    const cabecalho = CAMPOS.map((c) => c.rotulo);
+    const exemplos = [
+      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "12.345.678/0001-90", "Ana", "Post de Rede Social", "Não iniciada", "15/05/2026", "02/05/2026", "Peça para o feed, formato quadrado."],
+      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "", "Bruno", "Vídeo", "Em produção", "20/05/2026", "03/05/2026", ""],
+    ];
+    const wsPauta = XLSX.utils.aoa_to_sheet([cabecalho, ...exemplos]);
+    wsPauta["!cols"] = cabecalho.map((h) => ({ wch: Math.max(14, h.length + 2) }));
+    const comoPreencher = [
+      ["Como preencher a planilha padrão PS"],
+      [""],
+      ["1. Preencha uma linha por job. Não mude os nomes das colunas da aba \"Pauta de jobs\"."],
+      ["2. Número do job e Título são obrigatórios. A letra no fim do número (ex.: 113541A) vira a rodada de ajuste."],
+      ["3. A data dentro do título (ex.: \"(05/05)\") é removida sozinha na importação; o título fica limpo."],
+      ["4. Entram os jobs dos últimos 180 dias e todos os que estão em aberto. Os \"em aprovação\" parados há mais de 180 dias ficam de fora."],
+      ["5. Datas em dd/mm/aaaa. Cliente, Responsável e Peça são ligados ao seu cadastro na própria tela, antes de gravar."],
+      [""],
+      ["Valores aceitos em Situação (qualquer texto parecido também é entendido):"],
+      ["Não iniciada", "nova, aberta, a fazer, fila, backlog"],
+      ["Em produção", "em andamento, executando (qualquer outra situação cai aqui)"],
+      ["Aguardando", "pendente, parada, em espera"],
+      ["Em aprovação", "aprovação do cliente, em revisão do cliente"],
+      ["Concluída", "finalizada, entregue, encerrada, fechada"],
+      ["Publicado", "veiculado, no ar"],
+      ["Cancelado", "cancelada"],
+    ];
+    const wsAjuda = XLSX.utils.aoa_to_sheet(comoPreencher);
+    wsAjuda["!cols"] = [{ wch: 48 }, { wch: 52 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsPauta, "Pauta de jobs");
+    XLSX.utils.book_append_sheet(wb, wsAjuda, "Como preencher");
+    XLSX.writeFile(wb, "planilha-padrao-ps-pauta.xlsx");
+  }
 
   async function ler(f: File) {
     setErro(null); setConf(null); setFeito(null); setLigacoes(null);
@@ -127,6 +165,26 @@ export default function ImportarSigaPage() {
     await Promise.all(Array.from({ length: Math.min(6, nomes.length) }, worker));
     setLigacoes(out);
     setLigando(false);
+  }
+
+  // Ligar um cliente pendente a um dos parecidos (escolha da pessoa). Guarda o vínculo aprendido: a próxima
+  // importação liga sozinha. O destino é o cliente da AGÊNCIA (agency_clientes); se ainda não existe o espelho,
+  // fn_pm_cliente_garantir o cria a partir do cliente do cadastro. Nada do cadastro é alterado (só lemos/criamos o espelho).
+  async function escolherCliente(nome: string, s: SugestaoCliente) {
+    if (!empresa || salvandoLigacao) return;
+    setSalvandoLigacao(nome); setErro(null);
+    try {
+      let agencyId = s.agency_cliente_id;
+      if (!agencyId) {
+        const { data, error } = await supabase.rpc("fn_pm_cliente_garantir", { p_company_id: empresa, p_erp_cliente_id: s.erp_cliente_id });
+        if (error || !data) { setErro(erroAmigavel(error, "Não consegui preparar este cliente na agência. Tente de novo.")); return; }
+        agencyId = data as string;
+      }
+      const { data, error } = await supabase.rpc("fn_pm_importacao_vinculo_salvar", { p_company_id: empresa, p_tipo: "cliente", p_texto_origem: nome, p_destino_id: agencyId });
+      const r = data as { ok?: boolean; erro?: string; detalhe?: string } | null;
+      if (error || !r?.ok) { setErro(r?.detalhe || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível ligar o cliente.") : erroAmigavel(error, "Não foi possível ligar o cliente."))); return; }
+      setLigacoes((ls) => ls ? ls.map((l) => l.nome === nome ? { ...l, via: "aprendido", match: { nome: s.nome, ambiguo: false }, sugestoes: [] } : l) : ls);
+    } finally { setSalvandoLigacao(null); }
   }
 
   async function chamar(gravar: boolean) {
@@ -186,11 +244,21 @@ export default function ImportarSigaPage() {
 
         <section className={card}>
           <label className="block">
-            <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
+              <span className="inline-flex items-center">
+                <button type="button" onClick={() => baixarModelo()} data-testid="siga-baixar-modelo"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)]">
+                  <Download size={14} className="shrink-0" /> Baixar planilha padrão
+                </button>
+                <AjudaCampo chave="pm.importacao.arquivo" />
+              </span>
+            </div>
             <span className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-4 text-[length:var(--ps-fs-sm)]" style={{ borderColor: AMBAR, background: BG_AMBAR }}>
               <Upload size={16} /> {arquivo ? `${arquivo} · ${linhas.length} linha(s)` : "Escolher arquivo (.xlsx, .xls ou .csv)"}
               <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); }} data-testid="siga-arquivo" />
             </span>
+            <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Não tem exportação do sistema anterior? Baixe a planilha padrão, preencha e envie aqui mesmo.</p>
           </label>
         </section>
 
@@ -249,9 +317,21 @@ export default function ImportarSigaPage() {
                                   <CheckCircle2 size={13} className="shrink-0" /> {l.match.nome ?? "—"}{l.match.ambiguo ? " · há cadastros duplicados, confira" : ""}
                                 </span>
                               ) : l.sugestoes.length ? (
-                                <span style={{ color: TX_AMBAR }}>Parecidos: {l.sugestoes.map((s) => `${s.nome} (${Math.round(s.score * 100)}%)`).join(" · ")}</span>
+                                <div className="flex flex-col gap-1">
+                                  <span style={{ color: TX_AMBAR }}>Parecidos — escolha para ligar:</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {l.sugestoes.map((s) => (
+                                      <button key={s.erp_cliente_id} type="button" disabled={salvandoLigacao != null}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)] disabled:opacity-40"
+                                        onClick={() => void escolherCliente(l.nome, s)} data-testid="siga-cliente-escolher">
+                                        <Link2 size={12} className="shrink-0" /> {s.nome} ({Math.round(s.score * 100)}%)
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {salvandoLigacao === l.nome && <span className="text-[color:var(--ps-texto-suave)]">Ligando…</span>}
+                                </div>
                               ) : (
-                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — crie o cliente ou procure o certo</span>
+                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — criar o cliente ou procurar outro chega em seguida</span>
                               )}
                             </td>
                           </tr>
@@ -259,7 +339,7 @@ export default function ImportarSigaPage() {
                       </tbody>
                     </table>
                   </div>
-                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Em breve você poderá escolher o cliente certo ou criar um novo direto daqui; por ora a ligação automática já casa os nomes iguais e os de CNPJ.</p>}
+                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Escolha um dos parecidos para ligar o cliente — a escolha fica guardada e a próxima importação liga sozinha. Criar um cliente novo ou procurar outro chega em seguida.</p>}
                 </>
               );
             })()}
