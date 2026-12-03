@@ -58,6 +58,12 @@ export type Unidade = {
   contratante: string | null; partes: Parte[]; tipo_contrato: string | null
   indice: string | null; data_base: string | null; regra_cotacao: string | null
   cotacao_base: number | null; cotacao_hoje: number | null; cotacao_competencia: string | null; cotacao_fonte: string | null
+  /** competência da série usada como base; indice_base_falta = a série não tem o mês da data-base (cálculo provisório) */
+  indice_base_competencia?: string | null; indice_base_falta?: boolean
+  /** contrato inteiro: parte em imóvel + parte em dinheiro (parcelas) */
+  valor_imovel?: number; valor_dinheiro?: number; valor_contrato_total?: number; parcelas_dinheiro?: number; dinheiro_recebido?: number
+  saldo_imovel?: number; saldo_dinheiro?: number; saldo_total?: number
+  a_receber_por_ano_detalhe?: Record<string, PorAnoDetalhe>
   contrato_unidades: number | null; contrato_principal_unidades: number | null
   contrato_base_rs: number; contrato_hoje_rs: number | null
   pago_rs: number; pago_unidades: number; ultimo_pagamento: string | null
@@ -70,10 +76,16 @@ export type Unidade = {
   quitado: boolean
 }
 
+export type PorAnoDetalhe = { imovel: number; dinheiro: number }
+export type IndiceFaltando = { indice: string; competencia: string; unidades: number }
+
 export type PainelKpis = {
   contratos_ativos: number; contratos: number; valor_contratado_hoje: number; recebido: number
   saldo_a_receber: number; aguardando_financeiro: number; aguardando_financeiro_valor: number
   parcelas_vencidas: number; parcelas_vencidas_valor: number; a_receber_por_ano: Record<string, number>
+  saldo_imovel?: number; saldo_dinheiro?: number
+  a_receber_por_ano_detalhe?: Record<string, PorAnoDetalhe>
+  indices_faltando?: IndiceFaltando[]
 }
 
 export type Painel = { ok: boolean; hoje?: string; kpis?: PainelKpis; unidades?: Unidade[]; erro?: string; porque?: string; o_que_fazer?: string }
@@ -139,4 +151,16 @@ export const rotuloDecisao: Record<Decisao, string> = {
   pendente: 'Aguardando o financeiro',
   vinculado: 'No financeiro',
   nao_vincular: 'Não vai ao financeiro',
+}
+
+/** "R$ 400.000,00 em imóvel · R$ 600.000,00 em dinheiro" (só as partes que existem) */
+export const partesImovelDinheiro = (imovel: number | null | undefined, dinheiro: number | null | undefined) =>
+  [Number(imovel) > 0.005 ? `${brl(imovel)} em imóvel` : null, Number(dinheiro) > 0.005 ? `${brl(dinheiro)} em dinheiro` : null]
+    .filter(Boolean).join(' · ')
+
+/** "R$ 400.000,00 em imóvel · R$ 600.000,00 em 10 parcelas" (contrato com parte em dinheiro) */
+export const composicaoContrato = (u: Pick<Unidade, 'valor_imovel' | 'valor_dinheiro' | 'parcelas_dinheiro'>) => {
+  const n = Number(u.parcelas_dinheiro) || 0
+  const din = n > 0 ? `${brl(u.valor_dinheiro)} em ${n} parcela${n === 1 ? '' : 's'}` : `${brl(u.valor_dinheiro)} em dinheiro`
+  return Number(u.valor_imovel) > 0.005 ? `${brl(u.valor_imovel)} em imóvel · ${din}` : din
 }
