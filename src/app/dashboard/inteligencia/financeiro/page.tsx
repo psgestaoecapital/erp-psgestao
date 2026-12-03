@@ -138,17 +138,18 @@ export default function BiFinanceiro() {
   const kpi = (rot: string, chave: string, valor: string, sub: ReactNode, cor?: string) => (
     <div style={{ ...card, gap: 2 }}>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-      <div style={{ fontWeight: 600, fontSize: 'clamp(22px, 2.4vw, 30px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      <div style={{ fontWeight: 600, fontSize: 'var(--ps-fs-xl, 28px)', lineHeight: 1.15, color: cor ?? C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>{sub}</div>
     </div>
   )
 
   return (
     <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
-      <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 18 }}>
+
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Indústria · Inteligência · Financeiro</div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(24px, 3.4vw, 34px)', fontWeight: 600 }}>BI Financeiro da Diretoria</h1>
+          <h1 style={{ margin: 0, fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 600 }}>BI Financeiro da Diretoria</h1>
           {ok && r && <p style={{ margin: 0, fontSize: 'var(--ps-fs-base, 16px)', color: C.m, maxWidth: '86ch' }}>{fraseResumo(ok)}</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: C.bg2, borderRadius: 999, padding: '3px 10px', color: C.esp }}>

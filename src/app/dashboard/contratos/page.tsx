@@ -173,12 +173,15 @@ export default function ContratosPage(){
   const loadClientes = useCallback(async ()=>{
     if (!companyIdsKey) { setClientes([]); return; }
     const ids = companyIdsKey.split(',');
-    const { data } = await supabase
+    // erp_clientes não tem coluna "nome": pedir "nome" fazia o select voltar 400 e a busca de cliente
+    // do novo contrato ficava sempre vazia, em silêncio.
+    const { data, error } = await supabase
       .from('erp_clientes')
-      .select('id, company_id, razao_social, nome_fantasia, nome, cpf_cnpj, email')
+      .select('id, company_id, razao_social, nome_fantasia, cpf_cnpj, email')
       .in('company_id', ids)
       .eq('ativo', true)
       .order('razao_social');
+    if (error) { setMsg("Não foi possível carregar os clientes para o contrato: " + error.message); return; }
     if (data) setClientes(data);
   }, [companyIdsKey]);
 
