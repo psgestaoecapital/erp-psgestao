@@ -17,12 +17,43 @@ import { spawnSync } from 'node:child_process'
 const POR_GATE_MS = Number(process.env.GATE_TIMEOUT_MS || 180000) // 3 min por gate (gate estático sério roda em segundos)
 
 const DIR = join('scripts', 'gates')
-const filtro = process.argv[2] ?? ''
-const gates = readdirSync(DIR).filter((f) => f.endsWith('.ts') && !f.startsWith('_') && f.includes(filtro)).sort()
-if (gates.length === 0) {
+// SHARDS (rodrigo-manual): particiona os gates em N fatias ESTÁVEIS para rodar em paralelo (matriz do CI) e acabar
+// com o timeout de 15 min do job único. `--shard i/N` roda só a fatia i (1..N) da lista alfabética — índice % N ==
+// i-1. A UNIÃO das N fatias = TODOS os gates, sem sobreposição e sem repetição. Sem `--shard`, roda tudo (atual).
+// O filtro por substring (uso local, ex.: `npm run gates -- etiquetas`) continua valendo e combina com o shard.
+const argv = process.argv.slice(2)
+let filtro = ''
+let shardI = 0
+let shardN = 0
+for (let k = 0; k < argv.length; k++) {
+  const a = argv[k]
+  const inline = a.match(/^--shard=(\d+)\/(\d+)$/)
+  if (a === '--shard') {
+    const v = argv[++k] ?? ''
+    const m = v.match(/^(\d+)\/(\d+)$/)
+    if (!m) { console.error(`[gates] --shard inválido: "${v}" (use i/N, ex.: 1/4)`); process.exit(1) }
+    shardI = Number(m[1]); shardN = Number(m[2])
+  } else if (inline) {
+    shardI = Number(inline[1]); shardN = Number(inline[2])
+  } else if (!a.startsWith('-')) {
+    filtro = a
+  } else {
+    console.error(`[gates] argumento desconhecido: "${a}"`); process.exit(1)
+  }
+}
+if (shardN > 0 && (shardI < 1 || shardI > shardN)) {
+  console.error(`[gates] --shard i/N inválido: i deve ser 1..N (recebido ${shardI}/${shardN})`); process.exit(1)
+}
+
+const todos = readdirSync(DIR).filter((f) => f.endsWith('.ts') && !f.startsWith('_') && f.includes(filtro)).sort()
+if (todos.length === 0) {
   console.error(`[gates] nenhum gate em ${DIR}${filtro ? ` com "${filtro}"` : ''} — algo está errado`)
   process.exit(1)
 }
+// a fatia deste shard (ou todos). A verificação "todos vazio" fica ANTES do recorte: shard sem nenhum gate (N > total)
+// é legítimo e passa — a cobertura é a UNIÃO das fatias, não cada fatia isolada.
+const gates = shardN > 0 ? todos.filter((_, i) => i % shardN === shardI - 1) : todos
+const rotulo = shardN > 0 ? ` [shard ${shardI}/${shardN}: ${gates.length} de ${todos.length}]` : ''
 
 const tsxLocal = join('node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx')
 const tsx = existsSync(tsxLocal) ? tsxLocal : 'tsx'
@@ -41,11 +72,11 @@ for (const g of gates) {
 }
 const seg = Math.round((Date.now() - t0) / 1000)
 if (falharam.length) {
-  const resumo = `[gates] ${falharam.length} de ${gates.length} vermelho(s) em ${seg}s:\n  - ${falharam.join('\n  - ')}`
+  const resumo = `[gates]${rotulo} ${falharam.length} de ${gates.length} vermelho(s) em ${seg}s:\n  - ${falharam.join('\n  - ')}`
   console.error(`\n${resumo}`)
   // esteira contínua: nomeia os culpados no resumo do check (aparece no GitHub sem precisar do log, que dá 403)
   const resumoFile = process.env.GITHUB_STEP_SUMMARY
-  if (resumoFile) { try { appendFileSync(resumoFile, `### ❌ Gates vermelhos\n\`\`\`\n${resumo}\n\`\`\`\n`) } catch { /* sem summary neste ambiente */ } }
+  if (resumoFile) { try { appendFileSync(resumoFile, `### ❌ Gates vermelhos${rotulo}\n\`\`\`\n${resumo}\n\`\`\`\n`) } catch { /* sem summary neste ambiente */ } }
   process.exit(1)
 }
-console.log(`\n[gates] ${gates.length} gate(s) verdes em ${seg}s`)
+console.log(`\n[gates] ${gates.length} gate(s) verdes em ${seg}s${rotulo}`)

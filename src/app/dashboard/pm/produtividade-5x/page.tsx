@@ -64,6 +64,10 @@ const ETAPA_ROTULO: Record<string, string> = {
 }
 const rotuloEtapa = (s: string) => ETAPA_ROTULO[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Sem situação')
 
+// Tendência: índice de produtividade (entregas/hora) da equipe, semana a semana, nas últimas 8 semanas
+// (segunda a domingo). Mesma RPC (fn_pm_produtividade_pessoa) numa janela por semana — só leitura, só o agregado.
+type Semana = { ini: string; rot: string; horas: number; entregas: number; eph: number | null }
+
 // Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
 type Preset = { k: string; rot: string; dias: number | 'mes' }
 const PRESETS: Preset[] = [
@@ -114,6 +118,9 @@ export default function Produtividade5xPage() {
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
+  // Tendência das últimas 8 semanas (independe do preset — é sempre "as últimas 8 semanas").
+  const [tendencia, setTendencia] = useState<Semana[]>([])
+  const [tendCarregando, setTendCarregando] = useState(true)
 
   useEffect(() => {
     if (!empresa) { setCarregando(false); return }
@@ -167,6 +174,41 @@ export default function Produtividade5xPage() {
     })()
     return () => { vivo = false }
   }, [empresa, preset])
+
+  // Tendência das últimas 8 semanas (segunda a domingo) do índice entregas/hora da equipe. É sempre "as últimas 8
+  // semanas", por isso depende só da empresa. Uma chamada por semana à MESMA RPC (só leitura, só o agregado).
+  useEffect(() => {
+    if (!empresa) { setTendCarregando(false); return }
+    let vivo = true
+    setTendCarregando(true)
+    const hoje = new Date()
+    const dow = (hoje.getUTCDay() + 6) % 7 // 0 = segunda-feira
+    const segAtual = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - dow))
+    const janelas: { ini: string; fim: string; rot: string }[] = []
+    for (let i = 7; i >= 0; i--) {
+      const ini = new Date(segAtual); ini.setUTCDate(ini.getUTCDate() - i * 7)
+      const fim = new Date(ini); fim.setUTCDate(fim.getUTCDate() + 6)
+      const dd = String(ini.getUTCDate()).padStart(2, '0')
+      const mm = String(ini.getUTCMonth() + 1).padStart(2, '0')
+      janelas.push({ ini: ini.toISOString().slice(0, 10), fim: fim.toISOString().slice(0, 10), rot: `${dd}/${mm}` })
+    }
+    void (async () => {
+      const res = await Promise.all(janelas.map((j) =>
+        supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: j.ini, p_ate: j.fim }),
+      ))
+      if (!vivo) return
+      const sem: Semana[] = janelas.map((j, idx) => {
+        const r = res[idx]
+        const ps = (!r.error ? (r.data ?? []) : []) as Pessoa[]
+        const entregas = ps.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
+        const horas = ps.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
+        return { ini: j.ini, rot: j.rot, horas, entregas, eph: horas > 0 ? entregas / horas : null }
+      })
+      setTendencia(sem)
+      setTendCarregando(false)
+    })()
+    return () => { vivo = false }
+  }, [empresa])
 
   const kpis = useMemo<KpiBloco[]>(() => {
     const entregas = linhas.reduce((s: number, l: Linha) => s + (l.entregas_concluidas || 0), 0)
@@ -299,6 +341,50 @@ export default function Produtividade5xPage() {
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: 0 }}>
           Cada pessoa vê só os próprios números; o gestor vê todos. O custo da hora aparece apenas para quem tem permissão de ver a folha.
         </p>
+
+        {/* Tendência das últimas 8 semanas do índice de produtividade (entregas/hora). RD-38: as horas de cada
+            semana vêm da MESMA RPC (fn_pm_produtividade_pessoa) numa janela semanal; o índice é entregas ÷ horas
+            da equipe na semana. O período (botões acima) não muda esta leitura — é sempre as últimas 8 semanas. */}
+        <section aria-label="Tendência das últimas 8 semanas"
+          style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Tendência de 8 semanas
+              <AjudaCampo chave="pm.prod5x.entregas_hora" rota={ROTA} testid="tend-pm.prod5x.entregas_hora" />
+            </h2>
+            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>índice entregas/hora por semana (segunda a domingo)</span>
+          </div>
+          {tendCarregando ? (
+            <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Carregando…</div>
+          ) : (() => {
+            const maxEph = Math.max(0, ...tendencia.map((s) => s.eph ?? 0))
+            const temIndice = maxEph > 0
+            return (
+              <>
+                <div role="img" aria-label="Índice de produtividade por semana"
+                  style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, tendencia.length)}, 1fr)`, gap: 'var(--ps-space-2, 8px)', alignItems: 'end', minHeight: 128 }}>
+                  {tendencia.map((s) => {
+                    const alt = temIndice && s.eph ? Math.max(4, Math.round((s.eph / maxEph) * 96)) : 3
+                    return (
+                      <div key={s.ini} style={{ display: 'grid', gap: 4, justifyItems: 'center', alignContent: 'end' }}>
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTO, fontVariantNumeric: 'tabular-nums' }}>{s.eph === null ? '—' : num(s.eph, 3)}</span>
+                        <div title={`${s.rot}: ${s.eph === null ? '0' : num(s.eph, 3)} entregas/hora · ${num(s.horas, 1)}h`}
+                          style={{ width: '100%', maxWidth: 34, height: alt, background: 'var(--ps-destaque)', borderRadius: 6 }} />
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontVariantNumeric: 'tabular-nums' }}>{s.rot}</span>
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontVariantNumeric: 'tabular-nums' }}>{num(s.horas, 1)}h</span>
+                      </div>
+                    )
+                  })}
+                </div>
+                <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+                  {temIndice
+                    ? 'Cada coluna é uma semana (segunda a domingo): em cima o índice entregas/hora, embaixo as horas confirmadas da equipe. A meta do CEO é multiplicar esse índice por 5× sobre a linha de base.'
+                    : 'As horas aparecem semana a semana; o índice (entregas/hora) sobe quando as entregas forem marcadas como concluídas no período.'}
+                </p>
+              </>
+            )
+          })()}
+        </section>
 
         {erro ? (
           <ErroAmigavel descricao={erro} />
