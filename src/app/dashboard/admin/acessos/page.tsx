@@ -562,7 +562,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
           {/* Papel na empresa (função real) — catálogo rbac_papel da vertical contratada, por camada e área.
               Grava user_scope.papel_slug no MESMO Salvar (fn_acessos_salvar_pessoa → fn_acessos_definir_papel_rbac).
               Em branco = o nível manda (RD-97). Vendedor Comercial exige o código do vendedor (carteira do painel). */}
-          <Field icon={<Shield size={14} color={GO} />} label="Papel na empresa (função real — o que a pessoa VÊ e faz)">
+          <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz" : "Papel na empresa (função real — o que a pessoa VÊ e faz)"}>
             <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real"
               selectStyle={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }} />
           </Field>
@@ -602,7 +602,10 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
               </label>
             </Field>
           )}
-          {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade). */}
+          {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade).
+              Na agência (CEO 02/12) a Função decide sozinha o que a pessoa vê: o Nível some da tela e o
+              valor atual é preservado no Salvar (não mexemos em users.role). */}
+          {!ehAgencia(areasContratadas) && (
           <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <select value={role} onChange={(e) => setRole(e.target.value)}
@@ -619,6 +622,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
               )}
             </div>
           </Field>
+          )}
           {/* Plantas */}
           {plantas.length > 0 && (
             <Field icon={<Factory size={14} color={GO} />} label="Plantas / unidades">
@@ -791,7 +795,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ ...inp, minWidth: 200 }} />
         </Field>
       </div>
-      <Field icon={<Shield size={14} color={GO} />} label={funcaoObrigatoria ? "Papel na empresa (função real — o que a pessoa VÊ e faz) *" : "Papel na empresa (função real — o que a pessoa VÊ e faz)"}>
+      <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz *" : (funcaoObrigatoria ? "Papel na empresa (função real — o que a pessoa VÊ e faz) *" : "Papel na empresa (função real — o que a pessoa VÊ e faz)")}>
         <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real"
           selectStyle={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380 }} />
         {!funcaoObrigatoria && (
@@ -799,7 +803,15 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
             Sem função: telas de Financeiro, Pessoas e Custos só aparecem para Sócio, Diretor, Financeiro, Contador e RH.
           </div>
         )}
+        {ehAgencia(areasContratadas) && (
+          <div style={{ fontSize: 11.5, color: TXM, marginTop: 4 }}>
+            A função decide sozinha o menu e o que a pessoa pode fazer. Quem administra a conta vira Master no bloco acima.
+          </div>
+        )}
       </Field>
+      {/* Na agência (CEO 02/12) a gestão é derivada da função: o Nível e a Permissão de gestão somem da tela.
+          O Nível segue o sugerido pela função (escolherFuncao); o Master é definido no bloco "Master da empresa". */}
+      {!ehAgencia(areasContratadas) && (
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -818,6 +830,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           </div>
         </Field>
       </div>
+      )}
       <Field icon={<Shield size={14} color={GO} />} label="Áreas liberadas (dentro do que a empresa contratou)">
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {areasContratadas.length === 0 && <span style={{ color: TXD, fontSize: 13 }}>Nenhuma área contratada.</span>}
