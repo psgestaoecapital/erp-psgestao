@@ -27,6 +27,9 @@ export default function PainelGestorPage() {
   const [jobs, setJobs] = useState<JobPainel[]>([]);
   const [horas, setHoras] = useState<HoraDia[]>([]);
   const [equipe, setEquipe] = useState<Pessoa[]>([]);
+  // quantas pessoas estão na equipe mas INATIVAS (ativo=false, não removidas): para o estado vazio
+  // ser honesto — "N pessoas inativas, reative" em vez de "Sem equipe cadastrada" (uso real 02/12).
+  const [inativos, setInativos] = useState(0);
   const [dias, setDias] = useState(7);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -39,18 +42,21 @@ export default function PainelGestorPage() {
     setCarregando(true); setErro(null);
     void (async () => {
       const desde = janelaDias(30).de;
-      const [j, h, eq] = await Promise.all([
+      const [j, h, eq, inat] = await Promise.all([
         supabase.from("agency_jobs").select("id, numero, titulo, status, prioridade, cliente_id, campanha_id, responsavel_id, servico_id, tipo, data_inicio, data_prazo, data_entrega, created_at, updated_at, rodada_ajuste, horas_estimadas, horas_realizadas").eq("company_id", empresa).is("excluido_em", null).limit(5000),
         supabase.from("agency_timesheet").select("user_id, data, horas").eq("company_id", empresa).gte("data", desde).limit(50000),
         // Equipe da própria agência (agency_equipe), não todos os usuários da empresa (que inclui
         // BPO/consultoria). user_id = login vinculado, usado para casar com o apontamento.
         supabase.from("agency_equipe").select("id, user_id, nome, jornada_horas_dia").eq("company_id", empresa).eq("ativo", true).is("excluido_em", null).order("nome"),
+        // Pessoas na equipe porém inativas (não removidas) — para o estado vazio honesto.
+        supabase.from("agency_equipe").select("id", { count: "exact", head: true }).eq("company_id", empresa).eq("ativo", false).is("excluido_em", null),
       ]);
       if (!vivo) return;
       if (j.error) { console.error("painel-gestor: falha ao carregar jobs", j.error); setErro(erroAmigavel(j.error, "Não foi possível carregar os jobs. Tente de novo.")); setCarregando(false); return; }
       setJobs((j.data ?? []) as JobPainel[]);
       setHoras((h.data ?? []) as HoraDia[]);
       setEquipe(((eq.data ?? []) as { id: string; user_id: string | null; nome: string | null; jornada_horas_dia: number | null }[]).map((u) => ({ id: u.id, nome: u.nome || "Pessoa", userId: u.user_id, jornadaHorasDia: u.jornada_horas_dia })));
+      setInativos(inat.count ?? 0);
       setCarregando(false);
     })();
     return () => { vivo = false; };
@@ -106,8 +112,17 @@ export default function PainelGestorPage() {
             </div>
             {cob.length === 0 ? (
               <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>
-                Sem equipe cadastrada.{" "}
-                <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Cadastrar a equipe →</Link>
+                {inativos > 0 ? (
+                  <>
+                    {inativos === 1 ? "Há 1 pessoa na equipe, mas inativa" : `Há ${inativos} pessoas na equipe, mas inativas`}. Reative para medir a cobertura e calcular o custo.{" "}
+                    <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Reativar a equipe →</Link>
+                  </>
+                ) : (
+                  <>
+                    Sem equipe cadastrada.{" "}
+                    <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Cadastrar a equipe →</Link>
+                  </>
+                )}
               </p>
             ) : (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
