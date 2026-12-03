@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users } from "lucide-react";
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users, Download } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
@@ -73,6 +73,43 @@ export default function ImportarSigaPage() {
   }, [empresa]);
 
   useEffect(() => { void carregarHistorico(); }, [carregarHistorico]);
+
+  // Planilha padrão PS (.xlsx) para a agência preencher quando não tem exportação do sistema anterior. As colunas têm os
+  // MESMOS rótulos que o mapeador reconhece sozinho (adivinharMapa), então a planilha baixada já volta mapeada. Puro
+  // front: monta o arquivo no navegador com a mesma lib de leitura (xlsx), sem rede. Não grava nada.
+  function baixarModelo() {
+    const cabecalho = CAMPOS.map((c) => c.rotulo);
+    const exemplos = [
+      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "12.345.678/0001-90", "Ana", "Post de Rede Social", "Não iniciada", "15/05/2026", "02/05/2026", "Peça para o feed, formato quadrado."],
+      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "", "Bruno", "Vídeo", "Em produção", "20/05/2026", "03/05/2026", ""],
+    ];
+    const wsPauta = XLSX.utils.aoa_to_sheet([cabecalho, ...exemplos]);
+    wsPauta["!cols"] = cabecalho.map((h) => ({ wch: Math.max(14, h.length + 2) }));
+    const comoPreencher = [
+      ["Como preencher a planilha padrão PS"],
+      [""],
+      ["1. Preencha uma linha por job. Não mude os nomes das colunas da aba \"Pauta de jobs\"."],
+      ["2. Número do job e Título são obrigatórios. A letra no fim do número (ex.: 113541A) vira a rodada de ajuste."],
+      ["3. A data dentro do título (ex.: \"(05/05)\") é removida sozinha na importação; o título fica limpo."],
+      ["4. Entram os jobs dos últimos 180 dias e todos os que estão em aberto. Os \"em aprovação\" parados há mais de 180 dias ficam de fora."],
+      ["5. Datas em dd/mm/aaaa. Cliente, Responsável e Peça são ligados ao seu cadastro na própria tela, antes de gravar."],
+      [""],
+      ["Valores aceitos em Situação (qualquer texto parecido também é entendido):"],
+      ["Não iniciada", "nova, aberta, a fazer, fila, backlog"],
+      ["Em produção", "em andamento, executando (qualquer outra situação cai aqui)"],
+      ["Aguardando", "pendente, parada, em espera"],
+      ["Em aprovação", "aprovação do cliente, em revisão do cliente"],
+      ["Concluída", "finalizada, entregue, encerrada, fechada"],
+      ["Publicado", "veiculado, no ar"],
+      ["Cancelado", "cancelada"],
+    ];
+    const wsAjuda = XLSX.utils.aoa_to_sheet(comoPreencher);
+    wsAjuda["!cols"] = [{ wch: 48 }, { wch: 52 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsPauta, "Pauta de jobs");
+    XLSX.utils.book_append_sheet(wb, wsAjuda, "Como preencher");
+    XLSX.writeFile(wb, "planilha-padrao-ps-pauta.xlsx");
+  }
 
   async function ler(f: File) {
     setErro(null); setConf(null); setFeito(null); setLigacoes(null);
@@ -207,11 +244,21 @@ export default function ImportarSigaPage() {
 
         <section className={card}>
           <label className="block">
-            <span className="mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
+              <span className="inline-flex items-center">
+                <button type="button" onClick={() => baixarModelo()} data-testid="siga-baixar-modelo"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)]">
+                  <Download size={14} className="shrink-0" /> Baixar planilha padrão
+                </button>
+                <AjudaCampo chave="pm.importacao.arquivo" />
+              </span>
+            </div>
             <span className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-4 text-[length:var(--ps-fs-sm)]" style={{ borderColor: AMBAR, background: BG_AMBAR }}>
               <Upload size={16} /> {arquivo ? `${arquivo} · ${linhas.length} linha(s)` : "Escolher arquivo (.xlsx, .xls ou .csv)"}
               <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); }} data-testid="siga-arquivo" />
             </span>
+            <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Não tem exportação do sistema anterior? Baixe a planilha padrão, preencha e envie aqui mesmo.</p>
           </label>
         </section>
 
