@@ -617,6 +617,7 @@ function ProducaoPageInner() {
       {/* ─── TAB: MAPA ─── */}
       {tab === 'mapa' && (
         <MapaView
+          companyId={sel}
           jobs={jobs}
           clientes={clientes}
           onEditar={abrirEdicaoJob}
@@ -1353,64 +1354,102 @@ function TimelineView({
 // coluna de local, então todo job cai no estado vazio honesto (RD-38/RD-98: sem mapa falso) e
 // a lista de jobs — na mesma base das outras abas — segue à mão, agrupada por cliente.
 function MapaView({
-  jobs, clientes, onEditar, onAdd,
+  companyId, jobs, clientes, onEditar, onAdd,
 }: {
+  companyId: string | null
   jobs: Job[]; clientes: Cliente[]
   onEditar: (job: Job) => void
   onAdd: () => void
 }) {
+  // Mapa de verdade (tela 10 · req 4c4fbbab): posiciona cada job pela cidade/UF do CADASTRO ÚNICO do cliente
+  // (public.erp_clientes), lida por fn_pm_jobs_mapa (uma chamada, só leitura; o P&M não copia endereço). Jobs cujo
+  // cliente ainda não tem cidade/UF caem no grupo "Sem local" com o próximo passo (cadastrar o endereço do cliente).
+  const [local, setLocal] = useState<Record<string, { cidade: string | null; uf: string | null }>>({})
+  const [carregando, setCarregando] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    if (!companyId) { setLocal({}); return }
+    setCarregando(true)
+    void supabase.rpc('fn_pm_jobs_mapa', { p_company_id: companyId }).then(({ data }) => {
+      if (!vivo) return
+      const rows = (data ?? []) as { job_id: string; cidade: string | null; uf: string | null }[]
+      setLocal(Object.fromEntries(rows.map((r) => [r.job_id, { cidade: r.cidade, uf: r.uf }])))
+      setCarregando(false)
+    })
+    return () => { vivo = false }
+  }, [companyId])
+
   const cliNome = (id: string) => {
     const c = clientes.find((x) => x.id === id)
     return c?.nome_fantasia || c?.nome || 'Sem cliente'
   }
+  const SEM_LOCAL = 'Sem local'
+  const localKey = (j: Job): string => {
+    const l = local[j.id]
+    if (!l || (!l.cidade && !l.uf)) return SEM_LOCAL
+    if (l.cidade && l.uf) return `${l.cidade} · ${l.uf}`
+    return (l.cidade || l.uf) as string
+  }
   const ativos = jobs.filter((j) => j.status !== 'cancelado')
-  // Agrupa por cliente, ordena cliente por nome e jobs pelo mais recente.
+  // Agrupa por LOCAL (cidade · UF); dentro do grupo ordena os jobs pelo cliente. "Sem local" por último.
   const grupos = Array.from(
     ativos.reduce((m, j) => {
-      const k = cliNome(j.cliente_id)
+      const k = localKey(j)
       ;(m.get(k) ?? m.set(k, []).get(k)!).push(j)
       return m
     }, new Map<string, Job[]>()),
-  ).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+  ).sort((a, b) => {
+    if (a[0] === SEM_LOCAL) return 1
+    if (b[0] === SEM_LOCAL) return -1
+    return a[0].localeCompare(b[0], 'pt-BR')
+  })
+  const comLocal = ativos.filter((j) => localKey(j) !== SEM_LOCAL).length
 
   return (
     <div>
       <div style={calToolbar}>
         <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
-          Jobs por endereço.<AjudaCampo chave="pm.jobs.abas" />
+          Jobs por cidade/UF do cliente.<AjudaCampo chave="pm.jobs.abas" />
         </span>
         <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
       </div>
 
-      {/* Estado vazio honesto: ainda não há onde cadastrar o endereço do job (RD-38). */}
+      {/* Estado honesto (RD-38/RD-98): a cidade/UF vem do cadastro único do cliente; sem ela, o job fica em "Sem local". */}
       <div style={{ ...hintBox, marginBottom: 12 }}>
-        O mapa posiciona cada job pelo endereço. Nenhum job tem endereço cadastrado ainda — o campo de local
-        entra numa próxima etapa. Enquanto isso, a lista abaixo mostra os mesmos jobs por cliente.
+        O mapa agrupa cada job pela <b>cidade/UF do cliente</b> (cadastro único — a P&M não duplica endereço).
+        {comLocal === 0
+          ? ' Nenhum cliente com job ativo tem cidade/UF cadastrada ainda: abra o cliente e preencha o endereço para posicioná-lo.'
+          : ' Jobs cujo cliente ainda não tem cidade/UF aparecem em “Sem local” — preencha o endereço do cliente para posicioná-los.'}
       </div>
 
-      {ativos.length === 0 ? (
+      {carregando ? (
+        <EmptyBox titulo="Carregando locais…" sub="Buscando a cidade/UF dos clientes." />
+      ) : ativos.length === 0 ? (
         <EmptyBox titulo="Nenhum job para mostrar" sub="Crie o primeiro job para ele aparecer aqui." />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {grupos.map(([cli, lista]) => (
-            <div key={cli}>
-              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>
-                {cli} ({lista.length})
+          {grupos.map(([loc, lista]) => (
+            <div key={loc}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: loc === SEM_LOCAL ? TEXTM : ESPRESSO, marginBottom: 6 }}>
+                {loc === SEM_LOCAL ? 'Sem local (cliente sem cidade/UF)' : loc} ({lista.length})
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {lista.map((j) => {
-                  const cfg = estagioCfg(j.status)
-                  return (
-                    <button
-                      key={j.id}
-                      onClick={() => onEditar(j)}
-                      style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
-                      title={`${j.titulo} — abrir`}
-                    >
-                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
-                    </button>
-                  )
-                })}
+                {lista
+                  .slice()
+                  .sort((a, b) => cliNome(a.cliente_id).localeCompare(cliNome(b.cliente_id), 'pt-BR'))
+                  .map((j) => {
+                    const cfg = estagioCfg(j.status)
+                    return (
+                      <button
+                        key={j.id}
+                        onClick={() => onEditar(j)}
+                        style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                        title={`${j.titulo} — ${cliNome(j.cliente_id)} — abrir`}
+                      >
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                      </button>
+                    )
+                  })}
               </div>
             </div>
           ))}
