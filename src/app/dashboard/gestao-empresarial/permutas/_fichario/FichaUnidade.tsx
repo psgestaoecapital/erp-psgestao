@@ -77,7 +77,11 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
   if (!ficha || !u) return <Esqueleto linhas={6} altura={28} />
 
   const indexado = u.indice != null && u.contrato_unidades != null
-  const pontos = linhas.filter(l => l.aba === 'contrato' && l.saldo_rs != null && (l.tipo === 'contrato' || l.tipo === 'pagamento' || l.tipo === 'reajuste'))
+  const historico = linhas.filter(l => l.aba === 'contrato' && l.saldo_rs != null && !l.futura && (l.tipo === 'contrato' || l.tipo === 'pagamento' || l.tipo === 'reajuste'))
+  // último ponto = hoje, na cotação vigente (o mesmo saldo do cabeçalho)
+  const pontos: FichaLinha[] = ficha.hoje && historico.length && (historico[historico.length - 1].data ?? '') < ficha.hoje
+    ? [...historico, { ...historico[historico.length - 1], data: ficha.hoje, descricao: 'Hoje', saldo_rs: u.saldo_rs, saldo_unidades: u.saldo_unidades }]
+    : historico
 
   return (
     <div data-testid="permutas-ficha" data-ficha-impressao>
@@ -264,13 +268,13 @@ function Extrato({ linhas, pode, aoPedir, semFinanceiro }: { linhas: FichaLinha[
                   )}
                 </div>
               </div>
-              <div style={{ flex: '0 1 150px', textAlign: 'right', minWidth: 120 }}>
+              <div style={{ flex: '1 1 130px', textAlign: 'right', minWidth: 0 }}>
                 <div style={{ fontSize: T.fsSm, fontWeight: 600, color: l.tipo === 'pagamento' ? T.verde : T.texto, fontVariantNumeric: 'tabular-nums' }}>
                   {l.tipo === 'pagamento' ? '− ' : ''}{brl(l.valor)}
                 </div>
                 {l.unidades != null && <div style={{ fontSize: T.fsXs, color: T.suave, fontVariantNumeric: 'tabular-nums' }}>{un6(l.unidades)} un{l.cotacao != null ? ` @ ${num3(l.cotacao)}` : ''}</div>}
               </div>
-              <div style={{ flex: '0 1 170px', textAlign: 'right', minWidth: 130 }}>
+              <div style={{ flex: '1 1 130px', textAlign: 'right', minWidth: 0 }}>
                 {!informativa || l.tipo === 'chaves' ? <>
                   <div style={{ fontSize: T.fsXs, color: T.suave }}>{l.tipo === 'chaves' ? 'a liquidar' : 'saldo'}</div>
                   <div style={{ fontSize: T.fsSm, fontWeight: 700, color: T.texto, fontVariantNumeric: 'tabular-nums' }}>{brl(l.saldo_rs)}</div>
@@ -316,7 +320,16 @@ function CelulaFinanceiro({ l, pode, aoPedir }: { l: FichaLinha; pode: boolean; 
 // Gráfico do saldo (uma série, eixo único): linha 2px no tom de destaque, cruz + dica ao passar o dedo/mouse.
 function GraficoSaldo({ pontos, indice }: { pontos: FichaLinha[]; indice: string }) {
   const [foco, setFoco] = useState<number | null>(null)
-  const L = 640, A = 180, m = { e: 8, d: 8, t: 12, b: 24 }
+  const caixa = useRef<HTMLDivElement>(null)
+  const [L, setL] = useState(640)
+  useEffect(() => {
+    const el = caixa.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setL(Math.max(240, Math.round(e.contentRect.width))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const A = 180, m = { e: 8, d: 8, t: 12, b: 24 }
   const ts = pontos.map(p => new Date((p.data ?? '') + 'T00:00:00').getTime())
   const vs = pontos.map(p => p.saldo_rs ?? 0)
   const t0 = Math.min(...ts), t1 = Math.max(...ts), vMax = Math.max(...vs, 1)
@@ -329,8 +342,8 @@ function GraficoSaldo({ pontos, indice }: { pontos: FichaLinha[]; indice: string
       <figcaption style={{ display: 'flex', alignItems: 'center', fontSize: T.fsSm, fontWeight: 600, color: T.texto, marginBottom: T.s2 }}>
         Evolução do saldo do contrato (R$, na cotação {indice} de cada data)<AjudaCampo chave="ge.permutas.ficha.grafico" rota={ROTA} />
       </figcaption>
-      <div style={{ position: 'relative' }}>
-        <svg viewBox={`0 0 ${L} ${A}`} width="100%" role="img" aria-label="Saldo do contrato ao longo do tempo"
+      <div ref={caixa} style={{ position: 'relative' }}>
+        <svg viewBox={`0 0 ${L} ${A}`} width={L} height={A} style={{ display: 'block' }} role="img" aria-label="Saldo do contrato ao longo do tempo"
           onMouseLeave={() => setFoco(null)}
           onMouseMove={e => {
             const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
