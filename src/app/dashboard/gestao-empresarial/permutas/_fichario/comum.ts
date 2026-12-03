@@ -96,3 +96,47 @@ export const selo = (cor: string): CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: T.s1, fontSize: T.fsXs, fontWeight: 600,
   color: cor, background: tom(cor, 12), borderRadius: 999, paddingInline: T.s2, paddingBlock: 2, whiteSpace: 'nowrap',
 })
+
+// ── Ficha da unidade (fatia 3b) e decisão do financeiro por item ──────────────────────────────────────────────────────
+export type Decisao = 'pendente' | 'vinculado' | 'nao_vincular'
+export type ItemTipo = 'movimento' | 'parcela' | 'chaves' | 'aditivo' | 'reajuste'
+
+export type Vinculo = {
+  id: string; decisao: Decisao; motivo: string | null; valor: number | null
+  titulo_tipo: 'receber' | 'pagar' | 'baixa_por_permuta' | null; titulo_id: string | null; titulo_status: string | null
+  titulo_rota: string | null; decidido_em: string | null; decidido_por: string | null
+}
+
+export type FichaAba = {
+  chave: string; titulo: string; descricao?: string | null; tipo: 'indexado' | 'fixo'
+  valor: number; unidades: number | null; pago?: number | null; saldo?: number | null; quitado?: boolean
+  pago_por?: string | null; data_base: string | null; indice: string | null; obs?: string | null
+}
+
+export type FichaLinha = {
+  aba: string; tipo: 'contrato' | 'aditivo' | 'pagamento' | 'parcela' | 'reajuste' | 'chaves'
+  data: string | null; descricao: string; nota: string | null; valor: number | null; acrescimo: number | null
+  pago_por: string | null; cotacao: number | null; unidades: number | null; saldo_unidades: number | null; saldo_rs: number | null
+  baixada: boolean | null; vencida: boolean; futura: boolean
+  item_tipo: ItemTipo | null; item_id: string | null; vinculo: Vinculo | null
+}
+
+export type Ficha = {
+  ok: boolean; hoje?: string; pode_financeiro?: boolean; unidade?: Unidade; abas?: FichaAba[]; linhas?: FichaLinha[]
+  erro?: string; porque?: string; o_que_fazer?: string
+}
+
+/** o que o botão "Enviar ao financeiro" faz com cada tipo de item (texto da confirmação) */
+export const efeitoEnvio: Record<ItemTipo, string> = {
+  movimento: 'Baixa por permuta na nota a receber desta unidade, sem entrada no banco.',
+  parcela: 'Cria um título no financeiro com o vencimento e o valor desta parcela.',
+  chaves: 'Cria o título do saldo das chaves, no valor de hoje pelo índice do contrato.',
+  aditivo: 'Cria um título no financeiro com o saldo deste aditivo.',
+  reajuste: 'Lança a atualização monetária do mês no financeiro.',
+}
+
+export const rotuloDecisao: Record<Decisao, string> = {
+  pendente: 'Aguardando o financeiro',
+  vinculado: 'No financeiro',
+  nao_vincular: 'Não vai ao financeiro',
+}

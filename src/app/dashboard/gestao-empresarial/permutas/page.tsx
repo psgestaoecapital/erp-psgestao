@@ -14,6 +14,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { LineChart, Plus } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { PainelUnidades } from './_fichario/PainelUnidades'
+import { FichaUnidade } from './_fichario/FichaUnidade'
 import { T, botao, brl as brlPainel, textoErro, type Painel, type Unidade } from './_fichario/comum'
 
 const ROTA = '/dashboard/gestao-empresarial/permutas'
@@ -56,6 +57,8 @@ export default function PermutasPage() {
   const [excluir, setExcluir] = useState<Pick<Permuta, 'id' | 'ativo_descr'> | null>(null) // RD-98 p2: excluir permuta na UI
   const [extratoId, setExtratoId] = useState<string | null>(null)
   const [movDe, setMovDe] = useState<string | null>(null)
+  const [fichaId, setFichaId] = useState<string | null>(null)       // Permutas 2.0 (fatia 3b): ficha da unidade
+  const [fichaVersao, setFichaVersao] = useState(0)
 
   // Permutas 2.0 (fatia 3a): uma leitura só — KPIs do grupo + cartão por unidade (fn_permuta_painel)
   const carregar = useCallback(async () => {
@@ -76,7 +79,8 @@ export default function PermutasPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
 
-  const abrirUnidade = (u: Unidade) => setExtratoId(u.id)
+  const abrirUnidade = (u: Unidade) => { setFichaId(u.id); window.scrollTo({ top: 0 }) }
+  const mudou = () => { void carregar(); setFichaVersao(v => v + 1) }
 
   return (
     <PaginaPremium
@@ -106,7 +110,9 @@ export default function PermutasPage() {
         </div>
       )}
 
-      <PainelUnidades
+      {fichaId ? (
+        <FichaUnidade permutaId={fichaId} recarregar={fichaVersao} aoVoltar={() => setFichaId(null)} aoLancamentos={id => setExtratoId(id)} aoMudou={() => void carregar()} />
+      ) : <PainelUnidades
         painel={painel}
         carregando={carregando}
         erro={erro}
@@ -115,14 +121,14 @@ export default function PermutasPage() {
         aoEditar={u => setEditarId(u.id)}
         aoExcluir={u => setExcluir({ id: u.id, ativo_descr: u.unidade })}
         aoIncluir={() => setCadastro(true)}
-      />
+      />}
 
       {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => setIndices(false)} />}
       {cadastro && <CadastroModal empresas={empresasGrupo} onClose={() => setCadastro(false)} onSalvo={() => { setCadastro(false); void carregar() }} />}
       {editarId && <CadastroModal permutaId={editarId} empresas={empresasGrupo} onClose={() => setEditarId(null)} onSalvo={() => { setEditarId(null); void carregar() }} />}
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
-      {extratoId && <ExtratoModal id={extratoId} onClose={() => setExtratoId(null)} onMovimento={() => { setMovDe(extratoId); }} onMudou={() => void carregar()} />}
-      {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); void carregar() }} />}
+      {extratoId && <ExtratoModal id={extratoId} onClose={() => { setExtratoId(null); if (fichaId) setFichaVersao(v => v + 1) }} onMovimento={() => { setMovDe(extratoId); }} onMudou={mudou} />}
+      {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
     </PaginaPremium>
   )
 }
