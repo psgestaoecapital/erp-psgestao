@@ -9,7 +9,7 @@
 --    tenant vê só o próprio perfil aprovado. A emissão continua lendo as tabelas direto (não muda).
 CREATE OR REPLACE VIEW public.veic_perfil_fiscal_operacao_vigente
   WITH (security_invoker = true) AS
-SELECT p.company_id, p.versao, p.vigente_desde, o.*
+SELECT p.versao, p.vigente_desde, o.*
   FROM public.veic_perfil_fiscal p
   JOIN public.veic_perfil_fiscal_operacao o ON o.perfil_id = p.id
  WHERE p.status = 'aprovado';
