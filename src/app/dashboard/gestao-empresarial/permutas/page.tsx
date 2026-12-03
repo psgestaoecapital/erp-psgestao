@@ -11,13 +11,14 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-react'
+import { BookOpen, FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { PainelUnidades } from './_fichario/PainelUnidades'
 import { FichaUnidade } from './_fichario/FichaUnidade'
 import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
 import { ImportarFichario } from './_fichario/ImportarFichario'
 import { LeitorContrato } from './_leitor/LeitorContrato'
+import { ManualLateral } from '@/components/manual/ManualLateral'
 import { FichaContrato, SeloObrigacoes } from './_leitor/FichaContrato'
 import { listarObrigacoes } from './_leitor/api'
 import { T, botao, brl as brlPainel, textoErro, type Painel, type Unidade } from './_fichario/comum'
@@ -65,6 +66,7 @@ export default function PermutasPage() {
   const [fichaId, setFichaId] = useState<string | null>(null)       // Permutas 2.0 (fatia 3b): ficha da unidade
   const [fichaVersao, setFichaVersao] = useState(0)
   const [fila, setFila] = useState(false)                             // Permutas 2.0 (fatia 3c): fila do financeiro
+  const [manual, setManual] = useState(false)                         // CEO 03/12: Manual de Permutas (painel lateral)
   const [importar, setImportar] = useState(false)                     // Permutas 2.0 (fatia 3d): importar fichário
   const [leitor, setLeitor] = useState(false)                         // leitor de contrato com IA
   const [obrig, setObrig] = useState<{ atrasadas: number; vencendo: number }>({ atrasadas: 0, vencendo: 0 }) // obrigações do contrato que pedem atenção
@@ -98,7 +100,11 @@ export default function PermutasPage() {
       titulo="Permutas"
       subtitulo="O fichário de cada unidade: contrato, pagamentos, saldo corrigido pelo índice e o que já foi ao financeiro."
       ajudaChave="hub.permutas.como"
-      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center' }}>
+      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center', gap: T.s2 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <button type="button" onClick={() => setManual(true)} style={botao('secundario')} title="Manual de Permutas: passo a passo de todas as telas" aria-label="Manual de Permutas: passo a passo de todas as telas" data-testid="permutas-manual"><BookOpen size={16} aria-hidden />Manual</button>
+          <AjudaCampo chave="ge.permutas.manual" rota={ROTA} />
+        </span>
         <button type="button" onClick={() => setCadastro(true)} style={botao('principal')} data-testid="permutas-incluir"><Plus size={16} aria-hidden />Incluir permuta</button>
         <AjudaCampo chave="hub.permutas.incluir" rota={ROTA} />
       </span>}
@@ -158,6 +164,7 @@ export default function PermutasPage() {
       {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
         onFechar={() => { setLeitor(false); void carregar() }} onCriou={() => void carregar()} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setFichaId(pid); window.scrollTo({ top: 0 }) }} />}
       {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
+      <ManualLateral slug="permutas" aberto={manual} aoFechar={() => setManual(false)} ajudaChave="ge.permutas.manual" />
     </PaginaPremium>
   )
 }
