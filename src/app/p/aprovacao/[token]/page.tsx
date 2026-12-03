@@ -7,8 +7,26 @@ import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
 const C = { esp: '#3D2314', espM: '#6B5D4F', off: '#FAF7F2', cream: '#F0ECE3', gold: '#C8941A',
-  border: '#E0D8CC', green: '#1F7A3D', greenSoft: '#DCFCE7', red: '#B91C1C', redSoft: '#FEE2E2', muted: 'rgba(61,35,20,0.55)' }
+  border: '#E0D8CC', green: '#1F7A3D', greenSoft: '#DCFCE7', red: '#B91C1C', redSoft: '#FEE2E2', muted: 'rgba(61,35,20,0.55)',
+  amber: '#92600A', amberSoft: '#FEF3C7' }
 const brl = (n: number | null | undefined) => (n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+// c3e03273 (tela 11): prazo/vencimento visível para o cliente no link de aprovação.
+// Lê SÓ o `prazo` que a RPC já devolve (data_prazo do job) — sem migration, sem RPC nova.
+// Mensagem honesta por dias restantes; link vencido NÃO bloqueia a aprovação (a trava do
+// vencimento mora no servidor, via #7524 aprovacao_prazo), só avisa e manda falar com a agência.
+function prazoAviso(prazo?: string | null): { texto: string; fundo: string; cor: string } | null {
+  if (!prazo) return null
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  const d = new Date(prazo + 'T00:00:00'); d.setHours(0, 0, 0, 0)
+  if (isNaN(d.getTime())) return null
+  const dias = Math.round((d.getTime() - hoje.getTime()) / 86400000)
+  const quando = d.toLocaleDateString('pt-BR')
+  if (dias < 0) return { texto: `O prazo deste trabalho (${quando}) já passou. Você ainda pode aprovar, mas vale avisar a agência.`, fundo: C.redSoft, cor: '#991B1B' }
+  if (dias === 0) return { texto: `O prazo para aprovar é hoje (${quando}).`, fundo: C.amberSoft, cor: C.amber }
+  if (dias <= 2) return { texto: `Prazo para aprovar: ${quando} — ${dias === 1 ? 'falta 1 dia' : `faltam ${dias} dias`}.`, fundo: C.amberSoft, cor: C.amber }
+  return { texto: `Prazo para aprovar: ${quando} — ${dias} dias.`, fundo: C.cream, cor: C.espM }
+}
 
 type Job = {
   ok: boolean; erro?: string
@@ -93,13 +111,18 @@ export default function AprovacaoJobPage() {
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: C.esp, margin: '0 0 4px' }}>Olá{j?.cliente ? `, ${j.cliente}` : ''}!</h2>
           <p style={{ color: C.espM, fontSize: 14, margin: '0 0 18px' }}>A {j?.agencia ?? 'agência'} enviou este trabalho para a sua aprovação. Dê uma olhada e, se estiver tudo certo, é só aprovar. 👇</p>
 
+          {(() => { const av = prazoAviso(j?.prazo); return av ? (
+            <div data-testid="aprovacao-publica-prazo" style={{ background: av.fundo, color: av.cor, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, fontWeight: 600, marginBottom: 14, lineHeight: 1.45 }}>
+              {av.texto}
+            </div>
+          ) : null })()}
+
           <div style={card}>
             <div style={cardTit}>Trabalho{j?.numero ? ` · nº ${j.numero}` : ''}</div>
             <div style={{ fontSize: 17, fontWeight: 700, color: C.esp, marginBottom: 6 }}>{j?.titulo}</div>
             {j?.descricao && <p style={{ fontSize: 14, color: C.espM, margin: '0 0 8px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{j.descricao}</p>}
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.espM }}>
               {typeof j?.valor === 'number' && j.valor > 0 && <span>Valor: <strong style={{ color: C.gold }}>{brl(j.valor)}</strong></span>}
-              {j?.prazo && <span>Prazo: {new Date(j.prazo + 'T00:00:00').toLocaleDateString('pt-BR')}</span>}
             </div>
           </div>
 
