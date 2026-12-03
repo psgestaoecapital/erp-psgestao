@@ -7,7 +7,7 @@
 // Front-only, sem migration. RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 emoji); ícones lucide;
 // sem campo de formulário (informação + atalhos), como a página honesta do kit.
 import Link from 'next/link'
-import { Sparkles, ArrowRight, Square, RectangleVertical, Smartphone, RectangleHorizontal, Plug, type LucideIcon } from 'lucide-react'
+import { Sparkles, ArrowRight, Square, RectangleVertical, Smartphone, RectangleHorizontal, Plug, PenLine, type LucideIcon } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 
 // Formatos-alvo padrão de mercado que a peça-mestre expande por redimensionamento automático.
@@ -67,6 +67,35 @@ export default function EstudioPage() {
               </li>
             ))}
           </ul>
+        </section>
+
+        {/* Texto e legenda no tom de voz do cliente (req 83e4e2a5): para cada rede do post, a chamada e as
+            hashtags saem no tom de voz e nos termos do kit da marca (respeitando as palavras bloqueadas),
+            geradas a partir do post do Planejamento e editáveis antes de aprovar. A geração vive no post do
+            Planejamento (botão "Gerar legenda"); aqui o estúdio leva direto para lá — nunca um botão morto. */}
+        <section className="rounded-xl border border-[color:var(--ps-borda)] bg-[color:var(--ps-superficie)] p-6">
+          <div className="flex items-start gap-3">
+            <span aria-hidden className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_14%,transparent)] text-[color:var(--ps-destaque)]">
+              <PenLine size={20} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="m-0 text-[length:var(--ps-fs-md)] font-semibold text-[color:var(--ps-texto)]">
+                Texto e legenda no tom de voz do cliente
+              </h2>
+              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+                Para cada rede do post, a chamada e as hashtags saem no tom de voz e nos termos do kit da marca do
+                cliente — e as palavras bloqueadas nunca aparecem. A legenda é gerada a partir do post no Planejamento
+                e fica editável antes de ir para aprovação. A geração usa a chave de IA do próprio cliente, dentro do
+                teto de custo da empresa.
+              </p>
+              <div className="mt-4">
+                <Link href="/dashboard/pm/planejamento" data-testid="estudio-gerar-legenda"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[color:var(--ps-borda)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)] transition hover:bg-[color-mix(in_srgb,var(--ps-texto)_5%,transparent)]">
+                  Gerar legenda no Planejamento <ArrowRight size={15} />
+                </Link>
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* Estado honesto RD-42: conectar a IA do cliente (Cofre/Integrações) */}
