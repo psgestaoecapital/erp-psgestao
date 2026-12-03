@@ -268,6 +268,21 @@ export default function MeuPainelV6() {
       .sort((a, b) => a.dia.localeCompare(b.dia))
   }, [modelo, base])
 
+  // Granularidade do gráfico "Faturamento por período" (CEO 03/12). Enquanto o usuário não escolhe,
+  // segue o padrão automático pelo tamanho do intervalo; ao escolher, fica guardado por empresa.
+  const [granFat, setGranFat] = useState<GranFat>('dia')
+  const [granTocado, setGranTocado] = useState(false)
+  useEffect(() => {
+    const salva = lerGranSalva(empresa)
+    if (salva) { setGranFat(salva); setGranTocado(true) } else { setGranTocado(false) }
+  }, [empresa])
+  useEffect(() => {
+    if (granTocado || !base) return
+    const dias = Math.round((Date.parse(base.ate) - Date.parse(base.de)) / 86400000) + 1
+    setGranFat(dias <= 45 ? 'dia' : dias <= 183 ? 'semana' : 'mes')
+  }, [base, granTocado])
+  const escolherGran = useCallback((g: GranFat) => { setGranFat(g); setGranTocado(true); salvarGran(empresa, g) }, [empresa])
+
   // Faturamento por período: agrupa a série diária acima pela granularidade escolhida. Mantém o intervalo
   // de calendário do bucket (ini/fim) p/ o tooltip, marca "parcial" quando o período não está todo dentro de
   // [base.de, base.ate] (ex.: mês corrente) e calcula a variação % contra o período imediatamente anterior.
@@ -327,20 +342,6 @@ export default function MeuPainelV6() {
   // (centavo de arredondamento não conta como desconto).
   const [donutMetrica, setDonutMetrica] = useState<'val' | 'kg'>('val')
   const [escalaPreco, setEscalaPreco] = useState<'dia' | 'semana'>('dia')
-  // Granularidade do gráfico "Faturamento por período" (CEO 03/12). Enquanto o usuário não escolhe,
-  // segue o padrão automático pelo tamanho do intervalo; ao escolher, fica guardado por empresa.
-  const [granFat, setGranFat] = useState<GranFat>('dia')
-  const [granTocado, setGranTocado] = useState(false)
-  useEffect(() => {
-    const salva = lerGranSalva(empresa)
-    if (salva) { setGranFat(salva); setGranTocado(true) } else { setGranTocado(false) }
-  }, [empresa])
-  useEffect(() => {
-    if (granTocado || !base) return
-    const dias = Math.round((Date.parse(base.ate) - Date.parse(base.de)) / 86400000) + 1
-    setGranFat(dias <= 45 ? 'dia' : dias <= 183 ? 'semana' : 'mes')
-  }, [base, granTocado])
-  const escolherGran = useCallback((g: GranFat) => { setGranFat(g); setGranTocado(true); salvarGran(empresa, g) }, [empresa])
   const [ordLin, setOrdLin] = useState<{ k: 'val' | 'part' | 'kg' | 'rpkg' | 'desc' | 'cli'; dir: 1 | -1 }>({ k: 'val', dir: -1 })
 
   const descR = modelo?.tot.desc ?? 0
