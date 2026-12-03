@@ -110,8 +110,8 @@ async function carga() {
 
 async function main() {
   const { readFileSync } = await import('node:fs')
-  // carga: manual (workflow_dispatch, N dias) ou o cron de 20 em 20 min (schedule, DIAS=1) — CEO 03/12
-  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || process.env.GITHUB_EVENT_NAME === 'schedule') return carga()
+  // carga: manual (workflow_dispatch, N dias), o cron de 20 em 20 min (schedule) ou cada push na main (push) — DIAS=1, CEO 03/12
+  if (['workflow_dispatch', 'schedule', 'push'].includes(process.env.GITHUB_EVENT_NAME ?? '')) return carga()
   const ev = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const pr = ev.pull_request
   if (!pr) { console.log('evento sem pull_request: nada a gravar'); return }
