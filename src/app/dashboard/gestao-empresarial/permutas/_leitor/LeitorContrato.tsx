@@ -18,8 +18,10 @@ type Etapa = 'enviar' | 'lendo' | 'painel' | 'previa' | 'pronto'
 const ROT_TIPO: Record<string, string> = { contrato: 'Contrato', aditivo: 'Aditivo', orcamento_anexo: 'Orçamento / anexo', notificacao: 'Notificação', fichario: 'Fichário', outro: 'Outro' }
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPermuta }: {
+export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPermuta, onCriou }: {
   empresas: Empresa[]; empresaInicial: string; onFechar: () => void; onAbrirPermuta: (permutaId: string) => void
+  /** chamado assim que a permuta é criada, para a tela de trás recarregar já (antes de fechar o painel) */
+  onCriou?: (permutaId: string) => void
 }) {
   const [empresa, setEmpresa] = useState(empresaInicial || empresas[0]?.id || '')
   const [itens, setItens] = useState<Item[]>([])
@@ -161,7 +163,7 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
 
       {etapa === 'previa' && lido && doc && (
         <PreviaAplicar documentoId={doc.id} leitura={lido.leitura} payloadInicial={leituraParaPayload(lido.leitura)}
-          onVoltar={() => setEtapa('painel')} onAplicado={(r) => { setFeito(r); setEtapa('pronto') }} />
+          onVoltar={() => setEtapa('painel')} onAplicado={(r) => { setFeito(r); setEtapa('pronto'); onCriou?.(r.permutaId) }} />
       )}
 
       {etapa === 'pronto' && feito && (
