@@ -5,7 +5,7 @@
 // DecidirItem (fn_permuta_vinculo_decidir). Lançar/editar pagamentos, parcelas e aditivos segue no extrato atual
 // ("Lançamentos"), que esta ficha abre.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Ban, CalendarClock, CircleCheck, Clock, ExternalLink, KeyRound, ListPlus, Maximize2, Printer, RotateCcw, Send, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Ban, CalendarClock, CircleCheck, Clock, ExternalLink, KeyRound, ListPlus, Maximize2, Printer, RotateCcw, Send, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -13,13 +13,13 @@ import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { DecidirItem, type Acao, type ItemDecisao } from './DecidirItem'
 import {
-  ROTA, T, botao, brl, dataBr, mesAno, num3, rotuloDecisao, selo, textoErro, tom, un6,
+  ROTA, T, botao, brl, composicaoContrato, dataBr, mesAno, num3, partesImovelDinheiro, rotuloDecisao, selo, textoErro, tom, un6,
   type Ficha, type FichaAba, type FichaLinha,
 } from './comum'
 
-type Props = { permutaId: string; aoVoltar: () => void; aoLancamentos: (id: string) => void; recarregar: number; aoMudou: () => void }
+type Props = { permutaId: string; aoVoltar: () => void; aoLancamentos: (id: string) => void; recarregar: number; aoMudou: () => void; aoAbrirIndices?: () => void }
 
-export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, aoMudou }: Props) {
+export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, aoMudou, aoAbrirIndices }: Props) {
   const [ficha, setFicha] = useState<Ficha | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [aba, setAba] = useState('contrato')
@@ -52,8 +52,20 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
   useEffect(() => { void carregar() }, [carregar, recarregar])
 
   const u = ficha?.unidade
-  const abas = ficha?.abas ?? []
-  const linhas = useMemo(() => ficha?.linhas ?? [], [ficha])
+  // contrato com parte em dinheiro: as parcelas do principal vão para a aba "Parcelas em dinheiro", separadas do saldo do imóvel
+  const temDinheiro = Number(u?.valor_dinheiro) > 0.005
+  const linhas = useMemo(() => (ficha?.linhas ?? []).map(l => (
+    temDinheiro && l.aba === 'contrato' && l.tipo === 'parcela' ? { ...l, aba: ABA_DINHEIRO } : l)), [ficha, temDinheiro])
+  const abas = useMemo<FichaAba[]>(() => {
+    const base = ficha?.abas ?? []
+    if (!temDinheiro || !u) return base
+    const din: FichaAba = { chave: ABA_DINHEIRO, titulo: 'Parcelas em dinheiro', tipo: 'fixo', valor: Number(u.valor_dinheiro), unidades: null,
+      pago: Number(u.dinheiro_recebido ?? 0), saldo: Math.max(0, Number(u.valor_dinheiro) - Number(u.dinheiro_recebido ?? 0)),
+      quitado: Number(u.valor_dinheiro) - Number(u.dinheiro_recebido ?? 0) <= 0.005, descricao: composicaoContrato(u).split(' · ').pop() ?? null,
+      data_base: null, indice: null }
+    const [contrato, ...resto] = base
+    return contrato ? [{ ...contrato, titulo: 'Contrato · imóvel' }, din, ...resto] : [din, ...resto]
+  }, [ficha, temDinheiro, u])
   const abaAtual = abas.find(a => a.chave === aba) ?? abas[0]
   const linhasAba = linhas.filter(l => l.aba === (abaAtual?.chave ?? 'contrato'))
   const pode = !!ficha?.pode_financeiro
@@ -104,7 +116,7 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
         </span>
       </div>
 
-      <Cabecalho ficha={ficha} />
+      <Cabecalho ficha={ficha} aoAbrirIndices={aoAbrirIndices} />
 
       {aviso && <div role="status" data-nao-imprimir style={{ ...selo(T.verde), fontSize: T.fsSm, padding: `${T.s2} ${T.s3}`, borderRadius: T.raioCartao, marginBottom: T.s4, display: 'flex' }}><CircleCheck size={16} aria-hidden />{aviso}</div>}
 
@@ -173,6 +185,8 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
   )
 }
 
+const ABA_DINHEIRO = 'dinheiro'
+
 const CSS_IMPRESSAO = `
 [data-so-impressao] { display: none; }
 @media print {
@@ -184,7 +198,7 @@ const CSS_IMPRESSAO = `
   @page { size: A4; margin: 14mm; }
 }`
 
-function Cabecalho({ ficha, grande }: { ficha: Ficha; grande?: boolean }) {
+function Cabecalho({ ficha, grande, aoAbrirIndices }: { ficha: Ficha; grande?: boolean; aoAbrirIndices?: () => void }) {
   const u = ficha.unidade!
   const indexado = u.indice != null && u.contrato_unidades != null
   return (
@@ -211,10 +225,45 @@ function Cabecalho({ ficha, grande }: { ficha: Ficha; grande?: boolean }) {
           <AjudaCampo chave="ge.permutas.painel.cotacao" rota={ROTA} />
         </div>
       )}
+      {u.indice_base_falta && u.data_base && (
+        <div role="alert" data-testid="permutas-ficha-falta-indice" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: T.s2, fontSize: T.fsSm, color: T.texto, background: tom(T.amarelo, 14), border: `1px solid ${tom(T.amarelo, 60)}`, borderRadius: T.raioBotao, padding: `${T.s2} ${T.s3}`, marginBottom: T.s4 }}>
+          <AlertTriangle size={16} aria-hidden style={{ color: T.amarelo, flexShrink: 0 }} />
+          <span style={{ flex: '1 1 240px', minWidth: 0 }}>
+            <strong>Falta o {u.indice} de {mesAno(u.data_base)}</strong>: lance em Índices para o reajuste sair certo.
+            <span style={{ color: T.suave }}> Por enquanto a base usa {mesAno(u.indice_base_competencia)} ({num3(u.cotacao_base)}), e os valores são provisórios.</span>
+          </span>
+          {aoAbrirIndices && !grande && (
+            <span data-nao-imprimir style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <button type="button" onClick={aoAbrirIndices} style={botao()}>Lançar em Índices</button>
+              <AjudaCampo chave="ge.permutas.indice.falta_base" rota={ROTA} testid="falta-indice-ficha" />
+            </span>
+          )}
+        </div>
+      )}
+      {Number(u.valor_dinheiro) > 0.005 && (
+        <dl data-testid="permutas-ficha-composicao" style={{ display: 'flex', flexWrap: 'wrap', gap: `${T.s1} ${T.s5}`, margin: `0 0 ${T.s3}`, fontSize: T.fsSm, color: T.texto }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: T.s1 }}>
+            <dt style={{ color: T.suave }}>Contrato</dt>
+            <dd style={{ margin: 0 }}><strong>{brl(u.valor_contrato_total)}</strong> · {composicaoContrato(u)}</dd>
+            <AjudaCampo chave="ge.permutas.ficha.contrato_total" rota={ROTA} testid="composicao-contrato" />
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: T.s1 }}>
+            <dt style={{ color: T.suave }}>Saldo hoje</dt>
+            <dd style={{ margin: 0 }}><strong>{brl(u.saldo_total)}</strong> · {partesImovelDinheiro(u.saldo_imovel, u.saldo_dinheiro)}{indexado ? ` (imóvel = ${un6(u.saldo_unidades)} ${u.indice})` : ''}</dd>
+            <AjudaCampo chave="ge.permutas.painel.saldo" rota={ROTA} testid="composicao-saldo" />
+          </div>
+        </dl>
+      )}
       <FaixaKpi itens={[
-        { rotulo: 'Contrato', ajudaChave: 'hub.permutas.valor_permuta', valor: brl(u.contrato_base_rs), apoio: indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$' },
-        { rotulo: 'Pago', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
-        { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.saldo_unidades', valor: brl(u.saldo_rs), apoio: indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined },
+        ...(Number(u.valor_dinheiro) > 0.005 ? [
+          { rotulo: 'Contrato', ajudaChave: 'ge.permutas.ficha.contrato_total', valor: brl(u.valor_contrato_total), apoio: composicaoContrato(u) },
+          { rotulo: 'Pago do imóvel', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
+          { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.painel.saldo', valor: brl(u.saldo_total), apoio: partesImovelDinheiro(u.saldo_imovel, u.saldo_dinheiro) },
+        ] : [
+          { rotulo: 'Contrato', ajudaChave: 'hub.permutas.valor_permuta', valor: brl(u.contrato_base_rs), apoio: indexado ? `${un6(u.contrato_unidades)} ${u.indice}` : 'em R$' },
+          { rotulo: 'Pago', ajudaChave: 'ge.permutas.painel.recebido', valor: brl(u.pago_rs), apoio: indexado ? `${un6(u.pago_unidades)} ${u.indice} · ${Number(u.pct_pago).toLocaleString('pt-BR')}%` : `${Number(u.pct_pago).toLocaleString('pt-BR')}%` },
+          { rotulo: 'Saldo hoje', ajudaChave: 'ge.permutas.saldo_unidades', valor: brl(u.saldo_rs), apoio: indexado ? `${un6(u.saldo_unidades)} ${u.indice}` : undefined },
+        ]),
         ...(u.aditivos ? [{ rotulo: 'Aditivos', ajudaChave: 'ge.permutas.aditivo_valor', valor: brl(u.aditivos_fixos_rs), apoio: u.aditivos_fixos_saldo > 0.005 ? `saldo ${brl(u.aditivos_fixos_saldo)}` : 'quitados' }] : []),
         ...(u.data_prevista_chaves ? [{ rotulo: 'Chaves', ajudaChave: 'ge.permutas.painel.chaves', valor: dataBr(u.data_prevista_chaves), apoio: u.dias_para_chaves != null ? (u.dias_para_chaves >= 0 ? `faltam ${u.dias_para_chaves} dias` : `há ${-u.dias_para_chaves} dias`) : undefined }] : []),
       ]} />

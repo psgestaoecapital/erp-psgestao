@@ -6,7 +6,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
-  numeroBR, dataISO, mesISO, recorrencia, extrairJson, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio,
+  numeroBR, dataISO, mesISO, recorrencia, rotuloRecorrencia, partesRecorrencia, codigoRecorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio,
   diffAditivo, custoUsd, VERSAO_LEITURA, type PayloadAplicar,
 } from '../../src/lib/permutas/leituraContrato'
 import { LEITURA_DEMO, SHA256_CONTRATO_DEMO } from '../../src/lib/permutas/leituraDemo'
@@ -26,6 +26,9 @@ ok(dataISO('31/02/2027') === null, 'dataISO: 31/02 não existe → null')
 ok(dataISO('dez/2029') === '2029-12-31', 'dataISO: "dez/2029" → último dia do mês')
 ok(mesISO('novembro/2026') === '2026-11-01', 'mesISO: novembro/2026 → 2026-11-01')
 ok(recorrencia('todo dia 25') === 'mensal:25' && recorrencia(null) === null, 'recorrência: "todo dia 25" → mensal:25')
+ok(rotuloRecorrencia('mensal:25') === 'Todo mês, dia 25' && rotuloRecorrencia(null) === 'Uma vez' && rotuloRecorrencia('semanal:1') === 'Toda semana, segunda' && rotuloRecorrencia('anual:03-15') === 'Todo ano, 15 de mar', 'recorrência: rótulo em português (nunca o código)')
+ok(codigoRecorrencia('mensal', 5, null) === 'mensal:5' && codigoRecorrencia('anual', 15, 3) === 'anual:03-15' && codigoRecorrencia('uma_vez', 5, null) === null && codigoRecorrencia('mensal', null, null) === null, 'recorrência: seletor → código válido')
+ok(JSON.stringify(partesRecorrencia('anual:03-15')) === JSON.stringify({ tipo: 'anual', dia: 15, mes: 3 }) && partesRecorrencia('lixo').tipo === 'uma_vez', 'recorrência: código → partes do seletor')
 ok((extrairJson('```json\n{"a":1}\n```') as { a: number }).a === 1, 'extrairJson: tira a cerca ```json')
 ok((extrairJson('Segue: {"a":2} fim') as { a: number }).a === 2, 'extrairJson: acha o objeto no meio do texto')
 
@@ -111,6 +114,30 @@ ok(rota.includes('registrarFalhaIA') && rota.includes("'erro'"), 'rota: falha gr
 ok(rota.includes('createSignedUrl(') && !rota.includes('SERVICE_ROLE'), 'rota: sessão do usuário + signed URL (sem chave de serviço)')
 ok((rota.match(/erro\('[a-z_]+', '[^']{10,}', '[^']{10,}'/g) || []).length >= 8, 'rota: erros com POR QUÊ + O QUE FAZER')
 ok(!/window\.alert/.test(rota), 'rota: sem window.alert')
+
+// ── hotfix 03/12: contrato real cortado em 16.000 tokens ──
+const serie = expandirSeries([{ quantidade: 10, tipo: 'mensal', primeiro_vencimento: '2027-02-10', dia: 10, intervalo_meses: 1, valor_dinheiro: 60000, numero_inicial: 1, total_parcelas: 10 }])
+ok(serie.length === 10 && serie[0].vencimento === '2027-02-10' && serie[9].vencimento === '2027-11-10' && serie[9].numero === 10 && serie.every((p) => p.valor_dinheiro === 60000 && p.total_parcelas === 10), 'série: "10 mensais de 60.000, dia 10" vira 10 parcelas de 02/2027 a 11/2027')
+const s31 = expandirSeries([{ quantidade: 3, tipo: 'mensal', primeiro_vencimento: '2027-01-31', dia: 31, valor_dinheiro: 1 }])
+ok(s31.map((p) => p.vencimento).join(',') === '2027-01-31,2027-02-28,2027-03-31', 'série: dia 31 em mês curto cai no último dia do mês')
+ok(expandirSeries([{ quantidade: 5, primeiro_vencimento: null }]).length === 0 && expandirSeries([{ quantidade: 100000, primeiro_vencimento: '2027-01-01' }]).length === 600, 'série: sem data não expande; teto de 600 parcelas')
+const misto = normalizarLeitura({ series_parcelas: [{ quantidade: 2, tipo: 'mensal', primeiro_vencimento: '2027-03-10', valor_dinheiro: 5 }], parcelas: [{ numero: 1, tipo: 'entrada', vencimento: '2027-01-10', valor_dinheiro: 9 }] })
+ok(misto.parcelas.length === 3 && misto.parcelas[0].tipo === 'entrada' && misto.parcelas[2].vencimento === '2027-04-10', 'normalizar: parcelas avulsas + série expandida, em ordem de vencimento')
+const jp = normalizarLeitura(juntarPartes(
+  { valores: { total: { valor: 10 }, parte_dinheiro: { valor: { valor: 10 } } }, alertas: [{ severidade: 'info', descricao: 'A' }], parcelas: [] },
+  { series_parcelas: [{ quantidade: 2, primeiro_vencimento: '2027-01-05', valor_dinheiro: 5 }], obrigacoes: [{ lado: 'nossa', tipo: 'medicao', descricao: 'medir' }], alertas: [{ severidade: 'info', descricao: 'A' }, { severidade: 'atencao', descricao: 'B' }] }))
+ok(jp.valores.total.valor === 10 && jp.parcelas.length === 2 && jp.obrigacoes.length === 1 && jp.alertas.filter((a) => a.descricao === 'A').length === 1 && jp.alertas.some((a) => a.descricao === 'B') && !jp.alertas.some((a) => /parcelas em dinheiro somam/.test(a.descricao)), 'duas partes: junta contrato (parte 1) + parcelas/obrigações (parte 2), confere a soma no contrato inteiro, alertas sem repetir')
+const ev = lerEventosStream([
+  'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1}}}',
+  'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"{\\"a\\":"}}', 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"1}"}}',
+  'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":24000}}'], { texto: '', stop: null, entrada: 0, saida: 0 })
+ok(ev.texto === '{"a":1}' && ev.stop === 'max_tokens' && ev.entrada === 1000 && ev.saida === 24000, 'streaming: junta o texto, lê o motivo de parada e o uso (custo mesmo quando corta)')
+ok(rota.includes('stream: true') && /MAX_TOKENS_SAIDA = 24000/.test(rota), 'rota: streaming e até 24.000 tokens por chamada')
+ok(rota.includes("proxima: 'parte1'") && rota.includes("proxima: 'parte2'") && rota.includes('juntarPartes('), 'rota: contrato que corta segue sozinho para a leitura em duas partes')
+ok(rota.includes('O contrato é longo demais para ler de uma vez.') && !/cortad[ao][^\n]*Tente de novo/i.test(rota), 'rota: corte explica o motivo (não manda só "tente de novo")')
+ok(rota.includes('custoReal: custo') && rota.includes('custo: custoAcum'), 'rota: o gasto da leitura cortada é registrado')
+const prompt = readFileSync('src/lib/permutas/promptLeituraContrato.ts', 'utf8')
+ok(prompt.includes('series_parcelas') && prompt.includes('MÁXIMO 25 palavras') && prompt.includes('PARTE 2 DE 2'), 'prompt: saída compacta (séries), citação curta e as duas partes')
 
 console.log(falhas ? `\n${falhas} falha(s) — leitor de contrato de permuta` : '\nleitor de contrato de permuta: tudo ok')
 process.exit(falhas ? 1 : 0)

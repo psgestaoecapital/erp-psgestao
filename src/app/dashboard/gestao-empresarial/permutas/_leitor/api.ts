@@ -43,20 +43,46 @@ export async function enviarArquivo(companyId: string, f: File, tipo: string, op
   return { ok: true, documentoId: r.documento_id }
 }
 
-export type Lido = { ok: true; demo: boolean; aviso?: string; leitura: PermutaLeituraV1; modelo: string; custo_usd: number } | { ok: false; mensagem: string }
+export type Lido = { ok: true; demo: boolean; aviso?: string; leitura: PermutaLeituraV1; modelo: string; custo_usd: number; segundos?: number; partes?: number } | { ok: false; mensagem: string }
 
-export async function lerContrato(companyId: string, documentoId: string, anexosIds: string[] = []): Promise<Lido> {
+/**
+ * Lê o contrato. Contrato longo (ou que não coube numa leitura só) é lido em DUAS partes, uma chamada para cada,
+ * sem a pessoa fazer nada: a rota devolve `proxima` e esta função segue. `aoProgresso` atualiza o texto da tela.
+ */
+export async function lerContrato(companyId: string, documentoId: string, anexosIds: string[] = [], aoProgresso?: (msg: string) => void): Promise<Lido> {
   const { data: s } = await supabase.auth.getSession()
   const token = s.session?.access_token
   if (!token) return { ok: false, mensagem: 'Sua sessão expirou. Entre de novo no sistema e tente outra vez.' }
-  try {
-    const r = await fetch('/api/permutas/ler-contrato', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ companyId, documentoId, anexosIds }) })
-    const j = await r.json().catch(() => null)
-    if (!j?.ok) return { ok: false, mensagem: msgErro(j, 'A leitura não respondeu. Tente de novo em alguns minutos; o arquivo ficou guardado.') }
-    return j as Lido
-  } catch {
-    return { ok: false, mensagem: 'A leitura não respondeu (internet ou serviço). Tente de novo; o arquivo ficou guardado.' }
+  let etapa: 'auto' | 'parte1' | 'parte2' = 'auto'
+  let parte1: unknown = null
+  let custo = 0, segundos = 0, partes = 1
+  for (let volta = 0; volta < 3; volta++) {
+    let j: Record<string, unknown> | null
+    try {
+      const r = await fetch('/api/permutas/ler-contrato', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ companyId, documentoId, anexosIds, etapa, parte1, custoAnterior: custo }),
+      })
+      j = await r.json().catch(() => null)
+    } catch {
+      return { ok: false, mensagem: 'A leitura não respondeu (internet ou serviço). Clique em "Ler de novo"; o arquivo ficou guardado.' }
+    }
+    if (typeof j?.custo_usd === 'number') custo = j.custo_usd
+    if (typeof j?.segundos === 'number') segundos += j.segundos
+    if (j?.ok) return { ...(j as unknown as Extract<Lido, { ok: true }>), custo_usd: custo, segundos, partes }
+    if (j?.proxima === 'parte1') {
+      partes = 2; etapa = 'parte1'
+      aoProgresso?.('O contrato é longo demais para ler de uma vez. Lendo em duas partes: parte 1 de 2 (valores, prazos e condições)…')
+      continue
+    }
+    if (j?.proxima === 'parte2') {
+      partes = 2; etapa = 'parte2'; parte1 = j.parte1
+      aoProgresso?.('Parte 1 lida. Lendo a parte 2 de 2 (parcelas e obrigações)…')
+      continue
+    }
+    return { ok: false, mensagem: msgErro(j as Parameters<typeof msgErro>[0], 'A leitura não respondeu. Clique em "Ler de novo" em alguns minutos; o arquivo ficou guardado.') }
   }
+  return { ok: false, mensagem: 'A leitura não terminou. Clique em "Ler de novo"; o arquivo ficou guardado.' }
 }
 
 export async function aplicarLeitura(documentoId: string, payload: PayloadAplicar) {

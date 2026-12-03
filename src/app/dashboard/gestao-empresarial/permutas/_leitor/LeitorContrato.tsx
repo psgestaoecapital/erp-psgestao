@@ -18,8 +18,10 @@ type Etapa = 'enviar' | 'lendo' | 'painel' | 'previa' | 'pronto'
 const ROT_TIPO: Record<string, string> = { contrato: 'Contrato', aditivo: 'Aditivo', orcamento_anexo: 'Orçamento / anexo', notificacao: 'Notificação', fichario: 'Fichário', outro: 'Outro' }
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPermuta }: {
+export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPermuta, onCriou }: {
   empresas: Empresa[]; empresaInicial: string; onFechar: () => void; onAbrirPermuta: (permutaId: string) => void
+  /** chamado assim que a permuta é criada, para a tela de trás recarregar já (antes de fechar o painel) */
+  onCriou?: (permutaId: string) => void
 }) {
   const [empresa, setEmpresa] = useState(empresaInicial || empresas[0]?.id || '')
   const [itens, setItens] = useState<Item[]>([])
@@ -28,6 +30,7 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
   const [arrastando, setArrastando] = useState(false)
   const [doc, setDoc] = useState<{ id: string; anexos: string[] } | null>(null)
   const [lido, setLido] = useState<{ leitura: PermutaLeituraV1; demo: boolean } | null>(null)
+  const [progresso, setProgresso] = useState<string | null>(null)   // leitura em duas partes: o que está lendo agora
   const [feito, setFeito] = useState<{ permutaId: string; financeiroPendente: number; criados: Record<string, number> } | null>(null)
   const inp = useRef<HTMLInputElement>(null)
 
@@ -75,7 +78,8 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
     }
     if (!principal) return
     setDoc({ id: principal, anexos }); setEtapa('lendo')
-    const l = await lerContrato(empresa, principal, anexos)
+    setProgresso(null)
+    const l = await lerContrato(empresa, principal, anexos, setProgresso)
     if (!l.ok) { setErro(l.mensagem); setEtapa('enviar'); return }
     setLido({ leitura: l.leitura, demo: l.demo }); setEtapa('painel')
   }
@@ -140,7 +144,8 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
       {etapa === 'lendo' && (
         <div style={{ display: 'grid', gap: T.s3 }} aria-live="polite">
           <strong style={{ fontSize: T.md, color: T.texto, display: 'inline-flex', alignItems: 'center' }}>Lendo o contrato…<AjudaCampo chave="ge.permutas.leitor.status" rota={ROTA} /></strong>
-          <span style={{ fontSize: T.sm, color: T.suave }}>Leva de 30 segundos a 2 minutos. Pode continuar aqui; nada é gravado na permuta antes de você conferir.</span>
+          {progresso && <span data-testid="permutas-leitor-progresso" style={{ fontSize: T.sm, color: T.texto, fontWeight: 600 }}>{progresso}</span>}
+          <span style={{ fontSize: T.sm, color: T.suave }}>{progresso ? 'Contrato longo: cada parte leva até 4 minutos.' : 'Leva de 30 segundos a 3 minutos.'} Pode continuar aqui; nada é gravado na permuta antes de você conferir.</span>
           <Esqueleto linhas={8} />
         </div>
       )}
@@ -161,7 +166,7 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
 
       {etapa === 'previa' && lido && doc && (
         <PreviaAplicar documentoId={doc.id} leitura={lido.leitura} payloadInicial={leituraParaPayload(lido.leitura)}
-          onVoltar={() => setEtapa('painel')} onAplicado={(r) => { setFeito(r); setEtapa('pronto') }} />
+          onVoltar={() => setEtapa('painel')} onAplicado={(r) => { setFeito(r); setEtapa('pronto'); onCriou?.(r.permutaId) }} />
       )}
 
       {etapa === 'pronto' && feito && (

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import * as XLSX from 'xlsx'
+import { PDFDocument } from 'pdf-lib'
 import { aiGuardedCall } from '@/lib/ai/aiGuardedCall'
 import { modeloPara, registrarFalhaIA } from '@/lib/aiModel'
-import { custoUsd, extrairJson, normalizarLeitura, type PermutaLeituraV1 } from '@/lib/permutas/leituraContrato'
-import { ESQUELETO_LEITURA, PROMPT_SISTEMA_LEITURA, montarInstrucaoUsuario } from '@/lib/permutas/promptLeituraContrato'
+import { custoUsd, extrairJson, juntarPartes, lerEventosStream, normalizarLeitura, type PermutaLeituraV1 } from '@/lib/permutas/leituraContrato'
+import { ESQUELETO_LEITURA, PROMPT_SISTEMA_LEITURA, montarInstrucaoUsuario, type EtapaLeitura } from '@/lib/permutas/promptLeituraContrato'
 import { LEITURA_DEMO, SHA256_CONTRATO_DEMO } from '@/lib/permutas/leituraDemo'
 
 // GE · Permutas · LEITOR DE CONTRATO COM IA (PR-B).
@@ -25,8 +26,11 @@ const FEATURE = 'ia_permuta_contrato'
 const ENDPOINT = '/api/permutas/ler-contrato'
 const MAX_BYTES_TOTAL = 22 * 1024 * 1024        // base64 (×4/3) cabe no limite de 32 MB por pedido
 const MAX_ARQUIVOS = 8
-const MAX_TOKENS_SAIDA = 16000
-const TEMPO_LIMITE_MS = 270_000
+// Hotfix 03/12 (contrato real cortado em 16.000 tokens, ~148 s): saída compacta + streaming + até 24.000 tokens por
+// chamada; contrato longo (ou que cortou) é lido em DUAS partes, cada uma numa chamada própria dentro dos 300 s da função.
+const MAX_TOKENS_SAIDA = 24000
+const TEMPO_LIMITE_MS = 280_000
+const PAGINAS_DUAS_PARTES = 15     // acima disto o contrato já começa pela leitura em duas partes
 const IMAGENS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const PLANILHAS = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv']
 
@@ -79,12 +83,16 @@ export async function POST(req: NextRequest) {
   const auth = req.headers.get('authorization') || ''
   if (!url || !anon || !auth.startsWith('Bearer ')) return erro('nao_autenticado', 'Sua sessão não foi reconhecida.', 'Entre de novo no sistema e tente outra vez.', 401)
 
-  let body: { companyId?: string; documentoId?: string; anexosIds?: string[] }
+  let body: { companyId?: string; documentoId?: string; anexosIds?: string[]; etapa?: EtapaLeitura | 'auto'; parte1?: unknown; custoAnterior?: number }
   try { body = await req.json() } catch { return erro('pedido_invalido', 'O pedido chegou incompleto.', 'Recarregue a página e tente de novo.') }
   const companyId = body?.companyId
   const documentoId = body?.documentoId
   const anexosIds = Array.isArray(body?.anexosIds) ? body.anexosIds.filter((x) => typeof x === 'string').slice(0, MAX_ARQUIVOS - 1) : []
   if (!companyId || !documentoId) return erro('pedido_invalido', 'Faltou dizer qual empresa e qual documento ler.', 'Recarregue a página e envie o contrato de novo.')
+  const etapaPedida = body?.etapa === 'unica' || body?.etapa === 'parte1' || body?.etapa === 'parte2' ? body.etapa : 'auto'
+  if (etapaPedida === 'parte2' && !body?.parte1) return erro('pedido_invalido', 'A segunda parte da leitura chegou sem a primeira.', 'Clique em "Ler de novo" para recomeçar a leitura.')
+  // custo já gasto nas chamadas anteriores desta mesma leitura (só para somar no documento; teto de sanidade)
+  const custoAnterior = Math.min(10, Math.max(0, Number(body?.custoAnterior) || 0))
 
   // sessão do usuário → RLS por empresa: só enxerga documento da própria empresa
   const sb = createClient(url, anon, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } })
@@ -113,6 +121,7 @@ export async function POST(req: NextRequest) {
 
   // baixa cada arquivo (signed URL curta) → bloco; nunca passa URL ao modelo
   const blocos: Record<string, unknown>[] = []
+  let paginas = 0
   for (const d of docs) {
     const { data: signed } = await sb.storage.from(BUCKET).createSignedUrl(d.storage_path, 120)
     if (!signed?.signedUrl) return erro('arquivo_sumiu', `Não encontramos o arquivo "${d.nome_arquivo}" no armazenamento.`, 'Envie o arquivo de novo.', 404)
@@ -126,6 +135,9 @@ export async function POST(req: NextRequest) {
       return erro('download_falhou', `Não conseguimos abrir o arquivo "${d.nome_arquivo}".`, 'Tente de novo em alguns segundos; se repetir, envie o arquivo outra vez.', 502)
     }
     const { bloco, recusa } = blocoDoArquivo(d, bytes, mimeBaixado)
+    if (bloco && (bloco.source as { media_type?: string })?.media_type === 'application/pdf') {
+      try { paginas += (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).getPageCount() } catch { paginas += Math.ceil(bytes.length / 100_000) }
+    }
     if (recusa) {
       await marcar(sb, principal.id, 'erro', { erro: `${recusa.porque} ${recusa.o_que_fazer}` })
       return NextResponse.json({ ...recusa, erro: `${recusa.porque} ${recusa.o_que_fazer}` }, { status: 415 })
@@ -137,48 +149,68 @@ export async function POST(req: NextRequest) {
   if (eLendo) return erro('nao_marcou', eLendo.porque || 'Não foi possível começar a leitura deste documento.', eLendo.o_que_fazer || 'Recarregue a página e tente de novo.', 409)
 
   const modelo = modeloPara('documento_longo')
-  // estimativa conservadora para o teto de custo: ~1.500 tokens/página (PDF ~100 KB/página) + saída máxima
-  const custoEstimado = Math.min(2, custoUsd(modelo, Math.max(20_000, Math.round(total / 70)), 8000))
-  const texto = `${montarInstrucaoUsuario(docs.length, !!principal.documento_principal_id || principal.tipo_doc === 'aditivo')}`
+  // contrato longo começa direto pela leitura em duas partes (cada parte numa chamada própria, dentro do tempo)
+  const etapa: EtapaLeitura = etapaPedida !== 'auto' ? etapaPedida : paginas > PAGINAS_DUAS_PARTES ? 'parte1' : 'unica'
+  // estimativa conservadora para o teto de custo: ~1.500 tokens/página (PDF ~100 KB/página) + saída esperada
+  const custoEstimado = Math.min(2, custoUsd(modelo, Math.max(20_000, Math.round(total / 70)), 12000))
+  const texto = montarInstrucaoUsuario(docs.length, !!principal.documento_principal_id || principal.tipo_doc === 'aditivo', etapa)
+  const inicio = Date.now()
 
+  type Saida = { leitura: PermutaLeituraV1 | null; bruto: unknown; custo: number; cortada: boolean }
   let guarded
   try {
-    guarded = await aiGuardedCall<{ leitura: PermutaLeituraV1; custo: number }>(sb, {
+    guarded = await aiGuardedCall<Saida>(sb, {
       origem: 'permuta_contrato', custoEstimado, companyId, feature: FEATURE,
       run: async () => {
         const ctrl = new AbortController()
         const t = setTimeout(() => ctrl.abort(), TEMPO_LIMITE_MS)
-        let res: Response
+        const acc = { texto: '', stop: null as string | null, entrada: 0, saida: 0 }
+        let tempoEsgotado = false
         try {
-          res = await fetch('https://api.anthropic.com/v1/messages', {
+          const res = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST', signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
             body: JSON.stringify({
-              model: modelo, max_tokens: MAX_TOKENS_SAIDA,
+              model: modelo, max_tokens: MAX_TOKENS_SAIDA, stream: true,
               system: `${PROMPT_SISTEMA_LEITURA}\n${ESQUELETO_LEITURA}`,
               messages: [{ role: 'user', content: [...blocos, { type: 'text', text: texto }] }],
             }),
           })
+          if (!res.ok || !res.body) { const e = new Error(`Claude ${res.status}`) as Error & { status?: number }; e.status = res.status; throw e }
+          // streaming: a resposta chega aos poucos (sem estourar o tempo de espera de uma resposta única)
+          const leitor = res.body.getReader()
+          const dec = new TextDecoder()
+          let resto = ''
+          for (;;) {
+            const { done, value } = await leitor.read()
+            if (done) break
+            resto += dec.decode(value, { stream: true })
+            const linhas = resto.split('\n')
+            resto = linhas.pop() ?? ''
+            lerEventosStream(linhas, acc)
+          }
+          if (resto) lerEventosStream([resto], acc)
+        } catch (e) {
+          if ((e as Error).name !== 'AbortError') throw e
+          tempoEsgotado = true     // passou do tempo no meio da resposta: trata como "longo demais" (o gasto é registrado)
         } finally { clearTimeout(t) }
-        if (!res.ok) { const e = new Error(`Claude ${res.status}`) as Error & { status?: number }; e.status = res.status; throw e }
-        const data = await res.json()
-        if (data?.stop_reason === 'max_tokens') throw new Error('resposta cortada (max_tokens)')
-        const saida: string = (data?.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('')
-        const u = data?.usage ?? {}
-        const custo = custoUsd(modelo, (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), u.output_tokens ?? 0)
-        const leitura = normalizarLeitura(extrairJson(saida))
-        return { result: { leitura, custo }, custoReal: custo }
+        if (acc.stop === 'erro') throw new Error('erro no streaming')
+        const custo = custoUsd(modelo, acc.entrada, acc.saida)
+        const cortada = tempoEsgotado || acc.stop === 'max_tokens'
+        const bruto = cortada ? null : extrairJson(acc.texto)
+        const leitura = bruto ? normalizarLeitura(bruto) : null
+        // o custo vai sempre para o controle de gasto, mesmo quando a resposta cortou
+        return { result: { leitura, bruto, custo, cortada }, custoReal: custo }
       },
     })
   } catch (e) {
     const err = e as Error & { status?: number }
-    const tempo = err.name === 'AbortError'
     // só o tipo do erro vai para o alarme — nunca o prompt nem o texto do contrato
-    await registrarFalhaIA({ endpoint: ENDPOINT, finalidade: 'documento_longo', modelo, status: err.status ?? null, erro: tempo ? 'timeout' : String(err.message).slice(0, 200), companyId })
-    const porque = tempo ? 'A leitura demorou mais que o limite (contrato muito longo ou serviço lento).' : 'A leitura automática falhou desta vez.'
-    const fazer = tempo ? 'Tente de novo; se repetir, envie só o contrato (sem anexos) e suba os anexos depois.' : 'Tente de novo em alguns minutos. O arquivo ficou guardado; não precisa enviar de novo.'
-    await marcar(sb, principal.id, 'erro', { modelo, erro: `${porque} ${fazer}` })
-    return erro(tempo ? 'tempo_esgotado' : 'falha_leitura', porque, fazer, 502)
+    await registrarFalhaIA({ endpoint: ENDPOINT, finalidade: 'documento_longo', modelo, status: err.status ?? null, erro: String(err.message).slice(0, 200), companyId })
+    const porque = 'A leitura automática falhou desta vez (o serviço de leitura não respondeu).'
+    const fazer = 'Clique em "Ler de novo" em alguns minutos. O arquivo ficou guardado; não precisa enviar de novo.'
+    await marcar(sb, principal.id, 'erro', { modelo, custo: custoAnterior || undefined, erro: `${porque} ${fazer}` })
+    return erro('falha_leitura', porque, fazer, 502)
   }
 
   if (guarded.desativado) {
@@ -195,10 +227,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, budget_pausado: true, codigo: 'limite_custo', porque, o_que_fazer: fazer, erro: `${porque} ${fazer}` })
   }
 
-  const { leitura, custo } = guarded.result
+  const segundos = Math.round((Date.now() - inicio) / 1000)
+  const custoAcum = Math.round((custoAnterior + guarded.result.custo) * 10000) / 10000
+  if (guarded.result.cortada || !guarded.result.leitura) {
+    if (etapa === 'unica') {
+      // não coube numa leitura só: a tela segue sozinha para a leitura em duas partes (o documento continua "lendo")
+      return NextResponse.json({ ok: false, codigo: 'longo_demais', proxima: 'parte1', custo_usd: custoAcum, segundos,
+        porque: 'O contrato é longo demais para ler de uma vez.', o_que_fazer: 'Vamos ler em duas partes, automaticamente.',
+        erro: 'O contrato é longo demais para ler de uma vez. Vamos ler em duas partes, automaticamente.' })
+    }
+    await registrarFalhaIA({ endpoint: ENDPOINT, finalidade: 'documento_longo', modelo, status: null, erro: `resposta cortada (${etapa})`, companyId })
+    const porque = `Mesmo em duas partes, a ${etapa === 'parte1' ? 'primeira' : 'segunda'} parte do contrato passou do tamanho que a leitura consegue devolver.`
+    const fazer = 'Envie só o contrato principal (sem anexos) e suba os anexos depois pela ficha, como "aditivo/anexo"; se for um PDF escaneado muito longo, divida-o em dois arquivos.'
+    await marcar(sb, principal.id, 'erro', { modelo, custo: custoAcum, erro: `${porque} ${fazer}` })
+    return NextResponse.json({ ok: false, codigo: 'longo_demais_partes', custo_usd: custoAcum, segundos, porque, o_que_fazer: fazer, erro: `${porque} ${fazer}` }, { status: 422 })
+  }
+  if (etapa === 'parte1') {
+    // primeira parte pronta: a tela pede a segunda, devolvendo esta para juntar (nada é gravado como "lido" ainda)
+    return NextResponse.json({ ok: false, codigo: 'parte1_pronta', proxima: 'parte2', parte1: guarded.result.bruto, custo_usd: custoAcum, segundos,
+      porque: 'Primeira parte lida.', o_que_fazer: 'Lendo as parcelas e as obrigações (parte 2 de 2).', erro: 'Primeira parte lida.' })
+  }
+  const leitura = etapa === 'parte2' ? normalizarLeitura(juntarPartes(body.parte1, guarded.result.bruto)) : guarded.result.leitura
+  const custo = custoAcum
   const { error: eLido } = await marcar(sb, principal.id, 'lido', { leitura, modelo, custo })
   if (eLido) return erro('nao_gravou', 'A leitura saiu, mas não conseguimos guardá-la no documento.', 'Tente ler de novo em alguns segundos.', 500)
   // anexos lidos junto ficam com a mesma leitura do principal (a prévia aplica tudo de uma vez)
   for (const d of docs.slice(1)) await marcar(sb, d.id, 'lido', { leitura, modelo, custo: 0 })
-  return NextResponse.json({ ok: true, demo: false, documentoId: principal.id, leitura, modelo, custo_usd: custo })
+  return NextResponse.json({ ok: true, demo: false, documentoId: principal.id, leitura, modelo, custo_usd: custo, segundos, etapa })
 }
