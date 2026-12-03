@@ -182,6 +182,36 @@ export function recorrencia(x: unknown): string | null {
   return null
 }
 
+const DIAS_SEMANA = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
+const MESES_ABREV = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+export type TipoRecorrencia = 'uma_vez' | 'mensal' | 'semanal' | 'anual'
+/** código guardado → partes para o seletor ("mensal:25" → { tipo: 'mensal', dia: 25 }) */
+export function partesRecorrencia(cod: string | null | undefined): { tipo: TipoRecorrencia; dia: number | null; mes: number | null } {
+  const s = String(cod ?? '').trim().toLowerCase()
+  if (!RE_RECORRENCIA.test(s)) return { tipo: 'uma_vez', dia: null, mes: null }
+  const [t, v] = s.split(':')
+  if (t === 'anual') { const [m, d] = v.split('-').map(Number); return { tipo: 'anual', dia: d, mes: m } }
+  return { tipo: t as TipoRecorrencia, dia: Number(v), mes: null }
+}
+/** partes do seletor → código guardado (null = uma vez / incompleto) */
+export function codigoRecorrencia(tipo: TipoRecorrencia, dia: number | null, mes: number | null): string | null {
+  const c = tipo === 'mensal' && dia ? `mensal:${dia}`
+    : tipo === 'semanal' && dia ? `semanal:${dia}`
+    : tipo === 'anual' && dia && mes ? `anual:${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+    : null
+  return c && RE_RECORRENCIA.test(c) ? c : null
+}
+/** código → texto em português ("mensal:25" → "Todo mês, dia 25"); sem código → "Uma vez" */
+export function rotuloRecorrencia(cod: string | null | undefined): string {
+  const p = partesRecorrencia(cod)
+  if (p.tipo === 'mensal') return `Todo mês, dia ${p.dia}`
+  if (p.tipo === 'semanal') return `Toda semana, ${DIAS_SEMANA[(p.dia ?? 1) - 1]}`
+  if (p.tipo === 'anual') return `Todo ano, ${p.dia} de ${MESES_ABREV[(p.mes ?? 1) - 1]}`
+  return 'Uma vez'
+}
+export const NOMES_DIA_SEMANA = DIAS_SEMANA
+export const NOMES_MES = MESES_ABREV
+
 /** Extrai o objeto JSON da resposta do modelo (tolera ```json … ``` e texto antes/depois). Inválido → null. */
 export function extrairJson(texto: string): unknown {
   const limpo = String(texto ?? '').replace(/```json|```/g, '').trim()
