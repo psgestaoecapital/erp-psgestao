@@ -107,6 +107,9 @@ export interface NFeBuilderInput {
   // #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), destinatário = consignante. Reusa o
   // montador da entrada (item do perfil), mas a nota é saída. Gated por emite_nfe_autorizada na rota.
   consignacaoRetorno?: DadosEntradaVeiculo
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0), destinatário = consignante. Mesmo
+  // montador do perfil; a nota é de entrada (remessa de consignação recebida do dono do veículo).
+  consignacaoEntrada?: DadosEntradaVeiculo
 }
 
 export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeRequest & { avisoCreditoSN?: string | null; creditoMesFaltante?: boolean }> {
@@ -157,6 +160,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
   let observacoesOrigem: string | undefined
   let veiculoMontado: ItemVeiculoMontado | undefined
   let entradaMontadoItem: NFeProdutoItem | undefined   // #9787 · item do veículo (entrada OU devolução ao consignante)
+  let entradaIbsCbsTotais: ItemVeiculoEntradaMontado['ibsCbsTotais']   // #6890 · totais IBS/CBS da entrada/devolução
   let tpNFEntrada0 = false                              // #9787 · true só na ENTRADA real (tpNF=0); devolução é saída (tpNF=1)
 
   if (input.pedidoId) {
@@ -325,7 +329,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }
     const montado = montarItemVeiculoEntrada(ev, ufEmitente, destinatario.endereco?.uf)
     input.onEntradaMontada?.(montado)
-    entradaMontadoItem = montado.item
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
     naturezaOp = montado.naturezaOperacao
     observacoesOrigem = montado.observacoes
     finalidade = 'normal'
@@ -347,10 +351,32 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     }
     const montado = montarItemVeiculoEntrada(cr, ufEmitente, destinatario.endereco?.uf)
     input.onEntradaMontada?.(montado)
-    entradaMontadoItem = montado.item
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
     naturezaOp = montado.naturezaOperacao
     observacoesOrigem = montado.observacoes
     finalidade = 'normal'
+  } else if (input.consignacaoEntrada) {
+    // FASE 2 · ENTRADA em consignação — ENTRADA (tpNF=0). Destinatário = consignante (dono do veículo); item/CFOP/
+    // CST/natureza do perfil (operação 'consignacao_entrada'). Mesmo montador da entrada; marca tpNF=0 (é entrada).
+    const ce = input.consignacaoEntrada
+    const r = ce.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(ce, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'normal'
+    tpNFEntrada0 = true   // entrada em consignação → tpNF=0
   } else if (input.manual) {
     destinatario = input.manual.destinatario
     // #131 (KGF) · 3º caminho: o modo manual (botão da OS, NFeCard, devolução, devolução-venda, remessa)
@@ -635,7 +661,8 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     },
     destinatario,
     itens: veiculoMontado ? [veiculoMontado.item] : (entradaMontadoItem ? [entradaMontadoItem] : itensNFe),
-    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais } : {}),
+    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais }
+      : (entradaMontadoItem?.ibsCbs && entradaIbsCbsTotais ? { ibsCbsTotais: entradaIbsCbsTotais } : {})),
     chaveReferenciada: input.manual?.chaveReferenciada,
     // #2876 (ajuste Jordana 20/10): a frase do Simples ("DOCUMENTO EMITIDO POR ME OU EPP…") sai em TODA nota de
     // emitente do Simples, com ou sem alíquota de crédito cadastrada (a NF-e nº 2 da FCR saiu sem nenhum texto e as

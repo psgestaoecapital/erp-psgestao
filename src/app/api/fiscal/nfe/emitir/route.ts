@@ -12,7 +12,7 @@ import { carregarEmitenteDanfe } from '@/lib/fiscal/danfeEmitente'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { guardarXmlNota } from '@/lib/fiscal/guardarXmlNota'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
-import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
+import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, carregarConsignacaoEntrada, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
 import { LIMITE_INF_CPL, excedeLimiteInfCpl, mensagemLimiteInfCpl, textoInformacoesComplementares } from '@/lib/fiscal/informacoesComplementares'
 
 export const dynamic = 'force-dynamic'
@@ -30,6 +30,8 @@ interface EmitirNFeBody {
   operacaoEntrada?: OperacaoEntrada
   // #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), gated por emite_nfe_autorizada.
   consignacaoRetornoVeiculoId?: string
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante.
+  consignacaoEntradaVeiculoId?: string
   // chamado #20 Fase 3 · NF-e de peça a partir da OS: vincula a nota à OS e guarda a justificativa
   // de divergência de valor NO registro (recuperável depois — §8.1 detalhe #1 do CEO).
   osId?: string
@@ -136,6 +138,12 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       retornoVeic = await carregarConsignacaoRetorno(body.companyId, body.consignacaoRetornoVeiculoId)
     }
 
+    // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0), destinatário = consignante.
+    let entradaConsigVeic: Awaited<ReturnType<typeof carregarConsignacaoEntrada>> | undefined
+    if (body.consignacaoEntradaVeiculoId) {
+      entradaConsigVeic = await carregarConsignacaoEntrada(body.companyId, body.consignacaoEntradaVeiculoId)
+    }
+
     const nfeReq = await buildNFeRequest({
       companyId: body.companyId,
       vendaVeiculo: vendaVeic,
@@ -143,6 +151,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       entradaVeiculo: entradaVeic,
       onEntradaMontada: (m) => { entradaMontado = m },
       consignacaoRetorno: retornoVeic,
+      consignacaoEntrada: entradaConsigVeic,
       erpReceberId: vendaVeic ? undefined : body.erpReceberId,
       pedidoId: body.pedidoId,
       osId: body.osId,
@@ -455,6 +464,65 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // permitir reenviar. A entrega continua exigindo status 'autorizada' (fn_veic_venda_entregar).
     if (registroId && vendaVeic) {
       await supabaseAdmin.from('veic_venda').update({ nfe_id: registroId }).eq('id', vendaVeic.vendaId).eq('company_id', body.companyId)
+    }
+
+    // #nfe-entrada-veiculo · liga a nota de ENTRADA (compra PF/PJ/troca) e a DEVOLUÇÃO ao consignante ao VEÍCULO pelo
+    // vínculo genérico origem_tipo/origem_id (a venda liga por veic_venda.nfe_id acima) — para a ficha do veículo
+    // listar a nota com status/ambiente/CFOP/natureza/DANFE/XML. Update leve pós-registro; nunca derruba a emissão.
+    if (registroId && body.entradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_entrada', origem_id: body.entradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada não vinculada', registroId, oErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_retorno', origem_id: body.consignacaoRetornoVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da devolução não vinculada', registroId, oErr.message)
+    }
+    // FASE 2 · origem da ENTRADA em consignação (para a ficha do veículo listar a nota).
+    if (registroId && body.consignacaoEntradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_entrada', origem_id: body.consignacaoEntradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada em consignação não vinculada', registroId, oErr.message)
+    }
+
+    // Revenda · FASE 1 (fundação) · a nota passa a pertencer a uma NEGOCIAÇÃO (o "negócio"). Best-effort,
+    // pós-registro, espelhando o vínculo de origem acima — NÃO toca o payload/retorno da SEFAZ. Compra
+    // (entrada) → tipo 'compra'; venda → tipo 'venda'. A RPC reutiliza o negócio aberto do veículo
+    // (idempotente em reemissão). Os tipos troca/consignacao/devolucao entram na FASE 2.
+    if (registroId && body.vendaVeiculoId) {
+      // FASE 2b · venda de CONSIGNADO vincula ao MESMO negócio da consignação (lado saída), chaveado pelo ID do
+      // VEÍCULO (igual à entrada/retorno). Venda normal segue como negócio 'venda' à parte (id da venda, Fase 1).
+      const ehConsignada = vendaVeic?.operacaoNome === 'consignacao_venda'
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId,
+        p_tipo: ehConsignada ? 'consignacao_venda' : 'venda',
+        p_veiculo_id: ehConsignada ? vendaVeic?.veiculo.id : body.vendaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da venda não vinculada', registroId, nErr.message)
+    }
+    if (registroId && body.entradaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'compra', p_veiculo_id: body.entradaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da compra não vinculada', registroId, nErr.message)
+    }
+    // FASE 2 · consignação: entrada e retorno pertencem à MESMA negociação tipo 'consignacao' (a RPC decide o lado
+    // e reutiliza o negócio aberto do veículo). Best-effort — NÃO toca o payload/retorno da SEFAZ.
+    if (registroId && body.consignacaoEntradaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'consignacao_entrada', p_veiculo_id: body.consignacaoEntradaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da consignação (entrada) não vinculada', registroId, nErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'consignacao_retorno', p_veiculo_id: body.consignacaoRetornoVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da consignação (retorno) não vinculada', registroId, nErr.message)
     }
 
     // chamado #20 Fase 3 · vincula a nota à OS e persiste a justificativa da divergência de valor
