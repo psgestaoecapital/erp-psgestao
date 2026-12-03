@@ -39,21 +39,34 @@ type Envio = { id: string; evento: string; titulo: string | null; texto: string 
 // leva você ao lugar de revisar/aprovar. A cobrança de aprovação parada é viva (fn_pm_cliente_parado, já
 // na main); os demais levam à tela real onde você conclui. Leitura pura; nenhum botão morto (RD-98).
 type CobrancaParada = { total_clientes: number; total_jobs: number; dias_min: number }
+// Rascunho do mês seguinte (fn_pm_planejamento_mes_seguinte, na main desde #7472): clientes com fee recorrente
+// ativo e os job(s) sugeridos repetindo a carga do mês atual. Leitura pura; o agente adianta e leva ao Planejamento.
+type PlanoMes = { clientes: number; jobs_sugeridos: number; mes_seguinte: { de: string; ate: string } }
 type AgenteKey = 'plano' | 'cobranca' | 'relatorio' | 'apontamento'
+const MESES_ABREV = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+// Rótulo de mês sem construir Date (evita o deslize de fuso de "2027-01-01" para dez/2026).
+const mesRotulo = (iso: string | null | undefined) => {
+  if (!iso) return 'o próximo mês'
+  const [y, m] = iso.split('-')
+  const i = Number(m) - 1
+  return (MESES_ABREV[i] ?? m) + '/' + y
+}
 const AGENTES_DEF: { key: AgenteKey; chave: string; icon: typeof CalendarRange; titulo: string; href: string; cta: string }[] = [
   { key: 'plano', chave: 'pm.bot.agente_plano_mes', icon: CalendarRange, titulo: 'Rascunho do planejamento do mês seguinte', href: '/dashboard/pm/planejamento', cta: 'Abrir o planejamento' },
   { key: 'cobranca', chave: 'pm.bot.agente_cobranca', icon: PhoneCall, titulo: 'Cobrança de aprovação parada', href: '/dashboard/pm/aprovacao', cta: 'Ver aprovações paradas' },
   { key: 'relatorio', chave: 'pm.bot.agente_relatorio', icon: FileText, titulo: 'Relatório mensal ao cliente', href: '/dashboard/pm/relatorio-documentos', cta: 'Abrir os relatórios' },
   { key: 'apontamento', chave: 'pm.bot.agente_apontamento', icon: ListChecks, titulo: 'Sugestão do apontamento do dia', href: '/dashboard/pm/meu-dia', cta: 'Revisar meu dia' },
 ]
-function resumoAgente(key: AgenteKey, cobranca: CobrancaParada | null, erro: boolean): { texto: string; aceso: boolean } {
+function resumoAgente(key: AgenteKey, cobranca: CobrancaParada | null, erro: boolean, plano: PlanoMes | null, planoErro: boolean): { texto: string; aceso: boolean } {
   switch (key) {
     case 'cobranca':
       if (erro) return { texto: 'Não foi possível verificar a cobrança agora. Toque em Atualizar para tentar de novo.', aceso: false }
       if (!cobranca || cobranca.total_jobs === 0) return { texto: `Nenhuma entrega parada esperando aprovação do cliente há ${cobranca?.dias_min ?? 3} dias ou mais.`, aceso: false }
       return { texto: `${cobranca.total_clientes} cliente(s) · ${cobranca.total_jobs} job(s) parado(s) há ${cobranca.dias_min} dia(s) ou mais — avalie cobrar ou acionar o cliente.`, aceso: true }
     case 'plano':
-      return { texto: 'A proposta automática do próximo mês está em preparação. Por enquanto, abra o planejamento para montar o mês seguinte.', aceso: false }
+      if (planoErro) return { texto: 'Não foi possível montar o rascunho do próximo mês agora. Toque em Atualizar para tentar de novo.', aceso: false }
+      if (!plano || plano.clientes === 0) return { texto: 'Nenhum cliente com fee recorrente ativo para planejar o próximo mês. Cadastre o fee do cliente e o agente propõe o mês.', aceso: false }
+      return { texto: `${plano.clientes} cliente(s) com fee · ${plano.jobs_sugeridos} job(s) sugerido(s) para ${mesRotulo(plano.mes_seguinte.de)}, repetindo a carga do mês atual. Revise e gere o mês no Planejamento.`, aceso: true }
     case 'relatorio':
       return { texto: 'O relatório mensal automático está em preparação. Por enquanto, abra os relatórios para montar o do mês.', aceso: false }
     case 'apontamento':
@@ -157,6 +170,24 @@ export default function BotSlackPage() {
     setCobranca({ total_clientes: d.total_clientes ?? 0, total_jobs: d.total_jobs ?? 0, dias_min: d.dias_min ?? 3 })
   }, [empresa])
 
+  // Rascunho do mês seguinte (tela 125 · req b287bdb1/3f32b65e): leitura de fn_pm_planejamento_mes_seguinte.
+  // Carrega à parte para que um erro aqui não derrube a configuração do bot — estado honesto na tela.
+  const [plano, setPlano] = useState<PlanoMes | null>(null)
+  const [planoErro, setPlanoErro] = useState(false)
+
+  const carregarPlano = useCallback(async () => {
+    if (!empresa) { setPlano(null); return }
+    setPlanoErro(false)
+    const r = await supabase.rpc('fn_pm_planejamento_mes_seguinte', { p_company_id: empresa })
+    const d = r.data as { ok?: boolean; totais?: { clientes?: number; jobs_sugeridos?: number }; mes_seguinte?: { de?: string; ate?: string } } | null
+    if (r.error || !d?.ok) { setPlanoErro(true); setPlano(null); return }
+    setPlano({
+      clientes: d.totais?.clientes ?? 0,
+      jobs_sugeridos: d.totais?.jobs_sugeridos ?? 0,
+      mes_seguinte: { de: d.mes_seguinte?.de ?? '', ate: d.mes_seguinte?.ate ?? '' },
+    })
+  }, [empresa])
+
   // Sinais dos agentes (tela 125 · req 89bbb968): leitura de fn_pm_agente_sinais. Carrega à parte para que
   // um erro aqui (ex.: função ainda não publicada) não derrube a configuração do bot — estado honesto na tela.
   const [sinais, setSinais] = useState<SinaisAgentes | null>(null)
@@ -195,6 +226,7 @@ export default function BotSlackPage() {
 
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => { void carregarCobranca() }, [carregarCobranca])
+  useEffect(() => { void carregarPlano() }, [carregarPlano])
   useEffect(() => { void carregarSinais() }, [carregarSinais])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
@@ -504,14 +536,14 @@ export default function BotSlackPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <UserCheck size={18} strokeWidth={1.75} aria-hidden style={{ color: ICONE }} />
           <div style={{ ...label, marginBottom: 0 }}>Agentes que pedem sua aprovação <AjudaCampo chave="pm.bot.agentes_aprovacao" rota={ROTA} /></div>
-          <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarCobranca()}>Atualizar</button>
+          <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => { void carregarCobranca(); void carregarPlano() }}>Atualizar</button>
         </div>
         <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
           Os agentes adiantam o trabalho sozinhos e só pedem que você revise e aprove. A decisão é sempre sua.
         </p>
         <div style={{ marginTop: 'var(--ps-space-3)' }}>
           {AGENTES_DEF.map((a) => {
-            const r = resumoAgente(a.key, cobranca, cobrancaErro)
+            const r = resumoAgente(a.key, cobranca, cobrancaErro, plano, planoErro)
             const Icone = a.icon
             const cor = r.aceso ? DESTAQUE : ICONE
             return (
@@ -530,6 +562,9 @@ export default function BotSlackPage() {
                 </span>
                 {a.key === 'cobranca' && r.aceso && cobranca && (
                   <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }}>{cobranca.total_jobs}</span>
+                )}
+                {a.key === 'plano' && r.aceso && plano && (
+                  <span style={{ fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }}>{plano.jobs_sugeridos}</span>
                 )}
               </div>
             )
