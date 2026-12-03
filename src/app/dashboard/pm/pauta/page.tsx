@@ -768,6 +768,9 @@ export default function PautaPage() {
             )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
+                // F10 (Eng. Chefe 02/12): o cabeçalho do modal lê `aberto.status`; sem isto ele seguia
+                // "Não iniciada" depois de "Começar produção" (o banco já estava em_producao). Espelha a nova situação.
+                setAberto((a) => (a && a.id === id ? { ...a, status } : a));
                 if (!userId) return;
                 const a = await lerCronometroAberto(userId);
                 const sug = sugestaoCronometro(status, id, a?.job_id ?? null);
