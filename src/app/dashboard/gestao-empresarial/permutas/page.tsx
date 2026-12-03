@@ -11,11 +11,12 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { LineChart, Plus, Wallet } from 'lucide-react'
+import { FileUp, LineChart, Plus, Wallet } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { PainelUnidades } from './_fichario/PainelUnidades'
 import { FichaUnidade } from './_fichario/FichaUnidade'
 import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
+import { ImportarFichario } from './_fichario/ImportarFichario'
 import { T, botao, brl as brlPainel, textoErro, type Painel, type Unidade } from './_fichario/comum'
 
 const ROTA = '/dashboard/gestao-empresarial/permutas'
@@ -61,6 +62,7 @@ export default function PermutasPage() {
   const [fichaId, setFichaId] = useState<string | null>(null)       // Permutas 2.0 (fatia 3b): ficha da unidade
   const [fichaVersao, setFichaVersao] = useState(0)
   const [fila, setFila] = useState(false)                             // Permutas 2.0 (fatia 3c): fila do financeiro
+  const [importar, setImportar] = useState(false)                     // Permutas 2.0 (fatia 3d): importar fichário
 
   // Permutas 2.0 (fatia 3a): uma leitura só — KPIs do grupo + cartão por unidade (fn_permuta_painel)
   const carregar = useCallback(async () => {
@@ -95,6 +97,7 @@ export default function PermutasPage() {
       </span>}
       acoesSecundarias={[
         { rotulo: 'Aguardando o financeiro', onClick: () => { setFichaId(null); setFila(true) }, icone: <Wallet size={16} aria-hidden /> },
+        { rotulo: 'Importar fichário', onClick: () => { setFichaId(null); setFila(false); setImportar(true) }, icone: <FileUp size={16} aria-hidden /> },
         { rotulo: 'Índices', onClick: () => setIndices(true), icone: <LineChart size={16} aria-hidden /> },
       ]}
     >
@@ -115,7 +118,10 @@ export default function PermutasPage() {
         </div>
       )}
 
-      {fila ? (
+      {importar ? (
+        <ImportarFichario empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+          aoVoltar={() => setImportar(false)} aoImportou={() => void carregar()} />
+      ) : fila ? (
         <FilaFinanceiro empresas={filtro === 'todas' || filtro === 'consolidado' ? empresasGrupo : empresasGrupo.filter(e => e.id === filtro)}
           aoVoltar={() => setFila(false)} aoAbrirUnidade={id => { setFila(false); setFichaId(id); window.scrollTo({ top: 0 }) }} aoMudou={() => void carregar()} />
       ) : fichaId ? (
