@@ -90,6 +90,18 @@ type ClienteMargem = {
   margem: number
   margem_pct: number
 }
+// Custo de horas apontadas SEM cliente (tela 114 · Z2 "custo não vinculado visível"): a margem por cliente só soma
+// horas com cliente preenchido; estas ficam de fora de toda margem. Lê fn_pm_rentab_horas_sem_cliente (#7469, aditiva,
+// só leitura, mesma guarda de margem). Estado vazio honesto até a RPC existir na base (a tela entra antes do banco).
+type SemCliente = {
+  ok: boolean
+  erro?: string
+  periodo?: { ini: string; fim: string }
+  custo_sem_cliente?: number
+  linhas?: number
+  horas?: number
+  pessoas?: number
+}
 type Resposta = {
   ok: boolean
   erro?: string
@@ -202,6 +214,9 @@ export default function RentabilidadePage() {
   const [rDados, setRDados] = useState<ReceitaEntrega | null>(null)
   const [rLoading, setRLoading] = useState(false)
   const [rErro, setRErro] = useState<string | null>(null)
+  // Custo de horas sem cliente — mesmo período dos clientes acima. Estado vazio honesto se a RPC ainda não existe.
+  const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
+
   // Sinal por fee (R3) — estado próprio: a RPC é do mês corrente, independente do período dos clientes acima.
   const [fees, setFees] = useState<FeeLinha[] | null>(null)
   const [feeErro, setFeeErro] = useState<string | null>(null)
@@ -251,6 +266,23 @@ export default function RentabilidadePage() {
   }, [empresa, mes])
 
   useEffect(() => { carregarReceita() }, [carregarReceita])
+
+  // Carrega o custo de horas sem cliente do período. Se a RPC ainda não existe na base (tela antes do banco),
+  // esconde a seção silenciosamente (estado vazio honesto) — ela aparece sozinha quando a função chega à main.
+  const carregarSemCliente = useCallback(async () => {
+    if (!empresa || !ini || !fim) { setSemCliente(null); return }
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_rentab_horas_sem_cliente', {
+        p_company_id: empresa, p_ini: ini, p_fim: fim,
+      })
+      if (error) { console.error('rentabilidade: RPC fn_pm_rentab_horas_sem_cliente indisponível', error); setSemCliente(null); return }
+      const r = data as SemCliente
+      setSemCliente(r?.ok ? r : null)
+    } catch (e: any) { console.error('rentabilidade: erro no custo sem cliente', e); setSemCliente(null) }
+  }, [empresa, ini, fim])
+
+  useEffect(() => { void carregarSemCliente() }, [carregarSemCliente])
+
   // Carrega o sinal por fee (mês corrente) e resolve o nome do cliente para exibição.
   const carregarFees = useCallback(async () => {
     if (!empresa) return
@@ -578,6 +610,40 @@ export default function RentabilidadePage() {
           </>
         )}
       </section>
+
+      {/* ---------- Custo de horas sem cliente (tela 114 · Z2 "custo não vinculado visível") ---------- */}
+      {semCliente?.ok && (
+        <div style={{ marginTop: 'var(--ps-space-6)' }}>
+          <div style={{ marginBottom: 'var(--ps-space-3)' }}>
+            <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)' }}>Custo de horas sem cliente</div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginTop: 2 }}>
+              Horas da equipe apontadas no período <strong>sem um cliente</strong>. Esse custo não entra em nenhuma margem
+              por cliente acima — é trabalho pago que fica fora da conta. Reduzir essas horas, ou ligá-las ao cliente certo
+              no apontamento, melhora a rentabilidade medida.
+            </div>
+          </div>
+          {(semCliente.linhas ?? 0) === 0 ? (
+            <EstadoVazio
+              titulo="Todas as horas do período têm cliente"
+              descricao="Nenhuma hora apontada ficou sem cliente neste período. Todo o custo das horas está refletido na margem por cliente acima."
+            />
+          ) : (
+            <FaixaKpi
+              itens={[
+                {
+                  rotulo: 'Custo fora da margem',
+                  valor: <span style={{ color: (semCliente.custo_sem_cliente ?? 0) > 0 ? VERMELHO : VERDE }}>{brl(semCliente.custo_sem_cliente ?? 0)}</span>,
+                  ajudaChave: 'pm.rentab.sem_cliente_custo',
+                },
+                { rotulo: 'Horas sem cliente', valor: `${(semCliente.horas ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} h`, ajudaChave: 'pm.rentab.sem_cliente_horas' },
+                { rotulo: 'Pessoas', valor: semCliente.pessoas ?? 0, ajudaChave: 'pm.rentab.sem_cliente_pessoas' },
+                { rotulo: 'Apontamentos', valor: semCliente.linhas ?? 0, ajudaChave: 'pm.rentab.sem_cliente_linhas' },
+              ]}
+            />
+          )}
+        </div>
+      )}
+
       {/* ---------- Sinal por fee (tela 114 · R3) ---------- */}
       <div style={{ marginTop: 'var(--ps-space-6)' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between', gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-3)' }}>
