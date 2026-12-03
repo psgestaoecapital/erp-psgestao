@@ -172,6 +172,13 @@ export function montarItemVeiculo(d: DadosVendaVeiculo, ufEmitente: string | und
   // #bug consignação · grupo ICMS estritamente pelo CST: redução/cBenef só na CST 20; CST não tributada (ex.:
   // consignacao_venda CST 41) sai só com o CST, mesmo com SC820019/redução sobrando no perfil.
   const icms = icmsVeiculoPorCst(cst, valor, aliq, op.reducaoBasePct, op.cbenef)
+  // Reforma / consignação (consignacao_venda · CST não-tributada 41 COM benefício no perfil V2 validado pela
+  // contabilidade): a SEFAZ passou a EXIGIR o cBenef quando o CST declara benefício — a venda do consignado era
+  // REJEITADA com "CST com beneficio fiscal e nao informado o codigo de beneficio fiscal". icmsVeiculoPorCst tira o
+  // cBenef das CSTs não-tributadas (regra pré-Reforma, mantida para as outras operações); na VENDA reanexa o cBenef
+  // do perfil quando houver um (honra o perfil INTEIRO). A entrada em consignação usa SC999999 (sem benefício) e
+  // segue sem cBenef pelo seu próprio montador — este reanexo é só da venda.
+  if (cst !== '20' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`CST ${cst || '(vazio)'} do perfil não é o 20 (redução de base) — ICMS não calculado aqui; confira com o contador.`)
 
   const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
@@ -316,7 +323,8 @@ export interface RemetenteEntrada {
 export interface DadosEntradaVeiculo {
   veiculoId: string
   // #9787 · 'compra_pf'|'compra_pj'|'troca_entrada' (entrada, tpNF=0) ou 'consignacao_retorno' (saída, tpNF=1).
-  operacao: OperacaoEntrada | 'consignacao_retorno'
+  // FASE 2 · 'consignacao_entrada' (entrada, tpNF=0 — remessa de consignação recebida do consignante).
+  operacao: OperacaoEntrada | 'consignacao_retorno' | 'consignacao_entrada'
   valor: number
   veiculo: DadosVendaVeiculo['veiculo']
   remetente: RemetenteEntrada
@@ -516,20 +524,28 @@ export async function carregarEntradaVeiculo(companyId: string, veiculoId: strin
   }
 }
 
-/** #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1). Reusa a estrutura da entrada, mas é saída.
- *  Destinatário = consignante (cadastro do veículo). VALOR = valor_aquisicao (devolução espelha a ENTRADA em
- *  consignação — decisão do CEO/Adriana: não é venda; se vazio, a tela pede preencher). CFOP/CST/natureza/PIS/COFINS
- *  vêm do perfil (operação 'consignacao_retorno'); a contadora confirma o CFOP específico e o valor. Gated. */
-export async function carregarConsignacaoRetorno(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+/** FASE 2 · consignação (ENTRADA + RETORNO) — motor comum. Destinatário = consignante (cadastro do veículo,
+ *  com endereço). CFOP/CST/natureza/PIS/COFINS/IBS-CBS vêm do perfil (operação 'consignacao_entrada' ou
+ *  'consignacao_retorno'). VALOR: entrada usa o combinado com o dono (consignante_valor_combinado) e cai para o
+ *  valor de aquisição; o retorno espelha a ENTRADA (valor de aquisição) e cai para o combinado (consignado não
+ *  tem custo de aquisição, #115). O item sai pelo montarItemVeiculoEntrada (CST 410 → IBS/CBS só CST+cClassTrib,
+ *  fix #7374). Entrada é tpNF=0 (remessa recebida) e retorno tpNF=1 (saída) — o builder decide pela operação. */
+async function carregarConsignacaoVeiculo(
+  companyId: string, veiculoId: string, operacao: 'consignacao_entrada' | 'consignacao_retorno',
+): Promise<DadosEntradaVeiculo> {
   const avisos: string[] = []
   const { data: ve } = await supabaseAdmin
     .from('veic_veiculo')
-    .select('id, chassi, placa, renavam, marca, modelo, versao, ano_fabricacao, ano_modelo, cor, combustivel, potencia_cv, cilindradas, lugares, km_atual, ncm, valor_aquisicao, origem, consignante_nome, consignante_documento')
+    .select('id, chassi, placa, renavam, marca, modelo, versao, ano_fabricacao, ano_modelo, cor, combustivel, potencia_cv, cilindradas, lugares, km_atual, ncm, valor_aquisicao, origem, consignante_nome, consignante_documento, consignante_valor_combinado, consignante_endereco')
     .eq('id', veiculoId).eq('company_id', companyId).is('deleted_at', null).maybeSingle()
   if (!ve) throw new FiscalError('PAYLOAD_INVALIDO', 'Veículo não encontrado nesta empresa')
-  if (ve.origem !== 'consignacao') throw new FiscalError('PAYLOAD_INVALIDO', 'Devolução ao consignante só vale para veículo consignado (origem = consignação)')
-  const valor = Number(ve.valor_aquisicao ?? 0)
-  if (!(valor > 0)) throw new FiscalError('PAYLOAD_INVALIDO', 'Informe o valor de aquisição (valor pelo qual o veículo entrou em consignação) antes de emitir a devolução ao consignante')
+  if (ve.origem !== 'consignacao') throw new FiscalError('PAYLOAD_INVALIDO', 'Nota de consignação só vale para veículo consignado (origem = consignação)')
+
+  const combinado = Number(ve.consignante_valor_combinado ?? 0)
+  const aquisicao = Number(ve.valor_aquisicao ?? 0)
+  // entrada: o combinado é o valor da remessa recebida; retorno: espelha a entrada (aquisição). Cai no outro quando vazio.
+  const valor = operacao === 'consignacao_entrada' ? (combinado > 0 ? combinado : aquisicao) : (aquisicao > 0 ? aquisicao : combinado)
+  if (!(valor > 0)) throw new FiscalError('PAYLOAD_INVALIDO', 'Informe o valor combinado com o consignante (ou o valor de aquisição) antes de emitir a nota de consignação')
 
   const { data: perfil } = await supabaseAdmin
     .from('veic_perfil_fiscal')
@@ -540,18 +556,23 @@ export async function carregarConsignacaoRetorno(companyId: string, veiculoId: s
   const { data: op } = await supabaseAdmin
     .from('veic_perfil_fiscal_operacao')
     .select('cfop_dentro_uf, cfop_fora_uf, cst_ou_csosn, cbenef, reducao_base_icms_pct, ibs_cbs_cst, ibs_cbs_cclasstrib, natureza_operacao, inf_complementar_texto, emite_nfe_autorizada, pis_cst, cofins_cst, pis_aliquota, cofins_aliquota')
-    .eq('perfil_id', perfil.id).eq('operacao', 'consignacao_retorno').maybeSingle()
-  if (!op) throw new FiscalError('PAYLOAD_INVALIDO', "A operação 'consignacao_retorno' não está configurada no perfil fiscal aprovado — complete o perfil com o contador")
+    .eq('perfil_id', perfil.id).eq('operacao', operacao).maybeSingle()
+  if (!op) throw new FiscalError('PAYLOAD_INVALIDO', `A operação '${operacao}' não está configurada no perfil fiscal aprovado — complete o perfil com o contador`)
 
   const doc = (ve.consignante_documento ?? '').replace(/\D/g, '')
-  if (!ve.consignante_nome && !doc) avisos.push('Veículo sem consignante (nome/CPF-CNPJ) no cadastro — preencha a consignação antes de emitir a devolução.')
+  if (!ve.consignante_nome && !doc) avisos.push('Veículo sem consignante (nome/CPF-CNPJ) no cadastro — preencha a consignação antes de emitir.')
+  const e = (ve.consignante_endereco ?? null) as { logradouro?: string; numero?: string; bairro?: string; cidade?: string; uf?: string; cep?: string } | null
+  const endereco = e && (e.logradouro || e.cidade || e.uf)
+    ? { logradouro: e.logradouro ?? null, numero: e.numero ?? null, bairro: e.bairro ?? null, cidade: e.cidade ?? null, uf: e.uf ?? null, cep: (e.cep ?? '').replace(/\D/g, '') || null }
+    : null
+  if (!endereco) avisos.push('Consignante sem endereço no cadastro — a NF-e de consignação não autoriza sem o endereço do destinatário. Preencha na seção Consignação.')
   const remetente: RemetenteEntrada = {
     tipo: doc.length === 14 ? 'pj' : 'pf',
-    nome: ve.consignante_nome ?? null, documento: doc || null, endereco: null,
+    nome: ve.consignante_nome ?? null, documento: doc || null, endereco,
   }
 
   return {
-    veiculoId, operacao: 'consignacao_retorno', valor,
+    veiculoId, operacao, valor,
     veiculo: {
       id: ve.id, chassi: ve.chassi, placa: ve.placa, renavam: ve.renavam, marca: ve.marca, modelo: ve.modelo, versao: ve.versao,
       anoFabricacao: ve.ano_fabricacao, anoModelo: ve.ano_modelo, cor: ve.cor, combustivel: ve.combustivel,
@@ -572,4 +593,14 @@ export async function carregarConsignacaoRetorno(companyId: string, veiculoId: s
     },
     avisos,
   }
+}
+
+/** #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1). Destinatário = consignante. */
+export async function carregarConsignacaoRetorno(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+  return carregarConsignacaoVeiculo(companyId, veiculoId, 'consignacao_retorno')
+}
+
+/** FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante (dono). */
+export async function carregarConsignacaoEntrada(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+  return carregarConsignacaoVeiculo(companyId, veiculoId, 'consignacao_entrada')
 }
