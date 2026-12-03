@@ -7,8 +7,9 @@
 //  · (CEO 07/10 · Marciana) o briefing salvo ABRE de novo ("Abrir"): ver o texto formatado e continuar desenvolvendo;
 //    o job ligado (agency_jobs.briefing_id) mostra esse briefing formatado.
 // RD-106 (CEO 28/11) — fatia 1: cabeçalho, KPIs, abas e estados vazios em tokens --ps-* do padrão de tela no banco.
-// A lista (cards + botões de ação coloridos por status), o modal e os badges de STATUS ficam para a fatia de design de
-// status — não são tocados aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
+// A lista (cards + botões de ação coloridos por status) e o modal seguem na fatia de design (Code: desenvolvedor_4_g).
+// req 4b99c6da (Code: desenvolvedor_5_g): o selo de STATUS passou a sair do vocabulário ÚNICO da P&M
+// (StatusBadgePm → statusPm → fn_pm_status_canonico), no lugar do mapa local — rótulo e cor iguais em toda a P&M.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
@@ -21,15 +22,8 @@ import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
 import { BriefingContexto } from '@/components/pm/BriefingContexto'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
-
-// RD-106: selos de status pelos tokens (color-mix sobre o semáforo e a estrutura), sem hex cravado.
-// Mesmo idioma dos selos da tela Contratado x realizado (de-hex ja publicado): fundo = tinta leve do token, texto = token.
-const STATUS: Record<string, { l: string; bg: string; fg: string }> = {
-  novo: { l: 'Novo', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', fg: 'var(--ps-texto)' },
-  em_analise: { l: 'Em análise', bg: 'color-mix(in srgb, var(--ps-amarelo) 22%, transparent)', fg: 'var(--ps-texto)' },
-  aprovado: { l: 'Aprovado', bg: 'color-mix(in srgb, var(--ps-verde) 14%, transparent)', fg: 'var(--ps-verde)' },
-  virou_job: { l: 'Virou job', bg: 'color-mix(in srgb, var(--ps-estrutura) 10%, transparent)', fg: 'var(--ps-estrutura)' },
-}
+// req 4b99c6da (tela 101): o selo de situação sai do vocabulário ÚNICO da P&M (statusPm), não de um mapa local.
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 
 type Briefing = {
   id: string; company_id: string; cliente_id: string | null; titulo: string
@@ -365,7 +359,6 @@ export default function BriefingsPage() {
           ) : (
             <div className="grid gap-2">
               {briefings.map((b) => {
-                const st = STATUS[b.status] ?? { l: b.status, bg: 'var(--ps-superficie)', fg: 'var(--ps-texto)' }
                 return (
                   <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white px-4 py-3" data-testid="briefing-item">
                     <div className="min-w-[200px] flex-1">
@@ -373,7 +366,7 @@ export default function BriefingsPage() {
                       {(b.objetivo || b.descricao) && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{resumo(b.objetivo || b.descricao)}</div>}
                       {b.prazo_desejado && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">prazo desejado {b.prazo_desejado.split('-').reverse().join('/')}</div>}
                     </div>
-                    <span className="rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: st.bg, color: st.fg }}>{st.l}</span>
+                    <StatusBadgePm status={b.status} testId="briefing-status" />
                     <span className="inline-flex items-center"><button onClick={() => abrir(b)} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium" data-testid="briefing-abrir">{b.status === 'novo' ? 'Lançar briefing' : 'Abrir'}</button><AjudaCampo chave="pm.briefing.abrir" /></span>
                     {b.fee_id && b.status === 'novo'
                       ? <span className="text-[length:var(--ps-fs-xs)] text-[color-mix(in_srgb,var(--ps-destaque)_55%,var(--ps-texto))]" data-testid="briefing-aguarda-lancamento">Lance o briefing para planejar</span>
