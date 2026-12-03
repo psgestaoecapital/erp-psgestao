@@ -65,6 +65,11 @@ export default function AprovacaoPage() {
   // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
   // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
   const [iaJob, setIaJob] = useState<Job | null>(null)
+  // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
+  // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
+  // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
+  const [maisAberto, setMaisAberto] = useState<Set<string>>(new Set())
+  const toggleMais = (id: string) => setMaisAberto((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [iaConectado, setIaConectado] = useState(false)
   const [iaConta, setIaConta] = useState<string | null>(null)
 
@@ -258,28 +263,35 @@ export default function AprovacaoPage() {
                             </span>
                           ))}
                         </div>
+                        {/* F12: ações principais sempre à vista (também no celular) */}
                         <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => gerarLink(j)} style={btnLink} data-testid={`aprovacao-link-${j.id}`}><Link2 size={15} strokeWidth={2} aria-hidden /> Link do cliente</button>
                           <AjudaCampo chave="pm.aprovacao.link_cliente" rota={ROTA} />
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <button disabled={busy} onClick={() => void lembrar(j)} style={btnLembrar} data-testid={`aprovacao-lembrar-${j.id}`}><BellRing size={15} strokeWidth={2} aria-hidden /> Lembrar cliente</button>
-                          <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
-                          <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
                           <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
                           <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar</button>
-                          <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota={ROTA} />
+                        {/* F12: "Mais" só no celular revela as demais ações (no desktop seguem todas visíveis) */}
+                        <button type="button" onClick={() => toggleMais(j.id)} className="sm:hidden" style={btnLembrar} data-testid={`aprovacao-mais-${j.id}`} aria-expanded={maisAberto.has(j.id)}>
+                          {maisAberto.has(j.id) ? 'Menos' : 'Mais'}
+                        </button>
+                        <div className={`${maisAberto.has(j.id) ? 'flex' : 'hidden'} sm:flex`} style={{ alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-acoes-mais-${j.id}`}>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button disabled={busy} onClick={() => void lembrar(j)} style={btnLembrar} data-testid={`aprovacao-lembrar-${j.id}`}><BellRing size={15} strokeWidth={2} aria-hidden /> Lembrar cliente</button>
+                            <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                            <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar</button>
+                            <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota={ROTA} />
+                          </span>
                         </div>
                         {links[j.id] && (
                           <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-xs)', color: TEXTO, wordBreak: 'break-all' }}>
