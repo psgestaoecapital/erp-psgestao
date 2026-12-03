@@ -306,6 +306,8 @@ export function useSidebarModulos(): State {
   const [ownerAtalho, setOwnerAtalho] = useState(false)
   // B.3 · dono da OFICINA (papel por empresa) ganha o atalho "Usuários da Oficina".
   const [oficinaDono, setOficinaDono] = useState(false)
+  // Comparativo (custo/margem): só dono, Master ou financeiro veem o item no menu (defesa real é no RPC/página).
+  const [podeVerCustoOficina, setPodeVerCustoOficina] = useState(false)
   // badge-so-ps · o badge de estado (Pronto/Parcial/Previsto) e dado interno da PS.
   // Cliente nunca ve. So a equipe PS (ehEquipePS: PS_ADMIN, PS_ADMIN_CVM, PS_SUPPORT) recebe o badge no menu.
   const [isPS, setIsPS] = useState(false)
@@ -345,6 +347,18 @@ export function useSidebarModulos(): State {
     })()
     return () => { alive = false }
   }, [companyId, userId])
+
+  // Comparativo (custo/margem) só aparece no menu para quem pode ver custo (dono/Master/financeiro).
+  // Conveniência de UI; a defesa real é no RPC e na própria página (fn_oficina_pode_ver_custo).
+  useEffect(() => {
+    if (!companyId) { setPodeVerCustoOficina(false); return }
+    let alive = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_oficina_pode_ver_custo', { p_company_id: companyId })
+      if (alive) setPodeVerCustoOficina(data === true)
+    })()
+    return () => { alive = false }
+  }, [companyId])
 
   // Resolve area atual (cascata: ?area= > persistida > path > primeira permitida > GE)
   const { areas } = useAreasVisiveis(companyId)
@@ -498,5 +512,11 @@ export function useSidebarModulos(): State {
     && !modulos.some((m) => m.href === '/dashboard/oficina/usuarios' || m.items?.some((s) => s.href === '/dashboard/oficina/usuarios'))) {
     modulos.push(OFICINA_USUARIOS_DONO_MODULO)
   }
-  return { modulos, loading: false, mode: 'rpc' }
+  // Comparativo da OS: esconde o item de quem não pode ver custo (defesa real é no RPC/página).
+  const modulosVisiveis = podeVerCustoOficina
+    ? modulos
+    : modulos
+        .filter((m) => m.id !== 'oficina_comparativo' && m.href !== '/dashboard/oficina/comparativo')
+        .map((m) => (m.items ? { ...m, items: m.items.filter((s) => s.href !== '/dashboard/oficina/comparativo') } : m))
+  return { modulos: modulosVisiveis, loading: false, mode: 'rpc' }
 }
