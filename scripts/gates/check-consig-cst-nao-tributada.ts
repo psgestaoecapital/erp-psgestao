@@ -52,6 +52,10 @@ ok(me.item.icms?.cst === '41' && me.item.icms?.cBenef === undefined && me.item.i
 // FASE 2d · SAÍDA (consignacao_retorno, CST 41) LEVA o cBenef do perfil (SC999999), sem redução/base.
 const meRetorno = montarItemVeiculoEntrada({ ...entradaBase, operacao: 'consignacao_retorno', perfil: { ...entradaBase.perfil, operacao: { ...entradaBase.perfil.operacao, cfopDentroUf: '5949', cfopForaUf: '6949', cbenef: 'SC999999' } } }, 'SC', 'SC')
 ok(meRetorno.item.icms?.cst === '41' && meRetorno.item.icms?.cBenef === 'SC999999' && meRetorno.item.icms?.reducaoBase === undefined && meRetorno.item.icms?.base === undefined, 'consignacao_retorno (CST 041 saída): item leva cBenef SC999999, sem redução/base')
+// DEVOLUÇÃO DE VENDA · nota de ENTRADA (CFOP 1202, CST 41) — ao contrário da compra PF, LEVA o cBenef do perfil
+// (SC999999), sem redução/base. A SEFAZ exige o cBenef na devolução (mesma família da saída benefíciada).
+const meDevol = montarItemVeiculoEntrada({ ...entradaBase, operacao: 'devolucao_venda', perfil: { ...entradaBase.perfil, operacao: { ...entradaBase.perfil.operacao, cfopDentroUf: '1202', cfopForaUf: '2202', cbenef: 'SC999999' } } }, 'SC', 'SC')
+ok(meDevol.item.icms?.cst === '41' && meDevol.item.icms?.cBenef === 'SC999999' && meDevol.item.icms?.reducaoBase === undefined && meDevol.item.icms?.base === undefined, 'devolucao_venda (CST 041 entrada): item leva cBenef SC999999, sem redução/base')
 
 // não regride: CST 20 continua com cBenef + redução
 const venda20 = montarItemVeiculo({ ...vendaBase, operacaoNome: 'venda', perfil: { ...vendaBase.perfil, operacao: { ...vendaBase.perfil.operacao, cfopDentroUf: '5102', cfopForaUf: '6102', cstOuCsosn: '020' } } }, 'SC', 'SC', false)
