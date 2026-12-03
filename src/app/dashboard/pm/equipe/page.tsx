@@ -45,6 +45,9 @@ export default function EquipePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [membros, setMembros] = useState<Membro[]>([])
+  // Quantas pessoas foram REMOVIDAS (soft-delete) desta equipe — para o estado vazio ser honesto:
+  // "ninguém ativo, mas N já estiveram aqui; traga de volta ou cadastre" em vez de "nunca cadastrada".
+  const [removidos, setRemovidos] = useState(0)
   const [loading, setLoading] = useState(true)
   const [edit, setEdit] = useState<Partial<Membro> | null>(null)
   const [custoHoraTxt, setCustoHoraTxt] = useState('') // ref 6874 — texto mascarado do Custo/hora (R$) durante a edição
@@ -66,13 +69,15 @@ export default function EquipePage() {
   const carregar = async () => {
     if (!empresa) { setMembros([]); setLoading(false); return }
     setLoading(true)
-    const [{ data }, c, sug] = await Promise.all([
+    const [{ data }, c, sug, rem] = await Promise.all([
       supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa).is('excluido_em', null).order('nome'),
       carregarCustosEquipe(supabase, empresa),
       carregarSugestoesFolha(supabase, empresa),
+      supabase.from('agency_equipe').select('id', { count: 'exact', head: true }).eq('company_id', empresa).not('excluido_em', 'is', null),
     ])
     setPodeVer(c.podeVer)
     setSugestoesFolha(sug)
+    setRemovidos(rem.count ?? 0)
     setMembros(((data ?? []) as Omit<Membro, 'custo_hora'>[]).map((m) => ({ ...m, custo_hora: c.custos.get(m.id) ?? null })))
     setLoading(false); setVersao((v) => v + 1)
   }
@@ -211,8 +216,26 @@ export default function EquipePage() {
 
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : membros.length === 0 ? (
-          <EstadoVazio titulo={podeVer ? 'Equipe ainda não cadastrada' : 'Equipe ainda não cadastrada'}
-            descricao={podeVer ? 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.' : 'Quem vê salário cadastra a equipe e o custo/hora.'} />
+          <EstadoVazio
+            titulo={removidos > 0 ? 'Nenhuma pessoa ativa na equipe' : 'Equipe ainda não cadastrada'}
+            descricao={
+              !podeVer
+                ? 'Quem vê salário cadastra a equipe e o custo/hora.'
+                : removidos > 0
+                  ? `${removidos} ${removidos === 1 ? 'pessoa foi removida' : 'pessoas foram removidas'} desta equipe. Traga de volta pela empresa ou cadastre uma nova — o custo/hora é a base da margem (sem equipe, a margem por job sai R$ 0).`
+                  : 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.'
+            }
+            acao={podeVer ? (
+              <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button onClick={() => void abrirTrazer()} style={btnPri}>
+                  <Plus size={16} strokeWidth={2} aria-hidden /> Trazer pessoas da empresa
+                </button>
+                <button onClick={() => { setEdit({ ativo: true, jornada_horas_dia: 8 }); setCustoHoraTxt('') }} style={btnSec}>
+                  Cadastrar manualmente
+                </button>
+              </div>
+            ) : undefined}
+          />
         ) : (
           <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
             {membros.map((m) => (
