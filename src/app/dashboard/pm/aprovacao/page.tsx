@@ -24,6 +24,22 @@ const VERMELHO = 'var(--ps-vermelho)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // Data "YYYY-MM-DD" → DD/MM/YYYY sem escorregar de dia por fuso (ancora meia-noite local).
 const fmtData = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR') : '')
+// Dias até o prazo a partir de HOJE (ancora as duas datas à meia-noite local, mesma técnica do fmtData): negativo =
+// atrasado, 0 = hoje. Sem lib de data.
+const diasAtePrazo = (prazo: string) => {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  return Math.round((new Date(`${prazo}T00:00:00`).getTime() - hoje.getTime()) / 86400000)
+}
+// Situação do prazo de aprovação (fatia d · vencimento): transforma a data-limite num rótulo falado + cor de token,
+// para o gestor ver num relance quem venceu/vence e cobrar o cliente a tempo (nada de cron, nada de envio automático).
+const situacaoPrazo = (prazo: string): { rotulo: string; cor: string; forte: boolean } => {
+  const n = diasAtePrazo(prazo)
+  if (n < 0) return { rotulo: `atrasado há ${Math.abs(n)} ${Math.abs(n) === 1 ? 'dia' : 'dias'}`, cor: VERMELHO, forte: true }
+  if (n === 0) return { rotulo: 'vence hoje', cor: VERMELHO, forte: true }
+  if (n === 1) return { rotulo: 'vence amanhã', cor: DESTAQUE, forte: true }
+  if (n <= 3) return { rotulo: `vence em ${n} dias (até ${fmtData(prazo)})`, cor: DESTAQUE, forte: false }
+  return { rotulo: `aprovar até ${fmtData(prazo)}`, cor: TEXTO, forte: false }
+}
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
 type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null }
@@ -164,9 +180,13 @@ export default function AprovacaoPage() {
   }
 
   const termo = busca.trim().toLowerCase()
-  const filtrados = termo
+  const filtradosBase = termo
     ? jobs.filter((j) => `${j.titulo ?? ''} ${j.numero ?? ''} ${nomeCli(j.cliente_id)}`.toLowerCase().includes(termo))
     : jobs
+  // Vencimento primeiro (fatia d): quem já tem prazo sobe, ordenado do mais urgente (atrasado/vence antes) ao mais
+  // folgado; jobs sem prazo ficam no fim. Ordenação estável — não reordena entre iguais. Não muda a consulta ao banco.
+  const chavePrazo = (j: Job) => (j.aprovacao_prazo ? diasAtePrazo(j.aprovacao_prazo) : Number.POSITIVE_INFINITY)
+  const filtrados = [...filtradosBase].sort((a, b) => chavePrazo(a) - chavePrazo(b))
   const visiveis = filtrados.slice(0, mostrar)
   const restantes = filtrados.length - visiveis.length
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
@@ -226,11 +246,11 @@ export default function AprovacaoPage() {
                           <div style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</div>
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                             <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · entrega ${fmtData(j.data_prazo)}` : ''}</span>
-                            {j.aprovacao_prazo && (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: TEXTO, fontWeight: 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
-                                · aprovar até {fmtData(j.aprovacao_prazo)}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
+                            {j.aprovacao_prazo && (() => { const s = situacaoPrazo(j.aprovacao_prazo); return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: s.cor, fontWeight: s.forte ? 700 : 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
+                                · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
                               </span>
-                            )}
+                            ) })()}
                           </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
