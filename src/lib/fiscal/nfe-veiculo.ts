@@ -172,6 +172,13 @@ export function montarItemVeiculo(d: DadosVendaVeiculo, ufEmitente: string | und
   // #bug consignação · grupo ICMS estritamente pelo CST: redução/cBenef só na CST 20; CST não tributada (ex.:
   // consignacao_venda CST 41) sai só com o CST, mesmo com SC820019/redução sobrando no perfil.
   const icms = icmsVeiculoPorCst(cst, valor, aliq, op.reducaoBasePct, op.cbenef)
+  // Reforma / consignação (consignacao_venda · CST não-tributada 41 COM benefício no perfil V2 validado pela
+  // contabilidade): a SEFAZ passou a EXIGIR o cBenef quando o CST declara benefício — a venda do consignado era
+  // REJEITADA com "CST com beneficio fiscal e nao informado o codigo de beneficio fiscal". icmsVeiculoPorCst tira o
+  // cBenef das CSTs não-tributadas (regra pré-Reforma, mantida para as outras operações); na VENDA reanexa o cBenef
+  // do perfil quando houver um (honra o perfil INTEIRO). A entrada em consignação usa SC999999 (sem benefício) e
+  // segue sem cBenef pelo seu próprio montador — este reanexo é só da venda.
+  if (cst !== '20' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`CST ${cst || '(vazio)'} do perfil não é o 20 (redução de base) — ICMS não calculado aqui; confira com o contador.`)
 
   const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
@@ -464,32 +471,34 @@ export async function carregarEntradaVeiculo(companyId: string, veiculoId: strin
     .eq('perfil_id', perfil.id).eq('operacao', operacao).maybeSingle()
   if (!op) throw new FiscalError('PAYLOAD_INVALIDO', `A operação '${operacao}' não está configurada no perfil fiscal aprovado — complete o perfil com o contador`)
 
-  // Remetente (contraparte da nota de entrada): compra PF usa o vendedor PF capturado (#5479); PJ/troca usa o fornecedor.
-  const vpf = (ve.vendedor_pf ?? null) as { nome?: string; cpf?: string; cep?: string; logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string } | null
-  let remetente: RemetenteEntrada
-  if (operacao === 'compra_pf') {
-    if (!vpf || !(vpf.nome || vpf.cpf)) avisos.push('Compra PF sem os dados do vendedor PF (nome/CPF/endereço) — preencha no cadastro do veículo para a nota de entrada ficar completa.')
-    // #entrada-uf · UF nula mas com CEP (veículos antigos, ex.: TST1A01 CEP 89900000/SC) → deriva do CEP (ViaCEP,
-    // mesmo provedor do /api/cep-lookup) ANTES de montar, para a entrada não travar por "falta UF" sem precisar
-    // reeditar o dado. Município também cai de volta no CEP se estiver vazio. CEP inválido → mantém a trava clara.
-    let ufVpf = (vpf?.uf ?? null)
-    let cidadeVpf = (vpf?.municipio ?? null)
-    const cepVpf = (vpf?.cep ?? '').replace(/\D/g, '')
-    if (vpf && cepVpf.length === 8 && (!(ufVpf ?? '').trim() || !(cidadeVpf ?? '').trim())) {
-      const resolvido = await enderecoPorCep(cepVpf)
-      if (resolvido) {
-        if (!(ufVpf ?? '').trim() && resolvido.uf) ufVpf = resolvido.uf
-        if (!(cidadeVpf ?? '').trim() && resolvido.cidade) cidadeVpf = resolvido.cidade
-      }
+  // Remetente (contraparte da nota de entrada) · MESMA estrutura jsonb veic_veiculo.vendedor_pf nas 3 origens
+  // (#5479 compra PF; Fase 3 compra PJ e troca): { nome, cpf (CPF OU CNPJ, só dígitos), cep, logradouro, numero,
+  // bairro, municipio, uf }. O tipo PF/PJ é derivado pelo tamanho do documento (14 = CNPJ → PJ). A compra PF segue
+  // igual; PJ/troca passam a ler o remetente capturado (antes só tinham fornecedor_nome, sem documento/endereço →
+  // nota de entrada não emitia). Nome cai para fornecedor_nome quando o jsonb não traz.
+  const vpf = (ve.vendedor_pf ?? null) as { nome?: string; cpf?: string; documento?: string; cep?: string; logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string } | null
+  const docRem = ((vpf?.documento ?? vpf?.cpf) ?? '').replace(/\D/g, '')
+  const nomeRem = (vpf?.nome ?? ve.fornecedor_nome ?? null)
+  const tipoRem: 'pf' | 'pj' = operacao === 'compra_pf' ? 'pf' : (docRem.length === 14 ? 'pj' : 'pf')
+  if (!vpf || !(nomeRem || docRem)) {
+    const quem = operacao === 'compra_pf' ? 'o vendedor PF' : operacao === 'compra_pj' ? 'o fornecedor (PJ)' : 'quem entregou o veículo na troca'
+    avisos.push(`Entrada (${operacao}) sem os dados de ${quem} (nome/documento/endereço) — preencha o remetente na ficha do veículo (seção Remetente da entrada) para a nota ficar completa.`)
+  }
+  // #entrada-uf · UF nula mas com CEP → deriva do CEP (ViaCEP, mesmo provedor do /api/cep-lookup) ANTES de montar,
+  // para a entrada não travar por "falta UF" sem reeditar o dado. Município também cai de volta no CEP se vazio.
+  let ufVpf = (vpf?.uf ?? null)
+  let cidadeVpf = (vpf?.municipio ?? null)
+  const cepVpf = (vpf?.cep ?? '').replace(/\D/g, '')
+  if (vpf && cepVpf.length === 8 && (!(ufVpf ?? '').trim() || !(cidadeVpf ?? '').trim())) {
+    const resolvido = await enderecoPorCep(cepVpf)
+    if (resolvido) {
+      if (!(ufVpf ?? '').trim() && resolvido.uf) ufVpf = resolvido.uf
+      if (!(cidadeVpf ?? '').trim() && resolvido.cidade) cidadeVpf = resolvido.cidade
     }
-    remetente = {
-      tipo: 'pf', nome: vpf?.nome ?? null, documento: (vpf?.cpf ?? '').replace(/\D/g, '') || null,
-      endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: cidadeVpf, uf: ufVpf, cep: cepVpf || null } : null,
-    }
-  } else {
-    if (!ve.fornecedor_nome) avisos.push(`Operação '${operacao}' sem fornecedor no cadastro do veículo — o remetente da nota de entrada fica incompleto.`)
-    remetente = { tipo: 'pj', nome: ve.fornecedor_nome ?? null, documento: null, endereco: null }
-    avisos.push('Remetente PJ/troca: documento e endereço completos dependem do cadastro do fornecedor (dependência para a emissão real).')
+  }
+  const remetente: RemetenteEntrada = {
+    tipo: tipoRem, nome: nomeRem, documento: docRem || null,
+    endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: cidadeVpf, uf: ufVpf, cep: cepVpf || null } : null,
   }
 
   return {
