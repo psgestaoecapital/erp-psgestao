@@ -15,6 +15,8 @@ import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // cham
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
 import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
 import OSMecanicosCard from '@/components/comum/OSMecanicosCard'   // #ajuste5 · mecânicos que atenderam a OS (centralizado)
+import OSExecucaoResumo from '@/components/comum/OSExecucaoResumo'   // SPEC4 · "Execução: X de Y feitos" + liberação do master
+import OSItemMecanicosInline from '@/components/comum/OSItemMecanicosInline'   // SPEC3 · mecânico(s) por serviço (comissão por serviço)
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
 import { useOficinaRamo } from '@/lib/oficina/ramo'   // HB0 item 6 · campos de oficina só no ramo automotivo
@@ -454,6 +456,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // #5452 item 2 · Tipo de item (SPED) por produto dos itens da OS (produto_id → código). Leitura additiva,
   // guardada por company_id (RLS de erp_produtos); peça texto-livre fica sem rótulo.
   const [spedPorProduto, setSpedPorProduto] = useState<Record<string, string>>({})
+  // SPEC3 (163, por empresa) · parâmetros da mecânica: comissão por serviço + OS simplificada (esconde 3 campos)
+  const [mecanicoPorServico, setMecanicoPorServico] = useState(false)
+  const [camposSimplificados, setCamposSimplificados] = useState(false)
 
   const carregar = useCallback(async () => {
     setLoading(true)
@@ -482,6 +487,17 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       setClienteNome(row.cliente_nome ?? '')
       setClienteCnpj(row.cliente_cnpj ?? '')
       setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+      // SPEC3 · parâmetros por empresa (comissão por serviço / OS simplificada) — leitura aditiva, RLS por empresa
+      if (row.company_id) {
+        const { data: par } = await supabase
+          .from('erp_oficina_parametros')
+          .select('mecanico_por_servico,os_campos_simplificados')
+          .eq('company_id', row.company_id)
+          .maybeSingle()
+        const p = (par ?? null) as { mecanico_por_servico?: boolean | null; os_campos_simplificados?: boolean | null } | null
+        setMecanicoPorServico(!!p?.mecanico_por_servico)
+        setCamposSimplificados(!!p?.os_campos_simplificados)
+      }
     }
     // RD-41 · carrega os itens do diagnóstico (a ficha reabria SEM eles ao editar OS entregue → impresso zerado)
     if (row?.id && row.company_id) {
@@ -924,6 +940,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         <OSMecanicosCard osId={os.id} companyId={os.company_id} />
       )}
 
+      {/* SPEC4 · resumo de execução (X de Y feitos + liberação do master) — só onde a conferência está ligada */}
+      {os.id && os.company_id && <OSExecucaoResumo osId={os.id} companyId={os.company_id} />}
+
       {/* FIX 1 · cliente editável em qualquer status + re-vínculo a outro cadastro */}
       <div style={{ display: 'block' }}>
         <span style={lbl}>Cliente</span>
@@ -972,6 +991,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         )}
       </div>
 
+      {/* SPEC3 · OS simplificada (163): esconde Equipamento/Item e Problema relatado. Colunas ficam no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Equipamento / Item</span>
         <input
@@ -983,7 +1004,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={inp}
         />
       </label>
+      )}
 
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Problema ou solicitação relatada</span>
         <textarea
@@ -996,6 +1019,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       <label style={{ display: 'block' }}>
         <span style={lbl}>Descrição do serviço</span>
@@ -1022,6 +1046,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         />
       </label>
 
+      {/* SPEC3 · OS simplificada (163): esconde Observações ao cliente (mantém-se as internas). Coluna fica no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Observações ao cliente</span>
         <textarea
@@ -1033,6 +1059,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       {/* FEAT-OS-ONDA4-O42-EXECUCAO-v1 · bloco Execução */}
       <div style={{
@@ -1279,6 +1306,10 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                   <div data-testid={`os-item-tipo-sped-${i}`} style={{ fontSize: 10.5, color: C.espressoL, paddingLeft: 26, marginTop: -3, paddingBottom: 3 }}>
                     {rotuloTipoItemSped(spedPorProduto[it.produto_id])} <AjudaCampo chave="oficina.os.item_tipo_sped" rota="/dashboard/os" />
                   </div>
+                )}
+                {/* SPEC3 · mecânico(s) por serviço — só quando a empresa liga "Comissão por serviço" e o item já existe */}
+                {mecanicoPorServico && it.tipo === 'servico' && it.id && os.company_id && (
+                  <OSItemMecanicosInline itemId={it.id} osId={os.id} companyId={os.company_id} />
                 )}
                 {substItem === it.id && (
                   <div style={{ padding: '2px 0 8px 26px' }}>
