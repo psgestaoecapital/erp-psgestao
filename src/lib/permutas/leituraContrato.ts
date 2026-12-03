@@ -191,6 +191,89 @@ export function extrairJson(texto: string): unknown {
 }
 
 // ── parser: JSON bruto da IA → PermutaLeituraV1 normalizado (+ alertas do parser) ─────────────────────────────────────
+type ParcelaLida = PermutaLeituraV1['parcelas'][number]
+const MAX_PARCELAS_SERIE = 600
+
+/** soma meses a uma data AAAA-MM-DD mantendo o dia (dia 31 em mês curto → último dia do mês) */
+function somarMeses(iso: string, meses: number, dia?: number | null): string {
+  const [a, m, d] = iso.split('-').map(Number)
+  const tot = a * 12 + (m - 1) + meses
+  const ano = Math.floor(tot / 12), mes = tot % 12 + 1
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate()
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(Math.min(dia ?? d, ultimo)).padStart(2, '0')}`
+}
+
+/**
+ * Série de parcelas iguais e seguidas, escrita UMA vez pela IA (saída compacta) e expandida aqui:
+ * { quantidade: 10, tipo: "mensal", primeiro_vencimento: "2027-02-10", dia: 10, intervalo_meses: 1, valor_dinheiro: 60000,
+ *   numero_inicial: 1, total_parcelas: 10, clausula: "4.2" } → 10 parcelas de 02/2027 a 11/2027.
+ */
+export function expandirSeries(raw: unknown, conferir?: (bruto: unknown, rotulo: string) => void): ParcelaLida[] {
+  const out: ParcelaLida[] = []
+  for (const sr of arr(raw)) {
+    const o = obj(sr)
+    const qtd = Math.trunc(numeroBR(o.quantidade) ?? 0)
+    const ini = dataISO(o.primeiro_vencimento)
+    if (o.primeiro_vencimento != null && !ini) conferir?.(o.primeiro_vencimento, 'primeiro vencimento de uma série de parcelas')
+    if (!ini || qtd < 1) continue
+    const passo = Math.max(1, Math.min(12, Math.trunc(numeroBR(o.intervalo_meses) ?? 1)))
+    const dia = numeroBR(o.dia)
+    const n0 = Math.trunc(numeroBR(o.numero_inicial) ?? 1)
+    const total = numeroBR(o.total_parcelas) ?? (n0 === 1 ? qtd : null)
+    for (let i = 0; i < qtd && out.length < MAX_PARCELAS_SERIE; i++) {
+      out.push({
+        numero: n0 + i, total_parcelas: total, tipo: um(TIPOS_PARCELA, o.tipo, 'mensal' as const),
+        vencimento: i === 0 ? ini : somarMeses(ini, i * passo, dia != null && dia >= 1 && dia <= 31 ? dia : null),
+        valor_dinheiro: numeroBR(o.valor_dinheiro), valor_permuta: numeroBR(o.valor_permuta), valor_em_indice: numeroBR(o.valor_em_indice),
+        clausula: txt(o.clausula, 60),
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * Leitura em duas partes: junta as respostas BRUTAS da IA (parte 1 = contrato; parte 2 = parcelas, obrigações e tabela de
+ * preços) para normalizar UMA vez — assim as conferências (soma das parcelas × parte em dinheiro) olham o contrato inteiro.
+ */
+export function juntarPartes(bruto1: unknown, bruto2: unknown): Record<string, unknown> {
+  const a = obj(bruto1), b = obj(bruto2)
+  const vistos = new Set(arr(a.alertas).map((x) => String(obj(x).descricao ?? '')))
+  return {
+    ...a,
+    series_parcelas: arr(b.series_parcelas).length || arr(b.parcelas).length ? arr(b.series_parcelas) : arr(a.series_parcelas),
+    parcelas: arr(b.series_parcelas).length || arr(b.parcelas).length ? arr(b.parcelas) : arr(a.parcelas),
+    obrigacoes: arr(b.obrigacoes).length ? arr(b.obrigacoes) : arr(a.obrigacoes),
+    tabela_precos: arr(b.tabela_precos).length ? arr(b.tabela_precos) : arr(a.tabela_precos),
+    alertas: [...arr(a.alertas), ...arr(b.alertas).filter((x) => !vistos.has(String(obj(x).descricao ?? '')))],
+  }
+}
+
+/** Server-Sent Events da API de mensagens → texto, motivo de parada e uso (só o que a rota precisa) */
+export function lerEventosStream(linhas: string[], acc: { texto: string; stop: string | null; entrada: number; saida: number }) {
+  for (const l of linhas) {
+    if (!l.startsWith('data:')) continue
+    let ev: Record<string, unknown>
+    try { ev = JSON.parse(l.slice(5).trim()) } catch { continue }
+    const t = ev.type
+    if (t === 'content_block_delta') {
+      const d = obj(ev.delta)
+      if (d.type === 'text_delta' && typeof d.text === 'string') acc.texto += d.text
+    } else if (t === 'message_start') {
+      const u = obj(obj(ev.message).usage)
+      acc.entrada += (Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0)
+      acc.saida += Number(u.output_tokens) || 0
+    } else if (t === 'message_delta') {
+      const d = obj(ev.delta), u = obj(ev.usage)
+      if (typeof d.stop_reason === 'string') acc.stop = d.stop_reason
+      if (u.output_tokens != null) acc.saida = Number(u.output_tokens) || acc.saida
+    } else if (t === 'error') {
+      acc.stop = 'erro'
+    }
+  }
+  return acc
+}
+
 export function normalizarLeitura(raw: unknown): PermutaLeituraV1 {
   const r = obj(raw)
   const doc = obj(r.documento), obj_ = obj(r.objeto), val = obj(r.valores), cor = obj(r.correcao), pra = obj(r.prazos)
@@ -250,7 +333,8 @@ export function normalizarLeitura(raw: unknown): PermutaLeituraV1 {
       sistema_amortizacao: campo(cor.sistema_amortizacao, (v) => { const s = String(v ?? '').toUpperCase(); return s === 'SAC' || s === 'PRICE' ? s : s === 'NENHUM' ? 'nenhum' : null }),
       quem_e_corrigido: campo(cor.quem_e_corrigido, (v) => (['permuta', 'dinheiro', 'ambos'].includes(String(v)) ? String(v) : null)),
     },
-    parcelas: arr(r.parcelas).map((p) => {
+    // parcelas: as avulsas + as séries ("10 mensais de R$ X, dia 10, de 02/2027 a 11/2027") expandidas aqui, em ordem
+    parcelas: [...arr(r.parcelas).map((p) => {
       const o = obj(p)
       conferirData(o.vencimento, `vencimento da parcela ${o.numero ?? ''}`.trim())
       return {
@@ -258,7 +342,8 @@ export function normalizarLeitura(raw: unknown): PermutaLeituraV1 {
         vencimento: dataISO(o.vencimento), valor_dinheiro: numeroBR(o.valor_dinheiro), valor_permuta: numeroBR(o.valor_permuta),
         valor_em_indice: numeroBR(o.valor_em_indice), clausula: txt(o.clausula, 60),
       }
-    }),
+    }), ...expandirSeries(r.series_parcelas, (bruto, rot) => conferirData(bruto, rot))]
+      .sort((a, b) => (a.vencimento ?? '9999').localeCompare(b.vencimento ?? '9999') || (a.numero ?? 0) - (b.numero ?? 0)),
     tabela_precos: arr(r.tabela_precos).map((t) => {
       const o = obj(t)
       return {

@@ -28,6 +28,7 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
   const [arrastando, setArrastando] = useState(false)
   const [doc, setDoc] = useState<{ id: string; anexos: string[] } | null>(null)
   const [lido, setLido] = useState<{ leitura: PermutaLeituraV1; demo: boolean } | null>(null)
+  const [progresso, setProgresso] = useState<string | null>(null)   // leitura em duas partes: o que está lendo agora
   const [feito, setFeito] = useState<{ permutaId: string; financeiroPendente: number; criados: Record<string, number> } | null>(null)
   const inp = useRef<HTMLInputElement>(null)
 
@@ -75,7 +76,8 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
     }
     if (!principal) return
     setDoc({ id: principal, anexos }); setEtapa('lendo')
-    const l = await lerContrato(empresa, principal, anexos)
+    setProgresso(null)
+    const l = await lerContrato(empresa, principal, anexos, setProgresso)
     if (!l.ok) { setErro(l.mensagem); setEtapa('enviar'); return }
     setLido({ leitura: l.leitura, demo: l.demo }); setEtapa('painel')
   }
@@ -140,7 +142,8 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
       {etapa === 'lendo' && (
         <div style={{ display: 'grid', gap: T.s3 }} aria-live="polite">
           <strong style={{ fontSize: T.md, color: T.texto, display: 'inline-flex', alignItems: 'center' }}>Lendo o contrato…<AjudaCampo chave="ge.permutas.leitor.status" rota={ROTA} /></strong>
-          <span style={{ fontSize: T.sm, color: T.suave }}>Leva de 30 segundos a 2 minutos. Pode continuar aqui; nada é gravado na permuta antes de você conferir.</span>
+          {progresso && <span data-testid="permutas-leitor-progresso" style={{ fontSize: T.sm, color: T.texto, fontWeight: 600 }}>{progresso}</span>}
+          <span style={{ fontSize: T.sm, color: T.suave }}>{progresso ? 'Contrato longo: cada parte leva até 4 minutos.' : 'Leva de 30 segundos a 3 minutos.'} Pode continuar aqui; nada é gravado na permuta antes de você conferir.</span>
           <Esqueleto linhas={8} />
         </div>
       )}
