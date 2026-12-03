@@ -16,6 +16,8 @@ type Job = {
   valor?: number | null; prazo?: string | null; status?: string
   origem?: string | null; aprovado_por?: string | null; aprovado_em?: string | null; ajustes_em?: string | null
   disponivel?: boolean; ja_aprovado?: boolean
+  // F4: a peça final que o cliente vê antes de aprovar (arte/arquivo + versão)
+  peca?: { versao?: number | null; titulo?: string | null; descricao?: string | null; link_nuvem?: string | null; arquivo_nome?: string | null } | null
 }
 
 export default function AprovacaoJobPage() {
@@ -100,6 +102,27 @@ export default function AprovacaoJobPage() {
               {j?.prazo && <span>Prazo: {new Date(j.prazo + 'T00:00:00').toLocaleDateString('pt-BR')}</span>}
             </div>
           </div>
+
+          {/* F4: a peça que o cliente aprova — arte/arquivo + versão. Sem peça anexada, estado honesto (RD-98/RD-42). */}
+          {j?.peca ? (
+            <div style={{ ...card, background: '#fff' }} data-testid="aprovacao-publica-peca">
+              <div style={cardTit}>A peça para aprovar{typeof j.peca.versao === 'number' ? ` · versão ${j.peca.versao}` : ''}</div>
+              {j.peca.titulo && <div style={{ fontSize: 15, fontWeight: 700, color: C.esp, marginBottom: 4 }}>{j.peca.titulo}</div>}
+              {j.peca.descricao && <p style={{ fontSize: 13.5, color: C.espM, margin: '0 0 10px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{j.peca.descricao}</p>}
+              {j.peca.link_nuvem ? (
+                <a href={j.peca.link_nuvem} target="_blank" rel="noreferrer" data-testid="aprovacao-publica-peca-link"
+                  style={{ display: 'inline-block', background: C.esp, color: '#fff', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, textDecoration: 'none' }}>
+                  Ver a peça{j.peca.arquivo_nome ? ` · ${j.peca.arquivo_nome}` : ''}
+                </a>
+              ) : (
+                <p style={{ fontSize: 13, color: C.muted, margin: 0 }}>A agência ainda não anexou o arquivo desta peça. Fale com ela antes de aprovar.</p>
+              )}
+            </div>
+          ) : (
+            <div style={{ ...card, background: '#fff' }} data-testid="aprovacao-publica-sem-peca">
+              <p style={{ fontSize: 13.5, color: C.espM, margin: 0 }}>A agência ainda não anexou a peça deste trabalho. Confira com ela qual arte você está aprovando antes de confirmar.</p>
+            </div>
+          )}
 
           <label style={{ display: 'block', fontSize: 12.5, color: C.espM, marginBottom: 6 }}>Seu nome (para registrarmos quem aprovou)</label>
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Como você se chama?"
