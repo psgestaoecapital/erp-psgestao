@@ -11,17 +11,22 @@ const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', bd: '#E7DED3', m: '
 const ROTA = '/dashboard/admin/vendedores'
 // Códigos de retorno da RPC fn_com_vendedor_acesso_salvar → frase do usuário (nunca mostrar o código cru).
 const ERRO_SALVAR: Record<string, string> = {
-  codigo_inexistente: 'Esse código de vendedor não está mais na equipe que vem do ERP de origem.',
+  codigo_inexistente: 'Esse código não está na equipe do ERP de origem nem tem venda nos últimos 90 dias.',
   usuario_fora_da_empresa: 'Esse usuário não faz parte desta empresa. Convide-o em Administração › Acessos antes de ligar.',
 }
-type Membro = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; email: string | null }
+type Membro = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; email: string | null; ve_equipe?: boolean }
 type Usuario = { user_id: string; nome: string; email: string; papel: string }
+type SemUser = { codigo: string; nome: string; notas: number; clientes: number; faturamento: number }
+type Previa = { notas: number; clientes: number; faturamento: number }
+const brlMil = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(v)
 
 export default function VendedoresAcesso() {
   const { companyIds, selInfo } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : null
   const [equipe, setEquipe] = useState<Membro[]>([])
   const [usuarios, setUsuarios] = useState<Usuario[]>([])
+  const [semUsuario, setSemUsuario] = useState<SemUser[]>([])
+  const [previa, setPrevia] = useState<Record<string, Previa>>({})
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [escolha, setEscolha] = useState<Record<string, string>>({})
@@ -35,11 +40,20 @@ export default function VendedoresAcesso() {
     const { data, error } = await supabase.rpc('fn_com_vendedor_acesso_listar', { p_company_id: empresa })
     if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar os vendedores. Tente de novo.')); return }
     setErro(null)
-    const d = data as { equipe: Membro[]; usuarios: Usuario[] }
-    setEquipe(d.equipe ?? []); setUsuarios(d.usuarios ?? [])
+    const d = data as { equipe: Membro[]; usuarios: Usuario[]; sem_usuario_com_venda?: SemUser[] }
+    setEquipe(d.equipe ?? []); setUsuarios(d.usuarios ?? []); setSemUsuario(d.sem_usuario_com_venda ?? [])
     setEscolha(Object.fromEntries((d.equipe ?? []).map((m) => [m.codigo, m.ativo && m.user_id ? m.user_id : ''])))
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
+
+  // Prévia (últimos 30 dias) do que o usuário passará a ver ao ligar o código — confirma antes de vincular.
+  const carregarPrevia = useCallback(async (cod: string) => {
+    if (!empresa || previa[cod]) return
+    const { data } = await supabase.rpc('fn_com_vendedor_acesso_previa', { p_company_id: empresa, p_codigo: cod })
+    const r = data as (Previa & { ok?: boolean }) | null
+    if (r?.ok) setPrevia((p) => ({ ...p, [cod]: { notas: r.notas, clientes: r.clientes, faturamento: r.faturamento } }))
+  }, [empresa, previa])
+  useEffect(() => { if (novoCod) void carregarPrevia(novoCod) }, [novoCod, carregarPrevia])
 
   // Gerente/diretor são LÍDERES (fn_bi_comercial_scope os coloca em modo 'lider' — veem a equipe toda); NÃO recebem
   // a função restritiva "Vendedor Comercial" aqui. Vendedor/supervisor recebem (passam a ver só painel/app deles).
@@ -64,6 +78,16 @@ export default function VendedoresAcesso() {
       if (pe || !prr?.ok) aviso = ` Atenção: liberei o acesso, mas não consegui aplicar a função Vendedor Comercial (${pe ? erroAmigavel(pe) : prr?.erro}). Aplique em Administração › Acessos.`
     }
     setMsg(`${m.nome}: ${r.acao === 'vinculado' ? `acesso liberado${!ehLider(m.cargo) ? ' (função Vendedor Comercial aplicada)' : ' (líder — vê a equipe)'}` : 'acesso retirado'}.${aviso}`)
+    void carregar()
+  }
+
+  // "Vê a equipe toda" (assistente/gerente comercial): liga/desliga o modo líder para a pessoa já vinculada.
+  async function toggleVeEquipe(m: Membro) {
+    if (!m.user_id) return
+    const { data, error } = await supabase.rpc('fn_com_vendedor_ve_equipe_salvar', { p_company_id: empresa, p_user_id: m.user_id, p_ve_equipe: !m.ve_equipe })
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setMsg(error ? `Não salvou: ${erroAmigavel(error)}` : (r?.erro === 'sem_vinculo' ? 'Ligue o acesso (vincule um usuário) antes de marcar "vê a equipe toda".' : 'Não foi possível mudar o acesso.')); return }
+    setMsg(`${m.nome}: ${!m.ve_equipe ? 'agora vê a equipe toda.' : 'voltou a ver só a carteira dele.'}`)
     void carregar()
   }
 
@@ -152,8 +176,41 @@ export default function VendedoresAcesso() {
                     : 'Vê só a própria carteira. Recebe a função Vendedor Comercial (menu só com o painel e o app de vendas).'}
                 {selCod.ativo && selCod.usuario && <div style={{ color: C.bad }}>Hoje este código está com {selCod.usuario}: ao liberar, passa para o usuário escolhido.</div>}
                 {atualDoUser && atualDoUser.codigo !== selCod.codigo && <div style={{ color: C.bad }}>Este usuário hoje está no código {atualDoUser.codigo}: cada usuário fica com um código só, então ele sai do {atualDoUser.codigo}.</div>}
+                <div style={{ marginTop: 6, display: 'inline-flex', alignItems: 'center' }}>
+                  {previa[selCod.codigo]
+                    ? <strong style={{ color: C.esp }}>Este vendedor vai ver: {previa[selCod.codigo].notas} notas, {previa[selCod.codigo].clientes} clientes, {brlMil(previa[selCod.codigo].faturamento)} nos últimos 30 dias.</strong>
+                    : <span>Calculando o que o vendedor vai ver…</span>}
+                  <AjudaCampo chave="admin.vendedores.previa" rota={ROTA} />
+                </div>
               </div>
             )}
+          </div>
+        )}
+        {empresa && !erro && semUsuario.length > 0 && (
+          <div data-ajuda="admin.vendedores.sem_usuario" style={{ background: '#fff', border: `1px solid ${C.gold}`, borderRadius: 14, padding: 16, display: 'grid', gap: 10 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>
+              Vendedores sem usuário <span style={{ fontSize: 12, fontWeight: 600, color: C.m, marginLeft: 6 }}>· {semUsuario.length} com venda nos últimos 90 dias e ainda sem app</span>
+              <AjudaCampo chave="admin.vendedores.sem_usuario" rota={ROTA} />
+            </div>
+            {semUsuario.map((s) => (
+              <div key={s.codigo} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: `1px solid ${C.bg2}`, paddingTop: 10 }}>
+                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{s.codigo}</span>
+                <span style={{ fontWeight: 700, color: C.esp }}>{s.nome}</span>
+                <span style={{ fontSize: 12, color: C.m }}>{s.notas} notas · {s.clientes} clientes · {brlMil(s.faturamento)} (90 dias)</span>
+                <span style={{ flex: 1 }} />
+                <select aria-label={`Usuário para o código ${s.codigo}`} value={escolha[s.codigo] ?? ''}
+                  onChange={(e) => { setEscolha({ ...escolha, [s.codigo]: e.target.value }); if (e.target.value) void carregarPrevia(s.codigo) }}
+                  style={{ font: 'inherit', padding: '7px 9px', borderRadius: 8, border: `1px solid ${C.bd}`, maxWidth: 260 }}>
+                  <option value="">Convidar/vincular usuário…</option>
+                  {usuarios.map((u) => <option key={u.user_id} value={u.user_id}>{u.nome}{u.email && u.email !== u.nome ? ` (${u.email})` : ''}</option>)}
+                </select>
+                <button type="button" disabled={!(escolha[s.codigo])} onClick={() => void salvar({ codigo: s.codigo, nome: s.nome, cargo: 'Vendedor', superior: null, user_id: null, ativo: null, usuario: null, email: null }, escolha[s.codigo])}
+                  style={{ font: 'inherit', fontWeight: 700, padding: '7px 14px', borderRadius: 8, border: 0, background: C.gold, color: '#fff', cursor: escolha[s.codigo] ? 'pointer' : 'default', opacity: escolha[s.codigo] ? 1 : 0.45 }}>Liberar</button>
+                {escolha[s.codigo] && previa[s.codigo] && (
+                  <div style={{ flexBasis: '100%', fontSize: 12.5, color: C.esp, fontWeight: 600 }}>Vai ver: {previa[s.codigo].notas} notas, {previa[s.codigo].clientes} clientes, {brlMil(previa[s.codigo].faturamento)} nos últimos 30 dias.</div>
+                )}
+              </div>
+            ))}
           </div>
         )}
         {empresa && !erro && (
@@ -173,6 +230,12 @@ export default function VendedoresAcesso() {
                       )}
                       {m.ativo && m.user_id && ehLider(m.cargo) && (
                         <div style={{ fontSize: 11, color: C.m, marginTop: 2 }}>Líder — vê a equipe</div>
+                      )}
+                      {m.ativo && m.user_id && (
+                        <label data-ajuda="comercial.acesso.ve_equipe" style={{ fontSize: 11, color: C.m, marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                          <input type="checkbox" checked={!!m.ve_equipe} onChange={() => void toggleVeEquipe(m)} data-testid={`ve-equipe-${m.codigo}`} />
+                          Vê a equipe toda<AjudaCampo chave="comercial.acesso.ve_equipe" rota={ROTA} />
+                        </label>
                       )}
                     </td>
                     <td style={{ padding: 6, fontVariantNumeric: 'tabular-nums', color: C.m }}>{rotuloSuperior(m.superior)}</td>

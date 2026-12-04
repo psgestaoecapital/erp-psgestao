@@ -47,10 +47,19 @@ ok(/DEFAULT 'dourado'/.test(mig) && /DEFAULT 'automatico'/.test(mig) && /CHECK \
 ok(['tema', 'modo', 'semaforo', 'documentos'].every((k) => mig.includes(`configuracoes.aparencia.${k}`)),
   'migration: "?" (erp_ajuda_campo) para tema, modo, semáforo e documentos (RD-95)')
 
-// ── tela: usa os "?" e os presets da fonte única ────────────────────────────────────────────────────────────────
+// ── tela: fonte única do padrão, prévia ao vivo, semáforo fixo e os "?" das escolhas de cor ─────────────────────
+// RD-106 (CEO 28/11, #6609): a tela de Aparência deixou o modelo de "preset de tema" (modo claro/escuro + destaque
+// de uma lista) e passou a deixar cada usuário ESCOLHER AS CORES direto — conjuntos prontos + cor livre + paleta de
+// gráficos —, puxando o padrão da fonte única @/theme/ui-padrao e aplicando a prévia ao vivo (aplicarCoresLocais).
+// O gate acompanha a regra nova: continua exigindo fonte única, prévia ao vivo, "?" e o semáforo NUNCA tematizado
+// (agora mostrado como status FIXO na tela). As checagens de presets/applier/migration/RLS acima seguem intactas.
 const pg = readFileSync('src/app/dashboard/configuracoes/aparencia/page.tsx', 'utf8')
-ok(/from '@\/theme\/theme-presets'/.test(pg) && /aplicarTema\(/.test(pg), 'tela: usa a fonte única de presets e aplica a prévia ao vivo')
-ok(['tema', 'modo', 'semaforo', 'documentos'].every((k) => pg.includes(`configuracoes.aparencia.${k}`)), 'tela: "?" em tema, modo, semáforo e documentos')
+ok(/from '@\/theme\/ui-padrao'/.test(pg) && /aplicarCoresLocais\(/.test(pg),
+  'tela: usa a fonte única do padrão (ui-padrao) e aplica a prévia ao vivo')
+ok(pg.includes('configuracoes.aparencia.tema') && pg.includes('configuracoes.aparencia.cores'),
+  'tela: "?" nas escolhas de cor (destaque/tema e cores da tela e dos gráficos)')
+ok(/--ps-verde/.test(pg) && /--ps-amarelo/.test(pg) && /--ps-vermelho/.test(pg) && /status fixo/i.test(pg),
+  'tela: semáforo mostrado como status FIXO (nunca tematizado pelo usuário)')
 
 if (falhas) { console.error(`\ncheck-tema-por-usuario: ${falhas} falha(s)`); process.exit(1) }
 console.log('\nTema por usuário: ok')

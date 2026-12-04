@@ -16,21 +16,21 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { parseNumBR } from '@/lib/num'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const VERM = '#B23B3B'
-const VERDE = '#5B8C5A'
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const VERM = 'var(--ps-vermelho)'
+const VERDE = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
 const ROTA = '/dashboard/industrial/vagas'
 
-const CARD: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: `0.5px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#FFF', boxSizing: 'border-box' }
+const CARD: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', border: `0.5px solid ${LINE}`, borderRadius: 8, fontSize: 'var(--ps-fs-sm)', color: ESP, background: 'var(--ps-superficie)', boxSizing: 'border-box' }
 const sel: React.CSSProperties = { ...inp }
-const btnPrim: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: ESP, color: BG, border: `0.5px solid ${ESP}`, display: 'inline-flex', alignItems: 'center', gap: 6 }
-const btnSec: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', background: '#FFF', color: ESP, border: `0.5px solid ${LINE}` }
-const rotulo: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: ESP, marginBottom: 4 }
+const btnPrim: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', background: ESP, color: BG, border: `0.5px solid ${ESP}`, display: 'inline-flex', alignItems: 'center', gap: 6 }
+const btnSec: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', fontWeight: 600, cursor: 'pointer', background: 'var(--ps-superficie)', color: ESP, border: `0.5px solid ${LINE}` }
+const rotulo: React.CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: ESP, marginBottom: 4 }
 
 type Status = 'solicitada' | 'aprovada' | 'recusada' | 'cancelada'
 type Origem = 'reposicao' | 'criacao'
@@ -155,7 +155,7 @@ export function VagasView() {
 
   if (!companyId) return (
     <div style={{ padding: 'clamp(16px,4vw,28px)', background: BG, minHeight: '100vh' }}>
-      <h1 style={{ fontSize: 20, fontWeight: 700, color: ESP, margin: 0 }}>Vagas e reposição de quadro</h1>
+      <h1 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: ESP, margin: 0 }}>Vagas e reposição de quadro</h1>
       <div style={{ ...CARD, marginTop: 16, color: MUT }}>Selecione uma empresa no topo para abrir e acompanhar as vagas.</div>
     </div>
   )
@@ -164,10 +164,10 @@ export function VagasView() {
     <div style={{ padding: 'clamp(16px,4vw,28px)', background: BG, minHeight: '100vh' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 4 }}>
         <div>
-          <h1 style={{ fontSize: 20, fontWeight: 700, color: ESP, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h1 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: ESP, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
             <Briefcase size={20} color={GOLD} /> Vagas e reposição de quadro
           </h1>
-          <p style={{ fontSize: 12.5, color: MUT, margin: '4px 0 0' }}>{empresaNome} · reposição entra aprovada; criação acima do quadro aguarda a diretoria.</p>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '4px 0 0' }}>{empresaNome} · reposição entra aprovada; criação acima do quadro aguarda a diretoria.</p>
         </div>
         <button style={btnPrim} onClick={() => { setForm(FORM_VAZIO); setFormAberto((a) => !a) }}>
           <Plus size={15} /> {formAberto ? 'Fechar' : 'Abrir vaga'}
@@ -177,23 +177,23 @@ export function VagasView() {
       {/* indicadores */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, margin: '14px 0' }}>
         <div style={{ ...CARD, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 11.5, color: MUT, display: 'inline-flex', alignItems: 'center' }}><Clock size={13} style={{ marginRight: 4 }} color={GOLD} /> Em análise <AjudaCampo chave="industrial.vaga.resumo" rota={ROTA} /></span>
-          <strong style={{ fontSize: 22, color: ESP }}>{resumo.analise}</strong>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, display: 'inline-flex', alignItems: 'center' }}><Clock size={13} style={{ marginRight: 4 }} color={GOLD} /> Em análise <AjudaCampo chave="industrial.vaga.resumo" rota={ROTA} /></span>
+          <strong style={{ fontSize: 'var(--ps-fs-lg)', color: ESP }}>{resumo.analise}</strong>
         </div>
         <div style={{ ...CARD, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 11.5, color: MUT, display: 'inline-flex', alignItems: 'center' }}><CheckCircle2 size={13} style={{ marginRight: 4 }} color={VERDE} /> Aprovadas <AjudaCampo chave="industrial.vaga.aprovadas" rota={ROTA} /></span>
-          <strong style={{ fontSize: 22, color: ESP }}>{resumo.aprovadas}</strong>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, display: 'inline-flex', alignItems: 'center' }}><CheckCircle2 size={13} style={{ marginRight: 4 }} color={VERDE} /> Aprovadas <AjudaCampo chave="industrial.vaga.aprovadas" rota={ROTA} /></span>
+          <strong style={{ fontSize: 'var(--ps-fs-lg)', color: ESP }}>{resumo.aprovadas}</strong>
         </div>
         <div style={{ ...CARD, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 11.5, color: MUT, display: 'inline-flex', alignItems: 'center' }}><XCircle size={13} style={{ marginRight: 4 }} color={VERM} /> Recusadas <AjudaCampo chave="industrial.vaga.recusadas" rota={ROTA} /></span>
-          <strong style={{ fontSize: 22, color: ESP }}>{resumo.recusadas}</strong>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, display: 'inline-flex', alignItems: 'center' }}><XCircle size={13} style={{ marginRight: 4 }} color={VERM} /> Recusadas <AjudaCampo chave="industrial.vaga.recusadas" rota={ROTA} /></span>
+          <strong style={{ fontSize: 'var(--ps-fs-lg)', color: ESP }}>{resumo.recusadas}</strong>
         </div>
       </div>
 
       {/* formulário de abertura */}
       {formAberto && (
         <div style={{ ...CARD, marginBottom: 14 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 700, color: ESP, margin: '0 0 12px' }}>Abrir vaga</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESP, margin: '0 0 12px' }}>Abrir vaga</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12 }}>
             <label style={{ display: 'block' }}>
               <span style={rotulo}>Origem <AjudaCampo chave="industrial.vaga.origem" rota={ROTA} /></span>
@@ -262,7 +262,7 @@ export function VagasView() {
             <option value="cancelada">Cancelada</option>
           </select>
         </label>
-        <span style={{ fontSize: 11.5, color: MUT, paddingBottom: 9 }}>{filtradas.length} de {vagas.length}</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, paddingBottom: 9 }}>{filtradas.length} de {vagas.length}</span>
       </div>
 
       {/* lista */}
@@ -271,8 +271,8 @@ export function VagasView() {
           : vagas.length === 0 ? (
             <div style={{ ...CARD, textAlign: 'center', padding: '32px 16px' }}>
               <Briefcase size={28} color={GOLD} style={{ opacity: 0.8 }} />
-              <p style={{ fontSize: 14, color: ESP, fontWeight: 600, margin: '10px 0 2px' }}>Nenhuma vaga ainda</p>
-              <p style={{ fontSize: 12.5, color: MUT, margin: '0 0 14px' }}>Abra a primeira vaga de reposição ou criação de quadro.</p>
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 600, margin: '10px 0 2px' }}>Nenhuma vaga ainda</p>
+              <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '0 0 14px' }}>Abra a primeira vaga de reposição ou criação de quadro.</p>
               <button style={btnPrim} onClick={() => { setForm(FORM_VAZIO); setFormAberto(true) }}><Plus size={15} /> Abrir vaga</button>
             </div>
           ) : filtradas.length === 0 ? <div style={{ ...CARD, color: MUT }}>Nenhuma vaga para este filtro.</div>
@@ -282,13 +282,13 @@ export function VagasView() {
                   <div key={v.id} style={{ ...CARD, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between' }}>
                     <div style={{ minWidth: 220, flex: '1 1 260px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 14.5, color: ESP }}>{v.cargo_nome || '—'}</strong>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: '#fff', background: STATUS_COR[v.status], borderRadius: 999, padding: '2px 9px' }}>{STATUS_ROTULO[v.status]}</span>
-                        {v.quantidade > 1 && <span style={{ fontSize: 11.5, color: MUT }}>× {v.quantidade}</span>}
+                        <strong style={{ fontSize: 'var(--ps-fs-sm)', color: ESP }}>{v.cargo_nome || '—'}</strong>
+                        <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-superficie)', background: STATUS_COR[v.status], borderRadius: 999, padding: '2px 9px' }}>{STATUS_ROTULO[v.status]}</span>
+                        {v.quantidade > 1 && <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>× {v.quantidade}</span>}
                       </div>
-                      <div style={{ fontSize: 12.5, color: MUT, marginTop: 3 }}>{v.setor_nome || 'Setor —'} · {ORIGEM_ROTULO[v.origem]}{v.custo_estimado != null ? ` · ${brl(v.custo_estimado)}/mês` : ''}</div>
-                      {v.justificativa && <div style={{ fontSize: 12.5, color: ESP, marginTop: 5 }}>{v.justificativa}</div>}
-                      <div style={{ fontSize: 11, color: MUT, marginTop: 5 }}>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 3 }}>{v.setor_nome || 'Setor —'} · {ORIGEM_ROTULO[v.origem]}{v.custo_estimado != null ? ` · ${brl(v.custo_estimado)}/mês` : ''}</div>
+                      {v.justificativa && <div style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, marginTop: 5 }}>{v.justificativa}</div>}
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 5 }}>
                         Solicitada em {dataBR(v.solicitado_em)}{v.decidido_em ? ` · decidida em ${dataBR(v.decidido_em)}` : ''}
                         {v.decisao_motivo ? ` · motivo: ${v.decisao_motivo}` : ''}
                       </div>
@@ -310,10 +310,10 @@ export function VagasView() {
       {acao && (
         <div role="dialog" aria-label="Decisão da vaga" style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => setAcao(null)}>
           <div onClick={(e) => e.stopPropagation()} style={{ ...CARD, width: 'min(440px,100%)' }}>
-            <h2 style={{ fontSize: 15, fontWeight: 700, color: ESP, margin: '0 0 4px' }}>
+            <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, color: ESP, margin: '0 0 4px' }}>
               {acao.tipo === 'aprovar' ? 'Aprovar vaga' : acao.tipo === 'recusar' ? 'Recusar vaga' : 'Cancelar vaga'}
             </h2>
-            <p style={{ fontSize: 12.5, color: MUT, margin: '0 0 12px' }}>{acao.vaga.cargo_nome} · {acao.vaga.setor_nome} · {ORIGEM_ROTULO[acao.vaga.origem]}</p>
+            <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '0 0 12px' }}>{acao.vaga.cargo_nome} · {acao.vaga.setor_nome} · {ORIGEM_ROTULO[acao.vaga.origem]}</p>
             <label style={{ display: 'block' }}>
               <span style={rotulo}>Motivo{acao.tipo === 'recusar' ? '' : ' (opcional)'} <AjudaCampo chave="industrial.vaga.motivo" rota={ROTA} /></span>
               <textarea style={{ ...inp, minHeight: 72, resize: 'vertical' }} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={acao.tipo === 'recusar' ? 'Explique por que a vaga foi recusada' : 'Observação (opcional)'} />
@@ -330,7 +330,7 @@ export function VagasView() {
         </div>
       )}
 
-      {toast && <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESP, color: BG, padding: '10px 18px', borderRadius: 10, fontSize: 13, zIndex: 200, boxShadow: '0 6px 20px rgba(0,0,0,0.2)' }}>{toast}</div>}
+      {toast && <div style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESP, color: BG, padding: '10px 18px', borderRadius: 10, fontSize: 'var(--ps-fs-sm)', zIndex: 200, boxShadow: '0 6px 20px rgba(0,0,0,0.2)' }}>{toast}</div>}
     </div>
   )
 }

@@ -42,9 +42,12 @@ ok(/apenasPrevia: true/.test(card) && /payload\.informacoesComplementares = text
 ok((card.match(/\{secaoInfCpl\}/g) ?? []).length === 2 && (card.match(/disabled=\{emitindo \|\| excedeInfCpl\}/g) ?? []).length === 2, 'card do pedido: texto antes de Emitir/Reemitir e botão travado acima do limite')
 
 // Item 5: NF-e de peças da OS — Observações para o cliente da OS (nunca as internas), mesma prévia editável.
-const iOs = builder.indexOf('if (input.osId && observacoesOrigem === undefined) {')
+// A leitura da OS ganhou km (#PR B); o ramo passou a entrar sempre (precisa ler km mesmo com observacoesOrigem do pedido)
+// e a precedência do pedido migrou para dentro ("if (observacoesOrigem === undefined) observacoesOrigem = (os?..."). A
+// garantia continua a mesma, só em nova forma: lê observacoes_cliente da própria empresa, pedido na frente da OS.
+const iOs = builder.indexOf('if (input.osId) {')
 const ramoOs = builder.slice(iOs, builder.indexOf('}', builder.indexOf('observacoesOrigem = (', iOs)))
-ok(iOs > 0 && /\.from\('erp_os'\)\s*\n\s*\.select\('observacoes_cliente'\)/.test(ramoOs) && /\.eq\('company_id', input\.companyId\)/.test(ramoOs), 'OS: lê as Observações para o cliente da própria empresa')
+ok(iOs > 0 && /\.from\('erp_os'\)\s*\n\s*\.select\('observacoes_cliente(, km)?'\)/.test(ramoOs) && /\.eq\('company_id', input\.companyId\)/.test(ramoOs) && /if \(observacoesOrigem === undefined\) observacoesOrigem = \(os\?\.observacoes_cliente/.test(ramoOs), 'OS: lê as Observações para o cliente da própria empresa')
 ok(!/observacoes_internas/.test(ramoOs), 'OS: nunca as observações internas')
 ok(/osId: body\.osId,/.test(route), 'rota: passa a OS para o montador da nota')
 const osBtn = readFileSync('src/components/comum/EmitirNFeOSButton.tsx', 'utf8')

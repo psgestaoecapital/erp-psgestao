@@ -7,6 +7,7 @@ import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError } from '@/lib/fiscal/errors'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
+import { escolherModeloDfe } from '@/lib/fiscal/modeloDfe'
 
 // NFC-e (modelo 65 · consumidor final / balcão). Opção A: sai de um PEDIDO (reusa a
 // fn_faturar que baixa estoque + gera financeiro). Régua fiscal: NASCE EM HOMOLOGAÇÃO
@@ -77,6 +78,15 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     // consumidor + forma de pagamento (NFC-e exige)
     if (body.cpfConsumidor) nfceReq.destinatario.cpf = body.cpfConsumidor.replace(/\D/g, '')
+
+    // PAF-NFC-e SC · F1 (Ato DIAT 54/2026, Req IV): o SISTEMA escolhe o modelo — o usuário não troca. Destinatário
+    // PJ (CNPJ) ou produtor primário (CPF com IE) exige NF-e (55); a NFC-e (65) é recusada aqui (emite pelo fluxo da NF-e).
+    if (escolherModeloDfe({ cpf: nfceReq.destinatario.cpf, cnpj: nfceReq.destinatario.cnpj, inscricaoEstadual: nfceReq.destinatario.inscricaoEstadual }) === '55') {
+      return NextResponse.json(
+        { ok: false, codigo: 'NFCE_DESTINATARIO_EXIGE_55', mensagem: 'Este destinatário (CNPJ ou produtor com Inscrição Estadual) exige NF-e (modelo 55). Emita pela NF-e, não pelo cupom fiscal.' },
+        { status: 422 }
+      )
+    }
     const totalNota = nfceReq.itens.reduce((acc, i) => acc + i.valorTotal, 0)
     nfceReq.pagamento = { formaPagamento: body.formaPagamento ?? 'dinheiro', valor: totalNota }
 
@@ -95,6 +105,20 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     // Régua: NFC-e nasce em homologação (só produção se explicitamente pedido)
     const svc = await createFiscalService(body.companyId, { ambienteOverride: body.ambiente ?? 'homologacao' })
+
+    // PAF-NFC-e SC · F0 (Ato DIAT 54/2026): em empresa de SC a NFC-e em PRODUÇÃO só sai com o sistema credenciado
+    // na SEF/SC (paf_desenvolvedora.numero_credenciamento) e a empresa vinculada no SAT (config.sc_vinculada_sat).
+    // Fora disso, só homologação. Não afeta NF-e(55)/NFS-e nem empresas fora de SC.
+    if (svc.ambiente === 'producao') {
+      const { data: bloqueada } = await supabaseAdmin.rpc('fn_paf_nfce_producao_bloqueada', { p_company_id: body.companyId })
+      if (bloqueada === true) {
+        return NextResponse.json(
+          { ok: false, codigo: 'PAF_NFCE_NAO_CREDENCIADO', mensagem: 'Cupom fiscal (NFC-e) em produção será liberado após o credenciamento do sistema na Fazenda de SC.' },
+          { status: 403 }
+        )
+      }
+    }
+
     let resposta
     try {
       resposta = await svc.emitirNFCe(nfceReq)

@@ -31,8 +31,8 @@ type EncargosVig = {
   confirmado_em: string | null; vigencia_inicio: string | null; fonte?: string; padroes?: Padroes
 }
 
-const inp = 'w-full border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[13px] text-[#3D2314] bg-white'
-const btnPri = 'px-3 py-2 rounded-md bg-[#C8941A] text-[#3D2314] font-medium text-[13px] hover:bg-[#B07F12] disabled:opacity-50 inline-flex items-center gap-1.5'
+const inp = 'w-full border border-[color-mix(in_srgb,var(--ps-estrutura)_15%,transparent)] rounded-md px-2 py-1.5 text-[13px] text-[var(--ps-estrutura)] bg-[var(--ps-superficie)]'
+const btnPri = 'px-3 py-2 rounded-md bg-[var(--ps-destaque)] text-[var(--ps-estrutura)] font-medium text-[13px] hover:bg-[color-mix(in_srgb,var(--ps-destaque)_82%,var(--ps-estrutura))] disabled:opacity-50 inline-flex items-center gap-1.5'
 const pct = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`)
 const numBR = (s: string) => { const n = Number(String(s ?? '').replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0 }
 const txt = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n).replace('.', ','))
@@ -40,7 +40,7 @@ const txt = (n: number | null | undefined) => (n === null || n === undefined ? '
 function hojeBR() { return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10) }
 
 function Campo({ rotulo, ajuda, children }: { rotulo: React.ReactNode; ajuda?: string; children: React.ReactNode }) {
-  return <label className="flex flex-col gap-1 text-[12px]"><span className="text-[#3D2314]/70">{rotulo}{ajuda && <AjudaCampo chave={ajuda} rota={AJUDA_ROTA} />}</span>{children}</label>
+  return <label className="flex flex-col gap-1 text-[12px]"><span className="text-[color-mix(in_srgb,var(--ps-estrutura)_70%,transparent)]">{rotulo}{ajuda && <AjudaCampo chave={ajuda} rota={AJUDA_ROTA} />}</span>{children}</label>
 }
 
 export function EncargosFolha() {
@@ -127,7 +127,7 @@ export function EncargosFolha() {
 
   if (!companyId) {
     return (
-      <div className="rounded-md border border-[#3D2314]/15 bg-white px-4 py-6 text-[13px] text-[#3D2314]/70" data-testid="folha-encargos-sem-empresa">
+      <div className="rounded-md border border-[color-mix(in_srgb,var(--ps-estrutura)_15%,transparent)] bg-[var(--ps-superficie)] px-4 py-6 text-[13px] text-[color-mix(in_srgb,var(--ps-estrutura)_70%,transparent)]" data-testid="folha-encargos-sem-empresa">
         Selecione uma empresa (no seletor do topo) para ver e ajustar os encargos da folha.
       </div>
     )
@@ -137,7 +137,7 @@ export function EncargosFolha() {
     <div className="space-y-4" data-testid="folha-encargos">
       {/* Resumo do que vale hoje */}
       {enc && (
-        <div className={`rounded-md border px-3 py-2 text-[12.5px] ${enc.provisorio ? 'border-[#C8941A]/60 bg-[#FAEEDA]/60' : 'border-[#3D2314]/15 bg-[#FAF7F2]'}`} data-testid="folha-encargos-resumo">
+        <div className={`rounded-md border px-3 py-2 text-[12.5px] ${enc.provisorio ? 'border-[color-mix(in_srgb,var(--ps-destaque)_60%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))]' : 'border-[color-mix(in_srgb,var(--ps-estrutura)_15%,transparent)] bg-[var(--ps-fundo)]'}`} data-testid="folha-encargos-resumo">
           {enc.provisorio
             ? <><AlertTriangle size={13} className="inline -mt-0.5 mr-1" /><b>Encargos provisórios</b> — valem até o contador confirmar; o custo da hora já usa estes valores. </>
             : <><CheckCircle2 size={13} className="inline -mt-0.5 mr-1" />Encargos confirmados pelo contador. </>}
@@ -148,10 +148,10 @@ export function EncargosFolha() {
         </div>
       )}
 
-      {erro && <div className="rounded-md border border-[#791F1F]/30 bg-[#FBEAEA] px-3 py-2 text-[12.5px] text-[#791F1F]" data-testid="folha-encargos-erro">{erro}</div>}
-      {msg && <div className="rounded-md border border-[#2E8B57]/30 bg-[#EAF6EE] px-3 py-2 text-[12.5px] text-[#1F5130]" data-testid="folha-encargos-ok">{msg}</div>}
+      {erro && <div className="rounded-md border border-[color-mix(in_srgb,var(--ps-vermelho)_30%,transparent)] bg-[color-mix(in_srgb,var(--ps-vermelho)_10%,var(--ps-superficie))] px-3 py-2 text-[12.5px] text-[var(--ps-vermelho)]" data-testid="folha-encargos-erro">{erro}</div>}
+      {msg && <div className="rounded-md border border-[color-mix(in_srgb,var(--ps-verde)_30%,transparent)] bg-[color-mix(in_srgb,var(--ps-verde)_10%,var(--ps-superficie))] px-3 py-2 text-[12.5px] text-[color-mix(in_srgb,var(--ps-verde)_72%,var(--ps-estrutura))]" data-testid="folha-encargos-ok">{msg}</div>}
 
-      <p className="text-[12px] text-[#3D2314]/70">
+      <p className="text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura)_70%,transparent)]">
         Ficam “provisórios” até o contador confirmar. Nos Anexos III e V do Simples o INSS patronal está dentro do DAS
         (só FGTS na folha); no Anexo IV (obra) o INSS patronal e o RAT são pagos fora do DAS.
       </p>
