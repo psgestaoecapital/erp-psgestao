@@ -97,6 +97,9 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'pis', v_arr);
 END $function$;
 
+REVOKE ALL ON FUNCTION public.fn_pm_pi_listar(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_pm_pi_listar(uuid) TO authenticated, service_role;
+
 -- 4) "?" (RD-95) da coluna/campo novo — aditivo e idempotente.
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
 VALUES
