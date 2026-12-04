@@ -190,7 +190,6 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         fator_conversao: numOuNulo(fatorConv),
         controla_lote: controlaLote,
         controla_validade: controlaValidade,
-        classificacao_bom: classificacaoBom || 'material',
         uso_venda: usoVenda,
         uso_compra: usoCompra,
         uso_producao: usoProducao,
@@ -221,12 +220,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
       // Defesa: na edição, campo que NÃO veio carregado no produto e continua vazio não vai no PATCH — senão o salvar
       // apagaria no banco um valor que a ficha nem chegou a ver (CST, alíquotas, ST retido…).
       const enviado: Record<string, unknown> = { ...payload }
+      // classificacao_bom (BOM da Hub · #7208) é coluna aditiva que pode ainda não existir em produção.
+      // Só mando quando o registro carregado já a traz (`base?.classificacao_bom` definido) — sinal de que a
+      // coluna existe neste inquilino. Assim a ordem de publicação (#7208 antes desta) deixa de ser crítica:
+      // sem a coluna, o salvar não manda o campo e o PostgREST não quebra. Quando a #7208 estiver em produção,
+      // os registros voltam com a coluna e o campo passa a persistir.
+      if (base?.classificacao_bom !== undefined) {
+        enviado.classificacao_bom = classificacaoBom || 'material'
+      }
       if (produto) {
         for (const k of Object.keys(enviado)) {
           if (!(k in produto) && (enviado[k] === null || enviado[k] === '' || enviado[k] === false)) delete enviado[k]
         }
       }
-      const body = produto ? { ...enviado, id: produto.id } : payload
+      const body = produto ? { ...enviado, id: produto.id } : enviado
 
       const r = await authFetch('/api/cadastros/produtos', {
         method: produto ? 'PATCH' : 'POST',
