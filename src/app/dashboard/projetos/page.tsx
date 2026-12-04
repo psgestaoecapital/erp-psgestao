@@ -461,7 +461,11 @@ export default function PainelProjetos() {
               </thead>
               <tbody>
                 {resumo.obras_andamento.slice(0, 8).map((o) => {
-                  const m = o.receita_prevista > 0 ? ((o.receita_prevista - o.custo_previsto) / o.receita_prevista) * 100 : null;
+                  // F4 (CEO 03/12 · Tryo): mesma doutrina da KPI "Margem prevista das obras" (acima) — margem
+                  // só quando HÁ custo previsto. receita>0 & custo=0 NÃO é "100,0% de margem", é custo não
+                  // informado; mostra "sem custo previsto" em vez do 100% falso. receita=0 segue "—".
+                  const semCustoPrevisto = o.receita_prevista > 0 && o.custo_previsto <= 0;
+                  const m = o.receita_prevista > 0 && o.custo_previsto > 0 ? ((o.receita_prevista - o.custo_previsto) / o.receita_prevista) * 100 : null;
                   // Margem realizada em % = margem_realizada (R$) ÷ receita já realizada. Sem receita realizada
                   // ainda (obra recém-começada), mostra "—" em vez de 0 % (não há base para o percentual) — RD-98.
                   const mr = o.receita_realizada > 0 ? (o.margem_realizada / o.receita_realizada) * 100 : null;
@@ -484,7 +488,7 @@ export default function PainelProjetos() {
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#3D2314]">{fmtBRL(o.receita_prevista)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#3D2314]">{fmtBRL(o.custo_previsto)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#3D2314]">{m === null ? "—" : fmtPct(m)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-[#3D2314]">{m !== null ? fmtPct(m) : semCustoPrevisto ? <span className="text-xs text-[#3D2314]/45">sem custo previsto</span> : <span className="text-[#3D2314]/40">—</span>}</td>
                       <td data-testid="painel-obra-margem-realizada" className="px-4 py-2.5 text-right tabular-nums text-[#3D2314]">{mr === null ? <span className="text-[#3D2314]/40">—</span> : fmtPct(mr)}</td>
                       <td className="px-4 py-2.5 text-right">
                         <Link href={`/dashboard/projetos/obras/${o.obra_id}/cockpit?area=hub`} className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-[#C8941A] hover:underline">
