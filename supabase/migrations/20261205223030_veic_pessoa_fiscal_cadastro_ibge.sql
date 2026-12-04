@@ -63,6 +63,11 @@ EXCEPTION WHEN OTHERS THEN
   RETURN jsonb_build_object('ok', false, 'erro', 'falha_ao_salvar', 'sqlstate', SQLSTATE, 'mensagem', SQLERRM);
 END $function$;
 
+-- Guarda da função SECURITY DEFINER (check-fn-guards): não é rota pública — fecha para anon/PUBLIC e abre só para
+-- usuário logado e a conexão de serviço (a rotina do Code). A guarda de empresa (fn__guarda_empresa) já está no corpo.
+REVOKE ALL ON FUNCTION public.fn_veic_remetente_salvar(uuid, jsonb, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_veic_remetente_salvar(uuid, jsonb, uuid) TO authenticated, service_role;
+
 -- ───────────────────────────── 2) Blueprint vivo (Ficha do veículo) ─────────────────────────────
 -- RD-100: termo genérico ("cadastro", "IBGE"), sem nome de terceiro. Idempotente por NOT EXISTS no texto da regra.
 INSERT INTO public.blueprint_tela_requisito (tela_num, tela_nome, vertical, rota_padrao, tipo, prioridade, requisito)
