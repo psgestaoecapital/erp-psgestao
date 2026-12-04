@@ -105,6 +105,14 @@ function Inner() {
   const [cancelJust, setCancelJust] = useState('')
   const [cancelBusy, setCancelBusy] = useState(false)
   const [cancelErro, setCancelErro] = useState<string | null>(null)
+  // Revenda · NFS-e de intermediação (10.02): auto-preenchimento do modal.
+  // (2a) tomador = banco parceiro, mas PUXADO DO CADASTRO fiscal do banco (veic_banco_parceiro.cliente_id →
+  //      erp_clientes): CNPJ + razão + endereço + IBGE vêm travados do cadastro, nunca texto livre. O vínculo é
+  //      feito uma vez em Config › Bancos parceiros (busca por nome/CNPJ).
+  // (2b) serviço de intermediação (SRV LC116 10.02 / 100201) pré-selecionado → ISS/retenções/código de tributação
+  //      vêm do cadastro do serviço, igual ao modal da comissão 10.05.
+  const [tomadorBanco, setTomadorBanco] = useState<{ clienteId: string; documento: string | null; nome: string } | null>(null)
+  const [servicoIntermId, setServicoIntermId] = useState<string | undefined>(undefined)
   // #bug ambiente NFS-e · o modal usa o ambiente da NFS-e (config.ambiente), via carregarProducaoDisponivel.
   // Sem isto o modal caía no default 'homologacao' (banner "Homologação") enquanto a emissão vai pelo config.ambiente
   // (producao) — banner mentiroso sobre nota REAL. carregarProducaoDisponivel lê o campo da NFS-e, nunca ambiente_nfe.
@@ -224,6 +232,41 @@ function Inner() {
     void carregarProducaoDisponivel(v.company_id).then((p) => { if (vivo) setNfseProducao(p) })
     return () => { vivo = false }
   }, [v?.company_id])
+
+  // NFS-e de intermediação (10.02) · auto-preenchimento do modal (2a tomador do cadastro · 2b serviço).
+  useEffect(() => {
+    const comp = v?.company_id
+    const banco = (venda?.banco_nome ?? '').trim()
+    if (!comp) { setTomadorBanco(null); setServicoIntermId(undefined); return }
+    let vivo = true
+    void (async () => {
+      // (2b) serviço de intermediação cadastrado (10.02 / 100201): o modal lê dele ISS/retenções/CST/código.
+      const { data: sv } = await supabase.from('erp_servicos')
+        .select('id, codigo_servico_municipio, codigo_lc116')
+        .eq('company_id', comp)
+        .or('codigo_servico_municipio.eq.100201,codigo_lc116.eq.10.02')
+        .order('codigo_servico_municipio', { ascending: true, nullsFirst: false })
+        .limit(1)
+      if (vivo) setServicoIntermId(((sv ?? [])[0] as { id?: string } | undefined)?.id)
+      // (2a) tomador = banco parceiro PUXADO DO CADASTRO fiscal (cliente_id → erp_clientes). Sem banco na venda,
+      // ou banco sem cadastro fiscal vinculado, o modal segue como antes (nome do banco, busca por CNPJ).
+      if (!banco) { if (vivo) setTomadorBanco(null); return }
+      const { data: par } = await supabase.from('veic_banco_parceiro')
+        .select('cliente_id').eq('company_id', comp).eq('nome', banco).limit(1)
+      const clienteId = ((par ?? [])[0] as { cliente_id?: string | null } | undefined)?.cliente_id ?? null
+      if (!clienteId) { if (vivo) setTomadorBanco(null); return }
+      const { data: cli } = await supabase.from('erp_clientes')
+        .select('id, razao_social, nome_fantasia, cpf_cnpj, cnpj_cpf')
+        .eq('company_id', comp).eq('id', clienteId).maybeSingle()
+      const c = cli as { id: string; razao_social?: string | null; nome_fantasia?: string | null; cpf_cnpj?: string | null; cnpj_cpf?: string | null } | null
+      if (vivo) {
+        setTomadorBanco(c
+          ? { clienteId: c.id, documento: (c.cpf_cnpj || c.cnpj_cpf || null), nome: (c.razao_social || c.nome_fantasia || banco) }
+          : null)
+      }
+    })()
+    return () => { vivo = false }
+  }, [v?.company_id, venda?.banco_nome])
 
   // Composição real do negócio: só existe quando há venda. RPC de leitura (fn_veic_venda_composicao).
   // setComp só é chamado dentro do IIFE async (nunca síncrono no corpo do efeito).
@@ -759,8 +802,11 @@ function Inner() {
           descricaoServico={`${INTERMEDIACAO_DESCRICAO_PADRAO}${[v.marca, v.modelo].filter(Boolean).length ? ` — ${[v.marca, v.modelo].filter(Boolean).join(' ')}` : ''}${v.placa ? ` · ${v.placa}` : ''}`}
           codigoServicoMunicipio={INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL}
           codigoLC116={INTERMEDIACAO_CODIGO_LC116}
+          servicoId={servicoIntermId}
           tomadorTipo={venda?.banco_nome ? 'cnpj' : undefined}
-          tomadorNome={venda?.banco_nome ?? undefined}
+          tomadorNome={tomadorBanco?.nome ?? venda?.banco_nome ?? undefined}
+          tomadorDocumento={tomadorBanco?.documento ?? undefined}
+          tomadorClienteId={tomadorBanco?.clienteId ?? undefined}
           valorServicos={venda?.retorno_banco ?? undefined}
           origemTipo="veic_intermediacao"
           origemId={id}
