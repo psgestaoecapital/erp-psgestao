@@ -5,8 +5,8 @@
 --
 -- O que muda (spec Eng. Chefe 04/12, #7672):
 --  1) CUSTO: a linha NOVA do Recibo nasce com remuneracao = total de vencimentos e
---     total_geral = vencimentos + FGTS do mês + INSS patronal ESTIMADO (rh_parametro_custo.encargos_pct;
---     sem parâmetro → 36,8% provisório), marcada custo_estimado = true. Linha que JÁ tem Encargos
+--     total_geral = vencimentos × (1 + (encargos_pct − 8)/100) + FGTS real do mês (o encargos_pct de
+--     rh_parametro_custo já inclui 8% de FGTS; sem parâmetro → 36,8% provisório), marcada custo_estimado = true. Linha que JÁ tem Encargos
 --     (custo real) NÃO tem remuneracao/total_geral tocados. O Encargos depois sobrescreve e desmarca.
 --     Tudo em fn_rh_folha_recibo_gravar (INSERT … ON CONFLICT DO UPDATE de colunas explícitas).
 --  2) ORIGEM: fn_rh_folha_aplicar não filtra mais por origem (o último upload troca a origem da
@@ -76,7 +76,7 @@ VALUES
   ('industrial.folha.custo_estimado', '/dashboard/industrial/folha', 'Folha de Pagamento',
    'Custo estimado',
    'Apenas leitura: o mês tem custo estimado pelo Recibo, ainda sem o Encargos da Empresa.',
-   'Sem o Encargos, o custo do mês é vencimentos + FGTS + INSS patronal estimado pelo percentual de encargos da empresa (36,8% provisório quando não há parâmetro). Ao subir o Encargos do mesmo mês, o custo real substitui o estimado.',
+   'Sem o Encargos, o custo do mês é vencimentos + FGTS real do recibo + os demais encargos estimados pelo percentual da empresa, sem contar o FGTS duas vezes (36,8% provisório quando não há parâmetro). Ao subir o Encargos do mesmo mês, o custo real substitui o estimado.',
    '11/2026 · R$ 900.000,00 · estimado.',
    'Usar o custo estimado como definitivo — suba o Encargos do mês para fechar.',
    'industrial', 25, 'publicado'),
@@ -176,7 +176,8 @@ BEGIN
       v_remun := ex.remuneracao; v_total := ex.total_geral;
     ELSE
       v_remun := round(COALESCE(v_venc, 0), 2);
-      v_total := round(COALESCE(v_venc, 0) + COALESCE(v_fgts, 0) + COALESCE(v_venc, 0) * v_pct / 100.0, 2);
+      -- encargos_pct JÁ inclui 8% de FGTS (20+3+5,8+8): tira os 8 do % e soma o FGTS real do recibo (sem dobrar).
+      v_total := round(COALESCE(v_venc, 0) * (1 + GREATEST(v_pct - 8, 0) / 100.0) + COALESCE(v_fgts, 0), 2);
       n_estimados := n_estimados + 1;
     END IF;
     IF ex.id IS NULL THEN n_novos := n_novos + 1; END IF;

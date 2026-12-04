@@ -198,6 +198,7 @@ for (const [nome, corpo] of [['fn_rh_folha_recibo_gravar', fnGravar], ['fn_rh_fo
 ok(!/DELETE\s+FROM/i.test(fnGravar.replace(/--.*$/gm, '')), 'RD-30: gravar não apaga verba (zera e atualiza em vez de DELETE)')
 ok(/ON CONFLICT \(company_id, matricula, competencia\) DO UPDATE SET/.test(fnGravar), 'item 1: INSERT … ON CONFLICT DO UPDATE de colunas explícitas')
 ok(/36\.8/.test(fnGravar) && /rh_parametro_custo/.test(fnGravar), 'item 1: INSS patronal estimado por rh_parametro_custo, 36,8% provisório')
+ok(/v_pct - 8/.test(fnGravar) && !/v_fgts, 0\) \+ COALESCE\(v_venc, 0\) \* v_pct/.test(fnGravar), 'item 1: FGTS não entra em dobro (encargos_pct já inclui 8% de FGTS)')
 ok(/CASE WHEN v_tem_real THEN fc\.total_geral/.test(fnGravar) && /CASE WHEN v_tem_real THEN fc\.remuneracao/.test(fnGravar), 'item 1: linha com Encargos não tem remuneracao/total_geral tocados')
 ok(!/origem\s*=\s*'pdf_leitor'/.test(fnAplicar.slice(0, fnAplicar.indexOf('LOOP'))) && /salario_base IS NOT NULL OR total_vencimentos IS NOT NULL/.test(fnAplicar), 'item 2: aplicar não filtra por origem')
 ok(/COALESCE\(NULLIF\(l->>'salario_base', ''\)::numeric, ex\.salario_base\)/.test(fnGravar) && /salario_base\s*=\s*COALESCE\(fc\.salario_base, salario_base\)/.test(fnAplicar), 'item 3: salário base = COALESCE(novo, atual)')
