@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { AlertCircle } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 interface Widget {
@@ -35,26 +36,26 @@ export default function ColunaFluxoCaixa({ companyId }: { companyId: string }) {
   if (!data || data.sem_plano) return null
 
   const go = () => data.rota_acao && router.push(data.rota_acao)
-  const corHero = data.kpi_principal?.positivo ? '#3B6D11' : '#A32D2D'
+  const corHero = data.kpi_principal?.positivo ? 'var(--ps-verde, #3B6D11)' : 'var(--ps-vermelho, #A32D2D)'
 
   return (
-    <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }} onClick={go} role="link" tabIndex={0}
+    <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }} onClick={go} role="link" tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go() } }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>
           Fluxo de Caixa<AjudaCampo chave="ge.hub.fluxo_caixa" rota="/dashboard/gestao-empresarial" />
         </span>
         {!data.empty_state && data.subtitulo && (
-          <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)' }}>{data.subtitulo}</span>
+          <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)' }}>{data.subtitulo}</span>
         )}
       </div>
 
       {data.empty_state && (
         <div style={{ paddingBottom: 6 }}>
-          <p style={{ margin: 0, fontSize: 14, color: '#3D2314' }}>{data.mensagem}</p>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--ps-estrutura, #3D2314)' }}>{data.mensagem}</p>
           {data.sub_mensagem && (
-            <p style={{ margin: '6px 0 0', fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>{data.sub_mensagem}</p>
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 60%, transparent)' }}>{data.sub_mensagem}</p>
           )}
         </div>
       )}
@@ -64,16 +65,16 @@ export default function ColunaFluxoCaixa({ companyId }: { companyId: string }) {
           <div style={{ fontSize: 24, fontWeight: 700, color: corHero, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1, marginBottom: 4 }}>
             {data.kpi_principal.valor_formatado}
           </div>
-          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 14 }}>{data.kpi_principal.label}</div>
+          <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', marginBottom: 14 }}>{data.kpi_principal.label}</div>
 
           {data.kpis_secundarios && data.kpis_secundarios.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${data.kpis_secundarios.length}, 1fr)`, gap: 8, marginBottom: 12 }}>
               {data.kpis_secundarios.map((k, i) => (
-                <div key={`${k.label}-${i}`} style={{ background: 'rgba(61,35,20,0.04)', borderRadius: 6, padding: 8 }}>
-                  <div style={{ fontSize: 9, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 2 }}>{k.label}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: k.critico ? '#A32D2D' : '#3D2314', fontVariantNumeric: 'tabular-nums' }}>
+                <div key={`${k.label}-${i}`} style={{ background: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, transparent)', borderRadius: 6, padding: 8 }}>
+                  <div style={{ fontSize: 9, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 2 }}>{k.label}</div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: k.critico ? 'var(--ps-vermelho, #A32D2D)' : 'var(--ps-estrutura, #3D2314)', fontVariantNumeric: 'tabular-nums' }}>
                     {k.valor_formatado ?? k.valor}
-                    {k.critico && <span style={{ marginLeft: 4 }}>🔴</span>}
+                    {k.critico && <AlertCircle size={11} style={{ marginLeft: 4, verticalAlign: 'middle' }} aria-hidden />}
                   </div>
                 </div>
               ))}
@@ -84,7 +85,7 @@ export default function ColunaFluxoCaixa({ companyId }: { companyId: string }) {
         </>
       )}
 
-      <div style={{ marginTop: 12, fontSize: 12, color: '#C8941A', fontWeight: 600 }}>
+      <div style={{ marginTop: 12, fontSize: 12, color: 'var(--ps-destaque, #C8941A)', fontWeight: 600 }}>
         {data.cta_label ?? 'Ver fluxo completo →'}
       </div>
     </div>
@@ -102,11 +103,12 @@ function Sparkline({ pontos, positivo }: { pontos: Array<{ data: string; saldo: 
   const stepX = w / (pontos.length - 1)
   const norm = (v: number) => h - ((v - min) / range) * h
   const path = pontos.map((p, i) => `${i === 0 ? 'M' : 'L'} ${(i * stepX).toFixed(2)} ${norm(p.saldo).toFixed(2)}`).join(' ')
-  const stroke = positivo ? '#3B6D11' : '#C8941A'
+  // var() resolve só em propriedade CSS (style), não em atributo de apresentação do SVG (fill="…"/stroke="…").
+  const stroke = positivo ? 'var(--ps-verde, #3B6D11)' : 'var(--ps-destaque, #C8941A)'
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" width="100%" height={h} aria-hidden>
-      <path d={`${path} L ${w} ${h} L 0 ${h} Z`} fill={stroke} fillOpacity={0.08} />
-      <path d={path} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={`${path} L ${w} ${h} L 0 ${h} Z`} fillOpacity={0.08} style={{ fill: stroke }} />
+      <path d={path} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" style={{ fill: 'none', stroke }} />
     </svg>
   )
 }

@@ -6,6 +6,7 @@
 // Os nomes dos campos Focus estão em providers/focusnfe.ts (levantados na doc pública pelo Rodrigo, 04/11).
 import { supabaseAdmin } from '../supabaseAdmin'
 import { FiscalError } from './errors'
+import { enderecoPorCep } from './cepUf'
 import type { NFeProdutoItem } from './types'
 
 // Valores usados quando o perfil fiscal aprovado não traz o número (mensagem do Rodrigo 30/10 e 04/11).
@@ -171,6 +172,12 @@ export function montarItemVeiculo(d: DadosVendaVeiculo, ufEmitente: string | und
   // #bug consignação · grupo ICMS estritamente pelo CST: redução/cBenef só na CST 20; CST não tributada (ex.:
   // consignacao_venda CST 41) sai só com o CST, mesmo com SC820019/redução sobrando no perfil.
   const icms = icmsVeiculoPorCst(cst, valor, aliq, op.reducaoBasePct, op.cbenef)
+  // FASE 2d (contadora Adriana 03/12): a SAÍDA de consignado é INTERMEDIAÇÃO (PF) — na saída (CFOP 5949, CST 41 não
+  // tributada) a SEFAZ EXIGE o cBenef (cStat 930 sem ele); o valor é SC999999 (genérico "não-tributada"), NUNCA o
+  // SC820019 (específico, que dá "cBenef incompatível com CST e UF"). Só a VENDA de consignado (operacaoNome
+  // consignacao_venda) anexa o cBenef do perfil aqui; venda normal (CST 20) usa o cBenef pelo ramo do CST 20; entrada
+  // segue sem cBenef (autoriza assim). O perfil guarda SC999999 (migration 20261205121330).
+  if (cst !== '20' && d.operacaoNome === 'consignacao_venda' && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`CST ${cst || '(vazio)'} do perfil não é o 20 (redução de base) — ICMS não calculado aqui; confira com o contador.`)
 
   const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
@@ -315,7 +322,11 @@ export interface RemetenteEntrada {
 export interface DadosEntradaVeiculo {
   veiculoId: string
   // #9787 · 'compra_pf'|'compra_pj'|'troca_entrada' (entrada, tpNF=0) ou 'consignacao_retorno' (saída, tpNF=1).
-  operacao: OperacaoEntrada | 'consignacao_retorno'
+  // FASE 2 · 'consignacao_entrada' (entrada, tpNF=0 — remessa de consignação recebida do consignante).
+  // devolução de venda · 'devolucao_venda' (entrada, tpNF=0 — a revenda recebe o veículo de volta; refNFe da venda).
+  operacao: OperacaoEntrada | 'consignacao_retorno' | 'consignacao_entrada' | 'devolucao_venda'
+  // Chave da NF-e referenciada (NFref/refNFe) — só na devolução de venda: a chave da nota de venda original.
+  chaveReferenciada?: string | null
   valor: number
   veiculo: DadosVendaVeiculo['veiculo']
   remetente: RemetenteEntrada
@@ -327,6 +338,8 @@ export interface ItemVeiculoEntradaMontado {
   item: NFeProdutoItem
   observacoes: string
   naturezaOperacao: string
+  // #6890 · totais da reforma (IBS/CBS) da entrada, para o build agregar no total da NF-e (igual à venda).
+  ibsCbsTotais?: { baseCalculo: number; cbsValor: number; ibsUfValor: number; ibsMunValor: number; ibsValor: number }
   avisos: string[]
 }
 
@@ -348,9 +361,14 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
   if (!natureza) throw new FiscalError('PAYLOAD_INVALIDO', `Natureza da operação '${d.operacao}' não configurada no perfil fiscal aprovado`)
 
   const cst = cstRegimeNormal(op.cstOuCsosn)
-  // #bug consignação · grupo ICMS estritamente pelo CST: compra PF / consignacao_retorno (CST 41, não tributada) sai
-  // só com o CST — sem cBenef nem redução, mesmo que o perfil traga SC820019/redução (pacote do CST 20) por engano.
+  // #bug consignação · grupo ICMS estritamente pelo CST: a ENTRADA (compra PF/PJ, troca, consignacao_entrada) sai só
+  // com o CST, sem cBenef nem redução — autoriza assim (nº 511). FASE 2d (contadora 03/12): só a SAÍDA de consignado
+  // via este montador (consignacao_retorno, CFOP 5949) anexa o cBenef do perfil (SC999999 genérico — a SEFAZ exige na
+  // saída, cStat 930 sem ele; NUNCA SC820019, que dá "incompatível com CST e UF"). Perfil em SC999999 (migration).
   const icms = icmsVeiculoPorCst(cst, valor, ALIQUOTA_ICMS_VENDA_VEICULO_PADRAO, op.reducaoBasePct, op.cbenef)
+  // SAÍDA de consignado (consignacao_retorno) e DEVOLUÇÃO de venda (devolucao_venda): CST 41 não-tributada COM
+  // benefício no perfil (SC999999) — a SEFAZ exige o cBenef. Anexa o cBenef do perfil (as entradas puras seguem sem).
+  if ((d.operacao === 'consignacao_retorno' || d.operacao === 'devolucao_venda') && op.cbenef && !icms.cBenef) icms.cBenef = op.cbenef
   if (cst !== '20') avisos.push(`ICMS pelo CST ${cst || '(vazio)'} do perfil (entrada) — sem cálculo de base/valor; confira com o contador.`)
 
   const veiculo: NonNullable<NFeProdutoItem['veiculo']> = {
@@ -373,12 +391,30 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
     avisos.push('PIS/COFINS da entrada não configurados no perfil fiscal (CST) — a nota usa o padrão tributável (01); confirme a tributação da entrada com o contador.')
   }
 
+  // #6890 · grupo IBS/CBS (reforma) da ENTRADA — ESPELHA a venda: valores de teste 2026 pela base, CST + cClassTrib da
+  // operação do perfil. GRUPO COMPLETO OU NADA: sem os dois (CST e cClassTrib) a nota sai sem reforma + aviso (nunca
+  // classificação sem CST). Sem isto a SEFAZ rejeita a entrada com "IBS/CBS não informado".
+  const cbsValor = round2(valor * CBS_ALIQUOTA_TESTE_2026 / 100)
+  const ibsUfValor = round2(valor * IBS_UF_ALIQUOTA_TESTE_2026 / 100)
+  const ibsMunValor = round2(valor * IBS_MUN_ALIQUOTA_TESTE_2026 / 100)
+  const ibsValor = round2(ibsUfValor + ibsMunValor)
+  const temIbsCbs = !!op.ibsCbsCst && !!op.ibsCbsCClassTrib
+  if (!temIbsCbs) avisos.push('Perfil sem IBS/CBS (CST + cClassTrib) na operação de entrada — a nota sai sem o grupo da reforma.')
+
   const item: NFeProdutoItem = {
     codigo: d.veiculo.placa || d.veiculo.chassi,
     descricao: nomeVeic || 'Veículo',
     ncm, cfop, unidade: 'UN', quantidade: 1, valorUnitario: valor, valorTotal: valor,
     origem: '0', icms,
     ...pisCofinsDoPerfil(op),
+    ...(temIbsCbs ? {
+      ibsCbs: {
+        cst: op.ibsCbsCst as string, cClassTrib: op.ibsCbsCClassTrib as string, baseCalculo: valor,
+        cbsAliquota: CBS_ALIQUOTA_TESTE_2026, cbsValor,
+        ibsUfAliquota: IBS_UF_ALIQUOTA_TESTE_2026, ibsUfValor,
+        ibsMunAliquota: IBS_MUN_ALIQUOTA_TESTE_2026, ibsMunValor, ibsValorTotal: ibsValor,
+      },
+    } : {}),
     ...(d.perfil.veicprodObrigatorioUsado ? { veiculo } : {}),
   }
 
@@ -386,6 +422,7 @@ export function montarItemVeiculoEntrada(d: DadosEntradaVeiculo, ufEmitente: str
     item,
     observacoes: infComplementarVeiculo(d.veiculo, op.infComplementar, fraseReducaoBaseIcms(cst, op.reducaoBasePct)),
     naturezaOperacao: natureza,
+    ibsCbsTotais: { baseCalculo: temIbsCbs ? valor : 0, cbsValor: temIbsCbs ? cbsValor : 0, ibsUfValor: temIbsCbs ? ibsUfValor : 0, ibsMunValor: temIbsCbs ? ibsMunValor : 0, ibsValor: temIbsCbs ? ibsValor : 0 },
     avisos,
   }
 }
@@ -441,19 +478,34 @@ export async function carregarEntradaVeiculo(companyId: string, veiculoId: strin
     .eq('perfil_id', perfil.id).eq('operacao', operacao).maybeSingle()
   if (!op) throw new FiscalError('PAYLOAD_INVALIDO', `A operação '${operacao}' não está configurada no perfil fiscal aprovado — complete o perfil com o contador`)
 
-  // Remetente (contraparte da nota de entrada): compra PF usa o vendedor PF capturado (#5479); PJ/troca usa o fornecedor.
-  const vpf = (ve.vendedor_pf ?? null) as { nome?: string; cpf?: string; cep?: string; logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string } | null
-  let remetente: RemetenteEntrada
-  if (operacao === 'compra_pf') {
-    if (!vpf || !(vpf.nome || vpf.cpf)) avisos.push('Compra PF sem os dados do vendedor PF (nome/CPF/endereço) — preencha no cadastro do veículo para a nota de entrada ficar completa.')
-    remetente = {
-      tipo: 'pf', nome: vpf?.nome ?? null, documento: (vpf?.cpf ?? '').replace(/\D/g, '') || null,
-      endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: vpf.municipio ?? null, uf: (vpf.uf ?? null), cep: (vpf.cep ?? '').replace(/\D/g, '') || null } : null,
+  // Remetente (contraparte da nota de entrada) · MESMA estrutura jsonb veic_veiculo.vendedor_pf nas 3 origens
+  // (#5479 compra PF; Fase 3 compra PJ e troca): { nome, cpf (CPF OU CNPJ, só dígitos), cep, logradouro, numero,
+  // bairro, municipio, uf }. O tipo PF/PJ é derivado pelo tamanho do documento (14 = CNPJ → PJ). A compra PF segue
+  // igual; PJ/troca passam a ler o remetente capturado (antes só tinham fornecedor_nome, sem documento/endereço →
+  // nota de entrada não emitia). Nome cai para fornecedor_nome quando o jsonb não traz.
+  const vpf = (ve.vendedor_pf ?? null) as { nome?: string; cpf?: string; documento?: string; cep?: string; logradouro?: string; numero?: string; bairro?: string; municipio?: string; uf?: string } | null
+  const docRem = ((vpf?.documento ?? vpf?.cpf) ?? '').replace(/\D/g, '')
+  const nomeRem = (vpf?.nome ?? ve.fornecedor_nome ?? null)
+  const tipoRem: 'pf' | 'pj' = operacao === 'compra_pf' ? 'pf' : (docRem.length === 14 ? 'pj' : 'pf')
+  if (!vpf || !(nomeRem || docRem)) {
+    const quem = operacao === 'compra_pf' ? 'o vendedor PF' : operacao === 'compra_pj' ? 'o fornecedor (PJ)' : 'quem entregou o veículo na troca'
+    avisos.push(`Entrada (${operacao}) sem os dados de ${quem} (nome/documento/endereço) — preencha o remetente na ficha do veículo (seção Remetente da entrada) para a nota ficar completa.`)
+  }
+  // #entrada-uf · UF nula mas com CEP → deriva do CEP (ViaCEP, mesmo provedor do /api/cep-lookup) ANTES de montar,
+  // para a entrada não travar por "falta UF" sem reeditar o dado. Município também cai de volta no CEP se vazio.
+  let ufVpf = (vpf?.uf ?? null)
+  let cidadeVpf = (vpf?.municipio ?? null)
+  const cepVpf = (vpf?.cep ?? '').replace(/\D/g, '')
+  if (vpf && cepVpf.length === 8 && (!(ufVpf ?? '').trim() || !(cidadeVpf ?? '').trim())) {
+    const resolvido = await enderecoPorCep(cepVpf)
+    if (resolvido) {
+      if (!(ufVpf ?? '').trim() && resolvido.uf) ufVpf = resolvido.uf
+      if (!(cidadeVpf ?? '').trim() && resolvido.cidade) cidadeVpf = resolvido.cidade
     }
-  } else {
-    if (!ve.fornecedor_nome) avisos.push(`Operação '${operacao}' sem fornecedor no cadastro do veículo — o remetente da nota de entrada fica incompleto.`)
-    remetente = { tipo: 'pj', nome: ve.fornecedor_nome ?? null, documento: null, endereco: null }
-    avisos.push('Remetente PJ/troca: documento e endereço completos dependem do cadastro do fornecedor (dependência para a emissão real).')
+  }
+  const remetente: RemetenteEntrada = {
+    tipo: tipoRem, nome: nomeRem, documento: docRem || null,
+    endereco: vpf ? { logradouro: vpf.logradouro ?? null, numero: vpf.numero ?? null, bairro: vpf.bairro ?? null, cidade: cidadeVpf, uf: ufVpf, cep: cepVpf || null } : null,
   }
 
   return {
@@ -481,20 +533,28 @@ export async function carregarEntradaVeiculo(companyId: string, veiculoId: strin
   }
 }
 
-/** #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1). Reusa a estrutura da entrada, mas é saída.
- *  Destinatário = consignante (cadastro do veículo). VALOR = valor_aquisicao (devolução espelha a ENTRADA em
- *  consignação — decisão do CEO/Adriana: não é venda; se vazio, a tela pede preencher). CFOP/CST/natureza/PIS/COFINS
- *  vêm do perfil (operação 'consignacao_retorno'); a contadora confirma o CFOP específico e o valor. Gated. */
-export async function carregarConsignacaoRetorno(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+/** FASE 2 · consignação (ENTRADA + RETORNO) — motor comum. Destinatário = consignante (cadastro do veículo,
+ *  com endereço). CFOP/CST/natureza/PIS/COFINS/IBS-CBS vêm do perfil (operação 'consignacao_entrada' ou
+ *  'consignacao_retorno'). VALOR: entrada usa o combinado com o dono (consignante_valor_combinado) e cai para o
+ *  valor de aquisição; o retorno espelha a ENTRADA (valor de aquisição) e cai para o combinado (consignado não
+ *  tem custo de aquisição, #115). O item sai pelo montarItemVeiculoEntrada (CST 410 → IBS/CBS só CST+cClassTrib,
+ *  fix #7374). Entrada é tpNF=0 (remessa recebida) e retorno tpNF=1 (saída) — o builder decide pela operação. */
+async function carregarConsignacaoVeiculo(
+  companyId: string, veiculoId: string, operacao: 'consignacao_entrada' | 'consignacao_retorno',
+): Promise<DadosEntradaVeiculo> {
   const avisos: string[] = []
   const { data: ve } = await supabaseAdmin
     .from('veic_veiculo')
-    .select('id, chassi, placa, renavam, marca, modelo, versao, ano_fabricacao, ano_modelo, cor, combustivel, potencia_cv, cilindradas, lugares, km_atual, ncm, valor_aquisicao, origem, consignante_nome, consignante_documento')
+    .select('id, chassi, placa, renavam, marca, modelo, versao, ano_fabricacao, ano_modelo, cor, combustivel, potencia_cv, cilindradas, lugares, km_atual, ncm, valor_aquisicao, origem, consignante_nome, consignante_documento, consignante_valor_combinado, consignante_endereco')
     .eq('id', veiculoId).eq('company_id', companyId).is('deleted_at', null).maybeSingle()
   if (!ve) throw new FiscalError('PAYLOAD_INVALIDO', 'Veículo não encontrado nesta empresa')
-  if (ve.origem !== 'consignacao') throw new FiscalError('PAYLOAD_INVALIDO', 'Devolução ao consignante só vale para veículo consignado (origem = consignação)')
-  const valor = Number(ve.valor_aquisicao ?? 0)
-  if (!(valor > 0)) throw new FiscalError('PAYLOAD_INVALIDO', 'Informe o valor de aquisição (valor pelo qual o veículo entrou em consignação) antes de emitir a devolução ao consignante')
+  if (ve.origem !== 'consignacao') throw new FiscalError('PAYLOAD_INVALIDO', 'Nota de consignação só vale para veículo consignado (origem = consignação)')
+
+  const combinado = Number(ve.consignante_valor_combinado ?? 0)
+  const aquisicao = Number(ve.valor_aquisicao ?? 0)
+  // entrada: o combinado é o valor da remessa recebida; retorno: espelha a entrada (aquisição). Cai no outro quando vazio.
+  const valor = operacao === 'consignacao_entrada' ? (combinado > 0 ? combinado : aquisicao) : (aquisicao > 0 ? aquisicao : combinado)
+  if (!(valor > 0)) throw new FiscalError('PAYLOAD_INVALIDO', 'Informe o valor combinado com o consignante (ou o valor de aquisição) antes de emitir a nota de consignação')
 
   const { data: perfil } = await supabaseAdmin
     .from('veic_perfil_fiscal')
@@ -505,18 +565,116 @@ export async function carregarConsignacaoRetorno(companyId: string, veiculoId: s
   const { data: op } = await supabaseAdmin
     .from('veic_perfil_fiscal_operacao')
     .select('cfop_dentro_uf, cfop_fora_uf, cst_ou_csosn, cbenef, reducao_base_icms_pct, ibs_cbs_cst, ibs_cbs_cclasstrib, natureza_operacao, inf_complementar_texto, emite_nfe_autorizada, pis_cst, cofins_cst, pis_aliquota, cofins_aliquota')
-    .eq('perfil_id', perfil.id).eq('operacao', 'consignacao_retorno').maybeSingle()
-  if (!op) throw new FiscalError('PAYLOAD_INVALIDO', "A operação 'consignacao_retorno' não está configurada no perfil fiscal aprovado — complete o perfil com o contador")
+    .eq('perfil_id', perfil.id).eq('operacao', operacao).maybeSingle()
+  if (!op) throw new FiscalError('PAYLOAD_INVALIDO', `A operação '${operacao}' não está configurada no perfil fiscal aprovado — complete o perfil com o contador`)
 
   const doc = (ve.consignante_documento ?? '').replace(/\D/g, '')
-  if (!ve.consignante_nome && !doc) avisos.push('Veículo sem consignante (nome/CPF-CNPJ) no cadastro — preencha a consignação antes de emitir a devolução.')
+  if (!ve.consignante_nome && !doc) avisos.push('Veículo sem consignante (nome/CPF-CNPJ) no cadastro — preencha a consignação antes de emitir.')
+  const e = (ve.consignante_endereco ?? null) as { logradouro?: string; numero?: string; bairro?: string; cidade?: string; uf?: string; cep?: string } | null
+  const endereco = e && (e.logradouro || e.cidade || e.uf)
+    ? { logradouro: e.logradouro ?? null, numero: e.numero ?? null, bairro: e.bairro ?? null, cidade: e.cidade ?? null, uf: e.uf ?? null, cep: (e.cep ?? '').replace(/\D/g, '') || null }
+    : null
+  if (!endereco) avisos.push('Consignante sem endereço no cadastro — a NF-e de consignação não autoriza sem o endereço do destinatário. Preencha na seção Consignação.')
   const remetente: RemetenteEntrada = {
     tipo: doc.length === 14 ? 'pj' : 'pf',
-    nome: ve.consignante_nome ?? null, documento: doc || null, endereco: null,
+    nome: ve.consignante_nome ?? null, documento: doc || null, endereco,
   }
 
   return {
-    veiculoId, operacao: 'consignacao_retorno', valor,
+    veiculoId, operacao, valor,
+    veiculo: {
+      id: ve.id, chassi: ve.chassi, placa: ve.placa, renavam: ve.renavam, marca: ve.marca, modelo: ve.modelo, versao: ve.versao,
+      anoFabricacao: ve.ano_fabricacao, anoModelo: ve.ano_modelo, cor: ve.cor, combustivel: ve.combustivel,
+      potenciaCv: num(ve.potencia_cv), cilindradas: num(ve.cilindradas), lugares: ve.lugares, kmAtual: num(ve.km_atual), ncm: ve.ncm,
+    },
+    remetente,
+    perfil: {
+      veicprodObrigatorioUsado: perfil.veicprod_obrigatorio_usado === true,
+      ncmPadrao: perfil.ncm_padrao ?? null,
+      operacao: {
+        cfopDentroUf: op.cfop_dentro_uf, cfopForaUf: op.cfop_fora_uf, cstOuCsosn: op.cst_ou_csosn, cbenef: op.cbenef ?? null,
+        reducaoBasePct: num(op.reducao_base_icms_pct), ibsCbsCst: op.ibs_cbs_cst ?? null, ibsCbsCClassTrib: op.ibs_cbs_cclasstrib ?? null,
+        naturezaOperacao: op.natureza_operacao ?? null, infComplementar: op.inf_complementar_texto ?? null,
+        emiteNfeAutorizada: (op as { emite_nfe_autorizada?: boolean }).emite_nfe_autorizada === true,
+        pisCst: op.pis_cst ?? null, cofinsCst: op.cofins_cst ?? null,
+        pisAliquota: num(op.pis_aliquota), cofinsAliquota: num(op.cofins_aliquota),
+      },
+    },
+    avisos,
+  }
+}
+
+/** #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1). Destinatário = consignante. */
+export async function carregarConsignacaoRetorno(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+  return carregarConsignacaoVeiculo(companyId, veiculoId, 'consignacao_retorno')
+}
+
+/** FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante (dono). */
+export async function carregarConsignacaoEntrada(companyId: string, veiculoId: string): Promise<DadosEntradaVeiculo> {
+  return carregarConsignacaoVeiculo(companyId, veiculoId, 'consignacao_entrada')
+}
+
+/** Devolução de VENDA (devolucao_venda) — nota de ENTRADA (tpNF=0): a revenda recebe o veículo de volta,
+ *  REFERENCIANDO a NF-e de venda original (refNFe). Destinatário = o cliente da venda. CFOP/CST/cBenef/IBS-CBS/
+ *  natureza vêm do perfil aprovado (operação 'devolucao_venda'). Reusa o montador da entrada. Só emite se a venda
+ *  está 'devolvida', a NF-e de venda está 'autorizada' e ainda não há devolução emitida. Service role: a rota já
+ *  checou a empresa. */
+export async function carregarDevolucaoVenda(companyId: string, vendaId: string): Promise<DadosEntradaVeiculo> {
+  const avisos: string[] = []
+  const { data: v } = await supabaseAdmin
+    .from('veic_venda')
+    .select('id, company_id, veiculo_id, cliente_id, valor_venda, situacao, nfe_id, devolucao_nfe_id, deleted_at')
+    .eq('id', vendaId).eq('company_id', companyId).is('deleted_at', null).maybeSingle()
+  if (!v) throw new FiscalError('PAYLOAD_INVALIDO', 'Venda não encontrada nesta empresa')
+  if (v.situacao !== 'devolvida') throw new FiscalError('PAYLOAD_INVALIDO', 'A NF-e de devolução só é emitida para uma venda com situação "devolvida" — registre a devolução primeiro.')
+  if ((v as { devolucao_nfe_id?: string | null }).devolucao_nfe_id) throw new FiscalError('PAYLOAD_INVALIDO', 'Esta devolução já tem NF-e emitida — não emita de novo.')
+  if (!v.nfe_id) throw new FiscalError('PAYLOAD_INVALIDO', 'A venda não tem NF-e — a devolução precisa referenciar a nota de venda.')
+  const { data: nfeVenda } = await supabaseAdmin.from('erp_nfe_emitidas').select('status, chave').eq('id', v.nfe_id).maybeSingle()
+  if ((nfeVenda as { status?: string } | null)?.status !== 'autorizada') throw new FiscalError('PAYLOAD_INVALIDO', 'A NF-e de venda não está autorizada — a devolução só refere uma venda autorizada.')
+  const chaveVenda = ((nfeVenda as { chave?: string } | null)?.chave ?? '').replace(/\D/g, '')
+  if (chaveVenda.length !== 44) avisos.push('NF-e de venda sem chave de 44 dígitos — a devolução sai sem a referência (refNFe); confira a nota de venda.')
+  const valor = Number(v.valor_venda ?? 0)
+  if (!(valor > 0)) throw new FiscalError('PAYLOAD_INVALIDO', 'Venda sem valor — informe o valor da venda antes de emitir a devolução')
+
+  const { data: ve } = await supabaseAdmin
+    .from('veic_veiculo')
+    .select('id, chassi, placa, renavam, marca, modelo, versao, ano_fabricacao, ano_modelo, cor, combustivel, potencia_cv, cilindradas, lugares, km_atual, ncm')
+    .eq('id', v.veiculo_id).eq('company_id', companyId).maybeSingle()
+  if (!ve) throw new FiscalError('PAYLOAD_INVALIDO', 'Veículo da venda não encontrado')
+
+  const { data: perfil } = await supabaseAdmin
+    .from('veic_perfil_fiscal')
+    .select('id, veicprod_obrigatorio_usado, ncm_padrao')
+    .eq('company_id', companyId).eq('status', 'aprovado').lte('vigente_desde', new Date().toISOString().slice(0, 10))
+    .order('vigente_desde', { ascending: false }).order('versao', { ascending: false }).limit(1).maybeSingle()
+  if (!perfil) throw new FiscalError('PAYLOAD_INVALIDO', 'Perfil fiscal da revenda não está aprovado — aprove o perfil fiscal antes de emitir')
+  const { data: op } = await supabaseAdmin
+    .from('veic_perfil_fiscal_operacao')
+    .select('cfop_dentro_uf, cfop_fora_uf, cst_ou_csosn, cbenef, reducao_base_icms_pct, ibs_cbs_cst, ibs_cbs_cclasstrib, natureza_operacao, inf_complementar_texto, emite_nfe_autorizada, pis_cst, cofins_cst, pis_aliquota, cofins_aliquota')
+    .eq('perfil_id', perfil.id).eq('operacao', 'devolucao_venda').maybeSingle()
+  if (!op) throw new FiscalError('PAYLOAD_INVALIDO', "A operação 'devolucao_venda' não está configurada no perfil fiscal aprovado — complete o perfil com o contador")
+
+  // Destinatário = cliente da venda (cadastro de clientes do GE).
+  let remetente: RemetenteEntrada = { tipo: 'pf', nome: null, documento: null, endereco: null }
+  if (v.cliente_id) {
+    const { data: cli } = await supabaseAdmin
+      .from('erp_clientes')
+      .select('razao_social, nome_fantasia, cnpj_cpf, logradouro, numero, bairro, cidade, uf, cep')
+      .eq('id', v.cliente_id).eq('company_id', companyId).maybeSingle()
+    if (cli) {
+      const doc = (cli.cnpj_cpf ?? '').replace(/\D/g, '')
+      remetente = {
+        tipo: doc.length === 14 ? 'pj' : 'pf',
+        nome: cli.razao_social ?? cli.nome_fantasia ?? null,
+        documento: doc || null,
+        endereco: { logradouro: cli.logradouro ?? null, numero: cli.numero ?? null, bairro: cli.bairro ?? null, cidade: cli.cidade ?? null, uf: cli.uf ?? null, cep: (cli.cep ?? '').replace(/\D/g, '') || null },
+      }
+    }
+  }
+  if (!remetente.nome && !remetente.documento) avisos.push('Venda sem cliente completo (nome/documento) — o destinatário da devolução fica incompleto; complete o cadastro do cliente.')
+
+  return {
+    veiculoId: ve.id, operacao: 'devolucao_venda', chaveReferenciada: chaveVenda.length === 44 ? chaveVenda : null, valor,
     veiculo: {
       id: ve.id, chassi: ve.chassi, placa: ve.placa, renavam: ve.renavam, marca: ve.marca, modelo: ve.modelo, versao: ve.versao,
       anoFabricacao: ve.ano_fabricacao, anoModelo: ve.ano_modelo, cor: ve.cor, combustivel: ve.combustivel,

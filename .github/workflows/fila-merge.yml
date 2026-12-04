@@ -60,7 +60,7 @@ jobs:
     # filtros baratos: só acorda quando o evento pode mudar o estado da fila
     if: >-
       (github.event_name != 'pull_request_target' || (!github.event.pull_request.draft && github.event.pull_request.base.ref == 'main')) &&
-      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && contains(github.event.comment.body, 'MERGE AUTORIZADO'))) &&
+      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && (contains(github.event.comment.body, 'MERGE AUTORIZADO') || contains(github.event.comment.body, 'OK DE SÓCIO')))) &&
       (github.event_name != 'status' || (startsWith(github.event.context, 'Vercel') && github.event.state != 'pending'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
