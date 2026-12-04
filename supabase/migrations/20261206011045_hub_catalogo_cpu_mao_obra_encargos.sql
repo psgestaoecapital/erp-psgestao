@@ -163,3 +163,9 @@ BEGIN
        'bdi_pct', v_bdi)
   );
 END $function$;
+
+-- Guarda de função (check-fn-guards): SECURITY DEFINER fechada ao anon/PUBLIC; só quem está logado executa.
+-- O CREATE OR REPLACE preserva as permissões atuais (authenticated/service_role com EXECUTE); o REVOKE só
+-- reafirma que anon e PUBLIC não podem chamar esta RPC direto.
+REVOKE ALL ON FUNCTION public.fn_servico_composicao_detalhe(uuid, uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_servico_composicao_detalhe(uuid, uuid) TO authenticated;
