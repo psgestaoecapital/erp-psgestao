@@ -7,7 +7,7 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { COLUNAS_EQUIPE } from '@/lib/pm/equipeCustos'
 import { SITUACOES_FIM } from '@/lib/pm/painel'
-import { cargaEquipe, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga } from '@/lib/pm/cargaEquipe'
+import { cargaEquipe, JORNADA_PADRAO, type AusenciaCarga, type FeeCarga, type JobCarga, type MembroCarga, type PropostaCarga, type Situacao, type TarefaCarga, type VagaCarga } from '@/lib/pm/cargaEquipe'
 
 const ESPRESSO = 'var(--ps-estrutura)'; const DOURADO = 'var(--ps-destaque)'; const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const RED = 'var(--ps-vermelho)'; const VERDE = 'var(--ps-verde)'
 const JANELAS = [{ d: 7, l: 'Esta semana' }, { d: 14, l: '2 semanas' }, { d: 28, l: '4 semanas' }]
@@ -17,7 +17,7 @@ const ROTULO: Record<Situacao, string> = { sobrecarga: 'acima da capacidade', at
 const h = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`
 const fimISO = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
 
-type Dados = { membros: MembroCarga[]; jobs: JobCarga[]; tarefas: TarefaCarga[]; usuarios: Record<string, string>; propostas: PropostaCarga[]; fees: FeeCarga[] }
+type Dados = { membros: MembroCarga[]; jobs: JobCarga[]; tarefas: TarefaCarga[]; usuarios: Record<string, string>; propostas: PropostaCarga[]; fees: FeeCarga[]; ausencias: AusenciaCarga[]; vagas: VagaCarga[] }
 
 export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?: number }) {
   const [dados, setDados] = useState<Dados | null>(null)
@@ -27,7 +27,7 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
   useEffect(() => {
     let vivo = true
     void (async () => {
-      const [eq, j, t, u, p, c] = await Promise.all([
+      const [eq, j, t, u, p, c, aus, vg] = await Promise.all([
         // excluido_em IS NULL: membro removido (soft-delete, fn_agency_equipe_excluir) não conta na capacidade
         // nem aparece como "na equipe" — unifica a fonte com os KPIs e o estado-vazio da tela Equipe, que já
         // filtram excluido_em. Sem isso, empresa só com membros removidos mostrava carga de "4 pessoas" enquanto
@@ -40,6 +40,11 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa }),
         supabase.from('agency_propostas').select('id, status').eq('company_id', empresa).in('status', ['enviada', 'aprovada']).is('deleted_at', null).limit(2000),
         supabase.from('agency_contratos').select('id, status, tipo, proposta_id').eq('company_id', empresa).eq('status', 'ativo').limit(2000),
+        // ausências/feriados em curso ou futuros: os dias úteis que caírem na janela descontam a capacidade
+        supabase.from('agency_ausencia').select('equipe_id, data_inicio, data_fim').eq('company_id', empresa).is('excluido_em', null)
+          .gte('data_fim', new Date().toISOString().slice(0, 10)).limit(5000),
+        // vagas futuras com alocação provisória (job_id): planejamento à parte, não mexe nos KPIs da equipe atual
+        supabase.rpc('fn_agency_vaga_listar', { p_company_id: empresa, p_status: null }),
       ])
       if (!vivo) return
       // RD-74/critério e (PDCA aud8): nunca mostrar o erro cru do banco (ex.: "permission denied for table
@@ -62,6 +67,8 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
         membros: (eq.data ?? []) as MembroCarga[], jobs: (j.data ?? []) as JobCarga[], tarefas: (t.data ?? []) as TarefaCarga[], usuarios,
         propostas: ((p.data ?? []) as { id: string; status: string }[]).map((x) => ({ ...x, horas: horasProp.get(x.id) ?? 0 })),
         fees: contratos.map((x) => ({ id: x.id, status: x.status, tipo: x.tipo, horas_mes: x.proposta_id ? horasProp.get(x.proposta_id) ?? 0 : 0 })),
+        ausencias: (aus.data ?? []) as AusenciaCarga[],
+        vagas: ((vg.data as { ok?: boolean; vagas?: VagaCarga[] } | null)?.vagas ?? []) as VagaCarga[],
       })
     })()
     return () => { vivo = false }
@@ -110,6 +117,32 @@ export function CargaEquipe({ empresa, versao = 0 }: { empresa: string; versao?:
               </ul>
             )}
             {r.semDono > 0 && <p style={{ fontSize: 'var(--ps-fs-xs)', color: RED, margin: '10px 0 0' }}>{h(r.semDono)} de trabalho aberto sem responsável — defina quem faz para entrar na carga de alguém.</p>}
+            {r.vagas.length > 0 && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px dashed ${BORDA}` }}>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, margin: '0 0 2px', display: 'inline-flex', alignItems: 'center', color: ESPRESSO }}>
+                  Vagas a contratar (planejamento)<AjudaCampo chave="pm.equipe.vaga_alocacao_provisoria" />
+                </h3>
+                <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 8px' }}>
+                  Reservas provisórias: a carga do trabalho reservado à vaga, comparada à jornada padrão ({JORNADA_PADRAO} h/dia). Não entra na capacidade da equipe atual — a pessoa ainda será contratada.
+                </p>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                  {r.vagas.map((l) => {
+                    const pct = l.pct == null ? null : Math.round(l.pct * 100)
+                    return (
+                      <li key={l.chave} data-situacao={l.situacao} data-provisoria="1" style={{ border: `1px dashed ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'color-mix(in srgb, var(--ps-superficie) 92%, var(--ps-destaque))' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)' }}>
+                          <span style={{ fontWeight: 700 }}>{l.nome}<span style={{ color: TEXTM, fontWeight: 400, fontSize: 'var(--ps-fs-xs)' }}> · vaga a contratar{l.detalhe ? ` · reservada em “${l.detalhe}”` : ''}</span></span>
+                          <span style={{ color: COR[l.situacao], fontWeight: 700 }}>{h(l.comprometido)} de {h(l.capacidade)}{pct != null ? ` · ${pct}%` : ''} · {ROTULO[l.situacao]}</span>
+                        </div>
+                        <div aria-hidden style={{ height: 8, background: 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))', borderRadius: 99, marginTop: 6, overflow: 'hidden' }}>
+                          <div style={{ width: `${Math.min(100, pct ?? 100)}%`, height: '100%', background: COR[l.situacao] }} />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
           </>
         )}
     </section>

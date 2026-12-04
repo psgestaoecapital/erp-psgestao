@@ -9,6 +9,22 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA_AJUDA = '/dashboard/cadastros/plano-contas'
+
+// RD-106: cor só por token PS (hex apenas como fallback dentro de var()); color-mix preserva o alfa exato.
+const ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const DESTAQUE_ESCURO = 'var(--ps-destaque-escuro, #854F0B)'
+const VERDE = 'var(--ps-verde, #3B6D11)'
+const VERMELHO = 'var(--ps-vermelho, #A32D2D)'
+const VERMELHO_SUAVE = 'var(--ps-vermelho-suave, #FCEBEB)'
+const AMARELO = 'var(--ps-amarelo, #BA7517)'
+const SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const FUNDO = 'var(--ps-fundo, #FAF7F2)'
+const estruturaAlfa = (p: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${p}%, transparent)`
+const verdeAlfa = (p: number) => `color-mix(in srgb, var(--ps-verde, #3B6D11) ${p}%, transparent)`
+const destaqueAlfa = (p: number) => `color-mix(in srgb, var(--ps-destaque, #C8941A) ${p}%, transparent)`
+const vermelhoAlfa = (p: number) => `color-mix(in srgb, var(--ps-vermelho, #A32D2D) ${p}%, transparent)`
+const amareloAlfa = (p: number) => `color-mix(in srgb, var(--ps-amarelo, #BA7517) ${p}%, transparent)`
 const TIPO_VISUAL = TIPOS.reduce((acc, t) => { acc[t.value] = t; return acc }, {} as Record<TipoConta, typeof TIPOS[number]>)
 
 export default function PlanoContasList({ companyId }: { companyId: string }) {
@@ -90,20 +106,20 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
   }, {} as Record<TipoConta, number>)
 
   if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center', color: 'rgba(61,35,20,0.5)' }}>Carregando plano de contas…</div>
+    return <div style={{ padding: 40, textAlign: 'center', color: estruturaAlfa(50) }}>Carregando plano de contas…</div>
   }
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+    <div style={{ background: FUNDO, minHeight: '100vh', padding: '32px 28px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, gap: 16, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>
+          <div style={{ fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>
             Cadastros · Gestão Empresarial
           </div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, color: '#3D2314', margin: 0, fontWeight: 400 }}>
+          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, color: ESTRUTURA, margin: 0, fontWeight: 400 }}>
             Plano de Contas
           </h1>
-          <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4, maxWidth: 560 }}>
+          <div style={{ fontSize: 13, color: estruturaAlfa(65), marginTop: 4, maxWidth: 560 }}>
             Hierarquia DRE de receitas e despesas. Usada em lançamentos e relatórios.
           </div>
         </div>
@@ -114,7 +130,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
                 type="button"
                 onClick={handleAplicarPadrao}
                 disabled={aplicando}
-                style={{ background: 'transparent', color: '#C8941A', border: '0.5px solid #C8941A', padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: aplicando ? 'wait' : 'pointer' }}
+                style={{ background: 'transparent', color: DESTAQUE, border: `0.5px solid ${DESTAQUE}`, padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: aplicando ? 'wait' : 'pointer' }}
               >
                 {aplicando ? 'Aplicando…' : '✨ Aplicar plano padrão'}
               </button>
@@ -125,7 +141,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
             <button
               type="button"
               onClick={() => router.push('/dashboard/cadastros/plano-contas/relatorio')}
-              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.3)', padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              style={{ background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(30)}`, padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
             >
               Relatório gerencial × contábil
             </button>
@@ -136,7 +152,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
               type="button"
               data-testid="plano-vinculos"
               onClick={() => router.push('/dashboard/cadastros/plano-contas/vinculos')}
-              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.3)', padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              style={{ background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(30)}`, padding: '10px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
             >
               Vínculos gerencial × contábil
             </button>
@@ -149,7 +165,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
                 setEditing(null)
                 setShowForm(true)
               }}
-              style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 20px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              style={{ background: DESTAQUE, color: ESTRUTURA, border: 'none', padding: '10px 20px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
             >
               + Nova conta
             </button>
@@ -158,11 +174,11 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
         </div>
       </div>
 
-      <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: '14px 18px', marginBottom: 20, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginRight: 2 }}>
+      <div style={{ background: SUPERFICIE, border: `0.5px solid ${estruturaAlfa(12)}`, borderRadius: 12, padding: '14px 18px', marginBottom: 20, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700, marginRight: 2 }}>
           Filtrar por tipo<AjudaCampo chave="ge.plano_contas.filtro_tipo" rota={ROTA_AJUDA} />
         </span>
-        <Tab label={`Todas (${contas.filter((c) => c.ativo).length})`} ativo={filtroTipo === 'todos'} onClick={() => setFiltroTipo('todos')} cor="#3D2314" />
+        <Tab label={`Todas (${contas.filter((c) => c.ativo).length})`} ativo={filtroTipo === 'todos'} onClick={() => setFiltroTipo('todos')} cor={ESTRUTURA} />
         {TIPOS.map((t) => (
           <Tab
             key={t.value}
@@ -175,9 +191,9 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
       </div>
 
       {filtradas.length === 0 ? (
-        <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: 60, textAlign: 'center' }}>
+        <div style={{ background: SUPERFICIE, border: `0.5px solid ${estruturaAlfa(12)}`, borderRadius: 12, padding: 60, textAlign: 'center' }}>
           <div style={{ fontSize: 36, marginBottom: 12 }} aria-hidden>📊</div>
-          <div style={{ fontSize: 14, color: 'rgba(61,35,20,0.65)', marginBottom: 16 }}>
+          <div style={{ fontSize: 14, color: estruturaAlfa(65), marginBottom: 16 }}>
             {contas.length === 0
               ? 'Plano de contas vazio. Aplique o padrão para começar.'
               : 'Sem contas nesse filtro.'}
@@ -187,7 +203,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
               type="button"
               onClick={handleAplicarPadrao}
               disabled={aplicando}
-              style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: aplicando ? 'wait' : 'pointer' }}
+              style={{ background: DESTAQUE, color: ESTRUTURA, border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: aplicando ? 'wait' : 'pointer' }}
             >
               {aplicando ? 'Aplicando…' : '✨ Aplicar contas padrão (DRE)'}
             </button>
@@ -195,7 +211,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '4px 14px 8px', fontSize: 11, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '4px 14px 8px', fontSize: 11, color: estruturaAlfa(50), textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Código<AjudaCampo chave="ge.plano_contas.col_codigo" rota={ROTA_AJUDA} /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Conta<AjudaCampo chave="ge.plano_contas.col_conta" rota={ROTA_AJUDA} /></span>
             <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center' }}>Vincular DRE<AjudaCampo chave="ge.plano_contas.col_vinculo" rota={ROTA_AJUDA} /></span>
@@ -221,7 +237,7 @@ export default function PlanoContasList({ companyId }: { companyId: string }) {
         <button
           type="button"
           onClick={() => router.push('/dashboard/gestao-empresarial')}
-          style={{ background: 'transparent', color: '#C8941A', border: '0.5px solid #C8941A', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+          style={{ background: 'transparent', color: DESTAQUE, border: `0.5px solid ${DESTAQUE}`, padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
         >
           ← Voltar ao Dashboard
         </button>
@@ -262,8 +278,8 @@ function Tab({ label, ativo, onClick, cor }: { label: string; ativo: boolean; on
       onClick={onClick}
       style={{
         background: ativo ? cor : 'transparent',
-        color: ativo ? '#FAF7F2' : '#3D2314',
-        border: `0.5px solid ${ativo ? cor : 'rgba(61,35,20,0.15)'}`,
+        color: ativo ? FUNDO : ESTRUTURA,
+        border: `0.5px solid ${ativo ? cor : estruturaAlfa(15)}`,
         padding: '6px 14px',
         borderRadius: 6,
         fontSize: 12,
@@ -279,13 +295,13 @@ function Tab({ label, ativo, onClick, cor }: { label: string; ativo: boolean; on
 function CardConta({ conta, onEditar, onToggleAtivo, onVincularDRE }: { conta: ContaPlano; onEditar: () => void; onToggleAtivo: () => void; onVincularDRE: () => void }) {
   const isNivel1 = conta.nivel === 1
   const indent = isNivel1 ? 0 : 24
-  const visual = TIPO_VISUAL[conta.tipo] ?? { icone: '•', cor: '#3D2314', label: conta.tipo }
+  const visual = TIPO_VISUAL[conta.tipo] ?? { icone: '•', cor: ESTRUTURA, label: conta.tipo }
 
   return (
     <div
       style={{
-        background: isNivel1 ? 'rgba(61,35,20,0.04)' : '#FFFFFF',
-        border: '0.5px solid rgba(61,35,20,0.1)',
+        background: isNivel1 ? estruturaAlfa(4) : SUPERFICIE,
+        border: `0.5px solid ${estruturaAlfa(10)}`,
         borderRadius: 8,
         padding: '10px 14px',
         marginLeft: indent,
@@ -298,35 +314,35 @@ function CardConta({ conta, onEditar, onToggleAtivo, onVincularDRE }: { conta: C
     >
       <div style={{ width: 4, height: 28, borderRadius: 4, background: visual.cor, flexShrink: 0 }} />
       <span aria-hidden style={{ fontSize: 14, lineHeight: 1 }} title={visual.label}>{visual.icone}</span>
-      <div style={{ minWidth: 70, fontSize: 12, color: 'rgba(61,35,20,0.7)', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+      <div style={{ minWidth: 70, fontSize: 12, color: estruturaAlfa(70), fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
         {conta.codigo}
       </div>
       <div style={{ flex: 1, minWidth: 200 }}>
-        <span style={{ fontSize: 13, fontWeight: isNivel1 ? 600 : 400, color: '#3D2314' }}>
+        <span style={{ fontSize: 13, fontWeight: isNivel1 ? 600 : 400, color: ESTRUTURA }}>
           {conta.descricao}
         </span>
         {conta.is_totalizador && (
-          <span title="Soma os filhos · não recebe lançamentos diretos" style={{ marginLeft: 8, fontSize: 10, padding: '2px 8px', borderRadius: 10, background: '#C8941A', color: '#FAF7F2', fontWeight: 700, fontFamily: 'Fraunces, Georgia, serif', letterSpacing: 0.3 }}>
+          <span title="Soma os filhos · não recebe lançamentos diretos" style={{ marginLeft: 8, fontSize: 10, padding: '2px 8px', borderRadius: 10, background: DESTAQUE, color: FUNDO, fontWeight: 700, fontFamily: 'Fraunces, Georgia, serif', letterSpacing: 0.3 }}>
             Σ Totalizador
           </span>
         )}
         {conta.grupo && (
-          <span style={{ marginLeft: 8, fontSize: 10, padding: '2px 6px', borderRadius: 3, background: 'rgba(200,148,26,0.15)', color: '#854F0B', fontWeight: 600, textTransform: 'capitalize' }}>
+          <span style={{ marginLeft: 8, fontSize: 10, padding: '2px 6px', borderRadius: 3, background: destaqueAlfa(15), color: DESTAQUE_ESCURO, fontWeight: 600, textTransform: 'capitalize' }}>
             {conta.grupo.replace(/_/g, ' ')}
           </span>
         )}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <button type="button" onClick={onVincularDRE} title="Vincular ao DRE" style={{ background: 'transparent', color: '#C8941A', border: '0.5px solid #C8941A', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+        <button type="button" onClick={onVincularDRE} title="Vincular ao DRE" style={{ background: 'transparent', color: DESTAQUE, border: `0.5px solid ${DESTAQUE}`, padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
           🔗 Vincular DRE
         </button>
-        <button type="button" onClick={onEditar} style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+        <button type="button" onClick={onEditar} style={{ background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(25)}`, padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
           Editar
         </button>
         <button
           type="button"
           onClick={onToggleAtivo}
-          style={{ background: 'transparent', color: conta.ativo ? '#A32D2D' : '#3B6D11', border: `0.5px solid ${conta.ativo ? '#A32D2D' : '#3B6D11'}`, padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+          style={{ background: 'transparent', color: conta.ativo ? VERMELHO : VERDE, border: `0.5px solid ${conta.ativo ? VERMELHO : VERDE}`, padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
         >
           {conta.ativo ? 'Inativar' : 'Ativar'}
         </button>

@@ -7,8 +7,9 @@
 //  · (CEO 07/10 · Marciana) o briefing salvo ABRE de novo ("Abrir"): ver o texto formatado e continuar desenvolvendo;
 //    o job ligado (agency_jobs.briefing_id) mostra esse briefing formatado.
 // RD-106 (CEO 28/11) — fatia 1: cabeçalho, KPIs, abas e estados vazios em tokens --ps-* do padrão de tela no banco.
-// A lista (cards + botões de ação coloridos por status), o modal e os badges de STATUS ficam para a fatia de design de
-// status — não são tocados aqui (o gate check-padrao-tela só cobra as linhas alteradas). Code: desenvolvedor_4_g.
+// A lista (cards + botões de ação coloridos por status) e o modal seguem na fatia de design (Code: desenvolvedor_4_g).
+// req 4b99c6da (Code: desenvolvedor_5_g): o selo de STATUS passou a sair do vocabulário ÚNICO da P&M
+// (StatusBadgePm → statusPm → fn_pm_status_canonico), no lugar do mapa local — rótulo e cor iguais em toda a P&M.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
@@ -21,24 +22,17 @@ import { BriefingEditor, briefingParaJob } from '@/components/pm/BriefingEditor'
 import { BriefingContexto } from '@/components/pm/BriefingContexto'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
-
-// RD-106: selos de status pelos tokens (color-mix sobre o semáforo e a estrutura), sem hex cravado.
-// Mesmo idioma dos selos da tela Contratado x realizado (de-hex ja publicado): fundo = tinta leve do token, texto = token.
-const STATUS: Record<string, { l: string; bg: string; fg: string }> = {
-  novo: { l: 'Novo', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', fg: 'var(--ps-texto)' },
-  em_analise: { l: 'Em análise', bg: 'color-mix(in srgb, var(--ps-amarelo) 22%, transparent)', fg: 'var(--ps-texto)' },
-  aprovado: { l: 'Aprovado', bg: 'color-mix(in srgb, var(--ps-verde) 14%, transparent)', fg: 'var(--ps-verde)' },
-  virou_job: { l: 'Virou job', bg: 'color-mix(in srgb, var(--ps-estrutura) 10%, transparent)', fg: 'var(--ps-estrutura)' },
-}
+// req 4b99c6da (tela 101): o selo de situação sai do vocabulário ÚNICO da P&M (statusPm), não de um mapa local.
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 
 type Briefing = {
   id: string; company_id: string; cliente_id: string | null; titulo: string
   descricao: string | null; objetivo: string | null; publico_alvo: string | null
   referencias: string | null; tipo_servico: string | null; prioridade: string | null
-  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null
+  prazo_desejado: string | null; status: string; created_at: string; fee_id?: string | null; atendimento_id?: string | null
 }
-type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string }
-const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '' }
+type Form = { cliente_id: string; cliente_nome: string; titulo: string; objetivo: string; descricao: string; publico_alvo: string; referencias: string; tipo_servico: string; prazo_desejado: string; fee_id: string; proposta_origem_id: string; atendimento_id: string }
+const VAZIO: Form = { cliente_id: '', cliente_nome: '', titulo: '', objetivo: '', descricao: '', publico_alvo: '', referencias: '', tipo_servico: '', prazo_desejado: '', fee_id: '', proposta_origem_id: '', atendimento_id: '' }
 // #5461 · item "Disponível para briefing": serviço vendido de um contrato recorrente ativo (fn_pm_briefing_disponiveis).
 type Disponivel = {
   proposta_id: string; proposta_numero: string | null; contrato_id: string | null; contrato_numero: string | null
@@ -65,6 +59,8 @@ export default function BriefingsPage() {
   const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState<Form>(VAZIO)
   const [editStatus, setEditStatus] = useState<string | null>(null)
+  // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
+  const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ texto: string; jobId?: string; aviso?: string } | null>(null)
   // #03/07 · Montar a partir da conversa (IA): a pessoa cola o texto; a IA preenche e lista o que falta perguntar.
@@ -72,10 +68,12 @@ export default function BriefingsPage() {
   const [conversa, setConversa] = useState('')
   const [montando, setMontando] = useState(false)
   const [faltando, setFaltando] = useState<string[]>([])
+  // #a615b1d2 · a IA também sugere o planejamento (etapas na ordem, do briefing à entrega).
+  const [planejamento, setPlanejamento] = useState<string[]>([])
 
   async function montarDaConversa() {
     if (!empresa || conversa.trim().length < 10) { setToast({ texto: 'Cole a conversa com o cliente (algumas linhas).' }); return }
-    setMontando(true); setFaltando([])
+    setMontando(true); setFaltando([]); setPlanejamento([])
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const r = await fetch('/api/pm/briefing/da-conversa', {
@@ -85,7 +83,10 @@ export default function BriefingsPage() {
       const j = await r.json()
       if (!j.ok) { setToast({ texto: j.aviso || j.erro || 'Não consegui montar o briefing.' }); setMontando(false); return }
       const b = j.briefing as { titulo_sugerido: string; objetivo: string; publico_alvo: string; pecas: string[]; prazo_desejado: string; referencias: string }
+      const plano = Array.isArray(j.planejamento) ? (j.planejamento as string[]) : []
       const pecasTxt = (b.pecas || []).length ? `Peças:\n${(b.pecas || []).map((p) => `- ${p}`).join('\n')}` : ''
+      const planoTxt = plano.length ? `Planejamento sugerido:\n${plano.map((p, i) => `${i + 1}. ${p}`).join('\n')}` : ''
+      const anexo = [pecasTxt, planoTxt].filter(Boolean).join('\n\n')
       setForm((f) => ({
         ...f,
         titulo: f.titulo.trim() ? f.titulo : (b.titulo_sugerido || f.titulo),
@@ -93,8 +94,9 @@ export default function BriefingsPage() {
         publico_alvo: b.publico_alvo || f.publico_alvo,
         prazo_desejado: b.prazo_desejado || f.prazo_desejado,
         referencias: b.referencias || f.referencias,
-        descricao: pecasTxt ? (f.descricao ? `${f.descricao}\n\n${pecasTxt}` : pecasTxt) : f.descricao,
+        descricao: anexo ? (f.descricao ? `${f.descricao}\n\n${anexo}` : anexo) : f.descricao,
       }))
+      setPlanejamento(plano)
       setFaltando(Array.isArray(j.faltando) ? j.faltando : [])
       setConversaAberta(false); setConversa('')
       setToast({ texto: 'Briefing montado — confira e edite antes de salvar.' })
@@ -123,24 +125,46 @@ export default function BriefingsPage() {
   }
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega os briefings quando a empresa muda
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente (CEO 28/10, V30 §00-F).
+  // #12648: equipe para o seletor de Atendimento (atendimento primeiro)
+  useEffect(() => {
+    if (!empresa) { setAtendOpts([]); return }
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: empresa })
+      setAtendOpts(((data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
+    })()
+  }, [empresa])
+  // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente,
+  // nascido pré-preenchido com o escopo do fee (Z1 · req e65d58a6; CEO 28/10, V30 §00-F).
   useEffect(() => {
     if (!empresa) return
     let feeId: string | null = null
     try { feeId = new URLSearchParams(window.location.search).get('fee') } catch { return }
     if (!feeId) return
     void (async () => {
-      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
+      const { data: f } = await supabase.from('agency_contratos').select('id, cliente_id, proposta_id, responsavel_id').eq('id', feeId).eq('company_id', empresa).maybeSingle()
       if (!f) return
-      const fee = f as { id: string; cliente_id: string | null }
+      const fee = f as { id: string; cliente_id: string | null; proposta_id: string | null; responsavel_id: string | null }
       let nome = ''
       if (fee.cliente_id) {
         const { data: cl } = await supabase.from('agency_clientes').select('nome, nome_fantasia').eq('id', fee.cliente_id).maybeSingle()
         const c = cl as { nome: string; nome_fantasia: string | null } | null
         nome = c ? (c.nome_fantasia || c.nome) : ''
       }
+      // Escopo herdado do fee: vem do contrato da proposta, pela mesma fonte do botão "Iniciar briefing"
+      // (fn_pm_briefing_disponiveis, SECURITY DEFINER com guarda de empresa). Sem escopo → campos vazios.
+      let objetivo = ''; let descricao = ''
+      if (fee.proposta_id) {
+        const { data: disp } = await supabase.rpc('fn_pm_briefing_disponiveis', { p_company_id: empresa })
+        const match = ((disp ?? []) as Disponivel[]).find((d) => d.proposta_id === fee.proposta_id)
+        if (match) {
+          objetivo = (match.objeto || match.escopo || '').slice(0, 2000)
+          descricao = match.condicoes ? `Escopo do fee: ${match.condicoes}`.slice(0, 2000) : ''
+        }
+      }
       const mes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
+      // #12648: briefing do fee já sugere o atendimento = responsável do fee/contrato (o usuário pode trocar).
+      // Z1 · e65d58a6: nasce pré-preenchido com o escopo do fee (objetivo/descrição herdados da proposta).
+      setForm({ ...VAZIO, fee_id: fee.id, cliente_id: fee.cliente_id ?? '', cliente_nome: nome, atendimento_id: fee.responsavel_id ?? '', objetivo, descricao, titulo: `Briefing do fee${nome ? ` — ${nome}` : ''} · ${mes}` })
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
@@ -169,6 +193,7 @@ export default function BriefingsPage() {
       cliente_id: b.cliente_id ?? '', cliente_nome: b.cliente_id ? (nomes[b.cliente_id] ?? '') : '', titulo: b.titulo,
       objetivo: b.objetivo ?? '', descricao: b.descricao ?? '', publico_alvo: b.publico_alvo ?? '', referencias: b.referencias ?? '',
       tipo_servico: b.tipo_servico ?? '', prazo_desejado: b.prazo_desejado?.slice(0, 10) ?? '', fee_id: b.fee_id ?? '', proposta_origem_id: '',
+      atendimento_id: b.atendimento_id ?? '',
     })
     setEditId(b.id); setEditStatus(b.status); setNovo(true)
   }
@@ -198,6 +223,7 @@ export default function BriefingsPage() {
       objetivo: form.objetivo.trim() || null, descricao: form.descricao.trim() || null,
       publico_alvo: form.publico_alvo.trim() || null, referencias: form.referencias.trim() || null,
       tipo_servico: form.tipo_servico.trim() || null, prazo_desejado: form.prazo_desejado || null,
+      atendimento_id: form.atendimento_id || null,  // #12648
       ...(form.fee_id ? { fee_id: form.fee_id } : {}),
     }
     if (editId && editStatus === 'novo') {
@@ -236,6 +262,7 @@ export default function BriefingsPage() {
       company_id: empresa, cliente_id: b.cliente_id, briefing_id: b.id,
       titulo: b.titulo, descricao: briefingParaJob(b) || null, tipo: b.tipo_servico ?? 'social',
       data_prazo: b.prazo_desejado, status: 'nao_iniciada', prioridade: 'normal',
+      atendimento_id: b.atendimento_id ?? null,  // #12648: o atendimento do briefing vai para o job
     }).select('id').single()
     if (!error) await supabase.from('agency_briefings').update({ status: 'virou_job', updated_at: new Date().toISOString() }).eq('id', b.id)
     setBusy(false)
@@ -332,7 +359,6 @@ export default function BriefingsPage() {
           ) : (
             <div className="grid gap-2">
               {briefings.map((b) => {
-                const st = STATUS[b.status] ?? { l: b.status, bg: 'var(--ps-superficie)', fg: 'var(--ps-texto)' }
                 return (
                   <div key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-white px-4 py-3" data-testid="briefing-item">
                     <div className="min-w-[200px] flex-1">
@@ -340,7 +366,7 @@ export default function BriefingsPage() {
                       {(b.objetivo || b.descricao) && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{resumo(b.objetivo || b.descricao)}</div>}
                       {b.prazo_desejado && <div className="mt-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">prazo desejado {b.prazo_desejado.split('-').reverse().join('/')}</div>}
                     </div>
-                    <span className="rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: st.bg, color: st.fg }}>{st.l}</span>
+                    <StatusBadgePm status={b.status} testId="briefing-status" />
                     <span className="inline-flex items-center"><button onClick={() => abrir(b)} className="rounded-xl border border-[color-mix(in_srgb,var(--ps-texto)_15%,transparent)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium" data-testid="briefing-abrir">{b.status === 'novo' ? 'Lançar briefing' : 'Abrir'}</button><AjudaCampo chave="pm.briefing.abrir" /></span>
                     {b.fee_id && b.status === 'novo'
                       ? <span className="text-[length:var(--ps-fs-xs)] text-[color-mix(in_srgb,var(--ps-destaque)_55%,var(--ps-texto))]" data-testid="briefing-aguarda-lancamento">Lance o briefing para planejar</span>
@@ -390,6 +416,17 @@ export default function BriefingsPage() {
                       </div>
                     </div>
                   )}
+                  {planejamento.length > 0 && (
+                    <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-2" data-testid="briefing-planejamento">
+                      <div className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">
+                        Planejamento sugerido<AjudaCampo chave="pm.briefing.planejamento_sugerido" rota="/dashboard/pm/briefings" />
+                      </div>
+                      <ol className="mt-1 list-decimal pl-4 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                        {planejamento.map((p, i) => <li key={i}>{p}</li>)}
+                      </ol>
+                      <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Já entrou no texto do briefing — confira e edite antes de salvar.</p>
+                    </div>
+                  )}
                   {faltando.length > 0 && (
                     <div className="mt-2 rounded-lg bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] p-2" data-testid="briefing-faltando">
                       <div className="text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">O que falta perguntar ao cliente:</div>
@@ -421,6 +458,11 @@ export default function BriefingsPage() {
                   <input type="date" className={inp} value={form.prazo_desejado} onChange={(e) => setForm({ ...form, prazo_desejado: e.target.value })} data-testid="briefing-prazo" /></label>
                 <label className="block"><span className={rot}>Referências<AjudaCampo chave="pm.briefing.referencias" /></span>
                   <input className={inp} value={form.referencias} onChange={(e) => setForm({ ...form, referencias: e.target.value })} placeholder="links, exemplos" data-testid="briefing-referencias" /></label>
+                {/* #12648: atendimento do briefing — ao virar job, vai sugerido para o job */}
+                <label className="block"><span className={rot}>Atendimento<AjudaCampo chave="pm.briefing.atendimento" /></span>
+                  <select className={inp} value={form.atendimento_id} onChange={(e) => setForm({ ...form, atendimento_id: e.target.value })} data-testid="briefing-atendimento">
+                    <option value="">—</option>{atendOpts.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+                  </select></label>
               </div>
             </div>
             <aside className="lg:w-80 lg:flex-none">
