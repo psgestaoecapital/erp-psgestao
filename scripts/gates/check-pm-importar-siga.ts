@@ -91,5 +91,26 @@ ok(readFileSync('src/app/dashboard/pm/pauta/page.tsx', 'utf8').includes('href="/
   ok(/ehCsv\(f\.name, f\.type\)/.test(tela) && /XLSX\.read\(textoCsv\(/.test(tela) && /type: "string", raw: true/.test(tela), 'tela lê CSV como texto, sem converter datas')
 }
 
+// Regra 00.3 · fatia a (req 3bf076ab): fornecedor e terceiros reconhecidos, carregados na prévia e gravados no job.
+{
+  const cabFT = ['Nº Job', 'Título', 'Cliente', 'Responsável', 'Status', 'Prazo', 'Data de Criação', 'Tipo de Peça', 'Descrição', 'Fornecedor', 'Terceiros']
+  const mapaFT = adivinharMapa(cabFT)
+  ok(mapaFT.fornecedor === 9 && mapaFT.terceiros === 10, 'reconhece as colunas Fornecedor e Terceiros')
+  const rFT = selecionar([['9001', 'Peça com parceiros', 'C', '', 'Em produção', '', '2026-09-30', '', '', 'Gráfica Aurora', 'Fotógrafo externo']], mapaFT, '2026-10-02')
+  ok(rFT.entra.length === 1 && rFT.entra[0].fornecedor === 'Gráfica Aurora' && rFT.entra[0].terceiros === 'Fotógrafo externo', 'selecionar carrega fornecedor e terceiros para a prévia')
+  // Sem as colunas no mapa, ficam nulos (nada inventado) — honestidade RD-38.
+  const rSem = selecionar([['9002', 'Peça sem parceiros', 'C', '', 'Em produção', '', '2026-09-30']], mapa, '2026-10-02')
+  ok(rSem.entra[0].fornecedor === null && rSem.entra[0].terceiros === null, 'sem coluna mapeada, fornecedor/terceiros ficam nulos')
+
+  const migFT = readFileSync('supabase/migrations/20261206004545_pm_importador_fornecedor_terceiros.sql', 'utf8')
+  ok(/ADD COLUMN IF NOT EXISTS fornecedor text/.test(migFT) && /ADD COLUMN IF NOT EXISTS terceiros\s+text/.test(migFT), 'migração aditiva: colunas fornecedor e terceiros')
+  ok(/NULLIF\(left\(btrim\(l->>'fornecedor'\), 200\), ''\)/.test(migFT) && /NULLIF\(left\(btrim\(l->>'terceiros'\), 200\), ''\)/.test(migFT), 'importador grava fornecedor e terceiros no job')
+  ok(/REVOKE ALL ON FUNCTION public\.fn_pm_importar_jobs_siga\(uuid, jsonb, boolean\) FROM PUBLIC, anon;/.test(migFT), 'nada aberto a anônimo na função atualizada')
+  ok(!/\b(DELETE\s+FROM|DROP\s+(TABLE|COLUMN|FUNCTION)|TRUNCATE)\b/i.test(migFT.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')), 'migração não apaga nada')
+  const telaFT = readFileSync('src/app/dashboard/pm/importar-sistema-anterior/page.tsx', 'utf8')
+  ok(/fornecedor: l\.fornecedor, terceiros: l\.terceiros/.test(telaFT), 'tela envia fornecedor e terceiros no payload')
+  ok(/<th className="px-2">Fornecedor<\/th><th className="px-2">Terceiros<\/th>/.test(telaFT), 'prévia mostra as colunas Fornecedor e Terceiros')
+}
+
 if (falhas) { console.error(`\ncheck-pm-importar-siga: ${falhas} falha(s)`); process.exit(1) }
 console.log('\nImportador do SIGA: ok')
