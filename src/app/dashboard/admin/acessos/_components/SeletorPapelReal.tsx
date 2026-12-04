@@ -36,8 +36,8 @@ export function nivelSugerido(p: PapelRbac | undefined, permitidos: string[]): s
   return cand.find((c) => permitidos.includes(c)) ?? null;
 }
 
-export function SeletorPapelReal({ papeis, value, onChange, selectStyle, testId }: {
-  papeis: PapelRbac[]; value: string; onChange: (slug: string) => void; selectStyle: CSSProperties; testId?: string;
+export function SeletorPapelReal({ papeis, value, onChange, selectStyle, testId, agencia }: {
+  papeis: PapelRbac[]; value: string; onChange: (slug: string) => void; selectStyle: CSSProperties; testId?: string; agencia?: boolean;
 }) {
   const grupos = CAMADAS.map((c) => ({
     ...c,
@@ -46,6 +46,10 @@ export function SeletorPapelReal({ papeis, value, onChange, selectStyle, testId 
   })).filter((g) => g.itens.length > 0);
   const semCamada = papeis.filter((p) => !CAMADAS.some((c) => c.v === p.camada));
   const sel = papeis.find((r) => r.slug === value);
+  // PARTE 2 item 2 (Acessos da agência): "Não vê" = seções que OUTRAS funções veem e esta não.
+  const naoVe = agencia && sel
+    ? Array.from(new Set(papeis.flatMap((p) => p.secoes))).filter((s) => !sel.secoes.includes(s))
+    : [];
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -77,6 +81,7 @@ export function SeletorPapelReal({ papeis, value, onChange, selectStyle, testId 
         <div data-testid="papel-real-resumo" style={{ fontSize: 11.5, color: "var(--ps-text-m,#6B5D4F)", marginTop: 6, lineHeight: 1.5 }}>
           <div><strong>{camadaRotulo(sel.camada)} · {areaRotulo(sel.area)}.</strong> Esta função vê: {sel.secoes.length ? sel.secoes.join(" · ") : "só o Início"}</div>
           {sel.itens.length > 0 && <div><strong>Itens liberados:</strong> {sel.itens.join(" · ")}</div>}
+          {naoVe.length > 0 && <div data-testid="papel-real-naove" style={{ color: "var(--ps-text-d,#9C8E80)" }}><strong>Não vê:</strong> {naoVe.join(" · ")}</div>}
           <div style={{ color: "var(--ps-text-d,#9C8E80)" }}>Abrir por endereço uma tela fora da função mostra “Acesso restrito à sua função”.</div>
         </div>
       )}

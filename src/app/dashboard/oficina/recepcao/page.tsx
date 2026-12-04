@@ -277,6 +277,17 @@ export default function RecepcaoPage() {
     if (j?.os_id && mecanico.trim()) {
       await supabase.rpc('fn_os_designar_responsavel', { p_os_id: j.os_id, p_nome: mecanico.trim(), p_mecanico_id: mecSelId })
     }
+    // SPEC (Jordana) · cliente digitado na recepção sem escolher um cadastro → nasce no Cadastro geral e liga à OS.
+    // Com documento reaproveita por documento; sem documento e nome já existente NÃO liga sozinho (resolve-se na ficha).
+    if (j?.os_id && clienteNome.trim() && !clienteId) {
+      const { data: ci } = await supabase.rpc('fn_os_cliente_inline', {
+        p_company_id: companyId, p_os_id: j.os_id,
+        p_nome: clienteNome.trim(), p_cpf_cnpj: clienteCnpj.trim() || null, p_extra: {}, p_forcar_novo: false,
+      })
+      if ((ci as { erro?: string } | null)?.erro === 'nome_existe') {
+        setMsg('Já existe cliente com esse nome. Abra a OS e escolha usar o existente ou cadastrar como novo.')
+      }
+    }
     // OFIC-A (#10) · veio de um agendamento do Pátio → vincula a OS (os_id + status em_atendimento).
     // Idempotente no backend; o agendamento sai dos "Programados" (fn_agenda_patio_hoje filtra os_id).
     if (j?.os_id && agendamentoId) {
