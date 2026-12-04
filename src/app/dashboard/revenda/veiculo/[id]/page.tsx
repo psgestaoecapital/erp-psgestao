@@ -26,6 +26,7 @@ const OP_ENTRADA_POR_ORIGEM: Record<string, string | undefined> = { compra_pf: '
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaMascara, numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-mascara'
 import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
+import PessoaFiscalBusca, { pessoaFiscalVazia, type PessoaFiscalValue } from '@/components/fiscal/PessoaFiscalBusca'
 import { parseNumBR } from '@/lib/num'
 import { baixarEspelhoNFePdf } from '@/lib/fiscal/espelhoPdf'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
@@ -1910,43 +1911,50 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
     valor_fipe: numeroParaMoeda(vf.valor_fipe), ncm: vf.ncm ?? '', lugares: vf.lugares == null ? '' : String(vf.lugares),
   })
   // Chamado #34 (Alliance): veículo consignado — dono e valor combinado (comissão da loja NÃO entra: é do acerto na venda)
-  const vc = v as unknown as { origem?: string | null; consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null; consignante_endereco?: { logradouro?: string | null; numero?: string | null; bairro?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null } | null; vendedor_pf?: { nome?: string | null; documento?: string | null; cpf?: string | null; cep?: string | null; logradouro?: string | null; numero?: string | null; bairro?: string | null; municipio?: string | null; uf?: string | null } | null }
-  const [cons, setCons] = useState({
-    consignado: !!vc.consignado, nome: vc.consignante_nome ?? '', documento: vc.consignante_documento ?? '',
-    // #6874: valor combinado com máscara R$ ao digitar (CampoMoeda)
-    valor: numeroParaMoeda(vc.consignante_valor_combinado),
-    // FASE 2 · endereço do consignante (destinatário das NF-e de consignação — a nota não autoriza sem ele)
-    end: {
-      logradouro: vc.consignante_endereco?.logradouro ?? '', numero: vc.consignante_endereco?.numero ?? '',
-      bairro: vc.consignante_endereco?.bairro ?? '', cidade: vc.consignante_endereco?.cidade ?? '',
-      uf: vc.consignante_endereco?.uf ?? '', cep: vc.consignante_endereco?.cep ?? '',
+  const vc = v as unknown as { origem?: string | null; consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null; consignante_endereco?: { logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null; codigo_ibge?: string | null } | null; vendedor_pf?: { nome?: string | null; documento?: string | null; cpf?: string | null; cep?: string | null; logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null; municipio?: string | null; uf?: string | null; codigo_ibge?: string | null } | null }
+  // Task F · consignante PUXADO DO CADASTRO (erp_clientes) e município SEMPRE pelo IBGE (nunca texto livre). O flag
+  // (consignado) e o valor combinado ficam aqui; a pessoa fiscal (nome/doc/endereço+IBGE) vai no PessoaFiscalBusca.
+  const [cons, setCons] = useState({ consignado: !!vc.consignado, valor: numeroParaMoeda(vc.consignante_valor_combinado) })
+  const ce0 = vc.consignante_endereco ?? null
+  const [consPessoa, setConsPessoa] = useState<PessoaFiscalValue>(() => ({
+    clienteId: null, nome: vc.consignante_nome ?? '', documento: vc.consignante_documento ?? '', tipoPessoa: null, inscricaoMunicipal: null,
+    endereco: {
+      cep: ce0?.cep ?? '', logradouro: ce0?.logradouro ?? '', numero: ce0?.numero ?? '', complemento: ce0?.complemento ?? '',
+      bairro: ce0?.bairro ?? '', cidade: ce0?.cidade ?? '', uf: (ce0?.uf ?? '').toUpperCase(),
+      codigo_ibge_municipio: (ce0?.codigo_ibge ?? '').toString().replace(/\D/g, ''),
     },
-  })
+  }))
   const [consBusy, setConsBusy] = useState(false)
   const [consMsg, setConsMsg] = useState<{ ok: boolean; t: string } | null>(null)
   // FASE 3 · remetente da ENTRADA (compra PF/PJ e troca) — destinatário/remetente da NF-e de entrada. Mesmo jsonb
-  // vendedor_pf nas 3 origens (documento = CPF ou CNPJ). Edita os veículos já criados sem o dado.
+  // vendedor_pf nas 3 origens (documento = CPF ou CNPJ). Task F · também puxa do cadastro e trava o IBGE.
   const ORIGENS_ENTRADA_REM = new Set(['compra_pf', 'compra_pj', 'troca'])
   const vpf0 = vc.vendedor_pf ?? null
-  const [rem, setRem] = useState({
-    nome: vpf0?.nome ?? '', documento: (vpf0?.documento ?? vpf0?.cpf) ?? '',
-    cep: vpf0?.cep ?? '', logradouro: vpf0?.logradouro ?? '', numero: vpf0?.numero ?? '',
-    bairro: vpf0?.bairro ?? '', municipio: vpf0?.municipio ?? '', uf: vpf0?.uf ?? '',
-  })
+  const [remPessoa, setRemPessoa] = useState<PessoaFiscalValue>(() => ({
+    clienteId: null, nome: vpf0?.nome ?? '', documento: (vpf0?.documento ?? vpf0?.cpf) ?? '', tipoPessoa: null, inscricaoMunicipal: null,
+    endereco: {
+      cep: vpf0?.cep ?? '', logradouro: vpf0?.logradouro ?? '', numero: vpf0?.numero ?? '', complemento: vpf0?.complemento ?? '',
+      bairro: vpf0?.bairro ?? '', cidade: vpf0?.municipio ?? '', uf: (vpf0?.uf ?? '').toUpperCase(),
+      codigo_ibge_municipio: (vpf0?.codigo_ibge ?? '').toString().replace(/\D/g, ''),
+    },
+  }))
   const [remBusy, setRemBusy] = useState(false)
   const [remMsg, setRemMsg] = useState<{ ok: boolean; t: string } | null>(null)
   async function salvarRemetente() {
     setRemMsg(null)
-    const doc = rem.documento.replace(/\D/g, '')
-    if (rem.documento.trim() && doc.length !== 11 && doc.length !== 14) { setRemMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 (CPF) ou 14 (CNPJ) dígitos.' }); return }
+    const doc = remPessoa.documento.replace(/\D/g, '')
+    if (remPessoa.documento.trim() && doc.length !== 11 && doc.length !== 14) { setRemMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 (CPF) ou 14 (CNPJ) dígitos.' }); return }
     setRemBusy(true)
+    const re = remPessoa.endereco
     const { data: { session } } = await supabase.auth.getSession()
     const { data, error } = await supabase.rpc('fn_veic_remetente_salvar', {
       p_veiculo_id: v.id,
       p_remetente: {
-        nome: rem.nome.trim() || null, documento: doc || null,
-        cep: rem.cep.replace(/\D/g, '') || null, logradouro: rem.logradouro.trim() || null, numero: rem.numero.trim() || null,
-        bairro: rem.bairro.trim() || null, municipio: rem.municipio.trim() || null, uf: rem.uf.trim().toUpperCase() || null,
+        nome: remPessoa.nome.trim() || null, documento: doc || null,
+        cep: re.cep.replace(/\D/g, '') || null, logradouro: re.logradouro.trim() || null, numero: re.numero.trim() || null,
+        // Task F · município pelo IBGE (CepEndereco deriva/trava): grava cidade/UF + codigo_ibge para a NF-e de entrada.
+        bairro: re.bairro.trim() || null, municipio: re.cidade.trim() || null, uf: re.uf.trim().toUpperCase() || null,
+        codigo_ibge: (re.codigo_ibge_municipio || '').replace(/\D/g, '') || null,
       },
       p_user: session?.user?.id ?? null,
     })
@@ -1962,9 +1970,9 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
   }
   async function salvarConsignacao() {
     setConsMsg(null)
-    const doc = cons.documento.replace(/\D/g, '')
-    if (cons.consignado && !cons.nome.trim()) { setConsMsg({ ok: false, t: 'Informe o nome do consignante.' }); return }
-    if (cons.documento.trim() && doc.length !== 11 && doc.length !== 14) { setConsMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 ou 14 dígitos.' }); return }
+    const doc = consPessoa.documento.replace(/\D/g, '')
+    if (cons.consignado && !consPessoa.nome.trim()) { setConsMsg({ ok: false, t: 'Informe o nome do consignante.' }); return }
+    if (consPessoa.documento.trim() && doc.length !== 11 && doc.length !== 14) { setConsMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 ou 14 dígitos.' }); return }
     let valor: number | null = null
     if (cons.valor.trim()) {
       // #6874: o campo agora é mascarado (R$) — moedaNum interpreta "R$ 58.000,00", "58000" ou "58.000,00"
@@ -1973,20 +1981,23 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
       valor = n
     }
     setConsBusy(true)
+    const ce = consPessoa.endereco
     // #11475: persiste pela função (campos próprios + evento), não por UPDATE direto do cliente que não fechava o fluxo.
     const { data: { session } } = await supabase.auth.getSession()
     const { data, error } = await supabase.rpc('fn_veic_consignacao_salvar', {
       p_veiculo_id: v.id,
       p_consignado: cons.consignado,
-      p_nome: cons.consignado ? cons.nome.trim() : null,
+      p_nome: cons.consignado ? consPessoa.nome.trim() : null,
       p_documento: cons.consignado ? (doc || null) : null,
       p_valor: cons.consignado ? valor : null,
       p_user: session?.user?.id ?? null,
-      // FASE 2 · endereço do consignante (só quando consignado). CEP/UF normalizados; vazio vira null.
+      // FASE 2 · endereço do consignante (só quando consignado). Task F · grava codigo_ibge travado pelo CepEndereco:
+      // a rota da NFS-e de comissão lê end.codigo_ibge direto (sem redescobrir por nome — fim do bug de acento).
       p_endereco: cons.consignado ? {
-        logradouro: cons.end.logradouro.trim() || null, numero: cons.end.numero.trim() || null,
-        bairro: cons.end.bairro.trim() || null, cidade: cons.end.cidade.trim() || null,
-        uf: cons.end.uf.trim().toUpperCase() || null, cep: cons.end.cep.replace(/\D/g, '') || null,
+        logradouro: ce.logradouro.trim() || null, numero: ce.numero.trim() || null,
+        bairro: ce.bairro.trim() || null, cidade: ce.cidade.trim() || null,
+        uf: ce.uf.trim().toUpperCase() || null, cep: ce.cep.replace(/\D/g, '') || null,
+        codigo_ibge: (ce.codigo_ibge_municipio || '').replace(/\D/g, '') || null,
       } : null,
     })
     setConsBusy(false)
@@ -2136,19 +2147,12 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           {vc.origem === 'compra_pj' ? 'Fornecedor (pessoa jurídica)' : vc.origem === 'troca' ? 'Quem entregou o veículo na troca' : 'Vendedor (pessoa física)'}
           <span style={{ fontWeight: 400, color: C.espL }}> · remetente da NF-e de entrada</span>
         </div>
-        <label style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', width: '100%' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.espM }}>
-            Dados do remetente <AjudaCampo chave="revenda.veiculo.remetente_entrada" rota="/dashboard/revenda/veiculo" />
-          </span>
-          <input id="campo-remetente_nome" value={rem.nome} onChange={(e) => setRem({ ...rem, nome: e.target.value })} placeholder={vc.origem === 'compra_pj' ? 'razão social' : 'nome'} style={{ ...inp, width: 220 }} />
-          <input id="campo-remetente_documento" value={rem.documento} onChange={(e) => setRem({ ...rem, documento: e.target.value })} inputMode="numeric" placeholder={vc.origem === 'compra_pj' ? 'CNPJ' : 'CPF/CNPJ'} style={{ ...inp, width: 170 }} />
-          <input id="campo-remetente_cep" value={rem.cep} onChange={(e) => setRem({ ...rem, cep: e.target.value })} inputMode="numeric" placeholder="CEP" style={{ ...inp, width: 110 }} />
-          <input id="campo-remetente_logradouro" value={rem.logradouro} onChange={(e) => setRem({ ...rem, logradouro: e.target.value })} placeholder="logradouro" style={{ ...inp, width: 220 }} />
-          <input id="campo-remetente_numero" value={rem.numero} onChange={(e) => setRem({ ...rem, numero: e.target.value })} placeholder="nº" style={{ ...inp, width: 70 }} />
-          <input id="campo-remetente_bairro" value={rem.bairro} onChange={(e) => setRem({ ...rem, bairro: e.target.value })} placeholder="bairro" style={{ ...inp, width: 150 }} />
-          <input id="campo-remetente_municipio" value={rem.municipio} onChange={(e) => setRem({ ...rem, municipio: e.target.value })} placeholder="município" style={{ ...inp, width: 160 }} />
-          <input id="campo-remetente_uf" value={rem.uf} onChange={(e) => setRem({ ...rem, uf: e.target.value.toUpperCase().slice(0, 2) })} placeholder="UF" maxLength={2} style={{ ...inp, width: 56 }} />
-        </label>
+        <PessoaFiscalBusca
+          companyId={v.company_id} value={remPessoa} onChange={setRemPessoa}
+          rota="/dashboard/revenda/veiculo" idPrefixo="remetente"
+          rotuloNome={vc.origem === 'compra_pj' ? 'razão social do fornecedor' : 'nome do remetente'}
+          ajudaNomeDoc="revenda.veiculo.remetente_entrada" ajudaEndereco="revenda.veiculo.remetente_endereco"
+          ajudaCadastrar="revenda.veiculo.remetente_cadastrar" />
         <div style={{ marginTop: 8 }}>
           <button type="button" disabled={remBusy} onClick={() => void salvarRemetente()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: remBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: remBusy ? 'not-allowed' : 'pointer' }}>{remBusy ? 'Salvando…' : 'Salvar remetente'}</button>
         </div>
@@ -2165,29 +2169,18 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           </label>
           {cons.consignado && (<>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <input id="campo-consignante_nome" value={cons.nome} onChange={(e) => setCons({ ...cons, nome: e.target.value })} placeholder="nome do consignante" style={{ ...inp, width: 200 }} />
-              <AjudaCampo chave="revenda.veiculo.consignante_nome" rota="/dashboard/revenda/veiculo" />
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <input id="campo-consignante_documento" value={cons.documento} onChange={(e) => setCons({ ...cons, documento: e.target.value })} inputMode="numeric" placeholder="CPF/CNPJ" style={{ ...inp, width: 160 }} />
-              <AjudaCampo chave="revenda.veiculo.consignante_documento" rota="/dashboard/revenda/veiculo" />
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <CampoMoeda id="campo-consignante_valor_combinado" value={cons.valor} onChange={(v) => setCons({ ...cons, valor: v })} placeholder="valor combinado (R$)" style={{ ...inp, width: 160 }} />
               <AjudaCampo chave="revenda.veiculo.consignante_valor_combinado" rota="/dashboard/revenda/veiculo" />
             </label>
-            {/* FASE 2 · endereço do consignante (destinatário das NF-e de consignação). Um "?" cobre o grupo (RD-95). */}
-            <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.espM }}>
-                Endereço do consignante <AjudaCampo chave="revenda.veiculo.consignante_endereco" rota="/dashboard/revenda/veiculo" />
-              </span>
-              <input id="campo-consignante_end_logradouro" value={cons.end.logradouro} onChange={(e) => setCons({ ...cons, end: { ...cons.end, logradouro: e.target.value } })} placeholder="logradouro" style={{ ...inp, width: 220 }} />
-              <input id="campo-consignante_end_numero" value={cons.end.numero} onChange={(e) => setCons({ ...cons, end: { ...cons.end, numero: e.target.value } })} placeholder="nº" style={{ ...inp, width: 70 }} />
-              <input id="campo-consignante_end_bairro" value={cons.end.bairro} onChange={(e) => setCons({ ...cons, end: { ...cons.end, bairro: e.target.value } })} placeholder="bairro" style={{ ...inp, width: 150 }} />
-              <input id="campo-consignante_end_cidade" value={cons.end.cidade} onChange={(e) => setCons({ ...cons, end: { ...cons.end, cidade: e.target.value } })} placeholder="município" style={{ ...inp, width: 160 }} />
-              <input id="campo-consignante_end_uf" value={cons.end.uf} onChange={(e) => setCons({ ...cons, end: { ...cons.end, uf: e.target.value.toUpperCase().slice(0, 2) } })} placeholder="UF" maxLength={2} style={{ ...inp, width: 56 }} />
-              <input id="campo-consignante_end_cep" value={cons.end.cep} onChange={(e) => setCons({ ...cons, end: { ...cons.end, cep: e.target.value } })} inputMode="numeric" placeholder="CEP" style={{ ...inp, width: 110 }} />
-            </label>
+            {/* Task F · consignante puxado do cadastro + endereço/município pelo IBGE (nunca texto livre). O "?" do
+                grupo nome/doc e o do endereço ficam dentro do componente. */}
+            <div style={{ width: '100%' }}>
+              <PessoaFiscalBusca
+                companyId={v.company_id} value={consPessoa} onChange={setConsPessoa}
+                rota="/dashboard/revenda/veiculo" idPrefixo="consignante" rotuloNome="nome do consignante" ibgeObrigatorio
+                ajudaNomeDoc="revenda.veiculo.consignante_nome" ajudaEndereco="revenda.veiculo.consignante_endereco"
+                ajudaCadastrar="revenda.veiculo.consignante_cadastrar" />
+            </div>
           </>)}
           <button type="button" disabled={consBusy} onClick={() => void salvarConsignacao()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: consBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: consBusy ? 'not-allowed' : 'pointer' }}>{consBusy ? 'Salvando…' : 'Salvar consignação'}</button>
         </div>
