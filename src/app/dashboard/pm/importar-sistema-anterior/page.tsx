@@ -86,9 +86,12 @@ export default function ImportarSigaPage() {
   // front: monta o arquivo no navegador com a mesma lib de leitura (xlsx), sem rede. Não grava nada.
   function baixarModelo() {
     const cabecalho = CAMPOS.map((c) => c.rotulo);
+    // Uma coluna de exemplo por rótulo de CAMPOS, na MESMA ordem (9 colunas:
+    // Número do job · Título · Cliente · Responsável · Situação · Prazo · Data de criação · Peça / tipo · Briefing / descrição).
+    // As linhas de exemplo têm exatamente cabecalho.length valores, para não sair desalinhado da planilha padrão.
     const exemplos = [
-      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "12.345.678/0001-90", "Ana", "Post de Rede Social", "Não iniciada", "15/05/2026", "02/05/2026", "Peça para o feed, formato quadrado."],
-      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "", "Bruno", "Vídeo", "Em produção", "20/05/2026", "03/05/2026", ""],
+      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "Ana", "Não iniciada", "15/05/2026", "02/05/2026", "Post de Rede Social", "Peça para o feed, formato quadrado."],
+      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "Bruno", "Em produção", "20/05/2026", "03/05/2026", "Vídeo", ""],
     ];
     const wsPauta = XLSX.utils.aoa_to_sheet([cabecalho, ...exemplos]);
     wsPauta["!cols"] = cabecalho.map((h) => ({ wch: Math.max(14, h.length + 2) }));
