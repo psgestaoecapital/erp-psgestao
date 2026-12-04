@@ -10,7 +10,7 @@ import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
-import { statusPm } from '@/lib/pmStatus'
+import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -1480,7 +1480,9 @@ function JobsTabela({
   const filtrados = jobs.filter((j) => {
     if (fCli && j.cliente_id !== fCli) return false
     if (fResp && j.responsavel_id !== fResp) return false
-    if (fEst && j.status !== fEst) return false
+    // req 4b99c6da · vocabulário único: filtra pela SITUAÇÃO canônica (a mesma do selo StatusBadgePm), não pelo status
+    // cru — assim um job 'aguardando' é achado em "Aguardando aprovação", o mesmo nome que a lista mostra.
+    if (fEst && statusCanonicoPm(j.status) !== fEst) return false
     if (termo) {
       const c = cliById(j.cliente_id)
       const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
@@ -1490,6 +1492,11 @@ function JobsTabela({
   })
   const filtrando = !!(termo || fCli || fResp || fEst)
   const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
+  // req 4b99c6da · vocabulário único: as opções do filtro de situação saem das situações canônicas PRESENTES nos jobs
+  // (statusPm), na ordem da jornada — o mesmo vocabulário do selo, sem status cru nem nome divergente.
+  const situacoes = Array.from(new Set(jobs.map((j) => statusCanonicoPm(j.status))))
+    .map((c) => statusPm(c))
+    .sort((a, b) => a.ordem - b.ordem)
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1503,8 +1510,8 @@ function JobsTabela({
             opts={[['', 'Todos os clientes'], ...clientes.map((c) => [c.id, c.nome_fantasia || c.nome] as [string, string])]} />
           <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
             opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
-          <Select label="Estágio" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
-            opts={[['', 'Todos os estágios'], ...ESTAGIOS.map((e) => [e.v, e.l] as [string, string])]} />
+          <Select label="Situação" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
+            opts={[['', 'Todas as situações'], ...situacoes.map((s) => [s.canonico, s.rotulo] as [string, string])]} />
         </FiltroBarra>
       )}
       {jobs.length === 0 ? (
@@ -1516,7 +1523,7 @@ function JobsTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Job</Th><Th>Cliente</Th><Th>Estágio</Th>
+                <Th>Job</Th><Th>Cliente</Th><Th>Situação</Th>
                 <Th align="right">Valor</Th><Th align="right">% Com.</Th>
                 <Th>Resp.</Th><Th>Prazo</Th><Th align="center">Ações</Th>
               </tr>
