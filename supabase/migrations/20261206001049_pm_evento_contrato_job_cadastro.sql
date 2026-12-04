@@ -58,6 +58,10 @@ BEGIN
   END IF;
 END $function$;
 
+-- Guarda RD/segurança (check-fn-guards): SECURITY DEFINER recriada fecha o acesso ao anon.
+REVOKE ALL ON FUNCTION public.fn_pm_evento_salvar(uuid, uuid, jsonb) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_pm_evento_salvar(uuid, uuid, jsonb) TO authenticated;
+
 -- RD-95: "?" das 2 novas campos do formulário (idempotente, não altera chave já publicada).
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, status)
 SELECT * FROM (VALUES
