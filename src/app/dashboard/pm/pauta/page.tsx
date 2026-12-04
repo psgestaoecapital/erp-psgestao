@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2 } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -30,6 +30,10 @@ import {
   agrupar, atalhosVisiveis, contarFiltros, descreverFiltros, limparFiltros, linkVisao, prazoAprovacao, seloEscopo, textoAguardando, textoAtraso, visaoDaUrl,
   AGRUPAMENTOS, PRIORIDADES, POR_PAGINA, SEM_ATENDIMENTO, type Agrupar, type Atalho, type FiltrosPauta, type ItemPauta,
 } from "@/lib/pm/pauta";
+// req 4b99c6da · vocabulário único: a situação exibida (lida) do job sai da fonte canônica da P&M
+// (statusPm/StatusBadgePm), o mesmo vocabulário de Jobs, Briefings, Propostas e Aprovações.
+import { statusPm, statusCanonicoPm } from "@/lib/pmStatus";
+import { StatusBadgePm } from "@/components/pm/StatusBadgePm";
 
 type Opcao = { valor: string; rotulo: string };
 type Nome = { id: string; nome: string; cliente_id?: string | null; grupo_id?: string | null };
@@ -78,6 +82,25 @@ export default function PautaPage() {
   const [sugCron, setSugCron] = useState<{ jobId: string; sugestao: Exclude<SugestaoCronometro, null>; situacao: string } | null>(null);
   const [situacoes, setSituacoes] = useState<Opcao[]>([]);
   const [motivos, setMotivos] = useState<Opcao[]>([]);
+  // req 4b99c6da · vocabulário único: o rótulo da situação nas ABAS, no filtro "Situação do job", na edição em
+  // massa e no aviso do cronômetro é SEMPRE o canônico (o mesmo que o selo StatusBadgePm mostra), para o job não
+  // aparecer com um nome na aba e outro no selo. O valor fino continua sendo o que filtra/grava; quando dois
+  // status finos caem no mesmo canônico (ex.: "aguardando" e "em_aprovacao" → "Aguardando aprovação"), o rótulo
+  // fino desambigua entre parênteses, para não ficarem duas abas com o mesmo nome.
+  const rotuloSituacao = useMemo(() => {
+    const qtdPorCanonico = new Map<string, number>();
+    for (const s of situacoes) {
+      const c = statusCanonicoPm(s.valor);
+      qtdPorCanonico.set(c, (qtdPorCanonico.get(c) ?? 0) + 1);
+    }
+    const mapa = new Map<string, string>();
+    for (const s of situacoes) {
+      const canon = statusPm(s.valor).rotulo;
+      const colide = (qtdPorCanonico.get(statusCanonicoPm(s.valor)) ?? 0) > 1;
+      mapa.set(s.valor, colide ? `${canon} (${s.rotulo})` : canon);
+    }
+    return (valor: string) => mapa.get(valor) ?? statusPm(valor).rotulo;
+  }, [situacoes]);
   // PM-C: aprovação aberta (prazo) de cada job da página — selo "vence hoje" / "vencida" na lista
   const [prazos, setPrazos] = useState<Record<string, string>>({});
   const [clientes, setClientes] = useState<Nome[]>([]);
@@ -235,6 +258,18 @@ export default function PautaPage() {
     } else if (pag === 1) setPrazos({});
   }, [empresa, filtrosAtivos, aba, agrup]);
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
+  // F5 (Eng. Chefe 02/12): o filtro guardado da última visita (ex.: aba Publicada + Sem atendimento) podia esconder
+  // TODOS os jobs e a Pauta parecia vazia. Restaura o filtro salvo só quando ele traz resultado; se não trouxer e a
+  // empresa TEM jobs, cai para "Todas" nesta visita (sem apagar a preferência — basta filtrar de novo) e avisa.
+  const quedaPref = useRef(false);
+  useEffect(() => { quedaPref.current = false; }, [empresa]);
+  useEffect(() => {
+    if (!prefCarregada || carregando || quedaPref.current) return;
+    if (!daPreferencia || contagemJob !== "tem" || (lista?.total ?? 0) > 0) return;
+    quedaPref.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- queda derivada: filtro salvo sem resultado volta a "Todas"
+    setFiltros({}); setRascunho({}); setAba("todas"); setDaPreferencia(false); setAviso({ texto: "Seu filtro salvo não tem nenhum job agora — mostrando todos. É só filtrar de novo quando quiser." });
+  }, [prefCarregada, carregando, daPreferencia, contagemJob, lista]);
   // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
   useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
   // #12648 (detalhe da #7123): Esc fecha o job aberto (antes só o X fechava).
@@ -363,15 +398,15 @@ export default function PautaPage() {
       todos.push(...itens);
       if (itens.length < 500) break;
     }
-    const nomeSit = new Map(situacoes.map((s) => [s.valor, s.rotulo]));
     const cols: Coluna<ItemPauta>[] = [
       { header: "Código", get: (r) => r.codigo }, { header: "Título", get: (r) => r.titulo ?? "", peso: 3 },
       { header: "Cliente", get: (r) => r.cliente ?? "" }, { header: "Responsável", get: (r) => r.responsavel ?? "" },
-      { header: "Situação", get: (r) => nomeSit.get(r.status) ?? r.status }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
+      // req 4b99c6da: a exportação mostra a situação no vocabulário canônico (mesmo rótulo de toda a P&M).
+      { header: "Situação", get: (r) => statusPm(r.status).rotulo }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
       { header: "Tipo de peça", get: (r) => r.servico ?? "" }, { header: "Escopo", get: (r) => seloEscopo(r) ?? "" },
       ...(lista.pode_ver_margem ? [{ header: "Valor", get: (r: ItemPauta) => r.valor_job, tipo: "moeda" as const }, { header: "Margem", get: (r: ItemPauta) => r.margem, tipo: "moeda" as const }] : []),
     ];
-    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${nomeSit.get(aba) ?? aba}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
+    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${rotuloSituacao(aba)}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
   }
 
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="a Pauta" />;
@@ -385,7 +420,7 @@ export default function PautaPage() {
     grupos: Object.fromEntries(grupos.map((c) => [c.id, c.nome])), campanhas: Object.fromEntries(campanhas.map((c) => [c.id, c.nome])),
     fees: Object.fromEntries(fees.map((c) => [c.id, c.nome])), servicos: Object.fromEntries(servicos.map((c) => [c.id, c.nome])),
   };
-  const abaRotulo = aba === "todas" ? null : (situacoes.find((x) => x.valor === aba)?.rotulo ?? aba);
+  const abaRotulo = aba === "todas" ? null : rotuloSituacao(aba);
   const filtroEmUso = descreverFiltros(filtros, nomesFiltro, abaRotulo);
   const r = rascunho;
   const setR = (p: Partial<FiltrosPauta>) => setRascunho((x) => ({ ...x, ...p }));
@@ -406,6 +441,7 @@ export default function PautaPage() {
           </select>
           <AjudaCampo chave="pm.pauta.visao" />
           <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-superficie)] hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
+          <span className="inline-flex items-center"><Link href="/dashboard/pm/importar-sistema-anterior" className={btn} data-testid="pauta-importar"><Upload size={14} /> Importar pauta</Link><AjudaCampo chave="pm.pauta.importar" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
@@ -413,22 +449,14 @@ export default function PautaPage() {
         </div>
       </header>
 
-      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — Responsável e Cliente aplicam na hora e
+      {/* #12648: barra de filtros SEMPRE visível, logo abaixo do título — na ordem pedida pela agência (01/12):
+          Cliente · Responsável · Período. O Atendimento saiu da barra (pedido da agência); continua no painel "Filtro"
+          e, se estiver aplicado, aparece como chip com X — nunca filtra escondido. Responsável e Cliente aplicam na hora e
           ficam guardados por pessoa (o botão "Filtro" segue para os demais critérios). Cada filtro ativo vira um
           chip com X; "Limpar" volta a mostrar todos. No celular, a barra rola na horizontal. (Atendimento: #12648, via fn__pauta_filtrar.
           A barra usa chaves de ajuda próprias (pm.pauta.barra.*), diferentes das do painel: nunca há dois "?" com o mesmo data-testid.) */}
       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)] px-3 py-2 print:hidden sm:flex-wrap" data-testid="pauta-barra-filtros">
         <span className="shrink-0 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Filtrar por</span>
-        <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
-            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Responsável: todos</option>
-            {userId && <option value={userId}>Eu</option>}
-            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-          <AjudaCampo chave="pm.pauta.barra.responsavel" />
-        </span>
         <span className="inline-flex shrink-0 items-center">
           <select className={btn} aria-label="Cliente" data-testid="pauta-barra-cliente"
             value={filtros.clientes?.length === 1 ? filtros.clientes[0] : ""}
@@ -439,14 +467,14 @@ export default function PautaPage() {
           <AjudaCampo chave="pm.pauta.barra.cliente" />
         </span>
         <span className="inline-flex shrink-0 items-center">
-          <select className={btn} aria-label="Atendimento" data-testid="pauta-barra-atendimento"
-            value={filtros.atendimentos?.length === 1 ? filtros.atendimentos[0] : ""}
-            onChange={(e) => aplicar({ ...filtros, atendimentos: e.target.value ? [e.target.value] : undefined })}>
-            <option value="">Atendimento: todos</option>
-            <option value={SEM_ATENDIMENTO}>Sem atendimento</option>
-            {atendimentos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+          <select className={btn} aria-label="Responsável" data-testid="pauta-barra-responsavel"
+            value={filtros.responsaveis?.length === 1 ? filtros.responsaveis[0] : ""}
+            onChange={(e) => aplicar({ ...filtros, responsaveis: e.target.value ? [e.target.value] : undefined })}>
+            <option value="">Responsável: todos</option>
+            {userId && <option value={userId}>Eu</option>}
+            {equipe.filter((p) => p.id !== userId).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
-          <AjudaCampo chave="pm.pauta.barra.atendimento" />
+          <AjudaCampo chave="pm.pauta.barra.responsavel" />
         </span>
         <span className="inline-flex shrink-0 items-center gap-1" data-testid="pauta-barra-periodo">
           <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Período</span>
@@ -558,7 +586,7 @@ export default function PautaPage() {
           return (
             <button key={s.valor} onClick={() => trocarAba(s.valor)} data-testid={`pauta-aba-${s.valor}`}
               className={`-mb-px border-b-2 px-3 py-2 text-[length:var(--ps-fs-sm)] ${aba === s.valor ? "border-[color:var(--ps-destaque)] font-medium" : "border-transparent text-[color:var(--ps-texto-suave)]"}`}>
-              {s.rotulo} <span data-testid={`pauta-aba-n-${s.valor}`} className="ml-1 rounded-full bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 text-[length:var(--ps-fs-xs)]">{n}</span>
+              {s.valor === "todas" ? s.rotulo : rotuloSituacao(s.valor)} <span data-testid={`pauta-aba-n-${s.valor}`} className="ml-1 rounded-full bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] px-1.5 text-[length:var(--ps-fs-xs)]">{n}</span>
             </button>
           );
         })}
@@ -687,7 +715,7 @@ export default function PautaPage() {
               <Multi texto="Atendimento" ajuda="pm.pauta.filtro.atendimento" itens={atendimentos} primeiro={{ id: SEM_ATENDIMENTO, nome: "Sem atendimento" }} valor={r.atendimentos ?? []} onChange={(v) => setR({ atendimentos: v })} testid="pauta-f-atendimento" />
               <Campo texto="Situação do job" ajuda="pm.pauta.filtro.situacao">
                 <select className={inp} value={aba} onChange={(e) => trocarAba(e.target.value)} data-testid="pauta-f-situacao">
-                  <option value="todas">Por abas</option>{situacoes.map((s) => <option key={s.valor} value={s.valor}>{s.rotulo}</option>)}
+                  <option value="todas">Por abas</option>{situacoes.map((s) => <option key={s.valor} value={s.valor}>{rotuloSituacao(s.valor)}</option>)}
                 </select></Campo>
               <span className="inline-flex items-center"><button className="text-[length:var(--ps-fs-sm)] underline" onClick={() => setMaisFiltros((v) => !v)} data-testid="pauta-mais-filtros">{maisFiltros ? "Menos filtros" : "Mais filtros"}</button><AjudaCampo chave="pm.pauta.mais_filtros" /></span>
               {maisFiltros && <>
@@ -723,7 +751,7 @@ export default function PautaPage() {
       )}
 
       {/* edição em massa */}
-      {massa && <EdicaoMassa n={sel.size} situacoes={situacoes} equipe={equipe} onCancelar={() => setMassa(false)}
+      {massa && <EdicaoMassa n={sel.size} situacoes={situacoes} rotuloSituacao={rotuloSituacao} equipe={equipe} onCancelar={() => setMassa(false)}
         onAplicar={(campos) => void acaoMassa("fn_pauta_editar_em_massa", { p_company_id: empresa, p_ids: [...sel], p_campos: campos }, "Alterado")} />}
 
       {/* job aberto (resumo; a edição completa continua em Jobs) */}
@@ -739,7 +767,8 @@ export default function PautaPage() {
                   <span className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>Prazo {aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</span>
                   <span>{aberto.responsavel ?? "sem responsável"}</span>
                   <span data-testid="pauta-job-atendimento">Atendimento: {aberto.atendimento ?? "—"}</span>
-                  <span>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}</span>
+                  {/* req 4b99c6da: a situação do job no cabeçalho usa o selo canônico da P&M */}
+                  <StatusBadgePm status={aberto.status} testId="pauta-job-situacao" />
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">
@@ -776,10 +805,13 @@ export default function PautaPage() {
             )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
+                // F10 (Eng. Chefe 02/12): o cabeçalho do modal lê `aberto.status`; sem isto ele seguia
+                // "Não iniciada" depois de "Começar produção" (o banco já estava em_producao). Espelha a nova situação.
+                setAberto((a) => (a && a.id === id ? { ...a, status } : a));
                 if (!userId) return;
                 const a = await lerCronometroAberto(userId);
                 const sug = sugestaoCronometro(status, id, a?.job_id ?? null);
-                setSugCron(sug ? { jobId: id, sugestao: sug, situacao: situacoes.find((x) => x.valor === status)?.rotulo ?? status } : null);
+                setSugCron(sug ? { jobId: id, sugestao: sug, situacao: rotuloSituacao(status) } : null);
                 setSemHorasJob(null);
                 if (sug !== 'parar' && status === 'concluida' && exigeApontamentoAoConcluir(status, await totalHorasDoJob(id))) setSemHorasJob(id);
                 // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job na Pauta — Eng. Chefe 14:40 (auditor_pdca_2 · Z1):
@@ -851,8 +883,8 @@ export default function PautaPage() {
   );
 }
 
-function EdicaoMassa({ n, situacoes, equipe, onCancelar, onAplicar }: {
-  n: number; situacoes: Opcao[]; equipe: Nome[]; onCancelar: () => void; onAplicar: (c: Record<string, string | null>) => void;
+function EdicaoMassa({ n, situacoes, rotuloSituacao, equipe, onCancelar, onAplicar }: {
+  n: number; situacoes: Opcao[]; rotuloSituacao: (valor: string) => string; equipe: Nome[]; onCancelar: () => void; onAplicar: (c: Record<string, string | null>) => void;
 }) {
   const [resp, setResp] = useState(""); const [prazo, setPrazo] = useState(""); const [sit, setSit] = useState(""); const [prio, setPrio] = useState("");
   const campos: Record<string, string | null> = {};
@@ -867,7 +899,7 @@ function EdicaoMassa({ n, situacoes, equipe, onCancelar, onAplicar }: {
             <select className={inp} value={resp} onChange={(e) => setResp(e.target.value)} data-testid="pauta-massa-responsavel"><option value="">não mudar</option>{equipe.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</select></Campo>
           <Campo texto="Prazo" ajuda="pm.pauta.massa.prazo"><input type="date" className={inp} value={prazo} onChange={(e) => setPrazo(e.target.value)} data-testid="pauta-massa-prazo" /></Campo>
           <Campo texto="Situação" ajuda="pm.pauta.massa.situacao">
-            <select className={inp} value={sit} onChange={(e) => setSit(e.target.value)} data-testid="pauta-massa-situacao"><option value="">não mudar</option>{situacoes.map((s) => <option key={s.valor} value={s.valor}>{s.rotulo}</option>)}</select></Campo>
+            <select className={inp} value={sit} onChange={(e) => setSit(e.target.value)} data-testid="pauta-massa-situacao"><option value="">não mudar</option>{situacoes.map((s) => <option key={s.valor} value={s.valor}>{rotuloSituacao(s.valor)}</option>)}</select></Campo>
           <Campo texto="Prioridade" ajuda="pm.pauta.massa.prioridade">
             <select className={inp} value={prio} onChange={(e) => setPrio(e.target.value)} data-testid="pauta-massa-prioridade"><option value="">não mudar</option>{PRIORIDADES.map((p) => <option key={p} value={p}>{p}</option>)}</select></Campo>
         </div>
