@@ -50,12 +50,18 @@ export default function ApontamentoHorasPage() {
   const [loading, setLoading] = useState(true)
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   const [jobSel, setJobSel] = useState(''); const [membroSel, setMembroSel] = useState('')
+  // tela 12 · "Horas × estimado" do job em tempo real com alerta em 80% (req kpi 4b99c6da · doc V32 · PM-T 6–8).
+  // Realizado = soma VIVA do agency_timesheet do job (reflete o que acabou de ser lançado); estimado = agency_jobs.horas_estimadas.
+  const [jobProg, setJobProg] = useState<{ est: number; real: number } | null>(null)
   const [horasManual, setHorasManual] = useState<number | null>(null); const [desc, setDesc] = useState('')
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
   const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
   const [excluirAlvo, setExcluirAlvo] = useState<Linha | null>(null)
+  // tela 12 · edição de lançamento (req 4fc0e873): titular livre 2 dias, depois só o gestor (fn_pm_timesheet_editar, #7478)
+  const [editarAlvo, setEditarAlvo] = useState<Linha | null>(null)
+  const [edHoras, setEdHoras] = useState(''); const [edData, setEdData] = useState(''); const [edDesc, setEdDesc] = useState('')
   // mapa id→job p/ a tabela resolver o nome mesmo quando o job não está na lista do seletor (corte de 1000 do PostgREST)
   const [jobMap, setJobMap] = useState<Map<string, JobOpt>>(new Map())
   const [ocultarRuido, setOcultarRuido] = useState(true)
@@ -110,6 +116,23 @@ export default function ApontamentoHorasPage() {
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  // tela 12 · carrega o progresso do job selecionado (estimado × realizado VIVO). Re-busca quando muda o job ou quando
+  // a lista de lançamentos muda (após gravar/editar/excluir), para o indicador andar "em tempo real".
+  useEffect(() => {
+    let ativo = true
+    if (!empresa || !jobSel) { setJobProg(null); return }
+    void (async () => {
+      const [jr, tr] = await Promise.all([
+        supabase.from('agency_jobs').select('horas_estimadas').eq('company_id', empresa).eq('id', jobSel).is('excluido_em', null).maybeSingle(),
+        supabase.from('agency_timesheet').select('horas').eq('company_id', empresa).eq('job_id', jobSel).is('excluido_em', null),
+      ])
+      if (!ativo) return
+      const est = Number((jr.data as { horas_estimadas?: number | null } | null)?.horas_estimadas ?? 0)
+      const real = ((tr.data ?? []) as Array<{ horas: number | null }>).reduce((s, r) => s + Number(r.horas ?? 0), 0)
+      setJobProg({ est, real })
+    })()
+    return () => { ativo = false }
+  }, [empresa, jobSel, linhas]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const x = setTimeout(() => setToast(null), 3000); return () => clearTimeout(x) }, [toast])
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
@@ -222,6 +245,34 @@ export default function ApontamentoHorasPage() {
     setExcluirAlvo(null); setToast('Lançamento EXCLUÍDO'); void carregar()
   }
 
+  // Editar um lançamento (RD-98 p3). A regra (2 dias / gestor) e a auditoria ficam no servidor (fn_pm_timesheet_editar).
+  // RD-106: abre o modal de edição (sem window.prompt); a gravação real é confirmarEditar().
+  function editar(l: Linha) {
+    if (busy) return
+    setEditarAlvo(l)
+    setEdHoras(String(Number(l.horas ?? 0))); setEdData(l.data ?? ''); setEdDesc(l.descricao ?? '')
+  }
+  // A fn_pm_timesheet_editar devolve as frases do PORQUÊ (2 dias / não é seu) via RAISE 42501; erroAmigavel colapsaria
+  // 42501 numa frase genérica (perderia o motivo — CEO 01/12). Então preferimos a frase específica quando ela vem.
+  function msgErroEditar(e: unknown): string {
+    const m = (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') ? (e as { message: string }).message.trim() : ''
+    if (/mais de 2 dias|não é seu|não pode editar este lançamento|Informe as horas|outra empresa|não encontrado/i.test(m)) return m
+    return erroAmigavel(e, 'Não foi possível editar o lançamento. Tente de novo.')
+  }
+  async function confirmarEditar() {
+    const l = editarAlvo
+    if (!l || !empresa) return
+    const h = Number(String(edHoras).replace(',', '.'))
+    if (!(h > 0)) { setToast('Informe as horas (um número maior que zero).'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('fn_pm_timesheet_editar', {
+      p_company_id: empresa, p_id: l.id, p_horas: h, p_descricao: edDesc.trim() || null, p_data: edData || null,
+    })
+    setBusy(false)
+    if (error) { setToast(msgErroEditar(error)); return }
+    setEditarAlvo(null); setToast('Lançamento EDITADO'); void carregar()
+  }
+
   const elapsed = rodando != null ? Math.floor((Date.now() - rodando) / 1000) : 0
   const fmtT = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
   void tick
@@ -248,6 +299,45 @@ export default function ApontamentoHorasPage() {
               </select>
             </label>
           </div>
+          {/* tela 12 · Horas × estimado do job em tempo real, com alerta em 80% e aviso de estouro (req kpi 4b99c6da). */}
+          {jobSel && jobProg && (() => {
+            const { est, real } = jobProg
+            if (!(est > 0)) {
+              return (
+                <div data-testid="apont-horas-estimado" style={{ marginTop: 12, fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>Sem horas estimadas para este job — defina a estimativa no job para acompanhar o consumo.</span>
+                  <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                </div>
+              )
+            }
+            const pct = Math.round((real / est) * 100)
+            const estourou = real > est
+            const atencao = pct >= 80 && !estourou
+            const cor = estourou ? RED : atencao ? 'var(--ps-amarelo)' : GREEN
+            const fmtH = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+            return (
+              <div data-testid="apont-horas-estimado" style={{ marginTop: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Horas × estimado do job <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: cor }} data-testid="apont-horas-estimado-valor">
+                    {fmtH(real)} h de {fmtH(est)} h · {pct}%
+                  </span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto) 10%, transparent)', overflow: 'hidden', marginTop: 6 }}>
+                  <div style={{ height: '100%', width: `${Math.min(pct, 100)}%`, background: cor, borderRadius: 999 }} />
+                </div>
+                {(atencao || estourou) && (
+                  <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-sm)', color: cor, fontWeight: 600 }}>
+                    {estourou
+                      ? `Estourou o estimado em ${fmtH(real - est)} h — reveja o escopo ou renegocie as horas.`
+                      : 'Atenção: já passou de 80% das horas estimadas deste job.'}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }} data-testid="apont-atalhos">
             <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>1 toque <AjudaCampo chave="pm.apontamento.atalho" /></span>
             {ATALHOS_HORAS.map((a) => (
@@ -406,7 +496,7 @@ export default function ApontamentoHorasPage() {
           ) : (
             <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SURF }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 520 }}>
-                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th><Th><span style={THWRAP}>Origem <AjudaCampo chave="pm.apontamento.col_origem" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
+                <thead style={{ background: SURF }}><tr><Th><span style={THWRAP}>Data <AjudaCampo chave="pm.apontamento.col_data" /></span></Th><Th><span style={THWRAP}>Job <AjudaCampo chave="pm.apontamento.col_job" /></span></Th><Th><span style={THWRAP}>Etapa <AjudaCampo chave="pm.apontamento.col_etapa" /></span></Th><Th><span style={THWRAP}>Horas <AjudaCampo chave="pm.apontamento.col_horas" /></span></Th><Th><span style={THWRAP}>Origem <AjudaCampo chave="pm.apontamento.col_origem" /></span></Th>{podeVerCusto && <Th><span style={THWRAP}>Custo <AjudaCampo chave="pm.apontamento.col_custo" /></span></Th>}<Th><span style={THWRAP}>Descrição <AjudaCampo chave="pm.apontamento.col_descricao" /></span></Th><Th><span style={THWRAP}>Ações <AjudaCampo chave="pm.apontamento.editar" /><AjudaCampo chave="pm.apontamento.excluir" /></span></Th></tr></thead>
                 <tbody>
                   {linhasVis.map((l) => {
                     const job = l.job_id ? jobMap.get(l.job_id) : undefined
@@ -422,7 +512,10 @@ export default function ApontamentoHorasPage() {
                       <Td><span title={confiancaLabel(l.confianca)} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{origemLabel(l.origem)}</span></Td>
                       {podeVerCusto && <Td style={{ color: GREEN, fontWeight: 600 }}>{brl(Number(l.custo_total ?? 0))}</Td>}
                       <Td style={{ color: TEXTM }}>{l.descricao ?? ''}</Td>
-                      <Td><button type="button" onClick={() => void excluir(l)} disabled={busy} data-testid={`apont-excluir-${l.id}`} title="Excluir lançamento" style={btnDel}>Excluir</button></Td>
+                      <Td><span style={{ display: 'inline-flex', gap: 6 }}>
+                        <button type="button" onClick={() => editar(l)} disabled={busy} data-testid={`apont-editar-${l.id}`} title="Editar lançamento" style={btnSec}>Editar</button>
+                        <button type="button" onClick={() => void excluir(l)} disabled={busy} data-testid={`apont-excluir-${l.id}`} title="Excluir lançamento" style={btnDel}>Excluir</button>
+                      </span></Td>
                     </tr>
                     )
                   })}
@@ -445,6 +538,33 @@ export default function ApontamentoHorasPage() {
         <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
           O lançamento sai da lista de horas. A ação fica no histórico de auditoria e pode ser recuperada pelo suporte.
         </p>
+      </Modal>
+      <Modal
+        open={!!editarAlvo}
+        onClose={() => setEditarAlvo(null)}
+        title="Editar lançamento"
+        subtitle="Você edita o seu lançamento por 2 dias; depois disso, só o gestor da equipe. A edição fica registrada."
+        footer={<>
+          <button type="button" disabled={busy} onClick={() => setEditarAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" disabled={busy} onClick={() => void confirmarEditar()} data-testid="apont-editar-confirmar"
+            style={{ border: 'none', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Salvar edição</button>
+        </>}
+      >
+        <div style={{ display: 'grid', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: ESTRUT }}>Horas<AjudaCampo chave="pm.apontamento.col_horas" /></span>
+            <input type="number" inputMode="decimal" min={0} step="0.25" value={edHoras} onChange={(e) => setEdHoras(e.target.value)} data-testid="apont-editar-horas" style={inp} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: ESTRUT }}>Data<AjudaCampo chave="pm.apontamento.col_data" /></span>
+            <input type="date" value={edData} onChange={(e) => setEdData(e.target.value)} data-testid="apont-editar-data" style={inp} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: ESTRUT }}>Descrição<AjudaCampo chave="pm.apontamento.col_descricao" /></span>
+            <input type="text" value={edDesc} onChange={(e) => setEdDesc(e.target.value)} placeholder="opcional" data-testid="apont-editar-descricao" style={inp} />
+          </label>
+        </div>
       </Modal>
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>

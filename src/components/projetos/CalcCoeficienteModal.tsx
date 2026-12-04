@@ -21,6 +21,9 @@ export interface CoefResultado {
   periodo_unidade: "dias" | "horas" | "meses" | null;
   qtd_por_periodo: number | null;
   observacao: string;
+  // #catalogo-calculo-salvo: inputs estruturados (reabrir preenchido) + texto livre, gravados NA LINHA do BOM.
+  calculo_params: Record<string, unknown>;
+  memoria: string;
 }
 
 interface Props {
@@ -41,7 +44,9 @@ interface Props {
     periodo_unidade?: "dias" | "horas" | "meses" | null;
     qtd_por_periodo?: number | null;
     observacao?: string;
+    calculo_params?: Record<string, unknown> | null;
   };
+  memoriaInicial?: string;
   onConfirm: (r: CoefResultado) => void;
 }
 
@@ -63,21 +68,24 @@ function pessoasDeEquipe(txt: string | null): number {
 
 export function CalcCoeficienteModal({
   open, onClose, itemNome, unidadeServico, unidadeItem, custoUnitario,
-  produtividade, equipePadrao, diasUteisMes, horasDia = 8, atual, onConfirm,
+  produtividade, equipePadrao, diasUteisMes, horasDia = 8, atual, memoriaInicial, onConfirm,
 }: Props) {
   const un = unidadeServico || "un";
-  const [metodo, setMetodo] = useState<MetodoCoef>((atual.metodo_coeficiente as MetodoCoef) || "manual");
+  // #catalogo-calculo-salvo: reabre preenchido a partir dos inputs salvos NA LINHA; se vazio, cai no legado do item.
+  const cp = (atual.calculo_params ?? {}) as Record<string, any>;
+  const [metodo, setMetodo] = useState<MetodoCoef>((cp.metodo as MetodoCoef) || (atual.metodo_coeficiente as MetodoCoef) || "manual");
   // campos por método
-  const [direto, setDireto] = useState<string>(atual.quantidade != null ? String(atual.quantidade) : "");
-  const [rendimento, setRendimento] = useState<string>(""); // 1 un rende Y
-  const [tecnico, setTecnico] = useState<string>(""); // X por unidade
-  const [periodoValor, setPeriodoValor] = useState<string>(atual.periodo_valor != null ? String(atual.periodo_valor) : "");
+  const [direto, setDireto] = useState<string>(cp.direto != null ? String(cp.direto) : (atual.quantidade != null ? String(atual.quantidade) : ""));
+  const [rendimento, setRendimento] = useState<string>(cp.rendimento != null ? String(cp.rendimento) : ""); // 1 un rende Y
+  const [tecnico, setTecnico] = useState<string>(cp.tecnico != null ? String(cp.tecnico) : ""); // X por unidade
+  const [periodoValor, setPeriodoValor] = useState<string>(cp.periodo_valor != null ? String(cp.periodo_valor) : (atual.periodo_valor != null ? String(atual.periodo_valor) : ""));
   const [periodoUnidade, setPeriodoUnidade] = useState<"dias" | "horas" | "meses">(
-    (atual.periodo_unidade as "dias" | "horas" | "meses") || "meses"
+    (cp.periodo_unidade as "dias" | "horas" | "meses") || (atual.periodo_unidade as "dias" | "horas" | "meses") || "meses"
   );
-  const [qtdPeriodo, setQtdPeriodo] = useState<string>(atual.qtd_por_periodo != null ? String(atual.qtd_por_periodo) : "1");
-  const [pessoas, setPessoas] = useState<string>(String(pessoasDeEquipe(equipePadrao)));
-  const [obsManual, setObsManual] = useState<string | null>(null);
+  const [qtdPeriodo, setQtdPeriodo] = useState<string>(cp.qtd_por_periodo != null ? String(cp.qtd_por_periodo) : (atual.qtd_por_periodo != null ? String(atual.qtd_por_periodo) : "1"));
+  const [pessoas, setPessoas] = useState<string>(cp.pessoas != null ? String(cp.pessoas) : String(pessoasDeEquipe(equipePadrao)));
+  const [obsManual, setObsManual] = useState<string | null>(cp.obs_manual != null ? String(cp.obs_manual) : null);
+  const [memoria, setMemoria] = useState<string>(memoriaInicial ?? "");
 
   const diasNoPeriodo = (valor: number, unidade: string): number => {
     if (unidade === "dias") return valor;
@@ -126,13 +134,29 @@ export function CalcCoeficienteModal({
   function confirmar() {
     if (calc.coef == null) return;
     const porPeriodo = metodo === "vida_util" || metodo === "por_pessoa";
+    const observacao = metodo === "manual" ? (obsManual ?? "") : calc.obs;
     onConfirm({
       quantidade: Number(calc.coef.toFixed(6)),
       metodo_coeficiente: metodo,
       periodo_valor: porPeriodo ? num(periodoValor) : null,
       periodo_unidade: porPeriodo ? periodoUnidade : null,
       qtd_por_periodo: porPeriodo ? num(qtdPeriodo) : null,
-      observacao: metodo === "manual" ? (obsManual ?? "") : calc.obs,
+      observacao,
+      // #catalogo-calculo-salvo: tudo o que foi digitado, para reabrir igual (inclui os crus de rendimento/técnico)
+      calculo_params: {
+        modo: "coeficiente",
+        metodo,
+        direto: metodo === "manual" ? num(direto) : null,
+        rendimento: metodo === "rendimento" ? num(rendimento) : null,
+        tecnico: metodo === "tecnico" ? num(tecnico) : null,
+        periodo_valor: porPeriodo ? num(periodoValor) : null,
+        periodo_unidade: porPeriodo ? periodoUnidade : null,
+        qtd_por_periodo: porPeriodo ? num(qtdPeriodo) : null,
+        pessoas: metodo === "por_pessoa" ? num(pessoas) : null,
+        obs_manual: metodo === "manual" ? obsManual : null,
+        observacao,
+      },
+      memoria: memoria.trim(),
     });
   }
 
@@ -263,6 +287,22 @@ export function CalcCoeficienteModal({
             onChange={(e) => setObsManual(e.target.value)}
             placeholder="Como o consumo foi calculado (preenchido automaticamente nos métodos de cálculo)."
             aria-label="Observação do cálculo"
+          />
+        </div>
+
+        {/* #catalogo-calculo-salvo: memória do cálculo (texto livre, além da observação automática) */}
+        <div data-ajuda="projetos.catalogo.bom.memoria_calculo" className="mb-4">
+          <label className="mb-1 flex items-center gap-1 text-xs font-medium text-[#3D2314]/70">
+            Memória do cálculo / observações <AjudaCampo chave="projetos.catalogo.bom.memoria_calculo" rota={ROTA_AJUDA} />
+          </label>
+          <textarea
+            className={inputCls + " min-h-[52px] resize-y"}
+            value={memoria}
+            onChange={(e) => setMemoria(e.target.value)}
+            rows={2}
+            placeholder="ex.: desgaste do disco conforme fabricante; medido na obra em nov/26"
+            data-testid="coef-memoria"
+            aria-label="Memória do cálculo"
           />
         </div>
 

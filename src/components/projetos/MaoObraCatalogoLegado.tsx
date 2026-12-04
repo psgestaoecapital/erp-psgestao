@@ -42,12 +42,34 @@ function fmtBRL(v: number | null | undefined) {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+// Custo/hora a partir do salário + encargos (CEO 01/12, FC Pisos):
+//   custo_hora = custo_mes × (1 + encargos%/100) ÷ (dias_uteis_mes × jornada_horas)
+// jornada padrão = 8 h/dia (mesma base do cadastro de folha); dias_uteis_mes vem de projetos_modulo_config.
+const JORNADA_PADRAO_H = 8;
+// Vínculos sem encargos de folha (PJ/terceiro/empreitada): encargos padrão 0.
+const SEM_ENCARGOS_FOLHA = ["PJ", "Terceirizado", "Empreitada"];
+
+function horasProdutivasMes(diasUteis: number): number {
+  return (diasUteis > 0 ? diasUteis : 22) * JORNADA_PADRAO_H;
+}
+function calcCustoHora(custoMes: number | null, encargosPct: number | null, diasUteis: number): number | null {
+  if (!custoMes || custoMes <= 0) return null;
+  const h = horasProdutivasMes(diasUteis);
+  if (h <= 0) return null;
+  return Math.round(((custoMes * (1 + (encargosPct ?? 0) / 100)) / h) * 100) / 100;
+}
+function encargosPadrao(tipo: string | null, atual: number | null): number {
+  if (atual != null) return atual;
+  return tipo && SEM_ENCARGOS_FOLHA.includes(tipo) ? 0 : 80;
+}
+
 export default function MaoObraCatalogoLegado() {
   const { sel, companies } = useCompanyIds();
   const companyId = sel && !sel.startsWith("group_") && sel !== "consolidado" ? sel : null;
   const empresa = companies.find((c) => c.id === companyId);
 
   const [items, setItems] = useState<MaoObra[]>([]);
+  const [diasUteis, setDiasUteis] = useState(22);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -83,6 +105,15 @@ export default function MaoObraCatalogoLegado() {
         .order("funcao");
       if (error) throw error;
       setItems((data as MaoObra[]) || []);
+      // dias úteis/mês da config do Hub (base da fórmula de custo/hora); default 22 se não houver config.
+      const { data: cfg } = await supabase
+        .from("projetos_modulo_config")
+        .select("dias_uteis_mes")
+        .eq("company_id", companyId)
+        .limit(1)
+        .maybeSingle();
+      const d = Number((cfg as { dias_uteis_mes?: number } | null)?.dias_uteis_mes);
+      setDiasUteis(d > 0 ? d : 22);
     } catch (e: any) {
       setErro(erroAmigavel(e));
     } finally {
@@ -142,21 +173,31 @@ export default function MaoObraCatalogoLegado() {
     setErroForm(null);
     try {
       const supabase = supabaseBrowser();
-      // Calcula custo_hora a partir de custo_mes se vier sem custo_hora
-      let custoHora = values.custo_hora;
-      const custoMes = values.custo_mes;
-      if ((custoHora === null || custoHora === undefined || custoHora === "") && custoMes) {
-        custoHora = parseFloat(custoMes) / 220;
-      }
+      const tipo = values.tipo_contratacao || null;
+      const custoMes =
+        values.custo_mes !== null && values.custo_mes !== undefined && values.custo_mes !== ""
+          ? parseFloat(values.custo_mes)
+          : null;
+      // Encargos: valor informado vale; vazio → padrão (PJ/terceiro/empreitada = 0, CLT = 80).
+      const encargos =
+        values.encargos_pct !== null && values.encargos_pct !== undefined && values.encargos_pct !== ""
+          ? parseFloat(values.encargos_pct)
+          : encargosPadrao(tipo, null);
+      // custo_hora manual (digitado) tem prioridade e fica visível como "valor manual"; senão vem da fórmula.
+      const custoHoraManual =
+        values.custo_hora !== null && values.custo_hora !== undefined && values.custo_hora !== ""
+          ? parseFloat(values.custo_hora)
+          : null;
+      const custoHora = custoHoraManual ?? calcCustoHora(custoMes, encargos, diasUteis);
       const payload = {
         company_id: companyId,
         codigo: values.codigo || null,
         funcao: values.funcao,
         descricao: values.descricao || null,
-        custo_hora: custoHora ? parseFloat(custoHora) : null,
-        custo_mes: custoMes ? parseFloat(custoMes) : null,
-        encargos_pct: values.encargos_pct != null ? parseFloat(values.encargos_pct) : null,
-        tipo_contratacao: values.tipo_contratacao || null,
+        custo_hora: custoHora,
+        custo_mes: custoMes,
+        encargos_pct: encargos,
+        tipo_contratacao: tipo,
         ativo: values.ativo === "true" || values.ativo === true,
         observacoes: values.observacoes || null,
       };
@@ -278,7 +319,7 @@ export default function MaoObraCatalogoLegado() {
       type: "number",
       step: "0.01",
       min: 0,
-      hint: "Se vazio, será calculado a partir do custo mensal ÷ 220h",
+      hint: "Deixe vazio para calcular pelo salário + encargos. Se preencher, vira valor manual (fica marcado na lista).",
     },
     {
       key: "custo_mes",
@@ -287,7 +328,7 @@ export default function MaoObraCatalogoLegado() {
       type: "number",
       step: "0.01",
       min: 0,
-      hint: "Salário base ou valor mensal contratado",
+      hint: "Salário base ou valor mensal contratado (base do cálculo do custo/hora)",
     },
     {
       key: "encargos_pct",
@@ -297,7 +338,7 @@ export default function MaoObraCatalogoLegado() {
       step: "0.1",
       min: 0,
       max: 200,
-      hint: "Padrão: 80% para CLT, 0% para PJ",
+      hint: "Entra no custo/hora. Padrão: 80% para CLT; 0% para PJ, terceirizado e empreitada.",
     },
     {
       key: "ativo",
@@ -358,17 +399,34 @@ export default function MaoObraCatalogoLegado() {
       key: "custo_hora",
       label: "Custo/hora",
       align: "right",
-      render: (m) => <span className="font-mono text-[#3D2314]">{fmtBRL(m.custo_hora)}</span>,
+      render: (m) => {
+        const esperado = calcCustoHora(m.custo_mes, m.encargos_pct, diasUteis);
+        const manual =
+          m.custo_hora != null && esperado != null && Math.abs(m.custo_hora - esperado) > 0.01;
+        const semMes = m.custo_hora != null && (m.custo_mes == null || m.custo_mes <= 0);
+        return (
+          <span className="inline-flex flex-col items-end">
+            <span className="font-mono text-[#3D2314]">{fmtBRL(m.custo_hora)}</span>
+            {m.custo_mes && m.custo_mes > 0 && (
+              <span className="text-[10.5px] text-[#3D2314]/55">
+                {fmtBRL(m.custo_mes)} × (1+{m.encargos_pct ?? 0}%) ÷ {diasUteis}×{JORNADA_PADRAO_H}h
+              </span>
+            )}
+            {(manual || semMes) && (
+              <span className="mt-0.5 rounded bg-[#FAEEDA] px-1 py-0.5 text-[10px] font-medium text-[#8A5A00]">
+                valor manual
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: "custo_mes",
-      label: "Custo/mês est.",
+      label: "Custo/mês",
       align: "right",
       hiddenOnMobile: true,
-      render: (m) => {
-        const v = m.custo_hora ? m.custo_hora * 220 : null;
-        return <span className="font-mono text-[#3D2314]/70">{fmtBRL(v)}</span>;
-      },
+      render: (m) => <span className="font-mono text-[#3D2314]/70">{fmtBRL(m.custo_mes)}</span>,
     },
     {
       key: "encargos",
@@ -574,12 +632,17 @@ export default function MaoObraCatalogoLegado() {
           erro={erroForm}
           extraContent={
             <CalculadoraCusto
+              custoMes={
+                typeof drawerInicial?.custo_mes === "number" ? drawerInicial.custo_mes : null
+              }
               custoHora={
                 typeof drawerInicial?.custo_hora === "number" ? drawerInicial.custo_hora : null
               }
               encargosPct={
                 typeof drawerInicial?.encargos_pct === "number" ? drawerInicial.encargos_pct : null
               }
+              tipo={drawerInicial?.tipo_contratacao ?? null}
+              diasUteis={diasUteis}
             />
           }
         />
@@ -588,34 +651,46 @@ export default function MaoObraCatalogoLegado() {
   );
 }
 
+// A conta do custo/hora (CEO 01/12): parte do salário + encargos ÷ horas produtivas do mês.
 function CalculadoraCusto({
+  custoMes,
   custoHora,
   encargosPct,
+  tipo,
+  diasUteis,
 }: {
+  custoMes: number | null;
   custoHora: number | null;
   encargosPct: number | null;
+  tipo: string | null;
+  diasUteis: number;
 }) {
-  if (!custoHora) return null;
-  const mensalBase = custoHora * 220;
-  const encargos = encargosPct ? (mensalBase * encargosPct) / 100 : 0;
-  const total = mensalBase + encargos;
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const enc = encargosPadrao(tipo, encargosPct);
+  const horas = horasProdutivasMes(diasUteis);
+  const calculado = calcCustoHora(custoMes, enc, diasUteis);
+  const manual = custoHora != null && calculado != null && Math.abs(custoHora - calculado) > 0.01;
+  if (!custoMes || custoMes <= 0) {
+    // Sem salário mensal informado: o custo/hora foi digitado à mão.
+    if (custoHora == null) return null;
+    return (
+      <div className="mt-4 rounded-lg bg-[#FAF7F2] p-3 text-xs text-[#3D2314]/70">
+        <div className="mb-1 font-semibold text-[#3D2314]">Custo/hora</div>
+        <div>{brl(custoHora)} <span className="text-[#3D2314]/40">· valor manual (sem salário mensal)</span></div>
+      </div>
+    );
+  }
+  const custoComEncargos = custoMes * (1 + enc / 100);
   return (
     <div className="mt-4 rounded-lg bg-[#FAF7F2] p-3 text-xs text-[#3D2314]/70">
-      <div className="mb-1 font-semibold text-[#3D2314]">Estimativa mensal</div>
-      <div>
-        Salário base: {mensalBase.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}{" "}
-        <span className="text-[#3D2314]/40">(220h × custo/hora)</span>
-      </div>
-      {encargosPct ? (
-        <div>
-          + Encargos {encargosPct}%:{" "}
-          {encargos.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-        </div>
-      ) : null}
-      <div className="mt-1 font-semibold text-[#3D2314]">
-        = Total: {total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-        /mês
-      </div>
+      <div className="mb-1 font-semibold text-[#3D2314]">Como o custo/hora é calculado</div>
+      <div>Salário/mês: {brl(custoMes)}</div>
+      <div>+ Encargos {enc}%: {brl(custoComEncargos - custoMes)} → {brl(custoComEncargos)}</div>
+      <div>÷ Horas produtivas: {diasUteis} dias × {JORNADA_PADRAO_H}h = {horas}h/mês</div>
+      <div className="mt-1 font-semibold text-[#3D2314]">= Custo/hora: {brl(calculado ?? 0)}</div>
+      {manual && custoHora != null && (
+        <div className="mt-1 text-[#8A5A00]">Valor manual gravado: {brl(custoHora)} (sobrescreve a fórmula)</div>
+      )}
     </div>
   );
 }
