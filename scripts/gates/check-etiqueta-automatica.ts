@@ -40,7 +40,9 @@ ok(exigeViaRevisada([{ nome: 'supabase/migrations/14.sql', conteudo: 'CREATE OR 
 ok(exigeViaRevisada([{ nome: 'supabase/migrations/15.sql', conteudo: 'CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ BEGIN UPDATE public.erp_pedidos SET obra_id=1; END $$ LANGUAGE plpgsql;' }]).revisada, 'RPC que altera pedido do cliente → revisada (#2896)')
 
 const y = readFileSync('.github/workflows/etiquetar-revisao.yml', 'utf8').replace(/^\s*#.*$/gm, '')
-ok(/pull_request_target:\s*\n\s*types:\s*\[opened, reopened, synchronize, ready_for_review\]/.test(y) && !/\n\s+pull_request:/.test(y), 'pull_request_target (código da main)')
+// CEO/Eng. Chefe 02/12 (startup_failure): `synchronize` saiu — etiqueta é aditiva, opened/reopened/ready_for_review
+// cobrem as transições e a fila re-confere o conteúdo (linha abaixo). Não afrouxa a via revisada.
+ok(/pull_request_target:\s*\n\s*types:\s*\[opened, reopened, ready_for_review\]/.test(y) && !/\n\s+pull_request:/.test(y), 'pull_request_target (código da main)')
 const co = [...y.matchAll(/uses: actions\/checkout@[^\n]*\n((?:\s+with:\n(?:\s+[^\n]*\n)*)?)/g)]
 ok(co.length === 1 && /base\.ref/.test(co[0][1]) && !/head\.(sha|ref)/.test(co[0][1]), 'único checkout é o da BASE')
 ok(/exige-via-revisada\.ts/.test(y) && /labels\[\]=revisao-eng-chefe/.test(y) && !/-X DELETE/.test(y), 'coloca a etiqueta e nunca a tira')

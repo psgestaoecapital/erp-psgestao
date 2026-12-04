@@ -39,14 +39,17 @@ ok(/'versao_mudou'/.test(sql) && /'justificativa_curta'/.test(sql), 'decisão pr
 ok(/'jordana-code', u\.id, 'code-jordana', true/.test(sql), 'Jordana com escopo de chamados')
 ok(!/\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+(TABLE|FUNCTION|COLUMN)\b/i.test(sql), 'nada apagado')
 ok(!/ref: \$\{\{ github\.event\.pull_request/.test(wf) && /default_branch/.test(wf), 'workflow roda o código da main, sem checkout de PR')
-ok(/if \(d\.decisao === 'aprovada'\) await gh\(`\/repos\/\$\{REPO\}\/issues\/\$\{d\.pr\}\/labels`/.test(js), 'etiqueta só em decisão aprovada')
+ok(/d\.decisao === 'aprovada'\) \{[\s\S]*?\/issues\/\$\{d\.pr\}\/labels[\s\S]*?nao-publicar/.test(js), 'aprovada: põe ceo-aprovado e tira nao-publicar (o OK libera)')
 ok(/OK DE SÓCIO #\$\{d\.pr\} — \$\{d\.por\}/.test(js), 'comentário diz quem aprovou')
-// a bandeja vem do ÚLTIMO parecer do revisor
+// AUTONOMIA (CEO 30/11): a bandeja decide pelo patch-id ATUAL (ctx), não só pelo parecer; OK de sócio e MERGE
+// AUTORIZADO casando com o conteúdo atual tiram da bandeja; ceo-aprovado de versão vencida volta para a bandeja.
 const pr = { number: 7, title: 't', labels: [{ name: 'revisao-eng-chefe' }], body: 'Code: rodrigo-code', draft: false }
-const PID = 'a'.repeat(40)
-ok(itemDaBandeja(pr, [{ body: `BANDEJA DO CEO — gilberto-revisor\npatch-id atual: \`${PID}\`` }])?.patch_id === PID, 'bandeja lida com patch-id')
-ok(itemDaBandeja(pr, [{ body: 'BANDEJA DO CEO' }, { body: `MERGE AUTORIZADO #7 — gilberto-revisor · patch-id ${PID}` }]) === null, 'autorizada depois sai da bandeja')
-ok(itemDaBandeja({ ...pr, labels: [...pr.labels, { name: 'ceo-aprovado' }] }, [{ body: 'BANDEJA DO CEO' }]) === null, 'já aprovada não entra')
+const PID = 'a'.repeat(40); const VELHO = 'f'.repeat(40)
+ok(itemDaBandeja(pr, [{ body: 'BANDEJA DO CEO' }], { patchIdAtual: PID })?.patch_id === PID, 'item carrega o patch-id ATUAL (calculado agora)')
+ok(itemDaBandeja(pr, [{ body: `MERGE AUTORIZADO #7 — gilberto-revisor · patch-id ${PID}` }], { patchIdAtual: PID }) === null, 'MERGE AUTORIZADO do revisor (patch-id atual) sai da bandeja')
+ok(itemDaBandeja(pr, [], { patchIdAtual: PID, aprovacoesSocio: [{ patch_id: PID }] }) === null, 'OK de sócio para o conteúdo atual sai da bandeja')
+ok(itemDaBandeja({ ...pr, labels: [...pr.labels, { name: 'ceo-aprovado' }] }, [], { patchIdAtual: PID, aprovacoesSocio: [{ patch_id: VELHO }] }) !== null, 'ceo-aprovado com OK de patch-id ANTIGO volta para a bandeja')
+ok(itemDaBandeja(pr, [], { patchIdAtual: PID })?.motivo === 'Sensível sem autorização para a versão atual.', 'sensível sem parecer entra com o aviso padrão')
 ok(patchIdDe('sem hash') === null, 'sem patch-id → null')
 ok((tela.match(/supabase\.rpc\('/g) || []).length === 3 && !/\.from\(/.test(tela), 'tela lê só as RPCs')
 for (const k of [...tela.matchAll(/AjudaCampo chave="([^"]+)"/g)].map((m) => m[1])) ok(todasMigs.includes(`('${k}',`), `chave de ajuda cadastrada: ${k}`)
