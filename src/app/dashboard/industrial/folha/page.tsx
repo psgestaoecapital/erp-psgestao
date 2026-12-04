@@ -26,9 +26,18 @@ const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
 
-type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; secoes: string | null }
+type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; salario_base: number | null; secoes: string | null }
 type VerbaRow = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null }
-type Preview = { competencia: string; cnpj: string | null; funcionarios: number; total_geral: number; secoes?: string[]; via?: string }
+type Totais = { vencimentos: number; descontos: number; liquido: number; salario_base: number; fgts: number }
+type Pessoa = { matricula: string | number | null; nome: string | null }
+type Preview = {
+  tipo?: 'recibo' | 'encargos'; competencia: string; cnpj: string | null; funcionarios: number
+  total_geral: number; secoes?: string[]; via?: string; totais?: Totais
+  divergencias?: { matricula: string; nome: string; falhas: string[] }[]
+  mascarados?: Pessoa[]; prolabore?: number
+  nao_casados?: Pessoa[]; nao_casados_total?: number
+  ativos_sem_folha?: Pessoa[]; ativos_sem_folha_total?: number
+}
 
 function FolhaInner() {
   const { selInfo, sel } = useCompanyIds()
@@ -51,7 +60,7 @@ function FolhaInner() {
   const carregar = useCallback(async () => {
     if (!empresaUnica) return
     const { data } = await supabase.from('folha_competencia')
-      .select('matricula, nome, competencia, total_geral, remuneracao, secoes')
+      .select('matricula, nome, competencia, total_geral, remuneracao, salario_base, secoes')
       .eq('company_id', empresaUnica).order('competencia', { ascending: false })
     setRows((data ?? []) as CompRow[])
   }, [empresaUnica])
@@ -88,6 +97,8 @@ function FolhaInner() {
 
   const compRowsSel = useMemo(() => rows.filter((r) => r.competencia === compSel), [rows, compSel])
   const totalSel = compRowsSel.reduce((s, r) => s + (Number(r.total_geral) || 0), 0)
+  const salarioBaseSel = compRowsSel.reduce((s, r) => s + (Number(r.salario_base) || 0), 0)
+  const remuneracaoSel = compRowsSel.reduce((s, r) => s + (Number(r.remuneracao) || 0), 0)
 
   async function excluirCompetencia() {
     if (!empresaUnica || !compSel) return
@@ -113,9 +124,21 @@ function FolhaInner() {
       const r = await fetch('/api/industrial/folha/upload', { method: 'POST', credentials: 'include', headers: { authorization: `Bearer ${session.access_token}` }, body: fd })
       const j = await r.json()
       if (!r.ok || !j.ok) { setErro(j.erro || `HTTP ${r.status}`); return }
-      if (j.preview) { setPreview({ competencia: j.competencia, cnpj: j.cnpj, funcionarios: j.funcionarios, total_geral: j.total_geral, secoes: j.secoes, via: j.via }) }
-      else {
-        setOk(`IMPORTOU folha ${fmtComp(j.competencia)} · ${j.funcionarios} funcionários · ${brl(j.total_geral)} · ${j.verbas} verbas.`)
+      if (j.preview) {
+        setPreview({
+          tipo: j.tipo, competencia: j.competencia, cnpj: j.cnpj, funcionarios: j.funcionarios, total_geral: j.total_geral,
+          secoes: j.secoes, via: j.via, totais: j.totais, divergencias: j.divergencias, mascarados: j.mascarados,
+          prolabore: j.prolabore, nao_casados: j.nao_casados, nao_casados_total: j.nao_casados_total,
+          ativos_sem_folha: j.ativos_sem_folha, ativos_sem_folha_total: j.ativos_sem_folha_total,
+        })
+      } else {
+        const ap = j.aplicar as { cadastro_atualizados?: number; fichas_criadas?: number; pulados_prolabore?: number; sem_funcao?: unknown[]; nao_casados?: unknown[] } | undefined
+        const extra = j.tipo === 'recibo' && ap
+          ? ` · ${ap.cadastro_atualizados ?? 0} cadastros atualizados · ${ap.fichas_criadas ?? 0} fichas de custo criadas`
+            + (ap.pulados_prolabore ? ` · ${ap.pulados_prolabore} pró-labore mantidos` : '')
+            + (ap.sem_funcao && ap.sem_funcao.length ? ` · ${ap.sem_funcao.length} sem função (CBO) para mapear` : '')
+          : ''
+        setOk(`IMPORTOU ${j.tipo === 'recibo' ? 'recibo' : 'folha'} ${fmtComp(j.competencia)} · ${j.funcionarios} funcionários · ${j.verbas} verbas${extra}.`)
         setPreview(null); setFileSel(null); if (fileRef.current) fileRef.current.value = ''
         await carregar(); setCompSel(j.competencia)
       }
@@ -143,7 +166,7 @@ function FolhaInner() {
       {/* Upload */}
       <section style={card}>
         <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Subir folha de pagamento</div>
-        <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Planilha "Encargos da Empresa" — .xls ou .xlsx. Uma competência por arquivo (re-upload regrava).</div>
+        <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Aceita o <b>Recibo de Pagamento</b> (cargo, CBO, admissão, salário base, verbas) e a planilha <b>Encargos da Empresa</b> — .xls ou .xlsx. O sistema reconhece o tipo sozinho. Uma competência por arquivo; re-upload do mesmo tipo regrava só a sua parte (o outro é preservado).</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <AjudaCampo chave="industrial.folha.upload" rota={ROTA} />
           <input ref={fileRef} type="file" accept=".xls,.xlsx" onChange={(e) => { setFileSel(e.target.files?.[0] ?? null); setPreview(null) }} style={{ fontSize: 12 }} />
@@ -151,12 +174,57 @@ function FolhaInner() {
         </div>
         {preview && (
           <div style={{ marginTop: 12, background: CREAM, borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 13, color: ESP }}>
-              Competência <b>{fmtComp(preview.competencia)}</b> · <b>{preview.funcionarios}</b> funcionários · total <b>{brl(preview.total_geral)}</b>{preview.cnpj ? ` · CNPJ ${preview.cnpj}` : ''}
-              {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
-              {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', background: 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <AjudaCampo chave="industrial.folha.recibo.preview" rota={ROTA} />
+              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: GOLD_D, background: 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))', padding: '2px 8px', borderRadius: 6 }}>
+                {preview.tipo === 'recibo' ? 'Recibo de Pagamento' : 'Encargos da Empresa'}
+              </span>
+              {preview.via === 'reparado' && <span style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, background: 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
             </div>
-            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Importando…' : (<><Check size={15} aria-hidden /> Confirmar importação</>)}</button>
+            <div style={{ fontSize: 13, color: ESP, marginTop: 8 }}>
+              Competência <b>{fmtComp(preview.competencia)}</b> · <b>{preview.funcionarios}</b> funcionários{preview.cnpj ? ` · CNPJ ${preview.cnpj}` : ''}
+              {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
+            </div>
+            {preview.tipo === 'recibo' && preview.totais && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginTop: 10 }}>
+                <Kpi t="Vencimentos" v={brl(preview.totais.vencimentos)} destaque />
+                <Kpi t="Descontos" v={brl(preview.totais.descontos)} />
+                <Kpi t="Líquido" v={brl(preview.totais.liquido)} />
+                <Kpi t="Σ Salário base" v={brl(preview.totais.salario_base)} />
+                <Kpi t="FGTS do mês" v={brl(preview.totais.fgts)} />
+              </div>
+            )}
+            {preview.tipo === 'recibo' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                {preview.divergencias && preview.divergencias.length > 0 && (
+                  <Linha fg={RED} bg={RED_BG} ajuda="industrial.folha.recibo.preview"
+                    t={`${preview.divergencias.length} recibo(s) com conferência que não fechou`}
+                    d={preview.divergencias.slice(0, 5).map((x) => `${x.matricula} ${x.nome}`).join(' · ')} />
+                )}
+                {preview.mascarados && preview.mascarados.length > 0 && (
+                  <Linha fg={GOLD_D} bg="color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))"
+                    t={`${preview.mascarados.length} recibo(s) com totais mascarados ("*********") — gravados sem valor`}
+                    d={preview.mascarados.map((x) => `${x.matricula} ${x.nome}`).join(' · ')} />
+                )}
+                {typeof preview.nao_casados_total === 'number' && preview.nao_casados_total > 0 && (
+                  <Linha fg={RED} bg={RED_BG} ajuda="industrial.folha.recibo.nao_casados"
+                    t={`${preview.nao_casados_total} do recibo NÃO casaram com o cadastro`}
+                    d={(preview.nao_casados ?? []).slice(0, 8).map((x) => `${x.matricula ?? ''} ${x.nome ?? ''}`.trim()).join(' · ')} />
+                )}
+                {typeof preview.ativos_sem_folha_total === 'number' && preview.ativos_sem_folha_total > 0 && (
+                  <Linha fg={MUT} bg={BG} ajuda="industrial.folha.recibo.ativos_sem_folha"
+                    t={`${preview.ativos_sem_folha_total} ativo(s) no cadastro sem recibo nesta competência (não serão inativados)`}
+                    d={(preview.ativos_sem_folha ?? []).slice(0, 8).map((x) => `${x.matricula ?? ''} ${x.nome ?? ''}`.trim()).join(' · ')} />
+                )}
+                {!!preview.prolabore && (
+                  <Linha fg={MUT} bg={BG} t={`${preview.prolabore} pró-labore (sócios) — cadastro atualizado, sem ficha de custo`} />
+                )}
+              </div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
+              <AjudaCampo chave="industrial.folha.recibo.aplicar" rota={ROTA} />
+              <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Aplicando…' : (<><Check size={15} aria-hidden /> {preview.tipo === 'recibo' ? 'Confirmar e aplicar ao cadastro' : 'Confirmar importação'}</>)}</button>
+            </div>
           </div>
         )}
       </section>
@@ -213,6 +281,8 @@ function FolhaInner() {
           <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
             <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Σ Salário base" v={brl(salarioBaseSel)} ajuda="industrial.folha.custo.remuneracao" />
+            <Kpi t="Σ Remuneração" v={brl(remuneracaoSel || totalSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
             <Kpi t="Custo médio/func" v={brl(compRowsSel.length ? totalSel / compRowsSel.length : 0)} ajuda="industrial.folha.custo_medio" />
           </div>
@@ -275,6 +345,17 @@ function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boole
     </div>
     <div style={{ fontSize: 20, fontWeight: 700, color: destaque ? GOLD_D : ESP, marginTop: 2 }}>{v}</div>
   </div>
+}
+function Linha({ t, d, fg, bg, ajuda }: { t: string; d?: string; fg: string; bg: string; ajuda?: string }) {
+  return (
+    <div style={{ background: bg, borderRadius: 8, padding: '8px 10px', display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+      {ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: fg }}>{t}</div>
+        {d && <div style={{ fontSize: 11, color: MUT, marginTop: 2, wordBreak: 'break-word' }}>{d}</div>}
+      </div>
+    </div>
+  )
 }
 function Th({ children }: { children?: React.ReactNode }) { return <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>{children}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) { return <td style={{ padding: '10px 14px', color: ESP, fontVariantNumeric: 'tabular-nums', ...style }}>{children}</td> }
