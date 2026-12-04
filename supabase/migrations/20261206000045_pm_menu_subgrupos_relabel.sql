@@ -226,3 +226,8 @@ BEGIN
     AND NOT (t.modulo_id = 'industrial_bi_planta' AND v_papel_slug IN ('industria_comercial','crm_vendedor'))
   ORDER BY COALESCE((SELECT aso.ordem FROM area_secao_ordem aso WHERE aso.area_slug = p_area_id AND aso.secao = t.secao AND aso.ativo = true), t.secao_ordem), t.ordem;
 END $function$;
+
+-- Guarda da função (check-fn-guards · RD-52): CREATE OR REPLACE preserva os grants, mas a régua exige o
+-- REVOKE explícito na própria migration. Mantém o estado vivo (authenticated + service_role; anon nunca teve).
+REVOKE ALL ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_modulos_sidebar_por_area(text, uuid, uuid) TO authenticated, service_role;
