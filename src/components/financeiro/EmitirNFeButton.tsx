@@ -5,6 +5,35 @@ import { Package, Download, FileCode, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import NFePreviewModal from '@/components/fiscal/NFePreviewModal'
 
+// Cache compartilhado "tem produto ativo?" por empresa. Antes, CADA instância do botão (uma por
+// linha da lista do financeiro) fazia o seu próprio HEAD em erp_produtos — eram centenas de
+// contagens repetidas (≈1 a cada 45 s por horas). Agora é UMA consulta por empresa, reutilizada por
+// todas as linhas durante a carga da tela; o TTL curto cobre recargas normais. Sem polling.
+const TEM_PRODUTOS_TTL_MS = 60_000
+const temProdutosCache = new Map<string, { ts: number; promise: Promise<boolean> }>()
+
+function temProdutosAtivos(companyId: string): Promise<boolean> {
+  const agora = Date.now()
+  const atual = temProdutosCache.get(companyId)
+  if (atual && agora - atual.ts < TEM_PRODUTOS_TTL_MS) return atual.promise
+  // O construtor do PostgREST é um "thenable" (PromiseLike), sem .catch(); Promise.resolve(...) o
+  // transforma num Promise de verdade para tratar a falha transitória sem quebrar o type check.
+  const promise = Promise.resolve(
+    supabase
+      .from('erp_produtos')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', companyId)
+      .eq('ativo', true)
+      .then(({ count }) => (count ?? 0) > 0),
+  ).catch(() => {
+    // falha transitória não deve ficar grudada no cache: solta para tentar de novo depois
+    temProdutosCache.delete(companyId)
+    return false
+  })
+  temProdutosCache.set(companyId, { ts: agora, promise })
+  return promise
+}
+
 interface Props {
   companyId: string
   erpReceberId: string
@@ -25,19 +54,16 @@ export default function EmitirNFeButton(props: Props) {
   const [temProdutos, setTemProdutos] = useState<boolean | null>(null)
 
   useEffect(() => {
+    // NF-e já emitida não depende de ter produto ativo agora (ver abaixo) → nem consulta.
+    if (props.jaEmitida || !props.companyId) return
     let alive = true
-    supabase
-      .from('erp_produtos')
-      .select('id', { count: 'exact', head: true })
-      .eq('company_id', props.companyId)
-      .eq('ativo', true)
-      .then(({ count }) => {
-        if (alive) setTemProdutos((count ?? 0) > 0)
-      })
+    temProdutosAtivos(props.companyId).then((tem) => {
+      if (alive) setTemProdutos(tem)
+    })
     return () => {
       alive = false
     }
-  }, [props.companyId])
+  }, [props.companyId, props.jaEmitida])
 
   // ── Estados de NF-e JÁ existente (independem de ter produto ativo agora) ──────────────
   // RECEBER-DANFE: autorizada → pílula "NF-e nº X ✓" clicável que abre a DANFE + XML secundário.
