@@ -30,6 +30,10 @@ import {
   agrupar, atalhosVisiveis, contarFiltros, descreverFiltros, limparFiltros, linkVisao, prazoAprovacao, seloEscopo, textoAguardando, textoAtraso, visaoDaUrl,
   AGRUPAMENTOS, PRIORIDADES, POR_PAGINA, SEM_ATENDIMENTO, type Agrupar, type Atalho, type FiltrosPauta, type ItemPauta,
 } from "@/lib/pm/pauta";
+// req 4b99c6da · vocabulário único: a situação exibida (lida) do job sai da fonte canônica da P&M
+// (statusPm/StatusBadgePm), o mesmo vocabulário de Jobs, Briefings, Propostas e Aprovações.
+import { statusPm } from "@/lib/pmStatus";
+import { StatusBadgePm } from "@/components/pm/StatusBadgePm";
 
 type Opcao = { valor: string; rotulo: string };
 type Nome = { id: string; nome: string; cliente_id?: string | null; grupo_id?: string | null };
@@ -375,15 +379,15 @@ export default function PautaPage() {
       todos.push(...itens);
       if (itens.length < 500) break;
     }
-    const nomeSit = new Map(situacoes.map((s) => [s.valor, s.rotulo]));
     const cols: Coluna<ItemPauta>[] = [
       { header: "Código", get: (r) => r.codigo }, { header: "Título", get: (r) => r.titulo ?? "", peso: 3 },
       { header: "Cliente", get: (r) => r.cliente ?? "" }, { header: "Responsável", get: (r) => r.responsavel ?? "" },
-      { header: "Situação", get: (r) => nomeSit.get(r.status) ?? r.status }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
+      // req 4b99c6da: a exportação mostra a situação no vocabulário canônico (mesmo rótulo de toda a P&M).
+      { header: "Situação", get: (r) => statusPm(r.status).rotulo }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
       { header: "Tipo de peça", get: (r) => r.servico ?? "" }, { header: "Escopo", get: (r) => seloEscopo(r) ?? "" },
       ...(lista.pode_ver_margem ? [{ header: "Valor", get: (r: ItemPauta) => r.valor_job, tipo: "moeda" as const }, { header: "Margem", get: (r: ItemPauta) => r.margem, tipo: "moeda" as const }] : []),
     ];
-    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${nomeSit.get(aba) ?? aba}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
+    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${statusPm(aba).rotulo}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
   }
 
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="a Pauta" />;
@@ -744,7 +748,8 @@ export default function PautaPage() {
                   <span className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>Prazo {aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</span>
                   <span>{aberto.responsavel ?? "sem responsável"}</span>
                   <span data-testid="pauta-job-atendimento">Atendimento: {aberto.atendimento ?? "—"}</span>
-                  <span>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}</span>
+                  {/* req 4b99c6da: a situação do job no cabeçalho usa o selo canônico da P&M */}
+                  <StatusBadgePm status={aberto.status} testId="pauta-job-situacao" />
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">

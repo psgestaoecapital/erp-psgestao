@@ -9,6 +9,8 @@ import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -217,26 +219,29 @@ function ProducaoPageInner() {
       // determinístico: ordena a lista do usuário não-admin (o banco não garante ordem)
       d.sort((a, b) => (a.nome_fantasia ?? a.razao_social ?? '').localeCompare(b.nome_fantasia ?? b.razao_social ?? ''))
     }
-    setCompanies(d)
     const s = empresaParam || (typeof window !== 'undefined' ? localStorage.getItem('ps_empresa_sel') : '') || ''
-    const m = s ? d.find((c) => c.id === s) : null
-    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM dado de agência
-    // nesta tela, em vez de cair no primeiro da lista (conta com muitas empresas abria o
-    // Workspace zerado numa empresa sem jobs, apesar de haver jobs reais noutra). RD-98 pilar 1.
-    let padrao = d[0]?.id ?? ''
-    if (!m && d.length > 1) {
+    // Seletor só com as empresas que USAM P&M (têm job ou cliente de agência). Numa conta com
+    // muitas empresas (o admin vê todas), a lista trazia todas e o gestor caía numa empresa sem
+    // P&M, com o Workspace zerado. A fonte é a fn_pm_empresas_com_agencia (SECURITY DEFINER, uma
+    // consulta por empresa, sem teto de linhas). Mantém sempre a empresa já escolhida
+    // (param/localStorage). Se NENHUMA usa P&M ainda, não esvazia o seletor — estado honesto
+    // (RD-98 pilar 1): mantém a lista como está.
+    let comJobs = new Set<string>()
+    if (d.length > 1) {
       const ids = d.map((c) => c.id)
-      const { data: jrows } = await supabase.from('agency_jobs').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-      const comJobs = new Set((jrows ?? []).map((r: { company_id: string }) => r.company_id))
-      const comData = d.find((c) => comJobs.has(c.id))
-      if (comData) {
-        padrao = comData.id
-      } else {
-        const { data: crows } = await supabase.from('agency_clientes').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-        const comCli = new Set((crows ?? []).map((r: { company_id: string }) => r.company_id))
-        padrao = d.find((c) => comCli.has(c.id))?.id ?? padrao
-      }
+      const { data: ag } = await supabase.rpc('fn_pm_empresas_com_agencia', { p_company_ids: ids })
+      const rows = (ag ?? []) as Array<{ company_id: string; tem_job: boolean }>
+      const comData = new Set(rows.map((r) => r.company_id))
+      comJobs = new Set(rows.filter((r) => r.tem_job).map((r) => r.company_id))
+      const filtrada = d.filter((c) => comData.has(c.id) || c.id === s)
+      if (filtrada.length > 0) d = filtrada
     }
+    setCompanies(d)
+    const m = s ? d.find((c) => c.id === s) : null
+    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM job (Workspace cheio),
+    // depois qualquer uma da lista (que já só tem empresa com P&M).
+    let padrao = d[0]?.id ?? ''
+    if (!m && d.length > 1) padrao = d.find((c) => comJobs.has(c.id))?.id ?? padrao
     setSel(m ? m.id : padrao)
     setLoading(false)
   }
@@ -952,10 +957,12 @@ function KanbanBoard({
   // coluna extra para esses status; ela NÃO é destino de arraste (fn_pm_job_mover_status
   // só aceita os 5 oficiais), mas o seletor do card deixa mover o job para um estágio válido.
   const ESTAGIO_VS = ESTAGIOS.map((e) => e.v)
-  const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
+  // req 4b99c6da · vocabulário único: a coluna extra (status fora dos 5 estágios do board, ex.: 'aguardando' ou
+  // legado) exibia o status CRU ('aguardando', 'enviada'…). Agora o rótulo sai do statusPm() — a MESMA fonte
+  // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1518,12 +1525,14 @@ function JobsTabela({
               {filtrados.map((j) => {
                 const cli = clientes.find((c) => c.id === j.cliente_id)
                 const resp = responsaveis.find((u) => u.id === j.responsavel_id)
-                const cfg = estagioCfg(j.status)
                 return (
                   <tr key={j.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td><strong style={{ color: ESPRESSO }}>{j.titulo}</strong></Td>
                     <Td>{cli?.nome_fantasia || cli?.nome || '—'}</Td>
-                    <Td><span style={{ ...etapaChip, background: cfg.bg, color: cfg.fg }}>{cfg.l}</span></Td>
+                    {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
+                        (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
+                        O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
+                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>
