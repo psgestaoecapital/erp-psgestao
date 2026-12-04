@@ -6,9 +6,11 @@
 --
 -- Correção (spec do Eng. Chefe, ao pé da letra):
 --  1) Ambíguo nunca vira "sem cliente": o banco escolhe sozinho o CADASTRO PRINCIPAL
---       agency_cliente ligado → contrato ativo → tem jobs → (ativo) → o mais antigo
+--       agency_cliente ligado → contrato ativo → tem jobs → TEM CNPJ/CPF válido → ativo → o mais antigo
 --     e devolve os candidatos para a tela oferecer o seletor de troca (RD-98).
---     ("ativo" entra só antes do desempate por idade, para nunca escolher um cadastro inativo quando há um ativo.)
+--     (Eng. Chefe 04/12 17h50: "tem CNPJ/CPF" antes de ativo e da idade — na Pdois, em 203 de 243 pares o mais antigo
+--      é o sem CNPJ; sem esta regra a nota sairia sem CNPJ. "ativo" evita escolher cadastro inativo.)
+--     CNPJ/CPF válido = 14 ou 11 dígitos, não todos iguais (documento_digitos).
 --  2) A conferência devolve 3 grupos: encontrados · duplicados resolvidos · realmente não existem.
 --     "Criar clientes" em lote para o 3º grupo: fn_pm_importacao_criar_clientes (ação explícita da pessoa).
 --  3) Responsáveis sem usuário e peças fora do catálogo continuam como texto, sem bloquear (inalterado).
@@ -58,6 +60,7 @@ AS $function$
            COALESCE((SELECT g.nome FROM ag g WHERE g.erp_cliente_id = e.id ORDER BY g.n_jobs DESC, g.created_at ASC NULLS LAST, g.id LIMIT 1),
                     NULLIF(btrim(e.nome_fantasia), ''), e.razao_social) AS nome,
            e.documento_digitos AS documento,
+           (char_length(COALESCE(e.documento_digitos, '')) IN (11, 14) AND e.documento_digitos !~ '^(\d)\1+$') AS tem_doc,
            EXISTS (SELECT 1 FROM ag g WHERE g.erp_cliente_id = e.id) AS tem_ag,
            (EXISTS (SELECT 1 FROM ag g WHERE g.erp_cliente_id = e.id AND g.contrato)
              OR EXISTS (SELECT 1 FROM public.agency_contratos c
@@ -73,7 +76,7 @@ AS $function$
       FROM public.erp_clientes e
      WHERE e.company_id = p_company_id AND e.excluido_em IS NULL
     UNION ALL
-    SELECT NULL::uuid, g.id, COALESCE(NULLIF(btrim(g.nome_fantasia), ''), g.nome), NULL::text,
+    SELECT NULL::uuid, g.id, COALESCE(NULLIF(btrim(g.nome_fantasia), ''), g.nome), NULL::text, false,
            true, g.contrato, g.n_jobs::int, true, g.created_at,
            ARRAY[public.fn_pm_importacao_norm(g.nome), public.fn_pm_importacao_norm(g.nome_fantasia)]
       FROM ag g
@@ -92,7 +95,7 @@ AS $function$
     SELECT ent.norm, c.*,
            row_number() OVER (PARTITION BY ent.norm
                               ORDER BY c.tem_ag DESC, c.contrato DESC, (c.n_jobs > 0) DESC, c.n_jobs DESC,
-                                       c.ativo DESC, c.created_at ASC NULLS LAST, c.erp_id NULLS LAST, c.ag_id) AS ordem
+                                       c.tem_doc DESC, c.ativo DESC, c.created_at ASC NULLS LAST, c.erp_id NULLS LAST, c.ag_id) AS ordem
       FROM ent JOIN cad c ON ent.norm = ANY (c.normas)
      WHERE ent.norm NOT IN (SELECT norm FROM apr)
   ),
@@ -100,13 +103,15 @@ AS $function$
     SELECT norm,
            count(*) AS n,
            jsonb_agg(jsonb_build_object(
-             'erp_cliente_id', erp_id, 'agency_cliente_id', ag_id, 'nome', nome, 'documento', documento,
+             'erp_cliente_id', erp_id, 'agency_cliente_id', ag_id, 'nome', nome, 'documento', documento, 'tem_cnpj', tem_doc,
              'tem_agencia', tem_ag, 'contrato_ativo', contrato, 'jobs', n_jobs, 'ativo', ativo,
              'criado_em', created_at, 'principal', ordem = 1,
              'motivo', CASE WHEN ordem > 1 THEN NULL
                             WHEN tem_ag THEN 'ligado à agência'
                             WHEN contrato THEN 'tem contrato ativo'
                             WHEN n_jobs > 0 THEN 'tem jobs'
+                            WHEN tem_doc THEN 'tem CNPJ/CPF'
+                            WHEN ativo THEN 'ativo'
                             ELSE 'o mais antigo' END) ORDER BY ordem) AS candidatos
       FROM cand GROUP BY norm
   ),
@@ -360,7 +365,7 @@ VALUES
   ('pm.importacao.clientes_duplicados', '/dashboard/pm/importar-sistema-anterior', 'Importar · Ligar clientes',
    'Clientes com cadastro duplicado',
    'Não se preenche: quando o mesmo nome aparece em mais de um cadastro de cliente, o sistema escolhe sozinho o cadastro principal. Se não for o certo, troque no seletor ao lado do nome antes de importar.',
-   'Garante que nenhum job entre sem cliente só porque o cadastro está duplicado. O principal é o que já está ligado à agência; depois o que tem contrato ativo; depois o que tem jobs; se empatar, o mais antigo. Nada é gravado na prévia.',
+   'Garante que nenhum job entre sem cliente só porque o cadastro está duplicado. O principal é o que já está ligado à agência; depois o que tem contrato ativo; depois o que tem jobs; depois o que tem CNPJ/CPF; depois o ativo; se empatar, o mais antigo. Nada é gravado na prévia.',
    'Planilha com "METAL MILO" e dois cadastros "METAL MILO" no seu cadastro: os jobs entram no principal e a tela mostra "1 cliente com cadastro duplicado — usamos o principal".',
    'Achar que o job vai entrar sem cliente: duplicado nunca fica sem cliente. Unificar os cadastros duplicados é outro passo, feito no cadastro de clientes.',
    'pm', 20, 'publicado'),

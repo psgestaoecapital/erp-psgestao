@@ -15,10 +15,12 @@ const corpo = (fn: string) => {
   return mig.slice(i, f < 0 ? undefined : f)
 }
 
-// 1) principal: agência ligada → contrato ativo → jobs → (ativo) → o mais antigo
+// 1) principal: agência ligada → contrato ativo → jobs → tem CNPJ/CPF → ativo → o mais antigo
 const nucleo = corpo('fn_pm_importacao_resolver_clientes_lote_nucleo')
-ok(/ORDER BY c\.tem_ag DESC, c\.contrato DESC, \(c\.n_jobs > 0\) DESC, c\.n_jobs DESC,\s*c\.ativo DESC, c\.created_at ASC/.test(nucleo),
-  'principal = ligado à agência → contrato ativo → tem jobs → ativo → o mais antigo')
+ok(/ORDER BY c\.tem_ag DESC, c\.contrato DESC, \(c\.n_jobs > 0\) DESC, c\.n_jobs DESC,\s*c\.tem_doc DESC, c\.ativo DESC, c\.created_at ASC/.test(nucleo),
+  'principal = ligado à agência → contrato ativo → tem jobs → TEM CNPJ/CPF → ativo → o mais antigo (Eng. Chefe 17h50)')
+ok(/char_length\(COALESCE\(e\.documento_digitos, ''\)\) IN \(11, 14\) AND e\.documento_digitos !~ '\^\(\\d\)\\1\+\$'/.test(nucleo),
+  'CNPJ/CPF válido = 11 ou 14 dígitos, não todos iguais')
 ok(/'grupo', CASE WHEN cj\.n > 1 THEN 'duplicado' ELSE 'encontrado' END/.test(nucleo) && /'grupo', 'nao_existe'/.test(nucleo),
   'resolvedor em lote devolve 3 grupos: encontrado · duplicado · nao_existe')
 ok(/'candidatos', CASE WHEN cj\.n > 1 THEN cj\.candidatos/.test(nucleo), 'duplicado leva os candidatos (seletor de troca, RD-98)')
