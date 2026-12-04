@@ -647,7 +647,10 @@ export default function PautaPage() {
         ))}
         {grupos_.map((g, gi) => (
           <section key={`${g.grupo}-${gi}`} className="break-inside-avoid">
-            {g.grupo && <h2 className={`mb-1 text-[length:var(--ps-fs-sm)] font-medium ${g.grupo === "Atrasados" ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-texto-suave)]"}`} data-testid="pauta-grupo">{g.grupo} · {g.itens.length}</h2>}
+            {/* O grupo "Atrasados" usa o total do servidor (fn_pauta_contadores, respeita o filtro ativo) — não a página carregada, que mostrava menos (ex.: "Atrasados · 50" com Carregar mais). */}
+            {g.grupo && (() => { const nGrupo = g.grupo === "Atrasados" && contadores ? contadores.atrasados : g.itens.length; return (
+              <h2 className={`mb-1 text-[length:var(--ps-fs-sm)] font-medium ${g.grupo === "Atrasados" ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-texto-suave)]"}`} data-testid="pauta-grupo">{g.grupo} · {nGrupo}</h2>
+            ); })()}
             <div className="divide-y divide-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)] rounded-md border border-[color-mix(in_srgb,var(--ps-texto)_10%,transparent)] bg-[var(--ps-superficie)]">
               {g.itens.map((it) => {
                 const selo = seloEscopo(it);
