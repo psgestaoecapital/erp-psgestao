@@ -24,8 +24,9 @@ type PreviaEntradaNota = {
 // origem do veículo → operação fiscal de entrada (marco 2: compra PF/PJ e troca; consignação no marco seguinte)
 const OP_ENTRADA_POR_ORIGEM: Record<string, string | undefined> = { compra_pf: 'compra_pf', compra_pj: 'compra_pj', troca: 'troca_entrada' }
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
-import { moedaMascara, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { moedaMascara, numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-mascara'
 import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
+import PessoaFiscalBusca, { pessoaFiscalVazia, type PessoaFiscalValue } from '@/components/fiscal/PessoaFiscalBusca'
 import { parseNumBR } from '@/lib/num'
 import { baixarEspelhoNFePdf } from '@/lib/fiscal/espelhoPdf'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
@@ -44,7 +45,7 @@ const SIT = ['em_preparacao', 'disponivel', 'reservado', 'vendido', 'entregue', 
 const TIPOS: { v: string; l: string }[] = [{ v: 'carro', l: 'carro' }, { v: 'moto', l: 'moto' }, { v: 'caminhao', l: 'caminhão' }, { v: 'maquina', l: 'máquina' }]
 const CATS = ['aquisicao', 'documentacao', 'despachante', 'preparacao', 'peca', 'mao_de_obra', 'debito_assumido', 'frete', 'comissao', 'outro']
 
-type Veic = { id: string; company_id: string; chassi: string; placa: string | null; marca: string | null; modelo: string | null; versao: string | null; ano_fabricacao: number | null; ano_modelo: number | null; cor: string | null; combustivel: string | null; potencia_cv: number | null; cilindradas: number | null; portas: number | null; cambio: string | null; renavam: string | null; km_entrada: number | null; km_atual: number | null; situacao: string; origem: string | null; data_entrada: string; valor_aquisicao: number | null; tipo: string | null; crlv_storage_path: string | null; preco_venda: number | null; observacao: string | null; anuncio_texto: string | null; tem_manual?: boolean | null; tem_chave_reserva?: boolean | null }
+type Veic = { id: string; company_id: string; chassi: string; placa: string | null; marca: string | null; modelo: string | null; versao: string | null; ano_fabricacao: number | null; ano_modelo: number | null; cor: string | null; combustivel: string | null; potencia_cv: number | null; cilindradas: number | null; portas: number | null; cambio: string | null; renavam: string | null; km_entrada: number | null; km_atual: number | null; situacao: string; origem: string | null; data_entrada: string; valor_aquisicao: number | null; tipo: string | null; crlv_storage_path: string | null; preco_venda: number | null; observacao: string | null; anuncio_texto: string | null; tem_manual?: boolean | null; tem_chave_reserva?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null }
 type Compl = { fiscais_faltantes: string[] | null; sugestao_ano_chassi: number | null }
 type Custo = { id: string; categoria: string; descricao: string | null; valor: number; fornecedor_nome: string | null; data_custo: string; entra_base_fiscal: boolean | null; pagar_id: string | null }
 type Evento = { id: string; tipo: string; descricao: string | null; data_evento: string }
@@ -56,9 +57,9 @@ type Nota = { id: string; numero: string | null; serie: string | null; status: s
 const cfopDaNota = (n: Nota): string | null => { const it = Array.isArray(n.itens) ? n.itens.find((x) => x?.cfop) : null; return it?.cfop ?? null }
 const SELECT_NFE_VEIC = 'id,numero,serie,status,natureza_operacao,valor_total,danfe_url,xml_url,modelo,ambiente,data_emissao,itens'
 // origem_tipo das notas de ENTRADA/DEVOLUÇÃO do veículo (ligadas por origem_id = veículo). A venda liga por veic_venda.nfe_id.
-const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno']
+const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno', 'veic_consignacao_entrada']
 // #bug NFS-e · nota de serviço (intermediação) deste veículo — ligada por origem_tipo/origem_id em erp_nfse_emitidas
-type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null }
+type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null; motivo_rejeicao?: string | null }
 // Onda 1 · composição real do negócio (fn_veic_venda_composicao). As duas margens, badge de incerteza honesto.
 type UsadoRecebido = { placa: string | null; marca: string | null; modelo: string | null; entrou_no_estoque_por: number | null }
 type Composicao = {
@@ -92,6 +93,12 @@ function Inner() {
   const [nfseAberto, setNfseAberto] = useState(false)   // #NFS-e · modal de emissão da nota de serviço (intermediação)
   const [nfses, setNfses] = useState<NotaServico[]>([])  // #bug NFS-e · notas de serviço deste veículo
   const [nfseBusy, setNfseBusy] = useState<string | null>(null)  // id da NFS-e sendo acompanhada
+  // Revenda · comissão de intermediação (consignação · 10.05): modal de valor + notas já emitidas deste veículo
+  const [nfsesComissao, setNfsesComissao] = useState<NotaServico[]>([])
+  const [comissaoAberta, setComissaoAberta] = useState(false)
+  const [comissaoValor, setComissaoValor] = useState('')
+  const [comissaoBusy, setComissaoBusy] = useState(false)
+  const [comissaoErro, setComissaoErro] = useState<string | null>(null)
   // #bug ambiente NFS-e · o modal usa o ambiente da NFS-e (config.ambiente), via carregarProducaoDisponivel.
   // Sem isto o modal caía no default 'homologacao' (banner "Homologação") enquanto a emissão vai pelo config.ambiente
   // (producao) — banner mentiroso sobre nota REAL. carregarProducaoDisponivel lê o campo da NFS-e, nunca ambiente_nfe.
@@ -151,6 +158,12 @@ function Inner() {
       .eq('origem_tipo', 'veic_intermediacao').eq('origem_id', id)
       .order('data_emissao', { ascending: false })
     setNfses((nfseRows as NotaServico[]) ?? [])
+    // Revenda · NFS-e de COMISSÃO de intermediação (consignação · 10.05) deste veículo (origem própria).
+    const { data: comRows } = await supabase.from('erp_nfse_emitidas')
+      .select('id,numero,status,valor_servicos,data_emissao,pdf_url,xml_url,codigo_verificacao,motivo_rejeicao')
+      .eq('origem_tipo', 'veic_comissao_consignacao').eq('origem_id', id)
+      .order('data_emissao', { ascending: false })
+    setNfsesComissao((comRows as NotaServico[]) ?? [])
     setCompl((cp.data as Compl | null) ?? null)
     const m = (cfg.data as { margem_alvo_pct?: number } | null)?.margem_alvo_pct
     if (m != null) setMargem(Number(m))
@@ -299,6 +312,67 @@ function Inner() {
       setErro(e instanceof Error ? e.message : 'Falha ao emitir a devolução ao consignante')
     } finally {
       setRetBusy(false)
+    }
+  }
+
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante.
+  const [entConsBusy, setEntConsBusy] = useState(false)
+  async function emitirConsignacaoEntrada() {
+    if (!v) return
+    setErro(null); setMsg(null); setEntConsBusy(true)
+    try {
+      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, consignacaoEntradaVeiculoId: id, apenasPrevia: false }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j?.ok === false) { setErro(j?.mensagem ?? j?.message ?? `Não foi possível emitir a NF-e de consignação (erro ${res.status}).`); return }
+      setMsg(`NF-e de consignação (entrada) ${j?.status ?? 'enviada'}${j?.chave ? ` · chave ${j.chave}` : ''}.`); void carregar()
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao emitir a NF-e de consignação (entrada)')
+    } finally {
+      setEntConsBusy(false)
+    }
+  }
+
+  // AJUSTE · NFS-e de COMISSÃO de intermediação da consignação (LC116 10.05). Caminho próprio keyed pelo veículo:
+  // tomador = consignante, serviço 10.05 cadastrado da empresa, valor = a comissão informada. O backend resolve
+  // serviço/ISS/RT/IBS-CBS e endereço/IBGE do consignante (RD-38 lido vivo) — a tela só manda id + valor.
+  async function emitirComissao() {
+    if (!v) return
+    // Fix (#7595): o campo usa máscara de moeda (CampoMoeda → "R$ 3.000,00"); a conta antiga
+    // Number("R$ 3000.00") dava NaN e travava em "maior que zero". Usa o MESMO parser do modal de
+    // "Registrar venda" (moedaParaNumero), que tira R$/milhar e converte a vírgula decimal.
+    const valor = moedaParaNumero(comissaoValor)
+    if (valor == null || !(valor > 0)) { setComissaoErro('Informe o valor da comissão (maior que zero).'); return }
+    setComissaoErro(null); setErro(null); setMsg(null); setComissaoBusy(true)
+    try {
+      const res = await authFetch('/api/fiscal/nfse/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, comissaoConsignacaoVeiculoId: id, valorComissao: valor }) })
+      const j = await res.json().catch(() => ({}))
+      // #7595 · o retorno é tratado pelo CONTEÚDO (status da nota), nunca pelo HTTP: a prefeitura aceitar/recusar/processar
+      // é uma resposta NORMAL (HTTP 200) — nada de "erro 200". Transmitir ≠ autorizar.
+      const status = typeof j?.status === 'string' ? j.status.toLowerCase() : null
+      if (status === 'rejeitada') {
+        // Recusa real da prefeitura (ex.: E0207 "CPF do tomador não encontrado"): mostra o motivo e aponta o conserto.
+        // A nota recusada fica listada na ficha; corrigir o cadastro do consignante e reenviar NÃO duplica nota válida.
+        const motivo = j?.motivoRejeicao ?? j?.mensagem ?? j?.message ?? 'a prefeitura não informou o motivo'
+        setComissaoErro(`Recusada pela prefeitura: ${motivo}. Confira documento e endereço do consignante na seção Consignação e reenvie.`)
+        void carregar()
+        return
+      }
+      if (status === 'processando') {
+        // Nota aceita e EM PROCESSAMENTO na prefeitura — ainda não autorizada. Fecha o modal, trava o reenvio (a ficha
+        // já bloqueia enquanto há nota processando/autorizada) e orienta a acompanhar; não é erro.
+        setComissaoAberta(false); setComissaoValor('')
+        setMsg('NFS-e de comissão (10.05) enviada e EM PROCESSAMENTO na prefeitura. Acompanhe o resultado pela ficha (botão "Acompanhar"); não reenvie.')
+        void carregar()
+        return
+      }
+      // Erros de transporte/regra (ex.: já existe nota em aberto · 409, sem configuração fiscal, 500): aí sim é falha.
+      if (!res.ok || j?.ok === false) { setComissaoErro(j?.mensagem ?? j?.message ?? 'Não foi possível emitir a NFS-e de comissão.'); void carregar(); return }
+      setComissaoAberta(false); setComissaoValor('')
+      setMsg(`NFS-e de comissão (consignação · 10.05) autorizada${j?.numero ? ` · nº ${j.numero}` : ''}.`); void carregar()
+    } catch (e) {
+      setComissaoErro(e instanceof Error ? e.message : 'Falha ao emitir a NFS-e de comissão')
+    } finally {
+      setComissaoBusy(false)
     }
   }
 
@@ -520,6 +594,18 @@ function Inner() {
         </Bloco>
       )}
 
+      {/* FASE 2 · entrada em consignação (entrada, tpNF=0) — só para veículo consignado. Destinatário = consignante. */}
+      {v.origem === 'consignacao' && (
+        <Bloco titulo="NF-e de consignação (entrada)">
+          <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+            Emite a NF-e de <b>entrada</b> do veículo recebido em consignação. CFOP/CST, natureza e valor vêm do perfil fiscal (operação <code>consignacao_entrada</code>); o destinatário é o <b>consignante</b> (preencha nome, documento e <b>endereço</b> na seção Consignação acima — a nota não autoriza sem o endereço). Transmite no ambiente fiscal configurado — teste primeiro em homologação.
+          </div>
+          <button onClick={() => setConfirmacao({ titulo: 'Emitir NF-e de consignação (entrada)', rotulo: 'Emitir entrada', texto: 'Isso TRANSMITE a NF-e de ENTRADA em consignação no ambiente fiscal configurado. Teste primeiro em homologação. Deseja emitir agora?', acao: () => void emitirConsignacaoEntrada() })} disabled={entConsBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: entConsBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: entConsBusy ? 'wait' : 'pointer' }}>
+            {entConsBusy ? 'Emitindo…' : 'Emitir NF-e de consignação (entrada)'}
+          </button>
+        </Bloco>
+      )}
+
       {/* #9787 · devolução ao consignante (saída) — só para veículo consignado; gated pelo perfil fiscal. */}
       {v.origem === 'consignacao' && (
         <Bloco titulo="Devolução ao consignante">
@@ -531,6 +617,63 @@ function Inner() {
           </button>
         </Bloco>
       )}
+
+      {/* AJUSTE · NFS-e de COMISSÃO de intermediação (consignação · LC116 10.05). Só para veículo consignado. Tomador =
+          consignante; o serviço 10.05, o ISS e a tributação da Reforma vêm do serviço cadastrado da empresa (backend).
+          Valor = comissão informada (sugerido preço de venda − valor combinado). Reemissão travada quando já há nota efetiva. */}
+      {consignado && (() => {
+        const temEfetiva = nfsesComissao.some((n) => { const s = (n.status ?? '').toLowerCase(); return s === 'autorizada' || s === 'processando' })
+        const sugestao = (v.preco_venda != null && v.consignante_valor_combinado != null) ? Number(v.preco_venda) - Number(v.consignante_valor_combinado) : null
+        return (
+          <Bloco titulo="Nota de serviço (NFS-e) — comissão de intermediação (consignação)">
+            <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>
+              Emite a <b>NFS-e da comissão</b> de intermediação da venda do veículo consignado (serviço LC&nbsp;116 · 10.05).
+              O tomador é o <b>consignante</b>{v.consignante_nome ? <> (<b>{v.consignante_nome}</b>)</> : null}: confira nome,
+              documento e <b>endereço</b> na seção Consignação acima — a prefeitura não aceita sem o município do tomador.
+              O código do serviço, o ISS e a tributação da Reforma (IBS/CBS) vêm do serviço cadastrado da empresa;
+              consignante pessoa física não tem retenção federal. Teste primeiro em homologação.
+              <AjudaCampo chave="revenda.veiculo.nfse_comissao_consignacao" rota="/dashboard/revenda/veiculo" />
+            </div>
+            {temEfetiva ? (
+              <div style={{ fontSize: 12.5, color: C.espM }}>Já há uma NFS-e de comissão efetiva deste veículo. Para emitir outra, cancele a anterior.</div>
+            ) : (
+              <button onClick={() => { setComissaoErro(null); setComissaoValor(sugestao != null && sugestao > 0 ? numeroParaMoeda(sugestao) : ''); setComissaoAberta(true) }} style={{ padding: '8px 14px', border: `1px solid ${C.gold}`, borderRadius: 8, background: C.white, color: C.gold, fontWeight: 700, cursor: 'pointer' }}>
+                Emitir NFS-e de comissão (consignação)
+              </button>
+            )}
+            {nfsesComissao.map((n) => {
+              const st = (n.status ?? '').toLowerCase()
+              const recusada = st === 'rejeitada' || st.includes('erro')
+              const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || recusada) ? C.red : C.gold
+              return (
+                <div key={n.id} style={{ borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5 }}>
+                    <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+                    <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
+                    {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
+                    {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
+                    <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center' }}>
+                      {n.pdf_url
+                        ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
+                        : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
+                      <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
+                        {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
+                      </button>
+                    </span>
+                  </div>
+                  {/* #7595 · RD-04: recusa mostra o MOTIVO real da prefeitura (ex.: E0207 CPF do tomador não encontrado),
+                      nunca um erro cru escondido. Corrigir o cadastro do consignante e reemitir não duplica nota válida. */}
+                  {recusada && n.motivo_rejeicao && (
+                    <div style={{ marginTop: 6, fontSize: 12, color: C.red, background: C.redBg, borderRadius: 7, padding: '6px 10px', lineHeight: 1.5 }}>
+                      <b>Motivo da recusa:</b> {n.motivo_rejeicao}. Corrija o documento/endereço do consignante na seção Consignação e emita de novo.
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </Bloco>
+        )
+      })()}
 
       {/* NFS-e Nacional · item 2+4: nota de SERVIÇO de intermediação de financiamento (retorno do banco). Só quando a
           venda teve financiamento com banco. Reusa o emissor nacional (NFSeEmitirGovModal → /api/fiscal/nfse/emitir);
@@ -644,6 +787,29 @@ function Inner() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setConfirmacao(null)} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: 'pointer' }}>Cancelar</button>
               <button onClick={() => { const a = confirmacao.acao; setConfirmacao(null); a() }} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer' }}>{confirmacao.rotulo}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {comissaoAberta && v && (
+        <Modal titulo="Emitir NFS-e de comissão (consignação · 10.05)" onClose={() => { if (!comissaoBusy) setComissaoAberta(false) }} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div style={{ color: C.espM }}>
+              Tomador: <b>{v.consignante_nome || 'consignante (preencha na seção Consignação)'}</b>. O serviço 10.05, o ISS e a
+              tributação da Reforma vêm do serviço cadastrado da empresa. Informe o valor da comissão de intermediação.
+            </div>
+            <label style={{ display: 'grid', gap: 4 }}>
+              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+                Valor da comissão (R$)
+                <AjudaCampo chave="revenda.veiculo.comissao_valor" rota="/dashboard/revenda/veiculo" />
+              </span>
+              <CampoMoeda value={comissaoValor} onChange={setComissaoValor} placeholder="valor da comissão (R$)" style={{ ...inp, width: 200 }} testId="comissao-valor" />
+            </label>
+            {comissaoErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{comissaoErro}</div>}
+            <div style={{ fontSize: 11, color: C.espL }}>Isso TRANSMITE a NFS-e no ambiente fiscal configurado. Teste primeiro em homologação.</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setComissaoAberta(false)} disabled={comissaoBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: comissaoBusy ? 'wait' : 'pointer' }}>Cancelar</button>
+              <button onClick={() => void emitirComissao()} disabled={comissaoBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: comissaoBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: comissaoBusy ? 'wait' : 'pointer' }}>{comissaoBusy ? 'Emitindo…' : 'Emitir NFS-e de comissão'}</button>
             </div>
           </div>
         </Modal>
@@ -1775,19 +1941,68 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
     valor_fipe: numeroParaMoeda(vf.valor_fipe), ncm: vf.ncm ?? '', lugares: vf.lugares == null ? '' : String(vf.lugares),
   })
   // Chamado #34 (Alliance): veículo consignado — dono e valor combinado (comissão da loja NÃO entra: é do acerto na venda)
-  const vc = v as unknown as { consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null }
-  const [cons, setCons] = useState({
-    consignado: !!vc.consignado, nome: vc.consignante_nome ?? '', documento: vc.consignante_documento ?? '',
-    // #6874: valor combinado com máscara R$ ao digitar (CampoMoeda)
-    valor: numeroParaMoeda(vc.consignante_valor_combinado),
-  })
+  const vc = v as unknown as { origem?: string | null; consignado?: boolean | null; consignante_nome?: string | null; consignante_documento?: string | null; consignante_valor_combinado?: number | null; consignante_endereco?: { logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null; cidade?: string | null; uf?: string | null; cep?: string | null; codigo_ibge?: string | null } | null; vendedor_pf?: { nome?: string | null; documento?: string | null; cpf?: string | null; cep?: string | null; logradouro?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null; municipio?: string | null; uf?: string | null; codigo_ibge?: string | null } | null }
+  // Task F · consignante PUXADO DO CADASTRO (erp_clientes) e município SEMPRE pelo IBGE (nunca texto livre). O flag
+  // (consignado) e o valor combinado ficam aqui; a pessoa fiscal (nome/doc/endereço+IBGE) vai no PessoaFiscalBusca.
+  const [cons, setCons] = useState({ consignado: !!vc.consignado, valor: numeroParaMoeda(vc.consignante_valor_combinado) })
+  const ce0 = vc.consignante_endereco ?? null
+  const [consPessoa, setConsPessoa] = useState<PessoaFiscalValue>(() => ({
+    clienteId: null, nome: vc.consignante_nome ?? '', documento: vc.consignante_documento ?? '', tipoPessoa: null, inscricaoMunicipal: null,
+    endereco: {
+      cep: ce0?.cep ?? '', logradouro: ce0?.logradouro ?? '', numero: ce0?.numero ?? '', complemento: ce0?.complemento ?? '',
+      bairro: ce0?.bairro ?? '', cidade: ce0?.cidade ?? '', uf: (ce0?.uf ?? '').toUpperCase(),
+      codigo_ibge_municipio: (ce0?.codigo_ibge ?? '').toString().replace(/\D/g, ''),
+    },
+  }))
   const [consBusy, setConsBusy] = useState(false)
   const [consMsg, setConsMsg] = useState<{ ok: boolean; t: string } | null>(null)
+  // FASE 3 · remetente da ENTRADA (compra PF/PJ e troca) — destinatário/remetente da NF-e de entrada. Mesmo jsonb
+  // vendedor_pf nas 3 origens (documento = CPF ou CNPJ). Task F · também puxa do cadastro e trava o IBGE.
+  const ORIGENS_ENTRADA_REM = new Set(['compra_pf', 'compra_pj', 'troca'])
+  const vpf0 = vc.vendedor_pf ?? null
+  const [remPessoa, setRemPessoa] = useState<PessoaFiscalValue>(() => ({
+    clienteId: null, nome: vpf0?.nome ?? '', documento: (vpf0?.documento ?? vpf0?.cpf) ?? '', tipoPessoa: null, inscricaoMunicipal: null,
+    endereco: {
+      cep: vpf0?.cep ?? '', logradouro: vpf0?.logradouro ?? '', numero: vpf0?.numero ?? '', complemento: vpf0?.complemento ?? '',
+      bairro: vpf0?.bairro ?? '', cidade: vpf0?.municipio ?? '', uf: (vpf0?.uf ?? '').toUpperCase(),
+      codigo_ibge_municipio: (vpf0?.codigo_ibge ?? '').toString().replace(/\D/g, ''),
+    },
+  }))
+  const [remBusy, setRemBusy] = useState(false)
+  const [remMsg, setRemMsg] = useState<{ ok: boolean; t: string } | null>(null)
+  async function salvarRemetente() {
+    setRemMsg(null)
+    const doc = remPessoa.documento.replace(/\D/g, '')
+    if (remPessoa.documento.trim() && doc.length !== 11 && doc.length !== 14) { setRemMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 (CPF) ou 14 (CNPJ) dígitos.' }); return }
+    setRemBusy(true)
+    const re = remPessoa.endereco
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_remetente_salvar', {
+      p_veiculo_id: v.id,
+      p_remetente: {
+        nome: remPessoa.nome.trim() || null, documento: doc || null,
+        cep: re.cep.replace(/\D/g, '') || null, logradouro: re.logradouro.trim() || null, numero: re.numero.trim() || null,
+        // Task F · município pelo IBGE (CepEndereco deriva/trava): grava cidade/UF + codigo_ibge para a NF-e de entrada.
+        bairro: re.bairro.trim() || null, municipio: re.cidade.trim() || null, uf: re.uf.trim().toUpperCase() || null,
+        codigo_ibge: (re.codigo_ibge_municipio || '').replace(/\D/g, '') || null,
+      },
+      p_user: session?.user?.id ?? null,
+    })
+    setRemBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) {
+      const t = r?.erro === 'documento_invalido' ? 'CPF/CNPJ inválido — use 11 ou 14 dígitos.'
+        : r?.erro === 'sem_acesso' ? 'Você não tem acesso a este veículo.'
+        : 'Não foi possível salvar o remetente agora. Tente de novo em instantes.'
+      setRemMsg({ ok: false, t }); return
+    }
+    setRemMsg({ ok: true, t: 'Remetente da entrada salvo.' }); onSaved()
+  }
   async function salvarConsignacao() {
     setConsMsg(null)
-    const doc = cons.documento.replace(/\D/g, '')
-    if (cons.consignado && !cons.nome.trim()) { setConsMsg({ ok: false, t: 'Informe o nome do consignante.' }); return }
-    if (cons.documento.trim() && doc.length !== 11 && doc.length !== 14) { setConsMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 ou 14 dígitos.' }); return }
+    const doc = consPessoa.documento.replace(/\D/g, '')
+    if (cons.consignado && !consPessoa.nome.trim()) { setConsMsg({ ok: false, t: 'Informe o nome do consignante.' }); return }
+    if (consPessoa.documento.trim() && doc.length !== 11 && doc.length !== 14) { setConsMsg({ ok: false, t: 'CPF/CNPJ inválido — use 11 ou 14 dígitos.' }); return }
     let valor: number | null = null
     if (cons.valor.trim()) {
       // #6874: o campo agora é mascarado (R$) — moedaNum interpreta "R$ 58.000,00", "58000" ou "58.000,00"
@@ -1796,15 +2011,24 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
       valor = n
     }
     setConsBusy(true)
+    const ce = consPessoa.endereco
     // #11475: persiste pela função (campos próprios + evento), não por UPDATE direto do cliente que não fechava o fluxo.
     const { data: { session } } = await supabase.auth.getSession()
     const { data, error } = await supabase.rpc('fn_veic_consignacao_salvar', {
       p_veiculo_id: v.id,
       p_consignado: cons.consignado,
-      p_nome: cons.consignado ? cons.nome.trim() : null,
+      p_nome: cons.consignado ? consPessoa.nome.trim() : null,
       p_documento: cons.consignado ? (doc || null) : null,
       p_valor: cons.consignado ? valor : null,
       p_user: session?.user?.id ?? null,
+      // FASE 2 · endereço do consignante (só quando consignado). Task F · grava codigo_ibge travado pelo CepEndereco:
+      // a rota da NFS-e de comissão lê end.codigo_ibge direto (sem redescobrir por nome — fim do bug de acento).
+      p_endereco: cons.consignado ? {
+        logradouro: ce.logradouro.trim() || null, numero: ce.numero.trim() || null,
+        bairro: ce.bairro.trim() || null, cidade: ce.cidade.trim() || null,
+        uf: ce.uf.trim().toUpperCase() || null, cep: ce.cep.replace(/\D/g, '') || null,
+        codigo_ibge: (ce.codigo_ibge_municipio || '').replace(/\D/g, '') || null,
+      } : null,
     })
     setConsBusy(false)
     const r = data as { ok?: boolean; erro?: string } | null
@@ -1945,7 +2169,27 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           </div>
         )}
       </div>
-      {/* Chamado #34: consignação — dono do veículo e valor combinado */}
+      {/* FASE 3 · remetente da ENTRADA (compra PF/PJ e troca) — destinatário/remetente da NF-e de entrada. Um "?"
+          cobre o grupo (RD-95, via o <label> que contém o AjudaCampo). Não aparece em consignação (seção própria). */}
+      {ORIGENS_ENTRADA_REM.has(vc.origem ?? '') && (
+      <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: C.esp, marginBottom: 6 }}>
+          {vc.origem === 'compra_pj' ? 'Fornecedor (pessoa jurídica)' : vc.origem === 'troca' ? 'Quem entregou o veículo na troca' : 'Vendedor (pessoa física)'}
+          <span style={{ fontWeight: 400, color: C.espL }}> · remetente da NF-e de entrada</span>
+        </div>
+        <PessoaFiscalBusca
+          companyId={v.company_id} value={remPessoa} onChange={setRemPessoa}
+          rota="/dashboard/revenda/veiculo" idPrefixo="remetente"
+          rotuloNome={vc.origem === 'compra_pj' ? 'razão social do fornecedor' : 'nome do remetente'}
+          ajudaNomeDoc="revenda.veiculo.remetente_entrada" ajudaEndereco="revenda.veiculo.remetente_endereco"
+          ajudaCadastrar="revenda.veiculo.remetente_cadastrar" />
+        <div style={{ marginTop: 8 }}>
+          <button type="button" disabled={remBusy} onClick={() => void salvarRemetente()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: remBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: remBusy ? 'not-allowed' : 'pointer' }}>{remBusy ? 'Salvando…' : 'Salvar remetente'}</button>
+        </div>
+        {remMsg && <div style={{ fontSize: 12, marginTop: 6, color: remMsg.ok ? C.espM : C.red }}>{remMsg.t}</div>}
+      </div>
+      )}
+      {/* Chamado #34: consignação — dono do veículo e valor combinado (sempre visível: o checkbox marca o flag) */}
       <div style={{ borderTop: `1px solid ${C.cream}`, marginTop: 10, paddingTop: 10 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Consignação <span style={{ fontWeight: 400, color: C.espL }}>· veículo de terceiro deixado para venda</span></div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1955,17 +2199,18 @@ function DadosVeiculo({ v, faltantes, sugestaoAno, onSaved, onErro }: { v: Veic;
           </label>
           {cons.consignado && (<>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <input id="campo-consignante_nome" value={cons.nome} onChange={(e) => setCons({ ...cons, nome: e.target.value })} placeholder="nome do consignante" style={{ ...inp, width: 200 }} />
-              <AjudaCampo chave="revenda.veiculo.consignante_nome" rota="/dashboard/revenda/veiculo" />
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <input id="campo-consignante_documento" value={cons.documento} onChange={(e) => setCons({ ...cons, documento: e.target.value })} inputMode="numeric" placeholder="CPF/CNPJ" style={{ ...inp, width: 160 }} />
-              <AjudaCampo chave="revenda.veiculo.consignante_documento" rota="/dashboard/revenda/veiculo" />
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <CampoMoeda id="campo-consignante_valor_combinado" value={cons.valor} onChange={(v) => setCons({ ...cons, valor: v })} placeholder="valor combinado (R$)" style={{ ...inp, width: 160 }} />
               <AjudaCampo chave="revenda.veiculo.consignante_valor_combinado" rota="/dashboard/revenda/veiculo" />
             </label>
+            {/* Task F · consignante puxado do cadastro + endereço/município pelo IBGE (nunca texto livre). O "?" do
+                grupo nome/doc e o do endereço ficam dentro do componente. */}
+            <div style={{ width: '100%' }}>
+              <PessoaFiscalBusca
+                companyId={v.company_id} value={consPessoa} onChange={setConsPessoa}
+                rota="/dashboard/revenda/veiculo" idPrefixo="consignante" rotuloNome="nome do consignante" ibgeObrigatorio
+                ajudaNomeDoc="revenda.veiculo.consignante_nome" ajudaEndereco="revenda.veiculo.consignante_endereco"
+                ajudaCadastrar="revenda.veiculo.consignante_cadastrar" />
+            </div>
           </>)}
           <button type="button" disabled={consBusy} onClick={() => void salvarConsignacao()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: consBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: consBusy ? 'not-allowed' : 'pointer' }}>{consBusy ? 'Salvando…' : 'Salvar consignação'}</button>
         </div>
