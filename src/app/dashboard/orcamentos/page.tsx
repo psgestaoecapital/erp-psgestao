@@ -87,6 +87,7 @@ type FlutuacaoItem = {
   variacao_valor:number; variacao_pct:number|null; subiu:boolean;
 };
 
+// Sugestões do prazo de pagamento (Eng. Chefe 04/12): o campo é LIVRE ("30/45 dias", "Entrada + 30/60") — a lista só sugere.
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias','120 dias','150 dias','180 dias'];
 const FORMAS = ['PIX','Boleto','Transferência','Cartão Crédito','Cartão Débito','Dinheiro','Cheque','Múltiplas'];
 // frete_tipo é varchar(20) no banco: o VALOR gravado cabe em 20; o texto longo fica só no rótulo da opção.
@@ -809,6 +810,7 @@ export default function OrcamentosPage(){
     };
 
     let orcId=editing?.id;
+    let hashSalvo:string|null=editing?.hash_publico||null;
     if(editing){
       // #6730 · orçamento feito FORA (só PDF, sem itens): o valor vem do "Salvar valor" do anexo (fn_orcamento_anexar_pdf).
       // O total calculado dos itens seria 0 e apagaria esse valor — então, sem itens, não regrava subtotal/total.
@@ -821,6 +823,8 @@ export default function OrcamentosPage(){
       const{data,error}=await supabase.from("erp_orcamentos").insert(dadosOrc).select().single();
       if(error){setMsg("❌ Não foi possível criar o orçamento: "+motivoErroOrc(error,form));return;}
       orcId=data.id;
+      // O banco gera o hash_publico no INSERT (default): guarda para o painel de envio não tentar gerar outro.
+      hashSalvo=(data as {hash_publico?:string|null}).hash_publico??null;
     }
 
     // Salvar itens.
@@ -911,7 +915,7 @@ export default function OrcamentosPage(){
 
     setMsg(`✅ Orçamento ${form.numero} ${editing?'atualizado':'criado'}!${avisoPdf}`);
     // Finalização (CEO 24/11): oferece imprimir/enviar. Salvar já está feito; enviar é opcional.
-    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:form.hash_publico||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
+    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:hashSalvo||form.hash_publico||null,company_id:String(companyIdOrc),cliente_id:form.cliente_id||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
     setShowForm(false);setEditing(null);setPermEdit(null);loadOrcamentos();
     setTimeout(()=>setMsg(""),3000);
   };
@@ -923,7 +927,8 @@ export default function OrcamentosPage(){
     // Enviar: garante o hash público (link do cliente). enviado_em não existe como coluna —
     // o histórico abaixo já timestampa o envio (RD-44: não escrever em coluna inexistente).
     if(novoStatus==='enviado'&&!o.hash_publico){
-      update.hash_publico=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,"").slice(0,40);
+      // hash_publico é varchar(32) no banco: 40 caracteres derrubava o update ("não foi possível gerar o link").
+      update.hash_publico=crypto.randomUUID().replace(/-/g,"");
     }
     await supabase.from("erp_orcamentos").update(update).eq("id",o.id);
     await supabase.from("erp_orcamento_historico").insert({
@@ -1508,10 +1513,12 @@ export default function OrcamentosPage(){
           {/* Condições */}
           <div style={{fontSize:11,fontWeight:600,color:G,marginBottom:8}}>📝 Condições Comerciais</div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Cond. Pagamento</div>
-              <select value={form.condicao_pagamento} onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{CONDS.map(c=><option key={c} value={c}>{c}</option>)}
-              </select></div>
+            <div data-ajuda="orcamentos.campo.condicao_pagamento"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Cond. Pagamento<AjudaCampo chave="orcamentos.campo.condicao_pagamento" rota="/dashboard/orcamentos"/></div>
+              {/* Eng. Chefe 04/12: prazo LIVRE com sugestões (antes era lista fechada e "30/45 dias" não cabia).
+                  O valor já gravado aparece como está; limite de 100 letras do banco mantido (maxLength). */}
+              <input list="orc-conds-pagamento" value={form.condicao_pagamento||''} maxLength={100} placeholder="Ex.: 30/45 dias"
+                onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={inp}/>
+              <datalist id="orc-conds-pagamento">{CONDS.map(c=><option key={c} value={c}/>)}</datalist></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Forma Pagamento</div>
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
