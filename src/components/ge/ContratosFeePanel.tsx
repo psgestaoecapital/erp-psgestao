@@ -55,6 +55,7 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
   const [exigirAnexo, setExigirAnexo] = useState<boolean>(true)
   // CEO 27/11: "ativação só pelo financeiro" — quem pede o contrato não o ativa (segregação de função).
   const [ativacaoFin, setAtivacaoFin] = useState<boolean>(false)
+  const [exigirElab, setExigirElab] = useState<boolean>(false)
   const [salvandoCfg, setSalvandoCfg] = useState(false)
   // Filas do financeiro (fn_contratos_fila_financeiro): pedidos aguardando + ativados sem passar pelo financeiro.
   const [aguardando, setAguardando] = useState<FilaPedido[]>([])
@@ -90,11 +91,12 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
     // parâmetros da empresa (exigir anexo: padrão true; ativação só pelo financeiro: padrão false — leitura tolerante)
     const { data: cfg } = await supabase
       .from('erp_contratos_config')
-      .select('exigir_contrato_anexado, ativacao_pelo_financeiro')
+      .select('exigir_contrato_anexado, ativacao_pelo_financeiro, exigir_elaboracao_antes_ativar')
       .eq('company_id', companyId)
       .maybeSingle()
     setExigirAnexo((cfg?.exigir_contrato_anexado ?? true) as boolean)
     setAtivacaoFin((cfg?.ativacao_pelo_financeiro ?? false) as boolean)
+    setExigirElab(((cfg as { exigir_elaboracao_antes_ativar?: boolean } | null)?.exigir_elaboracao_antes_ativar ?? false) as boolean)
     // filas do financeiro: pedidos aguardando + ativados sem passar pelo financeiro (uma RPC, guardada por empresa)
     const { data: fila } = await supabase.rpc('fn_contratos_fila_financeiro', { p_company_id: companyId })
     const f = fila as { ok?: boolean; aguardando?: FilaPedido[]; sem_financeiro?: FilaAtivado[] } | null
@@ -136,6 +138,22 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
     if (error) setAtivacaoFin(anterior) // reverte se falhar
     setSalvandoCfg(false)
   }, [companyId, uid, ativacaoFin, salvandoCfg])
+
+  // Liga/desliga "exigir elaboração antes de ativar" (impede ativação direta). Padrão desligado.
+  const mudarExigirElab = useCallback(async (valor: boolean) => {
+    if (!companyId || salvandoCfg) return
+    const anterior = exigirElab
+    setExigirElab(valor) // otimista
+    setSalvandoCfg(true)
+    const { error } = await supabase
+      .from('erp_contratos_config')
+      .upsert(
+        { company_id: companyId, exigir_elaboracao_antes_ativar: valor, updated_by: uid, updated_at: new Date().toISOString() },
+        { onConflict: 'company_id' },
+      )
+    if (error) setExigirElab(anterior) // reverte se falhar
+    setSalvandoCfg(false)
+  }, [companyId, uid, exigirElab, salvandoCfg])
 
   // ?c=<id> abre o contrato direto (atalho do pm/contratos)
   useEffect(() => {
@@ -194,6 +212,21 @@ export default function ContratosFeePanel({ companyId }: { companyId: string | n
           </label>
           <span style={{ fontSize: 11.5, color: C.espressoM }}>
             {ativacaoFin ? 'Quem pede o contrato não o ativa — o financeiro (ou master) elabora e ativa.' : 'Qualquer um com acesso pode ativar o próprio pedido.'}
+          </span>
+          <span style={{ width: '100%', height: 1, background: C.border, margin: '2px 0' }} />
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: salvandoCfg ? 'wait' : 'pointer', fontSize: 12.5, color: C.espresso, fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={exigirElab}
+              disabled={salvandoCfg}
+              onChange={(e) => void mudarExigirElab(e.target.checked)}
+              style={{ width: 16, height: 16, cursor: salvandoCfg ? 'wait' : 'pointer', accentColor: C.gold }}
+            />
+            Exigir elaboração antes de ativar
+            <AjudaCampo chave="ge.contrato.exigir_elaboracao" rota="/dashboard/contratos" />
+          </label>
+          <span style={{ fontSize: 11.5, color: C.espressoM }}>
+            {exigirElab ? 'Só ativa quem veio da elaboração com texto gerado (ou, se assinado fora do sistema, anexando o assinado e ativando com justificativa).' : 'Pode ativar direto, sem passar pela elaboração.'}
           </span>
         </div>
       )}
