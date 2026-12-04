@@ -84,6 +84,8 @@ const bucketMargem = (l: Linha): 'saudavel' | 'baixa' | 'negativa' | 'sem' | 'se
 }
 const POR_PAGINA = 20
 const cockpit = (obraId: string) => `/dashboard/projetos/obras/${obraId}/cockpit`
+const medicoes = (obraId: string) => `/dashboard/projetos/obras/${obraId}/medicoes`
+const custos = (obraId: string) => `/dashboard/projetos/obras/${obraId}/custos`
 
 export default function ResultadoObrasPage() {
   const { companyIds } = useCompanyIds()
@@ -310,7 +312,11 @@ export default function ResultadoObrasPage() {
                       <td style={td}>{fmtR(n(l.custo_contas_pagar))}</td>
                       <td data-testid="resultado-situacao" style={{ ...td, color: situacaoObra(l).cor, fontWeight: 600 }}>{situacaoObra(l).rot}</td>
                       {semMedicao(l) || semCusto(l)
-                        ? <td colSpan={2} data-testid={semMedicao(l) ? 'resultado-sem-medicao' : 'resultado-sem-custo'} style={{ ...td, color: MUT, fontSize: 12 }}>{semMedicao(l) ? 'Sem medição ainda — margem indisponível' : 'Sem custo lançado — margem indisponível'}</td>
+                        ? <td colSpan={2} data-testid={semMedicao(l) ? 'resultado-sem-medicao' : 'resultado-sem-custo'} style={{ ...td, color: MUT, fontSize: 12 }}>
+                            {semMedicao(l)
+                              ? <>Nenhuma medição lançada — <Link href={medicoes(l.obra_id)} data-testid="resultado-lancar-medicao" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir as medições desta obra">lance a 1ª medição</Link></>
+                              : <>Sem custo lançado — <Link href={custos(l.obra_id)} data-testid="resultado-lancar-custo" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir os custos desta obra">lance o custo</Link></>}
+                          </td>
                         : <><td style={{ ...td, color: cor(margem(l)), fontWeight: 600 }}>{fmtR(margem(l))}</td>
                           <td style={{ ...td, color: cor(margem(l)) }}>{fmtPct(margemPct(receita(l), margem(l)))}</td></>}
                       <td style={td}>{fmtR(n(l.receita_prevista))}<Barra pct={pctPrevisto(l)} /></td><td style={td}>{fmtR(n(l.custo_previsto))}</td>

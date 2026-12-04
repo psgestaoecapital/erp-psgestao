@@ -17,7 +17,9 @@ const sh = readFileSync(SCRIPT_FILA, 'utf8')
 const laco = sh.slice(sh.indexOf('for n in $fila; do'))
 ok(/SEM BLOQUEIO PELA CABEÇA/.test(sh), 'comentário do topo explica a fila sem bloqueio pela cabeça')
 ok(/update-branch"[\s\S]*?\n\s*continue\n\s*fi/.test(laco), 'update-branch bem-sucedido → continue (segue para a próxima)')
-ok(/esperar:\*\)[^\n]*continue;;/.test(laco), '"esperar:*" do estado_checks → continue (segue para a próxima)')
+// ITEM 2 (CEO 02/12): o arm "esperar:*" virou multi-linha (chama reacender_ci_parado no caso build-pr ausente antes do
+// continue); segue terminando em continue;; (segue para a próxima).
+ok(/esperar:\*\)[\s\S]*?continue;;/.test(laco), '"esperar:*" do estado_checks → continue (segue para a próxima)')
 ok(/LOTE_MAX=\$\{LOTE_MAX:-\d+\}/.test(sh) && /merges=\$\(\(merges \+ 1\)\)/.test(laco),
   'lote: PR sem migration incrementa o contador (merges) até o teto LOTE_MAX')
 const exits = laco.match(/exit 0/g) ?? []

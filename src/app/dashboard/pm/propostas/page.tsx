@@ -12,6 +12,8 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import AnexosCard, { type AnexosCardHandle } from '@/components/crm/AnexosCard'
 import ClientePickerInline from '@/components/ge/ClientePickerInline'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm } from '@/lib/pmStatus'
 import Modal from '@/components/ui/Modal'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
@@ -89,14 +91,9 @@ const APROVAR_ERRO: Record<string, string> = {
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
-// Fundos dos selos de situação (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
-const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' },
-  enviada: { l: 'Enviada', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' },
-  aprovada: { l: 'Aprovada', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
-  recusada: { l: 'Recusada', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
-}
-const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
+// Situação da proposta (req 4b99c6da · vocabulário único da P&M): o selo e o rótulo saem SEMPRE de
+// statusPm()/StatusBadgePm (espelho 1:1 de fn_pm_status_canonico), para falar o mesmo idioma de Briefings,
+// Jobs e Pauta. 'enviada' → "Aguardando aprovação", 'aprovada' → "Aprovado", 'recusada' → "Recusado".
 // etapa do PEDIDO de contrato (erp_contratos.status) para o botão "Ver pedido de contrato"
 const ETAPA_CONTRATO: Record<string, string> = {
   solicitado: 'solicitado', em_elaboracao: 'em elaboração', aguardando_info: 'aguardando info',
@@ -149,6 +146,9 @@ export default function PropostasPage() {
   const [toast, setToast] = useState<string | null>(null)
   const [linkAceite, setLinkAceite] = useState<string | null>(null)   // tela 4 · link de aceite gerado (p/ copiar)
   const [gerandoLink, setGerandoLink] = useState(false)
+  // tela 4 · req ff96f033 (quote-to-cash) · ORÇADO × REALIZADO: realizado dos jobs ligados à proposta
+  // (agency_jobs.proposta_id → fn_pm_job_custos). Só leitura; carregado ao abrir a proposta em edição.
+  const [realizado, setRealizado] = useState<{ nJobs: number; horas: number; custo: number; nSemCusto: number } | null>(null)
   // RD-106: exclusão por MODAL com motivo (sem window.confirm/prompt).
   const [excluirAlvo, setExcluirAlvo] = useState<Proposta | null>(null)
   const [motivoExcl, setMotivoExcl] = useState('')
@@ -242,8 +242,31 @@ export default function PropostasPage() {
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t) }, [toast])
 
+  // tela 4 · req ff96f033 · REALIZADO dos jobs ligados à proposta: horas apontadas e custo real.
+  // Jobs por proposta_id (RLS por empresa) × fn_pm_job_custos (custo/horas reais por job da empresa).
+  // Só leitura/comparativo; a P&M não grava financeiro — o custo vem do apontamento do próprio job.
+  async function carregarRealizado(propostaId: string) {
+    setRealizado(null)
+    if (!empresa) return
+    const [jr, cr] = await Promise.all([
+      supabase.from('agency_jobs').select('id').eq('company_id', empresa).eq('proposta_id', propostaId),
+      supabase.rpc('fn_pm_job_custos', { p_company_id: empresa }),
+    ])
+    const jobIds = new Set(((jr.data ?? []) as { id: string }[]).map((j) => j.id))
+    const custos = (cr.data ?? []) as { job_id: string; horas: number; tem_custo: boolean; custo_total: number }[]
+    let horas = 0, custo = 0, nSemCusto = 0
+    for (const c of custos) {
+      if (!jobIds.has(c.job_id)) continue
+      horas += num(c.horas)
+      if (c.tem_custo) custo += num(c.custo_total)
+      else nSemCusto++
+    }
+    setRealizado({ nJobs: jobIds.size, horas, custo, nSemCusto })
+  }
+
   function abrirNovo(cliId?: string, tit?: string) {
     setEditId(null)
+    setRealizado(null)   // proposta nova ainda não tem job ligado
     setFCliente(cliId ?? '')
     setFLeadNome('')
     setFTitulo(tit ?? '')
@@ -268,6 +291,7 @@ export default function PropostasPage() {
     setFDesconto(p.desconto ? String(p.desconto) : '')
     setFObs(p.observacoes ?? '')
     setNovo(true)
+    void carregarRealizado(p.id)
     // PM-1 PR-D · itens vêm da TABELA (a fonte), com id estável — é o que permite editar/soft-delete
     const { data: its } = await supabase.from('agency_proposta_itens')
       .select('id, servico_id, descricao, tipo_servico, unidade, periodicidade, quantidade, valor_unitario, valor_total, horas_estimadas, entregaveis')
@@ -549,7 +573,7 @@ export default function PropostasPage() {
     const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
     if (status === 'enviada') patch.data_envio = new Date().toISOString()
     await supabase.from('agency_propostas').update(patch).eq('id', p.id)
-    setToast(`Proposta ALTERADA para ${stCfg(status).l}.`); void carregar()
+    setToast(`Proposta ALTERADA para ${statusPm(status).rotulo}.`); void carregar()
   }
 
   function compartilhar(p: Proposta) {
@@ -662,7 +686,6 @@ export default function PropostasPage() {
                 <AjudaCampo chave="pm.propostas.lista" />
               </div>
               {propostas.map((p) => {
-                const cfg = stCfg(p.status)
                 const nItens = Array.isArray(p.itens) ? p.itens.length : 0
                 return (
                   <div key={p.id} id={`prop-${p.id}`} style={{ background: p.id === destaque ? DEST_SOFT : 'var(--ps-superficie)', border: `${p.id === destaque ? 2 : 1}px solid ${p.id === destaque ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -674,7 +697,7 @@ export default function PropostasPage() {
                         {num(p.desconto) > 0 ? ` · desc. ${brl(num(p.desconto))}` : ''}
                       </div>
                     </div>
-                    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: cfg.cor, padding: '3px 10px', borderRadius: 999 }}>{cfg.l}</span>
+                    <StatusBadgePm status={p.status} />
                     {p.aceite_em && (
                       <span title={`Aceita pelo cliente${p.aceite_por ? ` por ${p.aceite_por}` : ''} em ${new Date(p.aceite_em).toLocaleString('pt-BR')}${p.aceite_ip ? ` · IP ${p.aceite_ip}` : ''}`}
                         style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))', padding: '3px 10px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -720,7 +743,7 @@ export default function PropostasPage() {
             {/* PM-QW #15 · "detalhe": ações de status ficam aqui (fora do card). Só na edição. */}
             {propEdit && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12 }}>
-                <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO, background: stCfg(propEdit.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(propEdit.status).l}</span>
+                <StatusBadgePm status={propEdit.status} />
                 {propEdit.status === 'rascunho' && <button onClick={() => { void mudarStatus(propEdit, 'enviada'); setNovo(false) }} style={btnSec}>Enviar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => compartilhar(propEdit)} style={btnSec}>WhatsApp</button>}
                 {propEdit.status === 'enviada' && !propEdit.aceite_em && (
@@ -907,6 +930,54 @@ export default function PropostasPage() {
                 <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>R$/hora = valor do item ÷ horas estimadas. Itens sem horas não entram na média.</div>
               </div>
             )}
+
+            {/* tela 4 · req ff96f033 (quote-to-cash) · ORÇADO × REALIZADO — só leitura.
+                Orçado = valor final e horas estimadas da proposta; Realizado = horas apontadas e custo real
+                dos jobs ligados a esta proposta (agency_jobs.proposta_id → fn_pm_job_custos). */}
+            {editId && realizado && (() => {
+              const margem = valorFinal - realizado.custo
+              const margemPct = valorFinal > 0 ? Math.round((margem / valorFinal) * 100) : null
+              return (
+                <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', marginTop: 12 }}>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>Orçado × Realizado<AjudaCampo chave="pm.propostas.orcado_realizado" /></span>
+                  </div>
+                  {realizado.nJobs === 0 ? (
+                    <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+                      Orçado: <strong style={{ color: ESPRESSO }}>{brl(valorFinal)}</strong>
+                      {matriz.totalHoras > 0 && <> · <strong style={{ color: ESPRESSO }}>{matriz.totalHoras.toLocaleString('pt-BR')} h</strong> estimadas</>}.
+                      <div style={{ marginTop: 4 }}>Nenhum job ligado a esta proposta ainda — o realizado aparece quando um job herdar desta proposta.</div>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: '2px 12px', alignItems: 'center' }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }} />
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Orçado</div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textAlign: 'right' }}>Realizado</div>
+
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO }}>Valor / custo</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(valorFinal)}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{brl(realizado.custo)}</div>
+
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO }}>Horas</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{matriz.totalHoras > 0 ? `${matriz.totalHoras.toLocaleString('pt-BR')} h` : '—'}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESPRESSO, textAlign: 'right' }}>{realizado.horas.toLocaleString('pt-BR')} h</div>
+
+                        <div style={{ gridColumn: '1 / -1', height: 1, background: BORDA, margin: '4px 0' }} />
+                        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: ESPRESSO }}>Margem realizada</div>
+                        <div style={{ gridColumn: '2 / -1', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: margem >= 0 ? GREEN : RED, textAlign: 'right' }}>
+                          {brl(margem)}{margemPct != null && ` (${margemPct}%)`}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 6 }}>
+                        Realizado de {realizado.nJobs.toLocaleString('pt-BR')} job(s) ligado(s). Margem = valor orçado − custo realizado.
+                        {realizado.nSemCusto > 0 && ` ${realizado.nSemCusto} job(s) ainda sem custo lançado não entram no custo realizado.`}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* PM-1 PR-D · seletor múltiplo do catálogo (checkbox + busca + agrupado por modelo_preco) */}
             {catOpen && (() => {
