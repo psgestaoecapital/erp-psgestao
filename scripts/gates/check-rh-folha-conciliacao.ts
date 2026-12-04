@@ -18,7 +18,9 @@ function recibo(mat: string, vencimentos: number, nome = `FUNC ${mat}`): ReciboF
     base_inss: null, base_fgts: null, base_irrf: null, fgts_mes: null, verbas: [],
   }
 }
-const lp = (matricula: string, remuneracao: number, nome?: string): LinhaPlanilha => ({ matricula, remuneracao, nome })
+function lp(matricula: string, remuneracao: number, nome?: string): LinhaPlanilha {
+  return { matricula, remuneracao, nome: nome ?? null }
+}
 
 // 1) Casa por matrícula e mostra o delta (planilha − PDF), sem acertar.
 {
