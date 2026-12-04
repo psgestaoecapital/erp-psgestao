@@ -803,6 +803,7 @@ function Inner() {
           codigoServicoMunicipio={INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL}
           codigoLC116={INTERMEDIACAO_CODIGO_LC116}
           servicoId={servicoIntermId}
+          preSelecionarServico
           tomadorTipo={venda?.banco_nome ? 'cnpj' : undefined}
           tomadorNome={tomadorBanco?.nome ?? venda?.banco_nome ?? undefined}
           tomadorDocumento={tomadorBanco?.documento ?? undefined}

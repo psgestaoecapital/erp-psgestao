@@ -7,9 +7,15 @@ import { ChevronDown, ChevronRight, Sparkles, type LucideIcon } from 'lucide-rea
 import * as LucideIcons from 'lucide-react'
 import { useAreasVisiveis, type AreaVisivel } from '@/hooks/useAreasVisiveis'
 import { supabase } from '@/lib/supabase'
+import {
+  lerAreaDaAba,
+  lerUltimaAreaEscolhida,
+  gravarAreaDaAba,
+  limparAreaDaAba,
+  resolverAreaAtiva,
+} from '@/lib/menu/area-ativa'
 
 // FIX-NAV-COMMERCE-EM-GE-v1 · seletor-areas-lista-unica-v1
-const AREA_STORAGE_KEY = 'ps_area_sel'
 
 function resolveSelectedCompanyId(): string | null {
   if (typeof window === 'undefined') return null
@@ -36,16 +42,6 @@ function detectarAreaAtivaPorPath(areas: AreaVisivel[], pathname: string): AreaV
 function detectarAreaPorSlug(areas: AreaVisivel[], slug: string | null): AreaVisivel | null {
   if (!slug || areas.length === 0) return null
   return areas.find((a) => a.area_slug === slug) ?? null
-}
-
-function lerAreaPersistida(): string | null {
-  if (typeof window === 'undefined') return null
-  try { return localStorage.getItem(AREA_STORAGE_KEY) } catch { return null }
-}
-
-function persistirArea(slug: string) {
-  if (typeof window === 'undefined') return
-  try { localStorage.setItem(AREA_STORAGE_KEY, slug) } catch { /* noop */ }
 }
 
 function resolveIcon(nome: string | null | undefined): LucideIcon {
@@ -121,6 +117,7 @@ function AreaSwitcherInner() {
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [companyNome, setCompanyNome] = useState<string | null>(null)
   const [areaPersistida, setAreaPersistida] = useState<string | null>(null)
+  const [ultimaEscolha, setUltimaEscolha] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const pathname = usePathname() || ''
   const searchParams = useSearchParams()
@@ -155,7 +152,8 @@ function AreaSwitcherInner() {
       if (alive) setCompanyId((prev) => (prev === unica ? prev : unica))
     }
 
-    setAreaPersistida(lerAreaPersistida())
+    setAreaPersistida(lerAreaDaAba())
+    setUltimaEscolha(lerUltimaAreaEscolhida())
     resolver()
     const interval = setInterval(resolver, 800)
     return () => { alive = false; clearInterval(interval) }
@@ -184,33 +182,36 @@ function AreaSwitcherInner() {
   const { areas, loading, error, reload } = useAreasVisiveis(companyId)
 
   const areaAtiva: AreaVisivel | null = useMemo(() => {
-    // Cascata alinhada ao useSidebarModulos: query > persistida (escolha
-    // explicita) > path > primeira disponivel. Persistida ganha de path pra
-    // a escolha do usuario no switcher nao ser revertida pelo auto-sync
-    // abaixo quando a navegacao Link nao atualiza o pathname (ex.: rota
-    // /dashboard/<area> sem page.tsx; ou empresa multi-area presa no path GE).
-    return (
-      detectarAreaPorSlug(areas, queryArea) ??
-      detectarAreaPorSlug(areas, areaPersistida) ??
-      detectarAreaAtivaPorPath(areas, pathname) ??
-      areas[0] ??
-      null
-    )
-  }, [areas, queryArea, pathname, areaPersistida])
+    // Cascata alinhada ao useSidebarModulos (URL manda): ?area= > rota > escolha DESTA aba
+    // (sessionStorage) > ultima escolha salva (localStorage) > primeira disponivel. A rota vem
+    // ACIMA da persistida para que abrir/F5/abrir-em-nova-aba uma tela de um modulo abra naquele
+    // modulo. A escolha pelo switcher continua refletindo no 1o clique via ?area= (queryArea), e
+    // e persistida por ABA — a troca numa aba nao mexe na outra.
+    const slug = resolverAreaAtiva({
+      queryArea,
+      areaDoPath: detectarAreaAtivaPorPath(areas, pathname)?.area_slug ?? null,
+      areaDaAba: detectarAreaPorSlug(areas, areaPersistida)?.area_slug ?? null,
+      ultimaEscolha: detectarAreaPorSlug(areas, ultimaEscolha)?.area_slug ?? null,
+      fallback: areas[0]?.area_slug ?? null,
+    })
+    return detectarAreaPorSlug(areas, slug) ?? areas[0] ?? null
+  }, [areas, queryArea, pathname, areaPersistida, ultimaEscolha])
 
   // limpa slug orfao no localStorage quando o usuario nao tem mais a area
   useEffect(() => {
     if (!areas.length || !areaPersistida) return
     if (!areas.some((a) => a.area_slug === areaPersistida)) {
-      try { localStorage.removeItem(AREA_STORAGE_KEY) } catch { /* noop */ }
+      limparAreaDaAba()
       setAreaPersistida(null)
+      setUltimaEscolha(null)
     }
   }, [areas, areaPersistida])
 
   useEffect(() => {
     if (areaAtiva && areaAtiva.area_slug && areaAtiva.area_slug !== areaPersistida) {
-      persistirArea(areaAtiva.area_slug)
+      gravarAreaDaAba(areaAtiva.area_slug)
       setAreaPersistida(areaAtiva.area_slug)
+      setUltimaEscolha(areaAtiva.area_slug)
     }
   }, [areaAtiva, areaPersistida])
 
@@ -341,8 +342,9 @@ function AreaSwitcherInner() {
                             area={area}
                             grupo={g}
                             onClick={() => {
-                              persistirArea(area.area_slug)
+                              gravarAreaDaAba(area.area_slug)
                               setAreaPersistida(area.area_slug)
+                              setUltimaEscolha(area.area_slug)
                               setOpen(false)
                             }}
                           />
@@ -408,8 +410,9 @@ function AreaSwitcherInner() {
                                       area={area}
                                       grupo={g}
                                       onClick={() => {
-                                        persistirArea(area.area_slug)
+                                        gravarAreaDaAba(area.area_slug)
                                         setAreaPersistida(area.area_slug)
+                                        setUltimaEscolha(area.area_slug)
                                         setOpen(false)
                                       }}
                                     />
