@@ -18,14 +18,16 @@ import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import {
   Plus, Search, ShoppingCart, BarChart3,
   X, Info, Send, CheckCircle2, ArrowRight,
   AlertTriangle, Undo2,
-  Columns3, Lock,
+  Columns3, Lock, Pencil,
 } from 'lucide-react'
 import OrcamentoItensEditor, { type EditorItem } from '@/components/comum/OrcamentoItensEditor'
 import BlocoObraFiscal, { type ObraFiscalState, obraFiscalStateInicial, resolverObraFiscal } from '@/components/comum/BlocoObraFiscal'
+import { obraPreenchidaDoOrcamento, OBRA_PREENCHIDA_SELECT, type OrcamentoObra, type ObraSalva } from '@/lib/fiscal/obraPreenchida'
 import ParcelasEditor from '@/components/comum/ParcelasEditor'
 import MedicoesNFSeCard, { type MedicaoEscolhida } from '@/components/comum/MedicoesNFSeCard'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
@@ -126,6 +128,13 @@ type Orcamento = {
   observacoes: string | null
   observacoes_internas: string | null
   created_at: string | null
+  obra_id?: string | null
+  obra_cno?: string | null
+  obra_logradouro?: string | null
+  obra_numero?: string | null
+  obra_bairro?: string | null
+  obra_cidade?: string | null
+  obra_uf?: string | null
 }
 
 type Pedido = {
@@ -192,6 +201,21 @@ const fmtBRL = (v: number | null | undefined) =>
 const fmtDate = (d: string | null | undefined) =>
   d ? new Date(d + (d.length === 10 ? 'T00:00:00' : '')).toLocaleDateString('pt-BR') : '—'
 
+// PDCA GE (tarefa 26111304) · "listas só com o que é da empresa" (RD-98 p1).
+// Os specs e2e de aceitação deixaram milhares de orçamentos/pedidos de TESTE na DEMO que
+// soterram o kanban/lista OTC. erp_pedidos não tem soft-delete, então o leftover é escondido
+// da LISTAGEM por marcador de cliente — cliente real nunca tem esses nomes. Dois coortes vistos
+// no dado (DEMO Comércio GE, RD-38 15/11: 968 de teste × 10 reais ORC-2026-0001..0010):
+//   · "Cliente Aceitação N"                                   (orçamentos têm deleted_at, já saem pela purga #5098)
+//   · "CLIENTE 263 <cpf>-MV…" / "Cliente Orc 264 <cpf>-mv…"   (coorte 26x, cancelados, ainda sem purga)
+// O regex casa só "cliente[ orc] 26<díg> " (nº + espaço) — não pega "Cliente Demo"/"Comércio Demo"
+// nem um cliente real tipo "Cliente 26 de Março" (precisa do 3º dígito colado ao 26).
+const RE_CLIENTE_TESTE_26X = /^cliente( orc)? 26\d\s/
+const semClienteDeTeste = (nome: string | null): boolean => {
+  const n = (nome ?? '').toLowerCase()
+  return !n.startsWith('cliente aceita') && !RE_CLIENTE_TESTE_26X.test(n)
+}
+
 export default function OTCPage() {
   return (
     <Suspense fallback={<div style={{ padding: 40, textAlign: 'center', color: C.espressoM }}>Carregando…</div>}>
@@ -257,17 +281,24 @@ function OTCPageInner() {
       setLoading(true)
       setErro('')
       const [orc, ped] = await Promise.all([
-        supabase.from('erp_orcamentos').select('*').eq('company_id', expected).order('created_at', { ascending: false }).limit(200),
-        supabase.from('erp_pedidos').select('*').eq('company_id', expected).order('created_at', { ascending: false }).limit(200),
+        // Dois filtros contra o lixo de e2e na DEMO (26111304), no SERVIDOR p/ o limit(200) recair em docs reais:
+        // 1) .is(deleted_at,null): a RLS de erp_orcamentos não filtra soft-delete → sem isto o kanban mostrava
+        //    os orçamentos de teste que a purga #5098 soft-deleta (status intacto).
+        // 2) .or(cliente_nome null OU não casa marcador de teste): esconde o leftover ainda-não-drenado
+        //    (os reais ficam fora do top-200 por created_at, soterrados pelo flood). NULL-safe (cliente real pode ser null).
+        //    São dois coortes (ver semClienteDeTeste): "Cliente Aceita*" e o 26x ("CLIENTE 26_ *"/"Cliente Orc 26_ *").
+        //    Cada .or() soma com AND; "26_ *" (nº+char+espaço) não pega "Cliente 26 de Março" nem os reais "Cliente/Comércio Demo".
+        supabase.from('erp_orcamentos').select('*').eq('company_id', expected).is('deleted_at', null).or('cliente_nome.is.null,cliente_nome.not.ilike.Cliente Aceita*').or('cliente_nome.is.null,cliente_nome.not.ilike.CLIENTE 26_ *').or('cliente_nome.is.null,cliente_nome.not.ilike.Cliente Orc 26_ *').order('created_at', { ascending: false }).limit(200),
+        supabase.from('erp_pedidos').select('*').eq('company_id', expected).or('cliente_nome.is.null,cliente_nome.not.ilike.Cliente Aceita*').or('cliente_nome.is.null,cliente_nome.not.ilike.CLIENTE 26_ *').or('cliente_nome.is.null,cliente_nome.not.ilike.Cliente Orc 26_ *').order('created_at', { ascending: false }).limit(200),
       ])
       if (!alive) return
       // Runtime guard: descarta qualquer linha com company_id divergente
       // (defense-in-depth contra falha em .eq / RPC / RLS).
-      const orcSafe = ((orc.data ?? []) as Orcamento[]).filter((o) => o.company_id === expected)
-      const pedSafe = ((ped.data ?? []) as Pedido[]).filter((p) => p.company_id === expected)
-      if (orc.error) setErro('Falha ao carregar orcamentos: ' + orc.error.message)
+      const orcSafe = ((orc.data ?? []) as Orcamento[]).filter((o) => o.company_id === expected && semClienteDeTeste(o.cliente_nome))
+      const pedSafe = ((ped.data ?? []) as Pedido[]).filter((p) => p.company_id === expected && semClienteDeTeste(p.cliente_nome))
+      if (orc.error) setErro(erroAmigavel(orc.error, 'Não foi possível carregar os orçamentos. Tente de novo.'))
       else setOrcamentos(orcSafe)
-      if (ped.error) setErro('Falha ao carregar pedidos: ' + ped.error.message)
+      if (ped.error) setErro(erroAmigavel(ped.error, 'Não foi possível carregar os pedidos. Tente de novo.'))
       else setPedidos(pedSafe)
       setLoading(false)
     }
@@ -356,9 +387,10 @@ function OTCPageInner() {
       }
       const { data: fat, error: errFat } = await supabase.rpc('fn_faturar', { p_pedido_id: pedidoId })
       if (errFat) throw new Error(errFat.message)
-      const r = fat as { ok?: boolean; erro?: string } | null
+      const r = fat as { ok?: boolean; erro?: string; avisos?: Array<{ produto?: string | null }> } | null
       if (r && r.ok === false) throw new Error(r.erro ?? 'Falha ao faturar')
-      flash(confirmFatura.tipo === 'orcamento' ? 'Orçamento convertido e faturado!' : 'Pedido faturado!')
+      const nAvisos = Array.isArray(r?.avisos) ? r!.avisos.length : 0 // #8453
+      flash((confirmFatura.tipo === 'orcamento' ? 'Orçamento convertido e faturado!' : 'Pedido faturado!') + (nAvisos > 0 ? ` ⚠️ ${nAvisos} item(ns) com estoque negativo — regularize a entrada.` : ''))
       setConfirmFatura(null)
       await carregar()
     } catch (e) {
@@ -414,7 +446,7 @@ function OTCPageInner() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <ShoppingCart size={26} style={{ color: C.gold }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>OTC — Order-to-Cash</h1>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Vendas — do orçamento ao faturamento</h1>
             <p style={{ margin: 0, fontSize: 12, color: C.espressoM }}>Orçamento → Pedido → Faturamento</p>
           </div>
         </div>
@@ -447,7 +479,7 @@ function OTCPageInner() {
       {selInfo.tipo !== 'empresa' && companyIds.length > 0 && (
         <div style={{ marginBottom: 12, padding: '10px 14px', background: C.amberBg, border: `1px solid ${C.amber}55`, borderRadius: 8, color: C.amber, fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Info size={14} />
-          <span>Selecione uma empresa específica no menu superior. OTC é operacional por empresa — não exibe dados consolidados.</span>
+          <span>Selecione uma empresa específica no menu superior. Esta tela é operacional por empresa — não exibe dados consolidados.</span>
         </div>
       )}
 
@@ -461,7 +493,7 @@ function OTCPageInner() {
       ) : companyIds.length === 0 ? (
         <EmptyState titulo="Nenhuma empresa disponível" texto="Você ainda não tem empresas vinculadas. Peça ao administrador para te vincular ou selecione uma no menu superior." />
       ) : !companyIdUnico ? (
-        <EmptyState titulo="Selecione uma empresa" texto="OTC é operacional por empresa. Escolha uma empresa específica no menu superior para ver orçamentos e pedidos." />
+        <EmptyState titulo="Selecione uma empresa" texto="Esta tela é operacional por empresa. Escolha uma empresa específica no menu superior para ver orçamentos e pedidos." />
       ) : tab === 'visao' ? (
         <VisaoGeralKPIs kpis={kpis} />
       ) : (
@@ -483,6 +515,8 @@ function OTCPageInner() {
           orc={orcSel}
           itens={orcItens}
           onClose={() => setOrcSel(null)}
+          onObraSalva={(patch) => { setOrcSel((o) => (o ? { ...o, ...patch } : o)); setOrcamentos((l) => l.map((x) => (x.id === orcSel.id ? { ...x, ...patch } : x))) }}
+          flash={flash}
           onEnviar={() => enviarOrcamento(orcSel.id)}
           onAprovar={() => aprovarOrcamento(orcSel.id)}
           // PEDIDO 2 · um caminho: card, arrastar e drawer passam TODOS pela mesma confirmação →
@@ -631,6 +665,11 @@ function KanbanBoard({
   const [dropCol, setDropCol] = useState<'ped' | 'fat' | 'orc' | null>(null)
   const [busca, setBusca] = useState('')
   const q = busca.trim().toLowerCase()
+  // Coluna não enche a tela com centenas de cards (usabilidade): mostra os primeiros
+  // e oferece "ver todos". Reseta ao buscar (a busca já reduz a lista).
+  const LIMITE_COL = 50
+  const [verTudo, setVerTudo] = useState<Record<'orc' | 'ped' | 'fat', boolean>>({ orc: false, ped: false, fat: false })
+  useEffect(() => { setVerTudo({ orc: false, ped: false, fat: false }) }, [q])
 
   // Busca migrada da aba removida (nada se perde): filtra por número ou cliente.
   const colOrc = useMemo(
@@ -699,14 +738,30 @@ function KanbanBoard({
     </div>
   )
 
+  // Limita quantos cards a coluna renderiza; rodapé "ver todos" expande.
+  function limitar<T>(key: 'orc' | 'ped' | 'fat', col: T[]): T[] {
+    return verTudo[key] ? col : col.slice(0, LIMITE_COL)
+  }
+  function maisFooter(key: 'orc' | 'ped' | 'fat', total: number, cor: string) {
+    const restantes = total - LIMITE_COL
+    if (verTudo[key] || restantes <= 0) return null
+    return (
+      <button type="button" onClick={() => setVerTudo((s) => ({ ...s, [key]: true }))}
+        style={{ marginTop: 2, background: C.white, color: cor, border: `1px dashed ${cor}`, borderRadius: 8, padding: '7px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>
+        +{restantes} {restantes === 1 ? 'restante' : 'restantes'} · ver todos
+      </button>
+    )
+  }
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: '1 1 240px', minWidth: 180, maxWidth: 360 }}>
+        <div data-ajuda="otc.busca" style={{ position: 'relative', flex: '1 1 240px', minWidth: 180, maxWidth: 360 }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: C.espressoL }} />
           <input type="text" placeholder="Buscar por número ou cliente…" value={busca} onChange={(e) => setBusca(e.target.value)}
             style={{ width: '100%', padding: '8px 10px 8px 32px', border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, background: C.white, color: C.espresso, outline: 'none' }} />
         </div>
+        <AjudaCampo chave="otc.busca" rota="/dashboard/commerce/otc" />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, color: C.espressoM }}>
         <Info size={13} />
@@ -732,7 +787,7 @@ function KanbanBoard({
                 Soltar para voltar a orçamento
               </div>
             )}
-            {colOrc.length === 0 && dropCol !== 'orc' ? <KanbanVazio texto="Nenhum orçamento em aberto." /> : colOrc.map(cardOrc)}
+            {colOrc.length === 0 && dropCol !== 'orc' ? <KanbanVazio texto="Nenhum orçamento em aberto." /> : <>{limitar('orc', colOrc).map(cardOrc)}{maisFooter('orc', colOrc.length, C.gold)}</>}
           </KanbanColuna>
         </div>
 
@@ -754,7 +809,7 @@ function KanbanBoard({
                 Soltar para converter em pedido
               </div>
             )}
-            {colPed.length === 0 && dropCol !== 'ped' ? <KanbanVazio texto="Nenhum pedido em aberto. Arraste um orçamento para cá." /> : colPed.map(cardPed)}
+            {colPed.length === 0 && dropCol !== 'ped' ? <KanbanVazio texto="Nenhum pedido em aberto. Arraste um orçamento para cá." /> : <>{limitar('ped', colPed).map(cardPed)}{maisFooter('ped', colPed.length, C.blue)}</>}
           </KanbanColuna>
         </div>
 
@@ -778,7 +833,7 @@ function KanbanBoard({
                 Soltar para faturar
               </div>
             )}
-            {colFat.length === 0 && dropCol !== 'fat' ? <KanbanVazio texto="Nada faturado ainda. Arraste um pedido (ou orçamento) para cá." /> : colFat.map((p) => (
+            {colFat.length === 0 && dropCol !== 'fat' ? <KanbanVazio texto="Nada faturado ainda. Arraste um pedido (ou orçamento) para cá." /> : <>{limitar('fat', colFat).map((p) => (
               <div key={p.id} onClick={() => onAbrirPed(p)}
                 style={{ cursor: 'pointer', background: C.white, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.purple}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <KanbanCardTopo numero={p.numero} status={p.status} mapa={STATUS_PED} />
@@ -788,7 +843,7 @@ function KanbanBoard({
                   <strong style={{ color: C.purple }}>{fmtBRL(p.total)}</strong>
                 </div>
               </div>
-            ))}
+            ))}{maisFooter('fat', colFat.length, C.purple)}</>}
           </KanbanColuna>
         </div>
       </div>
@@ -986,7 +1041,7 @@ function ModalCancelarOrcamento({ orc, onClose, onDone, flash }: {
       .insert({ company_id: orc.company_id, nome, ativo: true, exige_descricao: false })
       .select('id').single()
     setSalvando(false)
-    if (error) { setErro(error.message); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível salvar o motivo.')); return }
     setNovoAberto(false); setNovoNome('')
     await carregarMotivos((data as { id: string }).id)
   }
@@ -999,7 +1054,7 @@ function ModalCancelarOrcamento({ orc, onClose, onDone, flash }: {
       p_orcamento_id: orc.id, p_motivo_perda_id: motivoId, p_motivo_texto: texto.trim() || null,
     })
     setSalvando(false)
-    if (error) { setErro(error.message); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível cancelar o orçamento.')); return }
     const r = data as { ok?: boolean; erro?: string } | null
     if (!r?.ok) { setErro(r?.erro ?? 'Não foi possível cancelar'); return }
     flash('Orçamento cancelado (perda registrada).')
@@ -1022,7 +1077,7 @@ function ModalCancelarOrcamento({ orc, onClose, onDone, flash }: {
           ) : (
             <>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600 }}>Motivo da perda</span>
+                <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>Motivo da perda<AjudaCampo chave="otc.perda.motivo" rota="/dashboard/commerce/otc" /></span>
                 <select value={motivoId} onChange={(e) => setMotivoId(e.target.value)}
                   style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, background: C.white, color: C.espresso }}>
                   <option value="">{motivos.length === 0 ? 'Nenhum motivo cadastrado' : 'Selecione…'}</option>
@@ -1038,7 +1093,7 @@ function ModalCancelarOrcamento({ orc, onClose, onDone, flash }: {
               ) : (
                 <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', background: C.cream, borderRadius: 8, padding: 8 }}>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
-                    <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600 }}>Novo motivo</span>
+                    <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>Novo motivo<AjudaCampo chave="otc.perda.novo_motivo" rota="/dashboard/commerce/otc" /></span>
                     <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Ex.: Preço, Prazo, Concorrência…"
                       style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, background: C.white, color: C.espresso }} />
                   </label>
@@ -1048,7 +1103,7 @@ function ModalCancelarOrcamento({ orc, onClose, onDone, flash }: {
               )}
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600 }}>Descrição {exigeTexto ? '(obrigatória)' : '(opcional)'}</span>
+                <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>Descrição {exigeTexto ? '(obrigatória)' : '(opcional)'}<AjudaCampo chave="otc.perda.descricao" rota="/dashboard/commerce/otc" /></span>
                 <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={2} placeholder="O que aconteceu?"
                   style={{ padding: '8px 10px', borderRadius: 8, border: `1px solid ${C.border}`, fontSize: 13, background: C.white, color: C.espresso, resize: 'vertical' }} />
               </label>
@@ -1115,8 +1170,78 @@ function KpiCard({ label, valor, sub, accent }: { label: string; valor: string; 
   )
 }
 
-function DrawerOrcamento({ orc, itens, onClose, onEnviar, onAprovar, onConverter, onCancelar }: {
+// #3862/#3863 etapa 1 · editar a obra do orçamento JÁ SALVO (antes só dava para informar ao criar).
+// Mesmo componente único BlocoObraFiscal; grava no próprio orçamento (obra_* congelados + obra_id) e a
+// NFS-e de obra abre pré-preenchida com isso. Só aparece em orçamento aberto e de serviço de obra (E0370).
+function CardObraOrcamento({ orc, onSalva, flash }: {
+  orc: Orcamento; onSalva: (patch: Record<string, unknown>) => void; flash: (m: string) => void;
+}) {
+  const [exige, setExige] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [salvando, setSalvando] = useState(false)
+  const [st, setSt] = useState<ObraFiscalState>(obraFiscalStateInicial)
+  const o = orc as unknown as OrcamentoObra
+  const resumo = [o.obra_logradouro, o.obra_numero, o.obra_bairro, o.obra_cidade, o.obra_uf].filter(Boolean).join(', ')
+
+  useEffect(() => {
+    let cancel = false
+    supabase.rpc('fn_orcamento_exige_obra', { p_orcamento_id: orc.id })
+      .then(({ data }) => { if (!cancel) setExige(data === true) })
+    return () => { cancel = true }
+  }, [orc.id])
+
+  async function abrir() {
+    let salva: ObraSalva | null = null
+    if (o.obra_id) {
+      const { data } = await supabase.from('projetos_obras').select(OBRA_PREENCHIDA_SELECT).eq('id', o.obra_id).maybeSingle()
+      salva = (data as ObraSalva | null) ?? null
+    }
+    const p = obraPreenchidaDoOrcamento(o, salva)
+    setSt(p ? { ...obraFiscalStateInicial, modo: p.modo, obraSel: p.obraSel, obraCno: p.obraCno,
+      obraEnd: p.obraEnd ?? obraFiscalStateInicial.obraEnd } : obraFiscalStateInicial)
+    setEditando(true)
+  }
+
+  async function salvar() {
+    setSalvando(true)
+    const r = await resolverObraFiscal(st, { companyId: orc.company_id, clienteId: orc.cliente_id, clienteNome: orc.cliente_nome })
+    if (!r.ok) { flash(r.erro); setSalvando(false); return }
+    const { error } = await supabase.from('erp_orcamentos').update(r.obra as unknown as Record<string, unknown>).eq('id', orc.id)
+    setSalvando(false)
+    if (error) { flash('Erro ao salvar a obra: ' + error.message); return }
+    onSalva(r.obra as unknown as Record<string, unknown>)
+    setEditando(false)
+    flash('Dados da obra salvos no orçamento.')
+  }
+
+  if (!exige) return null
+  return (
+    <Card titulo="Dados da obra (nota fiscal)">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+        <span style={{ fontSize: 11, color: C.espressoM }}>Endereço da obra usado na NFS-e</span>
+        <AjudaCampo chave="otc.orcamento.dados_obra" rota="/dashboard/commerce/otc" />
+      </div>
+      {!editando ? (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: resumo ? C.espresso : C.espressoM }}>{resumo || 'Obra ainda não informada.'}</span>
+          <button onClick={abrir} style={btnSec}>{resumo ? 'Editar obra' : 'Informar obra'}</button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <BlocoObraFiscal companyId={orc.company_id} value={st} onChange={setSt} />
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button onClick={() => setEditando(false)} style={btnSec} disabled={salvando}>Cancelar</button>
+            <button onClick={salvar} style={btnPri} disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar obra'}</button>
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function DrawerOrcamento({ orc, itens, onClose, onObraSalva, flash, onEnviar, onAprovar, onConverter, onCancelar }: {
   orc: Orcamento; itens: OrcamentoItem[]; onClose: () => void;
+  onObraSalva: (patch: Record<string, unknown>) => void; flash: (m: string) => void;
   onEnviar: () => void; onAprovar: () => void; onConverter: () => void; onCancelar: () => void;
 }) {
   const canEnviar = orc.status === 'rascunho'
@@ -1125,6 +1250,10 @@ function DrawerOrcamento({ orc, itens, onClose, onEnviar, onAprovar, onConverter
   const canConverter = ['rascunho', 'enviado', 'visualizado', 'aprovado'].includes(orc.status) && !orc.pedido_id
   // #728 · cancelar (perda) só enquanto o orçamento está aberto e não virou pedido
   const canCancelar = ['rascunho', 'enviado', 'visualizado', 'aprovado'].includes(orc.status) && !orc.pedido_id
+  // #3863 · EDITAR o orçamento já salvo (itens, valores, observações). Reusa o editor dedicado
+  // (/dashboard/orcamentos), que já existe e grava por fn_orcamento_editar com guarda real no backend
+  // (fn_orcamento_pode_editar). Mesma régua de status editável do banco: antes da aprovação/conversão.
+  const canEditar = ['rascunho', 'revisao', 'enviado', 'visualizado'].includes(orc.status) && !orc.pedido_id
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 90, display: 'flex', justifyContent: 'flex-end' }}>
@@ -1176,6 +1305,8 @@ function DrawerOrcamento({ orc, itens, onClose, onEnviar, onAprovar, onConverter
             )}
           </Card>
 
+          {canCancelar && <CardObraOrcamento orc={orc} onSalva={onObraSalva} flash={flash} />}
+
           {/* Totais */}
           <Card titulo="Totais">
             <Row label="Subtotal" value={fmtBRL(orc.subtotal)} />
@@ -1198,6 +1329,13 @@ function DrawerOrcamento({ orc, itens, onClose, onEnviar, onAprovar, onConverter
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
             {canCancelar && (
               <button onClick={onCancelar} style={{ ...btnSec, color: C.red, borderColor: C.red, marginRight: 'auto' }}><X size={14} /> Cancelar (perda)</button>
+            )}
+            {canEditar && (
+              <button
+                onClick={() => { window.location.href = `/dashboard/orcamentos?id=${orc.id}` }}
+                style={btnSec}
+                title="Editar itens, valores e observações deste orçamento"
+              ><Pencil size={14} /> Editar</button>
             )}
             {canEnviar && (
               <button onClick={onEnviar} style={btnSec}><Send size={14} /> Marcar enviado</button>
@@ -1224,7 +1362,7 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
   // FEAT-OS-ONDA3A-FATURAMENTO-v1 · status local pra refletir faturamento sem reload
   const [statusLocal, setStatusLocal] = useState(ped.status)
   const [faturando, setFaturando] = useState(false)
-  const [faturaResult, setFaturaResult] = useState<{ ok: boolean; cmv?: number; qtd_movimentos_estoque?: number; qtd_titulos_receber?: number; numero?: string | null; erro?: string } | null>(null)
+  const [faturaResult, setFaturaResult] = useState<{ ok: boolean; cmv?: number; qtd_movimentos_estoque?: number; qtd_titulos_receber?: number; numero?: string | null; erro?: string; avisos?: Array<{ produto?: string | null; saldo_depois?: number }> } | null>(null)
   // FEAT-OS-ONDA3B-NFSE-FRONT-v1 · dados pra emitir NFS-e do pedido faturado
   const [nfseDados, setNfseDados] = useState<NfsePedidoDados | null>(null)
   const [nfseModalAberto, setNfseModalAberto] = useState(false)
@@ -1406,6 +1544,16 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
                   ))}
                 </tbody>
               </table>
+            )}
+            {/* #3863 · EDITAR os itens do pedido já salvo. Reusa o editor dedicado (/dashboard/pedidos →
+                "Editar Itens"), que grava por fn_pedido_editar_itens com guarda real no backend
+                (fn_pedido_pode_editar bloqueia pedido faturado/cancelado). */}
+            {statusLocal !== 'cancelado' && !ped.nf_emitida && (
+              <button
+                onClick={() => { window.location.href = `/dashboard/pedidos?abrir=${ped.id}` }}
+                style={{ ...btnSec, marginTop: 10 }}
+                title="Editar os itens deste pedido (quantidades, preços)"
+              ><Pencil size={14} /> Editar itens</button>
             )}
           </Card>
 
@@ -1613,6 +1761,17 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
                     CRIOU <strong>{faturaResult.qtd_titulos_receber}</strong> título(s) a receber<br />
                     BAIXOU <strong>{faturaResult.qtd_movimentos_estoque}</strong> item(ns) do estoque<br />
                     CMV: <strong>{fmtBRL(faturaResult.cmv)}</strong>
+                  </div>
+                )}
+                {/* #8453 · modo "avisar": lista os itens que ficaram com estoque negativo */}
+                {faturaResult?.ok && Array.isArray(faturaResult.avisos) && faturaResult.avisos.length > 0 && (
+                  <div data-testid="fatura-avisos-estoque" style={{ fontSize: 11.5, color: C.espresso, background: '#FFF8E7', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>
+                    ⚠️ Estoque ficou negativo após o faturamento — regularize a entrada:
+                    <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+                      {faturaResult.avisos.map((a, i) => (
+                        <li key={i}><strong>{a.produto ?? 'produto'}</strong>: saldo {a.saldo_depois}</li>
+                      ))}
+                    </ul>
                   </div>
                 )}
                 {/* #782 · gera o(s) boleto(s) das parcelas marcadas, aqui mesmo na tela de pedido */}
@@ -1919,7 +2078,7 @@ function ModalNovoOrcamento({ companyId, onClose, onCreated, flash }: {
 
         {step === 'cliente' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM }}>Buscar cliente *</label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM }}>Buscar cliente *</label><AjudaCampo chave="otc.novo.buscar_cliente" rota="/dashboard/commerce/otc" />
             <input
               autoFocus
               value={clienteBusca}
@@ -1996,7 +2155,7 @@ function ModalNovoOrcamento({ companyId, onClose, onCreated, flash }: {
               <BlocoObraFiscal companyId={companyId} value={obraFiscal} onChange={setObraFiscal} />
             )}
 
-            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM, marginTop: 8 }}>Observações ao cliente</label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM, marginTop: 8 }}>Observações ao cliente</label><AjudaCampo chave="otc.novo.observacoes" rota="/dashboard/commerce/otc" />
             <textarea value={observacoes} onChange={(e) => setObservacoes(e.target.value)} rows={2} placeholder="Opcional — texto que aparece no orçamento" style={{ ...inp, resize: 'vertical' }} />
 
             <div style={{ marginTop: 8, padding: 12, background: C.cream, borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

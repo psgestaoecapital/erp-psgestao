@@ -109,11 +109,20 @@ function statusFromRpc(s: string | null): SidebarStatus {
 // Labels amigaveis pra secoes que vem cruas da RPC (ex.: PM em 4 blocos).
 // Mantemos no front pra nao precisar de migration por cada apresentacao.
 const SECAO_LABEL_OVERRIDE: Record<string, string> = {
-  PM_COMERCIAL: '1 · Comercial & Entrada',
+  // P&M (CEO 29/11) — português correto: sem número, sem caixa alta, com acento. Estes códigos têm prefixo PM_
+  // (exclusivos da P&M), então o override pode ser global sem afetar outra vertical.
+  PM_COMERCIAL: 'Comercial',
   PM_BI: 'Inteligência BI',
-  PM_PRODUCAO: '2 · Produção & Controle',
-  PM_FINANCEIRO: '3 · Financeiro da Produção',
-  PM_INTELIGENCIA: '4 · Inteligência & IA',
+  PM_PRODUCAO: 'Produção',
+  PM_FINANCEIRO: 'Financeiro da produção',
+  PM_INTELIGENCIA: 'Inteligência',
+  PM_CONFIGURACAO: 'Configurações',
+  // PS CRM (vertical crm): subgrupo → seção do menu
+  CRM_PIPELINE: 'Vendas',
+  CRM_CADASTROS: 'Cadastros',
+  CRM_PROPOSTAS: 'Propostas',
+  CRM_RELATORIOS: 'Relatórios',
+  CRM_ADMIN: 'Configurar',
   // Wealth (consultoria de investimentos): 13 módulos em 4 seções (subgrupo → secao)
   WEALTH_CARTEIRA: '1 · Carteira & Clientes',
   WEALTH_COMPLIANCE: '2 · Onboarding & Compliance',
@@ -131,6 +140,51 @@ const SECAO_LABEL_OVERRIDE: Record<string, string> = {
   VISAO_EXECUTIVA: 'Visão Executiva',
   INTELIGENCIA_PROTECAO: 'Inteligência & Proteção',
   INTELIGENCIA_BI: 'Inteligência (BI)',
+  // Industrial — reorganização por áreas (Eng. Chefe, contexto 668e61ab): acentos que o código do subgrupo não traz.
+  INICIO: 'Início',
+  RECEPCAO_CURRAL: 'Recepção e curral',
+  PRODUCAO: 'Produção',
+  INSPECAO_SIF: 'Inspeção SIF',
+  TIPIFICACAO: 'Tipificação',
+  CAMARAS_ESTOQUE: 'Câmaras e estoque',
+  DESOSSA: 'Desossa · RPS',
+  MIUDOS: 'Miúdos · 5º quarto',
+  EXPEDICAO: 'Expedição',
+  COMERCIAL: 'Comercial',
+  QUALIDADE: 'Qualidade',
+  SEGURANCA_TRABALHO: 'Segurança do trabalho',
+  RECURSOS_HUMANOS: 'Recursos humanos',
+  UTILIDADES: 'Utilidades',
+  MANUTENCAO: 'Manutenção',
+  IND_FINANCEIRO: 'Financeiro',
+  AGROPECUARIA: 'Agropecuária',
+  RENDIMENTOS: 'Rendimentos',
+  EMBALAGENS: 'Embalagens',
+  PRODUTIVIDADE: 'Produtividade',
+  CRUZAMENTO: 'Indicadores de cruzamento',
+  ADMINISTRACAO: 'Administração',
+  // Hub de Projetos (auditoria CEO 20/11): as telas de execução da obra ganham seção própria no menu.
+  // A RPC manda a seção crua "PROJETOS_EXECUCAO" (REPLACE/UPPER do subgrupo) — o cliente lê "Execução da obra".
+  PROJETOS_EXECUCAO: 'Execução da obra',
+  // Gestão Empresarial — a seção vem crua "CONTRATOS_VENDAS" da RPC; o usuário lê "Contratos".
+  CONTRATOS_VENDAS: 'Contratos',
+  // Hub de Projetos (auditoria CEO 20/11): os subgrupos vinham crus ("PROJETOS RAIZ", "PROJETOS COMERCIAL"…)
+  // — nome técnico para o cliente. Trocamos por nomes de gente (RD-96, marca própria).
+  PROJETOS_RAIZ: 'Painel',
+  PROJETOS_COMERCIAL: 'Comercial',
+  PROJETOS_ENGENHARIA: 'Engenharia',
+  PROJETOS_OBRAS: 'Obras',
+  PROJETOS_CONFIGURACAO: 'Configurações',
+}
+
+// P&M (CEO 29/11) — seções CRUAS que vêm com código GENÉRICO, compartilhado com outras verticais
+// (CADASTROS, FINANCEIRO, NOTAS_FISCAIS, ANALISES). Por isso o override é ESCOPADO só à área 'pm' —
+// aplicado em rpcRowsToModulos apenas quando areaSlug === 'pm' — para não mexer no rótulo de outra área.
+const SECAO_LABEL_OVERRIDE_PM: Record<string, string> = {
+  ANALISES: 'Relatórios',
+  CADASTROS: 'Cadastros',
+  FINANCEIRO: 'Financeiro',
+  NOTAS_FISCAIS: 'Notas fiscais',
 }
 
 function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, labelOverride?: Record<string, string>): SidebarModuleNode[] {
@@ -141,7 +195,9 @@ function rpcRowsToModulos(rows: RpcRow[], isPS: boolean, areaSlug: string, label
   for (const r of rows) {
     const secaoKey = r.secao ?? 'outros'
     const labelRaw = r.secao_label ?? r.secao ?? 'Outros'
-    const label = SECAO_LABEL_OVERRIDE[secaoKey] ?? SECAO_LABEL_OVERRIDE[labelRaw] ?? labelRaw
+    // P&M: override escopado (códigos genéricos) tem precedência, só na área 'pm'.
+    const pmOverride = areaSlug === 'pm' ? (SECAO_LABEL_OVERRIDE_PM[secaoKey] ?? SECAO_LABEL_OVERRIDE_PM[labelRaw]) : undefined
+    const label = pmOverride ?? SECAO_LABEL_OVERRIDE[secaoKey] ?? SECAO_LABEL_OVERRIDE[labelRaw] ?? labelRaw
     if (!grupos.has(secaoKey)) {
       grupos.set(secaoKey, { label, items: [] })
     }
@@ -235,13 +291,14 @@ export function useSidebarModulos(): State {
   const [ramoOficina, setRamoOficina] = useState<Ramo | null>(null)
   useEffect(() => {
     let alive = true
-    if (!companyId) { setRamoOficina(null); return }
+    // só roda em rota da Oficina (o ramo só renomeia itens do menu da oficina); fora dela, não chama a RPC.
+    if (!companyId || !pathname.startsWith('/dashboard/oficina')) { setRamoOficina(null); return }
     void supabase.rpc('fn_oficina_ramo', { p_company_id: companyId }).then(({ data }) => {
       if (!alive) return
       setRamoOficina(typeof data === 'string' && RAMOS.includes(data as Ramo) ? (data as Ramo) : null)
     })
     return () => { alive = false }
-  }, [companyId])
+  }, [companyId, pathname])
 
   // surfacing-admin-owner · e CLIENT_OWNER ativo e NAO PS_ADMIN? (mesma regra do
   // checkAuth de /dashboard/admin: scoped = isOwner && !isSystemAdmin). Se sim,
@@ -249,6 +306,8 @@ export function useSidebarModulos(): State {
   const [ownerAtalho, setOwnerAtalho] = useState(false)
   // B.3 · dono da OFICINA (papel por empresa) ganha o atalho "Usuários da Oficina".
   const [oficinaDono, setOficinaDono] = useState(false)
+  // Comparativo (custo/margem): só dono, Master ou financeiro veem o item no menu (defesa real é no RPC/página).
+  const [podeVerCustoOficina, setPodeVerCustoOficina] = useState(false)
   // badge-so-ps · o badge de estado (Pronto/Parcial/Previsto) e dado interno da PS.
   // Cliente nunca ve. So a equipe PS (ehEquipePS: PS_ADMIN, PS_ADMIN_CVM, PS_SUPPORT) recebe o badge no menu.
   const [isPS, setIsPS] = useState(false)
@@ -288,6 +347,18 @@ export function useSidebarModulos(): State {
     })()
     return () => { alive = false }
   }, [companyId, userId])
+
+  // Comparativo (custo/margem) só aparece no menu para quem pode ver custo (dono/Master/financeiro).
+  // Conveniência de UI; a defesa real é no RPC e na própria página (fn_oficina_pode_ver_custo).
+  useEffect(() => {
+    if (!companyId) { setPodeVerCustoOficina(false); return }
+    let alive = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_oficina_pode_ver_custo', { p_company_id: companyId })
+      if (alive) setPodeVerCustoOficina(data === true)
+    })()
+    return () => { alive = false }
+  }, [companyId])
 
   // Resolve area atual (cascata: ?area= > persistida > path > primeira permitida > GE)
   const { areas } = useAreasVisiveis(companyId)
@@ -441,5 +512,11 @@ export function useSidebarModulos(): State {
     && !modulos.some((m) => m.href === '/dashboard/oficina/usuarios' || m.items?.some((s) => s.href === '/dashboard/oficina/usuarios'))) {
     modulos.push(OFICINA_USUARIOS_DONO_MODULO)
   }
-  return { modulos, loading: false, mode: 'rpc' }
+  // Comparativo da OS: esconde o item de quem não pode ver custo (defesa real é no RPC/página).
+  const modulosVisiveis = podeVerCustoOficina
+    ? modulos
+    : modulos
+        .filter((m) => m.id !== 'oficina_comparativo' && m.href !== '/dashboard/oficina/comparativo')
+        .map((m) => (m.items ? { ...m, items: m.items.filter((s) => s.href !== '/dashboard/oficina/comparativo') } : m))
+  return { modulos: modulosVisiveis, loading: false, mode: 'rpc' }
 }

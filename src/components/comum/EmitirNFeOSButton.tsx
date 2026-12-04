@@ -25,10 +25,15 @@ import { authFetch } from '@/lib/authFetch'
 import { carregarProducaoDisponivel } from '@/lib/fiscal/producaoDisponivel'
 import { NotaDaOSStatus, notaJaEmitida, useNotaDaOS } from '@/components/comum/NotaFiscalDaOS'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 
 type ItemEmitivel = {
   item_id: string; produto_id: string; descricao: string; quantidade: number
   preco_unitario: number; subtotal: number; ncm: string; cfop: string; unidade: string
+  desconto_rateado?: number // #7031 · parcela do desconto geral da OS rateada neste item
+  // #9726 · troca de item de faturamento (só modo baixar_estoque): item usado (origem) × item que vai na NF-e (faturamento)
+  produto_origem_id?: string; produto_faturamento_id?: string; faturado_como?: string | null
+  tipo_item_sped?: string; faturamento_bloqueado?: boolean
 }
 type Bloqueada = { descricao: string; subtotal?: number }
 type Dest = {
@@ -40,8 +45,11 @@ type Dest = {
 type Prep = {
   ok: boolean; motivo?: string; erro?: string; os_numero?: string | null
   valor_esperado?: number; valor_emitivel?: number; qtd_pecas?: number
+  desconto_os?: number; desconto_emitivel?: number // #7031 · desconto geral da OS e a parcela que a NF-e carrega
   itens_emitiveis?: ItemEmitivel[]; itens_texto_livre?: Bloqueada[]; itens_sem_fiscal?: Bloqueada[]
   destinatario?: Dest
+  // #9726 · só modo baixar_estoque permite trocar o item de faturamento e bloqueia o '99'
+  modo_baixa_estoque?: string; permite_troca?: boolean; bloqueios_sped?: number
 }
 
 const MIN_JUST = 10
@@ -63,13 +71,23 @@ export default function EmitirNFeOSButton({
   const [fase, setFase] = useState<'form' | 'enviando' | 'resultado'>('form')
   const [resultado, setResultado] = useState<{ ok?: boolean; status?: string; numero?: string | null; mensagem?: string; motivoRejeicao?: string } | null>(null)
   // Informações Complementares: prévia (texto composto pelo servidor para as peças marcadas) + texto editado na tela
-  const [previa, setPrevia] = useState<{ original: string; limite: number } | null>(null)
+  // #11424 (revisão) · avisoCreditoSN: faixa amarela visível quando a empresa optou pelo crédito de ICMS do Simples
+  // e o mês da nota não está lançado (sai com o último valor conhecido). Não bloqueia.
+  const [previa, setPrevia] = useState<{ original: string; limite: number; avisoCreditoSN?: string | null } | null>(null)
   const [textoInfCpl, setTextoInfCpl] = useState('')
   const editouInfCpl = useRef(false)
   const [previaErro, setPreviaErro] = useState<string | null>(null)
+  // #9724 (decisão B) · nota MONTADA (previa.nota) para gerar o espelho em PDF (não transmite, não numera)
+  const [notaMontada, setNotaMontada] = useState<EspelhoNota | null>(null)
+  const [espelhoErro, setEspelhoErro] = useState<string | null>(null)
   // #2167 · nota já emitida para a OS → botão verde que abre o DANFE
   const { nota, recarregar } = useNotaDaOS('nfe', osId, companyId)
   const notaEmitida = notaJaEmitida(nota)
+  // #9726 · troca de item de faturamento (só modo baixar_estoque)
+  const [trocando, setTrocando] = useState<string | null>(null)
+  const [buscaProd, setBuscaProd] = useState('')
+  const [resultadosProd, setResultadosProd] = useState<{ id: string; nome: string; ncm: string | null; saldo: number }[]>([])
+  const [buscandoProd, setBuscandoProd] = useState(false)
 
   async function preparar() {
     setErro(null); setCarregando(true)
@@ -85,7 +103,36 @@ export default function EmitirNFeOSButton({
       ;(p.itens_emitiveis ?? []).forEach((it) => { s[it.item_id] = true })
       setPrep(p); setProducao(prod); setSel(s); setJustificativa(''); setFase('form'); setResultado(null); setAberto(true)
       setPrevia(null); setTextoInfCpl(''); editouInfCpl.current = false; setPreviaErro(null)
+      setNotaMontada(null); setEspelhoErro(null)
+      setTrocando(null); setBuscaProd(''); setResultadosProd([])
     } finally { setCarregando(false) }
+  }
+
+  // #9726 · busca produtos de estoque REAL (tipo 00) com NCM, para trocar o item de faturamento.
+  async function buscarProdutos00(term: string) {
+    setBuscaProd(term)
+    const t = term.replace(/[,()*%]/g, ' ').trim()
+    if (t.length < 2) { setResultadosProd([]); return }
+    setBuscandoProd(true)
+    try {
+      const { data } = await supabase.from('erp_produtos')
+        .select('id, nome, descricao, ncm, estoque_atual')
+        .eq('company_id', companyId).eq('tipo_item_sped', '00')
+        .or(`nome.ilike.%${t}%,descricao.ilike.%${t}%`).limit(8)
+      const rows = ((data ?? []) as { id: string; nome: string | null; descricao: string | null; ncm: string | null; estoque_atual: number | null }[])
+        .filter((p) => (p.ncm ?? '').replace(/\D/g, '').length === 8)
+        .map((p) => ({ id: p.id, nome: p.descricao || p.nome || p.id, ncm: p.ncm, saldo: Number(p.estoque_atual ?? 0) }))
+      setResultadosProd(rows)
+    } finally { setBuscandoProd(false) }
+  }
+  // Define/limpa a troca no banco e recarrega a preparação (a baixa/estoque e o item da OS NÃO mudam).
+  async function trocarItem(itemId: string, produtoFaturamentoId: string | null) {
+    const { data, error } = await supabase.rpc('fn_os_nfe_item_faturamento_definir',
+      { p_os_id: osId, p_item_os_id: itemId, p_produto_faturamento_id: produtoFaturamentoId })
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setErro(error?.message ?? r?.erro ?? 'Não foi possível trocar o item de faturamento.'); return }
+    setTrocando(null); setBuscaProd(''); setResultadosProd([])
+    await preparar()
   }
 
   const emitiveis = prep?.itens_emitiveis ?? []
@@ -97,9 +144,16 @@ export default function EmitirNFeOSButton({
   const esperado = Number(prep?.valor_esperado ?? 0)
   const diff = Number((esperado - totalNF).toFixed(2))
   const diverge = Math.abs(diff) >= 0.01
+  // #7031 · desconto da OS (rateado) que a NF-e vai carregar = Σ das parcelas dos itens SELECIONADOS.
+  // Escala com a (des)seleção de itens; a trava de valor acima segue comparando o BRUTO (não muda).
+  const descontoSel = Number(selecionados.reduce((a, it) => a + Number(it.desconto_rateado ?? 0), 0).toFixed(2))
+  const totalNFLiquido = Number((totalNF - descontoSel).toFixed(2))
   const justOk = !diverge || justificativa.trim().length >= MIN_JUST
   const destOk = !!dest?.ok
-  const podeEmitir = selecionados.length > 0 && justOk && destOk && fase === 'form' && !(!!previa && textoInfCpl.trim().length > previa.limite)
+  // #9726 · no modo baixar_estoque, item de faturamento '99 - Outras' bloqueia a emissão até a troca.
+  const permiteTroca = !!prep?.permite_troca
+  const bloqueioSelecionado = permiteTroca && selecionados.some((it) => it.faturamento_bloqueado)
+  const podeEmitir = selecionados.length > 0 && justOk && destOk && !bloqueioSelecionado && fase === 'form' && !(!!previa && textoInfCpl.trim().length > previa.limite)
 
   // Corpo da emissão (o mesmo vai na prévia, com apenasPrevia) — o texto da prévia é o da nota que sairia.
   function montarBody(): Record<string, unknown> | null {
@@ -119,6 +173,8 @@ export default function EmitirNFeOSButton({
           },
         },
         itens: selecionados.map((it) => ({ produtoId: it.produto_id, quantidade: Number(it.quantidade), valorUnitarioOverride: Number(it.preco_unitario) })),
+        // #7031 · desconto geral da OS (rateado) vai no TOTAL da nota (vDesc) — mesmo campo note-level que a devolução usa.
+        ...(descontoSel > 0 ? { totais: { desconto: descontoSel } } : {}),
       },
       osId,
       ...(diverge ? { justificativaDivergencia: justificativa.trim(), valorEsperadoOs: esperado } : {}),
@@ -138,12 +194,13 @@ export default function EmitirNFeOSButton({
         const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ ...corpo, apenasPrevia: true }) })
         const json = await res.json()
         if (!vivo) return
-        if (!res.ok || json?.ok === false || !json?.previa) { setPreviaErro(json?.mensagem ?? json?.message ?? `HTTP ${res.status}`); return }
+        if (!res.ok || json?.ok === false || !json?.previa) { setPreviaErro(json?.mensagem ?? json?.message ?? `HTTP ${res.status}`); setNotaMontada(null); return }
         const texto = String(json.previa.informacoesComplementares ?? '')
-        setPrevia({ original: texto, limite: Number(json.previa.limite) || 5000 })
+        setPrevia({ original: texto, limite: Number(json.previa.limite) || 5000, avisoCreditoSN: json.previa.avisoCreditoSN ?? null })
         setTextoInfCpl((atual) => (editouInfCpl.current ? atual : texto))
+        setNotaMontada((json.previa.nota ?? null) as EspelhoNota | null)
       } catch (e) {
-        if (vivo) setPreviaErro(e instanceof Error ? e.message : 'Falha ao montar o texto da nota')
+        if (vivo) { setPreviaErro(e instanceof Error ? e.message : 'Falha ao montar o texto da nota'); setNotaMontada(null) }
       }
     })()
     return () => { vivo = false }
@@ -244,6 +301,73 @@ export default function EmitirNFeOSButton({
                   </div>
                 )}
 
+                {/* #9726 · troca do item de faturamento (SÓ modo baixar_estoque): item '99 - Outras' não pode ser
+                    faturado; o operador troca por um produto de estoque real (tipo 00). A troca vale só para a NF-e —
+                    o item da OS, a baixa de estoque e o histórico do veículo continuam com o item usado. */}
+                {permiteTroca && emitiveis.length > 0 && (
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 6 }}>Itens de faturamento (NF-e)</div>
+                    {bloqueioSelecionado && (
+                      <div style={{ ...box(C.redBg, '#791F1F'), marginBottom: 8 }}>
+                        Há item <b>99 - Outras</b> marcado — troque o item de faturamento para emitir.
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {emitiveis.map((it) => {
+                        const bloq = !!it.faturamento_bloqueado
+                        const trocado = !!it.faturado_como
+                        return (
+                          <div key={it.item_id} style={{ border: `1px solid ${bloq ? C.red : C.line}`, borderRadius: 8, padding: 8, background: bloq ? C.redBg : '#FFFFFF' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                              <span style={{ flex: 1, minWidth: 160 }}>
+                                {bloq
+                                  ? <span style={{ color: '#791F1F', fontWeight: 600 }}>{it.descricao} — Item 99 - Outras não pode ser faturado; troque o item de faturamento.</span>
+                                  : trocado
+                                    ? <span style={{ color: C.espresso }}>usado: <b>{it.descricao}</b> · faturado como: <b style={{ color: C.green }}>{it.faturado_como}</b></span>
+                                    : <span style={{ color: C.espresso }}>{it.descricao}<span style={{ color: C.espressoM }}>{it.tipo_item_sped ? ` · tipo ${it.tipo_item_sped}` : ''}</span></span>}
+                              </span>
+                              <button type="button" onClick={() => { setTrocando(trocando === it.item_id ? null : it.item_id); setBuscaProd(''); setResultadosProd([]) }}
+                                style={{ fontSize: 11, padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.espresso, cursor: 'pointer' }}>
+                                {trocando === it.item_id ? 'Fechar' : 'Trocar item de faturamento'}
+                              </button>
+                              {trocado && (
+                                <button type="button" onClick={() => void trocarItem(it.item_id, null)}
+                                  style={{ fontSize: 11, padding: '4px 10px', borderRadius: 6, border: `1px solid ${C.line}`, background: 'transparent', color: C.espressoM, cursor: 'pointer' }}>
+                                  Voltar ao original
+                                </button>
+                              )}
+                            </div>
+                            {trocando === it.item_id && (
+                              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: C.espressoM }}>
+                                  Buscar produto de estoque (tipo 00, com NCM) para faturar no lugar
+                                  <AjudaCampo chave="oficina.os.nfe_trocar_item_faturamento" rota="/dashboard/os" />
+                                </span>
+                                <input type="text" value={buscaProd} onChange={(e) => void buscarProdutos00(e.target.value)} autoFocus
+                                  placeholder="Nome ou descrição do produto…"
+                                  style={{ width: '100%', boxSizing: 'border-box', border: `1px solid ${C.line}`, borderRadius: 6, padding: '8px 10px', fontSize: 13, color: C.espresso }} />
+                                {buscandoProd && <span style={{ fontSize: 11, color: C.espressoM }}>Buscando…</span>}
+                                {resultadosProd.map((p) => (
+                                  <button type="button" key={p.id} onClick={() => void trocarItem(it.item_id, p.id)}
+                                    style={{ textAlign: 'left', border: `1px solid ${C.line}`, borderRadius: 6, padding: '6px 10px', background: '#FFFFFF', cursor: 'pointer', fontSize: 12, color: C.espresso }}>
+                                    {p.nome} <span style={{ color: C.espressoM }}>· NCM {p.ncm} · saldo {p.saldo}</span>
+                                  </button>
+                                ))}
+                                {!buscandoProd && buscaProd.trim().length >= 2 && resultadosProd.length === 0 && (
+                                  <span style={{ fontSize: 11, color: C.espressoM }}>Nenhum produto tipo 00 com NCM encontrado.</span>
+                                )}
+                              </label>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: C.espressoM, marginTop: 6 }}>
+                      O saldo é informativo — a emissão NÃO baixa estoque (a baixa é pelo botão “Baixar estoque”). A troca vale só para a nota; na OS e no histórico do veículo fica o item usado.
+                    </div>
+                  </div>
+                )}
+
                 {textoLivre.length > 0 && (
                   <div style={{ ...box(C.amberBg, C.amber), marginBottom: 8 }}>
                     <b>{textoLivre.length} peça(s) fora da nota — ainda texto livre.</b> Entre a NF de compra e vincule à OS pra virarem produto:
@@ -259,8 +383,46 @@ export default function EmitirNFeOSButton({
                 {/* trava de valor (§2.3/§8.1) — mostra a diferença em número */}
                 <div style={{ ...box('#F7F3EC', C.espresso), marginBottom: diverge ? 8 : 12 }}>
                   NF <b>{brl(totalNF)}</b> · OS <b>{brl(esperado)}</b>
+                  {descontoSel > 0 && <> · desconto da OS <b style={{ color: C.espresso }}>−{brl(descontoSel)}</b> · NF líquida <b>{brl(totalNFLiquido)}</b></>}
                   {diverge && <> · diferença <b style={{ color: C.amber }}>{brl(Math.abs(diff))}</b></>}
                 </div>
+
+                {/* #9929 (Gean · crítica) · Impostos (informativo): mostra os tributos que a NF-e vai carregar,
+                    lidos da prévia já montada pelo servidor (notaMontada) — sem cálculo paralelo (RD-26/RD-38). */}
+                {notaMontada && notaMontada.itens.length > 0 && (() => {
+                  const itensImp = notaMontada.itens
+                  const totalIcms = itensImp.reduce((a, it) => a + Number(it.icmsValor ?? 0), 0)
+                  const totCbs = Number(notaMontada.totais?.ibsCbs?.cbs ?? itensImp.reduce((a, it) => a + Number(it.ibsCbs?.cbs ?? 0), 0))
+                  const totIbs = Number(notaMontada.totais?.ibsCbs?.ibs ?? itensImp.reduce((a, it) => a + Number(it.ibsCbs?.ibs ?? 0), 0))
+                  const temIbsCbs = itensImp.some((it) => it.ibsCbs) || !!notaMontada.totais?.ibsCbs
+                  return (
+                    <div data-testid="os-nfe-impostos" style={{ ...box('#F7F3EC', C.espresso), marginBottom: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.3, color: C.espressoM, marginBottom: 6 }}>
+                        Impostos (informativo)
+                        <AjudaCampo chave="oficina.os.nfe_impostos_informativo" rota="/dashboard/os" />
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {itensImp.map((it, i) => (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {it.descricao}{it.cst ? ` · CST/CSOSN ${it.cst}` : ''}
+                            </span>
+                            <span style={{ color: C.espressoM, whiteSpace: 'nowrap' }}>
+                              base {brl(it.icmsBase)} · ICMS {brl(it.icmsValor)}{it.ibsCbs ? ` · IBS ${brl(it.ibsCbs.ibs)} · CBS ${brl(it.ibsCbs.cbs)}` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 6, paddingTop: 6, display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
+                        <span>Total de impostos</span>
+                        <span>ICMS {brl(totalIcms)}{temIbsCbs ? ` · IBS ${brl(totIbs)} · CBS ${brl(totCbs)}` : ''}</span>
+                      </div>
+                      <div style={{ fontSize: 10.5, color: C.espressoM, marginTop: 6 }}>
+                        Valores da prévia da nota (sem valor fiscal até a emissão). Vêm da tributação de cada produto; ST, quando o produto tem, já entra embutida no CST/CSOSN.
+                      </div>
+                    </div>
+                  )
+                })()}
 
                 {diverge && (
                   <label style={{ display: 'block', marginBottom: 12 }}>
@@ -287,6 +449,12 @@ export default function EmitirNFeOSButton({
                         placeholder={!previa && !previaErro ? 'Montando o texto da nota…' : 'Sem informações complementares'}
                         style={{ width: '100%', boxSizing: 'border-box', border: `1px solid ${excedeInfCpl ? C.red : C.line}`, borderRadius: 6, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, color: C.espresso, resize: 'vertical' }} />
                     </label>
+                    {previa?.avisoCreditoSN && (
+                      <div data-testid="os-nfe-aviso-credito-sn"
+                        style={{ fontSize: 12, color: '#8A5A08', background: '#FDF6E3', border: '1px solid rgba(200,148,26,0.4)', padding: '8px 10px', borderRadius: 6 }}>
+                        ⚠️ {previa.avisoCreditoSN}
+                      </div>
+                    )}
                     {previa && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <span data-testid="os-nfe-infcpl-contador" style={{ fontSize: 11, fontWeight: excedeInfCpl ? 700 : 400, color: excedeInfCpl ? C.red : C.espressoM }}>
@@ -316,9 +484,34 @@ export default function EmitirNFeOSButton({
                   <div style={{ ...box(C.redBg, '#791F1F'), marginBottom: 12 }}>Selecione ao menos uma peça — não existe nota sem item.</div>
                 )}
 
+                {espelhoErro && (
+                  <div style={{ ...box(C.redBg, '#791F1F'), marginBottom: 10 }}>{espelhoErro}</div>
+                )}
+
                 <div style={{ display: 'flex', gap: 10 }}>
                   <button type="button" onClick={() => setAberto(false)} disabled={fase === 'enviando'}
                     style={{ ...defBtn, flex: 1, opacity: fase === 'enviando' ? 0.5 : 1 }}>Cancelar</button>
+                  {/* #9724 (decisão B) · Espelho em PDF da nota MONTADA (não transmite, não numera) — conferir/imprimir antes de emitir. */}
+                  <button type="button" disabled={!notaMontada || fase === 'enviando'}
+                    data-testid="os-nfe-espelho"
+                    onClick={async () => {
+                      if (!notaMontada) return
+                      try {
+                        setEspelhoErro(null)
+                        await baixarEspelhoNFePdf(notaMontada, {
+                          empresa: null,
+                          emitidoEmISO: new Date().toISOString(),
+                          modelo: 'nfe55',
+                          informacoesComplementares: previa ? textoInfCpl : null,
+                        })
+                      } catch {
+                        setEspelhoErro('Não foi possível gerar o espelho em PDF. Tente novamente.')
+                      }
+                    }}
+                    title={notaMontada ? 'Baixa um PDF da nota montada marcado como PRÉVIA — SEM VALOR FISCAL. Não transmite nem numera.' : 'Selecione as peças para montar a prévia da nota.'}
+                    style={{ ...defBtn, flex: 1, opacity: (!notaMontada || fase === 'enviando') ? 0.5 : 1 }}>
+                    Baixar espelho (PDF)
+                  </button>
                   <button type="button" onClick={() => void emitir()} disabled={!podeEmitir}
                     data-testid="os-nfe-confirmar"
                     style={{ flex: 1, padding: '10px 14px', borderRadius: 8, border: 'none', background: C.gold, color: C.espresso, fontWeight: 600, fontSize: 13, cursor: podeEmitir ? 'pointer' : 'not-allowed', opacity: podeEmitir ? 1 : 0.5 }}>

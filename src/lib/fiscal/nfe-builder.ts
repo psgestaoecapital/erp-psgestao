@@ -1,9 +1,12 @@
 import type { NFeRequest, NFeProdutoItem } from './types'
+import { nomeDestinatarioNFe } from './nomeDestinatarioNFe'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { FiscalError } from './errors'
 import { enderecoComMunicipioOficial } from './municipioDestinatario'
-import { montarItemVeiculo, type DadosVendaVeiculo, type ItemVeiculoMontado } from './nfe-veiculo'
+import { montarItemVeiculo, montarItemVeiculoEntrada, type DadosVendaVeiculo, type ItemVeiculoMontado, type DadosEntradaVeiculo, type ItemVeiculoEntradaMontado } from './nfe-veiculo'
 import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoesComSimples, valorCreditoSN } from './creditoIcmsSimples'
+import { dataBrasil } from './dataBrasil'
+import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
 
 // UFs válidas (27). Fora desta lista não é UF nacional confiável (exterior, texto sujo) → não deriva CFOP.
 const UFS_BR = new Set([
@@ -46,6 +49,11 @@ export interface NFeBuilderItemInput {
   // csosn = codigo do Simples (config csosn_devolucao, default 900); base/aliquota/valor da entrada.
   // Quando presente, tem prioridade sobre o default do regime.
   icmsOverride?: { csosn?: string; base?: number; aliquota?: number; valor?: number; modBc?: string }
+  // #9929 (NF-e avulsa) · IPI/PIS/COFINS informados POR ITEM (aditivo, opt-in). Ausente = comportamento atual
+  // (IPI sem grupo; PIS/COFINS do cadastro do produto / regime). Preenchido, cada campo informado prevalece.
+  ipiOverride?: { cst?: string; aliquota?: number; valor?: number }
+  pisOverride?: { cst?: string; aliquota?: number; valor?: number }
+  cofinsOverride?: { cst?: string; aliquota?: number; valor?: number }
 }
 
 export interface NFeBuilderInput {
@@ -76,6 +84,8 @@ export interface NFeBuilderInput {
     observacoes?: string
     // frete/seguro/outras/desconto + modalidade (compõem o total e a base do ICMS — Lei Kandir)
     totais?: NFeRequest['totais']
+    // #5722 · grupo de transporte (transportador/veículo/volumes). Opcional — passa direto ao emissor único.
+    transporte?: NFeRequest['transporte']
   }
   overrides?: {
     itens: NFeBuilderItemInput[]
@@ -90,9 +100,21 @@ export interface NFeBuilderInput {
   vendaVeiculo?: DadosVendaVeiculo
   /** Preenchido pelo builder quando vendaVeiculo vem: avisos do que não deu para validar (a rota devolve à tela). */
   onVeiculoMontado?: (m: ItemVeiculoMontado) => void
+  // #9787 marco 2 · ENTRADA do veículo (compra PF/PJ, troca) — SÓ prévia (a rota força apenasPrevia). Destinatário =
+  // remetente (vendedor PF na compra PF); item/CFOP/CST/natureza do perfil fiscal aprovado (não de erp_produtos).
+  entradaVeiculo?: DadosEntradaVeiculo
+  onEntradaMontada?: (m: ItemVeiculoEntradaMontado) => void
+  // #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), destinatário = consignante. Reusa o
+  // montador da entrada (item do perfil), mas a nota é saída. Gated por emite_nfe_autorizada na rota.
+  consignacaoRetorno?: DadosEntradaVeiculo
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0), destinatário = consignante. Mesmo
+  // montador do perfil; a nota é de entrada (remessa de consignação recebida do dono do veículo).
+  consignacaoEntrada?: DadosEntradaVeiculo
+  // Devolução de VENDA (devolucao_venda) — ENTRADA (tpNF=0), destinatário = cliente da venda, refNFe da venda.
+  devolucaoVenda?: DadosEntradaVeiculo
 }
 
-export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeRequest> {
+export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeRequest & { avisoCreditoSN?: string | null; creditoMesFaltante?: boolean }> {
   const { data: emp, error: empErr } = await supabaseAdmin
     .from('companies')
     .select('cnpj, razao_social, inscricao_estadual, ie_isento, inscricao_municipal, regime_tributario, uf_fiscal, pais')
@@ -139,6 +161,9 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
   // que veio do orçamento, ex.: nº da ordem de compra do cliente) — nunca as observações internas.
   let observacoesOrigem: string | undefined
   let veiculoMontado: ItemVeiculoMontado | undefined
+  let entradaMontadoItem: NFeProdutoItem | undefined   // #9787 · item do veículo (entrada OU devolução ao consignante)
+  let entradaIbsCbsTotais: ItemVeiculoEntradaMontado['ibsCbsTotais']   // #6890 · totais IBS/CBS da entrada/devolução
+  let tpNFEntrada0 = false                              // #9787 · true só na ENTRADA real (tpNF=0); devolução é saída (tpNF=1)
 
   if (input.pedidoId) {
     // FEAT-NFE-PRODUTO-2-CARD-PEDIDO-v1
@@ -261,7 +286,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     // #5684 · destinatário = cliente do cadastro do GE (erp_clientes) ligado à venda; mesmo mapeamento do ramo do financeiro.
     const { data: cli } = await supabaseAdmin
       .from('erp_clientes')
-      .select('razao_social, cnpj_cpf, cpf_cnpj, email, logradouro, numero, bairro, cidade, uf, cep, ie, contribuinte_icms')
+      .select('razao_social, nome_fantasia, cnpj_cpf, cpf_cnpj, email, logradouro, numero, bairro, cidade, uf, cep, ie, contribuinte_icms')
       .eq('id', input.vendaVeiculo.clienteId).eq('company_id', input.companyId).maybeSingle()
     if (!cli) throw new FiscalError('PAYLOAD_INVALIDO', 'Cliente da venda não encontrado no cadastro de clientes')
     const docLimpo = (cli.cnpj_cpf ?? cli.cpf_cnpj ?? '').replace(/\D/g, '')
@@ -278,7 +303,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     destinatario = {
       cnpj: docLimpo.length === 14 ? docLimpo : undefined,
       cpf: docLimpo.length === 11 ? docLimpo : undefined,
-      razaoSocial: cli.razao_social,
+      razaoSocial: nomeDestinatarioNFe(cli.razao_social, cli.nome_fantasia, docLimpo),
       inscricaoEstadual: ieLimpa || undefined,
       indicadorIE: indIE,
       email: cli.email ?? undefined,
@@ -290,6 +315,92 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     input.onVeiculoMontado?.(veiculoMontado)
     naturezaOp = veiculoMontado.naturezaOperacao
     observacoesOrigem = veiculoMontado.observacoes
+  } else if (input.entradaVeiculo) {
+    // #9787 marco 2 · ENTRADA (prévia). Destinatário = remetente/contraparte (vendedor PF na compra PF; fornecedor na PJ/troca).
+    const ev = input.entradaVeiculo
+    const r = ev.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,   // PF = não contribuinte
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(ev, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'normal'
+    tpNFEntrada0 = true   // entrada real → tpNF=0
+  } else if (input.consignacaoRetorno) {
+    // #9787 · DEVOLUÇÃO ao consignante — SAÍDA (tpNF=1). Destinatário = consignante; item/CFOP/CST/natureza do perfil
+    // (operação 'consignacao_retorno'). Reusa o montador da entrada (item do perfil); NÃO marca tpNF=0 (é saída).
+    const cr = input.consignacaoRetorno
+    const r = cr.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(cr, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'normal'
+  } else if (input.consignacaoEntrada) {
+    // FASE 2 · ENTRADA em consignação — ENTRADA (tpNF=0). Destinatário = consignante (dono do veículo); item/CFOP/
+    // CST/natureza do perfil (operação 'consignacao_entrada'). Mesmo montador da entrada; marca tpNF=0 (é entrada).
+    const ce = input.consignacaoEntrada
+    const r = ce.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(ce, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'normal'
+    tpNFEntrada0 = true   // entrada em consignação → tpNF=0
+  } else if (input.devolucaoVenda) {
+    // Devolução de VENDA — ENTRADA (tpNF=0). Destinatário = cliente da venda; item/CFOP/CST/natureza do perfil
+    // (operação 'devolucao_venda'). Refere a NF-e de venda (refNFe) via chaveReferenciada do dado carregado.
+    const dv = input.devolucaoVenda
+    const r = dv.remetente
+    const doc = (r.documento ?? '').replace(/\D/g, '')
+    destinatario = {
+      cnpj: doc.length === 14 ? doc : undefined,
+      cpf: doc.length === 11 ? doc : undefined,
+      razaoSocial: r.nome ?? '',
+      indicadorIE: r.tipo === 'pf' ? 9 : undefined,
+      endereco: r.endereco && r.endereco.logradouro
+        ? { logradouro: r.endereco.logradouro, numero: r.endereco.numero ?? undefined, bairro: r.endereco.bairro ?? '', cidade: r.endereco.cidade ?? '', uf: r.endereco.uf ?? '', cep: (r.endereco.cep ?? '').replace(/\D/g, '') }
+        : undefined,
+    }
+    const montado = montarItemVeiculoEntrada(dv, ufEmitente, destinatario.endereco?.uf)
+    input.onEntradaMontada?.(montado)
+    entradaMontadoItem = montado.item; entradaIbsCbsTotais = montado.ibsCbsTotais
+    naturezaOp = montado.naturezaOperacao
+    observacoesOrigem = montado.observacoes
+    finalidade = 'devolucao'   // finalidade_emissao 4 (devolução)
+    tpNFEntrada0 = true        // devolução recebida → ENTRADA (tpNF=0)
   } else if (input.manual) {
     destinatario = input.manual.destinatario
     // #131 (KGF) · 3º caminho: o modo manual (botão da OS, NFeCard, devolução, devolução-venda, remessa)
@@ -372,10 +483,48 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
   const indDestFinal = destinatario.indicadorIE ?? (destinatario.inscricaoEstadual ? 1 : 9)
   const consumidorFinal = input.consumidorFinal ?? (indDestFinal !== 1)
 
-  // #2876 · crédito de ICMS do Simples (CSOSN 101): só para a empresa do Simples com a alíquota cadastrada pelo
-  // contador, vendendo a contribuinte que não é consumidor final. Sem alíquota cadastrada, nada muda.
-  const aliqCreditoSN = cfg?.aliquota_credito_icms_sn != null ? Number(cfg.aliquota_credito_icms_sn) : null
-  const condCreditoSN: CondicaoCreditoSN = { ehSimples, aliquota: aliqCreditoSN, indIEDest: indDestFinal, consumidorFinal, finalidade }
+  // #2876/#11424 · crédito de ICMS do Simples (CSOSN 101). OPT-IN = aliquota_credito_icms_sn > 0 do provider_config;
+  // o VALOR vem do crédito da COMPETÊNCIA (mês da emissão) em erp_fiscal_credito_sn.
+  // AJUSTE DA REVISÃO (#6169): a empresa que OPTOU nunca cai pra 102 em silêncio — sem o mês lançado, usa o ÚLTIMO
+  // valor conhecido (competência ≤ mês), ou o valor configurado (flat), e dispara o alerta VISÍVEL de desatualização
+  // (creditoMesFaltante, surfado pela rota/tela). A rota pode BLOQUEAR (opção b) se o perfil pedir.
+  const flatCreditoSN = cfg?.aliquota_credito_icms_sn != null ? Number(cfg.aliquota_credito_icms_sn) : null
+  const optouCreditoSN = flatCreditoSN != null && flatCreditoSN > 0
+  const compCreditoIso = `${dataBrasil().slice(0, 7)}-01` // competência = mês de Brasília (data de emissão) · #1944
+  const { data: credMes } = await supabaseAdmin
+    .from('erp_fiscal_credito_sn')
+    .select('credito')
+    .eq('company_id', input.companyId)
+    .eq('competencia', compCreditoIso)
+    .maybeSingle()
+  const creditoDoMes = credMes?.credito != null ? Number(credMes.credito) : null
+  let aliqCreditoSN = creditoDoMes
+  let creditoFallbackDe: string | null = null // competência (YYYY-MM) do valor usado quando o mês corrente não está lançado
+  if (creditoDoMes == null && optouCreditoSN) {
+    const { data: ult } = await supabaseAdmin
+      .from('erp_fiscal_credito_sn')
+      .select('credito, competencia')
+      .eq('company_id', input.companyId)
+      .lte('competencia', compCreditoIso)
+      .order('competencia', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const ultValor = ult?.credito != null ? Number(ult.credito) : null
+    aliqCreditoSN = ultValor ?? flatCreditoSN // último conhecido, senão o valor configurado — nunca 102 silencioso
+    creditoFallbackDe = ult?.competencia ? String(ult.competencia).slice(0, 7) : (flatCreditoSN != null ? 'config' : null)
+  }
+  const condCreditoSN: CondicaoCreditoSN = { ehSimples, aliquota: aliqCreditoSN, optouCredito: optouCreditoSN, indIEDest: indDestFinal, consumidorFinal, finalidade }
+  // #11424 · a empresa optou, a nota CARREGARIA crédito (contribuinte, não consumidor final, normal) e o MÊS corrente
+  // não foi lançado → alerta VISÍVEL (a rota surfa; não cai pra 102 em silêncio — usou o fallback acima).
+  const cobraCreditoSN = ehSimples && optouCreditoSN && indDestFinal === 1 && consumidorFinal === false && finalidade === 'normal'
+  const creditoMesFaltante = cobraCreditoSN && creditoDoMes == null
+  const mesCreditoBR = `${compCreditoIso.slice(5, 7)}/${compCreditoIso.slice(0, 4)}`
+  const fmtComp = (c: string) => `${c.slice(5, 7)}/${c.slice(0, 4)}`
+  const avisoCreditoSN = creditoMesFaltante
+    ? (aliqCreditoSN != null
+        ? `Crédito de ICMS do Simples: a competência ${mesCreditoBR} ainda NÃO foi lançada na Configuração Fiscal. A nota está usando o último valor conhecido (${String(aliqCreditoSN).replace('.', ',')}%${creditoFallbackDe && creditoFallbackDe !== 'config' ? `, de ${fmtComp(creditoFallbackDe)}` : ' configurado'}). Lance a alíquota do mês para manter o crédito correto.`
+        : `Crédito de ICMS do Simples: a competência ${mesCreditoBR} não tem crédito lançado e não há valor anterior — a nota sairá SEM crédito (CSOSN 102). Lance a alíquota do mês.`)
+    : null
 
   const itensNFe: NFeProdutoItem[] = itensInput.map((it) => {
     const prod = produtos.find((p) => p.id === it.produtoId)
@@ -469,35 +618,64 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
                 : {}),
             }
           })(),
-      ipi: undefined, // Simples Nacional / revenda: sem grupo IPI
-      pis: {
-        cst: prod.cst_pis?.trim() || undefined,
-        aliquota: prod.aliquota_pis ?? (ehSimples ? 0 : undefined),
-      },
-      cofins: {
-        cst: prod.cst_cofins?.trim() || undefined,
-        aliquota: prod.aliquota_cofins ?? (ehSimples ? 0 : undefined),
-      },
+      // #9929 · IPI só quando informado por item (NF-e avulsa); senão sem grupo IPI (comportamento atual).
+      ipi: it.ipiOverride
+        ? {
+            cst: it.ipiOverride.cst?.trim() || undefined,
+            aliquota: it.ipiOverride.aliquota ?? undefined,
+            ...(it.ipiOverride.valor != null ? { valor: it.ipiOverride.valor } : {}),
+          }
+        : undefined,
+      // #9929 · PIS/COFINS: override por item prevalece campo a campo; sem override = cadastro/regime (sem regressão).
+      pis: it.pisOverride
+        ? {
+            cst: it.pisOverride.cst?.trim() || prod.cst_pis?.trim() || undefined,
+            aliquota: it.pisOverride.aliquota ?? prod.aliquota_pis ?? (ehSimples ? 0 : undefined),
+            ...(it.pisOverride.valor != null ? { valor: it.pisOverride.valor } : {}),
+          }
+        : {
+            cst: prod.cst_pis?.trim() || undefined,
+            aliquota: prod.aliquota_pis ?? (ehSimples ? 0 : undefined),
+          },
+      cofins: it.cofinsOverride
+        ? {
+            cst: it.cofinsOverride.cst?.trim() || prod.cst_cofins?.trim() || undefined,
+            aliquota: it.cofinsOverride.aliquota ?? prod.aliquota_cofins ?? (ehSimples ? 0 : undefined),
+            ...(it.cofinsOverride.valor != null ? { valor: it.cofinsOverride.valor } : {}),
+          }
+        : {
+            cst: prod.cst_cofins?.trim() || undefined,
+            aliquota: prod.aliquota_cofins ?? (ehSimples ? 0 : undefined),
+          },
       ...(comb ? { comb } : {}),
     }
   })
 
   // NF-e de peças da OS (pedido Jordana 20/10, item 5): as "Observações para o cliente" da OS vão para as Informações
   // Complementares, como as Observações do pedido — nunca as observações internas.
-  if (input.osId && observacoesOrigem === undefined) {
+  if (input.osId) {
     const { data: os } = await supabaseAdmin
       .from('erp_os')
-      .select('observacoes_cliente')
+      .select('observacoes_cliente, km')
       .eq('id', input.osId)
       .eq('company_id', input.companyId)
       .maybeSingle()
-    observacoesOrigem = (os?.observacoes_cliente ?? '').trim() || undefined
+    if (observacoesOrigem === undefined) observacoesOrigem = (os?.observacoes_cliente ?? '').trim() || undefined
+    // #PR B · KM do veículo nas informações complementares da NF-e, só quando preenchido (vazio = exatamente como hoje).
+    const km = kmTexto(os?.km as number | null | undefined)
+    if (km) observacoesOrigem = [observacoesOrigem, km].map((s) => (s ?? '').trim()).filter(Boolean).join(' | ')
   }
 
   return {
+    // #11424 · advisory (NÃO vai no XML/SEFAZ): a rota de emissão o devolve na prévia (soft-gate). Os provedores
+    // mapeiam campos explícitos, então este campo extra é inerte no payload.
+    ...(avisoCreditoSN ? { avisoCreditoSN } : {}),
+    ...(creditoMesFaltante ? { creditoMesFaltante: true as const } : {}),
     serie: cfg?.serie_nfe_padrao ?? '1',
     naturezaOperacao: naturezaOp,
     finalidade,
+    // #9787 · nota própria de ENTRADA (compra PF/PJ, troca) é tpNF=0; venda, devolução ao consignante e demais saídas seguem 1.
+    ...(tpNFEntrada0 ? { tipoOperacao: 0 as const } : {}),
     consumidorFinal,
     emitente: {
       cnpj: String(emp.cnpj ?? '').replace(/\D/g, ''),
@@ -506,9 +684,10 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
       simplesNacional: ehSimples,
     },
     destinatario,
-    itens: veiculoMontado ? [veiculoMontado.item] : itensNFe,
-    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais } : {}),
-    chaveReferenciada: input.manual?.chaveReferenciada,
+    itens: veiculoMontado ? [veiculoMontado.item] : (entradaMontadoItem ? [entradaMontadoItem] : itensNFe),
+    ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais }
+      : (entradaMontadoItem?.ibsCbs && entradaIbsCbsTotais ? { ibsCbsTotais: entradaIbsCbsTotais } : {})),
+    chaveReferenciada: input.manual?.chaveReferenciada ?? input.devolucaoVenda?.chaveReferenciada ?? undefined,
     // #2876 (ajuste Jordana 20/10): a frase do Simples ("DOCUMENTO EMITIDO POR ME OU EPP…") sai em TODA nota de
     // emitente do Simples, com ou sem alíquota de crédito cadastrada (a NF-e nº 2 da FCR saiu sem nenhum texto e as
     // da Gean também). A frase do crédito (art. 23) só entra quando algum item saiu 101 com vCredICMSSN.
@@ -520,5 +699,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         )
       : (input.manual?.observacoes ?? observacoesOrigem),
     totais: input.manual?.totais,
+    // #5722 · grupo de transporte (só quando a origem manual informa). Caminhos existentes não mudam.
+    ...(input.manual?.transporte ? { transporte: input.manual.transporte } : {}),
   }
 }

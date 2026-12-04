@@ -12,10 +12,13 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { FORMAS_PAGAMENTO } from '@/lib/financeiro/formasPagamento'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import Modal from '@/components/ui/Modal'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import GerarBoletosReceita from '@/components/financeiro/GerarBoletosReceita'
 import { encargosDoTitulo, semTaxaCadastrada, type TaxaAtraso } from '@/lib/financeiro/jurosMultaAtraso'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)', VERDE = '#2E8B57', VERM = '#A32D2D', AMBAR = '#C88A1A'
 const brl = (n: number) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -78,9 +81,15 @@ export default function RenegociacaoPage() {
       <div style={{ maxWidth: 1080, margin: '0 auto' }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>Financeiro · Contas a Receber</div>
         <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, fontWeight: 400, color: ESP, margin: '2px 0 14px' }}>Renegociação / Acerto</h1>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-          <button onClick={() => setAba('criar')} style={aba === 'criar' ? { ...btnG } : btnO}>Criar acerto</button>
-          <button onClick={() => setAba('consultar')} style={aba === 'consultar' ? { ...btnG } : btnO}>Consultar</button>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'center' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <button onClick={() => setAba('criar')} style={aba === 'criar' ? { ...btnG } : btnO}>Criar acerto</button>
+            <AjudaCampo chave="financeiro.renegociacao.aba_criar" />
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <button onClick={() => setAba('consultar')} style={aba === 'consultar' ? { ...btnG } : btnO}>Consultar</button>
+            <AjudaCampo chave="financeiro.renegociacao.aba_consultar" />
+          </span>
         </div>
         {aba === 'criar' ? <Criar companyId={companyId} /> : <Consultar companyId={companyId} />}
       </div>
@@ -143,7 +152,7 @@ function Criar({ companyId }: { companyId: string }) {
   async function buscar(cli: string = clienteId, preSel?: string) {
     setErro(null); setBuscou(false); setSel(new Set()); setEdit({})
     const { data, error } = await supabase.rpc('fn_renegociacao_titulos_abertos', { p_company: companyId, p_cliente: cli || null, p_conta: contaId || null })
-    if (error) { setErro(error.message); return }
+    if (error) { setErro(erroAmigavel(error)); return }
     const lista = (data ?? []) as Titulo[]
     setTitulos(lista); setBuscou(true)
     if (preSel && lista.some((t) => t.id === preSel)) setSel(new Set([preSel]))
@@ -179,7 +188,7 @@ function Criar({ companyId }: { companyId: string }) {
   const totalConsolidado = round2(totalOrigem + totalJuros + totalMulta)
   const motivoAuto = totalJuros + totalMulta > 0 ? `Juros de mora R$ ${fmtNum(totalJuros)} + multa R$ ${fmtNum(totalMulta)} de atraso` : ''
   const motivoEfetivo = motivo.trim() || motivoAuto
-  const totalGerado = useMemo(() => boletos.reduce((s, b) => s + (parseFloat((b.valor || '0').replace(',', '.')) || 0), 0), [boletos])
+  const totalGerado = useMemo(() => boletos.reduce((s, b) => s + (moedaParaNumero(b.valor) ?? 0), 0), [boletos])
   const ajuste = round2(totalGerado - totalOrigem)
   const qtdBoleto = useMemo(() => boletos.filter((b) => b.forma_pagamento === 'boleto').length, [boletos])
   // Datas fora de ordem (espelha a guarda do backend #105 PR1 — feedback local, sem esperar o erro).
@@ -195,7 +204,7 @@ function Criar({ companyId }: { companyId: string }) {
   function gerarParcelas() {
     const n = Math.max(1, Math.min(60, parseInt(qtd) || 1))
     const vals = distribuir(totalConsolidado, n)
-    setBoletos(vals.map((v, i) => ({ valor: v.toFixed(2).replace('.', ','), data_vencimento: maisMeses(i + 1), forma_pagamento: formaPadrao })))
+    setBoletos(vals.map((v, i) => ({ valor: numeroParaMoeda(v), data_vencimento: maisMeses(i + 1), forma_pagamento: formaPadrao })))
   }
   function setBoleto(i: number, patch: Partial<Boleto>) {
     setBoletos((bs) => bs.map((x, j) => (j === i ? { ...x, ...patch } : x)))
@@ -207,7 +216,7 @@ function Criar({ companyId }: { companyId: string }) {
       const { data, error } = await supabase.rpc('fn_renegociacao_criar', {
         p_company: companyId, p_cliente: clienteId || null, p_conta: contaId || null,
         p_origem_ids: [...sel],
-        p_boletos: boletos.map((b) => ({ valor: parseFloat((b.valor || '0').replace(',', '.')) || 0, data_vencimento: b.data_vencimento, forma_pagamento: b.forma_pagamento })),
+        p_boletos: boletos.map((b) => ({ valor: moedaParaNumero(b.valor) ?? 0, data_vencimento: b.data_vencimento, forma_pagamento: b.forma_pagamento })),
         p_observacao: motivoEfetivo || null,
       })
       if (error) throw error
@@ -215,7 +224,7 @@ function Criar({ companyId }: { companyId: string }) {
       if (!j?.sucesso) throw new Error(j?.erro ?? 'falha ao criar')
       setResultado({ renegociacao_id: j.renegociacao_id!, gerados: j.gerados ?? [], avisos: j.avisos ?? [], qtdBoleto, clienteId, boletoIds: (j.gerados ?? []).filter((_, i) => boletos[i]?.forma_pagamento === 'boleto') })
       setConfirmOpen(false)
-    } catch (e) { setErro((e as Error).message) } finally { setSalvando(false) }
+    } catch (e) { setErro(erroAmigavel(e)) } finally { setSalvando(false) }
   }
 
   // #2254 · WhatsApp SEM API: abre o wa.me com a mensagem pronta (nome, valor, vencimento, linha digitável, link do
@@ -283,8 +292,21 @@ function Criar({ companyId }: { companyId: string }) {
           <select value={contaId} onChange={(e) => setContaId(e.target.value)} style={inp}>
             <option value="">— todas —</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
           </select></Campo>
-        <button onClick={() => buscar()} style={btnG}>Buscar títulos abertos</button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <button onClick={() => buscar()} style={btnG}>Buscar títulos abertos</button>
+          <AjudaCampo chave="financeiro.renegociacao.buscar" />
+        </div>
       </div>
+
+      {!buscou && (
+        <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '28px 20px', textAlign: 'center' }}>
+          <div style={{ fontSize: 28, lineHeight: 1 }} aria-hidden>🔎</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: ESP, margin: '8px 0 6px' }}>Comece buscando os títulos em aberto</div>
+          <div style={{ fontSize: 12.5, color: MUT, maxWidth: 470, margin: '0 auto', lineHeight: 1.6 }}>
+            Escolha o <b>Cliente</b> (ou deixe “todos”) e a <b>Conta</b> acima e clique em <b>Buscar títulos abertos</b>. Os títulos vencidos/abertos do filtro aparecem aqui para você selecionar e consolidar em um acerto.
+          </div>
+        </div>
+      )}
 
       {buscou && (
         <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
@@ -348,7 +370,7 @@ function Criar({ companyId }: { companyId: string }) {
 
             {boletos.map((b, i) => (
               <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 8, marginBottom: 8, alignItems: 'end' }}>
-                <Campo rotulo="Valor (R$)" ajuda="financeiro.renegociacao.parcela_valor"><input value={b.valor} onChange={(e) => setBoleto(i, { valor: e.target.value })} inputMode="decimal" style={inp} /></Campo>
+                <Campo rotulo="Valor (R$)" ajuda="financeiro.renegociacao.parcela_valor"><CampoMoeda value={b.valor} onChange={(m) => setBoleto(i, { valor: m })} style={inp} /></Campo>
                 <Campo rotulo="Vencimento" ajuda="financeiro.renegociacao.parcela_vencimento"><input type="date" value={b.data_vencimento} onChange={(e) => setBoleto(i, { data_vencimento: e.target.value })} style={inp} /></Campo>
                 <Campo rotulo="Forma" ajuda="financeiro.renegociacao.parcela_forma">
                   <select value={b.forma_pagamento} onChange={(e) => setBoleto(i, { forma_pagamento: e.target.value })} style={inp}>

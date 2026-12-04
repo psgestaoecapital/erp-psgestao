@@ -20,3 +20,20 @@ export async function carregarCustosEquipe(sb: SupabaseClient, empresa: string):
   }
   return { podeVer: true, custos }
 }
+
+// Z2 item (1): custo/hora REAL da FOLHA como sugestão por pessoa. Casamento por NOME dentro da empresa
+// (não há ponte de CPF entre agency_equipe e a folha); nome ambíguo não sugere. LGPD: só vem para quem vê
+// salário (fn_pm_equipe_folha_sugestao já gateia). Mapa por id do membro, só com sugestão de valor válida.
+export type SugestaoFolha = { custoHora: number; competencia: string | null }
+
+export async function carregarSugestoesFolha(sb: SupabaseClient, empresa: string): Promise<Map<string, SugestaoFolha>> {
+  const mapa = new Map<string, SugestaoFolha>()
+  const { data, error } = await sb.rpc('fn_pm_equipe_folha_sugestao', { p_company_id: empresa })
+  if (error) return mapa
+  for (const r of (data ?? []) as { id: string; custo_hora_folha: number | null; competencia: string | null; origem_folha: string }[]) {
+    if (r.origem_folha === 'folha' && r.custo_hora_folha != null) {
+      mapa.set(r.id, { custoHora: Number(r.custo_hora_folha), competencia: r.competencia })
+    }
+  }
+  return mapa
+}

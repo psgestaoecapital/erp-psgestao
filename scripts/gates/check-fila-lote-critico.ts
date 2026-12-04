@@ -1,16 +1,19 @@
-// Gate — LOTE DE MIGRATIONS CRÍTICAS (CEO 01/11). A fila crítica chegou a 44 com vazão de 2-3/h: cada crítica saía
-// sozinha e esperava ~20 min de @pos. O CEO aprovou batelar até LOTE_MIG_CRIT_MAX=5 migrations CRÍTICAS num MESMO @pos,
-// com CARVE-OUT das categorias perigosas (NR-36, fiscal, financeiro de cliente, RLS/permissão/LGPD) e de qualquer
-// conserto-main, que continuam publicando SOZINHAS (1 por @pos). Se o @pos do lote falhar, o guardião bisseta.
+// Gate — LOTE DE MIGRATIONS CRÍTICAS (CEO 01/11; teto 5→10 em CEO 25/11, item B). A fila crítica chegou a 44 com vazão de
+// 2-3/h: cada crítica saía sozinha e esperava ~20 min de @pos. O CEO aprovou batelar até LOTE_MIG_CRIT_MAX migrations
+// CRÍTICAS BATELÁVEIS (padrão subiu de 5 para 10) num MESMO @pos, com CARVE-OUT das categorias perigosas (NR-36, fiscal,
+// financeiro de cliente, RLS/permissão/LGPD) e de qualquer conserto-main, que continuam publicando SOZINHAS (1 por @pos).
+// Se o @pos do lote falhar, o guardião bisseta (com 10, pior caso ~4 rodadas de @pos).
 //
 // Este teste prova, nesta ordem:
-//  Parte 1 — a mecânica está no script (teto 5, n_critica_solo, encerra a rodada no SOLO).
+//  Parte 1 — a mecânica está no script (teto 10, n_critica_solo, encerra a rodada no SOLO).
 //  Parte 2 — o classificador critica-solo.ts (puro): fiscal/financeiro/RLS/NR-36 → SOLO; função/estrutura → batelável;
 //            migration ilegível → SOLO (viés de segurança).
-//  Parte 3 — o comportamento real contra o `gh` simulado: até 5 críticas batelam num @pos; teto respeitado; SOLO publica
+//  Parte 3 — o comportamento real contra o `gh` simulado: críticas bateláveis batelam num @pos (padrão 10); teto respeitado; SOLO publica
 //            sozinha e encerra a rodada; e o CAMINHO DE FALHA — @pos do lote vermelho segura toda crítica seguinte.
 import { readFileSync } from 'node:fs'
 import { criticaSolo } from '../merge/critica-solo'
+import { soDemoBatelavel } from '../merge/so-demo-batelavel'
+import { independentes, analisar } from '../merge/migrations-independentes'
 import { SCRIPT_FILA, comFilaSimulada, merges, temFerramentas } from '../merge/fila-simulada'
 
 let falhas = 0
@@ -23,7 +26,7 @@ const ok = (cond: boolean, msg: string) => {
 
 // ── Parte 1: a mecânica está no script ──
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
-ok(/LOTE_MIG_CRIT_MAX=\$\{LOTE_MIG_CRIT_MAX:-5\}/.test(sh), 'teto do lote de críticas = 5 por padrão (CEO 01/11)')
+ok(/LOTE_MIG_CRIT_MAX=\$\{LOTE_MIG_CRIT_MAX:-10\}/.test(sh), 'teto do lote de críticas = 10 por padrão (item B, CEO 25/11; era 5)')
 ok(/n_critica_solo=0/.test(sh), 'n_critica_solo declarado (carve-out das categorias perigosas)')
 ok(/critica-solo\.ts/.test(sh), 'a fila chama o classificador critica-solo.ts')
 ok(/index\("conserto-main"\)/.test(sh) && /n_critica_solo=1/.test(sh), 'conserto-main é SOLO (pela etiqueta)')
@@ -32,6 +35,11 @@ ok(/n_critica_solo" = 1 \][\s\S]*encerra a rodada/.test(sh) || /SOLO: encerra|en
   'SOLO encerra a rodada ao publicar (nada batela no @pos dela)')
 ok(/n_critica" = 1 \] && \[ "\$n_critica_solo" = 0 \] && \[ "\$lote_mig_crit_n" -ge "\$LOTE_MIG_CRIT_MAX"/.test(sh),
   'o teto de críticas vale só para as BATELÁVEIS (n_critica_solo=0)')
+// SO-DEMO (CEO 21/11): a label `so-demo` numa PR revisada rebaixa a crítica de SOLO p/ BATELÁVEL (backstop de segurança).
+ok(/so-demo-batelavel\.ts/.test(sh), 'a fila chama o classificador so-demo-batelavel.ts (label so-demo)')
+ok(/index\("so-demo"\)/.test(sh) && /n_critica_solo=0/.test(sh), 'label so-demo rebaixa a crítica p/ BATELÁVEL (n_critica_solo=0)')
+ok(/batelavel == true/.test(sh), 'so-demo: só rebaixa com .batelavel==true EXPLÍCITO (viés p/ SOLO)')
+ok(/index\("conserto-main"\)/.test(sh) && /so-demo/.test(sh), 'conserto-main nunca é so-demo (fica SOLO)')
 
 // ── Parte 2: o classificador puro ──
 const diz = (r: { solo: boolean }) => (r.solo ? 'SOLO' : 'batelável')
@@ -52,14 +60,35 @@ ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql' }]).solo, 'migration sem c
 ok(!criticaSolo([{ nome: 'e2e/x.spec.ts' }, { nome: 'docs/y.md' }]).solo, 'só teste/doc → batelável (ignora)')
 void diz
 
+// ── Parte 2b: o classificador so-demo-batelavel.ts (puro) — backstop de segurança da label so-demo (CEO 21/11) ──
+const bat = (r: { batelavel: boolean }) => (r.batelavel ? 'batelável' : 'SOLO')
+ok(soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql', conteudo: 'delete from titulos where company_id in (select id from companies where is_demo);' }]).batelavel,
+  'so-demo: DML de dado financeiro SÓ na DEMO (titulos), sem DDL → BATELÁVEL (is_demo cobre a linha)')
+ok(soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql', conteudo: "insert into erp_bot_config(id, nome) values (1, 'demo') on conflict do nothing;" }]).batelavel,
+  'so-demo: INSERT de dado demo em tabela não-fiscal (bot P&M) → BATELÁVEL')
+ok(!soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql', conteudo: 'insert into nfe_lote(id) values (1);' }]).batelavel,
+  'so-demo + fiscal (nfe) no conteúdo → SOLO (is_demo não cobre a nota fiscal)')
+ok(!soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql', conteudo: 'alter table veic_veiculo add column demo_flag boolean;' }]).batelavel,
+  'so-demo + DDL em tabela de domínio (ALTER existente) → SOLO (muda o schema de todas as empresas)')
+ok(!soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql', conteudo: 'create policy p on erp_clientes for select using (true);' }]).batelavel,
+  'so-demo + RLS/policy em tabela existente → SOLO')
+ok(!soDemoBatelavel([{ nome: 'supabase/migrations/1_nr36_demo.sql', conteudo: 'select 1;' }]).batelavel,
+  'so-demo + NR-36 pelo caminho → SOLO')
+ok(!soDemoBatelavel([{ nome: 'src/app/dashboard/fiscal/page.tsx' }]).batelavel, 'so-demo + tela fiscal pelo caminho → SOLO')
+ok(!soDemoBatelavel([{ nome: 'supabase/migrations/1_demo.sql' }]).batelavel,
+  'so-demo sem conteúdo p/ avaliar → SOLO (viés de segurança)')
+void bat
+
 // ── Parte 3: o comportamento real ──
 if (!temFerramentas()) {
   console.log('… cenários pulados: jq ou git ausente neste ambiente (as partes 1 e 2 continuam valendo)')
 } else {
   comFilaSimulada((rodar) => {
-    // crítica BATELÁVEL: revisao-eng-chefe + autorizada + migration, SQL estrutural (não cai no carve-out).
+    // crítica BATELÁVEL: revisao-eng-chefe + autorizada + migration. Conteúdo CRÍTICO por si (CREATE OR REPLACE VIEW muda
+    // leitura existente) e BATELÁVEL (não-fiscal) — continua crítica mesmo após o item A (CEO 25/11), que só rebaixa a
+    // migration ADITIVA de PR autorizada. (Antes era `create function`, que o item A passaria a tratar como aditiva.)
     const crit = (n: number) => ({ n, labels: ['revisao-eng-chefe'], autorizada: true, migration: true,
-      sqlMigration: `create function fn_nova_${n}() returns void language sql as $$ select 1 $$;` })
+      sqlMigration: `create or replace view public.v_lote_${n} as select ${n} as x;` })
     // crítica SOLO: conteúdo fiscal.
     const solo = (n: number) => ({ n, labels: ['revisao-eng-chefe'], autorizada: true, migration: true,
       sqlMigration: `insert into nfe_lote(id) values (${n});` })
@@ -87,8 +116,95 @@ if (!temFerramentas()) {
     x = rodar([crit(1), crit(2)], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0,
       '5) caminho de falha: @pos do lote vermelho → nenhuma crítica publica (o guardião bisseta/reverte)')
+
+    // ── SO-DEMO (CEO 21/11): a label `so-demo` numa PR revisada+autorizada rebaixa a crítica de SOLO p/ BATELÁVEL ──
+    // so-demo VÁLIDO: DML de dado financeiro guardado por is_demo, sem DDL de estrutura.
+    const soDemo = (n: number) => ({ n, labels: ['revisao-eng-chefe', 'so-demo'], autorizada: true, migration: true,
+      sqlMigration: `delete from titulos where company_id in (select id from companies where is_demo);` })
+    // MESMA migration SEM a label so-demo: cai no carve-out financeiro do critica-solo → SOLO (como hoje).
+    const soDemoSemLabel = (n: number) => ({ n, labels: ['revisao-eng-chefe'], autorizada: true, migration: true,
+      sqlMigration: `delete from titulos where company_id in (select id from companies where is_demo);` })
+    // so-demo mas com DDL de ESTRUTURA em tabela de domínio: critica-solo marca SOLO (token `titulo`), e o backstop
+    // MANTÉM SOLO — o ALTER muda o schema de TODAS as empresas, não só da DEMO (is_demo não cobre). Diferente do cenário
+    // 6 (DELETE de dado demo em titulos), onde SÓ o DML financeiro é rebaixado p/ batelável.
+    const soDemoDdl = (n: number) => ({ n, labels: ['revisao-eng-chefe', 'so-demo'], autorizada: true, migration: true,
+      sqlMigration: `alter table titulos add column obs_demo text;` })
+
+    // 6) so-demo VÁLIDO é BATELÁVEL: batela com outra crítica no MESMO lote (um @pos para as duas).
+    x = rodar([soDemo(1), crit(2)], false, 5000, {}, {})
+    ok(merges(x.escritas).includes(1) && merges(x.escritas).includes(2),
+      '6) so-demo comprovado (DML financeiro só-demo) é BATELÁVEL: batela com outra crítica no mesmo @pos')
+
+    // 7) so-demo + DDL em tabela de domínio: backstop mantém SOLO (publica sozinha e encerra a rodada).
+    x = rodar([soDemoDdl(1), crit(2)], false, 5000, {}, {})
+    ok(merges(x.escritas).includes(1) && !merges(x.escritas).includes(2),
+      '7) so-demo + DDL de estrutura: backstop mantém SOLO (publica sozinha, encerra a rodada)')
+
+    // 8) SEM a label so-demo, a MESMA migration financeira é SOLO como hoje (batelável atrás dela espera).
+    x = rodar([soDemoSemLabel(1), crit(2)], false, 5000, {}, {})
+    ok(merges(x.escritas).includes(1) && !merges(x.escritas).includes(2),
+      '8) sem a label so-demo: migration financeira cai no carve-out → SOLO (como hoje)')
+
+    // 9) TETO configurável (item B, CEO 25/11): com LOTE_MIG_CRIT_MAX=3, a 4ª crítica BATELÁVEL espera a próxima rodada —
+    //    prova que o teto é LIDO e aplicado no valor configurado (o padrão subiu p/ 10; aqui provamos a mecânica no valor).
+    x = rodar([crit(1), crit(2), crit(3), crit(4)], false, 5000, { LOTE_MIG_CRIT_MAX: '3' }, {})
+    ok(merges(x.escritas).join() === '1,2,3', '9) LOTE_MIG_CRIT_MAX=3: só 3 críticas batelam (a 4ª espera — teto respeitado)')
   })
 }
+
+// ── Parte 4: catálogo aditivo por chave (erp_ajuda_campo) — CEO 24/11 ──
+const insAjuda = (ks: string[]) =>
+  `INSERT INTO erp_ajuda_campo (chave, rotulo) VALUES ${ks.map((k) => `('${k}','R')`).join(', ')};`
+ok(independentes(insAjuda(['pm.a']), [insAjuda(['pm.b'])]) === 'ok',
+  'ajuda: chaves diferentes → batelável (o ganho)')
+ok(independentes(insAjuda(['pm.a', 'pm.b']), [insAjuda(['pm.x'])]) === 'ok',
+  'ajuda: várias chaves disjuntas → batelável')
+ok(independentes(insAjuda(['pm.a']), [insAjuda(['pm.a'])]).startsWith('duvida'),
+  'ajuda: MESMA chave → dúvida (evita colisão de PK)')
+ok(independentes(insAjuda(['pm.a']), [`UPDATE erp_ajuda_campo SET rotulo='x' WHERE chave='pm.a';`]).startsWith('duvida'),
+  'ajuda: INSERT × UPDATE no catálogo → dúvida (dependência de linha)')
+ok(independentes(insAjuda(['pm.a']), [`ALTER TABLE erp_ajuda_campo ADD COLUMN novo text;`]).startsWith('duvida'),
+  'ajuda: INSERT × ALTER → dúvida')
+ok(independentes(`INSERT INTO erp_ajuda_campo (chave, rotulo) SELECT chave, rotulo FROM outra;`, [insAjuda(['pm.a'])]).startsWith('duvida'),
+  'ajuda: INSERT..SELECT → conservador (dúvida)')
+ok(independentes(`INSERT INTO erp_ajuda_campo (rotulo, chave) VALUES ('R','pm.a');`, [insAjuda(['pm.b'])]).startsWith('duvida'),
+  'ajuda: chave fora da 1ª coluna → conservador')
+ok([...analisar(insAjuda(['pm.x.y'])).tocados].includes('ajuda:erp_ajuda_campo:pm.x.y'),
+  'analisar extrai a chave como ajuda:<tab>:<chave>')
+ok(independentes(`CREATE OR REPLACE FUNCTION fn_y() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;`,
+  [`CREATE OR REPLACE FUNCTION fn_y() RETURNS void LANGUAGE sql AS $$ SELECT 2 $$;`]).startsWith('duvida'),
+  'regressão: mesma função nas duas → dúvida (comportamento antigo intacto)')
+
+// ── Parte 4b: as DUAS formas idempotentes REAIS da RD-95 (a forma crua nunca aparece em migration de verdade) ──
+// Toda migration de ajuda real é idempotente: ou `VALUES ... ON CONFLICT (chave) DO NOTHING`, ou
+// `INSERT (chave,...) SELECT ... FROM (VALUES ...) AS v(chave,...) WHERE NOT EXISTS`. Sem isto o recurso é NO-OP.
+const insConflict = (ks: string[]) =>
+  `INSERT INTO public.erp_ajuda_campo (chave, rotulo) VALUES ${ks.map((k) => `('${k}','R')`).join(', ')} ON CONFLICT (chave) DO NOTHING;`
+const insSelectValues = (ks: string[]) =>
+  `INSERT INTO public.erp_ajuda_campo (chave, rota, rotulo)\n` +
+  `SELECT v.chave, v.rota, v.rotulo FROM (VALUES ${ks.map((k) => `('${k}','/r','R')`).join(', ')})\n` +
+  `AS v(chave, rota, rotulo) WHERE NOT EXISTS (SELECT 1 FROM public.erp_ajuda_campo a WHERE a.chave = v.chave);`
+ok(independentes(insConflict(['pm.a']), [insConflict(['pm.b'])]) === 'ok',
+  'ajuda REAL: VALUES … ON CONFLICT (chave) DO NOTHING, chaves diferentes → batelável')
+ok(independentes(insConflict(['pm.a']), [insConflict(['pm.a'])]).startsWith('duvida'),
+  'ajuda REAL: ON CONFLICT DO NOTHING, MESMA chave → dúvida')
+ok(independentes(insConflict(['pm.a']),
+  [`INSERT INTO public.erp_ajuda_campo (chave, rotulo) VALUES ('pm.b','R') ON CONFLICT (chave) DO UPDATE SET rotulo='R';`]).startsWith('duvida'),
+  'ajuda REAL: ON CONFLICT DO UPDATE (muda linha existente) → conservador (dúvida)')
+ok(independentes(insSelectValues(['pm.a']), [insSelectValues(['pm.b'])]) === 'ok',
+  'ajuda REAL: INSERT … SELECT FROM (VALUES …) WHERE NOT EXISTS, chaves diferentes → batelável')
+ok(independentes(insSelectValues(['pm.a']), [insSelectValues(['pm.a'])]).startsWith('duvida'),
+  'ajuda REAL: INSERT..SELECT (VALUES), MESMA chave → dúvida')
+ok(independentes(`INSERT INTO public.erp_ajuda_campo (chave, rota, rotulo) SELECT * FROM (VALUES ('pm.a','/r','R')) AS v(chave, rota, rotulo);`,
+  [insSelectValues(['pm.b'])]) === 'ok',
+  'ajuda REAL: SELECT * FROM (VALUES …) (projeção identidade, alias chave em 1º) → batelável')
+ok([...analisar(insConflict(['pm.q'])).tocados].includes('ajuda:erp_ajuda_campo:pm.q'),
+  'analisar extrai a chave da forma ON CONFLICT como ajuda:<tab>:<chave>')
+ok([...analisar(insSelectValues(['pm.z'])).tocados].includes('ajuda:erp_ajuda_campo:pm.z'),
+  'analisar extrai a chave da forma INSERT..SELECT(VALUES) como ajuda:<tab>:<chave>')
+ok(independentes(`INSERT INTO public.erp_ajuda_campo (chave, rotulo) SELECT chave, rotulo FROM outra_tabela;`,
+  [insConflict(['pm.a'])]).startsWith('duvida'),
+  'ajuda: INSERT..SELECT de uma TABELA (não de VALUES) → conservador')
 
 if (falhas) {
   console.error(`\ncheck-fila-lote-critico: ${falhas} falha(s)`)

@@ -9,6 +9,9 @@ import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { conferirBaixaParcial, saldoTitulo } from '@/lib/conciliacao/baixaParcial'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const ROTA = '/dashboard/financeiro/conciliacao/inbox'
 
 interface Vinculo {
   vinculo_id: string
@@ -83,11 +86,9 @@ export default function VincularVariosModal({
   const [acao, setAcao] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [fechando, setFechando] = useState(false)
-  // Ajuste (acréscimo/desconto) — fecha a diferença banco × título (todas as opções).
-  const [acrescimo, setAcrescimo] = useState('')
-  const [desconto, setDesconto] = useState('')
-  const [obsAjuste, setObsAjuste] = useState('')
-  const [ajusteTouched, setAjusteTouched] = useState(false)
+  // Pedido Jordana · desconto E acréscimo em CADA título vinculado (fecha a diferença por linha).
+  // Mapa por título (chave = tabela:lancamento_id): desconto, acréscimo e observação daquele título.
+  const [ajustes, setAjustes] = useState<Record<string, { desconto: string; acrescimo: string; obs: string }>>({})
   // #22 · rateio de PIX/avulso: distribui o valor do movimento entre os títulos vinculados, com baixa
   // parcial no que sobrar (por ordem de vencimento). Só em crédito (recebimento).
   const [modoRateio, setModoRateio] = useState(false)
@@ -102,14 +103,38 @@ export default function VincularVariosModal({
   const naturezaBusca: 'debito' | 'credito' = natureza === 'credito' ? 'credito' : 'debito'
   const parseNum = (s: string) => Number((s || '0').replace(/\s/g, '').replace(',', '.')) || 0
 
-  // pré-preenche o ajuste com a diferença (positiva→acréscimo, negativa→desconto), até o operador editar.
+  // chave e acessores do ajuste por título
+  const chaveAj = (v: Vinculo) => `${v.tabela}:${v.lancamento_id}`
+  const ajDe = (v: Vinculo) => ajustes[chaveAj(v)] ?? { desconto: '', acrescimo: '', obs: '' }
+  const descDe = (v: Vinculo) => Math.round(parseNum(ajDe(v).desconto) * 100) / 100
+  const acrDe = (v: Vinculo) => Math.round(parseNum(ajDe(v).acrescimo) * 100) / 100
+  const netDe = (v: Vinculo) => Math.round((v.valor + acrDe(v) - descDe(v)) * 100) / 100
+  const setAj = (v: Vinculo, campo: 'desconto' | 'acrescimo' | 'obs', valor: string) =>
+    setAjustes((m) => ({ ...m, [chaveAj(v)]: { ...(m[chaveAj(v)] ?? { desconto: '', acrescimo: '', obs: '' }), [campo]: valor } }))
+
+  // os campos começam com o desconto e o juros que o título JÁ tem (pedido Jordana) — semeia só o que faltar.
   useEffect(() => {
-    if (!resumo || ajusteTouched) return
-    const diff = Math.round((Math.abs(valorMovimento) - (resumo.soma_vinculada ?? 0)) * 100) / 100
-    const nextAcr = diff > 0.05 ? diff.toFixed(2) : ''
-    const nextDesc = diff < -0.05 ? Math.abs(diff).toFixed(2) : ''
-    setAcrescimo(nextAcr); setDesconto(nextDesc)
-  }, [resumo, valorMovimento, ajusteTouched])
+    const itens = resumo?.itens ?? []
+    if (itens.length === 0) return
+    const faltam = itens.filter((v) => ajustes[chaveAj(v)] === undefined)
+    if (faltam.length === 0) return
+    let vivo = true
+    ;(async () => {
+      const novo: Record<string, { desconto: string; acrescimo: string; obs: string }> = {}
+      for (const tab of ['erp_receber', 'erp_pagar'] as const) {
+        const ids = faltam.filter((v) => v.tabela === tab).map((v) => v.lancamento_id)
+        if (ids.length === 0) continue
+        const { data } = await supabase.from(tab).select('id, desconto, juros').in('id', ids)
+        for (const t of (data ?? []) as { id: string; desconto: number | null; juros: number | null }[]) {
+          const d = Number(t.desconto ?? 0); const j = Number(t.juros ?? 0)
+          novo[`${tab}:${t.id}`] = { desconto: d > 0 ? d.toFixed(2) : '', acrescimo: j > 0 ? j.toFixed(2) : '', obs: '' }
+        }
+      }
+      if (vivo && Object.keys(novo).length) setAjustes((m) => ({ ...novo, ...m }))
+    })()
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumo])
 
   useEffect(() => {
     function onEsc(e: KeyboardEvent) {
@@ -213,32 +238,64 @@ export default function VincularVariosModal({
   }
 
   async function fecharFatura() {
-    const acrNum = parseNum(acrescimo)
-    const descNum = parseNum(desconto)
-    const somaVinc = resumo?.soma_vinculada ?? 0
-    const saldoAjustado = Math.round((Math.abs(valorMovimento) - (somaVinc + acrNum - descNum)) * 100) / 100
-    if (!(somaVinc > 0 && Math.abs(saldoAjustado) <= 0.05)) return
-    const nQtd = resumo?.qtd_vinculos ?? resumo?.itens?.length ?? 0
-    const linhaAjuste = acrNum > 0 ? `\nAcréscimo (juros/multa) de R$ ${fmt(acrNum)} registrado no título.`
-      : descNum > 0 ? `\nDesconto de R$ ${fmt(descNum)} registrado no título.` : ''
-    if (!window.confirm(`CONCILIAR a fatura?\n\n${nQtd} conta(s) baixadas pelo valor vinculado a cada uma (baixa parcial deixa o saldo em aberto no título).${linhaAjuste}`)) return
+    const itens = resumo?.itens ?? []
+    if (itens.length === 0) return
+    const somaAj = Math.round(itens.reduce((s, v) => s + netDe(v), 0) * 100) / 100
+    const saldo = Math.round((Math.abs(valorMovimento) - somaAj) * 100) / 100
+    if (Math.abs(saldo) > 0.05) return
+    const somaDescL = Math.round(itens.reduce((s, v) => s + descDe(v), 0) * 100) / 100
+    const somaAcrL = Math.round(itens.reduce((s, v) => s + acrDe(v), 0) * 100) / 100
+    // monta p_ajustes só com os títulos que têm desconto/acréscimo (os demais seguem como hoje)
+    const pAjustes = itens
+      .filter((v) => descDe(v) > 0 || acrDe(v) > 0)
+      .map((v) => ({ lancamento_tabela: v.tabela, lancamento_id: v.lancamento_id, desconto: descDe(v), acrescimo: acrDe(v), observacao: (ajDe(v).obs || '').trim() || null }))
+    const nQtd = resumo?.qtd_vinculos ?? itens.length
+    const linhaAj = (somaDescL > 0 || somaAcrL > 0) ? `\nDescontos R$ ${fmt(somaDescL)} · Acréscimos R$ ${fmt(somaAcrL)} (por título).` : ''
+    if (!window.confirm(`CONCILIAR a fatura?\n\n${nQtd} conta(s) baixadas pelo valor líquido de cada uma.${linhaAj}`)) return
     setFechando(true)
     setErro(null)
     const { data: { user } } = await supabase.auth.getUser()
-    const { data, error } = await supabase.rpc('fn_conciliacao_fechar_agrupado', {
+    const { data, error } = await supabase.rpc('fn_conciliacao_fechar_agrupado_v2', {
       p_movimento_id: movimentoId,
       p_operador_id: user?.id ?? null,
       p_tolerancia: 0.05,
-      p_juros: acrNum,
-      p_multa: 0,
-      p_desconto: descNum,
-      p_ajuste_lancamento_id: null,
-      p_observacao: obsAjuste.trim() || null,
+      p_ajustes: pAjustes,
     })
     setFechando(false)
     if (error) { setErro(error.message); return }
-    const r = data as { ok: boolean; erro?: string }
-    if (!r.ok) { setErro(r.erro ?? 'Erro ao conciliar'); return }
+    const r = data as { ok: boolean; erro?: string; msg?: string }
+    if (!r.ok) {
+      setErro(r.erro === 'desconto_maior_que_titulo' ? 'O desconto não pode ser maior que o valor do título.'
+        : r.erro === 'soma nao fecha com a fatura' ? 'A soma dos títulos (com desconto/acréscimo) não fecha com o valor do banco.'
+        : (r.msg ?? r.erro ?? 'Erro ao conciliar')); return
+    }
+    onConciliado?.()
+    onClose()
+  }
+
+  // SPEC receita antecipada: concilia o crédito como ANTECIPAÇÃO — o "desconto" de cada título é a TAXA.
+  // NÃO dá baixa nem muda o título; grava a antecipação e marca o movimento. Exige todos os títulos marcados.
+  async function fecharAntecipacao() {
+    const itens = resumo?.itens ?? []
+    if (itens.length === 0) return
+    const somaAj = Math.round(itens.reduce((s, v) => s + netDe(v), 0) * 100) / 100
+    const saldo = Math.round((Math.abs(valorMovimento) - somaAj) * 100) / 100
+    if (Math.abs(saldo) > 0.05) return
+    const somaTaxa = Math.round(itens.reduce((s, v) => s + descDe(v), 0) * 100) / 100
+    const pAjustes = itens.filter((v) => descDe(v) > 0).map((v) => ({ lancamento_id: v.lancamento_id, desconto: descDe(v) }))
+    if (!window.confirm(`CONCILIAR como ANTECIPAÇÃO?\n\nO título continua EM ABERTO até o cliente pagar. ` +
+      `Taxa total de antecipação: R$ ${fmt(somaTaxa)}. O crédito entra no caixa uma vez.`)) return
+    setFechando(true); setErro(null)
+    const { data: { user } } = await supabase.auth.getUser()
+    const { data, error } = await supabase.rpc('fn_conciliacao_fechar_antecipacao', {
+      p_movimento_id: movimentoId, p_operador_id: user?.id ?? null, p_tolerancia: 0.05, p_ajustes: pAjustes })
+    setFechando(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok: boolean; erro?: string; msg?: string }
+    if (!r.ok) {
+      setErro(r.erro === 'soma nao fecha com o crédito' ? 'A soma dos títulos (menos a taxa) não fecha com o crédito do banco.'
+        : (r.msg ?? r.erro ?? 'Erro ao conciliar como antecipação')); return
+    }
     onConciliado?.()
     onClose()
   }
@@ -293,14 +350,14 @@ export default function VincularVariosModal({
   }
 
   const valorAbs = Math.abs(valorMovimento)
-  const somaVinc = resumo?.soma_vinculada ?? 0
-  const acrNum = parseNum(acrescimo)
-  const descNum = parseNum(desconto)
-  const diffRaw = Math.round((valorAbs - somaVinc) * 100) / 100
-  const saldoAjustado = Math.round((valorAbs - (somaVinc + acrNum - descNum)) * 100) / 100
-  const fechaAjuste = somaVinc > 0 && Math.abs(saldoAjustado) <= 0.05
-  const mostrarAjuste = somaVinc > 0 && (Math.abs(diffRaw) > 0.05 || acrNum > 0 || descNum > 0)
-  const pct = fechaAjuste ? 100 : (resumo ? Math.min(100, (somaVinc / valorAbs) * 100) : 0)
+  const itensVinc = resumo?.itens ?? []
+  // "Vinculado" = soma dos líquidos (valor + acréscimo − desconto) de cada título — recalcula ao digitar.
+  const somaAjustada = Math.round(itensVinc.reduce((s, v) => s + netDe(v), 0) * 100) / 100
+  const somaDesc = Math.round(itensVinc.reduce((s, v) => s + descDe(v), 0) * 100) / 100
+  const somaAcr = Math.round(itensVinc.reduce((s, v) => s + acrDe(v), 0) * 100) / 100
+  const saldoAjustado = Math.round((valorAbs - somaAjustada) * 100) / 100
+  const fechaAjuste = itensVinc.length > 0 && Math.abs(saldoAjustado) <= 0.05
+  const pct = fechaAjuste ? 100 : (itensVinc.length > 0 && valorAbs > 0 ? Math.min(100, (somaAjustada / valorAbs) * 100) : 0)
   const corBarra = fechaAjuste ? '#3B6D11' : '#C8941A'
   // #22 · rateio
   const somaRateio = Math.round((resumo?.itens ?? []).reduce((s, v) => s + parseNum(rateioVals[v.lancamento_id] ?? '0'), 0) * 100) / 100
@@ -354,7 +411,7 @@ export default function VincularVariosModal({
           <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: 14, marginBottom: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 12, color: '#3D2314', marginBottom: 8 }}>
               <span><strong>Fatura:</strong> R$ {fmt(valorAbs)}</span>
-              <span><strong>Vinculado:</strong> R$ {fmt(resumo?.soma_vinculada ?? 0)}</span>
+              <span><strong>Vinculado:</strong> R$ {fmt(somaAjustada)}</span>
               <span style={{ color: fechaAjuste ? '#3B6D11' : '#BA7517' }}>
                 {fechaAjuste ? '✅ Fatura fechada' : `Faltam R$ ${fmt(Math.max(0, saldoAjustado))} pra fechar`}
               </span>
@@ -362,33 +419,14 @@ export default function VincularVariosModal({
             <div style={{ height: 10, background: 'rgba(61,35,20,0.08)', borderRadius: 6, overflow: 'hidden' }}>
               <div style={{ width: `${pct}%`, height: '100%', background: corBarra, transition: 'width 0.2s' }} />
             </div>
+            {/* resumo dos ajustes por título (pedido Jordana) */}
+            {(somaDesc > 0 || somaAcr > 0) && (
+              <div style={{ marginTop: 8, fontSize: 11.5, color: '#3D2314', display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid="vv-resumo-ajustes">
+                Descontos: <strong>R$ {fmt(somaDesc)}</strong> · Acréscimos: <strong>R$ {fmt(somaAcr)}</strong>
+                <AjudaCampo chave="financeiro.conciliacao.resumo_ajustes" rota={ROTA} />
+              </div>
+            )}
           </div>
-
-          {/* Ajuste — acréscimo/desconto para fechar a diferença banco × título */}
-          {mostrarAjuste && (
-            <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(200,148,26,0.55)', borderRadius: 8, padding: 14, marginBottom: 16 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#3D2314', marginBottom: 2 }}>Ajuste · fechar a diferença</div>
-              <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.6)', marginBottom: 10 }}>
-                {diffRaw >= 0
-                  ? 'O banco recebeu a mais que os títulos — registre como acréscimo (juros/multa recebido).'
-                  : 'O banco recebeu a menos que os títulos — registre como desconto concedido.'}
-              </div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <label style={{ flex: 1, minWidth: 150, fontSize: 11, color: '#3D2314', fontWeight: 600 }}>
-                  Acréscimo (juros/multa recebido)
-                  <input value={acrescimo} onChange={(e) => { setAjusteTouched(true); setAcrescimo(e.target.value) }} inputMode="decimal" placeholder="0,00" style={{ ...inputStyle, marginTop: 4, width: '100%' }} />
-                </label>
-                <label style={{ flex: 1, minWidth: 150, fontSize: 11, color: '#3D2314', fontWeight: 600 }}>
-                  Desconto concedido
-                  <input value={desconto} onChange={(e) => { setAjusteTouched(true); setDesconto(e.target.value) }} inputMode="decimal" placeholder="0,00" style={{ ...inputStyle, marginTop: 4, width: '100%' }} />
-                </label>
-              </div>
-              <input value={obsAjuste} onChange={(e) => setObsAjuste(e.target.value)} placeholder="Observação (opcional)" style={{ ...inputStyle, marginTop: 10, width: '100%' }} />
-              <div style={{ fontSize: 11, marginTop: 8, color: fechaAjuste ? '#3B6D11' : '#BA7517' }}>
-                {fechaAjuste ? '✅ Com o ajuste, a conciliação fecha — pode conciliar.' : `Ainda faltam R$ ${fmt(Math.max(0, saldoAjustado))} — ajuste os valores.`}
-              </div>
-            </div>
-          )}
 
           {erro && (
             <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, fontSize: 12, marginBottom: 12 }}>
@@ -435,12 +473,41 @@ export default function VincularVariosModal({
                     >
                       remover
                     </button>
+                    {/* pedido Jordana · desconto e acréscimo NESTE título (fecha a diferença por linha) */}
+                    <div style={{ flexBasis: '100%', display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 4, paddingTop: 8, borderTop: '0.5px dashed rgba(61,35,20,0.15)' }}>
+                      <label style={{ fontSize: 10.5, color: '#3D2314', fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span>Desconto (R$)<AjudaCampo chave="financeiro.conciliacao.linha_desconto" rota={ROTA} /></span>
+                        <input value={ajDe(v).desconto} onChange={(e) => setAj(v, 'desconto', e.target.value)} inputMode="decimal" placeholder="0,00"
+                          data-testid={`vv-desconto-${v.lancamento_id}`} style={{ ...inputStyle, maxWidth: 110, minWidth: 90 }} />
+                      </label>
+                      <label style={{ fontSize: 10.5, color: '#3D2314', fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span>Acréscimo (R$)<AjudaCampo chave="financeiro.conciliacao.linha_acrescimo" rota={ROTA} /></span>
+                        <input value={ajDe(v).acrescimo} onChange={(e) => setAj(v, 'acrescimo', e.target.value)} inputMode="decimal" placeholder="0,00"
+                          data-testid={`vv-acrescimo-${v.lancamento_id}`} style={{ ...inputStyle, maxWidth: 110, minWidth: 90 }} />
+                      </label>
+                      <label style={{ flex: 1, minWidth: 140, fontSize: 10.5, color: '#3D2314', fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span>Observação<AjudaCampo chave="financeiro.conciliacao.linha_observacao" rota={ROTA} /></span>
+                        <input value={ajDe(v).obs} onChange={(e) => setAj(v, 'obs', e.target.value)} placeholder="opcional"
+                          data-testid={`vv-obs-${v.lancamento_id}`} style={{ ...inputStyle, width: '100%' }} />
+                      </label>
+                      <span style={{ fontSize: 11, color: '#3B6D11', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }} data-testid={`vv-liquido-${v.lancamento_id}`}>
+                        líquido R$ {fmt(netDe(v))}
+                      </span>
+                      {Math.abs(saldoAjustado) > 0.05 && (
+                        <button type="button" onClick={() => setAj(v, 'desconto', Math.max(0, Math.round((descDe(v) - saldoAjustado) * 100) / 100).toFixed(2))}
+                          data-testid={`vv-aplicar-diferenca-${v.lancamento_id}`} style={ghostBtn}
+                          title="Joga o que falta fechar como desconto deste título">
+                          Aplicar a diferença como desconto neste título<AjudaCampo chave="financeiro.conciliacao.linha_aplicar_diferenca" rota={ROTA} />
+                        </button>
+                      )}
+                    </div>
                     {/* #145 · valor que esta fatura baixa desta conta; o que sobrar fica em aberto (título parcial) */}
                     {parcialDe === v.vinculo_id && (() => {
                       const conf = parcialSaldo == null ? null : conferirBaixaParcial(parcialSaldo, parseNum(parcialValor))
                       return (
                         <div style={{ flexBasis: '100%', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11.5, color: '#3D2314' }}>
                           <span>Baixar nesta fatura R$</span>
+                          <AjudaCampo chave="financeiro.conciliacao.vincular_parcial" rota={ROTA} />
                           <input value={parcialValor} onChange={(e) => setParcialValor(e.target.value)} inputMode="decimal"
                             data-testid={`vv-parcial-valor-${v.lancamento_id}`} style={{ ...inputStyle, width: 110 }} />
                           <span data-testid={`vv-parcial-info-${v.lancamento_id}`} style={{ color: conf && !conf.ok ? '#A32D2D' : 'rgba(61,35,20,0.7)' }}>
@@ -479,7 +546,7 @@ export default function VincularVariosModal({
                         <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)' }}>venc {fmtDate(v.vencimento)} · saldo R$ {fmt(saldo)}</div>
                       </div>
                       <label style={{ fontSize: 11, color: '#3D2314', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        aplicar R$
+                        aplicar R$<AjudaCampo chave="financeiro.conciliacao.vincular_rateio" rota={ROTA} />
                         <input value={rateioVals[v.lancamento_id] ?? ''} onChange={(e) => setRateioVals((m) => ({ ...m, [v.lancamento_id]: e.target.value }))}
                           inputMode="decimal" style={{ ...inputStyle, maxWidth: 110, minWidth: 90 }} />
                       </label>
@@ -510,7 +577,8 @@ export default function VincularVariosModal({
           <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, marginBottom: 6 }}>
             Buscar contas a {naturezaBusca === 'debito' ? 'pagar' : 'receber'}
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }}>
+            <AjudaCampo chave="financeiro.conciliacao.vincular_busca" rota={ROTA} />
             <input
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
@@ -531,11 +599,11 @@ export default function VincularVariosModal({
               style={{ ...inputStyle, maxWidth: 110 }}
             />
             <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 9.5, color: 'rgba(61,35,20,0.5)' }}>Venc. de</span>
+              <span style={{ fontSize: 9.5, color: 'rgba(61,35,20,0.5)' }}>Venc. de<AjudaCampo chave="financeiro.conciliacao.vincular_venc" rota={ROTA} /></span>
               <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} title="Vencimento inicial" style={{ ...inputStyle, maxWidth: 150 }} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 9.5, color: 'rgba(61,35,20,0.5)' }}>Venc. até</span>
+              <span style={{ fontSize: 9.5, color: 'rgba(61,35,20,0.5)' }}>Venc. até<AjudaCampo chave="financeiro.conciliacao.vincular_venc" rota={ROTA} /></span>
               <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} title="Vencimento final" style={{ ...inputStyle, maxWidth: 150 }} />
             </label>
             {(dataIni || dataFim) && (
@@ -605,6 +673,17 @@ export default function VincularVariosModal({
               >
                 {fechando ? 'Conciliando…' : '✅ Conciliar fatura'}
               </button>
+            )}
+            {/* SPEC receita antecipada: só crédito (natureza='credito'); o título segue em aberto */}
+            {!modoRateio && natureza === 'credito' && (
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button onClick={() => void fecharAntecipacao()} disabled={!fechaAjuste || fechando}
+                  data-testid="conciliar-antecipacao" style={ghostBtn}
+                  title="O crédito é a antecipação de títulos marcados. O título continua em aberto até o cliente pagar.">
+                  Conciliar como antecipação
+                </button>
+                <AjudaCampo chave="financeiro.conciliacao.antecipacao" rota={ROTA} />
+              </span>
             )}
           </div>
         </div>

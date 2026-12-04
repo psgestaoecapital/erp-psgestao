@@ -22,6 +22,8 @@ export interface Produto {
   cfop_venda_interestadual?: string | null
   origem?: string | null
   cst_icms?: string | null
+  iat?: string | null
+  ippt?: string | null
   aliquota_icms?: number | null
   aliquota_ipi?: number | null
   cst_pis?: string | null
@@ -47,6 +49,10 @@ export interface Produto {
   fornecedor_padrao_nome?: string | null
   unidade_compra?: string | null
   fator_conversao?: number | null
+  // Tipo de uso (tela 143 · releitura 21/11): é vendido / é comprado / é produzido internamente.
+  uso_venda?: boolean | null
+  uso_compra?: boolean | null
+  uso_producao?: boolean | null
   controla_lote?: boolean | null
   controla_validade?: boolean | null
   // marca da edição fiscal em massa (ex.: "regra provisória 30/09 — confirmar com o contador")
@@ -98,6 +104,10 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   const [fatorConv, setFatorConv] = useState(base?.fator_conversao != null ? String(base.fator_conversao) : '')
   const [controlaLote, setControlaLote] = useState(!!base?.controla_lote)
   const [controlaValidade, setControlaValidade] = useState(!!base?.controla_validade)
+  // Tipo de uso · default: todo produto é vendido e comprado (não some de nenhuma tela), não é produzido.
+  const [usoVenda, setUsoVenda] = useState(base?.uso_venda ?? true)
+  const [usoCompra, setUsoCompra] = useState(base?.uso_compra ?? true)
+  const [usoProducao, setUsoProducao] = useState(base?.uso_producao ?? false)
   const ehNovo = !produto
 
   // Produto novo (#3255): sugere o próximo código a partir dos últimos cadastrados da empresa (o usuário pode trocar).
@@ -125,6 +135,11 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // COFINS 01 / alíquotas 18-1,65-7,6 e GRAVAVA isso em qualquer produto sem cadastro fiscal só por salvar a ficha.
   // Produto sem CSOSN/CST não emite NF-e (nfe-validator) — preencha aqui ou em "Edição fiscal em massa".
   const [cstIcms, setCstIcms] = useState(base?.cst_icms ?? '')
+  // PAF-NFC-e SC · F2 (Req VII/IX): IAT (arredondamento/truncamento) e IPPT (produção própria/terceiros).
+  // `A` só é SUGERIDO no produto NOVO (não clone, não edição). Em edição/clone, produto com iat NULL fica em
+  // branco — nunca gravamos 'A' em silêncio só porque a ficha foi aberta e salva (fn_produto_paf_incompleto cobra).
+  const [iat, setIat] = useState(base?.iat ?? (!produto && !clonarDe ? 'A' : ''))
+  const [ippt, setIppt] = useState(base?.ippt ?? '')
   const [aliquotaIcms, setAliquotaIcms] = useState(base?.aliquota_icms != null ? String(base.aliquota_icms) : '')
   const [aliquotaIpi, setAliquotaIpi] = useState(String(base?.aliquota_ipi ?? '0'))
   const [cstPis, setCstPis] = useState(base?.cst_pis ?? '')
@@ -139,6 +154,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // Grupo comb (NCM 2710) · ANP. '' = não informado (mantém NULL no banco).
   const [combAnpCodigo, setCombAnpCodigo] = useState(base?.combustivel_codigo_anp != null ? String(base.combustivel_codigo_anp) : '')
   const [combAnpDescricao, setCombAnpDescricao] = useState(base?.combustivel_descricao_anp ?? '')
+  // Saldo inicial (só produto novo): vira UMA movimentação de estoque com o custo unitário informado.
+  const [saldoInicial, setSaldoInicial] = useState('')
   const ncmEhCombustivel = ncm.replace(/\D/g, '').startsWith('2710')
 
   async function salvar(cadastrarOutro = false) {
@@ -150,6 +167,10 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
       if (!codigo.trim()) throw new Error('Codigo obrigatorio')
       if (estMin.trim() && estMax.trim() && numOuNulo(estMax)! < numOuNulo(estMin)!) {
         throw new Error('O estoque máximo não pode ser menor que o mínimo.')
+      }
+      const saldoIni = ehNovo && saldoInicial.trim() !== '' ? parseFloat(saldoInicial.replace(',', '.')) : null
+      if (saldoIni !== null && (!Number.isFinite(saldoIni) || saldoIni < 0)) {
+        throw new Error('O saldo inicial precisa ser um número maior ou igual a zero.')
       }
       if (ehNovo) {
         const aviso = validarProdutoNovo({ codigo, nome, ncm, precoVenda })
@@ -172,6 +193,9 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         fator_conversao: numOuNulo(fatorConv),
         controla_lote: controlaLote,
         controla_validade: controlaValidade,
+        uso_venda: usoVenda,
+        uso_compra: usoCompra,
+        uso_producao: usoProducao,
         preco_venda: parseFloat(precoVenda.replace(',', '.')) || 0,
         preco_custo: parseFloat(precoCusto.replace(',', '.')) || 0,
         ncm: ncmLimpo || null,
@@ -180,6 +204,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         cfop_venda_interestadual: cfopVendaFora.trim() || null,
         origem,
         cst_icms: cstIcms.trim() || null,
+        iat: iat || null,
+        ippt: ippt || null,
         aliquota_icms: numOuNulo(aliquotaIcms),
         aliquota_ipi: parseFloat(aliquotaIpi) || 0,
         cst_pis: cstPis.trim() || null,
@@ -212,6 +238,16 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
       })
       const json = await r.json()
       if (!r.ok || !json.ok) throw new Error(json.mensagem ?? 'Erro ao salvar')
+      if (saldoIni !== null && saldoIni > 0 && json.id) {
+        const { data: rAj, error: eAj } = await supabase.rpc('fn_estoque_ajuste_migracao', {
+          p_produto_id: json.id, p_saldo_alvo: saldoIni,
+          p_custo: parseFloat(precoCusto.replace(',', '.')) || 0, p_motivo: 'Saldo inicial no cadastro do produto',
+        })
+        const aj = rAj as { ok?: boolean; erro?: string } | null
+        if (eAj || !aj?.ok) {
+          throw new Error(`O produto foi cadastrado, mas o saldo inicial não foi lançado (${eAj?.message ?? aj?.erro ?? 'erro'}). Feche e lance o saldo pela tela de Estoque.`)
+        }
+      }
       onSalvo(cadastrarOutro)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro')
@@ -274,20 +310,37 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
           )}
           {aba === 'basico' && (
             <>
-              <Campo label="Codigo * (interno)" value={codigo} onChange={setCodigo} placeholder="ex: PROD-001" />
-              <Campo label="Nome *" value={nome} onChange={setNome} placeholder="Tinta acrilica branca 18L" />
+              <Campo label="Codigo * (interno)" value={codigo} onChange={setCodigo} placeholder="ex: PROD-001" ajuda="cadastros.produtos.codigo" />
+              <Campo label="Nome *" value={nome} onChange={setNome} placeholder="Tinta acrilica branca 18L" ajuda="cadastros.produtos.nome" />
               <Campo
                 label="Descricao"
                 value={descricao}
                 onChange={setDescricao}
                 placeholder="Detalhes adicionais (entra na NFe)"
                 multiline
+                ajuda="cadastros.produtos.descricao"
               />
-              <Campo label="Unidade *" value={unidade} onChange={setUnidade} placeholder="UN · KG · M · L · CX" />
-              <div className="grid grid-cols-2 gap-3">
-                <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" />
-                <Campo label="Codigo de barras (EAN)" value={codigoBarras} onChange={setCodigoBarras} placeholder="vazio = etiqueta usa o codigo interno" mono />
+              <Campo label="Unidade *" value={unidade} onChange={setUnidade} placeholder="UN · KG · M · L · CX" ajuda="cadastros.produtos.unidade" />
+              <div>
+                <div className="text-[12px] font-semibold text-[#3D2314] mb-1 flex items-center gap-1">
+                  Tipo de uso <AjudaCampo chave="cadastros.produtos.tipo_uso" />
+                </div>
+                <div className="flex flex-wrap gap-4 text-[12px] text-[#3D2314]">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={usoVenda} onChange={(e) => setUsoVenda(e.target.checked)} data-testid="produto-uso-venda" /> É vendido <AjudaCampo chave="cadastros.produtos.uso_venda" /></label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={usoCompra} onChange={(e) => setUsoCompra(e.target.checked)} data-testid="produto-uso-compra" /> É comprado <AjudaCampo chave="cadastros.produtos.uso_compra" /></label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={usoProducao} onChange={(e) => setUsoProducao(e.target.checked)} data-testid="produto-uso-producao" /> É produzido internamente <AjudaCampo chave="cadastros.produtos.uso_producao" /></label>
+                </div>
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" ajuda="cadastros.produtos.localizacao" />
+                <Campo label="Codigo de barras (EAN)" value={codigoBarras} onChange={setCodigoBarras} placeholder="vazio = etiqueta usa o codigo interno" mono ajuda="cadastros.produtos.codigo_barras" />
+              </div>
+              {ehNovo && (
+                <div>
+                  <Campo label="Saldo inicial em estoque" value={saldoInicial} onChange={setSaldoInicial} placeholder="quantidade que você já tem (custo = Preco de custo)" testId="produto-saldo-inicial" />
+                  <AjudaCampo chave="cadastros.produtos.saldo_inicial" />
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Campo label="Estoque mínimo" value={estMin} onChange={setEstMin} placeholder="avisa quando chegar aqui" testId="produto-estoque-minimo" />
@@ -328,10 +381,17 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   ⚠ {produto.fiscal_observacao}
                 </div>
               )}
-              <Campo label="NCM * (8 digitos)" value={ncm} onChange={setNcm} placeholder="ex: 32091010" maxLength={8} mono />
-              <Campo label="CEST" value={cest} onChange={setCest} placeholder="opcional (substituicao tributaria)" />
-              <Campo label="CFOP venda dentro do estado" value={cfopVenda} onChange={setCfopVenda} placeholder="ex.: 5102 · 5405 (com ST)" />
-              <Campo label="CFOP venda fora do estado" value={cfopVendaFora} onChange={setCfopVendaFora} placeholder="ex.: 6102 · 6404 (com ST)" />
+              <Campo label="NCM * (8 digitos)" value={ncm} onChange={setNcm} placeholder="ex: 32091010" maxLength={8} mono ajuda="cadastros.produtos.ncm" />
+              <Campo label="CEST" value={cest} onChange={setCest} placeholder="opcional (substituicao tributaria)" ajuda="cadastros.produtos.cest" />
+              {/* PAF-NFC-e SC · F2 (Req VII/IX): IAT e IPPT — obrigatórios para vender no cupom fiscal. */}
+              <div className="grid grid-cols-2 gap-3">
+                <Select label={!produto && !clonarDe ? 'IAT (fecho do imposto) · sugerido A' : 'IAT (fecho do imposto)'} value={iat} onChange={setIat}
+                  options={[['', '— escolher —'], ['A', 'A · Arredondamento'], ['T', 'T · Truncamento']]} ajuda="cadastros.produtos.iat" />
+                <Select label="IPPT (origem da produção)" value={ippt} onChange={setIppt}
+                  options={[['', '— escolher —'], ['P', 'P · Produção própria'], ['T', 'T · De terceiros']]} ajuda="cadastros.produtos.ippt" />
+              </div>
+              <Campo label="CFOP venda dentro do estado" value={cfopVenda} onChange={setCfopVenda} placeholder="ex.: 5102 · 5405 (com ST)" ajuda="cadastros.produtos.cfop_dentro" />
+              <Campo label="CFOP venda fora do estado" value={cfopVendaFora} onChange={setCfopVendaFora} placeholder="ex.: 6102 · 6404 (com ST)" ajuda="cadastros.produtos.cfop_fora" />
               <Select
                 label="Origem"
                 value={origem}
@@ -342,16 +402,17 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   ['2', '2 · Estrangeira (mercado interno)'],
                   ['3', '3 · Nacional com importacao > 40%'],
                 ]}
+                ajuda="cadastros.produtos.origem"
               />
               <div className="grid grid-cols-2 gap-3">
-                <Campo label="CST / CSOSN ICMS" value={cstIcms} onChange={setCstIcms} placeholder="Simples: 102, 500… · normal: 00, 60…" />
-                <Campo label="Aliquota ICMS (%)" value={aliquotaIcms} onChange={setAliquotaIcms} placeholder="vazio = não informado" />
-                <Campo label="Aliquota IPI (%)" value={aliquotaIpi} onChange={setAliquotaIpi} placeholder="0" />
+                <Campo label="CST / CSOSN ICMS" value={cstIcms} onChange={setCstIcms} placeholder="Simples: 102, 500… · normal: 00, 60…" ajuda="cadastros.produtos.cst_icms" />
+                <Campo label="Aliquota ICMS (%)" value={aliquotaIcms} onChange={setAliquotaIcms} placeholder="vazio = não informado" ajuda="cadastros.produtos.aliquota_icms" />
+                <Campo label="Aliquota IPI (%)" value={aliquotaIpi} onChange={setAliquotaIpi} placeholder="0" ajuda="cadastros.produtos.aliquota_ipi" />
                 <span />
-                <Campo label="CST PIS" value={cstPis} onChange={setCstPis} placeholder="ex.: 01, 04, 49" />
-                <Campo label="Aliquota PIS (%)" value={aliquotaPis} onChange={setAliquotaPis} placeholder="vazio = não informado" />
-                <Campo label="CST COFINS" value={cstCofins} onChange={setCstCofins} placeholder="ex.: 01, 04, 49" />
-                <Campo label="Aliquota COFINS (%)" value={aliquotaCofins} onChange={setAliquotaCofins} placeholder="vazio = não informado" />
+                <Campo label="CST PIS" value={cstPis} onChange={setCstPis} placeholder="ex.: 01, 04, 49" ajuda="cadastros.produtos.cst_pis" />
+                <Campo label="Aliquota PIS (%)" value={aliquotaPis} onChange={setAliquotaPis} placeholder="vazio = não informado" ajuda="cadastros.produtos.aliquota_pis" />
+                <Campo label="CST COFINS" value={cstCofins} onChange={setCstCofins} placeholder="ex.: 01, 04, 49" ajuda="cadastros.produtos.cst_cofins" />
+                <Campo label="Aliquota COFINS (%)" value={aliquotaCofins} onChange={setAliquotaCofins} placeholder="vazio = não informado" ajuda="cadastros.produtos.aliquota_cofins" />
               </div>
 
               {(cstIcms === '500' || cstIcms === '60') && (
@@ -363,10 +424,10 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                     Os quatro vem da nota de compra do fornecedor.
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <Campo label="vBCSTRet · Base ICMS ST retido (R$/un)" value={vbcstRet} onChange={setVbcstRet} placeholder="0.00" />
-                    <Campo label="pST · Aliquota consumidor final (%)" value={pst} onChange={setPst} placeholder="ex: 18" />
-                    <Campo label="vICMSSubstituto · ICMS do substituto (R$/un)" value={vicmsSubstituto} onChange={setVicmsSubstituto} placeholder="0.00" />
-                    <Campo label="vICMSSTRet · ICMS ST retido (R$/un)" value={vicmsStRet} onChange={setVicmsStRet} placeholder="0.00" />
+                    <Campo label="vBCSTRet · Base ICMS ST retido (R$/un)" value={vbcstRet} onChange={setVbcstRet} placeholder="0.00" ajuda="cadastros.produtos.vbcst_ret" />
+                    <Campo label="pST · Aliquota consumidor final (%)" value={pst} onChange={setPst} placeholder="ex: 18" ajuda="cadastros.produtos.pst" />
+                    <Campo label="vICMSSubstituto · ICMS do substituto (R$/un)" value={vicmsSubstituto} onChange={setVicmsSubstituto} placeholder="0.00" ajuda="cadastros.produtos.vicms_substituto" />
+                    <Campo label="vICMSSTRet · ICMS ST retido (R$/un)" value={vicmsStRet} onChange={setVicmsStRet} placeholder="0.00" ajuda="cadastros.produtos.vicms_st_ret" />
                   </div>
                 </div>
               )}
@@ -380,8 +441,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                     (destinatario), nao e preenchida aqui.
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <Campo label="cProdANP · Codigo ANP (SIMP)" value={combAnpCodigo} onChange={setCombAnpCodigo} placeholder="ex: 320101001" maxLength={9} mono />
-                    <Campo label="descANP · Descricao ANP" value={combAnpDescricao} onChange={setCombAnpDescricao} placeholder="descricao conforme a ANP" />
+                    <Campo label="cProdANP · Codigo ANP (SIMP)" value={combAnpCodigo} onChange={setCombAnpCodigo} placeholder="ex: 320101001" maxLength={9} mono ajuda="cadastros.produtos.anp_codigo" />
+                    <Campo label="descANP · Descricao ANP" value={combAnpDescricao} onChange={setCombAnpDescricao} placeholder="descricao conforme a ANP" ajuda="cadastros.produtos.anp_descricao" />
                   </div>
                 </div>
               )}
@@ -390,13 +451,14 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
 
           {aba === 'precos' && (
             <>
-              <Campo label="Preco de venda (R$) *" value={precoVenda} onChange={setPrecoVenda} placeholder="0.00" />
-              <Campo label="Preco de custo (R$)" value={precoCusto} onChange={setPrecoCusto} placeholder="0.00" />
-              <p className="text-[11.5px] text-[#3D2314]/55">
-                Margem:{' '}
+              <Campo label="Preco de venda (R$) *" value={precoVenda} onChange={setPrecoVenda} placeholder="0.00" ajuda="cadastros.produtos.preco_venda" />
+              <Campo label="Preco de custo (R$)" value={precoCusto} onChange={setPrecoCusto} placeholder="0.00" ajuda="cadastros.produtos.preco_custo" />
+              <p className="text-[11.5px] text-[#3D2314]/55 flex items-center gap-1">
+                <span>Margem:{' '}
                 {parseFloat(precoCusto) > 0 && parseFloat(precoVenda) > 0
                   ? (((parseFloat(precoVenda) - parseFloat(precoCusto)) / parseFloat(precoVenda)) * 100).toFixed(1) + '%'
-                  : '—'}
+                  : '—'}</span>
+                <AjudaCampo chave="cadastros.produtos.margem" />
               </p>
               {/* markup próprio do produto (sem ele, vale o geral da empresa) — só para produto já cadastrado (#2710) */}
               {produto?.id && <MarkupProdutoCampo companyId={companyId} produtoId={produto.id} custo={parseFloat(precoCusto) || null} />}
@@ -453,15 +515,16 @@ interface CampoProps {
   maxLength?: number
   mono?: boolean
   testId?: string
+  ajuda?: string
 }
 
-function Campo({ label, value, onChange, placeholder, multiline, maxLength, mono, testId }: CampoProps) {
+function Campo({ label, value, onChange, placeholder, multiline, maxLength, mono, testId, ajuda }: CampoProps) {
   const cls = `w-full px-3 py-2 text-[13px] border border-[#3D2314]/15 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C8941A]/40 ${
     mono ? 'font-mono' : ''
   }`
   return (
     <div>
-      <label className="text-[12px] font-medium text-[#3D2314] block mb-1.5">{label}</label>
+      <label className="text-[12px] font-medium text-[#3D2314] mb-1.5 flex items-center gap-1">{label}{ajuda && <AjudaCampo chave={ajuda} />}</label>
       {multiline ? (
         <textarea
           value={value}
@@ -490,12 +553,13 @@ interface SelectProps {
   value: string
   onChange: (v: string) => void
   options: Array<[string, string]>
+  ajuda?: string
 }
 
-function Select({ label, value, onChange, options }: SelectProps) {
+function Select({ label, value, onChange, options, ajuda }: SelectProps) {
   return (
     <div>
-      <label className="text-[12px] font-medium text-[#3D2314] block mb-1.5">{label}</label>
+      <label className="text-[12px] font-medium text-[#3D2314] mb-1.5 flex items-center gap-1">{label}{ajuda && <AjudaCampo chave={ajuda} />}</label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}

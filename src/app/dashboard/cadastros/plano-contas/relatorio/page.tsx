@@ -15,6 +15,8 @@ import { supabase } from '@/lib/supabase'
 import PSGCMetric from '@/components/psgc/PSGCMetric'
 import { PSGC_COLORS, PSGC_RADIUS } from '@/lib/psgc-tokens'
 import { contarKpis, montarRelatorioPlano, soVinculadas, type LinhaRelatorioPlano } from '@/lib/contabil/relatorioPlano'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,7 +59,7 @@ export default function Page() {
       supabase.from('erp_plano_contas').select('id, codigo, descricao, is_totalizador').eq('company_id', empresaUnica).eq('ativo', true).order('codigo'),
       supabase.from('erp_conta_contabil').select('id, codigo').eq('company_id', empresaUnica).eq('ativo', true),
     ])
-    if (error) { setErro(error.message); setLinhas([]) }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o relatório.')); setLinhas([]) }
     else setLinhas((data ?? []) as LinhaRelatorio[])
     setEmpresaNome((emp.data?.razao_social as string) ?? '')
     setEmpresaCnpj((emp.data?.cnpj as string) ?? '')
@@ -83,7 +85,7 @@ export default function Page() {
       const { data, error } = await supabase.rpc('fn_conta_contabil_vincular', {
         p_company_id: empresaUnica, p_plano_conta_id: planoId, p_conta_contabil_id: contId, p_observacao: null,
       })
-      if (error) { setVincMsg(error.message); return }
+      if (error) { setVincMsg(erroAmigavel(error, 'Não foi possível vincular.')); return }
       const r = (data ?? {}) as { ok?: boolean; erro?: string; mensagem?: string }
       if (r.ok) { setVincMsg(null); await carregar() }
       else if (r.erro === 'vinculo_imutavel') { setVincMsg(r.mensagem ?? 'Vínculo imutável — crie uma nova conta gerencial.') }
@@ -111,11 +113,11 @@ export default function Page() {
       const { data, error } = await supabase.rpc('fn_contabil_depara_importar', {
         p_company_id: empresaUnica, p_escritorio_id: null, p_rows: payload,
       })
-      if (error) { setImpMsg(error.message); return }
+      if (error) { setImpMsg(erroAmigavel(error, 'Não foi possível importar a validação.')); return }
       const r = (data ?? {}) as { ok?: boolean; erro?: string; importadas?: number; casadas_exato?: number; pendentes?: number }
-      if (r.ok === false) { setImpMsg(r.erro === 'sem_acesso' ? 'Sem acesso a esta empresa.' : (r.erro ?? 'Falha ao importar.')); return }
+      if (r.ok === false) { setImpMsg(r.erro === 'sem_acesso' ? 'Sem acesso a esta empresa.' : codigoAmigavel(r.erro, 'Não foi possível importar a validação.')); return }
       setImpMsg(`Importadas ${r.importadas ?? 0} · casadas ${r.casadas_exato ?? 0} · pendentes ${r.pendentes ?? 0}.`)
-    } catch (e) { setImpMsg(e instanceof Error ? e.message : 'Falha ao ler a planilha.') }
+    } catch { setImpMsg('Não consegui ler esta planilha. Confira se o arquivo é .xlsx, .xls ou .csv e se não está corrompido ou protegido por senha.') }
     finally { setImpBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
 
@@ -174,13 +176,22 @@ export default function Page() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={impBusy || loading || !!erro}
-              style={{ background: 'transparent', color: C.espresso, border: '0.5px solid rgba(61,35,20,0.3)', padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{impBusy ? 'Importando…' : '⬆ Importar validação do contador'}</button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importarValidacao(f) }} />
-            <button type="button" onClick={baixarExcel} disabled={loading || !!erro}
-              style={{ background: 'transparent', color: C.dourado, border: `0.5px solid ${C.dourado}`, padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>⬇ Excel</button>
-            <button type="button" onClick={() => window.print()} disabled={loading || !!erro}
-              style={{ background: C.espresso, color: '#fff', border: 'none', padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>⬇ PDF</button>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={impBusy || loading || !!erro}
+                style={{ background: 'transparent', color: C.espresso, border: '0.5px solid rgba(61,35,20,0.3)', padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{impBusy ? 'Importando…' : '⬆ Importar validação do contador'}</button>
+              <AjudaCampo chave="plano_contas_rel.importar" />
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importarValidacao(f) }} />
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <button type="button" onClick={baixarExcel} disabled={loading || !!erro}
+                style={{ background: 'transparent', color: C.dourado, border: `0.5px solid ${C.dourado}`, padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>⬇ Excel</button>
+              <AjudaCampo chave="plano_contas_rel.exportar_excel" />
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <button type="button" onClick={() => window.print()} disabled={loading || !!erro}
+                style={{ background: C.espresso, color: '#fff', border: 'none', padding: '10px 16px', borderRadius: PSGC_RADIUS.md, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>⬇ PDF</button>
+              <AjudaCampo chave="plano_contas_rel.exportar_pdf" />
+            </span>
           </div>
         </div>
         {impMsg && <div className="no-print" style={{ marginBottom: 12, padding: '8px 12px', borderRadius: PSGC_RADIUS.md, background: C.verdeSoft, color: '#234D08', fontSize: 12.5 }}>{impMsg}</div>}
@@ -193,13 +204,14 @@ export default function Page() {
         ) : (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 20 }}>
-              <div data-testid="kpi-gerenciais"><PSGCMetric label="Contas gerenciais" valor={kpis.gerenciais} cor={C.espresso} /></div>
-              <PSGCMetric label="Contas contábeis analíticas" valor={kpis.contabeis} cor={C.espresso} />
-              <PSGCMetric label="Vinculadas" valor={kpis.vinculadas} cor={C.baixa} />
-              <PSGCMetric label="Sem vínculo" valor={kpis.orfas} cor={kpis.orfas > 0 ? C.alta : C.baixa} destaque={kpis.orfas > 0} />
+              <div data-testid="kpi-gerenciais"><PSGCMetric label="Contas gerenciais" valor={kpis.gerenciais} cor={C.espresso} ajuda="plano_contas_rel.kpi_gerenciais" /></div>
+              <PSGCMetric label="Contas contábeis analíticas" valor={kpis.contabeis} cor={C.espresso} ajuda="plano_contas_rel.kpi_contabeis" />
+              <PSGCMetric label="Vinculadas" valor={kpis.vinculadas} cor={C.baixa} ajuda="plano_contas_rel.kpi_vinculadas" />
+              <PSGCMetric label="Sem vínculo" valor={kpis.orfas} cor={kpis.orfas > 0 ? C.alta : C.baixa} destaque={kpis.orfas > 0} ajuda="plano_contas_rel.kpi_orfas" />
             </div>
 
-            <div className="no-print" style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
+            <div className="no-print" style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12.5, fontWeight: 600, color: C.espresso, marginRight: 2 }}>Mostrar<AjudaCampo chave="plano_contas_rel.filtro" /></span>
               {([['todas', 'Todas'], ['vinculadas', 'Só vinculadas'], ['sem_vinculo', 'Sem vínculo']] as const).map(([k, label]) => (
                 <button key={k} type="button" onClick={() => setFiltro(k)}
                   style={{ padding: '7px 14px', borderRadius: PSGC_RADIUS.sm, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
@@ -209,11 +221,14 @@ export default function Page() {
             </div>
 
             {filtro === 'sem_vinculo' ? (
-              <div style={{ border: '1px solid rgba(61,35,20,0.12)', borderRadius: PSGC_RADIUS.lg, background: '#fff', overflow: 'hidden' }}>
+              <div data-ajuda="plano_contas_rel.vincular" style={{ border: '1px solid rgba(61,35,20,0.12)', borderRadius: PSGC_RADIUS.lg, background: '#fff', overflow: 'hidden' }}>
+                <div style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', background: C.offWhiteDark, color: INK, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Vincular conta contábil à conta gerencial<AjudaCampo chave="plano_contas_rel.vincular" />
+                </div>
                 {linhasFiltradas.length === 0 ? (
                   <div style={{ padding: 24, textAlign: 'center', color: INK }}>Nenhuma conta contábil pendente de vínculo. 🎉</div>
                 ) : linhasFiltradas.map((l, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderTop: i ? '1px solid rgba(61,35,20,0.07)' : 'none' }}>
+                  <div key={i} data-ajuda="plano_contas_rel.vincular" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderTop: i ? '1px solid rgba(61,35,20,0.07)' : 'none' }}>
                     <div style={{ minWidth: 220, flex: '1 1 260px' }}>
                       <div style={{ fontSize: 12.5, fontWeight: 600, color: C.espresso }}>{l.cont_codigo}</div>
                       <div style={{ fontSize: 11.5, color: INK }}>{l.cont_descricao}{l.cont_codigo_antigo ? ` · antigo ${l.cont_codigo_antigo}` : ''}</div>

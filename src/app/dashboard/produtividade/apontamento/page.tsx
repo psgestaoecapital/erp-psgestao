@@ -8,17 +8,36 @@
 // corrige o valor, não duplica.
 
 import { useCallback, useEffect, useMemo, useState, Suspense } from 'react'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+import { parseNumBR } from '@/lib/num'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/apontamento'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura, #3D2314)',
+  espM: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 62%, transparent)',
+  espL: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 42%, transparent)',
+  bg: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))',
+  white: 'var(--ps-superficie, #FFFFFF)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 8%, var(--ps-superficie))',
+  border: 'var(--ps-borda, #E0D8CC)',
+  gold: 'var(--ps-destaque, #C8941A)',
+  goldD: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 80%, var(--ps-estrutura))',
+  goldBg: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 12%, var(--ps-superficie))',
+  green: 'var(--ps-verde, #166534)',
+  greenBg: 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))',
+  amber: 'var(--ps-amarelo, #BA7517)',
+  amberBg: 'color-mix(in srgb, var(--ps-amarelo, #BA7517) 14%, var(--ps-superficie))',
+  red: 'var(--ps-vermelho, #B42318)',
+  redBg: 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))',
+  blue: 'var(--ps-azul, #2F5AA8)',
 }
 const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
 const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
@@ -35,6 +54,12 @@ type LinhaProd = {
   capacidade: number | null; produtividade_pct: number | null; ociosidade_pct: number | null; pessoas_presentes: number | null
 }
 type GridResp = { ok: boolean; data: string; postos: LinhaProd[] }
+type LancamentoCru = {
+  id: string; posto_id: string | null; posto_numero: string | null; posto_atividade: string | null
+  produto_id: string | null; produto_codigo: string | null; produto_nome: string | null
+  hora: number; qtd_produzida: number; unidade: string | null; pessoas_presentes: number | null; fonte: string | null
+}
+type ListaResp = { ok: boolean; lancamentos: LancamentoCru[] }
 
 const hoje = () => new Date().toISOString().slice(0, 10)
 const num = (n: number | null, suf = '') => (n == null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}${suf}`)
@@ -71,6 +96,10 @@ function Inner() {
   const [postos, setPostos] = useState<Posto[]>([])
   const [produtos, setProdutos] = useState<Produto[]>([])
   const [grid, setGrid] = useState<LinhaProd[]>([])
+  const [lancamentos, setLancamentos] = useState<LancamentoCru[]>([])
+  const [excluindoId, setExcluindoId] = useState<string | null>(null)
+  // Exclusão via modal do kit — nunca window.confirm (RD-106).
+  const [aExcluir, setAExcluir] = useState<LancamentoCru | null>(null)
   const [carregando, setCarregando] = useState(false)
 
   // formulário de lançamento
@@ -118,13 +147,17 @@ function Inner() {
 
   // grade de confronto (produzido × capacidade) por posto e hora
   const carregarGrid = useCallback(async () => {
-    if (!companyId || !plantId || !fluxoId) { setGrid([]); return }
+    if (!companyId || !plantId || !fluxoId) { setGrid([]); setLancamentos([]); return }
     setCarregando(true)
     try {
-      const { data: d, error } = await supabase.rpc('fn_prod_produtividade_hora', { p_company_id: companyId, p_plant_id: plantId, p_fluxo_id: fluxoId, p_data: data })
-      if (error) { flashErr(error.message); setGrid([]); return }
+      const [{ data: d, error }, { data: dl, error: el }] = await Promise.all([
+        supabase.rpc('fn_prod_produtividade_hora', { p_company_id: companyId, p_plant_id: plantId, p_fluxo_id: fluxoId, p_data: data }),
+        supabase.rpc('fn_prod_apontamento_listar', { p_company_id: companyId, p_plant_id: plantId, p_fluxo_id: fluxoId, p_data: data }),
+      ])
+      if (error) { flashErr(erroAmigavel(error, 'Não foi possível carregar a grade de produtividade. Tente de novo.')); setGrid([]); return }
       const r = d as unknown as GridResp | null
       setGrid(r?.ok ? (r.postos ?? []) : [])
+      if (el) { setLancamentos([]) } else { const rl = dl as unknown as ListaResp | null; setLancamentos(rl?.ok ? (rl.lancamentos ?? []) : []) }
     } finally {
       setCarregando(false)
     }
@@ -153,7 +186,7 @@ function Inner() {
     if (!produtoId) { flashErr('Escolha o produto.'); return }
     const h = Number(hora)
     if (!Number.isInteger(h) || h < 0 || h > 23) { flashErr('A hora deve ser um inteiro de 0 a 23.'); return }
-    const q = Number(qtd.replace(',', '.'))
+    const q = parseNumBR(qtd) ?? NaN // aceita vírgula e milhar BR (#5660)
     if (!(q > 0)) { flashErr('A quantidade produzida deve ser maior que zero.'); return }
     const pessoasNum = pessoas.trim() === '' ? null : Number(pessoas)
     if (pessoasNum != null && (!Number.isInteger(pessoasNum) || pessoasNum < 0)) { flashErr('Pessoas presentes deve ser uma contagem inteira (ou em branco).'); return }
@@ -165,7 +198,7 @@ function Inner() {
         p_data: data, p_hora: h, p_qtd_produzida: q, p_posto_id: postoId, p_etapa_id: null, p_tarefa_id: null,
         p_unidade: unidade.trim() || 'un', p_pessoas_presentes: pessoasNum, p_fonte: fonte,
       })
-      if (error) { flashErr(error.message); return }
+      if (error) { flashErr(erroAmigavel(error, 'Não foi possível lançar o apontamento. Tente de novo.')); return }
       const r = d as unknown as ApontarResp | null
       if (!r?.ok) { flashErr(r?.erro ? (ERROS[r.erro] ?? `Não consegui lançar: ${r.erro}`) : 'Não consegui lançar o apontamento.'); return }
       flash('Produção LANÇADA')
@@ -173,6 +206,40 @@ function Inner() {
       await carregarGrid()
     } finally {
       setSalvando(false)
+    }
+  }
+
+  // Editar: reabre o lançamento no formulário (mesma chave corrige, não duplica — RD-98 p2)
+  function editar(l: LancamentoCru) {
+    if (l.posto_id) setPostoId(l.posto_id)
+    if (l.produto_id) setProdutoId(l.produto_id)
+    setBuscaProd('')
+    setHora(String(l.hora))
+    setQtd(String(l.qtd_produzida).replace('.', ',')) // mostra decimal em pt-BR ao editar (#5660)
+    setUnidade(l.unidade ?? 'un')
+    setPessoas(l.pessoas_presentes == null ? '' : String(l.pessoas_presentes))
+    if (l.fonte === 'manual' || l.fonte === 'ponto' || l.fonte === 'balanca') setFonte(l.fonte)
+    flash('Lançamento aberto no formulário — ajuste e lance de novo para corrigir.')
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch { /* */ }
+  }
+
+  // Excluir: exclusão rastreável por id (RD-98 p4) — registra em audit_log_global no backend
+  const descreverLanc = (l: LancamentoCru) => `${l.posto_numero ? `posto ${l.posto_numero}, ` : ''}${String(l.hora).padStart(2, '0')}h${l.produto_codigo ? `, ${l.produto_codigo}` : ''}`
+
+  async function confirmarExcluir() {
+    const l = aExcluir
+    if (!l || !companyId || !plantId) return
+    setExcluindoId(l.id)
+    try {
+      const { data: d, error } = await supabase.rpc('fn_prod_apontamento_excluir', { p_company_id: companyId, p_plant_id: plantId, p_id: l.id })
+      if (error) { flashErr(erroAmigavel(error, 'Não foi possível excluir o lançamento. Tente de novo.')); return }
+      const r = d as unknown as { ok: boolean; erro?: string } | null
+      if (!r?.ok) { flashErr(r?.erro === 'nao_encontrado' ? 'Lançamento não encontrado — a lista pode estar desatualizada.' : 'Não foi possível excluir o lançamento.'); return }
+      setAExcluir(null)
+      flash('Lançamento EXCLUÍDO')
+      await carregarGrid()
+    } finally {
+      setExcluindoId(null)
     }
   }
 
@@ -210,7 +277,20 @@ function Inner() {
         </label>
       </div>
 
-      {!fluxoId ? (
+      {fluxos.length === 0 ? (
+        // Estado vazio ACIONÁVEL (RD-98 crit. d): sem fluxo cadastrado a tela ficava travada num aviso
+        // que só mandava "cadastre em outra tela". Agora explica e leva direto ao Mapa do fluxo.
+        <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 14, padding: '28px 20px', textAlign: 'center', marginTop: 4 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Nenhum fluxo cadastrado nesta planta</div>
+          <div style={{ fontSize: 13.5, color: C.espM, lineHeight: 1.55, maxWidth: 520, margin: '0 auto 16px' }}>
+            O apontamento é por <b style={{ color: C.esp }}>fluxo</b> (as raias da sua linha). Monte o fluxo no <b style={{ color: C.esp }}>Mapa do fluxo</b> — raias, postos e etapas — e volte aqui para lançar o produzido hora a hora.
+          </div>
+          <Link href="/dashboard/produtividade/mapa" data-testid="apont-criar-fluxo"
+            style={{ display: 'inline-block', background: C.gold, color: C.esp, border: 'none', borderRadius: 10, padding: '12px 20px', fontSize: 14.5, fontWeight: 800, textDecoration: 'none' }}>
+            Abrir o Mapa do fluxo
+          </Link>
+        </div>
+      ) : !fluxoId ? (
         <Aviso texto="Selecione um fluxo para lançar e ver o confronto do dia." />
       ) : (
         <>
@@ -238,7 +318,7 @@ function Inner() {
               </label>
 
               <label data-ajuda="prod.apont.qtd" style={{ fontSize: 12, color: C.espM }}>Quantidade produzida<Aj k="prod.apont.qtd" />
-                <input data-testid="apont-qtd" type="number" min={0} step="any" value={qtd} onChange={(e) => setQtd(e.target.value)} placeholder="ex.: 320" style={inp} />
+                <input data-testid="apont-qtd" type="text" inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value)} placeholder="ex.: 320,5" style={inp} />
               </label>
 
               <label data-ajuda="prod.apont.unidade" style={{ fontSize: 12, color: C.espM }}>Unidade<Aj k="prod.apont.unidade" />
@@ -319,8 +399,71 @@ function Inner() {
               </table>
             </div>
           )}
+
+          {/* Lançamentos do dia — item a item, com Editar e Excluir (RD-98 CRUD + exclusão rastreável) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 8px' }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>Lançamentos do dia<Aj k="prod.apont.lancamentos" /></div>
+          </div>
+          {lancamentos.length === 0 ? (
+            <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '22px 16px', textAlign: 'center', color: C.espM }}>
+              Nenhum lançamento neste dia. Lance o produzido acima — ele aparece aqui para corrigir ou excluir.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto', background: C.white, border: `1px solid ${C.border}`, borderRadius: 12 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 680 }}>
+                <thead>
+                  <tr style={{ background: C.cream, color: C.espM, textAlign: 'left' }}>
+                    <Th>Posto<Aj k="prod.apont.posto" /></Th>
+                    <Th center>Hora<Aj k="prod.apont.hora" /></Th>
+                    <Th>Produto<Aj k="prod.apont.produto" /></Th>
+                    <Th right>Produzido<Aj k="prod.apont.qtd" /></Th>
+                    <Th right>Pessoas<Aj k="prod.apont.pessoas" /></Th>
+                    <Th center>Ações<Aj k="prod.apont.editar" /><Aj k="prod.apont.excluir" /></Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lancamentos.map((l) => (
+                    <tr key={l.id} style={{ borderTop: `1px solid ${C.border}` }}>
+                      <Td><b style={{ color: C.esp }}>{l.posto_numero ?? '—'}</b>{l.posto_atividade ? <span style={{ color: C.espL }}> · {l.posto_atividade}</span> : null}</Td>
+                      <Td center>{String(l.hora).padStart(2, '0')}h</Td>
+                      <Td>{l.produto_codigo ? <><b style={{ color: C.esp }}>{l.produto_codigo}</b> · {l.produto_nome}</> : (l.produto_nome ?? '—')}</Td>
+                      <Td right>{l.qtd_produzida.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}{l.unidade ? ` ${l.unidade}` : ''}</Td>
+                      <Td right>{l.pessoas_presentes == null ? <span style={{ color: C.espL }}>—</span> : l.pessoas_presentes.toLocaleString('pt-BR')}</Td>
+                      <Td center>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button data-testid="apont-editar" onClick={() => editar(l)} style={{ padding: '5px 10px', fontSize: 12, fontWeight: 600, borderRadius: 7, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Editar</button>
+                          <button data-testid="apont-excluir" onClick={() => setAExcluir(l)} disabled={excluindoId === l.id} style={{ padding: '5px 10px', fontSize: 12, fontWeight: 600, borderRadius: 7, border: `1px solid ${C.redBg}`, background: C.redBg, color: C.red, cursor: excluindoId === l.id ? 'not-allowed' : 'pointer' }}>{excluindoId === l.id ? 'Excluindo…' : 'Excluir'}</button>
+                        </div>
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
+
+      <Modal
+        open={!!aExcluir}
+        onClose={() => { if (!excluindoId) setAExcluir(null) }}
+        title='Excluir lançamento'
+        subtitle={aExcluir ? descreverLanc(aExcluir) : undefined}
+        footer={
+          <>
+            <button type='button' onClick={() => setAExcluir(null)} disabled={!!excluindoId}
+              style={{ padding: '8px 16px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer' }}>Voltar</button>
+            <button type='button' onClick={() => void confirmarExcluir()} disabled={!!excluindoId}
+              style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: C.red, color: C.white, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer', opacity: excluindoId ? 0.6 : 1 }}>
+              {excluindoId ? 'Excluindo…' : 'Excluir lançamento'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 13, color: C.esp, margin: 0, lineHeight: 1.5 }}>
+          A exclusão deste lançamento fica registrada para auditoria. Deseja continuar?
+        </p>
+      </Modal>
     </div>
   )
 }

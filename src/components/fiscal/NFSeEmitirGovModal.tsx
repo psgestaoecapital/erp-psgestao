@@ -9,7 +9,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
-import { X, Loader2, CheckCircle2, AlertCircle, Info, ExternalLink } from 'lucide-react'
+import { X, Loader2, CheckCircle2, AlertCircle, Info, ExternalLink, FileDown } from 'lucide-react'
+import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import TomadorEnderecoPendente from '@/components/fiscal/TomadorEnderecoPendente'
 import { CAMPOS_CADASTRO_TOMADOR, escolherCadastroTomador, filtroCadastroTomador, type CadastroTomador } from '@/lib/fiscal/tomadorEndereco'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -94,6 +95,10 @@ interface Props {
   medicao?: { parcelaIds: string[]; valor: number; rotulo: string }
   // #3774 · texto inicial das informações complementares (ex.: OS, modelo e placa do veículo da OS) — editável.
   observacoesIniciais?: string
+  // #bug NFS-e · vínculo de origem genérico (erp_nfse_emitidas.origem_tipo/origem_id): liga a nota ao que a
+  // originou (ex.: 'veic_intermediacao' + veiculo_id), para a ficha de origem mostrar a nota com status.
+  origemTipo?: string
+  origemId?: string
 }
 
 // RD-95: o modal abre em várias telas (OS, pedido, contas a receber, NFS-e) — os "?" usam uma rota própria de ajuda.
@@ -136,7 +141,7 @@ function mensagemAmigavel(raw: string | null | undefined): string {
   const s = String(raw)
   // E0037 = limitacao de convenio do sandbox (esperado em Homologacao p/ varios municipios)
   if (/E0037/i.test(s) || /convenio/i.test(s)) {
-    return 'Homologação Focus sem convênio com este município (erro E0037 da prefeitura). É o esperado em testes — a tela e a integração estão funcionando. Emissão real só em Produção.'
+    return 'Ambiente de homologação sem convênio com este município (erro E0037 da prefeitura). É o esperado em testes — a tela e a integração estão funcionando. Emissão real só em Produção.'
   }
   if (/timeout|tempo esgotado/i.test(s)) {
     return 'A prefeitura demorou pra responder. Tente novamente em alguns segundos.'
@@ -153,7 +158,7 @@ export default function NFSeEmitirGovModal({
   tomadorDocumento, tomadorTipo, tomadorNome, tomadorEmail, tomadorClienteId,
   descricaoServico, codigoServicoMunicipio, codigoLC116, aliquotaIss, valorServicos,
   servicoId, issNoLocalPrestacao = false, obraId, municipioPrestacaoIbge, municipioPrestacaoLabel,
-  permitirObra = false, pedidoId, pedidoNumero, medicao, observacoesIniciais,
+  permitirObra = false, pedidoId, pedidoNumero, medicao, observacoesIniciais, origemTipo, origemId,
 }: Props) {
   // FIX-NFSE-AMBIENTE-SEM-ESCOLHA-v1 (chamado #16, sugestão do Rodrigo): o ambiente NÃO é escolha na
   // emissão — vem da configuração da empresa. "Pensando como leigo, essa opção de alterar de homologação
@@ -191,6 +196,8 @@ export default function NFSeEmitirGovModal({
   const [fase, setFase] = useState<Fase>('form')
   const [resultado, setResultado] = useState<EmitirResp | null>(null)
   const [erroLocal, setErroLocal] = useState<string | null>(null)
+  // #9724 (decisão B) · COMPLEMENTO 0057bba0 · gerando o espelho (PDF prévia da NFS-e montada, sem transmitir)
+  const [baixandoEspelho, setBaixandoEspelho] = useState(false)
   // #32 fase 2 · local da execução (só quando iss_no_local) + bloqueios da porta única
   const [munIbge, setMunIbge] = useState(municipioPrestacaoIbge ?? '')
   const [munLabel, setMunLabel] = useState(municipioPrestacaoLabel ?? '')
@@ -395,11 +402,27 @@ export default function NFSeEmitirGovModal({
     if (!aberto || !servicoIdEff) { setBloqueios([]); setPodeEmitir(true); setIssInfo(''); return }
     let vivo = true
     setValidando(true)
-    void (async () => {
+    // #3862 · pequeno debounce: o endereço/CNO digitados entram nas deps, então reavalia enquanto o usuário
+    // digita, sem bater no banco a cada tecla.
+    const timer = setTimeout(() => void (async () => {
       try {
+        // #3862 · no modo "informar" (endereço/CNO digitados no quadro, sem obra cadastrada), a porta única
+        // precisa receber esses dados para o PREVIEW casar com a emissão: basta o CNO OU o endereço completo.
+        // No modo "apontar" nada disso é enviado — a função lê o endereço/CNO da obra cadastrada (obra_id).
+        const ef = obraFiscal.obraEnd
+        const obraDigitada = mostrarObra && obraFiscal.modo === 'informar'
+          ? {
+              obra_cno: (obraFiscal.obraCno || '').trim() || null,
+              obra_logradouro: (ef.logradouro || '').trim() || null,
+              obra_numero: (ef.numero || '').trim() || null,
+              obra_bairro: (ef.bairro || '').trim() || null,
+              obra_cep: (ef.cep || '').trim() || null,
+              obra_codigo_ibge: (ef.codigo_ibge_municipio || '').trim() || null,
+            }
+          : {}
         const { data } = await supabase.rpc('fn_nfse_validar_emissao', {
           p_company_id: companyId,
-          p_dados: { servico_id: servicoIdEff, obra_id: obraIdEff ?? null, municipio_prestacao_ibge: munIbge || null },
+          p_dados: { servico_id: servicoIdEff, obra_id: obraIdEff ?? null, municipio_prestacao_ibge: munIbge || null, ...obraDigitada },
         })
         if (!vivo) return
         const v = data as { pode_emitir?: boolean; bloqueios?: Bloqueio[]; iss?: IssResolv; exige_obra?: boolean } | null
@@ -418,9 +441,9 @@ export default function NFSeEmitirGovModal({
       } finally {
         if (vivo) setValidando(false)
       }
-    })()
-    return () => { vivo = false }
-  }, [aberto, servicoIdEff, obraIdEff, munIbge, companyId])
+    })(), 300)
+    return () => { vivo = false; clearTimeout(timer) }
+  }, [aberto, servicoIdEff, obraIdEff, munIbge, companyId, mostrarObra, obraFiscal.modo, obraFiscal.obraCno, obraFiscal.obraEnd])
 
   // #32 · descobre o PROVEDOR ATIVO e o regime (Simples x não-Simples) da empresa ao abrir. Lê a config
   // fiscal ATIVA sem filtrar por provider (o filtro fixo em 'gov_nfse_nacional' era o bug: pra empresa
@@ -585,6 +608,64 @@ export default function NFSeEmitirGovModal({
     return ids.find((id) => !usados.has(id)) ?? ids[0]
   }
 
+  // #9724 (decisão B) · COMPLEMENTO 0057bba0 · baixa o PDF da NFS-e MONTADA, marcado "PRÉVIA — SEM VALOR
+  // FISCAL". Chama /api/fiscal/nfse/emitir com apenasPrevia=true: o servidor monta e valida a MESMA nota que
+  // seria transmitida e devolve previa.nota — NÃO transmite, NÃO numera, NÃO grava e NÃO resolve/cria obra.
+  // Mesmo renderer (modelo 'nfse') e mesmo payload Focus do NFSePreviewModal/EmitirNFSeButton.
+  async function baixarEspelho() {
+    setErroLocal(null)
+    const valorNum = Number(valor.replace(/\./g, '').replace(',', '.'))
+    if (!descricao.trim()) { setErroLocal('Informe a descrição do serviço.'); return }
+    if (!isFinite(valorNum) || valorNum <= 0) { setErroLocal('Valor deve ser maior que zero.'); return }
+    if (!codigoTrib.trim()) { setErroLocal('Informe o código de tributação ISS.'); return }
+    const aliquotaNum = Number(aliquota.replace(',', '.')) || 0
+    setBaixandoEspelho(true)
+    try {
+      // leitura apenas (resolverReceberDoPedido não grava); sem criar obra — passa a obra já conhecida, se houver.
+      const erpReceberId = medicao ? undefined : await resolverReceberDoPedido()
+      const body: Record<string, unknown> = {
+        companyId,
+        servicoId: servicoIdEff,
+        codigoServicoTributacao: codigoTrib.trim() || undefined,
+        obraId: (obraId ?? obraIdEff) || undefined,
+        tipoRetencaoIss: issRetidoCadastro ? 2 : 1,
+        observacoes: observacoes.trim() || undefined,
+        ...(servicoIdEff && retNota ? { retencoesNota: retNota } : {}),
+        apenasPrevia: true,
+      }
+      if (erpReceberId) {
+        body.erpReceberId = erpReceberId
+        body.overrides = { descricaoServico: descricao.trim(), aliquotaIss: aliquotaNum, retemIss: issRetidoCadastro }
+      } else {
+        const docDig = soDigitos(tomDoc)
+        body.manual = {
+          descricaoServico: descricao.trim(),
+          valorServicos: valorNum,
+          aliquotaIss: aliquotaNum,
+          retemIss: issRetidoCadastro,
+          codigoServico: codigoTrib.trim() || undefined,
+          tomador: {
+            razaoSocial: tomNome.trim() || (tomTipo === 'CPF' ? 'Pessoa Física' : 'Pessoa Jurídica'),
+            cnpj: tomTipo === 'CNPJ' && docDig ? docDig : undefined,
+            cpf: tomTipo === 'CPF' && docDig ? docDig : undefined,
+            clienteId: tomClienteId ?? undefined,
+          },
+        }
+      }
+      const r = await authFetch('/api/fiscal/nfse/emitir', { method: 'POST', body: JSON.stringify(body) })
+      const json = (await r.json().catch(() => null)) as { ok?: boolean; previa?: { nota?: EspelhoNota }; mensagem?: string; motivoRejeicao?: string } | null
+      if (!r.ok || !json?.ok || !json.previa?.nota) {
+        setErroLocal(json?.mensagem ?? json?.motivoRejeicao ?? 'Não foi possível gerar a prévia da nota.')
+        return
+      }
+      await baixarEspelhoNFePdf(json.previa.nota, { empresa: null, emitidoEmISO: new Date().toISOString(), modelo: 'nfse' })
+    } catch (e) {
+      setErroLocal(e instanceof Error ? e.message : 'Erro ao gerar a prévia em PDF.')
+    } finally {
+      setBaixandoEspelho(false)
+    }
+  }
+
   async function emitir() {
     setErroLocal(null)
 
@@ -685,6 +766,8 @@ export default function NFSeEmitirGovModal({
           observacoes: observacoes.trim() || undefined,
           // #339 · retenções desta nota (a rota aplica sobre o cadastro e registra o ajuste no histórico)
           ...(servicoIdEff && retNota ? { retencoesNota: retNota } : {}),
+          // #bug NFS-e · vínculo de origem (ex.: intermediação da revenda → veículo), p/ a ficha mostrar a nota.
+          ...(origemTipo && origemId ? { origemTipo, origemId } : {}),
         }
         if (medicao && pedidoId) {
           bodyFocus.medicao = { pedidoId, parcelaIds: medicao.parcelaIds, gerarFinanceiro: gerarFinMedicao }
@@ -1289,6 +1372,20 @@ export default function NFSeEmitirGovModal({
                   <span>{erroLocal}</span>
                 </div>
               )}
+
+              {/* #9724 (decisão B) · COMPLEMENTO 0057bba0 · conferir antes de emitir: baixa o espelho (PDF)
+                  da NFS-e montada, sem transmitir, sem numerar e sem gravar. Mesmo botão do NFSePreviewModal. */}
+              <button
+                type="button"
+                onClick={baixarEspelho}
+                disabled={fase === 'enviando' || baixandoEspelho}
+                data-testid="nfse-os-baixar-espelho"
+                title="Baixa um PDF da nota de serviço montada, marcado como PRÉVIA — SEM VALOR FISCAL. Não transmite, não numera e não grava — é só para conferência."
+                className="w-full px-4 py-2.5 text-[13px] font-medium rounded-lg border border-[#C8941A]/50 text-[#8A4B08] hover:bg-[#FAEEDA] disabled:opacity-40 flex items-center justify-center gap-1.5"
+              >
+                {baixandoEspelho ? <Loader2 size={14} className="animate-spin" /> : <FileDown size={14} />}
+                {baixandoEspelho ? 'Gerando prévia…' : 'Baixar espelho (PDF)'}
+              </button>
 
               <div className="border-t border-[#3D2314]/10 pt-4 flex gap-3">
                 <button

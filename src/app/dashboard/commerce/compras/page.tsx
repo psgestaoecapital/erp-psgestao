@@ -15,6 +15,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'rea
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+import { moedaMascara, moedaParaNumero } from '@/lib/moeda-mascara'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { CampoPercent } from '@/lib/ui/CampoPercent'
 import ProdutoAutocomplete, { type ProdutoSelecionado } from '@/components/comum/ProdutoAutocomplete'
 import {
   Plus, Search, FileText, ShoppingCart, BarChart3, X, Info, Trash2,
@@ -22,6 +26,9 @@ import {
 } from 'lucide-react'
 import CotacaoWhatsAppModal from '@/components/comum/CotacaoWhatsAppModal'
 import OrdemFornecimentoCard, { type CondicoesOF } from '@/components/compras/OrdemFornecimento'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+const ROTA_AJUDA = '/dashboard/commerce/compras'
 
 export const dynamic = 'force-dynamic'
 
@@ -121,6 +128,9 @@ type Compra = {
   status: string
   total: number | null
   nf_numero: string | null
+  nf_chave: string | null
+  nf_data_emissao: string | null
+  nf_valor: number | null
   estoque_baixado: boolean | null
   titulos_gerados: boolean | null
   frete_tipo?: string | null
@@ -205,9 +215,9 @@ function ComprasInner() {
       supabase.from('erp_cotacoes').select('*').eq('company_id', companyIdUnico).order('created_at', { ascending: false }).limit(200),
       supabase.from('erp_compras').select('*').eq('company_id', companyIdUnico).order('created_at', { ascending: false }).limit(200),
     ])
-    if (cot.error) setErro('Cotações: ' + cot.error.message)
+    if (cot.error) setErro('Cotações: ' + erroAmigavel(cot.error))
     else setCotacoes((cot.data ?? []) as Cotacao[])
-    if (comp.error) setErro('Compras: ' + comp.error.message)
+    if (comp.error) setErro('Compras: ' + erroAmigavel(comp.error))
     else setCompras((comp.data ?? []) as Compra[])
     setLoading(false)
   }, [companyIdUnico])
@@ -233,7 +243,7 @@ function ComprasInner() {
 
   async function enviarCotacao(id: string) {
     const { error } = await supabase.from('erp_cotacoes').update({ status: 'enviada', updated_at: new Date().toISOString() }).eq('id', id)
-    if (error) { flashErr('Erro: ' + error.message); return }
+    if (error) { flashErr(erroAmigavel(error)); return }
     setCotacoes((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'enviada' } : c)))
     if (cotSel?.id === id) setCotSel({ ...cotSel, status: 'enviada' })
     flash('Cotação marcada como enviada.')
@@ -242,7 +252,7 @@ function ComprasInner() {
   async function cancelarCotacao(id: string) {
     if (!confirm('Cancelar esta cotação?')) return
     const { error } = await supabase.from('erp_cotacoes').update({ status: 'cancelada', updated_at: new Date().toISOString() }).eq('id', id)
-    if (error) { flashErr('Erro: ' + error.message); return }
+    if (error) { flashErr(erroAmigavel(error)); return }
     setCotacoes((prev) => prev.map((c) => (c.id === id ? { ...c, status: 'cancelada' } : c)))
     if (cotSel?.id === id) setCotSel(null)
     flash('Cotação cancelada.')
@@ -253,7 +263,7 @@ function ComprasInner() {
       p_cotacao_id: cotacaoId,
       p_fornecedor_vencedor_id: fornecedorId,
     })
-    if (error) { flashErr('Erro: ' + error.message); return }
+    if (error) { flashErr(erroAmigavel(error)); return }
     flash('Cotação aprovada e pedido de compra gerado!')
     setShowCompare(null)
     setCotSel(null)
@@ -268,18 +278,14 @@ function ComprasInner() {
     }
     if (novoStatus === 'recebida_total') patch.data_recebimento = new Date().toISOString().slice(0, 10)
     const { error } = await supabase.from('erp_compras').update(patch).eq('id', compraId)
-    if (error) { flashErr('Erro: ' + error.message); return }
+    if (error) { flashErr(erroAmigavel(error)); return }
     setCompras((prev) => prev.map((c) => (c.id === compraId ? { ...c, ...patch } : c)))
     if (compSel?.id === compraId) setCompSel({ ...compSel, ...patch })
     flash('Status atualizado.')
   }
 
-  async function receberCompra(compraId: string) {
-    if (!confirm('Receber esta compra? O estoque vai ser atualizado e o custo médio recalculado.')) return
-    const { data, error } = await supabase.rpc('fn_compra_receber', { p_compra_id: compraId })
-    if (error) { flashErr('Erro: ' + error.message); return }
-    const resp = data as { ok?: boolean; qtd_itens?: number } | null
-    flash(`Mercadoria recebida · estoque atualizado em ${resp?.qtd_itens ?? 0} itens.`)
+  // Entrada de estoque é SÓ pela NF de compra (Documentos Recebidos) — o botão "Receber" saiu daqui (pedido Jordana).
+  async function recarregarCompra(compraId: string) {
     await carregar()
     if (compSel?.id === compraId) {
       const fresh = (await supabase.from('erp_compras').select('*').eq('id', compraId).single()).data as Compra | null
@@ -290,7 +296,7 @@ function ComprasInner() {
   async function gerarTitulosCompra(compraId: string) {
     if (!confirm('Gerar os títulos a pagar a partir desta compra?')) return
     const { data, error } = await supabase.rpc('fn_compra_gerar_titulos', { p_compra_id: compraId })
-    if (error) { flashErr('Erro: ' + error.message); return }
+    if (error) { flashErr(erroAmigavel(error)); return }
     const resp = data as { ok?: boolean; qtd_parcelas?: number } | null
     flash(`Títulos gerados · ${resp?.qtd_parcelas ?? 0} parcela(s) em contas a pagar.`)
     await carregar()
@@ -337,22 +343,30 @@ function ComprasInner() {
           </div>
         </div>
         {tab === 'cotacoes' && (
-          <button onClick={() => setShowNova(true)} disabled={!canCreate} title={canCreate ? '' : 'Selecione uma empresa específica'}
-            style={btnPrincipal(canCreate)}>
-            <Plus size={14} /> Nova Cotação
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button onClick={() => setShowNova(true)} disabled={!canCreate} title={canCreate ? '' : 'Selecione uma empresa específica'}
+              style={btnPrincipal(canCreate)}>
+              <Plus size={14} /> Nova Cotação
+            </button>
+            <AjudaCampo chave="commerce.compras.nova_cotacao" rota={ROTA_AJUDA} />
+          </div>
         )}
         {tab === 'compras' && (
-          <button onClick={() => setShowNovaCompra(true)} disabled={!canCreate} title={canCreate ? '' : 'Selecione uma empresa específica'}
-            style={btnPrincipal(canCreate)} data-testid="commerce-nova-compra">
-            <Plus size={14} /> Nova compra
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button onClick={() => setShowNovaCompra(true)} disabled={!canCreate} title={canCreate ? '' : 'Selecione uma empresa específica'}
+              style={btnPrincipal(canCreate)} data-testid="commerce-nova-compra">
+              <Plus size={14} /> Nova compra
+            </button>
+            <AjudaCampo chave="commerce.compras.nova_compra" rota={ROTA_AJUDA} />
+          </div>
         )}
       </header>
 
-      <div style={{ display: 'flex', gap: 4, marginBottom: 14, borderBottom: `1px solid ${C.border}` }}>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 14, borderBottom: `1px solid ${C.border}`, alignItems: 'center' }}>
         <TabBtn ativo={tab === 'cotacoes'} onClick={() => setTab('cotacoes')} icon={<FileText size={14} />} label="Cotações" count={cotacoes.length} />
+        <AjudaCampo chave="commerce.compras.aba_cotacoes" rota={ROTA_AJUDA} />
         <TabBtn ativo={tab === 'compras'} onClick={() => setTab('compras')} icon={<ShoppingCart size={14} />} label="Pedidos de Compra" count={compras.length} />
+        <AjudaCampo chave="commerce.compras.aba_pedidos" rota={ROTA_AJUDA} />
       </div>
 
       {/* FIX-VAZAMENTO-JORDANA (07/07): NAO consolida multi-empresa */}
@@ -368,18 +382,22 @@ function ComprasInner() {
 
       {/* Filtros */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', background: C.offWhite, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginBottom: 12 }}>
-        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
+        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180, display: 'flex', alignItems: 'center', gap: 6 }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: C.espressoL }} />
           <input type="text" placeholder={tab === 'cotacoes' ? 'Buscar por número, descrição, solicitante…' : 'Buscar por número, fornecedor, NF…'}
             value={filtroBusca} onChange={(e) => setFiltroBusca(e.target.value)}
             style={{ width: '100%', padding: '8px 10px 8px 32px', border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, background: C.white, color: C.espresso, outline: 'none' }} />
+          <AjudaCampo chave="commerce.compras.busca" rota={ROTA_AJUDA} />
         </div>
-        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} style={selInpStyle}>
-          <option value="">Todos os status</option>
-          {Object.keys(tab === 'cotacoes' ? STATUS_COT : STATUS_COMP).map((s) => (
-            <option key={s} value={s}>{(tab === 'cotacoes' ? STATUS_COT : STATUS_COMP)[s].label}</option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} style={selInpStyle}>
+            <option value="">Todos os status</option>
+            {Object.keys(tab === 'cotacoes' ? STATUS_COT : STATUS_COMP).map((s) => (
+              <option key={s} value={s}>{(tab === 'cotacoes' ? STATUS_COT : STATUS_COMP)[s].label}</option>
+            ))}
+          </select>
+          <AjudaCampo chave="commerce.compras.filtro_status" rota={ROTA_AJUDA} />
+        </div>
         <span style={{ marginLeft: 'auto', fontSize: 11, color: C.espressoM }}>
           {tab === 'cotacoes' ? cotFiltradas.length : compFiltradas.length} de {tab === 'cotacoes' ? cotacoes.length : compras.length}
         </span>
@@ -413,8 +431,8 @@ function ComprasInner() {
           cotacaoOrigem={compSel.cotacao_origem_id ? cotacoes.find((c) => c.id === compSel.cotacao_origem_id) : null}
           onClose={() => setCompSel(null)}
           onAvancar={(novoStatus) => avancarCompra(compSel.id, novoStatus)}
-          onReceber={() => receberCompra(compSel.id)}
           onGerarTitulos={() => gerarTitulosCompra(compSel.id)}
+          onRecarregar={() => recarregarCompra(compSel.id)}
           onCondicoes={(cond) => {
             setCompras((prev) => prev.map((c) => (c.id === compSel.id ? { ...c, ...cond } : c)))
             setCompSel({ ...compSel, ...cond })
@@ -475,7 +493,7 @@ function TabelaCotacoes({ rows, total, onSelect, onCompare, canCreate, onCreate 
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 860 }}>
           <thead style={{ background: C.cream }}>
-            <tr><Th>Número</Th><Th>Descrição</Th><Th>Solicitante</Th><Th>Abertura</Th><Th>Limite</Th><Th>Status</Th><Th align="right">Ações</Th></tr>
+            <tr><Th ajuda="commerce.compras.col_numero">Número</Th><Th ajuda="commerce.compras.col_descricao">Descrição</Th><Th ajuda="commerce.compras.col_solicitante">Solicitante</Th><Th ajuda="commerce.compras.col_abertura">Abertura</Th><Th ajuda="commerce.compras.col_limite">Limite</Th><Th ajuda="commerce.compras.col_status">Status</Th><Th align="right" ajuda="commerce.compras.col_acoes">Ações</Th></tr>
           </thead>
           <tbody>
             {rows.map((c) => (
@@ -512,7 +530,7 @@ function TabelaCompras({ rows, total, cotacoes, onSelect }: { rows: Compra[]; to
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 880 }}>
           <thead style={{ background: C.cream }}>
-            <tr><Th>Número</Th><Th>Fornecedor</Th><Th>Pedido</Th><Th>Prev. entrega</Th><Th align="right">Total</Th><Th>Status</Th><Th>NF</Th></tr>
+            <tr><Th ajuda="commerce.compras.col_numero">Número</Th><Th ajuda="commerce.compras.col_fornecedor">Fornecedor</Th><Th ajuda="commerce.compras.col_pedido">Pedido</Th><Th ajuda="commerce.compras.col_prev_entrega">Prev. entrega</Th><Th align="right" ajuda="commerce.compras.col_total">Total</Th><Th ajuda="commerce.compras.col_status">Status</Th><Th ajuda="commerce.compras.col_nf">NF</Th></tr>
           </thead>
           <tbody>
             {rows.map((p) => {
@@ -654,7 +672,7 @@ function DrawerCotacao({ cotacao, onClose, onEnviar, onCancelar, onCompare }: {
   )
 }
 
-function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, onGerarTitulos, onCondicoes }: { compra: Compra; cotacaoOrigem: Cotacao | null | undefined; onClose: () => void; onAvancar: (s: string) => void; onReceber: () => void; onGerarTitulos: () => void; onCondicoes: (c: CondicoesOF) => void }) {
+function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onGerarTitulos, onCondicoes, onRecarregar }: { compra: Compra; cotacaoOrigem: Cotacao | null | undefined; onClose: () => void; onAvancar: (s: string) => void; onGerarTitulos: () => void; onCondicoes: (c: CondicoesOF) => void; onRecarregar: () => void | Promise<void> }) {
   const [itens, setItens] = useState<{ id: string; produto_nome: string; produto_codigo: string | null; unidade: string | null; quantidade: number; quantidade_recebida: number | null; preco_unitario: number | null; subtotal: number | null }[]>([])
 
   useEffect(() => {
@@ -726,20 +744,12 @@ function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, on
             onSalvo={onCondicoes}
           />
 
-          <Card titulo="Recebimento & NF">
-            {compra.nf_numero && (
-              <Row label="NF do fornecedor" value={<strong style={{ color: C.green }}>{compra.nf_numero}</strong>} />
-            )}
-            {compra.estoque_baixado && <Row label="Estoque" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Atualizado pela compra</span>} />}
-            {compra.titulos_gerados && <Row label="Financeiro" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Títulos gerados em Contas a pagar</span>} />}
-          </Card>
+          {/* Recebimento & NF — a entrada de estoque é feita pela NF de compra (Documentos Recebidos), não aqui. */}
+          <PainelVincularNF compra={compra} onMudou={onRecarregar} />
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
             {compra.status === 'aberta' && (
               <button onClick={() => onAvancar('aguardando_entrega')} style={btnSec}><Truck size={14} /> Aguardando entrega</button>
-            )}
-            {!compra.estoque_baixado && ['aberta', 'aguardando_entrega', 'recebida_parcial'].includes(compra.status) && (
-              <button onClick={onReceber} data-testid="commerce-receber" style={{ ...btnPri, background: C.green }}><CheckCircle2 size={14} /> Receber (atualiza estoque)</button>
             )}
             {!compra.titulos_gerados && compra.estoque_baixado && (
               <button onClick={onGerarTitulos} data-testid="commerce-gerar-titulos" style={btnPri}><FileText size={14} /> Gerar financeiro</button>
@@ -751,6 +761,163 @@ function DrawerCompra({ compra, cotacaoOrigem, onClose, onAvancar, onReceber, on
         </div>
       </aside>
     </div>
+  )
+}
+
+// ════════════════════════════════════════════════════════════
+// Recebimento & NF — a entrada de estoque vem da NF de compra (Documentos Recebidos); aqui só se VINCULA a NF.
+// ════════════════════════════════════════════════════════════
+type NFVinculo = {
+  id: string; numero: string | null; serie: string | null; chave_acesso: string | null
+  data_emissao: string | null; valor_total: number | null; estoque_status: string | null; lancado_pagar: boolean | null
+}
+type NFCandidata = NFVinculo & { emitente_razao: string | null; emitente_cnpj: string | null; sugerida: boolean }
+
+const ESTOQUE_ROTULO: Record<string, { t: string; cor: string }> = {
+  completo: { t: 'Completo', cor: C.green },
+  parcial: { t: 'Parcial', cor: C.amber },
+  pendente: { t: 'Pendente', cor: C.espressoM },
+  nao_aplicavel: { t: 'Não aplicável', cor: C.espressoL },
+}
+const fmtMoeda = (v: number | null | undefined) =>
+  v == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
+const fmtDataBR = (iso: string | null) => { if (!iso) return '—'; try { return new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR') } catch { return '—' } }
+
+function PainelVincularNF({ compra, onMudou }: { compra: Compra; onMudou: () => void | Promise<void> }) {
+  const [nf, setNf] = useState<NFVinculo | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const [escolhendo, setEscolhendo] = useState(false)
+  const [candidatas, setCandidatas] = useState<NFCandidata[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const carregarVinculo = useCallback(async () => {
+    setCarregando(true)
+    const { data } = await supabase.from('erp_nfe_recebidas')
+      .select('id, numero, serie, chave_acesso, data_emissao, valor_total, estoque_status, lancado_pagar')
+      .eq('pedido_compra_id', compra.id).maybeSingle()
+    setNf((data as NFVinculo | null) ?? null)
+    setCarregando(false)
+  }, [compra.id])
+  useEffect(() => { void carregarVinculo() }, [carregarVinculo])
+
+  async function abrirCandidatas() {
+    setEscolhendo(true); setCandidatas(null); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_nfe_candidatas', { p_compra_id: compra.id })
+    if (error) { setMsg(erroAmigavel(error)); setCandidatas([]); return }
+    const r = data as { ok?: boolean; candidatas?: NFCandidata[] } | null
+    setCandidatas(r?.ok ? (r.candidatas ?? []) : [])
+  }
+  async function vincular(nfeId: string) {
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_vincular_nfe', { p_compra_id: compra.id, p_nfe_recebida_id: nfeId })
+    setBusy(false)
+    if (error) { setMsg(erroAmigavel(error)); return }
+    const r = data as { ok?: boolean; aviso?: string | null } | null
+    if (r?.ok === false) { setMsg(r?.aviso ?? 'Não foi possível vincular a NF.'); return }
+    setEscolhendo(false); setMsg(r?.aviso ?? null)
+    await carregarVinculo(); await onMudou()
+  }
+  async function desvincular() {
+    if (!nf) return
+    if (!confirm('Desvincular esta NF da compra?')) return
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_compra_desvincular_nfe', { p_compra_id: compra.id, p_nfe_recebida_id: nf.id })
+    setBusy(false)
+    if (error) { setMsg(erroAmigavel(error)); return }
+    const r = data as { ok?: boolean; aviso?: string | null } | null
+    if (r?.ok === false) { setMsg(r?.aviso ?? 'Não foi possível desvincular.'); return }
+    await carregarVinculo(); await onMudou()
+  }
+
+  const est = nf?.estoque_status ? (ESTOQUE_ROTULO[nf.estoque_status] ?? { t: nf.estoque_status, cor: C.espressoM }) : null
+  const semEntrada = !nf?.estoque_status || ['pendente', 'nao_aplicavel'].includes(nf.estoque_status)
+  const valorDifere = nf?.valor_total != null && compra.total != null && Math.abs(nf.valor_total - compra.total) > 0.01
+
+  return (
+    <Card titulo="Recebimento & NF" ajuda="commerce.compras.vincular_nfe">
+      {carregando ? (
+        <span style={{ fontSize: 12, color: C.espressoM }}>Carregando…</span>
+      ) : nf ? (
+        <>
+          <Row label="NF do fornecedor" value={<strong style={{ color: C.green }}>{nf.numero ?? '—'}{nf.serie ? `/${nf.serie}` : ''}</strong>} />
+          <Row label="Emissão" value={fmtDataBR(nf.data_emissao)} />
+          <Row label="Valor da NF" value={fmtMoeda(nf.valor_total)} />
+          {nf.chave_acesso && <Row label="Chave" value={<span style={{ fontFamily: 'monospace', fontSize: 10.5, wordBreak: 'break-all' }}>{nf.chave_acesso}</span>} />}
+          <Row label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Estoque da NF<AjudaCampo chave="commerce.compras.nfe_estoque" rota={ROTA_AJUDA} /></span>}
+            value={<span style={{ color: est?.cor, fontWeight: 600 }}>{est?.t ?? '—'}</span>} />
+          {compra.titulos_gerados && <Row label="Financeiro" value={<span style={{ color: C.green, fontWeight: 600 }}>✓ Contas a pagar pela NF</span>} />}
+          {valorDifere && (
+            <div style={{ fontSize: 11, color: C.amber, background: C.amberBg, border: `1px solid ${C.amber}40`, borderRadius: 6, padding: '6px 8px' }}>
+              ⚠ O valor da NF ({fmtMoeda(nf.valor_total)}) difere do total da compra ({fmtMoeda(compra.total)}).
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+            <a href="/dashboard/compras/documentos-recebidos" data-testid="compra-entrada-nf-link" style={{ ...btnMini, textDecoration: 'none' }}>
+              Dar entrada na NF<AjudaCampo chave="commerce.compras.nfe_entrada_link" rota={ROTA_AJUDA} />
+            </a>
+            {semEntrada && (
+              <button type="button" onClick={() => void desvincular()} disabled={busy} data-testid="compra-desvincular-nfe" style={btnSec}>
+                <X size={13} /> Desvincular<AjudaCampo chave="commerce.compras.nfe_desvincular" rota={ROTA_AJUDA} />
+              </button>
+            )}
+          </div>
+          {msg && <div style={{ fontSize: 11, color: C.espressoM, marginTop: 2 }}>{msg}</div>}
+        </>
+      ) : escolhendo ? (
+        <>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 11, color: C.espressoM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Escolha a NF recebida<AjudaCampo chave="commerce.compras.nfe_candidata" rota={ROTA_AJUDA} /></span>
+            <button type="button" onClick={() => setEscolhendo(false)} style={{ ...btnSec, padding: '4px 10px' }}><X size={12} /> Fechar</button>
+          </div>
+          {candidatas == null ? (
+            <span style={{ fontSize: 12, color: C.espressoM }}>Carregando…</span>
+          ) : candidatas.length === 0 ? (
+            <div style={{ fontSize: 12, color: C.espressoM, background: C.offWhite, border: `1px dashed ${C.border}`, borderRadius: 8, padding: 12 }}>
+              Nenhuma NF-e recebida disponível nesta empresa. Quando a nota do fornecedor entrar em{' '}
+              <a href="/dashboard/compras/documentos-recebidos" style={{ color: C.goldD }}>Documentos Recebidos</a>, ela aparece aqui.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+              {candidatas.map((c) => {
+                const ce = c.estoque_status ? (ESTOQUE_ROTULO[c.estoque_status] ?? { t: c.estoque_status, cor: C.espressoM }) : null
+                return (
+                  <div key={c.id} style={{ border: `1px solid ${c.sugerida ? C.gold : C.border}`, background: c.sugerida ? C.goldBg : C.white, borderRadius: 8, padding: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, color: C.espresso, fontWeight: 600 }}>
+                        NF {c.numero ?? '—'}{c.serie ? `/${c.serie}` : ''} · {fmtMoeda(c.valor_total)}
+                        {c.sugerida && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: C.goldD, background: C.white, border: `1px solid ${C.gold}`, borderRadius: 999, padding: '1px 6px' }}>sugerida</span>}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: C.espressoM, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {c.emitente_razao ?? 'fornecedor'} · {fmtDataBR(c.data_emissao)} · estoque {ce?.t ?? '—'}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => void vincular(c.id)} disabled={busy} data-testid="compra-vincular-nfe-item" style={{ ...btnPri, padding: '6px 12px' }}>Vincular</button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {msg && <div style={{ fontSize: 11, color: C.red, marginTop: 2 }}>{msg}</div>}
+        </>
+      ) : (
+        <>
+          <span style={{ fontSize: 12, color: C.espressoM }}>A entrada de estoque e o financeiro vêm da nota fiscal de compra.</span>
+          {compra.estoque_baixado ? (
+            <div style={{ fontSize: 11, color: C.espressoM, background: C.offWhite, border: `1px dashed ${C.border}`, borderRadius: 8, padding: 10, marginTop: 4 }}>
+              Esta compra teve entrada pelo processo antigo — não recebe NF vinculada.
+            </div>
+          ) : ['cancelada'].includes(compra.status) ? (
+            <span style={{ fontSize: 11, color: C.espressoM }}>Compra cancelada.</span>
+          ) : (
+            <button type="button" onClick={() => void abrirCandidatas()} data-testid="compra-vincular-nfe" style={{ ...btnPri, marginTop: 4 }}>
+              <FileText size={14} /> Vincular NF de compra
+            </button>
+          )}
+          {msg && <div style={{ fontSize: 11, color: C.red, marginTop: 2 }}>{msg}</div>}
+        </>
+      )}
+    </Card>
   )
 }
 
@@ -820,8 +987,8 @@ function ModalComparativo({ cotacao, onClose, onAprovar }: { cotacao: Cotacao; o
         const k = `${it.id}|${f.id}`
         const raw = precosLocais[k]
         if (raw == null || raw === '') continue
-        const preco = Number(String(raw).replace(',', '.'))
-        if (!Number.isFinite(preco) || preco < 0) continue
+        const preco = moedaParaNumero(raw)
+        if (preco == null || !Number.isFinite(preco) || preco < 0) continue
         // Skip se nao mudou em relacao ao banco
         const existente = propostas.find((p) => p.cotacao_item_id === it.id && p.cotacao_fornecedor_id === f.id)
         if (existente && Number(existente.preco_unitario ?? 0) === preco && existente.disponivel !== false) continue
@@ -938,7 +1105,7 @@ function ModalComparativo({ cotacao, onClose, onAprovar }: { cotacao: Cotacao; o
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 700 }}>
                 <thead style={{ background: C.cream, position: 'sticky', top: 0 }}>
                   <tr>
-                    <Th>Item</Th>
+                    <Th ajuda="commerce.compras.cot_comparar">Item</Th>
                     {fornecedores.map((f) => (
                       <Th key={f.id} align="right">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -960,24 +1127,22 @@ function ModalComparativo({ cotacao, onClose, onAprovar }: { cotacao: Cotacao; o
                           const k = `${it.id}|${f.id}`
                           const p = propostaMap[k]
                           const valorLocal = precosLocais[k] ?? ''
-                          const precoNum = Number(String(valorLocal).replace(',', '.'))
+                          const precoNum = moedaParaNumero(valorLocal) ?? NaN
                           const subtotalCalc = Number.isFinite(precoNum) && precoNum > 0 ? precoNum * qtd : 0
                           const isMenor = menorFid === f.id && p && p.disponivel !== false
                           const indisp = p?.disponivel === false
                           return (
                             <Td key={f.id} align="right">
-                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+                              <div data-ajuda="commerce.compras.cot_comparar" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
                                 {indisp ? (
                                   <span style={{ color: C.red, fontWeight: 600 }}>indisponível</span>
                                 ) : (
                                   <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.01"
-                                    min="0"
+                                    inputMode="numeric"
+                                    autoComplete="off"
                                     placeholder="R$ 0,00"
                                     value={valorLocal}
-                                    onChange={(e) => setPrecosLocais({ ...precosLocais, [k]: e.target.value })}
+                                    onChange={(e) => setPrecosLocais({ ...precosLocais, [k]: moedaMascara(e.target.value) })}
                                     disabled={cotReadOnly}
                                     style={{
                                       width: 110, minHeight: 32, padding: '6px 8px', textAlign: 'right',
@@ -1238,9 +1403,9 @@ function ModalNovaCotacao({ companyId, onClose, onCreated, flash, flashErr }: {
 
         {step === 'identif' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <Field label="Descrição *"><input autoFocus value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex: Materiais de drywall para obra centro" style={inp} /></Field>
-            <Field label="Solicitante"><input value={solicitante} onChange={(e) => setSolicitante(e.target.value)} placeholder="Ex: João Silva (Compras)" style={inp} /></Field>
-            <Field label="Data limite para respostas"><input type="date" value={dataLimite} onChange={(e) => setDataLimite(e.target.value)} style={inp} /></Field>
+            <Field label="Descrição *" ajuda="commerce.compras.cot_descricao"><input autoFocus value={descricao} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex: Materiais de drywall para obra centro" style={inp} /></Field>
+            <Field label="Solicitante" ajuda="commerce.compras.cot_solicitante"><input value={solicitante} onChange={(e) => setSolicitante(e.target.value)} placeholder="Ex: João Silva (Compras)" style={inp} /></Field>
+            <Field label="Data limite para respostas" ajuda="commerce.compras.cot_data_limite"><input type="date" value={dataLimite} onChange={(e) => setDataLimite(e.target.value)} style={inp} /></Field>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
               <button onClick={onClose} style={btnSec}>Cancelar</button>
               <button onClick={() => setStep('itens')} disabled={!podeAvancarIdent} style={{ ...btnPri, opacity: podeAvancarIdent ? 1 : 0.5 }}>Próximo →</button>
@@ -1250,9 +1415,9 @@ function ModalNovaCotacao({ companyId, onClose, onCreated, flash, flashErr }: {
 
         {step === 'itens' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM }}>Itens a cotar *</label>
+            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Itens a cotar * <AjudaCampo chave="commerce.compras.cot_itens" rota={ROTA_AJUDA} /></label>
             {itens.map((it, i) => (
-              <div key={i} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div key={i} data-ajuda="commerce.compras.cot_itens" style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {it.produto_id ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 6, background: C.goldBg, borderRadius: 6 }}>
                     <CheckCircle2 size={14} style={{ color: C.gold, flexShrink: 0 }} />
@@ -1303,7 +1468,7 @@ function ModalNovaCotacao({ companyId, onClose, onCreated, flash, flashErr }: {
                   </>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: '0.8fr 0.8fr auto', gap: 6, alignItems: 'center' }}>
-                  <input type="number" step="0.01" placeholder="Qtd" value={it.quantidade} onChange={(e) => { const copy = [...itens]; copy[i] = { ...copy[i], quantidade: parseFloat(e.target.value) || 0 }; setItens(copy) }} style={{ ...inp, textAlign: 'right' }} />
+                  <CampoPercent placeholder="Qtd" value={it.quantidade} onChange={(n) => { const copy = [...itens]; copy[i] = { ...copy[i], quantidade: n ?? 0 }; setItens(copy) }} style={{ ...inp, textAlign: 'right' }} />
                   <select value={it.unidade} onChange={(e) => { const copy = [...itens]; copy[i] = { ...copy[i], unidade: e.target.value }; setItens(copy) }} style={inp}>
                     <option value="un">un</option><option value="m">m</option><option value="m²">m²</option><option value="kg">kg</option><option value="L">L</option><option value="pç">pç</option>
                   </select>
@@ -1323,8 +1488,8 @@ function ModalNovaCotacao({ companyId, onClose, onCreated, flash, flashErr }: {
         )}
 
         {step === 'fornec' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM }}>Fornecedores convidados *</label>
+          <div data-ajuda="commerce.compras.cot_fornecedores" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, color: C.espressoM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Fornecedores convidados * <AjudaCampo chave="commerce.compras.cot_fornecedores" rota={ROTA_AJUDA} /></label>
             <input value={fornBusca} onChange={(e) => setFornBusca(e.target.value)} placeholder="Buscar fornecedor (nome ou CNPJ, mín 2 chars)" style={inp} />
             {fornCandidatos.length > 0 && (
               <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 6, maxHeight: 220, overflowY: 'auto' }}>
@@ -1387,21 +1552,27 @@ function StatusBadge({ status, mapa }: { status: string; mapa: Record<string, { 
   return <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 999, background: s.bg, color: s.fg, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap' }}>{s.label}</span>
 }
 
-function Th({ children, align = 'left' }: { children?: React.ReactNode; align?: 'left' | 'right' }) {
-  return <th style={{ padding: '10px 14px', textAlign: align, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: C.espressoM }}>{children}</th>
+function Th({ children, align = 'left', ajuda }: { children?: React.ReactNode; align?: 'left' | 'right'; ajuda?: string }) {
+  return (
+    <th style={{ padding: '10px 14px', textAlign: align, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: C.espressoM }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, justifyContent: align === 'right' ? 'flex-end' : 'flex-start' }}>
+        {children}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}
+      </span>
+    </th>
+  )
 }
-function Td({ children, align = 'left', onClick }: { children?: React.ReactNode; align?: 'left' | 'right'; onClick?: () => void }) {
-  return <td onClick={onClick} style={{ padding: '10px 14px', textAlign: align, verticalAlign: 'middle', color: C.espresso }}>{children}</td>
+function Td({ children, align = 'left', onClick, 'data-ajuda': dataAjuda }: { children?: React.ReactNode; align?: 'left' | 'right'; onClick?: () => void; 'data-ajuda'?: string }) {
+  return <td onClick={onClick} data-ajuda={dataAjuda} style={{ padding: '10px 14px', textAlign: align, verticalAlign: 'middle', color: C.espresso }}>{children}</td>
 }
-function Card({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Card({ titulo, children, ajuda }: { titulo: string; children: React.ReactNode; ajuda?: string }) {
   return (
     <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 14 }}>
-      <h4 style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: C.espressoM, textTransform: 'uppercase', letterSpacing: 0.5 }}>{titulo}</h4>
+      <h4 style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: C.espressoM, textTransform: 'uppercase', letterSpacing: 0.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}</h4>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{children}</div>
     </section>
   )
 }
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
+function Row({ label, value }: { label: React.ReactNode; value: React.ReactNode }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12 }}>
       <span style={{ color: C.espressoM }}>{label}</span>
@@ -1409,10 +1580,10 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
     </div>
   )
 }
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, ajuda }: { label: string; children: React.ReactNode; ajuda?: string }) {
   return (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <span style={{ fontSize: 10, color: C.espressoM, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>{label}</span>
+      <span style={{ fontSize: 10, color: C.espressoM, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{label}{ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}</span>
       {children}
     </label>
   )
@@ -1526,7 +1697,7 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
 
   const totalCalc = useMemo(() => itens.reduce((s, it) => {
     const q = Number(it.quantidade.replace(',', '.')) || 0
-    const p = Number(it.preco.replace(',', '.')) || 0
+    const p = (moedaParaNumero(it.preco) ?? 0)
     return s + q * p
   }, 0), [itens])
 
@@ -1536,7 +1707,7 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
     if (itens.length === 0) { setErroLocal('Adicione pelo menos um item.'); return }
     for (const it of itens) {
       const q = Number(it.quantidade.replace(',', '.')) || 0
-      const p = Number(it.preco.replace(',', '.')) || 0
+      const p = (moedaParaNumero(it.preco) ?? 0)
       if (q <= 0) { setErroLocal(`Quantidade inválida em ${it.nome}.`); return }
       if (p < 0) { setErroLocal(`Preço inválido em ${it.nome}.`); return }
     }
@@ -1555,14 +1726,14 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
         nf_numero: nfNumero.trim() || null,
         nf_chave: nfChave.trim() || null,
         nf_data_emissao: nfData || null,
-        nf_valor: nfValor.trim() ? Number(nfValor.replace(',', '.')) : null,
+        nf_valor: nfValor.trim() ? moedaParaNumero(nfValor) : null,
         observacoes: observacoes.trim() || null,
       }).select('id').single()
       if (e1 || !compraRow) throw new Error(e1?.message ?? 'Falha ao criar compra')
 
       const linhas = itens.map((it, i) => {
         const q = Number(it.quantidade.replace(',', '.')) || 0
-        const p = Number(it.preco.replace(',', '.')) || 0
+        const p = (moedaParaNumero(it.preco) ?? 0)
         return {
           company_id: companyId, compra_id: compraRow.id, ordem: i + 1,
           produto_id: it.produto_id, produto_codigo: it.codigo, produto_nome: it.nome,
@@ -1575,8 +1746,8 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
       flash('Compra criada.')
       await onCreated(compraRow.id)
     } catch (err) {
-      flashErr(err instanceof Error ? err.message : 'Erro ao salvar')
-      setErroLocal(err instanceof Error ? err.message : 'Erro ao salvar')
+      flashErr(erroAmigavel(err, 'Não foi possível salvar. Tente de novo.'))
+      setErroLocal(erroAmigavel(err, 'Não foi possível salvar. Tente de novo.'))
     } finally {
       setSalvando(false)
     }
@@ -1603,8 +1774,11 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
               </div>
             ) : (
               <>
-                <input value={forBusca} onChange={(e) => setForBusca(e.target.value)} placeholder="Buscar fornecedor (mín. 2 caracteres)..."
-                  style={{ width: '100%', padding: 10, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13 }} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input value={forBusca} onChange={(e) => setForBusca(e.target.value)} placeholder="Buscar fornecedor (mín. 2 caracteres)..."
+                    style={{ flex: 1, padding: 10, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13 }} />
+                  <AjudaCampo chave="commerce.compras.compra_fornecedor" rota={ROTA_AJUDA} />
+                </div>
                 {forCarregando && <div style={{ fontSize: 11, color: C.espressoM, marginTop: 6 }}>Buscando...</div>}
                 {forOpcoes.length > 0 && (
                   <div style={{ maxHeight: 200, overflowY: 'auto', marginTop: 8, border: `1px solid ${C.border}`, borderRadius: 8, background: '#fff' }}>
@@ -1630,31 +1804,33 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
                 onSelect={adicionarProduto}
                 placeholder="Buscar produto (nome ou código) · adicione ao pedido"
                 testId="compra-prod"
+                contexto="compra"
               />
             </div>
             {itens.length === 0 ? (
               <div style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', padding: '8px 0' }}>Busque e adicione produtos acima.</div>
             ) : (
               <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
-                <thead><tr style={{ background: C.cream }}><Th>Produto</Th><Th>Qtd</Th><Th>Preço un.</Th><Th align="right">Subtotal</Th><Th></Th></tr></thead>
+                <thead><tr style={{ background: C.cream }}><Th>Produto</Th><Th ajuda="commerce.compras.compra_item_qtd">Qtd</Th><Th ajuda="commerce.compras.compra_item_preco">Preço un.</Th><Th align="right">Subtotal</Th><Th></Th></tr></thead>
                 <tbody>
                   {itens.map((it) => {
                     const q = Number(it.quantidade.replace(',', '.')) || 0
-                    const p = Number(it.preco.replace(',', '.')) || 0
+                    const p = (moedaParaNumero(it.preco) ?? 0)
                     return (
                       <tr key={it.tempId} style={{ borderTop: `1px solid ${C.borderL}` }}>
                         <Td>
                           <strong>{it.nome}</strong>
                           <div style={{ fontSize: 9, color: C.espressoM, fontFamily: 'monospace' }}>{it.codigo}</div>
                         </Td>
-                        <Td>
+                        <Td data-ajuda="commerce.compras.compra_item_qtd">
                           <input value={it.quantidade} onChange={(e) => alterarItem(it.tempId, 'quantidade', e.target.value)}
                             style={{ width: 60, padding: 4, border: `1px solid ${C.border}`, borderRadius: 4, fontSize: 11 }} />
                           <span style={{ fontSize: 10, color: C.espressoM, marginLeft: 4 }}>{it.unidade}</span>
                         </Td>
-                        <Td>
-                          <input value={it.preco} onChange={(e) => alterarItem(it.tempId, 'preco', e.target.value)} placeholder="0,00"
-                            style={{ width: 80, padding: 4, border: `1px solid ${C.border}`, borderRadius: 4, fontSize: 11 }} />
+                        <Td data-ajuda="commerce.compras.compra_item_preco">
+                          <CampoMoeda value={it.preco} onChange={(v) => alterarItem(it.tempId, 'preco', v)} placeholder="R$ 0,00"
+                            testId="commerce-compras-item-preco"
+                            style={{ width: 90, padding: 4, border: `1px solid ${C.border}`, borderRadius: 4, fontSize: 11 }} />
                         </Td>
                         <Td align="right"><strong>{fmtBRL(q * p)}</strong></Td>
                         <Td align="right">
@@ -1674,7 +1850,7 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
 
           <Card titulo="Pagamento">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <label style={{ fontSize: 11, color: C.espressoM }}>Condição
+              <label style={{ fontSize: 11, color: C.espressoM }}>Condição <AjudaCampo chave="commerce.compras.pagamento_condicao" rota={ROTA_AJUDA} />
                 <select value={condicao} onChange={(e) => setCondicao(e.target.value)} style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: '#fff' }}>
                   <option value="a_vista">À vista</option>
                   <option value="30">30 dias</option>
@@ -1683,11 +1859,11 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
                   <option value="parcelado">Parcelado custom</option>
                 </select>
               </label>
-              <label style={{ fontSize: 11, color: C.espressoM }}>Parcelas
+              <label style={{ fontSize: 11, color: C.espressoM }}>Parcelas <AjudaCampo chave="commerce.compras.pagamento_parcelas" rota={ROTA_AJUDA} />
                 <input type="number" min="1" value={parcelas} onChange={(e) => setParcelas(e.target.value)}
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12 }} />
               </label>
-              <label style={{ fontSize: 11, color: C.espressoM, gridColumn: '1 / -1' }}>Primeiro vencimento
+              <label style={{ fontSize: 11, color: C.espressoM, gridColumn: '1 / -1' }}>Primeiro vencimento <AjudaCampo chave="commerce.compras.pagamento_primeiro_venc" rota={ROTA_AJUDA} />
                 <input type="date" value={primeiroVenc} onChange={(e) => setPrimeiroVenc(e.target.value)}
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12 }} />
               </label>
@@ -1696,26 +1872,27 @@ function ModalNovaCompra({ companyId, onClose, onCreated, flash, flashErr }: Nov
 
           <Card titulo="NF do fornecedor (opcional)">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <label style={{ fontSize: 11, color: C.espressoM }}>Número
+              <label style={{ fontSize: 11, color: C.espressoM }}>Número <AjudaCampo chave="commerce.compras.nf_numero" rota={ROTA_AJUDA} />
                 <input value={nfNumero} onChange={(e) => setNfNumero(e.target.value)}
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12 }} />
               </label>
-              <label style={{ fontSize: 11, color: C.espressoM }}>Data emissão
+              <label style={{ fontSize: 11, color: C.espressoM }}>Data emissão <AjudaCampo chave="commerce.compras.nf_data" rota={ROTA_AJUDA} />
                 <input type="date" value={nfData} onChange={(e) => setNfData(e.target.value)}
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12 }} />
               </label>
-              <label style={{ fontSize: 11, color: C.espressoM, gridColumn: '1 / -1' }}>Chave (44 dígitos)
+              <label style={{ fontSize: 11, color: C.espressoM, gridColumn: '1 / -1' }}>Chave (44 dígitos) <AjudaCampo chave="commerce.compras.nf_chave" rota={ROTA_AJUDA} />
                 <input value={nfChave} onChange={(e) => setNfChave(e.target.value)}
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, fontFamily: 'monospace' }} />
               </label>
-              <label style={{ fontSize: 11, color: C.espressoM }}>Valor NF
-                <input value={nfValor} onChange={(e) => setNfValor(e.target.value)} placeholder="0,00"
+              <label style={{ fontSize: 11, color: C.espressoM }}>Valor NF <AjudaCampo chave="commerce.compras.nf_valor" rota={ROTA_AJUDA} />
+                <CampoMoeda value={nfValor} onChange={setNfValor} placeholder="R$ 0,00"
+                  testId="commerce-compras-nf-valor"
                   style={{ width: '100%', marginTop: 4, padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12 }} />
               </label>
             </div>
           </Card>
 
-          <Card titulo="Observações">
+          <Card titulo="Observações" ajuda="commerce.compras.observacoes">
             <textarea value={observacoes} onChange={(e) => setObservacoes(e.target.value)} rows={2}
               style={{ width: '100%', padding: 8, border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, resize: 'vertical' }} />
           </Card>

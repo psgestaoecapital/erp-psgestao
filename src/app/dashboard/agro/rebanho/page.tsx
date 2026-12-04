@@ -4,8 +4,12 @@ import { supabase } from '@/lib/supabase'
 import { comPrazo } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade, usePainelRebanho } from '@/lib/agro/usePecuaria'
 import { exportToExcel } from '@/lib/export-utils'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { salvarSnapshot, lerSnapshot, type RebanhoSnapshot } from '@/lib/agro/rebanhoOffline'
 import CapacidadeIdealModal, { type Forrageira } from '@/components/agro/CapacidadeIdealModal'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 
 // slug pra compor nome de arquivo com o filtro ativo (piquete/lote/categoria)
 const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -49,6 +53,8 @@ type Animal = {
   status: string
   origem: string
   observacao: string | null
+  data_entrada: string | null
+  created_at: string | null
 }
 type Lote = { id: string; codigo: string; fase: string | null; modo: string; status: string }
 type Piquete = { id: string; nome: string; area_ha: number | null; capacidade_ua: number | null }
@@ -404,7 +410,7 @@ function Animais({
       if (fPiq !== 'todos') q = q.eq('area_atual_id', fPiq)
       if (buscaDebounced) { const like = `%${buscaDebounced}%`; q = q.or(`identificacao.ilike.${like},sisbov.ilike.${like}`) }
       const { data, error } = await q.order('identificacao', { ascending: true, nullsFirst: false }).limit(5000)
-      if (error) { setErro(error.message); return }
+      if (error) { setErro('Não foi possível carregar os animais. Tente novamente.'); return }
       const linhas = (data ?? []) as Animal[]
       const rows = linhas.map((a) => ({
         'Identificação': a.identificacao ?? '',
@@ -426,7 +432,7 @@ function Animais({
         title: `Rebanho · ${dt} · ${rows.length} animais`,
       })
     } catch (e) {
-      setErro((e as Error).message || 'Falha ao exportar')
+      setErro(erroAmigavel(e, 'Não foi possível exportar o rebanho. Tente de novo.'))
     } finally {
       setExportando(false)
     }
@@ -496,7 +502,7 @@ function Animais({
     setErro(null)
     void (async () => {
       let q = supabase.from('erp_pec_animal')
-        .select('id,identificacao,categoria,sexo,raca,peso_entrada_kg,lote_id,area_atual_id,status,origem,observacao', { count: 'exact' })
+        .select('id,identificacao,categoria,sexo,raca,peso_entrada_kg,lote_id,area_atual_id,status,origem,observacao,data_entrada,created_at', { count: 'exact' })
         .eq('company_id', companyId)
         .eq('propriedade_id', propriedadeId)
         .eq('status', 'ativo')
@@ -512,7 +518,7 @@ function Animais({
       const fim = inicio + PAGE_SIZE - 1
       const { data, error, count } = await q.range(inicio, fim)
       if (!alive) return
-      if (error) { setErro(error.message); setAnimais([]); setTotal(0) }
+      if (error) { setErro('Não foi possível carregar os animais. Tente novamente.'); setAnimais([]); setTotal(0) }
       else {
         setAnimais((data ?? []) as Animal[])
         setTotal(count ?? 0)
@@ -563,7 +569,7 @@ function Animais({
       if (fPiq !== 'todos') q = q.eq('area_atual_id', fPiq)
       if (buscaDebounced) { const like = `%${buscaDebounced}%`; q = q.or(`identificacao.ilike.${like},sisbov.ilike.${like}`) }
       const { data, error } = await q.limit(5000)
-      if (error) { setErro(error.message); return }
+      if (error) { setErro('Não foi possível selecionar os animais. Tente novamente.'); return }
       setSel(new Set((data ?? []).map((r) => (r as { id: string }).id)))
     } finally {
       setSelecionandoTodos(false)
@@ -662,6 +668,7 @@ function Animais({
               <th className="text-left p-2">Piquete</th>
               <th className="text-left p-2">Observação</th>
               <th className="text-right p-2">Peso entrada</th>
+              <th className="text-left p-2">Entrada</th>
               <th className="p-2">Ações</th>
             </tr>
           </thead>
@@ -677,6 +684,10 @@ function Animais({
                 <td className="p-2 text-xs">{nomePiq(a.area_atual_id)}</td>
                 <td className="p-2 text-xs" title={a.observacao ?? ''} style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.observacao ?? '—'}</td>
                 <td className="p-2 text-right text-xs">{a.peso_entrada_kg ?? '—'}{a.peso_entrada_kg ? ' kg' : ''}</td>
+                <td className="p-2 text-xs whitespace-nowrap">
+                  {fmtDia(a.data_entrada)}
+                  {a.created_at && <div style={{ color: ESP60, fontSize: 10 }}>cad. {new Date(a.created_at).toLocaleDateString('pt-BR')}</div>}
+                </td>
                 <td className="p-2">
                   <div className="flex gap-1 justify-center">
                     <button onClick={() => abrirAcao({ tipo: 'editar', alvos: [a.id] })} className="text-[10px] px-2 py-1 rounded" style={{ background: '#fff', border: `1px solid ${ESP}`, color: ESP }}>Editar</button>
@@ -706,6 +717,9 @@ function Animais({
                 </div>
                 <div className="text-xs mt-1" style={{ color: ESP60 }}>
                   {nomeLote(a.lote_id)} · {nomePiq(a.area_atual_id)}
+                </div>
+                <div className="text-xs mt-1" style={{ color: ESP60 }}>
+                  Entrada: {fmtDia(a.data_entrada)}{a.created_at ? ` · cad. ${new Date(a.created_at).toLocaleDateString('pt-BR')}` : ''}
                 </div>
               </div>
               <div className="flex flex-col gap-1">
@@ -778,7 +792,7 @@ function AcaoModal({
   // identificar
   const [identificacao, setIdentificacao] = useState('')
   // novo
-  const [novo, setNovo] = useState({ categoria: 'bezerro', sexo: 'M', lote_id: '', area_atual_id: '', peso: '', identificacao: '' })
+  const [novo, setNovo] = useState<{ categoria: string; sexo: string; lote_id: string; area_atual_id: string; peso: number | null; identificacao: string }>({ categoria: 'bezerro', sexo: 'M', lote_id: '', area_atual_id: '', peso: null, identificacao: '' })
   // editar (individual + lote) — carrega o(s) registro(s) completo(s) dos alvos
   const [full, setFull] = useState<AnimalFull[] | null>(null)
   const [ed, setEd] = useState({ identificacao: '', categoria: 'outro', sexo: '', raca: '', data_nascimento: '', observacao: '' })
@@ -787,10 +801,10 @@ function AcaoModal({
   const hoje = new Date().toISOString().slice(0, 10)
 
   // valor recebido sugerido = peso x valor/un (÷15 se @); campo "valor" sobrescreve
-  const valorSugerido = useMemo(() => {
-    const p = Number(peso), vu = Number(valorUnit)
-    if (p > 0 && vu > 0) { const t = unidade === 'arroba' ? (p / 15) * vu : p * vu; return String(Math.round(t * 100) / 100) }
-    return ''
+  const valorSugerido = useMemo((): number | null => {
+    const p = Number(peso), vu = moedaParaNumero(valorUnit) ?? 0   // #6874 — valorUnit agora é texto mascarado (R$)
+    if (p > 0 && vu > 0) { const t = unidade === 'arroba' ? (p / 15) * vu : p * vu; return Math.round(t * 100) / 100 }
+    return null
   }, [peso, valorUnit, unidade])
 
   // compradores do cadastro (erp_clientes) — carrega ao abrir o modal de venda
@@ -812,7 +826,7 @@ function AcaoModal({
       const { data, error } = await supabase.from('erp_pec_animal')
         .select(COLS_FULL).eq('company_id', companyId).in('id', ids)
       if (!alive) return
-      if (error) { setErro(error.message); return }
+      if (error) { setErro('Não foi possível carregar os detalhes do animal. Tente novamente.'); return }
       const rows = (data ?? []) as AnimalFull[]
       setFull(rows)
       if (acao.tipo === 'editar' && rows[0]) {
@@ -829,7 +843,7 @@ function AcaoModal({
   async function criarComprador() {
     if (!novoNome.trim()) return
     const { data, error } = await supabase.rpc('fn_cliente_criar_inline', { p_company_id: companyId, p_nome: novoNome.trim(), p_cpf_cnpj: novoDoc.trim() || null })
-    if (error) { setErro(error.message); return }
+    if (error) { setErro('Não foi possível cadastrar o comprador. Tente novamente.'); return }
     const id = data as string
     setClientes((cs) => [...cs, { id, nome_fantasia: novoNome.trim() }])
     setCompradorId(id); setNovoComp(false); setNovoNome(''); setNovoDoc('')
@@ -878,7 +892,7 @@ function AcaoModal({
           p_company_id: companyId, p_propriedade_id: propriedadeId,
           p_categoria: novo.categoria, p_sexo: novo.sexo,
           p_lote_id: novo.lote_id || null, p_area_atual_id: novo.area_atual_id || null,
-          p_peso_entrada_kg: novo.peso ? Number(novo.peso) : null,
+          p_peso_entrada_kg: novo.peso,
           p_identificacao: novo.identificacao || null,
           p_origem: 'comprado',
         })
@@ -899,13 +913,13 @@ function AcaoModal({
       // VENDA: RPC dedicada — rateia valor/peso entre os animais, marca vendido e
       // (se marcado) gera o recebivel em Contas a Receber.
       if (acao.tipo === 'vender') {
-        const valorTotal = Number(valor || valorSugerido) || null
+        const valorTotal = (moedaParaNumero(valor) ?? valorSugerido) || null   // #6874 — valor manual (mascarado) sobrescreve; vazio usa o sugerido
         const { error } = await supabase.rpc('fn_pec_animal_vender', {
           p_company_id: companyId, p_animal_ids: alvos, p_propriedade_id: propriedadeId,
           p_comprador_id: compradorId || null,
           p_comprador_nome: null,
           p_peso_kg: peso ? Number(peso) : null,
-          p_valor_unitario: valorUnit ? Number(valorUnit) : null,
+          p_valor_unitario: moedaParaNumero(valorUnit),
           p_unidade: unidade,
           p_valor_total: valorTotal,
           p_vencimento: vencimento || null,
@@ -939,7 +953,7 @@ function AcaoModal({
       }
       onDone()
     } catch (e) {
-      setErro((e as Error).message || String(e))
+      setErro(erroAmigavel(e, 'Não foi possível registrar a movimentação. Tente de novo.'))
     } finally {
       setBusy(false)
     }
@@ -998,10 +1012,10 @@ function AcaoModal({
                 <option value="kg">Valor por kg</option>
                 <option value="arroba">Valor por @ (15kg)</option>
               </select>
-              <input className={inp} type="number" inputMode="decimal" placeholder={unidade === 'arroba' ? 'R$/@' : 'R$/kg'} value={valorUnit} onChange={(e) => setValorUnit(e.target.value)} />
+              <CampoMoeda className={inp} placeholder={unidade === 'arroba' ? 'R$/@' : 'R$/kg'} value={valorUnit} onChange={setValorUnit} />
             </div>
-            <input className={inp} type="number" inputMode="decimal" placeholder={valorSugerido ? `Valor recebido (auto: ${valorSugerido})` : 'Valor recebido (R$)'} value={valor} onChange={(e) => setValor(e.target.value)} />
-            {valorSugerido && !valor && <div className="text-[11px]" style={{ color: ESP60 }}>Calculado: R$ {valorSugerido} — editável</div>}
+            <CampoMoeda className={inp} placeholder={valorSugerido ? `Valor recebido (auto: ${numeroParaMoeda(valorSugerido)})` : 'Valor recebido (R$)'} value={valor} onChange={setValor} />
+            {valorSugerido && !valor && <div className="text-[11px]" style={{ color: ESP60 }}>Calculado: {numeroParaMoeda(valorSugerido)} — editável</div>}
             <div className="grid grid-cols-2 gap-2 items-center">
               <input className={inp} type="date" value={vencimento || hoje} onChange={(e) => setVencimento(e.target.value)} />
               <label className="flex items-center gap-2 text-xs" style={{ color: ESP }}>
@@ -1105,7 +1119,7 @@ function AcaoModal({
                 {piquetes.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </div>
-            <input className={inp} type="number" inputMode="decimal" placeholder="Peso de entrada (kg)" value={novo.peso} onChange={(e) => setNovo({ ...novo, peso: e.target.value })} />
+            <CampoDecimal className={inp} step={0.01} placeholder="Peso de entrada (kg)" value={novo.peso} onChange={(n) => setNovo({ ...novo, peso: n })} />
           </>)}
         </div>
 
@@ -1273,7 +1287,7 @@ function Piquetes({
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregarForr() }, [carregarForr])
   const r2 = (n: number) => Math.round(n * 100) / 100
-  const [novo, setNovo] = useState<{ nome: string; area_ha: string; capacidade_ua: string } | null>(null)
+  const [novo, setNovo] = useState<{ nome: string; area_ha: number | null; capacidade_ua: number | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const salvar = async () => {
     if (!novo?.nome) return
@@ -1281,8 +1295,8 @@ function Piquetes({
     await supabase.rpc('fn_pec_area_salvar', {
       p_company_id: companyId, p_propriedade_id: propriedadeId,
       p_nome: novo.nome, p_tipo: 'piquete',
-      p_area_ha: novo.area_ha ? Number(novo.area_ha) : null,
-      p_capacidade_ua: novo.capacidade_ua ? Number(novo.capacidade_ua) : null,
+      p_area_ha: novo.area_ha,
+      p_capacidade_ua: novo.capacidade_ua,
     })
     setBusy(false); setNovo(null); onReload()
   }
@@ -1298,7 +1312,7 @@ function Piquetes({
     <div className="space-y-3">
       <div className="flex justify-between items-center">
         <span className="text-sm font-semibold" style={{ color: ESP }}>{piquetes.length} piquete(s)</span>
-        <button onClick={() => setNovo({ nome: '', area_ha: '', capacidade_ua: '' })} className="px-3 py-2 rounded-xl text-sm font-semibold" style={{ background: GOLD, color: '#fff' }}>+ Novo piquete</button>
+        <button onClick={() => setNovo({ nome: '', area_ha: null, capacidade_ua: null })} className="px-3 py-2 rounded-xl text-sm font-semibold" style={{ background: GOLD, color: '#fff' }}>+ Novo piquete</button>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {piquetes.map((p) => {
@@ -1353,8 +1367,8 @@ function Piquetes({
             <div className="space-y-2">
               <input className={inp} placeholder="Nome (ex.: Piquete 1)" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
               <div className="grid grid-cols-2 gap-2">
-                <input className={inp} type="number" inputMode="decimal" placeholder="Área (ha)" value={novo.area_ha} onChange={(e) => setNovo({ ...novo, area_ha: e.target.value })} />
-                <input className={inp} type="number" inputMode="decimal" placeholder="Capacidade UA" value={novo.capacidade_ua} onChange={(e) => setNovo({ ...novo, capacidade_ua: e.target.value })} />
+                <CampoDecimal className={inp} step={0.01} placeholder="Área (ha)" value={novo.area_ha} onChange={(n) => setNovo({ ...novo, area_ha: n })} />
+                <CampoDecimal className={inp} step={0.01} placeholder="Capacidade UA" value={novo.capacidade_ua} onChange={(n) => setNovo({ ...novo, capacidade_ua: n })} />
               </div>
             </div>
             <div className="mt-4 flex justify-end gap-2">

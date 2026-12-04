@@ -9,6 +9,9 @@ import { ClipboardList, Loader2, Plus, Trash2, Paperclip, Check, X, Send } from 
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero } from '@/lib/moeda-mascara'
 import type { AlcadaConfig } from '@/lib/compras/alcada'
 import {
   ITEM_VAZIO, STATUS_ROTULO, caminhoOrcamento, lerQuantidade, pendenciasEnvio, validarSolicitacaoForm, type ItemForm,
@@ -36,6 +39,13 @@ const FILTROS = [
   { id: 'recusada', rotulo: 'Recusadas' },
   { id: 'todas', rotulo: 'Todas' },
 ] as const
+const VAZIO: Record<string, { titulo: string; dica: string }> = {
+  aguardando_aprovacao: { titulo: 'Nenhuma solicitação aguardando aprovação', dica: 'Quando você enviar uma solicitação, ela fica aqui até o aprovador da empresa aprovar ou recusar. Crie uma nova solicitação para começar.' },
+  rascunho: { titulo: 'Nenhum rascunho em aberto', dica: 'Monte a solicitação com os itens, salve como rascunho e envie para aprovação quando estiver pronta.' },
+  aprovada: { titulo: 'Nenhuma solicitação aprovada ainda', dica: 'As solicitações aprovadas pelo aprovador da empresa ficam listadas aqui, prontas para virar compra.' },
+  recusada: { titulo: 'Nenhuma solicitação recusada', dica: 'As solicitações recusadas aparecem aqui com o motivo, para você ajustar e reenviar.' },
+  todas: { titulo: 'Você ainda não tem solicitações de compra', dica: 'Crie a primeira solicitação, adicione os itens e os orçamentos e envie para aprovação.' },
+}
 const COR: Record<string, string> = {
   rascunho: 'bg-gray-100 text-gray-700', aguardando_aprovacao: 'bg-amber-50 text-amber-800',
   aprovada: 'bg-emerald-50 text-emerald-800', recusada: 'bg-red-50 text-red-700', cancelada: 'bg-gray-100 text-gray-500',
@@ -240,7 +250,20 @@ export default function SolicitacoesCompraPage() {
           </div>
 
           {loading && <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>}
-          {!loading && visiveis.length === 0 && <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">Nenhuma solicitação nesta situação.</p>}
+          {!loading && visiveis.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center" data-testid="solic-vazio">
+              <ClipboardList className="mx-auto h-8 w-8 text-gray-400" />
+              <p className="mt-2 text-sm font-semibold text-gray-800">{(VAZIO[filtro] ?? VAZIO.todas).titulo}</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">{(VAZIO[filtro] ?? VAZIO.todas).dica}</p>
+              <div className="mt-4 flex items-center justify-center gap-1">
+                <button type="button" onClick={novo} data-testid="solic-vazio-nova"
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">
+                  <Plus className="h-4 w-4" /> Nova solicitação
+                </button>
+                <AjudaCampo chave="compras.solic.nova" />
+              </div>
+            </div>
+          )}
 
           <ul className="space-y-3">
             {visiveis.map((s) => (
@@ -283,7 +306,7 @@ function Detalhe({ s, empresa, alcada, rpc, editar, setMsg }: {
   }
 
   const anexar = async () => {
-    const valor = lerQuantidade(orc.valor)
+    const valor = moedaParaNumero(orc.valor) ?? NaN
     if (!orc.fornecedor.trim() || !(valor > 0)) { setMsg({ tipo: 'erro', texto: 'Informe o fornecedor e o valor total.' }); return }
     setOcupado(true)
     let path: string | null = null
@@ -291,7 +314,7 @@ function Detalhe({ s, empresa, alcada, rpc, editar, setMsg }: {
       if (arquivo.size > 10 * 1024 * 1024) { setOcupado(false); setMsg({ tipo: 'erro', texto: 'Arquivo maior que 10 MB.' }); return }
       path = caminhoOrcamento(empresa, s.id, arquivo.name)
       const { error } = await supabase.storage.from(BUCKET).upload(path, arquivo, { contentType: arquivo.type || undefined })
-      if (error) { setOcupado(false); setMsg({ tipo: 'erro', texto: `Não foi possível enviar o arquivo: ${error.message}` }); return }
+      if (error) { setOcupado(false); setMsg({ tipo: 'erro', texto: erroAmigavel(error, 'Não foi possível enviar o arquivo. Tente de novo.') }); return }
     }
     const r = await rpc('fn_compras_solicitacao_orcamento_adicionar', {
       p_solicitacao_id: s.id,
@@ -343,7 +366,7 @@ function Detalhe({ s, empresa, alcada, rpc, editar, setMsg }: {
           </label>
           <label className="md:col-span-3">
             <span className="flex items-center gap-1 text-xs text-gray-600">Valor total <AjudaCampo chave="compras.solic.orc_valor" /></span>
-            <input inputMode="decimal" value={orc.valor} onChange={(e) => setOrc({ ...orc, valor: e.target.value })} placeholder="0,00" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
+            <CampoMoeda value={orc.valor} onChange={(v) => setOrc({ ...orc, valor: v })} placeholder="0,00" className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
           </label>
           <label className="md:col-span-4">
             <span className="flex items-center gap-1 text-xs text-gray-600">Prazo de entrega <AjudaCampo chave="compras.solic.orc_prazo" /></span>

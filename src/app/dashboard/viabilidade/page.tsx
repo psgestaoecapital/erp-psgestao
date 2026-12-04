@@ -2,10 +2,15 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/authFetch";
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
-const GO="#C6973F",GOL="#E8C872",BG="#0C0C0A",BG2="#161614",BG3="#1E1E1B",
-    G="#34D399",R="#F87171",Y="#FBBF24",B="#60A5FA",P="#A78BFA",
-    BD="#2A2822",TX="#F0ECE3",TXM="#B0AB9F",TXD="#918C82";
+const ROTA = "/dashboard/viabilidade";
+
+// Design system PS (psgc-tokens): espresso/off-white/dourado. Lei: "Sem dark theme".
+// Esta tela usava paleta escura divergente (RD-96); remapeada para os tokens claros canônicos.
+const GO="#C8941A",GOL="#A77614",BG="#FAF7F2",BG2="#FFFFFF",BG3="#F0EAE0",
+    G="#5C8D3F",R="#C44536",Y="#D89627",B="#3D6FA8",P="#3D6FA8",
+    BD="#E5DDC8",TX="#3D2314",TXM="#5A3A2A",TXD="rgba(61,35,20,0.55)";
 
 const fmtR=(v:number)=>`R$ ${v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 
@@ -29,6 +34,7 @@ export default function ViabilidadePage(){
   const [descricaoProjeto,setDescricaoProjeto]=useState("");
   const [setor,setSetor]=useState("");
   const [resultado,setResultado]=useState<AnaliseResult|null>(null);
+  const [ehExemplo,setEhExemplo]=useState(false);
   const [dragOver,setDragOver]=useState(false);
   const [iaPergunta,setIaPergunta]=useState("");
   const [iaResposta,setIaResposta]=useState("");
@@ -106,8 +112,43 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
     if(file) handleFile(file);
   };
 
+  // Laudo de exemplo: deixa a SAÍDA da análise demonstrável na rota genérica sem precisar de arquivo
+  // (auditoria 19/11, critérios b/c). Marcado como exemplo — não é dado real da empresa.
+  const verExemplo=()=>{
+    setEhExemplo(true);
+    setFileName("Laudo de exemplo");
+    setSetor("Comércio");
+    setDescricaoProjeto("Exemplo ilustrativo: abertura de uma unidade de varejo com investimento inicial e operação em 12 meses.");
+    setResultado({
+      viavel:true,
+      score:78,
+      margemProjetada:18.5,
+      investimento:180000,
+      retorno:399600,
+      payback:"8-12 meses",
+      pontos_fortes:[
+        "Mercado em crescimento na região",
+        "Margem bruta acima da média setorial",
+        "Baixo custo de entrada vs. concorrentes",
+      ],
+      riscos:[
+        "Dependência de poucos fornecedores para o insumo principal",
+        "Sazonalidade pode afetar o fluxo de caixa nos meses 3-5",
+        "Concorrência acirrada no segmento",
+      ],
+      sugestoes:[
+        "Negociar contrato de fornecimento com 2+ fornecedores para reduzir risco",
+        "Iniciar com escala menor e expandir conforme validação",
+        "Reservar capital de giro equivalente a 3 meses de operação",
+      ],
+      resumo:"Exemplo: o projeto apresenta viabilidade econômica com margem projetada de 18,5% e payback estimado em 8-12 meses. Envie o seu projeto para gerar um laudo com os números da sua empresa.",
+    });
+    setStep("resultado");
+  };
+
   const analisar=async()=>{
     if(!descricaoProjeto.trim())return;
+    setEhExemplo(false);
     setStep("processando");
 
     // In production: calls Claude API with file data + company context
@@ -150,7 +191,7 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
   };
 
   const novaAnalise=()=>{
-    setStep("upload");setFileName("");setFileData("");setDescricaoProjeto("");setSetor("");setResultado(null);
+    setStep("upload");setFileName("");setFileData("");setDescricaoProjeto("");setSetor("");setResultado(null);setEhExemplo(false);
   };
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:10,padding:"10px 14px",fontSize:13,outline:"none",width:"100%",fontFamily:"inherit"};
@@ -168,6 +209,7 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
           <div style={{fontSize:11,color:TXD}}>Upload de arquivo → IA analisa → viável ou não, com sugestões</div>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center"}}>
+          <AjudaCampo chave="viabilidade.empresa" rota={ROTA} alinhar="fim" />
           <select value={selectedComp} onChange={e=>setSelectedComp(e.target.value)} style={{background:BG3,border:`1px solid ${BD}`,color:GOL,borderRadius:8,padding:"6px 10px",fontSize:11,fontWeight:600}}>
             {groups.length>0&&groups.map(g=>{
               const groupComps=companies.filter(c=>c.group_id===g.id);
@@ -198,7 +240,8 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
             <div style={{fontSize:12,color:TXM,marginBottom:16}}>
               Orçamento, proposta comercial, planilha de custos, plano de negócio
             </div>
-            <div style={{fontSize:11,color:TXD}}>Aceita: CSV, TXT, XLS, XLSX, PDF, DOC</div>
+            <div style={{fontSize:11,color:TXD,marginBottom:6}}>Aceita: CSV, TXT, XLS, XLSX, PDF, DOC</div>
+            <AjudaCampo chave="viabilidade.upload_arquivo" rota={ROTA} />
             <input id="viabFileInput" type="file" accept=".csv,.txt,.xlsx,.xls,.pdf,.doc,.docx" onChange={e=>{const f=e.target.files?.[0];if(f)handleFile(f);}} style={{display:"none"}}/>
           </div>
 
@@ -206,6 +249,38 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
             <div style={{fontSize:11,color:TXD,marginBottom:8}}>Não tem arquivo? Descreva o projeto manualmente:</div>
             <button onClick={()=>{setFileName("Descrição manual");setStep("contexto");}} style={{padding:"10px 20px",borderRadius:10,border:`1px solid ${GO}`,background:"transparent",color:GO,fontSize:12,fontWeight:600,cursor:"pointer"}}>
               ✏️ Descrever Projeto Manualmente
+            </button>
+          </div>
+
+          {/* Prévia do relatório — orienta o usuário antes do upload (RD-98 p1: tela não é só caixa de entrada) */}
+          <div style={{background:BG2,borderRadius:14,padding:20,border:`1px solid ${BD}`,marginTop:24}}>
+            <div style={{fontSize:13,fontWeight:700,color:TX,marginBottom:4}}>O que você vai receber</div>
+            <div style={{fontSize:11,color:TXM,marginBottom:14}}>Ao enviar o projeto, a IA devolve um laudo de viabilidade com estes blocos:</div>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:16}}>
+              {[
+                {i:"✅",t:"Veredito",d:"Viável ou inviável, com justificativa"},
+                {i:"🎯",t:"Score /100",d:"Nota de viabilidade do projeto"},
+                {i:"📈",t:"Margem & ROI",d:"Margem projetada, retorno anual e payback"},
+                {i:"💰",t:"Investimento",d:"Aporte estimado para iniciar"},
+                {i:"💪",t:"Pontos fortes",d:"O que joga a favor do projeto"},
+                {i:"⚠️",t:"Riscos & sugestões",d:"O que observar e como melhorar os números"},
+              ].map((b,i)=>(
+                <div key={i} style={{background:BG3,borderRadius:10,padding:"10px 12px",border:`1px solid ${BD}`}}>
+                  <div style={{fontSize:16,marginBottom:4}}>{b.i}</div>
+                  <div style={{fontSize:12,fontWeight:700,color:TX,marginBottom:2}}>{b.t}</div>
+                  <div style={{fontSize:10,color:TXM,lineHeight:1.4}}>{b.d}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{display:"flex",gap:8,alignItems:"flex-start",flexWrap:"wrap",fontSize:11,color:TXD,marginBottom:14}}>
+              <span style={{fontWeight:700,color:TXM}}>Como funciona:</span>
+              <span>1. Envie um arquivo ou descreva o projeto</span>
+              <span>→ 2. A IA analisa custos e receitas</span>
+              <span>→ 3. Você recebe o laudo em segundos</span>
+            </div>
+            {/* Laudo de exemplo: torna a SAÍDA demonstrável sem arquivo (auditoria 19/11, estado_real) */}
+            <button onClick={verExemplo} style={{padding:"9px 16px",borderRadius:10,border:`1px solid ${GO}`,background:"transparent",color:GOL,fontSize:12,fontWeight:600,cursor:"pointer"}}>
+              👁️ Ver um laudo de exemplo
             </button>
           </div>
         </div>
@@ -223,18 +298,18 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
               </div>
             </div>
 
-            <div style={{marginBottom:14}}>
-              <div style={{fontSize:10,color:TXD,marginBottom:4,textTransform:"uppercase",letterSpacing:1}}>Setor / Ramo de Atividade</div>
+            <label style={{display:"block",marginBottom:14}}>
+              <div style={{fontSize:10,color:TXD,marginBottom:4,textTransform:"uppercase",letterSpacing:1,display:"inline-flex",alignItems:"center",gap:4}}>Setor / Ramo de Atividade <AjudaCampo chave="viabilidade.setor" rota={ROTA} /></div>
               <select value={setor} onChange={e=>setSetor(e.target.value)} style={inp}>
                 <option value="">Selecione o setor...</option>
                 {["Comércio","Indústria","Serviços","Construção Civil","Alimentação","Tecnologia","Energia","Agronegócio","Saúde","Educação","Logística","Varejo","Outro"].map(s=>(
                   <option key={s} value={s}>{s}</option>
                 ))}
               </select>
-            </div>
+            </label>
 
-            <div>
-              <div style={{fontSize:10,color:TXD,marginBottom:4,textTransform:"uppercase",letterSpacing:1}}>Descreva o Projeto</div>
+            <label style={{display:"block"}}>
+              <div style={{fontSize:10,color:TXD,marginBottom:4,textTransform:"uppercase",letterSpacing:1,display:"inline-flex",alignItems:"center",gap:4}}>Descreva o Projeto <AjudaCampo chave="viabilidade.descricao_projeto" rota={ROTA} /></div>
               <textarea
                 value={descricaoProjeto}
                 onChange={e=>setDescricaoProjeto(e.target.value)}
@@ -242,7 +317,7 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
                 rows={8}
                 style={{...inp,resize:"vertical",lineHeight:1.6}}
               />
-            </div>
+            </label>
           </div>
 
           <div style={{display:"flex",gap:8}}>
@@ -276,6 +351,13 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
       {/* STEP 4: Resultado */}
       {step==="resultado"&&resultado&&(
         <div style={{animation:"fadeIn 0.4s ease"}}>
+          {ehExemplo&&(
+            <div style={{background:GO+"12",border:`1px solid ${GO}40`,borderRadius:12,padding:"10px 14px",marginBottom:14,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+              <span style={{fontSize:16}}>👁️</span>
+              <span style={{fontSize:12,color:TXM,flex:1,minWidth:180}}><b style={{color:GOL}}>Laudo de exemplo</b> — números ilustrativos. Envie o seu projeto para gerar o laudo com os dados da sua empresa.</span>
+              <button onClick={novaAnalise} style={{padding:"7px 14px",borderRadius:9,border:"none",background:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:11,fontWeight:700,cursor:"pointer"}}>Analisar meu projeto</button>
+            </div>
+          )}
           {/* Verdict */}
           <div style={{
             background:resultado.viavel?G+"10":R+"10",
@@ -362,7 +444,8 @@ Dados do arquivo: ${fileData.substring(0,2000)}`;
               </div>
             )}
 
-            <div style={{display:"flex",gap:8}}>
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <AjudaCampo chave="viabilidade.pergunta_ia" rota={ROTA} />
               <input value={iaPergunta} onChange={e=>setIaPergunta(e.target.value)}
                 onKeyDown={e=>{if(e.key==="Enter")perguntarIA();}}
                 placeholder="Ex: Como chegou nesse valor de investimento? Esse projeto cabe no meu caixa?"

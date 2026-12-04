@@ -16,6 +16,8 @@ import {
   FILTRO_PADRAO, MSG_IMUTAVEL, alvosDaSelecao, contarVinculos, editavel, filtrarVinculos, statusDaLinha,
   type FiltroVinculo, type LinhaVinculoTela,
 } from '@/lib/contabil/vinculosTela'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,7 +53,7 @@ export default function Page() {
       supabase.from('erp_plano_contas').select('id, codigo, descricao, grupo, tipo, pai_codigo, nivel, ativo, is_totalizador')
         .eq('company_id', empresa).order('codigo'),
     ])
-    if (tela.error) setErro(tela.error.message)
+    if (tela.error) setErro(erroAmigavel(tela.error, 'Não foi possível carregar os vínculos.'))
     setLinhas((tela.data ?? []) as LinhaVinculoTela[])
     setGerenciais((ger.data ?? []) as ContaPlano[])
     setSel(new Set())
@@ -72,8 +74,8 @@ export default function Page() {
     try {
       const { data, error } = await fn()
       const d = (data ?? {}) as Record<string, number> & { ok?: boolean; erro?: string; mensagem?: string }
-      if (error) setMsg({ tipo: 'erro', texto: error.message })
-      else if (d.ok === false) setMsg({ tipo: 'erro', texto: d.mensagem ?? (d.erro === 'sem_acesso' ? 'Sem acesso a esta empresa.' : String(d.erro)) })
+      if (error) setMsg({ tipo: 'erro', texto: erroAmigavel(error, 'Não foi possível concluir a ação.') })
+      else if (d.ok === false) setMsg({ tipo: 'erro', texto: d.mensagem ?? (d.erro === 'sem_acesso' ? 'Sem acesso a esta empresa.' : codigoAmigavel(d.erro, 'Não foi possível concluir a ação.')) })
       else { setMsg({ tipo: 'ok', texto: okMsg(d) }); await carregar() }
     } finally { setOcupado(false) }
   }
@@ -156,8 +158,10 @@ export default function Page() {
                   {label}{k === 'pendencias' ? ` (${cont.pendencias})` : ''}
                 </button>
               ))}
+              <AjudaCampo chave="plano_contas_vinc.filtros" />
               <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar código ou descrição…" data-testid="vinc-busca"
                 style={{ flex: '1 1 220px', minWidth: 180, padding: '8px 10px', border: '1px solid rgba(61,35,20,0.25)', borderRadius: PSGC_RADIUS.sm, fontSize: 12.5, color: INK, background: '#fff' }} />
+              <AjudaCampo chave="plano_contas_vinc.busca" />
             </div>
 
             <div data-testid="vinc-massa" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12, padding: '10px 12px', background: '#fff', border: '1px solid rgba(61,35,20,0.15)', borderRadius: PSGC_RADIUS.md }}>
@@ -167,21 +171,25 @@ export default function Page() {
                 <option value="">— conta gerencial para as selecionadas —</option>
                 {opcoesGer.map((g) => <option key={g.id} value={g.id}>{g.codigo} · {g.descricao}</option>)}
               </select>
+              <AjudaCampo chave="plano_contas_vinc.massa_gerencial" />
               <button type="button" data-testid="vinc-massa-propor" disabled={ocupado || !gerMassa || alvos.proporContabilIds.length === 0}
                 onClick={() => void propor(alvos.proporContabilIds, gerMassa)}
                 style={botao(C.espresso, '#fff', ocupado || !gerMassa || alvos.proporContabilIds.length === 0)}>Propor ({alvos.proporContabilIds.length})</button>
+              <AjudaCampo chave="plano_contas_vinc.propor" />
               <button type="button" data-testid="vinc-massa-confirmar" disabled={ocupado || alvos.confirmarVinculoIds.length === 0} onClick={confirmarSelecionados}
                 style={botao(C.dourado, INK, ocupado || alvos.confirmarVinculoIds.length === 0)}>Confirmar ({alvos.confirmarVinculoIds.length})</button>
+              <AjudaCampo chave="plano_contas_vinc.confirmar" />
               <button type="button" data-testid="vinc-massa-descartar" disabled={ocupado || alvos.descartarVinculoIds.length === 0} onClick={descartarSelecionados}
                 style={botao('transparent', INK, ocupado || alvos.descartarVinculoIds.length === 0, true)}>Descartar proposta ({alvos.descartarVinculoIds.length})</button>
+              <AjudaCampo chave="plano_contas_vinc.descartar" />
             </div>
 
-            <div style={{ border: '1px solid rgba(61,35,20,0.2)', borderRadius: PSGC_RADIUS.lg, background: '#fff', overflow: 'hidden' }}>
+            <div data-ajuda="plano_contas_vinc.vincular" style={{ border: '1px solid rgba(61,35,20,0.2)', borderRadius: PSGC_RADIUS.lg, background: '#fff', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: C.offWhiteDark, color: INK, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 <input type="checkbox" aria-label="Selecionar todas as visíveis" data-testid="vinc-sel-todas" checked={todasMarcadas} disabled={selecionaveis.length === 0}
                   onChange={() => setSel(todasMarcadas ? new Set() : new Set(selecionaveis.map((l) => l.conta_contabil_id)))} />
                 <span style={{ flex: '1 1 300px' }}>Conta contábil</span>
-                <span style={{ flex: '1 1 300px' }}>Conta gerencial</span>
+                <span style={{ flex: '1 1 300px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>Conta gerencial <AjudaCampo chave="plano_contas_vinc.vincular" /></span>
                 <span style={{ width: 96 }}>Situação</span>
               </div>
               {visiveis.length === 0 ? (

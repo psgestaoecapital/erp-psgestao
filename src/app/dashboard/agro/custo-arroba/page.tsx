@@ -6,8 +6,10 @@
 // Indicadores (card por lote; sem dado = diz o que falta, RD-51).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { parseNumBR } from '@/lib/num'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { useEmpresaSelecionada, usePropriedade } from '@/lib/agro/usePecuaria'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ESP = '#3D2314'
 const BG = '#FAF7F2'
@@ -84,7 +86,7 @@ export default function CustoProducaoPage() {
 
   async function salvarLancamento() {
     if (!empresaUnica) return
-    const valor = Number(String(fValor).replace(',', '.'))
+    const valor = parseNumBR(String(fValor)) ?? NaN
     if (!valor || valor < 0) { setMsg('Informe um valor válido.'); return }
     setBusy(true); setMsg(null)
     const { error } = await supabase.from('erp_pec_custo_lancamento').insert({
@@ -100,7 +102,7 @@ export default function CustoProducaoPage() {
       ciclo_ref: fCiclo || null,
       origem: 'manual',
     })
-    if (error) setMsg('Erro: ' + error.message)
+    if (error) setMsg(erroAmigavel(error))
     else { setMsg('Lançamento salvo.'); setFDesc(''); setFValor(''); setFCiclo(''); await carregar() }
     setBusy(false)
   }
@@ -109,7 +111,7 @@ export default function CustoProducaoPage() {
     if (!empresaUnica) return
     setBusy(true); setMsg(null)
     const { data, error } = await supabase.rpc('fn_pec_custo_importar_do_pagar', { p_company: empresaUnica, p_ini: ini, p_fim: fim })
-    if (error) setMsg('Erro ao importar: ' + error.message)
+    if (error) setMsg(erroAmigavel(error, 'Não foi possível importar. Tente de novo.'))
     else { const r = data as any; setMsg(`Importados ${r?.importados ?? 0} lançamento(s) do financeiro (revise o tipo antes de ratear).`); await carregar() }
     setBusy(false)
   }
@@ -118,7 +120,7 @@ export default function CustoProducaoPage() {
     if (!empresaUnica) return
     setBusy(true); setMsg(null)
     const { data, error } = await supabase.rpc('fn_pec_custo_ratear', { p_company: empresaUnica, p_ini: ini, p_fim: fim })
-    if (error) { setMsg('Erro no rateio: ' + error.message); setRateio(null) }
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível concluir o rateio. Tente de novo.')); setRateio(null) }
     else setRateio(data as RateioResp)
     setBusy(false)
   }

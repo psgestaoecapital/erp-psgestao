@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { authFetch } from "@/lib/authFetch";
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { BarChart, Bar, LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, CartesianGrid } from "recharts";
 import AnaliseIAFlags from "../components/AnaliseIAFlags";
 import BalancoPatrimonial from "../components/BalancoPatrimonial";
@@ -98,17 +99,36 @@ const negocios:any[]=[];
 const rev:any[]=[];
 const caixa:any[]=[];
 
-const KPI=({r,v,d,ok}:any)=>(
+const KPI=({r,v,d,ok,ajuda}:any)=>(
   <div style={{background:"linear-gradient(135deg, #161614, #1E1E1B)",borderRadius:12,padding:"12px 14px",borderLeft:`3px solid ${ok?G:ok===false?R:BD}`,border:`1px solid #2A2822`,transition:"all 0.2s"}}>
-    <div style={{fontSize:10,color:TXM,letterSpacing:0.8,textTransform:"uppercase",fontWeight:500}}>{r}</div>
+    <div style={{fontSize:10,color:TXM,letterSpacing:0.8,textTransform:"uppercase",fontWeight:500,display:"flex",alignItems:"center",gap:4}}>{r}{ajuda&&<AjudaCampo rota="/dashboard/analises" chave={ajuda} />}</div>
     <div style={{fontSize:20,fontWeight:700,color:ok?GOL:ok===false?R:TX,marginTop:4,letterSpacing:-0.3}}>{v}</div>
     <div style={{fontSize:11,color:ok?G:ok===false?R:TXM,marginTop:3,fontWeight:500}}>{d}</div>
   </div>
 );
 
-const Tit=({t}:{t:string})=>(<div style={{display:"flex",alignItems:"center",gap:10,margin:"20px 0 12px"}}><div style={{width:3,height:18,background:`linear-gradient(180deg, ${GOL}, ${GO})`,borderRadius:2}}/><span style={{fontSize:14,fontWeight:700,letterSpacing:0.2,color:TX}}>{t}</span></div>);
+const Tit=({t,ajuda}:{t:string;ajuda?:string})=>(<div style={{display:"flex",alignItems:"center",gap:8,margin:"20px 0 12px"}}><div style={{width:3,height:18,background:`linear-gradient(180deg, ${GOL}, ${GO})`,borderRadius:2}}/><span style={{fontSize:14,fontWeight:700,letterSpacing:0.2,color:TX}}>{t}</span>{ajuda&&<AjudaCampo rota="/dashboard/analises" chave={ajuda} />}</div>);
 
 const Card=({children,p="16px 18px",title}:{children:React.ReactNode,p?:string,title?:string})=>(<div style={{background:"#161614",borderRadius:14,padding:p,marginBottom:10,border:`1px solid #2A2822`,transition:"all 0.2s"}}>{title&&<div style={{fontSize:12,fontWeight:600,color:GOL,marginBottom:12,letterSpacing:0.2}}>{title}</div>}{children}</div>);
+
+// Esqueleto de carregamento que PREENCHE a viewport enquanto o /api/report pesado responde,
+// para a tela não aparecer "em branco/cinza" (gap do auditor). Mesma paleta escura da tela.
+const SkeletonAnalises=()=>(
+  <div style={{padding:"4px 0 48px"}} aria-busy="true" aria-label="Carregando análises">
+    <style>{`@keyframes psSk{0%{opacity:.4}50%{opacity:.85}100%{opacity:.4}}`}</style>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(160px, 1fr))",gap:8,marginBottom:14}}>
+      {Array.from({length:6}).map((_,i)=>(
+        <div key={i} style={{background:BG2,border:`1px solid ${BD}`,borderRadius:12,height:86,animation:"psSk 1.2s ease-in-out infinite",animationDelay:`${i*0.08}s`}}/>
+      ))}
+    </div>
+    <div style={{background:BG2,border:`1px solid ${BD}`,borderRadius:14,height:270,marginBottom:12,animation:"psSk 1.2s ease-in-out infinite",animationDelay:"0.1s"}}/>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12}}>
+      <div style={{background:BG2,border:`1px solid ${BD}`,borderRadius:14,height:220,animation:"psSk 1.2s ease-in-out infinite",animationDelay:"0.18s"}}/>
+      <div style={{background:BG2,border:`1px solid ${BD}`,borderRadius:14,height:220,animation:"psSk 1.2s ease-in-out infinite",animationDelay:"0.26s"}}/>
+    </div>
+    <div style={{textAlign:"center",color:TXM,fontSize:12,letterSpacing:0.2}}>Processando dados do período…</div>
+  </div>
+);
 
 export default function AnalisesPage(){
   const [aba,setAba]=useState("geral");
@@ -384,18 +404,21 @@ export default function AnalisesPage(){
               {empresasSemGrupo.length>0&&empresasSemGrupo.map(c=><option key={c.id} value={c.id}>{c.nome_fantasia||c.razao_social}</option>)}
             </select>
           )}
+          {grupoEmpresas.length>1&&<AjudaCampo rota="/dashboard/analises" chave="analises.filtro_empresa" />}
         </div>
       </div>
       <div style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
         {[["hoje","Hoje"],["semana","Sem"],["mes","Mês"],["trimestre","Tri"],["semestre","6M"],["ano","Ano"]].map(([k,l])=>(
           <button key={k} onClick={()=>setQuickPeriod(k)} style={{padding:"3px 8px",borderRadius:5,fontSize:9,border:`1px solid ${BD}`,background:"transparent",color:TXM,fontWeight:500,cursor:"pointer"}}>{l}</button>
         ))}
+        <AjudaCampo rota="/dashboard/analises" chave="analises.filtro_periodo_rapido" />
         <div style={{width:1,height:14,background:BD,margin:"0 2px"}}/>
         <select value={filtroTipo} onChange={e=>{setFiltroTipo(e.target.value as any);}} style={{background:BG3,border:`1px solid ${BD}`,color:GOL,borderRadius:5,padding:"3px 6px",fontSize:9,fontWeight:600}}>
           <option value="mes">Mensal</option>
           <option value="dia">Dia</option>
           <option value="periodo">Período</option>
         </select>
+        <AjudaCampo rota="/dashboard/analises" chave="analises.filtro_periodo" />
         {filtroTipo==="mes"&&(<>
           <input type="month" value={periodoInicio} onChange={e=>setPeriodoInicio(e.target.value)} style={{background:BG3,border:`1px solid ${BD}`,color:GOL,borderRadius:5,padding:"2px 6px",fontSize:10,fontWeight:600}}/>
           <span style={{fontSize:9,color:TXD}}>a</span>
@@ -414,11 +437,13 @@ export default function AnalisesPage(){
           <button onClick={()=>setRegime("competencia")} style={{padding:"3px 10px",fontSize:9,fontWeight:600,border:"none",cursor:"pointer",background:regime==="competencia"?`${GO}30`:"transparent",color:regime==="competencia"?GOL:TXD}}>Competência</button>
           <button onClick={()=>setRegime("caixa")} style={{padding:"3px 10px",fontSize:9,fontWeight:600,border:"none",cursor:"pointer",background:regime==="caixa"?`${GO}30`:"transparent",color:regime==="caixa"?GOL:TXD}}>Caixa</button>
         </div>
+        <AjudaCampo rota="/dashboard/analises" chave="analises.filtro_regime" />
       </div>
     </div>
 
     <div style={{display:"flex",gap:3,padding:"8px 12px",overflowX:"auto",borderBottom:`1px solid ${BD}`,position:"sticky",top:82,zIndex:99,background:BG,alignItems:"center"}}>
       {abas.map(a=>(<button key={a.id} onClick={()=>setAba(a.id)} style={{padding:"8px 18px",borderRadius:10,fontSize:11,whiteSpace:"nowrap",border:aba===a.id?`1px solid ${GO}50`:`1px solid transparent`,background:aba===a.id?`linear-gradient(135deg, ${GO}18, ${GO}08)`:"transparent",color:aba===a.id?GOL:TXM,fontWeight:aba===a.id?600:400,letterSpacing:0.3,transition:"all 0.2s",position:"relative",cursor:"pointer"}}>{a.nome}</button>))}
+      <AjudaCampo rota="/dashboard/analises" chave="analises.abas" />
     </div>
 
     <div style={{padding:"14px 20px",maxWidth:1400,margin:"0 auto"}}>
@@ -428,7 +453,7 @@ export default function AnalisesPage(){
         const alerts: {sev:string,msg:string,det:string}[] = [];
         if(realData.resultado_periodo<0) alerts.push({sev:"critico",msg:`Resultado negativo: ${fmtBRL(realData.resultado_periodo)}`,det:"A empresa está gastando mais do que fatura. Ação imediata necessária."});
         if(realData.top_receitas?.some((r:any)=>r.nome?.toLowerCase().includes("empréstimo")||r.nome?.toLowerCase().includes("financiamento")||r.nome?.toLowerCase().includes("aporte")))
-          alerts.push({sev:"atencao",msg:"Empréstimos/financiamentos estão sendo contados como receita",det:"Isso infla o faturamento real. Reclassifique no Omie: Categorias → mova empréstimos para 4.xx ou 5.xx"});
+          alerts.push({sev:"atencao",msg:"Empréstimos/financiamentos estão sendo contados como receita",det:"Isso infla o faturamento real. Reclassifique no sistema de origem: mova empréstimos para categorias 4.xx ou 5.xx"});
         return alerts.length>0?(
           <div style={{marginBottom:12}}>
             {alerts.map((a,i)=>(
@@ -444,15 +469,15 @@ export default function AnalisesPage(){
       {realData&&(
         <div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(160px, 1fr))",gap:8,marginBottom:14}}>
-            <KPI r="Receitas (Contas a Receber)" v={`${fmtBRL(realData.total_receitas)}`} d={`${realData.num_empresas} empresas consolidadas`} ok={true}/>
-            <KPI r="Despesas (Contas a Pagar)" v={`${fmtBRL(realData.total_despesas)}`} d={`Total do período`} ok={null}/>
-            <KPI r="Resultado do Período" v={`${fmtBRL(realData.resultado_periodo)}`} d={`Margem ${realData.margem}%`} ok={realData.resultado_periodo>0}/>
-            <KPI r="Clientes" v={realData.total_clientes.toLocaleString("pt-BR")} d="Cadastrados no Omie" ok={true}/>
+            <KPI r="Receitas (Contas a Receber)" v={`${fmtBRL(realData.total_receitas)}`} d={`${realData.num_empresas} empresas consolidadas`} ok={true}ajuda="analises.kpi_receitas"/>
+            <KPI r="Despesas (Contas a Pagar)" v={`${fmtBRL(realData.total_despesas)}`} d={`Total do período`} ok={null}ajuda="analises.kpi_despesas"/>
+            <KPI r="Resultado do Período" v={`${fmtBRL(realData.resultado_periodo)}`} d={`Margem ${realData.margem}%`} ok={realData.resultado_periodo>0}ajuda="analises.kpi_resultado"/>
+            <KPI r="Clientes" v={realData.total_clientes.toLocaleString("pt-BR")} d="Cadastrados no sistema de origem" ok={true}ajuda="analises.kpi_clientes"/>
           </div>
 
           {(realData.chart_mensal||chartData)&&(realData.chart_mensal||chartData).length>0&&(
             <Card>
-              <div style={{fontSize:12,fontWeight:600,color:GOL,marginBottom:10}}>Receitas × Despesas × Resultado — Dados Reais do Omie (R$)</div>
+              <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,fontWeight:600,color:GOL,marginBottom:10}}>Receitas × Despesas × Resultado — Dados Reais Importados (R$)<AjudaCampo rota="/dashboard/analises" chave="analises.grafico_rec_desp" /></div>
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={realData.chart_mensal||chartData}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={BD}/>
@@ -475,7 +500,7 @@ export default function AnalisesPage(){
           {realData.top_custos&&realData.top_custos.length>0&&(
             <Card>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
-                <div style={{fontSize:12,fontWeight:600,color:GOL}}>Maiores Custos — Real vs Orçado</div>
+                <div style={{fontSize:12,fontWeight:600,color:GOL,display:"inline-flex",alignItems:"center",gap:6}}>Maiores Custos — Real vs Orçado<AjudaCampo rota="/dashboard/analises" chave="analises.grafico_maiores_custos" /></div>
                 {realData.variacao_global&&<div style={{fontSize:10,color:Number(realData.variacao_global)>0?R:G,fontWeight:600}}>Variação global: {Number(realData.variacao_global)>0?"+":""}{realData.variacao_global}%</div>}
               </div>
               <div style={{display:"grid",gridTemplateColumns:"24px 1fr auto auto auto",gap:"0 8px",alignItems:"center",fontSize:10,color:TXD,padding:"4px 0",borderBottom:`1px solid ${BD}`,marginBottom:4}}>
@@ -500,28 +525,29 @@ export default function AnalisesPage(){
             </Card>
           )}
 
-          <div style={{fontSize:10,color:TXM,textAlign:"right",marginBottom:10}}>Fonte: Omie API | Última sincronização: {omieData.length>0?new Date(Math.max(...omieData.map(d=>new Date(d.imported_at).getTime()))).toLocaleString("pt-BR"):""}</div>
+          <div style={{fontSize:10,color:TXM,textAlign:"right",marginBottom:10}}>Fonte: Integração | Última sincronização: {omieData.length>0?new Date(Math.max(...omieData.map(d=>new Date(d.imported_at).getTime()))).toLocaleString("pt-BR"):""}</div>
         </div>
       )}
 
-      {loadingReal&&!realData&&(
-        <Card><div style={{textAlign:"center",padding:20,color:TXM,fontSize:12}}>Processando dados do Omie...</div></Card>
+      {(loadingReal||loadingDb)&&!realData&&(
+        <SkeletonAnalises/>
       )}
 
-      {!realData&&!loadingReal&&(<>
+      {!realData&&!loadingReal&&!loadingDb&&(<>
       <div style={{textAlign:"center",padding:"40px 20px"}}>
-        <div style={{fontSize:16,fontWeight:600,color:TX,marginBottom:8}}>Conecte seus dados para começar</div>
-        <div style={{fontSize:12,color:TXM,lineHeight:1.6,maxWidth:400,margin:"0 auto 20px"}}>
-          Importe dados do Omie ou ContaAzul para ver as análises com dados reais.
+        <div style={{fontSize:16,fontWeight:600,color:TX,marginBottom:8}}>Comece com seus próprios dados</div>
+        <div style={{fontSize:12,color:TXM,lineHeight:1.6,maxWidth:420,margin:"0 auto 20px"}}>
+          Escolha um caminho: importe uma planilha ou arquivo do seu sistema anterior, ou lance seus dados direto no sistema. As análises aparecem assim que houver movimento.
         </div>
-        <div style={{display:"flex",gap:8,justifyContent:"center"}}>
-          <a href="/dashboard/dados" style={{padding:"10px 20px",borderRadius:10,background:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:12,fontWeight:700,textDecoration:"none"}}>📊 Conectar ERP</a>
+        <div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}}>
+          <a href="/dashboard/dados" style={{padding:"10px 20px",borderRadius:10,background:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:12,fontWeight:700,textDecoration:"none"}}>📥 Importar planilha/arquivo</a>
+          <a href="/dashboard/operacional" style={{padding:"10px 20px",borderRadius:10,background:BG2,border:`1px solid ${BD}`,color:TX,fontSize:12,fontWeight:700,textDecoration:"none"}}>✏️ Lançar manualmente</a>
         </div>
       </div>
       </>)}
 
       {realData&&realData.top_receitas_operacionais&&(<>
-        <Tit t={`Linhas de Receita — Clique para ver detalhes`}/>
+        <Tit t={`Linhas de Receita — Clique para ver detalhes`} ajuda="analises.linhas_receita"/>
         {realData.top_receitas_operacionais.slice(0,8).map((r:any,i:number)=>(
           <div key={i}>
             <div onClick={()=>loadDrill(r.cod,"receita",`rec-${i}`)} style={{background:BG2,borderRadius:10,padding:"12px 14px",marginBottom:6,borderLeft:`4px solid ${[GO,G,B,P,T,GOL,R,Y][i%8]}`,border:`1px solid ${BD}`,cursor:"pointer",transition:"background 0.2s"}}
@@ -529,7 +555,7 @@ export default function AnalisesPage(){
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                 <div>
                   <div style={{fontSize:13,fontWeight:600,color:TX}}>{decodeHTML(r.nome)} <span style={{fontSize:9,color:TXD}}>{drillOpen===`rec-${i}`?"▼":"▶"}</span></div>
-                  <div style={{fontSize:11,color:TXM}}>Categoria Omie | Clique para ver lançamentos</div>
+                  <div style={{fontSize:11,color:TXM}}>Categoria importada | Clique para ver lançamentos</div>
                 </div>
                 <div style={{textAlign:"right"}}>
                   <div style={{fontSize:16,fontWeight:700,color:G}}>{fmtBRL(r.valor)}</div>
@@ -549,6 +575,7 @@ export default function AnalisesPage(){
             <div style={{fontSize:11,color:TXM,marginBottom:10}}>
               Digite o que está acontecendo na empresa, dúvidas, decisões que precisa tomar. O PS vai cruzar com seus dados financeiros reais.
             </div>
+            <AjudaCampo rota="/dashboard/analises" chave="analises.ia_contexto" />
             <textarea
               value={contextoTexto}
               onChange={e=>setContextoTexto(e.target.value)}
@@ -583,7 +610,7 @@ export default function AnalisesPage(){
         <div style={{fontSize:11,color:TXM,marginBottom:16}}>Tabela de dias × receitas × despesas × margem bruta × EBITDA × resultado final.</div>
         <a href={`/dashboard/visao-mensal?empresa=${empresaSel}`} style={{display:"inline-block",padding:"12px 32px",borderRadius:10,background:`linear-gradient(135deg, #3D2314, ${GO})`,color:"#FAF7F2",fontSize:13,fontWeight:700,textDecoration:"none",border:"none",cursor:"pointer"}}>📊 Abrir Visão Mensal Completa</a>
         <div style={{marginTop:20}}>
-          <div style={{fontSize:12,fontWeight:700,color:GOL,marginBottom:10}}>💵 Fluxo de Caixa — Projeção Diária</div>
+          <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,color:GOL,marginBottom:10}}>💵 Fluxo de Caixa — Projeção Diária<AjudaCampo rota="/dashboard/analises" chave="analises.fluxo_caixa" /></div>
           <FluxoCaixa companyIds={empresaSel==="consolidado"?dbCompanies.map(c=>c.id):empresaSel.startsWith("group_")?dbCompanies.filter(c=>c.group_id===empresaSel.replace("group_","")).map(c=>c.id):[empresaSel]}/>
         </div>
       </div>
@@ -591,7 +618,7 @@ export default function AnalisesPage(){
 
     {aba==="negocios"&&(<div>
       {realData&&realData.top_receitas_operacionais&&realData.top_receitas_operacionais.length>0?(<>
-        <Tit t={`${realData.top_receitas_operacionais.length} Linhas de Receita Identificadas — Dados Reais do Omie`}/>
+        <Tit t={`${realData.top_receitas_operacionais.length} Linhas de Receita Identificadas — Dados Reais (sistema de origem)`} ajuda="analises.linhas_receita_reais"/>
         {realData.top_receitas_operacionais.map((r:any,i:number)=>{
           const pct = realData.total_rec_operacional>0?((r.valor/realData.total_rec_operacional)*100):0;
           const cores = [GO,G,B,P,T,GOL,"#F97316","#EC4899"];
@@ -602,7 +629,7 @@ export default function AnalisesPage(){
                   <div style={{width:4,height:40,borderRadius:2,background:cores[i%8]}}/>
                   <div>
                     <div style={{fontSize:14,fontWeight:600,color:TX}}>{decodeHTML(r.nome)}</div>
-                    <div style={{fontSize:11,color:TXM}}>Categoria Omie | Receita operacional</div>
+                    <div style={{fontSize:11,color:TXM}}>Categoria importada | Receita operacional</div>
                   </div>
                 </div>
                 <div style={{textAlign:"right"}}>
@@ -618,7 +645,7 @@ export default function AnalisesPage(){
         })}
 
         {realData.top_emprestimos&&realData.top_emprestimos.length>0&&(<>
-          <Tit t="Entradas Não-Operacionais (Empréstimos, Transferências)"/>
+          <Tit t="Entradas Não-Operacionais (Empréstimos, Transferências)" ajuda="analises.entradas_nao_operacionais"/>
           {realData.top_emprestimos.map((r:any,i:number)=>(
             <div key={i} style={{background:BG2,borderRadius:8,padding:"10px 14px",marginBottom:4,borderLeft:`3px solid ${Y}`,border:`1px solid ${BD}`}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
@@ -630,7 +657,7 @@ export default function AnalisesPage(){
         </>)}
 
         {realData.grupos_custo&&realData.grupos_custo.length>0&&(<>
-          <Tit t="Estrutura de Custos por Grupo"/>
+          <Tit t="Estrutura de Custos por Grupo" ajuda="analises.estrutura_custos"/>
           {realData.grupos_custo.map((g:any,i:number)=>{
             const pct = realData.total_despesas>0?((g.total/realData.total_despesas)*100):0;
             return(
@@ -650,19 +677,19 @@ export default function AnalisesPage(){
           })}
         </>)}
       </>):(
-        <div style={{padding:40,textAlign:"center",color:TXM,fontSize:12}}>Conecte o Omie para ver os negócios</div>
+        <div style={{padding:40,textAlign:"center",color:TXM,fontSize:12}}>Importe uma planilha ou lance seus dados para ver os negócios</div>
       )}
     </div>)}
 
     {aba==="resultado"&&(<div>
       {realData&&realData.dre_mensal&&realData.dre_mensal.length>0&&(<>
-        <Tit t="Resultado Financeiro — Clique nas linhas para abrir detalhes"/>
+        <Tit t="Resultado Financeiro — Clique nas linhas para abrir detalhes" ajuda="analises.resultado_financeiro"/>
 
         <div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:8,marginBottom:14}}>
-          <KPI r="Receita Período" v={`${fmtBRL(realData.total_rec_operacional||realData.total_receitas||0)}`} d="Faturamento operacional" ok={true}/>
-          <KPI r="Despesas Período" v={`${fmtBRL(realData.total_despesas||0)}`} d="Contas a pagar" ok={null}/>
-          <KPI r="Resultado" v={`${fmtBRL(realData.resultado_periodo||0)}`} d={`Margem ${realData.margem||0}%`} ok={(realData.resultado_periodo||0)>0}/>
-          <KPI r="Margem" v={`${realData.margem||0}%`} d={Number(realData.margem||0)>0?"Positiva":"Negativa"} ok={Number(realData.margem||0)>0}/>
+          <KPI r="Receita Período" v={`${fmtBRL(realData.total_rec_operacional||realData.total_receitas||0)}`} d="Faturamento operacional" ok={true}ajuda="analises.kpi_receitas"/>
+          <KPI r="Despesas Período" v={`${fmtBRL(realData.total_despesas||0)}`} d="Contas a pagar" ok={null}ajuda="analises.kpi_despesas"/>
+          <KPI r="Resultado" v={`${fmtBRL(realData.resultado_periodo||0)}`} d={`Margem ${realData.margem||0}%`} ok={(realData.resultado_periodo||0)>0}ajuda="analises.kpi_resultado"/>
+          <KPI r="Margem" v={`${realData.margem||0}%`} d={Number(realData.margem||0)>0?"Positiva":"Negativa"} ok={Number(realData.margem||0)>0}ajuda="analises.kpi_margem"/>
         </div>
 
         <Card p="8px">
@@ -728,7 +755,7 @@ export default function AnalisesPage(){
         </Card>
 
         {realData.grupos_custo&&realData.grupos_custo.length>0&&(<>
-          <Tit t="Mapa de Custos — Clique para expandir cada grupo"/>
+          <Tit t="Mapa de Custos — Clique para expandir cada grupo" ajuda="analises.mapa_custos"/>
           {realData.grupos_custo.map((g:any,gi:number)=>(
             <Card key={gi}>
               <div onClick={()=>setCustoAberto({...custoAberto,["rg"+gi]:!custoAberto["rg"+gi]})} style={{display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer"}}>
@@ -773,26 +800,26 @@ export default function AnalisesPage(){
     </div>)}
 
     {aba==="balanco"&&(<div>
-      <Tit t="Balanço Patrimonial"/>
+      <Tit t="Balanço Patrimonial" ajuda="analises.balanco"/>
       <BalancoPatrimonial empresaId={empresaSel==="consolidado"?(dbCompanies[0]?.id||""):empresaSel.startsWith("group_")?(dbCompanies.find(c=>c.group_id===empresaSel.replace("group_",""))?.id||""):empresaSel} periodoFim={efPeriodoFim}/>
     </div>)}
 
     {aba==="indicadores"&&(<div>
-      <Tit t="Indicadores Fundamentalistas"/>
+      <Tit t="Indicadores Fundamentalistas" ajuda="analises.indicadores"/>
       <IndicadoresFinanceiros realData={realData} empresaId={empresaSel==="consolidado"?(dbCompanies[0]?.id||""):empresaSel.startsWith("group_")?(dbCompanies.find(c=>c.group_id===empresaSel.replace("group_",""))?.id||""):empresaSel}/>
     </div>)}
 
     {aba==="financeiro"&&(<div>
       {realData&&(<>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(160px, 1fr))",gap:8,marginBottom:14}}>
-          <KPI r="Receita Operacional" v={`${fmtBRL(realData.total_rec_operacional||realData.total_receitas)}`} d="Faturamento real" ok={true}/>
-          <KPI r="Despesas Totais" v={`${fmtBRL(realData.total_despesas)}`} d="Contas a pagar" ok={null}/>
-          <KPI r="Resultado Operacional" v={`${fmtBRL(realData.resultado_periodo)}`} d={`Margem ${realData.margem}%`} ok={realData.resultado_periodo>0}/>
-          <KPI r="Empréstimos Recebidos" v={`${fmtBRL(realData.total_emprestimos||0)}`} d="Financiamentos, aportes" ok={null}/>
-          <KPI r="Clientes" v={realData.total_clientes.toLocaleString("pt-BR")} d="No cadastro do Omie" ok={true}/>
-          <KPI r="Empresas" v={`${realData.num_empresas}`} d="CNPJs consolidados" ok={null}/>
+          <KPI r="Receita Operacional" v={`${fmtBRL(realData.total_rec_operacional||realData.total_receitas)}`} d="Faturamento real" ok={true}ajuda="analises.kpi_receitas"/>
+          <KPI r="Despesas Totais" v={`${fmtBRL(realData.total_despesas)}`} d="Contas a pagar" ok={null}ajuda="analises.kpi_despesas"/>
+          <KPI r="Resultado Operacional" v={`${fmtBRL(realData.resultado_periodo)}`} d={`Margem ${realData.margem}%`} ok={realData.resultado_periodo>0}ajuda="analises.kpi_resultado"/>
+          <KPI r="Empréstimos Recebidos" v={`${fmtBRL(realData.total_emprestimos||0)}`} d="Financiamentos, aportes" ok={null}ajuda="analises.kpi_emprestimos"/>
+          <KPI r="Clientes" v={realData.total_clientes.toLocaleString("pt-BR")} d="No cadastro do sistema de origem" ok={true}ajuda="analises.kpi_clientes"/>
+          <KPI r="Empresas" v={`${realData.num_empresas}`} d="CNPJs consolidados" ok={null}ajuda="analises.kpi_empresas"/>
         </div>
-        <Tit t="Receitas × Despesas × Resultado"/>
+        <Tit t="Receitas × Despesas × Resultado" ajuda="analises.grafico_rec_desp"/>
         <Card>
           <ResponsiveContainer width="100%" height={250}>
             <BarChart data={realData.chart_mensal||chartData}>
@@ -808,16 +835,16 @@ export default function AnalisesPage(){
         </Card>
       </>)}
 
-      <Tit t="Fluxo de Caixa — Projeção Diária"/>
+      <Tit t="Fluxo de Caixa — Projeção Diária" ajuda="analises.fluxo_caixa"/>
       <FluxoCaixa companyIds={empresaSel==="consolidado"?dbCompanies.map(c=>c.id):empresaSel.startsWith("group_")?dbCompanies.filter(c=>c.group_id===empresaSel.replace("group_","")).map(c=>c.id):[empresaSel]}/>
 
     </div>)}
 
     {aba==="precos"&&(<div>
       {realData&&realData.top_receitas_operacionais?(<>
-        <Tit t="Análise de Receitas por Categoria"/>
+        <Tit t="Análise de Receitas por Categoria" ajuda="analises.receitas_categoria"/>
         <Card>
-          <div style={{fontSize:11,color:TXM,marginBottom:12}}>Receita por categoria do Omie ordenada por valor.</div>
+          <div style={{fontSize:11,color:TXM,marginBottom:12}}>Receita por categoria importada ordenada por valor.</div>
           <div style={{overflowX:"auto"}}>
             <table style={{width:"100%",borderCollapse:"collapse",fontSize:11,minWidth:400}}>
               <thead><tr style={{borderBottom:`1px solid ${BD}`}}>
@@ -951,7 +978,7 @@ export default function AnalisesPage(){
 
     <div style={{textAlign:"center",padding:"24px 16px 20px",borderTop:`1px solid ${BD}`,marginTop:40}}>
       <div style={{fontSize:11,fontWeight:600,color:GOL}}>PS Gestão e Capital — Análises Financeiras</div>
-      <div style={{fontSize:9,color:TXD,marginTop:4}}>9 abas · Dados Omie · Análises IA · Relatórios V19</div>
+      <div style={{fontSize:9,color:TXD,marginTop:4}}>9 abas · Dados Importados · Análises IA · Relatórios V19</div>
     </div>
   </div>);
 }

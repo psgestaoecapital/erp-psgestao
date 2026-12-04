@@ -7,6 +7,9 @@ import { comPrazo } from '@/lib/comPrazo'
 import { labelUsuario } from '@/lib/usuarioLabel'
 import { linkTelefone } from '@/lib/crm/oportunidadeCliente'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+import OportunidadeFormModal, { type OportunidadeRow } from './OportunidadeFormModal'
+import KanbanConfigPanel from './KanbanConfigPanel'
 
 type UsuarioOpt = { id: string; email: string | null; full_name?: string | null }
 type Fechada = {
@@ -34,6 +37,8 @@ const labelEtapa = (v: string) => ETAPAS_DESTINOS.find((e) => e.v === v)?.l ?? v
 
 // F2.6 · semáforo 3/7 dias (mesmo padrão do Kanban P&M), autor e destino do link por etapa.
 const semColor = (s: string) => (s === 'verde' ? '#1F5A1F' : s === 'amarelo' ? '#B45309' : '#B91C1C')
+// #9474 · prazo (SLA) para elaborar o orçamento da fila "Orçando". Passou do prazo → card marcado em atraso.
+const PRAZO_ORCAR_DIAS = 5
 const ACAO_LBL: Record<string, string> = { etapa_mudou: 'moveu', criada: 'criou', ganha: 'ganhou', perdida: 'perdeu', retornou_funil: 'retornou' }
 const fmtDiaMes = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` }
 function linkDaEtapa(etapa: string): { href: string; tip: string } | null {
@@ -123,6 +128,10 @@ export default function OportunidadesKanban({
   const [nomesCliente, setNomesCliente] = useState<Record<string, string>>({})
   // DELTA FC · obra criada ao ganhar (oportunidade_id → obra): prova na lista de Ganhas que todo ganho tem obra.
   const [obrasGanhas, setObrasGanhas] = useState<Record<string, { id: string; numero: string }>>({})
+  // PR-B · editar o VALOR de uma oportunidade GANHA (corrige erro de digitação) reusando o form; rastro automático
+  // (trg_crm_oport_historico grava valor_antes/valor_depois/autor). Não remove o status "ganha".
+  const [editarGanha, setEditarGanha] = useState<OportunidadeRow | null>(null)
+  const [abrindoEdicao, setAbrindoEdicao] = useState<string | null>(null)
   // F2.6 · tempo na etapa (semáforo) e quem moveu por último, por oportunidade_id.
   const [tempoMap, setTempoMap] = useState<Record<string, TempoRow>>({})
   const [quemMap, setQuemMap] = useState<Record<string, QuemRow>>({})
@@ -168,6 +177,19 @@ export default function OportunidadesKanban({
       setObrasGanhas(om)
     }
   }
+
+  // PR-B · abre o form (modo edição) para corrigir o valor de uma oportunidade ganha. Busca a linha completa
+  // por id (a Fechada traz só o resumo). O form preserva a etapa 'ganho'; salvar dispara o rastro no histórico.
+  async function abrirEditarValor(opId: string) {
+    setAbrindoEdicao(opId)
+    const { data, error } = await supabase.from('erp_crm_oportunidade')
+      .select('id,company_id,cliente_id,titulo,etapa,valor_estimado,origem,obra_endereco,obra_cidade,obra_bairro,responsavel_id,responsavel_nome,data_prevista_fechamento,probabilidade,observacoes')
+      .eq('id', opId).maybeSingle()
+    setAbrindoEdicao(null)
+    if (error || !data) { onError(erroAmigavel(error, 'Não foi possível abrir a oportunidade para editar.')); return }
+    setEditarGanha(data as unknown as OportunidadeRow)
+  }
+
   // FIX B · modal de motivo da perda (obrigatório)
   const [perda, setPerda] = useState<{ cardId: string; etapaAtual: string | null } | null>(null)
   const [perdaMotivo, setPerdaMotivo] = useState('')
@@ -188,7 +210,7 @@ export default function OportunidadesKanban({
     setGerandoId(null)
     const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
     if (error || !j?.ok) {
-      onError(`Erro ao gerar orçamento: ${j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'informe o cliente da oportunidade antes.' : (error?.message ?? j?.erro ?? 'falha'))}`)
+      onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
       return
     }
     onMoved(j.ja_existia ? `Orçamento ${j.numero} já existia — abrindo.` : `Orçamento ${j.numero} criado da oportunidade.`)
@@ -315,7 +337,7 @@ export default function OportunidadesKanban({
       setGerandoId(null)
       const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
       if (error || !j?.ok) {
-        onError(`Erro ao gerar orçamento: ${j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'informe o cliente da oportunidade antes.' : (error?.message ?? j?.erro ?? 'falha'))}`)
+        onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
         return
       }
       await aplicarMove(cardId, 'orcando', etapaAtual, null)
@@ -324,6 +346,18 @@ export default function OportunidadesKanban({
       return
     }
     await aplicarMove(cardId, novaEtapa, etapaAtual, null)
+    // Chamado #3268 (Tryo): "Visita feita" segue sozinha para a fila do orçamento. A RPC é idempotente:
+    // se a oportunidade já tem orçamento, devolve o mesmo (ja_existia) e nada é duplicado. Sem cliente
+    // não cria — avisa; o card já está em "Visita feita" e o orçamento sai quando o cliente for informado.
+    if (novaEtapa === 'visita_feita') {
+      const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: cardId })
+      const j = data as { ok?: boolean; erro?: string; mensagem?: string; numero?: string; ja_existia?: boolean } | null
+      if (error || !j?.ok) {
+        onError(`Visita feita registrada, mas o orçamento não foi criado: ${j?.erro === 'sem_cliente' ? 'informe o cliente da oportunidade.' : (j?.mensagem ?? error?.message ?? 'falha')}`)
+        return
+      }
+      onMoved(j.ja_existia ? `Visita feita. O orçamento ${j.numero} já existia na fila.` : `Visita feita. Orçamento ${j.numero} criado em rascunho na fila.`)
+    }
   }
 
   async function aplicarMove(cardId: string, novaEtapa: string, etapaAtual: string | null, motivo: string | null) {
@@ -361,13 +395,14 @@ export default function OportunidadesKanban({
     })
     setMovendoId(null)
     if (error) {
-      onError(`Erro ao mover: ${error.message}`)
+      onError(erroAmigavel(error, 'Não foi possível mover a oportunidade. Tente de novo.'))
       carregar() // sincroniza com a verdade
       return
     }
-    const r = data as { ok?: boolean; erro?: string } | null
+    const r = data as { ok?: boolean; erro?: string; orientacao?: string } | null
     if (r && r.ok === false) {
-      onError(`Erro ao mover: ${r.erro ?? 'falha'}`)
+      // Trava de coluna (CEO 27/11): mostra a orientação amigável; carregar() devolve o card à coluna.
+      onError(r.orientacao ?? `Erro ao mover: ${r.erro ?? 'falha'}`)
       carregar()
       return
     }
@@ -400,7 +435,7 @@ export default function OportunidadesKanban({
     setMovendoId(null)
     const j = data as { ok?: boolean; erro?: string; numero?: string; ja_existia?: boolean } | null
     if (error || !j?.ok) {
-      onError(`Erro ao marcar como ganho: ${error?.message ?? j?.erro ?? 'falha'}`)
+      onError(erroAmigavel(error, 'Não foi possível marcar como ganho. Tente de novo.'))
       carregar() // desfaz o otimista pela verdade do banco
       return
     }
@@ -443,6 +478,8 @@ export default function OportunidadesKanban({
 
   return (
     <div>
+      {/* Config das regras das colunas (CEO 27/11) — acima do Kanban; só o dono edita. */}
+      <KanbanConfigPanel companyId={companyId} etapas={ETAPAS_OPS.map((e) => ({ v: e.v, l: e.l }))} />
       {/* Resumo lateral ganho/perdido (V1 — colunas terminais como tiles) */}
       <div className="flex gap-2 mb-3 flex-wrap">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><ResumoTile titulo="Ganhas" qtd={ganhos.qtd} valor={ganhos.total} variante="ganho" onClick={() => void abrirFechadas('ganho')} /><AjudaCampo chave="projetos.oportunidades.resumo_ganhas" /></span>
@@ -580,6 +617,15 @@ export default function OportunidadesKanban({
                           <Clock size={11} aria-hidden /> {tempoMap[c.id].dias_na_etapa} {tempoMap[c.id].dias_na_etapa === 1 ? 'dia' : 'dias'} {tempoMap[c.id].origem === 'created_at' ? '(desde a criação)' : 'nesta etapa'}
                         </div>
                       )}
+                      {/* #9474 · prazo de elaboração do orçamento: a fila de "Orçando" tem SLA de PRAZO_ORCAR_DIAS dias.
+                          Passou do prazo → alerta VERMELHO "em atraso" no card (cliente pediu sinalização de atraso). */}
+                      {et.v === 'orcando' && tempoMap[c.id] && tempoMap[c.id].dias_na_etapa > PRAZO_ORCAR_DIAS && (
+                        <div data-testid="card-oport-orcar-atrasado" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 4, padding: '2px 8px', borderRadius: 999, background: '#FBEAEA', border: '1px solid #E6B3B3', color: '#B91C1C', fontSize: 11, fontWeight: 700 }}>
+                          <AlertTriangle size={11} aria-hidden />
+                          Orçamento em atraso · prazo de {PRAZO_ORCAR_DIAS} dias
+                          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><AjudaCampo chave="projetos.oportunidades.card_orcar_atrasado" /></span>
+                        </div>
+                      )}
                       {/* F2.7 · orçamento vinculado (chip clicável) ou botão de gerar */}
                       <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                         {orcMap[c.id] ? (
@@ -710,6 +756,15 @@ export default function OportunidadesKanban({
                           <div style={{ marginTop: 6, fontSize: 12, color: '#7A1F1F' }}>Motivo: <b>{it.motivo_perda}</b></div>
                         )}
                         <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {fechadas.etapa === 'ganho' && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <button data-testid="ganha-editar-valor" onClick={() => { setFechadas(null); void abrirEditarValor(it.id) }} disabled={abrindoEdicao === it.id}
+                                style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12, borderColor: DOURADO, color: '#A57A15', fontWeight: 600 }}>
+                                {abrindoEdicao === it.id ? 'Abrindo…' : 'Editar valor'}
+                              </button>
+                              <AjudaCampo chave="projetos.oportunidades.editar_valor_ganha" />
+                            </span>
+                          )}
                           {it.orcamento_id ? (
                             <button onClick={() => router.push(`/dashboard/orcamentos?id=${it.orcamento_id}`)}
                               style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12 }}>Ver orçamento →</button>
@@ -730,6 +785,16 @@ export default function OportunidadesKanban({
             </div>
           </div>
         </div>
+      )}
+
+      {/* PR-B · editar o valor da oportunidade ganha (reusa o form; preserva 'ganho'; rastro automático no histórico) */}
+      {editarGanha && (
+        <OportunidadeFormModal
+          companyId={companyId}
+          initial={editarGanha}
+          onClose={() => setEditarGanha(null)}
+          onSaved={(_id, aviso) => { setEditarGanha(null); onMoved(aviso ?? 'Valor da oportunidade atualizado.'); carregar() }}
+        />
       )}
     </div>
   )

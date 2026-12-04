@@ -7,6 +7,12 @@ import { useEffect, useState, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { rpc, supabaseBrowser } from "@/lib/authFetch";
 import { getUsuarioId } from "@/lib/AuthProvider";
+import { erroAmigavel } from "@/lib/erroAmigavel";
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+
+// Mesma rota-grupo da caixa de conversas (inbox): as chaves de ajuda do detalhe ficam
+// registradas em erp_ajuda_campo com rota "/dashboard/bpo/conversas" e são lidas aqui.
+const ROTA = "/dashboard/bpo/conversas";
 
 interface Mensagem {
   id: string;
@@ -97,7 +103,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
       // Marcar como lida
       await rpc("fn_bpo_conversa_marcar_lida", { p_conversa_id: id, p_user_id: uid });
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e));
     } finally {
       setLoading(false);
     }
@@ -139,7 +145,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
       setTimeout(() => setAviso(null), 3000);
       await carregar();
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e));
     } finally {
       setEnviando(false);
     }
@@ -162,7 +168,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
       setTimeout(() => setAviso(null), 3000);
       await carregar();
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e));
     } finally {
       setEnviando(false);
     }
@@ -174,7 +180,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
       await rpc("fn_bpo_conversa_resolver", { p_conversa_id: id, p_user_id: userId });
       router.push("/dashboard/bpo/conversas");
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e));
     }
   }
 
@@ -222,13 +228,17 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
             >
               📋 Colar resposta
             </button>
+            <AjudaCampo chave="bpo.conversas.detalhe.colar_resposta" rota={ROTA} />
             {conversa.status !== "resolvida" && (
-              <button
-                onClick={resolver}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-              >
-                ✓ Resolver
-              </button>
+              <>
+                <button
+                  onClick={resolver}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  ✓ Resolver
+                </button>
+                <AjudaCampo chave="bpo.conversas.detalhe.resolver" rota={ROTA} />
+              </>
             )}
           </div>
         </div>
@@ -257,7 +267,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
           <div className="mx-auto max-w-3xl">
             {/* Canais */}
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[#3D2314]/60">Enviar via:</span>
+              <span className="flex items-center text-[#3D2314]/60">Enviar via:<AjudaCampo chave="bpo.conversas.detalhe.enviar_via" rota={ROTA} /></span>
               <CanalChip
                 label="📱 Portal"
                 ativo={canaisSelecionados.includes("portal")}
@@ -303,6 +313,7 @@ export default function ConversaDetalhePage({ params }: { params: Promise<{ id: 
               >
                 {enviando ? "..." : "Enviar"}
               </button>
+              <AjudaCampo chave="bpo.conversas.detalhe.enviar" rota={ROTA} />
             </div>
           </div>
         </div>

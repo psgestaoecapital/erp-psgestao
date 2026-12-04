@@ -5,6 +5,10 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import ContratosFeePanel from "@/components/ge/ContratosFeePanel";
 import ContratosModelosPanel from "@/components/ge/ContratosModelosPanel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { CampoMoeda } from "@/components/comum/CampoMoeda";
+import { numeroParaMoeda, moedaParaNumero } from "@/lib/moeda-mascara";
+import { parseNumBR } from "@/lib/num";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -24,6 +28,7 @@ type Contrato={
   data_encerramento:string;motivo_encerramento:string;
   responsavel:string;observacoes:string;
   ultimo_titulo_gerado_em:string;total_titulos_gerados:number;total_faturado:number;
+  sem_contas_receber?:boolean;
   created_at:string;
 };
 
@@ -106,7 +111,7 @@ export default function ContratosPage(){
     cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:'',
     tipo:'bpo_financeiro',nome:'',descricao:'',escopo:'',
     valor_mensal:0,data_inicio:hoje(),data_fim:'',dia_vencimento:10,
-    periodicidade:'mensal',tipo_reajuste:'ipca',reajuste_percentual:0,mes_reajuste:1,
+    periodicidade:'mensal',tipo_reajuste:'ipca',reajuste_percentual:'',mes_reajuste:1,
     forma_pagamento:'boleto',
   });
   // Empresa-alvo do novo contrato (necessario quando multi)
@@ -117,7 +122,8 @@ export default function ContratosPage(){
   const [servicoSel,setServicoSel]=useState("");
 
   const [showReajuste,setShowReajuste]=useState<Contrato|null>(null);
-  const [pctReajuste,setPctReajuste]=useState(0);
+  const [pctReajuste,setPctReajuste]=useState('');
+  const pctReajusteNum=parseNumBR(pctReajuste)??0;
   const [processando,setProcessando]=useState(false);
 
   // RD-41 · CRUD com guarda fiscal
@@ -127,6 +133,15 @@ export default function ContratosPage(){
   const [motivoAcao,setMotivoAcao]=useState("");
   const [showEditar,setShowEditar]=useState<Contrato|null>(null);
   const [editForm,setEditForm]=useState<any>({});
+
+  // #5452 — Gerar o texto do contrato a partir de um modelo cadastrado (fn_contrato_modelo_gerar).
+  const [textoLegalDetalhe,setTextoLegalDetalhe]=useState<string>("");
+  const [showGerarModelo,setShowGerarModelo]=useState<Contrato|null>(null);
+  const [modelosGerar,setModelosGerar]=useState<{id:string;nome:string;versao:number}[]>([]);
+  const [modeloSelGerar,setModeloSelGerar]=useState<string>("");
+  const [previewGerar,setPreviewGerar]=useState<{texto:string;campos_pendentes:string[];campos_obrigatorios_vazios:string[]}|null>(null);
+  const [gerandoModelo,setGerandoModelo]=useState(false);
+  const [erroGerar,setErroGerar]=useState("");
 
   // Define empresa-alvo padrao do modal sempre que escopo muda
   useEffect(()=>{
@@ -149,7 +164,7 @@ export default function ContratosPage(){
       .in('company_id', ids)
       .order('created_at', { ascending: false });
     if (error && !error.message.includes('does not exist')) {
-      setMsg("Erro: "+error.message);
+      setMsg("Não foi possível carregar os contratos. Tente novamente.");
     }
     setContratos((data as any) || []);
     setLoading(false);
@@ -158,12 +173,15 @@ export default function ContratosPage(){
   const loadClientes = useCallback(async ()=>{
     if (!companyIdsKey) { setClientes([]); return; }
     const ids = companyIdsKey.split(',');
-    const { data } = await supabase
+    // erp_clientes não tem coluna "nome": pedir "nome" fazia o select voltar 400 e a busca de cliente
+    // do novo contrato ficava sempre vazia, em silêncio.
+    const { data, error } = await supabase
       .from('erp_clientes')
-      .select('id, company_id, razao_social, nome_fantasia, nome, cpf_cnpj, email')
+      .select('id, company_id, razao_social, nome_fantasia, cpf_cnpj, email')
       .in('company_id', ids)
       .eq('ativo', true)
       .order('razao_social');
+    if (error) { setMsg("Não foi possível carregar os clientes para o contrato: " + error.message); return; }
     if (data) setClientes(data);
   }, [companyIdsKey]);
 
@@ -272,6 +290,7 @@ export default function ContratosPage(){
       ...novoContrato,
       company_id:novoCompanyId,
       numero,
+      reajuste_percentual:parseNumBR(novoContrato.reajuste_percentual)??0,
       valor_atual:novoContrato.valor_mensal,
       data_primeiro_vencimento:primeiroVenc.toISOString().slice(0,10),
       proximo_reajuste_em:proxReaj.toISOString().slice(0,10),
@@ -279,13 +298,34 @@ export default function ContratosPage(){
       created_by:user?.id,
     });
 
-    if(error){setMsg("❌ "+error.message);return;}
+    if(error){setMsg("❌ Não foi possível criar o contrato. Tente novamente.");return;}
     setMsg(`✅ Contrato ${numero} criado com sucesso`);
     setShowNovo(false); setServicoSel("");
-    setNovoContrato({cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:'',tipo:'bpo_financeiro',nome:'',descricao:'',escopo:'',valor_mensal:0,data_inicio:hoje(),data_fim:'',dia_vencimento:10,periodicidade:'mensal',tipo_reajuste:'ipca',reajuste_percentual:0,mes_reajuste:1,forma_pagamento:'boleto'});
+    setNovoContrato({cliente_id:'',cliente_nome:'',cliente_cnpj:'',cliente_email:'',tipo:'bpo_financeiro',nome:'',descricao:'',escopo:'',valor_mensal:0,data_inicio:hoje(),data_fim:'',dia_vencimento:10,periodicidade:'mensal',tipo_reajuste:'ipca',reajuste_percentual:'',mes_reajuste:1,forma_pagamento:'boleto'});
     setBuscaCli("");
     refetchAll();
     setTimeout(()=>setMsg(""),3000);
+  };
+
+  // #8384 — Refazer contrato: um contrato encerrado/cancelado/excluído (ex.: perdido) não tinha caminho para ser
+  // recriado. Este botão abre o formulário "Incluir contrato" JÁ PREENCHIDO com os dados deste contrato (cliente,
+  // tipo, valor, periodicidade, reajuste, pagamento), começando hoje. Nada é alterado no contrato antigo — o usuário
+  // revisa e clica em "Incluir contrato" para criar uma CÓPIA NOVA pelo mesmo fluxo de criação.
+  const refazerContrato=(c:Contrato)=>{
+    setNovoCompanyId(c.company_id);
+    setNovoContrato({
+      cliente_id:c.cliente_id||'', cliente_nome:c.cliente_nome||'', cliente_cnpj:c.cliente_cnpj||'', cliente_email:c.cliente_email||'',
+      tipo:c.tipo||'bpo_financeiro', nome:c.nome||'', descricao:c.descricao||'', escopo:c.escopo||'',
+      valor_mensal:Number(c.valor_atual||c.valor_mensal)||0,
+      data_inicio:hoje(), data_fim:'',
+      dia_vencimento:c.dia_vencimento||10, periodicidade:c.periodicidade||'mensal',
+      tipo_reajuste:c.tipo_reajuste||'ipca', reajuste_percentual:c.reajuste_percentual!=null?String(c.reajuste_percentual):'', mes_reajuste:c.mes_reajuste||1,
+      forma_pagamento:c.forma_pagamento||'boleto',
+    });
+    setBuscaCli("");
+    setShowDetalhe(null);
+    setShowNovo(true);
+    setMsg('Revise os dados e clique em "Incluir contrato" para criar uma cópia nova deste contrato.');
   };
 
   // RPC nova: fn_contrato_processar_lote_diario(p_data_referencia date)
@@ -296,13 +336,39 @@ export default function ContratosPage(){
     setProcessando(true);
     const dataRef = new Date().toISOString().split('T')[0];
     const { data, error } = await supabase.rpc('fn_contrato_processar_lote_diario', { p_data_referencia: dataRef });
-    if(error){setMsg("❌ "+error.message);setProcessando(false);return;}
+    if(error){setMsg("❌ Não foi possível gerar os títulos do mês. Tente novamente.");setProcessando(false);return;}
     const r:any = Array.isArray(data) ? (data[0]||{}) : (data||{});
     const sucesso = r.total_sucesso ?? r.gerados ?? 0;
     const idemp = r.total_idempotente ?? r.ja_existentes ?? 0;
     const erro = r.total_erro ?? 0;
     setMsg(`✅ ${sucesso} título(s) gerados · ${idemp} já existiam${erro>0?` · ${erro} erro(s)`:''}`);
     setProcessando(false);
+    refetchAll();
+    setTimeout(()=>setMsg(""),5000);
+  };
+
+  // #2de35307 — contrato ativado SEM gerar contas a receber: "Gerar agora". Passa pelo mesmo caminho da
+  // ativação (fn_contrato_mudar_status com p_gerar_receber=true), que reusa fn_contrato_gerar_parcelas
+  // (idempotente: não duplica títulos já lançados) e baixa o selo (sem_contas_receber → false).
+  const gerarContasAgora=async(c:Contrato)=>{
+    if(!confirm(`Gerar as contas a receber do contrato ${c.numero} agora?\n\nAs parcelas já lançadas não são duplicadas.`))return;
+    setProcessando(true);
+    const { data, error } = await supabase.rpc('fn_contrato_mudar_status', { p_contrato_id:c.id, p_status:'ativo', p_mensagem:'Gerar contas a receber (manual)', p_gerar_receber:true });
+    const d:any = data;
+    if(error||(d&&d.ok===false)){
+      // CEO 27/11: trava "ativação só pelo financeiro" chega como RAISE 42501 com a mensagem pronta ao usuário —
+      // mostra a mensagem como está (o erroAmigavel mapearia 42501 para uma frase genérica e perderia o texto).
+      const bruto = typeof error?.message==='string' ? error.message : '';
+      const motivo = bruto.includes('Pedido enviado ao financeiro') ? bruto
+        : d?.erro==='plano_sem_valor' ? 'O contrato não tem parcelas com valor para lançar. Edite o plano e tente de novo.'
+        : d?.erro==='anexo_contrato_obrigatorio' ? 'Esta empresa exige o contrato anexado antes de lançar as contas a receber.'
+        : (error?erroAmigavel(error,"Não foi possível gerar as contas a receber. Tente de novo."):(d?.erro||"Não foi possível gerar as contas a receber. Tente de novo."));
+      setMsg("❌ "+motivo); setProcessando(false); return;
+    }
+    const g:any = d?.gerador||{};
+    setMsg(`✅ Contas a receber geradas${typeof g.gerados==='number'?` · ${g.gerados} lançada(s)${g.pulados?` · ${g.pulados} já existiam`:''}`:''}`);
+    setProcessando(false);
+    setShowDetalhe(s=>s&&s.id===c.id?{...s,sem_contas_receber:false}:s);
     refetchAll();
     setTimeout(()=>setMsg(""),5000);
   };
@@ -316,7 +382,7 @@ export default function ContratosPage(){
       p_contrato_id: c.id,
       p_indice_aplicado: null,
     });
-    if(error){setMsg("❌ "+error.message);setProcessando(false);return;}
+    if(error){setMsg("❌ Não foi possível aplicar o reajuste. Tente novamente.");setProcessando(false);return;}
     setMsg(`✅ Reajuste aplicado em ${c.cliente_nome}`);
     setProcessando(false);
     refetchAll();
@@ -324,16 +390,16 @@ export default function ContratosPage(){
   };
 
   const aplicarReajuste=async()=>{
-    if(!showReajuste||pctReajuste<=0)return;
+    if(!showReajuste||pctReajusteNum<=0)return;
     setProcessando(true);
     const { error } = await supabase.rpc('fn_contrato_aplicar_reajuste',{
       p_contrato_id: showReajuste.id,
-      p_indice_aplicado: pctReajuste,
+      p_indice_aplicado: pctReajusteNum,
     });
-    if(error){setMsg("❌ "+error.message);setProcessando(false);return;}
-    setMsg(`✅ Reajuste de ${pctReajuste}% aplicado`);
+    if(error){setMsg("❌ Não foi possível aplicar o reajuste. Tente novamente.");setProcessando(false);return;}
+    setMsg(`✅ Reajuste de ${pctReajusteNum}% aplicado`);
     setShowReajuste(null);
-    setPctReajuste(0);
+    setPctReajuste('');
     setProcessando(false);
     refetchAll();
     setTimeout(()=>setMsg(""),3000);
@@ -358,9 +424,11 @@ export default function ContratosPage(){
     setEditForm({
       nome:c.nome||'', cliente_nome:c.cliente_nome||'',
       valor_mensal:c.valor_atual||c.valor_mensal||0, dia_vencimento:c.dia_vencimento||10,
-      tipo_reajuste:c.tipo_reajuste||'ipca', reajuste_percentual:c.reajuste_percentual||0,
+      tipo_reajuste:c.tipo_reajuste||'ipca', reajuste_percentual:c.reajuste_percentual!=null?String(c.reajuste_percentual):'',
       descricao:c.descricao||'', data_fim:c.data_fim||'',
-      status:(c.status==='ativo'||c.status==='suspenso')?c.status:'ativo',
+      // RD-segregação (CEO 30/11): mantém o status ATUAL do contrato — nunca pré-seleciona "ativo".
+      // Ativar é ação própria (fn_contrato_mudar_status, que gera as contas a receber), não Editar.
+      status:c.status||'ativo',
     });
     setShowEditar(c);
   };
@@ -371,13 +439,16 @@ export default function ContratosPage(){
       nome:editForm.nome, cliente_nome:editForm.cliente_nome,
       valor_mensal:Number(editForm.valor_mensal)||0, valor_atual:Number(editForm.valor_mensal)||0,
       dia_vencimento:Number(editForm.dia_vencimento)||10, tipo_reajuste:editForm.tipo_reajuste,
-      reajuste_percentual:Number(editForm.reajuste_percentual)||0, descricao:editForm.descricao,
-      status:editForm.status,
+      reajuste_percentual:parseNumBR(editForm.reajuste_percentual)??0, descricao:editForm.descricao,
     };
+    // Status só vai no patch quando o usuário REALMENTE o mudou. Editar preserva o status atual;
+    // ativar/suspender tem ação própria. Assim editar um contrato não-ativo (solicitado, em elaboração,
+    // encerrado…) não tenta reativá-lo nem esbarra na guarda de status do fn_contrato_editar.
+    if(editForm.status!==showEditar.status) patch.status=editForm.status;
     if(editForm.data_fim) patch.data_fim=editForm.data_fim;
     const {data,error}=await supabase.rpc('fn_contrato_editar',{p_id:showEditar.id,p_patch:patch});
     setProcessando(false);
-    if(error||(data&&data.ok===false)){setMsg("❌ "+(error?.message||data?.erro));return;}
+    if(error||(data&&data.ok===false)){setMsg("❌ "+(error?erroAmigavel(error,"Não foi possível concluir. Tente de novo."):(data?.erro||"Não foi possível concluir. Tente de novo.")));return;}
     setMsg("✅ Contrato alterado"); setShowEditar(null);
     setGuardCache(g=>{const n={...g};delete n[showEditar.id];return n;});
     refetchAll(); setTimeout(()=>setMsg(""),3000);
@@ -385,6 +456,23 @@ export default function ContratosPage(){
   const abrirAcao=(tipo:'excluir'|'encerrar',c:Contrato)=>{
     setMenuAberto(null); setMotivoAcao('');
     setAcaoModal({tipo,c,guard:guardCache[c.id]});
+  };
+  // RD-98 g: "Excluir" visível na linha (fora do "…"). Carrega a guarda fiscal (fn_contrato_acoes_permitidas)
+  // só quando o usuário clica; se o contrato não pode ser excluído, explica o motivo em vez de abrir o modal.
+  // Reusa a MESMA exclusão (fn_contrato_excluir, soft-delete com motivo + auditoria) via o acaoModal existente.
+  const excluirDireto=async(c:Contrato)=>{
+    setMenuAberto(null);
+    let g=guardCache[c.id];
+    if(!g){
+      const {data}=await supabase.rpc('fn_contrato_acoes_permitidas',{p_contrato_id:c.id});
+      g=data; setGuardCache(gc=>({...gc,[c.id]:data}));
+    }
+    if(g && g.pode_excluir===false){
+      setMsg("ℹ️ "+(g.motivo_bloqueio||"Este contrato não pode ser excluído agora."));
+      setTimeout(()=>setMsg(""),5000);
+      return;
+    }
+    setMotivoAcao(''); setAcaoModal({tipo:'excluir',c,guard:g});
   };
   const confirmarAcao=async()=>{
     if(!acaoModal||!motivoAcao.trim())return;
@@ -394,7 +482,7 @@ export default function ContratosPage(){
       ? await supabase.rpc('fn_contrato_excluir',{p_id:c.id,p_motivo:motivoAcao.trim()})
       : await supabase.rpc('fn_contrato_encerrar',{p_id:c.id,p_motivo:motivoAcao.trim()});
     setProcessando(false);
-    if(error||(data&&data.ok===false)){setMsg("❌ "+(error?.message||data?.erro));return;}
+    if(error||(data&&data.ok===false)){setMsg("❌ "+(error?erroAmigavel(error,"Não foi possível concluir. Tente de novo."):(data?.erro||"Não foi possível concluir. Tente de novo.")));return;}
     setMsg(tipo==='excluir'?"✅ Contrato excluído":"✅ Contrato encerrado");
     setAcaoModal(null);
     setGuardCache(g=>{const n={...g};delete n[c.id];return n;});
@@ -403,12 +491,44 @@ export default function ContratosPage(){
 
   const abrirDetalhe=async(c:Contrato)=>{
     setShowDetalhe(c);
-    const[{data:ev},{data:rj}]=await Promise.all([
+    setTextoLegalDetalhe("");
+    const[{data:ev},{data:rj},{data:ct}]=await Promise.all([
       supabase.from("erp_contratos_eventos").select("*").eq("contrato_id",c.id).order("created_at",{ascending:false}).limit(20),
       supabase.from("erp_contratos_reajustes").select("*").eq("contrato_id",c.id).order("data_reajuste",{ascending:false}),
+      supabase.from("erp_contratos").select("texto_legal").eq("id",c.id).maybeSingle(),
     ]);
     setEventosDetalhe(ev||[]);
     setReajustesDetalhe(rj||[]);
+    setTextoLegalDetalhe((ct as any)?.texto_legal||"");
+  };
+
+  // #5452 — abrir o modal "Gerar a partir de modelo": carrega os modelos ativos da empresa do contrato.
+  const abrirGerarModelo=async(c:Contrato)=>{
+    setShowGerarModelo(c); setModelosGerar([]); setModeloSelGerar(""); setPreviewGerar(null); setErroGerar("");
+    const{data,error}=await supabase.rpc("fn_contrato_modelo_listar",{p_company_id:c.company_id,p_incluir_inativos:false});
+    if(error){ setErroGerar("Não foi possível carregar os modelos. Tente de novo."); return; }
+    const lista=((data as any)?.modelos||[]) as {id:string;nome:string;versao:number}[];
+    setModelosGerar(lista);
+    if(lista.length===1) setModeloSelGerar(lista[0].id);
+  };
+
+  // Pré-visualiza (p_gravar=false) ou grava (p_gravar=true) o texto montado do modelo no contrato.
+  const gerarDoModelo=async(gravar:boolean)=>{
+    if(!showGerarModelo||!modeloSelGerar) return;
+    setGerandoModelo(true); setErroGerar("");
+    const{data,error}=await supabase.rpc("fn_contrato_modelo_gerar",{
+      p_company_id:showGerarModelo.company_id, p_modelo_id:modeloSelGerar,
+      p_contrato_id:showGerarModelo.id, p_gravar:gravar,
+    });
+    setGerandoModelo(false);
+    if(error){ setErroGerar(erroAmigavel(error, "Não foi possível gerar o contrato. Tente de novo.")); return; }
+    const r=data as any;
+    setPreviewGerar({texto:r?.texto||"",campos_pendentes:(r?.campos_pendentes||[]) as string[],campos_obrigatorios_vazios:(r?.campos_obrigatorios_vazios||[]) as string[]});
+    if(gravar){
+      setTextoLegalDetalhe(r?.texto||"");
+      setShowGerarModelo(null);
+      setMsg("✅ Texto do contrato gerado a partir do modelo");
+    }
   };
 
   const filtrados=useMemo(()=>{
@@ -468,7 +588,7 @@ export default function ContratosPage(){
     <div style={{minHeight:"100vh",background:BG,padding:20}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16,flexWrap:"wrap",gap:8}}>
         <div>
-          <div style={{fontSize:22,fontWeight:700,color:TX}}>🔄 Contratos Recorrentes</div>
+          <div style={{fontSize:22,fontWeight:700,color:TX}}>🔄 Gestão de contratos</div>
           <div style={{fontSize:11,color:TXD}}>
             BPO · Consultoria · SaaS · Serviços mensais · Geração automática · MRR/Churn/LTV
             {selInfo && (
@@ -479,7 +599,10 @@ export default function ContratosPage(){
           </div>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-          <button onClick={()=>setShowNovo(true)} disabled={empresasNoEscopo.length===0} style={{padding:"8px 16px",borderRadius:8,background:"#C8941A",color:"#FFF",fontSize:12,fontWeight:600,border:"none",cursor:empresasNoEscopo.length===0?"not-allowed":"pointer",opacity:empresasNoEscopo.length===0?0.5:1}}>+ Novo Contrato</button>
+          {/* #6912 — evita dois botões com a mesma função: quando a lista de contratos está vazia, o CTA "+ Primeiro Contrato" do estado vazio já abre o cadastro, então não repetimos "+ Novo Contrato" aqui. */}
+          {!(tab==='contratos'&&!loading&&filtrados.length===0) && (
+            <button onClick={()=>setShowNovo(true)} disabled={empresasNoEscopo.length===0} style={{padding:"8px 16px",borderRadius:8,background:"#C8941A",color:"#FFF",fontSize:12,fontWeight:600,border:"none",cursor:empresasNoEscopo.length===0?"not-allowed":"pointer",opacity:empresasNoEscopo.length===0?0.5:1}}>+ Incluir contrato</button>
+          )}
         </div>
       </div>
 
@@ -490,6 +613,7 @@ export default function ContratosPage(){
         {[{k:'dashboard',l:'📊 Dashboard SaaS'},{k:'contratos',l:'📋 Contratos'},{k:'fee',l:'🧾 Solicitações & Fee'},{k:'modelos',l:'📝 Modelos'},{k:'acoes',l:'⚡ Ações'}].map(t=>(
           <button key={t.k} onClick={()=>setTab(t.k as any)} style={{padding:"10px 20px",fontSize:12,fontWeight:tab===t.k?700:500,background:"transparent",border:"none",color:tab===t.k?GO:TXM,borderBottom:`3px solid ${tab===t.k?GO:"transparent"}`,cursor:"pointer",marginBottom:-1}}>{t.l}</button>
         ))}
+        <span style={{display:"flex",alignItems:"center",paddingLeft:4}}><AjudaCampo chave="ge.contrato.abas" /></span>
       </div>
 
       {/* TAB SOLICITAÇÕES & FEE (#59 PDOIS parte 2) */}
@@ -519,34 +643,34 @@ export default function ContratosPage(){
             <>
               <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:8,marginBottom:16}}>
                 <div style={{background:BG2,borderRadius:10,padding:12,border:`1px solid ${BD}`}}>
-                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>💎 MRR Mensal</div>
+                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>💎 MRR Mensal <AjudaCampo chave="ge.contrato.kpi_mrr" /></div>
                   <div style={{fontSize:20,fontWeight:800,color:GO,marginTop:2,fontFamily:"monospace"}}>{fmtR(metricas.mrr)}</div>
                   <div style={{fontSize:9,color:TXD,marginTop:2}}>ARR: {fmtR(metricas.arr)}</div>
                 </div>
                 <div style={{background:BG2,borderRadius:10,padding:12,border:`1px solid ${BD}`}}>
-                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>👥 Clientes Ativos</div>
+                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>👥 Clientes Ativos <AjudaCampo chave="ge.contrato.kpi_clientes_ativos" /></div>
                   <div style={{fontSize:20,fontWeight:800,color:B,marginTop:2}}>{metricas.total_clientes_ativos}</div>
                   <div style={{fontSize:9,color:TXD,marginTop:2}}>Ticket: {fmtR(metricas.ticket_medio)}</div>
                 </div>
                 <div style={{background:BG2,borderRadius:10,padding:12,border:`1px solid ${BD}`}}>
-                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📉 Churn Rate (12m)</div>
+                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📉 Churn Rate (12m) <AjudaCampo chave="ge.contrato.kpi_churn" /></div>
                   <div style={{fontSize:20,fontWeight:800,color:Number(metricas.churn_rate_12m)>10?R:Number(metricas.churn_rate_12m)>5?Y:G,marginTop:2}}>{Number(metricas.churn_rate_12m||0).toFixed(1)}%</div>
                   <div style={{fontSize:9,color:TXD,marginTop:2}}>LTV: {fmtR(metricas.ltv)}</div>
                 </div>
                 <div style={{background:BG2,borderRadius:10,padding:12,border:`1px solid ${BD}`}}>
-                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📈 Novo MRR (30d)</div>
+                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📈 Novo MRR (30d) <AjudaCampo chave="ge.contrato.kpi_novo_mrr" /></div>
                   <div style={{fontSize:20,fontWeight:800,color:G,marginTop:2}}>+{fmtR(metricas.novo_mrr_30d)}</div>
                   <div style={{fontSize:9,color:R,marginTop:2}}>-{fmtR(metricas.churned_mrr_30d)} churn</div>
                 </div>
                 <div style={{background:BG2,borderRadius:10,padding:12,border:`1px solid ${BD}`}}>
-                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📅 Renovações 60d</div>
+                  <div style={{fontSize:9,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>📅 Renovações 60d <AjudaCampo chave="ge.contrato.kpi_renovacoes" /></div>
                   <div style={{fontSize:20,fontWeight:800,color:metricas.proximas_renovacoes_60d>0?Y:G,marginTop:2}}>{metricas.proximas_renovacoes_60d}</div>
                 </div>
               </div>
 
               {/* Gráfico de evolução MRR */}
               <div style={{background:BG2,borderRadius:12,padding:16,marginBottom:16,border:`1px solid ${BD}`}}>
-                <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>📈 Evolução do MRR (últimos 12 meses)</div>
+                <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>📈 Evolução do MRR (últimos 12 meses) <AjudaCampo chave="ge.contrato.grafico_mrr" /></div>
                 {graficoMRR||<div style={{padding:40,textAlign:"center",color:TXD}}>Sem dados históricos ainda</div>}
               </div>
             </>
@@ -557,7 +681,7 @@ export default function ContratosPage(){
           {/* Splits MRR por Tipo + Top 5 (multi-tenant via views) */}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16}}>
             <div style={{background:BG2,borderRadius:12,padding:16,border:`1px solid ${BD}`}}>
-              <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>💼 MRR por Tipo de Serviço</div>
+              <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>💼 MRR por Tipo de Serviço <AjudaCampo chave="ge.contrato.painel_mrr_tipo" /></div>
               {(()=>{
                 // Agrega view (varias linhas por empresa) por tipo
                 const porTipo:Record<string,{count:number,mrr:number}>={};
@@ -595,7 +719,7 @@ export default function ContratosPage(){
             </div>
 
             <div style={{background:BG2,borderRadius:12,padding:16,border:`1px solid ${BD}`}}>
-              <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>🏆 Top 5 Clientes por MRR</div>
+              <div style={{fontSize:12,fontWeight:600,color:GO,marginBottom:10,textTransform:"uppercase",letterSpacing:0.5}}>🏆 Top 5 Clientes por MRR <AjudaCampo chave="ge.contrato.painel_top_clientes" /></div>
               {(()=>{
                 // Ordena view por mrr desc; aceita variacoes de nome
                 const top = [...(topClientes||[])].map((r:any)=>({
@@ -703,26 +827,27 @@ export default function ContratosPage(){
                           </td>
                           <td style={{padding:"8px",textAlign:"center"}}>
                             <span style={{fontSize:9,padding:"3px 10px",borderRadius:6,background:cfg.cor+"15",color:cfg.cor,fontWeight:600,whiteSpace:"nowrap"}}>{cfg.icon} {cfg.label}</span>
+                            {/* #2de35307 · selo quando ativado sem lançar contas a receber */}
+                            {c.status==='ativo'&&c.sem_contas_receber&&(
+                              <div title="Ativado sem lançar as contas a receber" style={{marginTop:4,fontSize:8.5,padding:"2px 7px",borderRadius:5,background:Y+"18",color:Y,fontWeight:600,whiteSpace:"nowrap",display:"inline-flex",alignItems:"center",gap:3}}>⚠ Sem contas a receber <AjudaCampo chave="ge.contrato.sem_contas_receber" /></div>
+                            )}
                           </td>
                           <td style={{padding:"8px",textAlign:"right",position:"relative"}} onClick={e=>e.stopPropagation()}>
-                            <div style={{display:"inline-flex",gap:4,alignItems:"center"}}>
+                            <div style={{display:"inline-flex",gap:4,alignItems:"center",flexWrap:"wrap",justifyContent:"flex-end"}}>
                               <button onClick={()=>abrirDetalhe(c)} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}}>Ver →</button>
-                              <button onClick={()=>abrirMenu(c)} title="Ações" style={{fontSize:14,lineHeight:1,padding:"3px 9px",borderRadius:6,background:BG3,color:TXM,border:`1px solid ${BD}`,cursor:"pointer",fontWeight:700}}>⋯</button>
+                              {/* RD-98 g: Editar e Excluir visíveis na linha (antes só no menu "…"). */}
+                              <button onClick={()=>abrirEditar(c)} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:BG3,color:TX,border:`1px solid ${BD}`,cursor:"pointer",fontWeight:600}}>Editar</button>
+                              <button onClick={()=>excluirDireto(c)} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:R+"12",color:R,border:`1px solid ${R}40`,cursor:"pointer",fontWeight:600}}>Excluir</button>
+                              <button onClick={()=>abrirMenu(c)} title="Mais ações" style={{fontSize:14,lineHeight:1,padding:"3px 9px",borderRadius:6,background:BG3,color:TXM,border:`1px solid ${BD}`,cursor:"pointer",fontWeight:700}}>⋯</button>
                             </div>
                             {menuAberto===c.id&&(
                               <div style={{position:"absolute",right:8,top:"100%",marginTop:2,background:BG2,border:`1px solid ${BD}`,borderRadius:8,boxShadow:"0 6px 20px rgba(0,0,0,0.18)",zIndex:50,minWidth:220,textAlign:"left",overflow:"hidden"}}>
-                                <button onClick={()=>abrirEditar(c)} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",background:"transparent",border:"none",borderBottom:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer",fontWeight:500}}>✏️ Editar</button>
                                 {!guardCache[c.id]&&<div style={{padding:"9px 12px",fontSize:11,color:TXD}}>Verificando cobranças…</div>}
                                 {guardCache[c.id]?.pode_encerrar&&(
-                                  <button onClick={()=>abrirAcao('encerrar',c)} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",background:"transparent",border:"none",borderBottom:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer",fontWeight:500}}>⏸️ Encerrar</button>
+                                  <button onClick={()=>abrirAcao('encerrar',c)} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",background:"transparent",border:"none",color:TX,fontSize:12,cursor:"pointer",fontWeight:500}}>⏸️ Encerrar</button>
                                 )}
-                                {guardCache[c.id]?.pode_excluir&&(
-                                  <button onClick={()=>abrirAcao('excluir',c)} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",background:"transparent",border:"none",color:R,fontSize:12,cursor:"pointer",fontWeight:600}}>🗑️ Excluir</button>
-                                )}
-                                {guardCache[c.id]&&!guardCache[c.id].pode_excluir&&(
-                                  <div style={{padding:"8px 12px",fontSize:10,color:TXM,background:BG3,display:"flex",gap:6,alignItems:"flex-start"}}>
-                                    <span>ℹ️</span><span>{guardCache[c.id].motivo_bloqueio}</span>
-                                  </div>
+                                {guardCache[c.id]&&!guardCache[c.id].pode_encerrar&&(
+                                  <div style={{padding:"9px 12px",fontSize:11,color:TXD}}>Encerrar indisponível para este contrato.</div>
                                 )}
                               </div>
                             )}
@@ -786,7 +911,7 @@ export default function ContratosPage(){
                           Aplicar {tipoReaj} {pct>0?`${pct.toFixed(2)}%`:''}
                         </button>
                         <button
-                          onClick={()=>{setShowReajuste(c);setPctReajuste(pct||5);}}
+                          onClick={()=>{setShowReajuste(c);setPctReajuste(String(pct||5));}}
                           disabled={processando}
                           style={{padding:"6px 12px",borderRadius:6,background:"transparent",color:TXM,fontSize:10,fontWeight:600,border:`1px solid ${BD}`,cursor:"pointer"}}
                         >
@@ -896,8 +1021,8 @@ export default function ContratosPage(){
                 </select></div>
               <div style={{gridColumn:"span 2"}}><div style={{fontSize:10,color:TXD,marginBottom:3}}>Nome do Contrato *</div>
                 <input value={novoContrato.nome} onChange={e=>setNovoContrato({...novoContrato,nome:e.target.value})} placeholder="Ex: BPO Financeiro Mensal Premium" style={inp}/></div>
-              <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Valor Mensal (R$) *</div>
-                <input type="number" step="0.01" value={novoContrato.valor_mensal||''} onChange={e=>setNovoContrato({...novoContrato,valor_mensal:parseFloat(e.target.value)||0})} style={inp}/></div>
+              <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Valor Mensal (R$) * <AjudaCampo chave="ge.contrato.novo.valor_mensal" /></div>
+                <CampoMoeda value={numeroParaMoeda(novoContrato.valor_mensal||null)} onChange={v=>setNovoContrato({...novoContrato,valor_mensal:moedaParaNumero(v)??0})} placeholder="0,00" style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Dia do Vencimento</div>
                 <input type="number" min="1" max="28" value={novoContrato.dia_vencimento} onChange={e=>setNovoContrato({...novoContrato,dia_vencimento:parseInt(e.target.value)||10})} style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Data de Início *</div>
@@ -915,7 +1040,7 @@ export default function ContratosPage(){
                 </select></div>
               {(novoContrato.tipo_reajuste==='fixo'||novoContrato.tipo_reajuste==='custom')&&(
                 <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>% Reajuste</div>
-                  <input type="number" step="0.01" value={novoContrato.reajuste_percentual||''} onChange={e=>setNovoContrato({...novoContrato,reajuste_percentual:parseFloat(e.target.value)||0})} style={inp}/></div>
+                  <input type="text" inputMode="decimal" value={novoContrato.reajuste_percentual??''} onChange={e=>setNovoContrato({...novoContrato,reajuste_percentual:e.target.value})} style={inp}/><AjudaCampo chave="ge.contrato.novo.reajuste_pct" /></div>
               )}
               <div style={{gridColumn:"span 2"}}><div style={{fontSize:10,color:TXD,marginBottom:3}}>Forma de Pagamento</div>
                 <select value={novoContrato.forma_pagamento} onChange={e=>setNovoContrato({...novoContrato,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
@@ -955,6 +1080,20 @@ export default function ContratosPage(){
               <div style={{background:BG3,borderRadius:8,padding:10}}><div style={{fontSize:9,color:TXD}}>TÍTULOS GERADOS</div><div style={{fontSize:15,fontWeight:700,color:B}}>{showDetalhe.total_titulos_gerados||0}</div></div>
               <div style={{background:BG3,borderRadius:8,padding:10}}><div style={{fontSize:9,color:TXD}}>TOTAL FATURADO</div><div style={{fontSize:15,fontWeight:700,color:GO}}>{fmtR(showDetalhe.total_faturado)}</div></div>
             </div>
+
+            {/* #2de35307 · aviso permanente quando o contrato foi ativado sem gerar contas a receber */}
+            {showDetalhe.status==='ativo'&&showDetalhe.sem_contas_receber&&(
+              <div style={{background:Y+"12",border:`1px solid ${Y}55`,borderRadius:10,padding:"10px 12px",marginBottom:16,display:"flex",gap:10,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+                <div style={{fontSize:12,color:TX,display:"flex",alignItems:"center",gap:4}}>
+                  <span><strong style={{color:Y}}>⚠ Sem contas a receber.</strong> Este contrato foi ativado sem lançar títulos no financeiro (cobrança por fora, permuta ou lançamento manual).</span>
+                  <AjudaCampo chave="ge.contrato.sem_contas_receber" />
+                </div>
+                <div style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                  <button onClick={()=>gerarContasAgora(showDetalhe)} disabled={processando} style={{padding:"7px 14px",borderRadius:8,background:G+"18",color:G,fontSize:11,fontWeight:700,border:`1px solid ${G}55`,cursor:processando?"wait":"pointer",whiteSpace:"nowrap"}}>💸 Gerar agora</button>
+                  <AjudaCampo chave="ge.contrato.gerar_contas_agora" />
+                </div>
+              </div>
+            )}
 
             {showDetalhe.escopo&&(
               <div style={{background:BG3,borderRadius:10,padding:12,marginBottom:16,borderLeft:`3px solid ${GO}`}}>
@@ -1006,16 +1145,82 @@ export default function ContratosPage(){
               </div>
             )}
 
+            {/* #5452 — Texto legal gerado a partir de um modelo. Mostra o que já existe e permite (re)gerar. */}
+            <div style={{background:BG3,borderRadius:10,padding:12,marginBottom:16,borderLeft:`3px solid ${P}`}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:textoLegalDetalhe?8:0}}>
+                <div style={{fontSize:10,color:TXD,textTransform:"uppercase"}}>Texto do contrato (modelo)</div>
+                <button onClick={()=>abrirGerarModelo(showDetalhe)} style={{padding:"6px 12px",borderRadius:8,background:P+"15",color:P,fontSize:11,fontWeight:600,border:`1px solid ${P}40`,cursor:"pointer"}}>📝 {textoLegalDetalhe?"Gerar de novo":"Gerar a partir de modelo"}</button>
+              </div>
+              {textoLegalDetalhe
+                ? <div style={{fontSize:12,color:TX,whiteSpace:"pre-wrap",maxHeight:220,overflowY:"auto",lineHeight:1.5}}>{textoLegalDetalhe}</div>
+                : <div style={{fontSize:11,color:TXD,marginTop:6}}>Ainda não há texto gerado. Escolha um modelo da sua empresa para montar o contrato com os dados deste cliente.</div>}
+            </div>
+
             <div style={{display:"flex",gap:8,justifyContent:"space-between",flexWrap:"wrap",paddingTop:14,borderTop:`1px solid ${BD}`}}>
-              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
                 {showDetalhe.status==='ativo'&&(
                   <>
-                    <button onClick={()=>{setShowReajuste(showDetalhe);setPctReajuste(Number(showDetalhe.reajuste_percentual)||5);}} style={{padding:"8px 14px",borderRadius:8,background:Y+"15",color:Y,fontSize:11,fontWeight:600,border:`1px solid ${Y}40`,cursor:"pointer"}}>📈 Reajustar</button>
+                    <button onClick={()=>{setShowReajuste(showDetalhe);setPctReajuste(String(Number(showDetalhe.reajuste_percentual)||5));}} style={{padding:"8px 14px",borderRadius:8,background:Y+"15",color:Y,fontSize:11,fontWeight:600,border:`1px solid ${Y}40`,cursor:"pointer"}}>📈 Reajustar</button>
                     <button onClick={()=>encerrarContrato(showDetalhe)} style={{padding:"8px 14px",borderRadius:8,background:R+"15",color:R,fontSize:11,fontWeight:600,border:`1px solid ${R}40`,cursor:"pointer"}}>🏁 Encerrar</button>
+                  </>
+                )}
+                {/* #8384 — contrato encerrado/cancelado/excluído (ex.: perdido): refazer = criar uma cópia nova pelo fluxo de inclusão */}
+                {(showDetalhe.status==='encerrado'||showDetalhe.status==='cancelado'||showDetalhe.status==='excluido')&&(
+                  <>
+                    <button onClick={()=>refazerContrato(showDetalhe)} style={{padding:"8px 14px",borderRadius:8,background:P+"15",color:P,fontSize:11,fontWeight:600,border:`1px solid ${P}40`,cursor:"pointer"}}>🔁 Refazer este contrato</button>
+                    <AjudaCampo chave="ge.contrato.refazer" />
                   </>
                 )}
               </div>
               <button onClick={()=>setShowDetalhe(null)} style={{padding:"8px 20px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer"}}>Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* #5452 — Modal "Gerar contrato a partir de modelo" */}
+      {showGerarModelo&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:120,display:"flex",alignItems:"center",justifyContent:"center",padding:20}} onClick={()=>setShowGerarModelo(null)}>
+          <div style={{background:BG2,borderRadius:16,padding:24,maxWidth:700,width:"100%",maxHeight:"90vh",overflowY:"auto"}} onClick={e=>e.stopPropagation()}>
+            <div style={{fontSize:18,fontWeight:700,color:P,marginBottom:4}}>📝 Gerar contrato a partir de modelo</div>
+            <div style={{fontSize:12,color:TXM,marginBottom:16}}>{showGerarModelo.cliente_nome} · {showGerarModelo.nome}</div>
+
+            {erroGerar&&<div style={{background:R+"15",color:R,borderRadius:8,padding:10,fontSize:12,marginBottom:12}}>{erroGerar}</div>}
+
+            {modelosGerar.length===0&&!erroGerar
+              ? <div style={{fontSize:12,color:TXD,background:BG3,borderRadius:8,padding:14,marginBottom:12}}>Nenhum modelo ativo cadastrado para esta empresa. Cadastre um na aba <b>Modelos</b> e volte aqui.</div>
+              : (
+                <label style={{display:"block",marginBottom:14}}>
+                  <div style={{fontSize:10,color:TXD,marginBottom:4}}>Modelo de contrato * <AjudaCampo chave="ge.contrato.gerar_modelo.modelo" /></div>
+                  <select value={modeloSelGerar} onChange={e=>{setModeloSelGerar(e.target.value);setPreviewGerar(null);}} style={{width:"100%",padding:"9px 10px",borderRadius:8,background:BG3,border:`1px solid ${BD}`,color:TX,fontSize:13}}>
+                    <option value="">Escolha um modelo…</option>
+                    {modelosGerar.map(m=>(<option key={m.id} value={m.id}>{m.nome} (v{m.versao})</option>))}
+                  </select>
+                </label>
+              )}
+
+            {previewGerar&&(
+              <div style={{marginBottom:14}}>
+                {/* F2 (#5452): campos marcados como obrigatórios no modelo que estão sem valor neste contrato. */}
+                {previewGerar.campos_obrigatorios_vazios.length>0&&(
+                  <div style={{background:R+"15",color:R,borderRadius:8,padding:10,fontSize:11,marginBottom:8,fontWeight:600}}>
+                    ⚠ Campos obrigatórios do modelo ainda sem valor: {previewGerar.campos_obrigatorios_vazios.join(", ")}. Preencha o contrato (Editar) antes de usá-lo — foram marcados como obrigatórios neste modelo.
+                  </div>
+                )}
+                {previewGerar.campos_pendentes.length>0&&(
+                  <div style={{background:Y+"15",color:Y,borderRadius:8,padding:10,fontSize:11,marginBottom:8}}>
+                    ⚠ Campos ainda sem valor neste contrato (sairão em branco): {previewGerar.campos_pendentes.join(", ")}. Preencha o contrato (Editar) se quiser que apareçam.
+                  </div>
+                )}
+                <div style={{fontSize:10,color:TXD,marginBottom:4,textTransform:"uppercase"}}>Pré-visualização</div>
+                <div style={{background:BG3,borderRadius:8,padding:12,fontSize:12,color:TX,whiteSpace:"pre-wrap",maxHeight:300,overflowY:"auto",lineHeight:1.5,border:`1px solid ${BD}`}}>{previewGerar.texto||"(modelo vazio)"}</div>
+              </div>
+            )}
+
+            <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap",paddingTop:14,borderTop:`1px solid ${BD}`}}>
+              <button onClick={()=>setShowGerarModelo(null)} style={{padding:"8px 18px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer"}}>Cancelar</button>
+              <button disabled={!modeloSelGerar||gerandoModelo} onClick={()=>gerarDoModelo(false)} style={{padding:"8px 18px",borderRadius:8,background:B+"15",color:B,fontSize:12,fontWeight:600,border:`1px solid ${B}40`,cursor:modeloSelGerar&&!gerandoModelo?"pointer":"not-allowed",opacity:modeloSelGerar&&!gerandoModelo?1:0.5}}>👁 Pré-visualizar</button>
+              <button disabled={!modeloSelGerar||gerandoModelo} onClick={()=>gerarDoModelo(true)} style={{padding:"8px 18px",borderRadius:8,background:G+"15",color:G,fontSize:12,fontWeight:700,border:`1px solid ${G}40`,cursor:modeloSelGerar&&!gerandoModelo?"pointer":"not-allowed",opacity:modeloSelGerar&&!gerandoModelo?1:0.5}}>{gerandoModelo?"Gerando…":"✓ Salvar no contrato"}</button>
             </div>
           </div>
         </div>
@@ -1035,23 +1240,23 @@ export default function ContratosPage(){
               </div>
               <div style={{display:"flex",justifyContent:"space-between"}}>
                 <span style={{fontSize:11,color:TXD}}>Novo valor (com reajuste):</span>
-                <span style={{fontSize:15,fontWeight:700,color:G}}>{fmtR((Number(showReajuste.valor_atual||showReajuste.valor_mensal))*(1+pctReajuste/100))}</span>
+                <span style={{fontSize:15,fontWeight:700,color:G}}>{fmtR((Number(showReajuste.valor_atual||showReajuste.valor_mensal))*(1+pctReajusteNum/100))}</span>
               </div>
             </div>
 
             <div style={{marginBottom:16}}>
               <div style={{fontSize:10,color:TXD,marginBottom:3}}>Percentual de Reajuste (%)</div>
-              <input type="number" step="0.01" value={pctReajuste||''} onChange={e=>setPctReajuste(parseFloat(e.target.value)||0)} style={inp}/>
+              <input type="text" inputMode="decimal" value={pctReajuste} onChange={e=>setPctReajuste(e.target.value)} style={inp}/><AjudaCampo chave="ge.contrato.reajuste.percentual" />
               <div style={{display:"flex",gap:6,marginTop:6,flexWrap:"wrap"}}>
                 {[3,4,5,6,8,10].map(p=>(
-                  <button key={p} onClick={()=>setPctReajuste(p)} style={{padding:"4px 10px",borderRadius:4,background:pctReajuste===p?Y+"20":BG3,color:pctReajuste===p?Y:TXM,border:`1px solid ${pctReajuste===p?Y:BD}`,fontSize:10,cursor:"pointer"}}>+{p}%</button>
+                  <button key={p} onClick={()=>setPctReajuste(String(p))} style={{padding:"4px 10px",borderRadius:4,background:pctReajusteNum===p?Y+"20":BG3,color:pctReajusteNum===p?Y:TXM,border:`1px solid ${pctReajusteNum===p?Y:BD}`,fontSize:10,cursor:"pointer"}}>+{p}%</button>
                 ))}
               </div>
             </div>
 
             <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
               <button onClick={()=>setShowReajuste(null)} disabled={processando} style={{padding:"10px 20px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer"}}>Cancelar</button>
-              <button onClick={aplicarReajuste} disabled={processando||pctReajuste<=0} style={{padding:"10px 24px",borderRadius:8,background:Y,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:processando?"wait":"pointer",opacity:pctReajuste<=0?0.5:1}}>{processando?"⏳":"Aplicar"}</button>
+              <button onClick={aplicarReajuste} disabled={processando||pctReajusteNum<=0} style={{padding:"10px 24px",borderRadius:8,background:Y,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:processando?"wait":"pointer",opacity:pctReajusteNum<=0?0.5:1}}>{processando?"⏳":"Aplicar"}</button>
             </div>
           </div>
         </div>
@@ -1071,8 +1276,8 @@ export default function ContratosPage(){
                 <input value={editForm.nome} onChange={e=>setEditForm({...editForm,nome:e.target.value})} style={inp}/></div>
               <div style={{gridColumn:"1 / -1"}}><div style={{fontSize:10,color:TXD,marginBottom:3}}>Cliente (nome exibido)</div>
                 <input value={editForm.cliente_nome} onChange={e=>setEditForm({...editForm,cliente_nome:e.target.value})} style={inp}/></div>
-              <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Valor mensal (R$)</div>
-                <input type="number" step="0.01" value={editForm.valor_mensal} onChange={e=>setEditForm({...editForm,valor_mensal:e.target.value})} style={inp}/></div>
+              <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Valor mensal (R$) <AjudaCampo chave="ge.contrato.editar.valor_mensal" /></div>
+                <CampoMoeda value={numeroParaMoeda(Number(editForm.valor_mensal)||null)} onChange={v=>setEditForm({...editForm,valor_mensal:moedaParaNumero(v)??0})} placeholder="0,00" style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Dia de vencimento</div>
                 <input type="number" min="1" max="31" value={editForm.dia_vencimento} onChange={e=>setEditForm({...editForm,dia_vencimento:e.target.value})} style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Índice de reajuste</div>
@@ -1080,11 +1285,14 @@ export default function ContratosPage(){
                   {['ipca','igpm','inpc','fixo','nenhum'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}
                 </select></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Reajuste (%)</div>
-                <input type="number" step="0.01" value={editForm.reajuste_percentual} onChange={e=>setEditForm({...editForm,reajuste_percentual:e.target.value})} style={inp}/></div>
+                <input type="text" inputMode="decimal" value={editForm.reajuste_percentual??''} onChange={e=>setEditForm({...editForm,reajuste_percentual:e.target.value})} style={inp}/><AjudaCampo chave="ge.contrato.editar.reajuste_pct" /></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Fim de vigência (opcional)</div>
                 <input type="date" value={editForm.data_fim||''} onChange={e=>setEditForm({...editForm,data_fim:e.target.value})} style={inp}/></div>
               <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Situação</div>
                 <select value={editForm.status} onChange={e=>setEditForm({...editForm,status:e.target.value})} style={inp}>
+                  {editForm.status!=='ativo'&&editForm.status!=='suspenso'&&(
+                    <option value={editForm.status} disabled>{statusCfg(editForm.status).label} (atual)</option>
+                  )}
                   <option value="ativo">Ativo</option><option value="suspenso">Suspenso</option>
                 </select></div>
               <div style={{gridColumn:"1 / -1"}}><div style={{fontSize:10,color:TXD,marginBottom:3}}>Descrição</div>

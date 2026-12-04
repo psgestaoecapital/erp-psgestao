@@ -9,6 +9,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { parseNumBR } from '@/lib/num'
+
+const ROTA_AJUDA = '/dashboard/metas'
 
 const ESP = '#3D2314'
 const BG = '#FAF7F2'
@@ -55,7 +60,7 @@ export default function CentralMetas() {
     if (!empresaUnica) { setLoading(false); return }
     setLoading(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_meta_listar', { p_company_id: empresaUnica, p_tema: null })
-    if (error) { setErro(error.message); setLoading(false); return }
+    if (error) { setErro(erroAmigavel(error)); setLoading(false); return }
     const r = data as { ok?: boolean; indicadores?: Indicador[] } | null
     setIndicadores(r?.indicadores ?? [])
     setLoading(false)
@@ -66,15 +71,16 @@ export default function CentralMetas() {
   async function salvar(ind: Indicador) {
     if (!empresaUnica) return
     const raw = rascunho[ind.indicador_id]
-    const valor = Number(String(raw).replace(',', '.'))
-    if (raw == null || raw === '' || !isFinite(valor)) { setErro('Informe um número válido para a meta.'); return }
+    // #5660 · fonte única parseNumBR: aceita vírgula E milhar BR ("1.234,56"); antes "1.234,56" virava NaN e era recusado
+    const valor = parseNumBR(raw)
+    if (raw == null || raw === '' || valor == null) { setErro('Informe um número válido para a meta.'); return }
     setSalvando(ind.indicador_id); setErro(null); setOk(null)
     const { data, error } = await supabase.rpc('fn_meta_definir', {
       p_company_id: empresaUnica, p_indicador_id: ind.indicador_id, p_valor_meta: valor, p_fonte: 'ceo',
     })
     setSalvando(null)
     const j = data as { ok?: boolean; erro?: string } | null
-    if (error || !j?.ok) { setErro(error?.message || j?.erro || 'Falha ao salvar'); return }
+    if (error || !j?.ok) { setErro(error ? erroAmigavel(error, 'Falha ao salvar') : codigoAmigavel(j?.erro, 'Falha ao salvar')); return }
     setOk(`Meta de ${ind.nome} definida: ${fmtNum(valor)}${ind.unidade ? ` ${ind.unidade}` : ''}.`)
     setRascunho((s) => { const n = { ...s }; delete n[ind.indicador_id]; return n })
     await carregar()
@@ -151,11 +157,13 @@ function CardMeta({ ind, rascunho, onRascunho, onSalvar, salvando }: {
       </div>
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <AjudaCampo chave="metas.definir.valor" rota={ROTA_AJUDA} />
         <input
           value={rascunho}
           onChange={(e) => onRascunho(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') onSalvar() }}
           placeholder={ind.tem_meta ? 'nova meta' : 'defina a meta'}
+          aria-label="Valor da meta do indicador"
           inputMode="decimal"
           style={{ width: 96, padding: '9px 12px', border: `0.5px solid rgba(61,35,20,0.25)`, borderRadius: 6, fontSize: 13, color: ESP, background: '#FFF', textAlign: 'right' }}
         />

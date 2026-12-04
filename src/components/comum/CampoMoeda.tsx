@@ -4,13 +4,16 @@
 import type { CSSProperties } from 'react'
 import { moedaMascara } from '@/lib/moeda-mascara'
 
-export function CampoMoeda({ value, onChange, placeholder, style, id, disabled, testId }: {
+export function CampoMoeda({ value, onChange, placeholder, style, className, id, disabled, readOnly, title, testId }: {
   value: string
   onChange: (mascarado: string) => void
   placeholder?: string
   style?: CSSProperties
+  className?: string
   id?: string
   disabled?: boolean
+  readOnly?: boolean
+  title?: string
   testId?: string
 }) {
   return (
@@ -19,10 +22,13 @@ export function CampoMoeda({ value, onChange, placeholder, style, id, disabled, 
       data-testid={testId}
       value={value}
       disabled={disabled}
-      onChange={(e) => onChange(moedaMascara(e.target.value))}
+      readOnly={readOnly}
+      title={title}
+      onChange={(e) => { if (!readOnly) onChange(moedaMascara(e.target.value)) }}
       placeholder={placeholder}
       inputMode="numeric"
       autoComplete="off"
+      className={className}
       style={style}
     />
   )

@@ -6,9 +6,11 @@
 // cada recusa, a autorização, o cancelamento e as tentativas fiscais registradas. Nada é apagado.
 // O toggle "mostrar tentativas recusadas" volta à visão antiga (1 linha por registro, p_agrupar=false).
 
+import type React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { nomeArquivoNota } from '@/lib/download/nomeArquivo'
 import { baixarUrlComNome } from '@/lib/download/baixarArquivo'
 import { fantasiaClientePorDoc } from '@/lib/download/fantasiaCliente'
@@ -16,6 +18,7 @@ import { authFetch } from '@/lib/authFetch'
 import FiscalStatusBadge from '@/components/fiscal/FiscalStatusBadge'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
 import NFSePreviewModal from '@/components/fiscal/NFSePreviewModal'
+import NovaReceitaModal from '@/components/financeiro/NovaReceitaModal'
 import { carregarProducaoDisponivel } from '@/lib/fiscal/producaoDisponivel'
 import {
   ArrowLeft, Search, Loader2, AlertCircle, ChevronDown, ChevronRight,
@@ -42,6 +45,17 @@ interface Documento {
   principal_id: string
   doc_ids: string[]
 }
+// NFS-e → financeiro pelo LÍQUIDO (pedido Jordana): resumo por nota autorizada. O líquido é calculado dos
+// PRÓPRIOS campos da nota (mesma conta da fn_nfse_liquido/fn_nfse_retencoes_totalizar do banco); "financeiro_ativo"
+// = já gerado E com receita viva (não cancelada/excluída) — se a receita cair, o botão "Gerar financeiro" volta.
+interface LiquidoInfo {
+  bruto: number; retencoes: number; liquido: number
+  financeiro_ativo: boolean; aviso_iss0: boolean
+  descricao: string | null; serie: string | null
+  tomador_cnpj: string | null; tomador_cpf: string | null; tomador_razao: string | null
+}
+const nNum = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+
 // evento da linha do tempo (fn_fiscal_documento_timeline)
 interface TimelineEvento {
   quando: string | null
@@ -143,7 +157,10 @@ export default function NFSeListClient() {
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [pagina, setPagina] = useState(1)
-  const [statusFiltro, setStatusFiltro] = useState<string>('')
+  const [statusFiltro, setStatusFiltro] = useState<string>(() => {
+    if (typeof window === 'undefined') return ''
+    return new URLSearchParams(window.location.search).get('status') ?? ''
+  })
   const [dataInicio, setDataInicio] = useState('')
   const [dataFim, setDataFim] = useState('')
   const [busca, setBusca] = useState('')
@@ -172,6 +189,20 @@ export default function NFSeListClient() {
   const [cancelJust, setCancelJust] = useState('')
   const [cancelando, setCancelando] = useState(false)
   const [cancelErro, setCancelErro] = useState<string | null>(null)
+  // NFS-e → financeiro pelo líquido (pedido Jordana)
+  const [liquidos, setLiquidos] = useState<Record<string, LiquidoInfo>>({})
+  const [receitaNfse, setReceitaNfse] = useState<null | {
+    notaId: string
+    initial: React.ComponentProps<typeof NovaReceitaModal>['initial']
+  }>(null)
+  const [vinculandoFin, setVinculandoFin] = useState(false)
+  const [finMsg, setFinMsg] = useState<string | null>(null)
+  const [ajuste, setAjuste] = useState<null | {
+    notaId: string; numero: string | null
+    iss: string; irrf: string; pis: string; cofins: string; csll: string; inss: string; deducoes: string; desconto: string
+  }>(null)
+  const [ajustando, setAjustando] = useState(false)
+  const [ajusteErro, setAjusteErro] = useState<string | null>(null)
 
   useEffect(() => {
     const sel = resolveCompanyId()
@@ -215,6 +246,173 @@ export default function NFSeListClient() {
   }, [companyId, statusFiltro, dataInicio, dataFim, buscaSubmit, mostrarRecusadas, pagina])
 
   useEffect(() => { carregar() }, [carregar])
+
+  // NFS-e → financeiro pelo líquido: para as notas AUTORIZADAS da página, calcula bruto/retenções/líquido dos
+  // campos da própria nota e descobre se há receita viva (financeiro ativo). Duas leituras por página, sem N+1.
+  const carregarLiquidos = useCallback(async () => {
+    if (!companyId) return
+    const ids = documentos.filter((d) => d.status_principal === 'autorizada' && !d.nao_emitida).map((d) => d.principal_id)
+    if (ids.length === 0) { setLiquidos({}); return }
+    const { data: notas } = await supabase.from('erp_nfse_emitidas')
+      .select('id, numero, serie, descricao_servico, retem_iss, valor_servicos, valor_bruto, valor_deducoes, valor_desconto_incondicionado, valor_iss_retido, valor_irrf, valor_pis_ret, valor_cofins_ret, valor_csll_ret, valor_inss_ret, financeiro_gerado, tomador_cnpj, tomador_cpf, tomador_razao_social')
+      .eq('company_id', companyId).in('id', ids)
+    const { data: recebers } = await supabase.from('erp_receber')
+      .select('nfse_id').eq('company_id', companyId).in('nfse_id', ids).is('deleted_at', null).neq('status', 'cancelado')
+    const comReceita = new Set(((recebers as { nfse_id: string }[] | null) ?? []).map((r) => r.nfse_id))
+    const mapa: Record<string, LiquidoInfo> = {}
+    for (const n of ((notas as Record<string, unknown>[] | null) ?? [])) {
+      const bruto = nNum(n.valor_bruto) || nNum(n.valor_servicos)
+      const iss = nNum(n.valor_iss_retido), irrf = nNum(n.valor_irrf), pis = nNum(n.valor_pis_ret)
+      const cofins = nNum(n.valor_cofins_ret), csll = nNum(n.valor_csll_ret), inss = nNum(n.valor_inss_ret)
+      const retencoes = iss + irrf + pis + cofins + csll + inss
+      const liquido = Math.max(0, bruto - nNum(n.valor_deducoes) - nNum(n.valor_desconto_incondicionado) - retencoes)
+      const id = n.id as string
+      mapa[id] = {
+        bruto, retencoes, liquido,
+        financeiro_ativo: !!n.financeiro_gerado && comReceita.has(id),
+        aviso_iss0: !!n.retem_iss && iss === 0,
+        descricao: (n.descricao_servico as string | null) ?? null, serie: (n.serie as string | null) ?? null,
+        tomador_cnpj: (n.tomador_cnpj as string | null) ?? null, tomador_cpf: (n.tomador_cpf as string | null) ?? null,
+        tomador_razao: (n.tomador_razao_social as string | null) ?? null,
+      }
+    }
+    setLiquidos(mapa)
+  }, [companyId, documentos])
+  useEffect(() => { void carregarLiquidos() }, [carregarLiquidos])
+
+  // "Gerar financeiro": abre a Nova Receita já preenchida (igual à OS). Resolve o cliente pelo CNPJ/CPF do tomador
+  // na carteira da empresa (só dígitos); sem cadastro → preenche o nome e avisa, SEM criar cliente (pedido Jordana).
+  const abrirGerarFinanceiro = useCallback(async (doc: Documento) => {
+    if (!companyId) return
+    const liq = liquidos[doc.principal_id]
+    if (!liq) return
+    setFinMsg(null)
+    const docDigitos = (liq.tomador_cnpj || liq.tomador_cpf || doc.contraparte_doc || '').replace(/\D/g, '')
+    let clienteId: string | undefined
+    let avisoSemCliente = false
+    const nomeTomador = liq.tomador_razao || doc.contraparte_nome || ''
+    if (docDigitos.length >= 11) {
+      const { data: cli } = await supabase.from('erp_clientes')
+        .select('id, cpf_cnpj').eq('company_id', companyId).eq('ativo', true)
+      const achado = ((cli as { id: string; cpf_cnpj: string | null }[] | null) ?? [])
+        .find((c) => (c.cpf_cnpj || '').replace(/\D/g, '') === docDigitos)
+      if (achado) clienteId = achado.id
+      else avisoSemCliente = true
+    } else {
+      avisoSemCliente = true
+    }
+    const numeroNota = doc.numero ?? ''
+    const dataNota = (doc.data || '').slice(0, 10) || undefined
+    const cabecalho = (
+      <div className="rounded-xl border border-[#C8941A]/35 bg-[#FFF9ED] px-4 py-3 text-[12.5px] text-[#3D2314]">
+        <div className="font-semibold mb-1 flex items-center gap-1.5">
+          <FileSignature size={13} /> Receita da NFS-e nº {numeroNota || '—'}
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-0.5 tabular-nums">
+          <span>Bruto: <strong>{fmtBRL(liq.bruto)}</strong></span>
+          <span>Retenções: <strong>{fmtBRL(liq.retencoes)}</strong></span>
+          <span>Líquido: <strong>{fmtBRL(liq.liquido)}</strong></span>
+        </div>
+        {avisoSemCliente && nomeTomador ? (
+          <div className="mt-1.5 text-[11.5px] text-[#8A4B08]">Tomador sem cadastro de cliente — a receita entra com o nome; cadastre o cliente depois, se quiser.</div>
+        ) : null}
+        <button type="button" onClick={() => { setReceitaNfse(null) }}
+          className="mt-2 text-[11.5px] font-medium text-[#C8941A] hover:text-[#A87810] underline">← voltar à nota</button>
+      </div>
+    )
+    setReceitaNfse({
+      notaId: doc.principal_id,
+      initial: {
+        clienteId, clienteNome: nomeTomador || undefined,
+        valor: liq.liquido ? String(liq.liquido) : undefined,
+        descricao: `NFS-e nº ${numeroNota}${liq.descricao ? ' — ' + liq.descricao : ''}`.slice(0, 200),
+        numeroDocumento: numeroNota ? `NFSE ${numeroNota}` : undefined,
+        dataCompetencia: dataNota, dataRecebimento: '',
+        cabecalho,
+        vencimentoHint: 'Informe o vencimento combinado no fechamento desta venda.',
+      },
+    })
+  }, [companyId, liquidos])
+
+  // Salvou a Nova Receita → vincula a(s) parcela(s) à nota pelo líquido (fn_nfse_vincular_financeiro). Se a soma
+  // divergir do líquido, pergunta e refaz aceitando a diferença (registra em observações, pedido Jordana).
+  const vincularNfse = useCallback(async (notaId: string, receberIds: string[]) => {
+    setVinculandoFin(true); setFinMsg(null)
+    const chamar = async (aceitar: boolean) => supabase.rpc('fn_nfse_vincular_financeiro', {
+      p_nfse_id: notaId, p_receber_ids: receberIds, p_aceitar_diferenca: aceitar,
+    })
+    try {
+      let { data } = await chamar(false)
+      let r = data as { ok?: boolean; erro?: string; aviso?: string; soma_receitas?: number; valor_liquido?: number } | null
+      if (r?.ok === false && r.erro === 'soma_diferente_liquido') {
+        const okDif = window.confirm(`A soma das receitas (${fmtBRL(r.soma_receitas ?? null)}) está diferente do líquido da nota (${fmtBRL(r.valor_liquido ?? null)}). Vincular mesmo assim? A diferença fica registrada nas observações.`)
+        if (!okDif) { setVinculandoFin(false); return }
+        ;({ data } = await chamar(true))
+        r = data as typeof r
+      }
+      if (r?.ok === false) {
+        setFinMsg(r.erro === 'financeiro_ja_gerado' ? 'O financeiro desta nota já foi gerado.' : (r.aviso ?? 'Não foi possível vincular o financeiro.'))
+      } else {
+        setFinMsg('Financeiro gerado e vinculado à nota ✓')
+      }
+    } finally {
+      setVinculandoFin(false)
+      await carregar(); await carregarLiquidos()
+    }
+  }, [carregar, carregarLiquidos])
+
+  // Desfazer: estorna o título (reaproveita a mesma rota da OS; não estorna título pago/parcial). Botão volta.
+  const desfazerFinanceiro = useCallback(async (doc: Documento) => {
+    if (!companyId) return
+    if (!window.confirm('Desfazer o financeiro desta nota? O(s) título(s) a receber serão cancelados (nada é apagado).')) return
+    setVinculandoFin(true); setFinMsg(null)
+    try {
+      const resp = await authFetch('/api/fiscal/nfse/estornar-financeiro', {
+        method: 'POST', body: JSON.stringify({ companyId, nfseId: doc.principal_id }),
+      })
+      const j = (await resp.json().catch(() => null)) as { ok?: boolean; mensagem?: string } | null
+      setFinMsg(!resp.ok || j?.ok === false ? (j?.mensagem ?? 'Não foi possível desfazer — trate em Contas a receber.') : 'Financeiro desfeito ✓')
+    } finally {
+      setVinculandoFin(false)
+      await carregar(); await carregarLiquidos()
+    }
+  }, [companyId, carregar, carregarLiquidos])
+
+  // Ajustar retenções (RD-98): abre o editor com os valores ATUAIS da nota (não zera o que já existe).
+  const abrirAjuste = useCallback(async (doc: Documento) => {
+    if (!companyId) return
+    setAjusteErro(null)
+    const { data } = await supabase.from('erp_nfse_emitidas')
+      .select('valor_iss_retido, valor_irrf, valor_pis_ret, valor_cofins_ret, valor_csll_ret, valor_inss_ret, valor_deducoes, valor_desconto_incondicionado')
+      .eq('company_id', companyId).eq('id', doc.principal_id).maybeSingle()
+    const n = (data as Record<string, unknown> | null) ?? {}
+    const s = (v: unknown) => { const x = nNum(v); return x ? String(x) : '' }
+    setAjuste({
+      notaId: doc.principal_id, numero: doc.numero,
+      iss: s(n.valor_iss_retido), irrf: s(n.valor_irrf), pis: s(n.valor_pis_ret), cofins: s(n.valor_cofins_ret),
+      csll: s(n.valor_csll_ret), inss: s(n.valor_inss_ret), deducoes: s(n.valor_deducoes), desconto: s(n.valor_desconto_incondicionado),
+    })
+  }, [companyId])
+
+  // Ajustar retenções (RD-98): edita ISS/IRRF/PIS/COFINS/CSLL/INSS/deduções/desconto antes do financeiro.
+  const salvarAjuste = useCallback(async () => {
+    if (!ajuste) return
+    setAjustando(true); setAjusteErro(null)
+    const num = (s: string) => { const n = Number(String(s).replace(',', '.')); return Number.isFinite(n) ? n : 0 }
+    const { data } = await supabase.rpc('fn_nfse_retencoes_ajustar', {
+      p_nfse_id: ajuste.notaId, p_iss: num(ajuste.iss), p_irrf: num(ajuste.irrf), p_pis: num(ajuste.pis),
+      p_cofins: num(ajuste.cofins), p_csll: num(ajuste.csll), p_inss: num(ajuste.inss),
+      p_deducoes: num(ajuste.deducoes), p_desconto: num(ajuste.desconto),
+    })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setAjustando(false)
+    if (r?.ok === false) {
+      setAjusteErro(r.erro === 'financeiro_ja_gerado' ? 'O financeiro já foi gerado — desfaça antes de ajustar.' : (r.erro ?? 'Não foi possível ajustar.'))
+      return
+    }
+    setAjuste(null)
+    await carregarLiquidos()
+  }, [ajuste, carregarLiquidos])
 
   // ao expandir: carrega a linha do tempo do documento (fonte única fn_fiscal_documento_timeline).
   const carregarTimeline = useCallback(async (chave: string): Promise<TimelineEvento[]> => {
@@ -516,6 +714,61 @@ export default function NFSeListClient() {
           />
         )}
 
+        {/* NFS-e → financeiro pelo líquido: a Nova Receita abre já preenchida (igual à OS). Ao salvar, vincula. */}
+        {companyId && receitaNfse && (
+          <NovaReceitaModal
+            companyId={companyId}
+            aberto
+            onFechar={() => setReceitaNfse(null)}
+            initial={receitaNfse.initial}
+            onSucesso={(_id, todos) => {
+              const ids = (todos && todos.length ? todos : [_id]).filter(Boolean)
+              const notaId = receitaNfse.notaId
+              setReceitaNfse(null)
+              if (ids.length) void vincularNfse(notaId, ids)
+            }}
+          />
+        )}
+
+        {/* Ajustar retenções da nota antes do financeiro (RD-98) */}
+        {ajuste && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D2314]/35 p-4" onClick={() => !ajustando && setAjuste(null)}>
+            <div className="bg-white rounded-2xl w-full max-w-[460px] p-5" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-[16px] font-bold text-[#3D2314] flex items-center gap-1.5">Ajustar retenções{ajuste.numero ? ` · NFS-e nº ${ajuste.numero}` : ''}<AjudaCampo chave="fiscal.nfse.ajustar_retencoes" rota="/dashboard/fiscal/nfse" /></h2>
+                <button type="button" onClick={() => !ajustando && setAjuste(null)} className="text-[#3D2314]/50 hover:text-[#3D2314]"><X size={18} /></button>
+              </div>
+              <div className="grid grid-cols-2 gap-3 mt-3">
+                {([
+                  ['iss', 'ISS retido'], ['irrf', 'IRRF'], ['pis', 'PIS'], ['cofins', 'COFINS'],
+                  ['csll', 'CSLL'], ['inss', 'INSS'], ['deducoes', 'Deduções'], ['desconto', 'Desconto'],
+                ] as const).map(([campo, rotulo]) => (
+                  <label key={campo} className="block text-[11.5px] text-[#6B5D4F]">{rotulo}<AjudaCampo chave="fiscal.nfse.ajustar_retencoes" rota="/dashboard/fiscal/nfse" />
+                    <input type="number" step="0.01" min="0" value={ajuste[campo]}
+                      onChange={(e) => setAjuste((a) => a ? { ...a, [campo]: e.target.value } : a)}
+                      className="w-full mt-1 rounded-lg border border-[#E0D8CC] px-3 py-2 text-[13.5px] text-[#3D2314] focus:outline-none focus:border-[#C8941A]" />
+                  </label>
+                ))}
+              </div>
+              {ajusteErro && <div className="mt-2 rounded-lg bg-[#FDECEC] border border-[#B42318]/30 px-3 py-2 text-[12px] text-[#B42318]">{ajusteErro}</div>}
+              <div className="flex gap-2 justify-end mt-4">
+                <button type="button" onClick={() => setAjuste(null)} disabled={ajustando} className="px-4 py-2 text-[13px] font-medium rounded-lg border border-[#E0D8CC] text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-50">Voltar</button>
+                <button type="button" onClick={() => void salvarAjuste()} disabled={ajustando}
+                  className="px-4 py-2 text-[13px] font-semibold rounded-lg bg-[#C8941A] text-white hover:bg-[#A87810] flex items-center gap-1.5 disabled:opacity-50">
+                  {ajustando ? <><Loader2 size={13} className="animate-spin" /> Salvando…</> : 'Salvar retenções'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* feedback do financeiro (vínculo/estorno) */}
+        {finMsg && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-[#3D2314] text-white text-[12.5px] px-4 py-2.5 shadow-lg flex items-center gap-2" onClick={() => setFinMsg(null)}>
+            {finMsg}<button type="button" className="opacity-70 hover:opacity-100"><X size={13} /></button>
+          </div>
+        )}
+
         {cancelModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D2314]/35 p-4" onClick={() => !cancelando && setCancelModal(null)}>
             <div className="bg-white rounded-2xl w-full max-w-[460px] p-5" onClick={(e) => e.stopPropagation()}>
@@ -527,7 +780,7 @@ export default function NFSeListClient() {
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                 <span>O cancelamento depende do prazo da prefeitura. Se o prazo já venceu, ela pode recusar — o motivo aparece aqui e na linha do tempo da nota.</span>
               </div>
-              <label className="block mt-3 text-[11.5px] text-[#6B5D4F]">Justificativa (mínimo 15 caracteres)
+              <label className="block mt-3 text-[11.5px] text-[#6B5D4F]">Justificativa (mínimo 15 caracteres)<AjudaCampo chave="fiscal.nfse.lista.cancelar_justificativa" rota="/dashboard/fiscal/nfse" />
                 <textarea value={cancelJust} onChange={(e) => { setCancelJust(e.target.value); if (cancelErro) setCancelErro(null) }} rows={3}
                   data-testid="nfse-cancelar-justificativa"
                   placeholder="Ex.: nota emitida em duplicidade para o mesmo serviço"
@@ -561,8 +814,8 @@ export default function NFSeListClient() {
 
         <div className="bg-white border border-[#3D2314]/10 rounded-xl p-4 mb-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="lg:col-span-2">
-              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Buscar tomador / número / documento</label>
+            <div className="lg:col-span-2" data-ajuda="fiscal.nfse.lista.busca">
+              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Buscar tomador / número / documento<AjudaCampo chave="fiscal.nfse.lista.busca" rota="/dashboard/fiscal/nfse" /></label>
               <div className="relative">
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#3D2314]/40" />
                 <input type="text" value={busca} onChange={(e) => setBusca(e.target.value)}
@@ -571,8 +824,8 @@ export default function NFSeListClient() {
                   className="w-full pl-8 pr-3 py-2 text-[13px] border border-[#3D2314]/15 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#C8941A]/40" />
               </div>
             </div>
-            <div>
-              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Status (principal)</label>
+            <div data-ajuda="fiscal.nfse.lista.status">
+              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Status (principal)<AjudaCampo chave="fiscal.nfse.lista.status" rota="/dashboard/fiscal/nfse" /></label>
               <select value={statusFiltro} onChange={(e) => { setStatusFiltro(e.target.value); setPagina(1) }}
                 className="w-full px-3 py-2 text-[13px] border border-[#3D2314]/15 rounded-lg bg-white">
                 <option value="">Todos</option>
@@ -582,13 +835,13 @@ export default function NFSeListClient() {
                 <option value="cancelada">Cancelada</option>
               </select>
             </div>
-            <div>
-              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">De</label>
+            <div data-ajuda="fiscal.nfse.lista.data_inicio">
+              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">De<AjudaCampo chave="fiscal.nfse.lista.data_inicio" rota="/dashboard/fiscal/nfse" /></label>
               <input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setPagina(1) }}
                 className="w-full px-3 py-2 text-[13px] border border-[#3D2314]/15 rounded-lg" />
             </div>
-            <div>
-              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Até</label>
+            <div data-ajuda="fiscal.nfse.lista.data_fim">
+              <label className="text-[11px] font-medium text-[#3D2314]/70 block mb-1">Até<AjudaCampo chave="fiscal.nfse.lista.data_fim" rota="/dashboard/fiscal/nfse" /></label>
               <input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setPagina(1) }}
                 className="w-full px-3 py-2 text-[13px] border border-[#3D2314]/15 rounded-lg" />
             </div>
@@ -598,6 +851,7 @@ export default function NFSeListClient() {
               <input type="checkbox" checked={mostrarRecusadas} onChange={(e) => { setMostrarRecusadas(e.target.checked); setPagina(1) }}
                 data-testid="nfse-mostrar-recusadas" className="accent-[#C8941A]" />
               Mostrar tentativas recusadas (visão antiga)
+              <AjudaCampo chave="fiscal.nfse.lista.mostrar_recusadas" rota="/dashboard/fiscal/nfse" />
             </label>
             <div className="flex gap-2">
               <button type="button" onClick={resetFiltros}
@@ -621,7 +875,33 @@ export default function NFSeListClient() {
           {loading ? (
             <div className="py-12 flex justify-center"><Loader2 className="animate-spin text-[#C8941A]" size={24} /></div>
           ) : documentos.length === 0 ? (
-            <div className="py-12 text-center text-[12.5px] text-[#3D2314]/60">Nenhum documento encontrado com esses filtros.</div>
+            (statusFiltro || dataInicio || dataFim || buscaSubmit) ? (
+              // Lista vazia POR CAUSA de filtro: mensagem de filtro + atalho para limpar.
+              <div className="py-12 text-center text-[12.5px] text-[#3D2314]/60">
+                Nenhum documento encontrado com esses filtros.
+                <div className="mt-3">
+                  <button type="button" onClick={resetFiltros} data-testid="nfse-vazio-limpar"
+                    className="px-3 py-1.5 text-[12px] font-medium rounded-lg border border-[#3D2314]/15 text-[#3D2314] hover:bg-[#3D2314]/5">
+                    Limpar filtros
+                  </button>
+                </div>
+              </div>
+            ) : (
+              // Empresa ainda não emitiu nenhuma NFS-e: onboarding com o próximo passo (critério d do PDCA).
+              <div className="py-14 px-6 text-center" data-testid="nfse-onboarding">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#C8941A]/10 mb-3">
+                  <FileText size={22} className="text-[#C8941A]" />
+                </div>
+                <div className="text-[14px] font-semibold text-[#3D2314]">Você ainda não emitiu NFS-e</div>
+                <div className="mt-1.5 text-[12.5px] text-[#3D2314]/60 max-w-md mx-auto leading-relaxed">
+                  As notas fiscais de serviço que você emitir aparecem aqui, com status, valor e tomador. Comece emitindo a primeira.
+                </div>
+                <button type="button" onClick={() => { setReemitir(null); setEmitirAberto(true) }} data-testid="nfse-onboarding-emitir"
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#C8941A] text-white hover:bg-[#A87810] text-[12.5px] font-medium">
+                  <Plus size={14} /> Emitir NFS-e
+                </button>
+              </div>
+            )
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-[13px]">
@@ -657,6 +937,11 @@ export default function NFSeListClient() {
                         onReenviar={() => corrigirEReenviar(doc)}
                         onCancelar={() => { setCancelJust(''); setCancelErro(null); setCancelModal({ id: doc.principal_id, numero: doc.numero }) }}
                         onConsultar={() => consultarStatus(doc.principal_id)}
+                        liq={liquidos[doc.principal_id] ?? null}
+                        finBusy={vinculandoFin}
+                        onGerarFinanceiro={() => abrirGerarFinanceiro(doc)}
+                        onDesfazerFinanceiro={() => desfazerFinanceiro(doc)}
+                        onAjustarRetencoes={() => abrirAjuste(doc)}
                         onBaixar={(notaId, tipo, url) => baixarNota(notaId, tipo, url, doc)}
                         onSetObraPicker={(v) => { setConfirmDesvincular(false); setObraPickerOpen(v) }}
                         onObraBusca={setObraBusca}
@@ -703,11 +988,15 @@ function DocumentoLinhas(props: {
   onBaixar: (notaId: string, tipo: 'xml' | 'pdf', url?: string | null) => void
   onSetObraPicker: (v: boolean) => void; onObraBusca: (v: string) => void
   onVincular: (obraId: string | null) => void; onSetConfirmDesvincular: (v: boolean) => void
+  // NFS-e → financeiro pelo líquido
+  liq: LiquidoInfo | null; finBusy: boolean
+  onGerarFinanceiro: () => void; onDesfazerFinanceiro: () => void; onAjustarRetencoes: () => void
 }) {
   const {
     doc, aberto, onToggle, timeline, obraLink, obraPickerOpen, obraBusca, obras, vinculando, confirmDesvincular,
     preparandoReenvio, baixando, consultando, onReenviar, onCancelar, onConsultar, onBaixar,
     onSetObraPicker, onObraBusca, onVincular, onSetConfirmDesvincular,
+    liq, finBusy, onGerarFinanceiro, onDesfazerFinanceiro, onAjustarRetencoes,
   } = props
   const podeVincularObra = !doc.nao_emitida // só documento com nota real vincula obra
 
@@ -787,6 +1076,56 @@ function DocumentoLinhas(props: {
               )}
             </div>
 
+            {/* NFS-e → financeiro pelo líquido (pedido Jordana): valor da nota, retenções, líquido + ações */}
+            {doc.status_principal === 'autorizada' && liq ? (
+              <div className="mt-4 pt-3 border-t border-[#3D2314]/8" onClick={(e) => e.stopPropagation()}>
+                <div className="text-[10.5px] text-[#3D2314]/55 uppercase tracking-[0.5px] mb-2 flex items-center gap-1.5">
+                  <FileSignature size={12} /> Financeiro desta nota
+                </div>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12.5px] text-[#3D2314] tabular-nums mb-2">
+                  <span className="inline-flex items-center">Valor da nota (bruto): <strong className="ml-1">{fmtBRL(liq.bruto)}</strong><AjudaCampo chave="fiscal.nfse.liquido.bruto" rota="/dashboard/fiscal/nfse" /></span>
+                  <span className="inline-flex items-center">Retenções: <strong className="ml-1">{fmtBRL(liq.retencoes)}</strong><AjudaCampo chave="fiscal.nfse.liquido.retencoes" rota="/dashboard/fiscal/nfse" /></span>
+                  <span className="inline-flex items-center">Valor líquido: <strong className="ml-1 text-[#166534]">{fmtBRL(liq.liquido)}</strong><AjudaCampo chave="fiscal.nfse.liquido.valor" rota="/dashboard/fiscal/nfse" /></span>
+                </div>
+                {liq.aviso_iss0 ? (
+                  <div className="mb-2 text-[11.5px] text-[#8A4B08] bg-[#FFF6E5] border border-[#BA7517]/40 rounded-lg px-2.5 py-1.5 inline-flex items-start gap-1.5">
+                    <AlertTriangle size={12} className="mt-0.5 shrink-0" /> ISS marcado como retido, mas a retenção está em R$ 0,00. Confirme antes de gerar o financeiro.
+                  </div>
+                ) : null}
+                <div className="flex gap-2 flex-wrap items-center">
+                  {liq.financeiro_ativo ? (
+                    <>
+                      <Link href="/dashboard/financeiro/receber?area=gestao_empresarial"
+                        data-testid="nfse-ver-financeiro"
+                        className="px-3 py-1.5 text-[11.5px] font-medium rounded-lg bg-[#166534] text-white hover:bg-[#0F4C27] flex items-center gap-1.5">
+                        <CheckCircle2 size={12} /> Ver financeiro
+                      </Link>
+                      <button type="button" onClick={onDesfazerFinanceiro} disabled={finBusy}
+                        data-testid="nfse-desfazer-financeiro"
+                        className="px-3 py-1.5 text-[11.5px] font-medium rounded-lg border border-[#3D2314]/25 text-[#3D2314] hover:bg-[#3D2314]/5 flex items-center gap-1.5 disabled:opacity-50">
+                        {finBusy ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />} Desfazer financeiro
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={onGerarFinanceiro} disabled={finBusy}
+                        data-testid="nfse-gerar-financeiro"
+                        className="px-3 py-1.5 text-[11.5px] font-medium rounded-lg bg-[#C8941A] text-white hover:bg-[#A87810] flex items-center gap-1.5 disabled:opacity-50">
+                        {finBusy ? <Loader2 size={12} className="animate-spin" /> : <FileSignature size={12} />} Gerar financeiro
+                      </button>
+                      <AjudaCampo chave="fiscal.nfse.gerar_financeiro" rota="/dashboard/fiscal/nfse" />
+                      <button type="button" onClick={onAjustarRetencoes} disabled={finBusy}
+                        data-testid="nfse-ajustar-retencoes"
+                        className="px-3 py-1.5 text-[11.5px] font-medium rounded-lg border border-[#3D2314]/15 text-[#3D2314] hover:bg-[#3D2314]/5 flex items-center gap-1.5 disabled:opacity-50">
+                        Ajustar retenções
+                      </button>
+                      <AjudaCampo chave="fiscal.nfse.ajustar_retencoes" rota="/dashboard/fiscal/nfse" />
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
+
             {/* Linha do tempo do documento */}
             <div className="mt-4">
               <div className="text-[10.5px] text-[#3D2314]/55 uppercase tracking-[0.5px] mb-2 flex items-center gap-1.5">
@@ -836,11 +1175,12 @@ function DocumentoLinhas(props: {
                   <div className="flex items-center gap-2 text-[12px]">
                     <span className="text-[#3D2314]/60">Nenhuma obra vinculada.</span>
                     <button type="button" onClick={() => onSetObraPicker(!obraPickerOpen)} data-testid="nfse-vincular-obra" className="text-[11.5px] font-medium text-[#BA7517] hover:text-[#8B5612] underline underline-offset-2">Vincular obra</button>
+                    <AjudaCampo chave="fiscal.nfse.lista.vincular_obra" rota="/dashboard/fiscal/nfse" />
                   </div>
                 )}
                 {obraPickerOpen && (
                   <div className="mt-2 border border-[#3D2314]/12 rounded-lg bg-white p-2">
-                    <div className="relative mb-2">
+                    <div className="relative mb-2" data-ajuda="fiscal.nfse.lista.vincular_obra">
                       <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#3D2314]/40" />
                       <input type="text" value={obraBusca} onChange={(e) => onObraBusca(e.target.value)}
                         placeholder="Buscar obra por número, nome, cidade ou endereço"

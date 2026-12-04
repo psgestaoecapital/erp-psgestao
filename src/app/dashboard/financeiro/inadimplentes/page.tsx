@@ -4,6 +4,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero } from '@/lib/moeda-mascara'
+
+const ROTA_AJUDA = '/dashboard/financeiro/inadimplentes'
 
 // PR-FIX-INADIMPLENTES-3-TABS (CEO 27/05/2026)
 // Substitui fn_ge_inadimplentes_agrupado por fn_inadimplentes_por_status
@@ -47,6 +52,16 @@ interface Resposta {
 }
 
 type Tab = 'atrasadas' | 'em_andamento' | 'resolvidas'
+
+interface AgingFaixa {
+  faixa: '0-30' | '31-60' | '61-90' | '90+'
+  valor: number
+  qtd: number
+}
+interface Aging {
+  faixas: AgingFaixa[]
+  total: { valor: number; qtd: number }
+}
 
 function fmt(n: number | null | undefined): string {
   return Number(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -126,6 +141,7 @@ export default function InadimplentesPage() {
   const empresaUnica = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : null
 
   const [data, setData] = useState<Resposta | null>(null)
+  const [aging, setAging] = useState<Aging | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('atrasadas')
   const [expandido, setExpandido] = useState<Set<string>>(new Set())
@@ -136,18 +152,30 @@ export default function InadimplentesPage() {
   const [acaoLoading, setAcaoLoading] = useState(false)
   const [ordem, setOrdem] = useState<'valor' | 'atraso'>('valor')
   const [empresaNome, setEmpresaNome] = useState<string>('')
+  const [antecipadoIds, setAntecipadoIds] = useState<Set<string>>(new Set())   // SPEC receita antecipada: selo
+
+  // SPEC receita antecipada: títulos marcados como antecipados (selo "Antecipado" na lista)
+  useEffect(() => {
+    if (!empresaUnica) { setAntecipadoIds(new Set()); return }
+    let ok = true
+    void supabase.from('erp_receber').select('id').eq('company_id', empresaUnica).eq('antecipado', true)
+      .then(({ data: ant }) => { if (ok) setAntecipadoIds(new Set(((ant ?? []) as Array<{ id: string }>).map((r) => r.id))) })
+    return () => { ok = false }
+  }, [empresaUnica, reloadKey])
 
   useEffect(() => {
     let ignore = false
     if (!empresaUnica) { setLoading(false); return }
     ;(async () => {
       setLoading(true)
-      const [{ data: result }, { data: contas }] = await Promise.all([
+      const [{ data: result }, { data: contas }, { data: agingRes }] = await Promise.all([
         supabase.rpc('fn_inadimplentes_por_status', { p_company_id: empresaUnica }),
         supabase.from('erp_banco_contas').select('id, nome').eq('company_id', empresaUnica).eq('ativo', true).order('nome'),
+        supabase.rpc('fn_receber_aging', { p_company_id: empresaUnica }),
       ])
       if (ignore) return
       setData(result as Resposta)
+      setAging((agingRes as Aging) ?? null)
       if (contas && contas.length > 0) setContaPadrao(contas[0].id as string)
       setLoading(false)
     })()
@@ -236,8 +264,9 @@ export default function InadimplentesPage() {
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
               Inadimplentes
             </h1>
-            <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0 }}>
+            <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0, display: 'inline-flex', alignItems: 'center' }}>
               Atrasadas · Em renegociação · Resolvidas
+              <AjudaCampo chave="ge.inadimplentes.abas" rota={ROTA_AJUDA} />
             </p>
           </div>
           {tab === 'atrasadas' && selecionados.size > 0 && (
@@ -264,6 +293,8 @@ export default function InadimplentesPage() {
           </TabBtn>
         </div>
 
+        {tab === 'atrasadas' && aging && <AgingPanel aging={aging} />}
+
         {tab === 'atrasadas' && (
           <ConteudoAtrasadas
             clientes={clientesAtrasados}
@@ -282,6 +313,7 @@ export default function InadimplentesPage() {
             onOrdemChange={setOrdem}
             onExportCSV={() => exportarCSVInadimplentes(clientesAtrasados)}
             empresaNome={empresaNome}
+            antecipadoIds={antecipadoIds}
           />
         )}
 
@@ -308,7 +340,7 @@ function ConteudoAtrasadas({
   clientes, totalValor, selecionados, todosIds, onToggleSelect,
   onSelectAll, onClearAll, expandido, onToggleCliente,
   onMarcarPago, onRenegociar, acaoLoading,
-  ordem, onOrdemChange, onExportCSV, empresaNome,
+  ordem, onOrdemChange, onExportCSV, empresaNome, antecipadoIds,
 }: {
   clientes: ClienteAtrasado[]
   totalValor: number
@@ -321,6 +353,7 @@ function ConteudoAtrasadas({
   onOrdemChange: (o: 'valor' | 'atraso') => void
   onExportCSV: () => void
   empresaNome: string
+  antecipadoIds: Set<string>
   expandido: Set<string>
   onToggleCliente: (k: string) => void
   onMarcarPago: (id: string) => void
@@ -344,7 +377,7 @@ function ConteudoAtrasadas({
     <>
       <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderLeft: '3px solid #A32D2D', borderRadius: 8, padding: '12px 16px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600 }}>Total atrasado</div>
+          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>Total atrasado<AjudaCampo chave="ge.inadimplentes.total_atrasado" rota={ROTA_AJUDA} /></div>
           <div style={{ fontSize: 20, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums' }}>R$ {fmt(totalValor)}</div>
         </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#3D2314', cursor: 'pointer' }}>
@@ -353,13 +386,13 @@ function ConteudoAtrasadas({
             checked={allSelected}
             onChange={() => allSelected ? onClearAll() : onSelectAll(todosIds)}
           />
-          Selecionar todas ({todosIds.length})
+          Selecionar todas ({todosIds.length})<AjudaCampo chave="ge.inadimplentes.selecionar" rota={ROTA_AJUDA} />
         </label>
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600 }}>Ordenar:</span>
+          <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>Ordenar:<AjudaCampo chave="ge.inadimplentes.ordenar" rota={ROTA_AJUDA} /></span>
           <button type="button" onClick={() => onOrdemChange('valor')} style={ordemBtnStyle(ordem === 'valor')}>Maior valor</button>
           <button type="button" onClick={() => onOrdemChange('atraso')} style={ordemBtnStyle(ordem === 'atraso')}>Maior atraso</button>
         </div>
@@ -379,10 +412,10 @@ function ConteudoAtrasadas({
               <div style={clienteHeaderStyle(open)} role="button" tabIndex={0} onClick={() => onToggleCliente(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleCliente(key) } }}>
                 <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                   <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {c.cliente_nome ?? '(sem nome)'}
+                    {c.cliente_nome ?? 'Cliente sem cadastro'}
                   </div>
-                  <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
-                    {c.qtd_contas} {c.qtd_contas === 1 ? 'conta' : 'contas'}
+                  <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2, display: 'inline-flex', alignItems: 'center' }}>
+                    {c.qtd_contas} {c.qtd_contas === 1 ? 'conta' : 'contas'}<AjudaCampo chave="ge.inadimplentes.card.contas" rota={ROTA_AJUDA} />
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, marginRight: 12, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
@@ -398,8 +431,8 @@ function ConteudoAtrasadas({
                   )}
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 4 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums' }}>
-                    R$ {fmt(c.total_valor)}
+                  <div style={{ fontSize: 15, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                    R$ {fmt(c.total_valor)}<AjudaCampo chave="ge.inadimplentes.card.valor" rota={ROTA_AJUDA} />
                   </div>
                 </div>
                 <div style={{ fontSize: 16, color: 'rgba(61,35,20,0.4)', marginLeft: 12 }}>{open ? '−' : '+'}</div>
@@ -411,24 +444,31 @@ function ConteudoAtrasadas({
                     const checked = selecionados.has(conta.id)
                     const corAtraso = corPorAtraso(conta.dias_atraso)
                     return (
-                      <div key={conta.id} style={{ padding: '8px 8px 8px 10px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderBottom: '0.5px solid rgba(61,35,20,0.05)', borderLeft: `4px solid ${corAtraso}` }}>
-                        <input type="checkbox" checked={checked} onChange={() => onToggleSelect(conta.id)} />
+                      <div key={conta.id} data-ajuda="ge.inadimplentes.selecionar" style={{ padding: '8px 8px 8px 10px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderBottom: '0.5px solid rgba(61,35,20,0.05)', borderLeft: `4px solid ${corAtraso}` }}>
+                        <input type="checkbox" checked={checked} onChange={() => onToggleSelect(conta.id)} aria-label="Selecionar esta conta" />
                         <div style={{ flex: 1, minWidth: 200 }}>
                           <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314' }}>{conta.descricao ?? '(sem descrição)'}</div>
                           <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)', marginTop: 2 }}>
                             venc {fmtDate(conta.vencimento)} · {conta.dias_atraso} dias atraso
+                            {antecipadoIds.has(conta.id) && (
+                              <span data-testid="inad-selo-antecipado" title="Recebível antecipado no banco — ainda não pago pelo cliente"
+                                style={{ marginLeft: 6, fontSize: 9, background: 'color-mix(in srgb, var(--ps-destaque,#C8941A) 18%, transparent)', color: '#8A5A0B', padding: '1px 6px', borderRadius: 3, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                                antecipado
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: '#A32D2D', minWidth: 100, textAlign: 'right' }}>
                           R$ {fmt(conta.valor)}
                         </div>
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <button onClick={() => onMarcarPago(conta.id)} disabled={acaoLoading} style={smallBtn('#C8941A', acaoLoading)}>
                             Marcar pago
                           </button>
                           <button onClick={() => onRenegociar(conta.id)} disabled={acaoLoading} style={smallBtn('transparent', acaoLoading, '#3D2314')}>
                             Renegociar
                           </button>
+                          <AjudaCampo chave="ge.inadimplentes.acao" rota={ROTA_AJUDA} />
                         </div>
                       </div>
                     )
@@ -586,7 +626,7 @@ function RenegociarModal({ open, ids, onClose, onSucesso }: { open: boolean; ids
     const { error } = await supabase.rpc('fn_renegociar_inadimplencia', {
       p_receber_ids: ids,
       p_nova_data_vencimento: novaData,
-      p_novo_valor_total: novoValor ? Number(novoValor) : null,
+      p_novo_valor_total: moedaParaNumero(novoValor),
       p_observacao: obs || 'Renegociado',
     })
     setLoading(false)
@@ -608,15 +648,15 @@ function RenegociarModal({ open, ids, onClose, onSucesso }: { open: boolean; ids
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label>
-            <span style={fieldLabel}>Nova data vencimento</span>
+            <span style={fieldLabel}>Nova data vencimento<AjudaCampo chave="ge.inadimplentes.reneg_data" rota={ROTA_AJUDA} /></span>
             <input type="date" value={novaData} onChange={(e) => setNovaData(e.target.value)} style={input} />
           </label>
           <label>
-            <span style={fieldLabel}>Novo valor total (opcional)</span>
-            <input type="number" step="0.01" min="0" value={novoValor} onChange={(e) => setNovoValor(e.target.value)} placeholder="Deixe vazio pra manter" style={input} />
+            <span style={fieldLabel}>Novo valor total (opcional)<AjudaCampo chave="ge.inadimplentes.reneg_valor" rota={ROTA_AJUDA} /></span>
+            <CampoMoeda value={novoValor} onChange={setNovoValor} placeholder="Deixe vazio pra manter" style={input} />
           </label>
           <label>
-            <span style={fieldLabel}>Observação</span>
+            <span style={fieldLabel}>Observação<AjudaCampo chave="ge.inadimplentes.reneg_obs" rota={ROTA_AJUDA} /></span>
             <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={2} style={input} />
           </label>
           {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>{erro}</div>}
@@ -647,6 +687,70 @@ function TabBtn({ ativa, onClick, children }: { ativa: boolean; onClick: () => v
     >
       {children}
     </button>
+  )
+}
+
+const FAIXA_ROTULO: Record<AgingFaixa['faixa'], string> = {
+  '0-30': '0–30 dias',
+  '31-60': '31–60 dias',
+  '61-90': '61–90 dias',
+  '90+': 'mais de 90 dias',
+}
+
+function AgingPanel({ aging }: { aging: Aging }) {
+  return (
+    <section
+      style={{
+        background: '#FFFFFF',
+        border: '0.5px solid rgba(61,35,20,0.14)',
+        borderRadius: 14,
+        padding: '18px 18px 16px',
+        marginBottom: 16,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <span style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 16, color: '#3D2314' }}>
+            Aging · a receber vencido por faixa de atraso
+          </span>
+          <AjudaCampo chave="ge.inadimplentes.aging" rota={ROTA_AJUDA} />
+        </div>
+        <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>
+          Total vencido em aberto: <strong style={{ color: '#3D2314' }}>R$ {fmt(aging.total.valor)}</strong> · {aging.total.qtd} {aging.total.qtd === 1 ? 'conta' : 'contas'}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        {aging.faixas.map((f) => {
+          const critico = f.faixa === '90+'
+          const alerta = f.faixa === '61-90'
+          const borda = critico ? 'rgba(168,52,35,0.35)' : alerta ? 'rgba(180,120,30,0.3)' : 'rgba(61,35,20,0.14)'
+          const corValor = f.qtd === 0 ? 'rgba(61,35,20,0.4)' : critico ? '#A83423' : '#3D2314'
+          return (
+            <div
+              key={f.faixa}
+              style={{
+                flex: '1 1 150px',
+                minWidth: 140,
+                background: '#FAF7F2',
+                border: `0.5px solid ${borda}`,
+                borderRadius: 10,
+                padding: '12px 14px',
+              }}
+            >
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: 'rgba(61,35,20,0.55)', marginBottom: 6 }}>
+                {FAIXA_ROTULO[f.faixa]}
+              </div>
+              <div style={{ fontSize: 18, fontWeight: 600, color: corValor, fontVariantNumeric: 'tabular-nums' }}>
+                R$ {fmt(f.valor)}
+              </div>
+              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
+                {f.qtd} {f.qtd === 1 ? 'conta' : 'contas'}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 

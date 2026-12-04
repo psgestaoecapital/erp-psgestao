@@ -20,9 +20,10 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import {
   ArrowLeft, Plus, RefreshCw, Loader2, AlertCircle, CheckCircle2,
-  Banknote, X, Lock,
+  Banknote, X, Lock, Trash2,
 } from 'lucide-react'
 
 type Ambiente = 'producao' | 'homologacao'
@@ -184,6 +185,8 @@ export default function ConexoesBancariasPage() {
   // editar-config-existente · reabre o modal pré-preenchido pra um banco JÁ conectado
   const [editando, setEditando] = useState<{ banco: BancoDef; cfg: ProviderConfig } | null>(null)
   const [cnabEdit, setCnabEdit] = useState<ProviderConfig | null>(null)   // editor de identidade CNAB (sem credenciais)
+  const [removendo, setRemovendo] = useState<ProviderConfig | null>(null)   // confirmação de remover/revogar conexão
+  const [removeBusy, setRemoveBusy] = useState(false)
   // #1736: bancos em piloto (BB) só aparecem para o admin PS — is_admin() no banco, não um flag de tela.
   const [adminPS, setAdminPS] = useState(false)
   useEffect(() => {
@@ -195,8 +198,19 @@ export default function ConexoesBancariasPage() {
     if (!empresaUnica) return
     const { data, error } = await supabase.rpc('fn_banco_definir_responsavel_boleto', { p_company_id: empresaUnica, p_config_id: cfg.id })
     const r = data as { ok?: boolean; erro?: string } | null
-    if (error || !r?.ok) { setErro(error?.message ?? r?.erro ?? 'Não foi possível definir o responsável.'); return }
+    if (error || !r?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível definir o responsável.') : codigoAmigavel(r?.erro, 'Não foi possível definir o responsável.')); return }
     setErro(null)
+    await carregar()
+  }
+
+  // RD-98 p2/p4: remover/revogar conexão — soft-delete rastreável + revoga segredos no Vault (RPC guardada)
+  async function removerConexao(cfg: ProviderConfig) {
+    setRemoveBusy(true)
+    const { data, error } = await supabase.rpc('fn_banco_conexao_remover', { p_config_id: cfg.id })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setRemoveBusy(false)
+    if (error || !r?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível remover a conexão.') : codigoAmigavel(r?.erro, 'Não foi possível remover a conexão.')); return }
+    setErro(null); setRemovendo(null); setMsg('Conexão removida — segredos revogados no cofre.')
     await carregar()
   }
 
@@ -210,7 +224,8 @@ export default function ConexoesBancariasPage() {
         .order('provider'),
       supabase.from('erp_banco_contas')
         .select('id, nome, banco')
-        .eq('company_id', empresaUnica),
+        .eq('company_id', empresaUnica)
+        .eq('ativo', true),
       // chamado #14: último teste de conexão por config (mais recente primeiro)
       supabase.from('erp_banco_teste_conexao')
         .select('provider_config_id, status, cert_status, cert_expira_em, auth_ok, erro, testado_em, testado_por_email')
@@ -219,8 +234,9 @@ export default function ConexoesBancariasPage() {
       supabase.from('erp_banco_erro_catalogo')
         .select('provider, codigo, titulo, o_que_e, o_que_fazer, quem_contatar, pedir_ao_banco'),
     ])
-    if (cfgRes.error) setErro(cfgRes.error.message)
-    else setConfigs((cfgRes.data ?? []) as ProviderConfig[])
+    if (cfgRes.error) setErro(erroAmigavel(cfgRes.error, 'Não foi possível carregar as conexões bancárias.'))
+    // conexões revogadas (removidas) somem da lista; o histórico fica no banco (soft-delete + audit)
+    else setConfigs(((cfgRes.data ?? []) as ProviderConfig[]).filter((c) => c.estado_conexao !== 'revogado'))
     if (!contasRes.error) setContas((contasRes.data ?? []) as BancoConta[])
     if (!testesRes.error) {
       const mapa: Record<string, UltimoTeste> = {}
@@ -251,7 +267,7 @@ export default function ConexoesBancariasPage() {
       if (!j.ok) throw new Error(j.erro || j.detalhe || 'falha ao sincronizar')
       setMsg(`SINCRONIZOU ${j.inseridos ?? 0} novos movimentos (${j.ignorados ?? 0} duplicados).`)
       await carregar()
-    } catch (e) { setErro((e as Error).message) }
+    } catch (e) { setErro(erroAmigavel(e, 'Não foi possível sincronizar o extrato agora. Tente de novo.')) }
     finally { setSyncing(null) }
   }
 
@@ -278,7 +294,7 @@ export default function ConexoesBancariasPage() {
       }
       await carregar()   // recarrega o "último teste"
     } catch (e) {
-      setTesteResultado((m) => ({ ...m, [cfg.id]: { ok: false, texto: (e as Error).message } }))
+      setTesteResultado((m) => ({ ...m, [cfg.id]: { ok: false, texto: erroAmigavel(e, 'Não foi possível testar a conexão agora. Tente de novo.') } }))
     } finally { setTestando(null) }
   }
 
@@ -314,18 +330,21 @@ export default function ConexoesBancariasPage() {
 
   // chamado #14 · botão + feedback do Teste de conexão (reusado nos cards "conectados" e "em configuração")
   const botaoTestar = (cfg: ProviderConfig) => (
-    <button
-      type="button"
-      onClick={() => testarConexao(cfg)}
-      disabled={testando === cfg.id}
-      title="Valida o certificado e autentica no banco (leitura — NÃO emite boleto nem envia remessa)"
-      style={{
-        background: 'transparent', color: ESP, border: `1px solid ${LINE}`,
-        padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600,
-        cursor: testando === cfg.id ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
-      }}>
-      🔌 {testando === cfg.id ? 'Testando…' : 'Testar conexão'}
-    </button>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <button
+        type="button"
+        onClick={() => testarConexao(cfg)}
+        disabled={testando === cfg.id}
+        title="Valida o certificado e autentica no banco (leitura — NÃO emite boleto nem envia remessa)"
+        style={{
+          background: 'transparent', color: ESP, border: `1px solid ${LINE}`,
+          padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+          cursor: testando === cfg.id ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+        }}>
+        🔌 {testando === cfg.id ? 'Testando…' : 'Testar conexão'}
+      </button>
+      <AjudaCampo chave="banco.testar_conexao" />
+    </span>
   )
   const feedbackTeste = (cfg: ProviderConfig) => {
     const r = testeResultado[cfg.id]
@@ -507,6 +526,21 @@ export default function ConexoesBancariasPage() {
                             <AjudaCampo chave="banco.responsavel_boleto" />
                           </span>
                         )}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <button
+                            type="button"
+                            data-testid={`remover-conexao-${cfg.provider}`}
+                            onClick={() => setRemovendo(cfg)}
+                            title="Encerrar a conexão com este banco e revogar as credenciais no cofre"
+                            style={{
+                              background: 'transparent', color: '#B91C1C', border: '1px solid #E4B7B7',
+                              padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+                              cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                            }}>
+                            <Trash2 size={12} /> Remover / Revogar
+                          </button>
+                          <AjudaCampo chave="banco.remover_conexao" />
+                        </span>
                         {cfg.ativo && botaoTestar(cfg)}
                         {cfg.cap_extrato && cfg.ativo && !temConectorExtrato(cfg.provider) && (
                           <span data-testid={`extrato-sem-conector-${cfg.provider}`} style={{ fontSize: 10, color: ESP60, maxWidth: 220 }}>
@@ -529,6 +563,9 @@ export default function ConexoesBancariasPage() {
                             <RefreshCw size={12} style={{ animation: syncing === cfg.id ? 'spin 1s linear infinite' : 'none' }} />
                             {syncing === cfg.id ? 'Sincronizando…' : 'Sincronizar extrato'}
                           </button>
+                        )}
+                        {cfg.cap_extrato && cfg.ativo && temConectorExtrato(cfg.provider) && (
+                          <AjudaCampo chave="banco.sincronizar_extrato" />
                         )}
                       </div>
                       {feedbackTeste(cfg)}
@@ -622,6 +659,18 @@ export default function ConexoesBancariasPage() {
                           }}>
                           🧭 Roteiro (guia)
                         </Link>
+                        <button
+                          type="button"
+                          data-testid={`remover-conexao-emconfig-${cfg.provider}`}
+                          onClick={() => setRemovendo(cfg)}
+                          title="Encerrar a conexão com este banco e revogar as credenciais no cofre"
+                          style={{
+                            background: 'transparent', color: '#B91C1C', border: '1px solid #E4B7B7',
+                            padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+                            cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
+                          }}>
+                          <Trash2 size={12} /> Remover / Revogar
+                        </button>
                         {botaoTestar(cfg)}
                         </div>
                         {feedbackTeste(cfg)}
@@ -685,6 +734,7 @@ export default function ConexoesBancariasPage() {
         <ConectarBancoModal
           banco={conectandoBanco}
           companyId={empresaUnica}
+          configs={configs}
           onClose={() => setConectandoBanco(null)}
           onSucesso={() => { setConectandoBanco(null); setMsg('Banco conectado.'); void carregar() }}
         />
@@ -695,6 +745,7 @@ export default function ConexoesBancariasPage() {
           banco={editando.banco}
           companyId={empresaUnica}
           cfgExistente={editando.cfg}
+          configs={configs}
           onClose={() => setEditando(null)}
           onSucesso={() => { setEditando(null); setMsg('Configuração atualizada (segredo do Vault preservado se deixado em branco).'); void carregar() }}
         />
@@ -708,6 +759,36 @@ export default function ConexoesBancariasPage() {
           onClose={() => setCnabEdit(null)}
           onSucesso={() => { setCnabEdit(null); setMsg('Dados CNAB ALTERADOS.'); void carregar() }}
         />
+      )}
+
+      {removendo && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }} onClick={() => !removeBusy && setRemovendo(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFF', borderRadius: 14, padding: 24, maxWidth: 440, width: '100%', border: `0.5px solid ${LINE}` }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Trash2 size={18} style={{ color: '#B91C1C' }} />
+              <h3 style={{ fontSize: 16, fontWeight: 800, color: ESP, margin: 0 }}>Remover / Revogar conexão</h3>
+            </div>
+            <p style={{ fontSize: 13.5, color: ESP, lineHeight: 1.55, margin: '0 0 10px' }}>
+              Você vai encerrar a conexão com <b>{BANCOS.find((b) => removendo.provider.includes(b.sigla))?.nome ?? removendo.provider}</b> ({removendo.ambiente}).
+              As credenciais guardadas no cofre (Vault) serão <b>revogadas</b> e a conexão sai da lista e para de sincronizar.
+            </p>
+            <p style={{ fontSize: 12.5, color: ESP60, lineHeight: 1.5, margin: '0 0 16px' }}>
+              Seus extratos e boletos já importados <b>não</b> são apagados. Fica registrado quem removeu e quando.
+              Para voltar a usar este banco depois, basta Conectar de novo e informar as credenciais.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setRemovendo(null)} disabled={removeBusy}
+                style={{ background: 'transparent', color: ESP, border: `1px solid ${LINE}`, padding: '8px 14px', borderRadius: 6, fontSize: 12.5, fontWeight: 600, cursor: removeBusy ? 'default' : 'pointer' }}>
+                Cancelar
+              </button>
+              <button type="button" data-testid="confirmar-remover-conexao" onClick={() => void removerConexao(removendo)} disabled={removeBusy}
+                style={{ background: '#B91C1C', color: '#FFF', border: 'none', padding: '8px 14px', borderRadius: 6, fontSize: 12.5, fontWeight: 700, cursor: removeBusy ? 'wait' : 'pointer', opacity: removeBusy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {removeBusy ? <Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} /> : <Trash2 size={13} />}
+                {removeBusy ? 'Removendo…' : 'Remover e revogar'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <style>{`@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }`}</style>
@@ -754,7 +835,7 @@ function CnabModal({ companyId, cfg, bancoNome, onClose, onSucesso }: {
       p_company_id: companyId, p_config_id: cfg.id, p_dados: f,
     })
     setSalvando(false)
-    if (error || (data as { ok?: boolean })?.ok === false) { setErro(error?.message || (data as { erro?: string })?.erro || 'falha ao salvar'); return }
+    if (error || (data as { ok?: boolean })?.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível salvar os dados CNAB.') : codigoAmigavel((data as { erro?: string })?.erro, 'Não foi possível salvar os dados CNAB.')); return }
     onSucesso()
   }
 
@@ -781,13 +862,13 @@ function CnabModal({ companyId, cfg, bancoNome, onClose, onSucesso }: {
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          {campo('cooperativa', 'Cooperativa')}
-          {campo('posto', 'Posto')}
-          {campo('agencia', 'Agência')}
-          {campo('agencia_dv', 'DV agência')}
-          {campo('conta', 'Conta')}
-          {campo('codigo_beneficiario', 'Código do beneficiário')}
-          {campo('convenio', 'Convênio', 'O código que o banco exige no arquivo CNAB (confira no internet banking do banco).', true)}
+          {campo('cooperativa', 'Cooperativa', undefined, false, 'banco.cooperativa')}
+          {campo('posto', 'Posto', undefined, false, 'banco.posto')}
+          {campo('agencia', 'Agência', undefined, false, 'banco.agencia')}
+          {campo('agencia_dv', 'DV agência', undefined, false, 'banco.agencia_dv')}
+          {campo('conta', 'Conta', undefined, false, 'banco.conta')}
+          {campo('codigo_beneficiario', 'Código do beneficiário', undefined, false, 'banco.codigo_beneficiario')}
+          {campo('convenio', 'Convênio', 'O código que o banco exige no arquivo CNAB (confira no internet banking do banco).', true, 'banco.convenio')}
           {campo('carteira', 'Carteira', cfg.provider === 'bb' ? 'Só o número (ex.: 17), sem dígito ou texto.' : undefined, false, cfg.provider === 'bb' ? 'banco.carteira_numero' : undefined)}
           {cfg.provider === 'bb' && campo('variacao_carteira', 'Variação da carteira', 'Ex.: 35 (teste) · a de produção vem do contrato.', false, 'banco.variacao_carteira')}
           {cfg.provider === 'bb' && (
@@ -823,14 +904,15 @@ interface ConectarProps {
   // pré-preenche os campos NÃO-secretos; os secretos ficam em branco e, se
   // continuarem em branco, o RPC preserva o segredo já gravado no Vault.
   cfgExistente?: ProviderConfig | null
+  // #7974: todas as linhas do banco na empresa (um registro POR ambiente). O modal usa isto para
+  // RECARREGAR os campos do ambiente selecionado ao trocar o seletor — cada ambiente é isolado.
+  configs?: ProviderConfig[]
 }
-function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente }: ConectarProps) {
+function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente, configs }: ConectarProps) {
   const editMode = !!cfgExistente
   // Indicador "configurado" (Rodrigo): o valor do segredo NUNCA volta do servidor (a tela nem o seleciona);
   // usamos só a presença do *_vault_id (um id de referência, não o segredo) para mostrar que já há algo salvo.
   const PH_CONFIG = '•••••••• configurado — deixe em branco para manter'
-  const jaTem = (slot: 'client_secret_vault_id' | 'cert_vault_id' | 'cert_senha_vault_id' | 'api_key_vault_id') =>
-    editMode && !!cfgExistente?.[slot]
   // Sicredi está em fase de teste → default Homologação (state controlado persiste a escolha).
   const [ambiente, setAmbiente] = useState<Ambiente>(cfgExistente?.ambiente ?? (banco.sigla === 'sicredi' ? 'homologacao' : 'producao'))
   const [clientId, setClientId] = useState(cfgExistente?.client_id ?? '')
@@ -869,10 +951,50 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
   const [instr2, setInstr2] = useState(cfgExistente?.instrucao_linha2 ?? '')
   const [instr3, setInstr3] = useState(cfgExistente?.instrucao_linha3 ?? '')
   const [instr4, setInstr4] = useState(cfgExistente?.instrucao_linha4 ?? '')
+  // #7974 (BB): variação da carteira e modalidade são POR AMBIENTE (linha própria). Ficavam só no modal
+  // "Dados CNAB"; agora também entram aqui, gravados na linha do ambiente selecionado.
+  const [variacaoCarteira, setVariacaoCarteira] = useState(cfgExistente?.variacao_carteira ?? '')
+  const [modalidadeBoleto, setModalidadeBoleto] = useState(cfgExistente?.modalidade_boleto ?? '')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   // ② aviso por provider: campos que o manifesto exige e ainda faltam (avisa, não bloqueia · regra 0e580f96)
   const [faltantes, setFaltantes] = useState<string[] | null>(null)
+
+  // #7974: a linha (registro) deste banco no ambiente informado — cada ambiente é uma linha isolada.
+  const linhaDoAmbiente = (amb: Ambiente): ProviderConfig | null =>
+    (configs ?? []).find((c) => c.provider.includes(banco.sigla) && c.ambiente === amb)
+    ?? (cfgExistente?.ambiente === amb ? cfgExistente : null)
+  const rowAtual = linhaDoAmbiente(ambiente)
+  // Indicador "configurado": presença do *_vault_id da linha do AMBIENTE ATUAL (não da linha aberta).
+  const jaTem = (slot: 'client_secret_vault_id' | 'cert_vault_id' | 'cert_senha_vault_id' | 'api_key_vault_id') =>
+    !!rowAtual?.[slot]
+
+  // #7974: trocar o ambiente RECARREGA os campos daquele ambiente (cada ambiente é uma linha própria;
+  // nunca mistura nem sobrescreve o outro). Segredos são limpos — o segredo do Vault é por ambiente e,
+  // deixado em branco, o RPC preserva o já gravado na linha do novo ambiente.
+  function aplicarAmbiente(amb: Ambiente) {
+    setAmbiente(amb)
+    const r = linhaDoAmbiente(amb)
+    setClientId(r?.client_id ?? '')
+    setCooperativa(r?.cooperativa ?? '')
+    setConta(r?.conta ?? '')
+    setCodBenef(r?.codigo_beneficiario ?? '')
+    setPosto(r?.posto ?? '')
+    setAgencia(r?.agencia ?? '')
+    setConvenio(r?.convenio ?? '')
+    setCarteira(r?.carteira ?? '')
+    setVariacaoCarteira(r?.variacao_carteira ?? '')
+    setModalidadeBoleto(r?.modalidade_boleto ?? '')
+    setCapBoleto(r?.cap_boleto ?? true)
+    setCapExtrato(r?.cap_extrato ?? true)
+    setJurosPct(numStr(r?.juros_pct)); setMultaPct(numStr(r?.multa_pct))
+    setDiasMulta(numStr(r?.dias_multa)); setDiasJuros(numStr(r?.dias_juros))
+    setInstr1(r?.instrucao_linha1 ?? ''); setInstr2(r?.instrucao_linha2 ?? '')
+    setInstr3(r?.instrucao_linha3 ?? ''); setInstr4(r?.instrucao_linha4 ?? '')
+    // segredos: limpam ao trocar de ambiente (pertencem a um ambiente só)
+    setClientSecret(''); setApiKey(''); setCertSenha(''); setCodigoAcesso('')
+    setCertA1Base64(''); setCertA1Nome(''); setCrtPem(''); setCrtNome(''); setKeyPem(''); setKeyNome(''); setKeySenha('')
+  }
 
   // Após salvar, checa (data-driven do manifesto) o que ainda falta pra este banco. Se faltar, mostra o
   // aviso e mantém o modal aberto (a pessoa completa agora ou fecha); se estiver completo, fecha normal.
@@ -926,7 +1048,7 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
       if (!j.ok || !j.pfx_base64) { setErro(j.erro || 'Falha ao converter o certificado.'); return null }
       setCertA1Base64(j.pfx_base64)
       return j.pfx_base64
-    } catch (e) { setErro((e as Error).message); return null }
+    } catch (e) { setErro(erroAmigavel(e, 'Não foi possível converter o certificado. Confira o .crt, a .key e a senha.')); return null }
     finally { setConvertendo(false) }
   }
 
@@ -1015,9 +1137,26 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
         .eq('banco_codigo', String(banco.codigo))
         .eq('ambiente', ambiente)
         .or('estado_conexao.is.null,estado_conexao.eq.nao_iniciado')
+      // #7974 (BB): grava carteira (só o número), variação e modalidade NA LINHA DO AMBIENTE salvo.
+      // Writer único dessas colunas é fn_banco_config_salvar_cnab (RD-52); vazio preserva o existente.
+      if (banco.sigla === 'bb') {
+        const { data: linha } = await supabase.from('erp_banco_provider_config')
+          .select('id')
+          .eq('company_id', companyId)
+          .eq('banco_codigo', String(banco.codigo))
+          .eq('ambiente', ambiente)
+          .maybeSingle()
+        const linhaId = (linha as { id?: string } | null)?.id
+        if (linhaId) {
+          await supabase.rpc('fn_banco_config_salvar_cnab', {
+            p_company_id: companyId, p_config_id: linhaId,
+            p_dados: { carteira, variacao_carteira: variacaoCarteira, modalidade_boleto: modalidadeBoleto },
+          })
+        }
+      }
       await checarEFinalizar()
     } catch (e) {
-      setErro((e as Error).message)
+      setErro(erroAmigavel(e, `Não foi possível salvar a conexão com ${banco.nome}. Tente de novo.`))
     } finally {
       setSalvando(false)
     }
@@ -1072,29 +1211,40 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
               <b>Editar configuração.</b> Os campos podem ser alterados. Os campos de <b>segredo</b> (Código de Acesso / x-api-key / senha) estão em branco: se já houver segredo guardado no Vault, <b>deixar em branco MANTÉM o atual</b>; para informar pela 1ª vez ou TROCAR, preencha.
             </div>
           )}
-          <Field label="Ambiente">
-            <select value={ambiente} onChange={(e) => setAmbiente(e.target.value as Ambiente)} style={inp}>
+          <Field label="Ambiente" ajuda="banco.ambiente">
+            {/* #7974: trocar o ambiente recarrega os campos daquele ambiente (cada um é uma linha isolada). */}
+            <select data-testid="conectar-ambiente" value={ambiente} onChange={(e) => aplicarAmbiente(e.target.value as Ambiente)} style={inp}>
               <option value="producao">Produção</option>
               <option value="homologacao">Homologação</option>
             </select>
           </Field>
+          {/* #7974: deixar claro o ambiente em uso, para não emitir boleto real durante testes. */}
+          {ambiente === 'producao' ? (
+            <div data-testid="conectar-ambiente-aviso" style={{ background: '#FEF2F2', border: `0.5px solid #FCA5A5`, color: '#B91C1C', borderRadius: 6, padding: '8px 11px', fontSize: 12, lineHeight: 1.4 }}>
+              <b>Produção.</b> Os boletos emitidos com esta linha são <b>cobrança real</b>. Convênio, carteira, variação e modalidade abaixo valem só para a produção.
+            </div>
+          ) : (
+            <div data-testid="conectar-ambiente-aviso" style={{ background: '#FEF3E2', border: `0.5px solid ${GOLD}`, color: '#B45309', borderRadius: 6, padding: '8px 11px', fontSize: 12, lineHeight: 1.4 }}>
+              <b>Homologação · teste.</b> O boleto emitido aqui <b>não é cobrança real</b>. Estes dados não tocam a linha de produção.
+            </div>
+          )}
           {banco.campos.includes('client_id') && (
-            <Field label="Client ID">
+            <Field label="Client ID" ajuda="banco.client_id">
               <input value={clientId} onChange={(e) => setClientId(e.target.value)} style={inp} />
             </Field>
           )}
           {banco.campos.includes('client_secret') && (
-            <Field label="Client Secret">
+            <Field label="Client Secret" ajuda="banco.client_secret">
               <input type="password" autoComplete="off" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} style={inp} placeholder={jaTem('client_secret_vault_id') ? PH_CONFIG : undefined} />
             </Field>
           )}
           {banco.campos.includes('cooperativa') && (
-            <Field label="Cooperativa">
+            <Field label="Cooperativa" ajuda="banco.cooperativa">
               <input name="ps_coop_nofill" autoComplete="off" inputMode="numeric" pattern="[0-9]*" value={cooperativa} onChange={(e) => setCooperativa(e.target.value)} style={inp} placeholder="ex.: 4133" />
             </Field>
           )}
           {banco.campos.includes('conta') && (
-            <Field label="Conta corrente">
+            <Field label="Conta corrente" ajuda="banco.conta">
               <input value={conta} onChange={(e) => setConta(e.target.value)} style={inp} placeholder="ex.: 12345-6" />
             </Field>
           )}
@@ -1129,18 +1279,36 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
               <input name="ps_convenio_nofill" autoComplete="off" inputMode="numeric" value={convenio} onChange={(e) => setConvenio(e.target.value)} style={inp} placeholder="ex.: 3128557" />
             </Field>
           )}
-          {banco.campos.includes('carteira') && (
-            <Field label="Carteira / variação" ajuda="banco.carteira" hint="Ex.: 17 / 35 (carteira e variação do convênio). No BB, a variação e a modalidade ficam também em Dados CNAB. Só é preciso para emitir boleto.">
+          {/* #7974 (BB): carteira e variação são campos SEPARADOS (não "17/01-9" junto); modalidade configurável. */}
+          {banco.campos.includes('carteira') && banco.sigla === 'bb' && (
+            <>
+              <Field label="Carteira" ajuda="banco.carteira_numero" hint="Só o número da carteira (ex.: 17), sem o dígito nem a variação.">
+                <input data-testid="conectar-carteira" name="ps_carteira_nofill" autoComplete="off" value={carteira} onChange={(e) => setCarteira(e.target.value)} style={inp} placeholder="ex.: 17" />
+              </Field>
+              <Field label="Variação da carteira" ajuda="banco.variacao_carteira" hint="Campo próprio, separado da carteira (ex.: 01-9 na produção, 35 no teste). Vem do contrato de cobrança do BB.">
+                <input data-testid="conectar-variacao" name="ps_variacao_nofill" autoComplete="off" value={variacaoCarteira} onChange={(e) => setVariacaoCarteira(e.target.value)} style={inp} placeholder="ex.: 01-9" />
+              </Field>
+              <Field label="Modalidade do boleto" ajuda="banco.modalidade_boleto" hint="1 = Simples (padrão). Só mude para 4 (vinculada) se o contrato do BB pedir.">
+                <select data-testid="conectar-modalidade" value={modalidadeBoleto} onChange={(e) => setModalidadeBoleto(e.target.value)} style={inp}>
+                  <option value="">1 · Simples (padrão)</option>
+                  <option value="1">1 · Simples</option>
+                  <option value="4">4 · Vinculada</option>
+                </select>
+              </Field>
+            </>
+          )}
+          {banco.campos.includes('carteira') && banco.sigla !== 'bb' && (
+            <Field label="Carteira / variação" ajuda="banco.carteira" hint="Ex.: 17 / 35 (carteira e variação do convênio). Só é preciso para emitir boleto.">
               <input name="ps_carteira_nofill" autoComplete="off" value={carteira} onChange={(e) => setCarteira(e.target.value)} style={inp} placeholder="ex.: 17/35" />
             </Field>
           )}
           {banco.campos.includes('codigo_acesso') && (
-            <Field label="Código de Acesso (Internet Banking)">
+            <Field label="Código de Acesso (Internet Banking)" ajuda="banco.codigo_acesso">
               <input type="password" name="ps_codacesso_nofill" autoComplete="new-password" value={codigoAcesso} onChange={(e) => setCodigoAcesso(e.target.value)} style={inp} placeholder={jaTem('client_secret_vault_id') ? PH_CONFIG : undefined} />
             </Field>
           )}
           {banco.campos.includes('posto') && (
-            <Field label="Posto (código da agência)">
+            <Field label="Posto (código da agência)" ajuda="banco.posto">
               <input name="ps_posto_nofill" autoComplete="off" inputMode="numeric" pattern="[0-9]*" value={posto} onChange={(e) => setPosto(e.target.value)} style={inp} placeholder="2 dígitos · ex.: 03" />
             </Field>
           )}
@@ -1152,7 +1320,7 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
                 🔐 <b>Certificado de comunicação bancária</b> — é o que {banco.nome} usa para autenticar a conexão (mTLS).
                 <b> Não é o certificado A1 fiscal</b> (o que assina NF-e/NFS-e); é um arquivo separado, emitido para o acesso à API do banco.
               </div>
-              <Field label="Formato do certificado">
+              <Field label="Formato do certificado" ajuda="banco.cert_formato">
                 <div style={{ display: 'flex', gap: 14, fontSize: 12.5, color: ESP }}>
                   <label style={{ display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}>
                     <input type="radio" name="cert_formato" checked={certFormato === 'pfx'} onChange={() => setCertFormato('pfx')} />
@@ -1165,27 +1333,27 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
                 </div>
               </Field>
               {certFormato === 'pfx' ? (
-                <Field label="Certificado (.pfx)">
+                <Field label="Certificado (.pfx)" ajuda="banco.cert_arquivo">
                   <input type="file" accept=".pfx,.p12" onChange={onCertFile} style={{ ...inp, padding: 5 }} />
                   {certA1Nome && <small style={{ fontSize: 10, color: ESP60 }}>Arquivo: {certA1Nome}</small>}
                 </Field>
               ) : (
                 <>
-                  <Field label="Certificado (.crt / .pem)" hint="O certificado público que o banco entregou.">
+                  <Field label="Certificado (.crt / .pem)" ajuda="banco.cert_crt" hint="O certificado público que o banco entregou.">
                     <input type="file" accept=".crt,.cer,.pem" onChange={(e) => lerPem(e, 'crt')} style={{ ...inp, padding: 5 }} />
                     {crtNome && <small style={{ fontSize: 10, color: ESP60 }}>Arquivo: {crtNome}</small>}
                   </Field>
-                  <Field label="Chave privada (.key / .pem)" hint="A chave privada do par. Fica cifrada no Vault — nunca em texto puro.">
+                  <Field label="Chave privada (.key / .pem)" ajuda="banco.cert_key" hint="A chave privada do par. Fica cifrada no Vault — nunca em texto puro.">
                     <input type="file" accept=".key,.pem" onChange={(e) => lerPem(e, 'key')} style={{ ...inp, padding: 5 }} />
                     {keyNome && <small style={{ fontSize: 10, color: ESP60 }}>Arquivo: {keyNome}</small>}
                   </Field>
-                  <Field label="Senha da chave (.key), se houver" hint="Deixe em branco se a chave não tiver senha própria.">
+                  <Field label="Senha da chave (.key), se houver" ajuda="banco.cert_key_senha" hint="Deixe em branco se a chave não tiver senha própria.">
                     <input type="password" autoComplete="off" value={keySenha} onChange={(e) => setKeySenha(e.target.value)} style={inp} />
                   </Field>
                 </>
               )}
               <Field
-                label="Senha do certificado"
+                label="Senha do certificado" ajuda="banco.cert_senha"
                 hint={certFormato === 'crtkey' ? 'Defina uma senha — ela protege o .pfx gerado a partir do .crt + .key (e será usada na conexão).' : undefined}
               >
                 <input type="password" autoComplete="off" value={certSenha} onChange={(e) => setCertSenha(e.target.value)} style={inp} placeholder={jaTem('cert_senha_vault_id') ? PH_CONFIG : undefined} />
@@ -1199,7 +1367,7 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
             </>
           )}
           <div style={{ marginTop: 4 }}>
-            <div style={{ fontSize: 11, color: ESP60, marginBottom: 4 }}>Recursos habilitados</div>
+            <div style={{ fontSize: 11, color: ESP60, marginBottom: 4 }}>Recursos habilitados <AjudaCampo chave="banco.recursos" /></div>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: ESP, marginBottom: 4 }}>
               <input type="checkbox" checked={capBoleto} onChange={(e) => setCapBoleto(e.target.checked)} />
               Emitir boletos
@@ -1221,20 +1389,20 @@ function ConectarBancoModal({ banco, companyId, onClose, onSucesso, cfgExistente
             <div style={{ marginTop: 4, borderTop: `0.5px solid ${LINE}`, paddingTop: 12, display: 'grid', gap: 10 }}>
               <div style={{ fontSize: 11, color: ESP60, textTransform: 'uppercase', letterSpacing: 1 }}>Encargos e instruções do boleto</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <Field label="% de juros (ao mês)" hint="Ex.: 1,5 — juros de mora por atraso. Em branco = sem juros.">
+                <Field label="% de juros (ao mês)" ajuda="banco.juros_pct" hint="Ex.: 1,5 — juros de mora por atraso. Em branco = sem juros.">
                   <input inputMode="decimal" value={jurosPct} onChange={(e) => setJurosPct(e.target.value)} style={inp} placeholder="ex.: 1,5" />
                 </Field>
-                <Field label="Dias para juros incidir" hint="Dias após o vencimento em que o juros começa. Em branco = 1 (padrão).">
+                <Field label="Dias para juros incidir" ajuda="banco.dias_juros" hint="Dias após o vencimento em que o juros começa. Em branco = 1 (padrão).">
                   <input inputMode="numeric" value={diasJuros} onChange={(e) => setDiasJuros(e.target.value)} style={inp} placeholder="ex.: 1" />
                 </Field>
-                <Field label="% de multa" hint="Ex.: 2 — multa por atraso. Em branco = sem multa.">
+                <Field label="% de multa" ajuda="banco.multa_pct" hint="Ex.: 2 — multa por atraso. Em branco = sem multa.">
                   <input inputMode="decimal" value={multaPct} onChange={(e) => setMultaPct(e.target.value)} style={inp} placeholder="ex.: 2" />
                 </Field>
-                <Field label="Dias para multa incidir" hint="Dias após o vencimento em que a multa começa. Em branco = 1 (padrão).">
+                <Field label="Dias para multa incidir" ajuda="banco.dias_multa" hint="Dias após o vencimento em que a multa começa. Em branco = 1 (padrão).">
                   <input inputMode="numeric" value={diasMulta} onChange={(e) => setDiasMulta(e.target.value)} style={inp} placeholder="ex.: 1" />
                 </Field>
               </div>
-              <Field label="Instruções para o boleto (até 4 linhas)" hint="Texto impresso no boleto (ex.: instruções de protesto, contato). Opcional.">
+              <Field label="Instruções para o boleto (até 4 linhas)" ajuda="banco.instrucoes_boleto" hint="Texto impresso no boleto (ex.: instruções de protesto, contato). Opcional.">
                 <div style={{ display: 'grid', gap: 6 }}>
                   <input value={instr1} onChange={(e) => setInstr1(e.target.value)} style={inp} placeholder="Linha 1" maxLength={80} />
                   <input value={instr2} onChange={(e) => setInstr2(e.target.value)} style={inp} placeholder="Linha 2" maxLength={80} />

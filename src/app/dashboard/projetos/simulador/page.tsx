@@ -10,6 +10,7 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import { supabaseBrowser } from "@/lib/authFetch";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { exportToExcel } from "@/lib/export-utils";
+import { parseNumBR } from "@/lib/num";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 
 type Cliente = { id: string; nome: string };
@@ -19,6 +20,7 @@ type QuantItem = { insumo: string; unidade: string | null; qtd_m2: number; perda
 type PrecoM2 = {
   venda_material?: number; venda_mo?: number; subtotal_m2?: number; comissao?: number;
   custo_fixo_m2?: number; custo_fixo_origem?: string; total_m2?: number; margem_rs?: number; margem_pct?: number;
+  custo_fixo_em_uso?: { valor?: number; numerador?: number | null; divisor?: number | null; metodo?: string };
 };
 type Salva = { id: string; servico_id: string; nome: string; montagem: string | null; unidade: string | null; area: number; total_obra: number | null; margem_pct: number | null; criado_em: string };
 type Sim = { ok: boolean; erro?: string; montagem?: string; unidade?: string; area?: number; preco_m2?: PrecoM2; total_obra?: number; quantitativo?: QuantItem[] };
@@ -102,7 +104,7 @@ export default function SimuladorPage() {
       const { data, error } = await supabase.rpc("fn_produtividade_por_linha_obter", { p_company_id: companyId, p_categoria: null });
       if (!alive) return;
       setLoadingCat(false);
-      if (error) { setErro(error.message); return; }
+      if (error) { setErro("Não foi possível carregar as montagens. Tente novamente."); return; }
       const j = data as { ok?: boolean; produtos?: Produto[]; linhas?: Linha[] } | null;
       if (!j?.ok) { setErro("Falha ao carregar montagens"); return; }
       setProdutos(j.produtos ?? []); setLinhas(j.linhas ?? []);
@@ -122,7 +124,7 @@ export default function SimuladorPage() {
 
   const simular = useCallback(async () => {
     if (!companyId || !montagemId) { setSim(null); return; }
-    const areaNum = Number((area || "0").replace(",", ".")) || 0;
+    const areaNum = parseNumBR(area) || 0;
     setCalculando(true); setErro(null); setFaltaConfig(false);
     const supabase = supabaseBrowser();
     const { data, error } = await supabase.rpc("fn_simular_montagem", {
@@ -130,7 +132,7 @@ export default function SimuladorPage() {
       p_business_line_id: montagemSel?.business_line_id ?? null, p_area: areaNum,
     });
     setCalculando(false);
-    if (error) { setErro(error.message); setSim(null); return; }
+    if (error) { setErro("Não foi possível simular esta montagem. Tente novamente."); setSim(null); return; }
     const j = data as Sim;
     if (!j?.ok) {
       setFaltaConfig(j?.erro === CHAVE_SEM_CONFIG);
@@ -145,7 +147,7 @@ export default function SimuladorPage() {
 
   const gerarOrcamento = async () => {
     if (!companyId || !montagemId || gerando) return;
-    const areaNum = Number((area || "0").replace(",", ".")) || 0;
+    const areaNum = parseNumBR(area) || 0;
     setGerando(true); setErro(null); setFaltaConfig(false);
     const { data, error } = await supabaseBrowser().rpc("fn_simulador_gerar_orcamento", {
       p_servico_id: montagemId, p_company_id: companyId, p_business_line_id: montagemSel?.business_line_id ?? null,
@@ -155,7 +157,7 @@ export default function SimuladorPage() {
     const j = data as { ok?: boolean; erro?: string } | null;
     if (error || !j?.ok) {
       setFaltaConfig(j?.erro === CHAVE_SEM_CONFIG);
-      setErro(error?.message ?? traduzErro(j?.erro, "Não foi possível gerar o orçamento."));
+      setErro(traduzErro(j?.erro, "Não foi possível gerar o orçamento. Tente novamente."));
       return;
     }
     router.push("/dashboard/orcamentos");
@@ -163,7 +165,7 @@ export default function SimuladorPage() {
 
   const salvarSimulacao = async () => {
     if (!companyId || !montagemId || salvando) return;
-    const areaNum = Number((area || "0").replace(",", ".")) || 0;
+    const areaNum = parseNumBR(area) || 0;
     setSalvando(true); setErro(null); setMsg(null);
     // Com editId: atualiza o MESMO registro (fn_simulador_editar); sem: cria um novo (fn_simulador_salvar).
     const { error } = editId
@@ -176,7 +178,7 @@ export default function SimuladorPage() {
           p_area: areaNum, p_nome: nomeSim.trim(), p_cliente_id: clienteId || null,
         });
     setSalvando(false);
-    if (error) { setErro(error.message); return; }
+    if (error) { setErro(editId ? "Não foi possível atualizar a simulação. Tente novamente." : "Não foi possível salvar a simulação. Tente novamente."); return; }
     setNomeSim(""); setMsg(editId ? "Simulação atualizada." : "Simulação salva."); setEditId(null); await carregarSalvas();
   };
 
@@ -193,7 +195,7 @@ export default function SimuladorPage() {
   const excluirSalva = async () => {
     if (!excluindo) return;
     const { error } = await supabaseBrowser().rpc("fn_simulador_excluir", { p_id: excluindo.id, p_motivo: motivo.trim() });
-    if (error) { setErro(error.message); return; }
+    if (error) { setErro("Não foi possível excluir a simulação. Tente novamente."); return; }
     setExcluindo(null); setMotivo(""); setMsg("Simulação excluída (fica registrada na auditoria)."); await carregarSalvas();
   };
 
@@ -396,7 +398,12 @@ export default function SimuladorPage() {
                 <Row l="Mão de obra" v={brl(preco?.venda_mo)} />
                 <Row l="Subtotal" v={brl(preco?.subtotal_m2)} strong />
                 <Row l="Comissão" v={brl(preco?.comissao)} />
-                <Row l={`Custo fixo${preco?.custo_fixo_origem ? ` (${preco.custo_fixo_origem})` : ""}`} v={brl(preco?.custo_fixo_m2)} />
+                <Row l={`Custo fixo${preco?.custo_fixo_em_uso?.metodo === "m2_digitado" ? " (R$/m² digitado)" : preco?.custo_fixo_em_uso?.metodo === "rateio" ? " (mensal ÷ produção)" : preco?.custo_fixo_em_uso?.metodo === "mensal_div_meta" ? " (mensal ÷ meta)" : ""}`} v={brl(preco?.custo_fixo_m2)} />
+                {preco?.custo_fixo_em_uso?.divisor != null && (
+                  <div className="-mt-1 text-right text-[10px] text-[#3D2314]/45">
+                    R$ {num(preco.custo_fixo_em_uso.numerador)} ÷ {num(preco.custo_fixo_em_uso.divisor)} {sim.unidade || "m²"} = {brl(preco?.custo_fixo_m2)}
+                  </div>
+                )}
                 <div className="my-1 border-t border-[#3D2314]/10" />
                 <Row l={`Total / ${sim.unidade || "m²"}`} v={brl(preco?.total_m2)} strong big />
                 <Row l="Margem" v={`${brl(preco?.margem_rs)} · ${num(preco?.margem_pct)}%`} />

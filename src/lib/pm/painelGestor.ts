@@ -4,18 +4,49 @@ import { concluido, hojeISO, legado, type JobPainel } from './painel'
 
 export const LIMITE_ALERTA = 0.8
 export interface HoraDia { user_id: string | null; data: string; horas: number | null }
-export interface Pessoa { id: string; nome: string }
+// id = identidade estável da pessoa na equipe (linha de agency_equipe); userId = login vinculado,
+// usado para casar com o apontamento (agency_timesheet.user_id). Membro sem login ainda aparece na
+// cobertura (como "sem apontamento") — sinaliza a falta de vínculo, sem listar gente de fora da agência.
+// jornadaHorasDia = horas/dia da pessoa (agency_equipe.jornada_horas_dia); base do % da jornada.
+export interface Pessoa { id: string; nome: string; userId?: string | null; jornadaHorasDia?: number | null }
 
 const num = (n: number | null | undefined) => (typeof n === 'number' && isFinite(n) ? n : 0)
 const aberto = (j: JobPainel, hoje: string) => !concluido(j) && !legado(j, hoje)
 
-export interface Cobertura { id: string; nome: string; horas: number; dias: number; semApontar: boolean }
-/** Horas e dias com apontamento por pessoa na janela [de, ate]; semApontar = nenhuma hora na janela. */
+/** Dias úteis (seg–sex) na janela [de, ate] inclusive; agência trabalha em dia de semana. */
+export function diasUteis(de: string, ate: string): number {
+  if (!de || !ate || de > ate) return 0
+  let n = 0
+  const d = new Date(`${de}T12:00:00`)
+  const fim = new Date(`${ate}T12:00:00`)
+  // teto de segurança: no máximo ~1 ano de janela, nunca laço infinito.
+  for (let i = 0; d <= fim && i < 400; i++) {
+    const dow = d.getDay()
+    if (dow >= 1 && dow <= 5) n++
+    d.setDate(d.getDate() + 1)
+  }
+  return n
+}
+
+// esperadoHoras/pctJornada = null quando não dá para calcular (sem jornada cadastrada ou janela sem
+// dia útil): a tela mostra só horas·dias, sem inventar um denominador. pctJornada pode passar de 100%.
+export interface Cobertura { id: string; nome: string; horas: number; dias: number; semApontar: boolean; esperadoHoras: number | null; pctJornada: number | null }
+/** Horas, dias e % da jornada (horas ÷ jornada×dias úteis) por pessoa na janela [de, ate]. */
 export function cobertura(pessoas: Pessoa[], horas: HoraDia[], de: string, ate: string): Cobertura[] {
+  const du = diasUteis(de, ate)
   return pessoas.map((p) => {
-    const mine = horas.filter((h) => h.user_id === p.id && h.data >= de && h.data <= ate && num(h.horas) > 0)
-    return { id: p.id, nome: p.nome, horas: Math.round(mine.reduce((s, h) => s + num(h.horas), 0) * 100) / 100, dias: new Set(mine.map((h) => h.data)).size, semApontar: mine.length === 0 }
-  }).sort((a, b) => Number(b.semApontar) - Number(a.semApontar) || a.horas - b.horas)
+    const alvo = p.userId ?? p.id
+    const mine = horas.filter((h) => !!h.user_id && h.user_id === alvo && h.data >= de && h.data <= ate && num(h.horas) > 0)
+    const h = Math.round(mine.reduce((s, x) => s + num(x.horas), 0) * 100) / 100
+    const jornada = num(p.jornadaHorasDia)
+    const esperadoHoras = jornada > 0 && du > 0 ? Math.round(jornada * du * 100) / 100 : null
+    const pctJornada = esperadoHoras && esperadoHoras > 0 ? Math.round((h / esperadoHoras) * 100) : null
+    return { id: p.id, nome: p.nome, horas: h, dias: new Set(mine.map((x) => x.data)).size, semApontar: mine.length === 0, esperadoHoras, pctJornada }
+  }).sort((a, b) =>
+    Number(b.semApontar) - Number(a.semApontar) ||
+    (a.pctJornada ?? Number.POSITIVE_INFINITY) - (b.pctJornada ?? Number.POSITIVE_INFINITY) ||
+    a.horas - b.horas,
+  )
 }
 
 /** Jobs em andamento (não concluídos, fora do legado) sem nenhuma hora realizada. */

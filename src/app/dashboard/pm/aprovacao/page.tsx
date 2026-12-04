@@ -1,17 +1,51 @@
 'use client'
 // APROVAÇÃO CLIENTE (P&M). Jobs em 'em_aprovacao' → aprovar (→publicado) ou reprovar (→em_producao).
-// Escopo por company_id (RD-45). Tema Espresso.
+// Escopo por company_id (RD-45).
+// RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto), ícones lucide (0 emoji),
+// confirmação do lote por modal (nada de window.confirm).
 import { useEffect, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import ProofingPeca from '@/components/pm/ProofingPeca'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
+import Link from 'next/link'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Image as ImageIcon } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const RED = '#7A1F1F'
+const ROTA = '/dashboard/pm/aprovacao'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+const DESTAQUE = 'var(--ps-destaque)'
+const VERDE = 'var(--ps-verde)'
+const VERMELHO = 'var(--ps-vermelho)'
+const AMARELO = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+// Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
+// job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
+type ItemConferencia = { rotulo: string; ok: boolean }
+const conferirJob = (j: Job): ItemConferencia[] => [
+  { rotulo: 'Cliente', ok: !!j.cliente_id },
+  { rotulo: 'Briefing', ok: !!j.briefing_id || !!(j.descricao && j.descricao.trim()) },
+  { rotulo: 'Valor', ok: Number(j.valor_job ?? 0) > 0 },
+  { rotulo: 'Prazo', ok: !!j.data_prazo },
+]
+// O que a Revisão por IA confere na peça antes de ir ao cliente (tela 131 · req 6ba6fc1f):
+// contra o kit da marca e o briefing, para devolver a lista do que corrigir e cortar rodadas de alteração.
+const CONFERE_IA: { Icone: typeof Palette; rotulo: string; detalhe: string }[] = [
+  { Icone: Palette, rotulo: 'Logo e cores', detalhe: 'usa o logo correto e as cores do kit da marca do cliente' },
+  { Icone: FileText, rotulo: 'Tipografia e texto obrigatório', detalhe: 'fontes do kit e os textos que não podem faltar (CNPJ, aviso legal, @ do perfil)' },
+  { Icone: SpellCheck, rotulo: 'Ortografia', detalhe: 'erros de digitação e concordância no texto da peça' },
+  { Icone: Tag, rotulo: 'Preço e condição', detalhe: 'preço, desconto e condição batem com o que foi aprovado no briefing' },
+  { Icone: ImageIcon, rotulo: 'Uso de imagem', detalhe: 'direito de uso da imagem e enquadramento conforme o briefing' },
+  { Icone: ShieldCheck, rotulo: 'Dados pessoais (LGPD)', detalhe: 'nenhum dado pessoal indevido aparece na peça' },
+]
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 
 export default function AprovacaoPage() {
@@ -22,9 +56,32 @@ export default function AprovacaoPage() {
   // Busca + paginação (RD-98 usabilidade): fila de aprovação pode encher (ex.: import em lote) e virar parede de linhas
   // iguais; a busca filtra por título/número/cliente e o "mostrar mais" rende a lista de PAGINA em PAGINA.
   const [busca, setBusca] = useState(''); const [mostrar, setMostrar] = useState(PAGINA)
+  // Link de aprovação do CLIENTE (por job): guarda o link gerado por id para exibir/copiar inline (fallback se o
+  // clipboard do navegador estiver bloqueado). A aprovação interna segue como registro de OK recebido por fora.
+  const [links, setLinks] = useState<Record<string, string>>({})
+  // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
+  // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
+  const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
   // Seleção para decidir VÁRIOS jobs de uma vez (RD-99): quem recebe o OK de um lote inteiro do cliente não precisa
   // clicar job a job. A seleção é por id; "selecionar todos" marca só os VISÍVEIS (respeita busca + paginação).
   const [sel, setSel] = useState<Set<string>>(new Set())
+  // Confirmação do lote por MODAL (RD-106: sem window.confirm). Guarda a decisão a confirmar.
+  const [confirmLote, setConfirmLote] = useState<'aprovar' | 'reprovar' | null>(null)
+  // Proofing (tela 11 · req 7d2ff506): abre a revisão da peça do job (anotação no ponto da arte, v1 × v2, trava
+  // após aprovar). Front-only sobre as RPCs da #7293; o job desta fila está em_aprovacao (nunca aprovado), por isso
+  // entra destravado.
+  const [proofing, setProofing] = useState<Job | null>(null)
+  // Revisão por IA (tela 131 · req 6ba6fc1f): a IA confere a peça contra o kit da marca e o briefing. Estado honesto
+  // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
+  // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
+  const [iaJob, setIaJob] = useState<Job | null>(null)
+  // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
+  // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
+  // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
+  const [maisAberto, setMaisAberto] = useState<Set<string>>(new Set())
+  const toggleMais = (id: string) => setMaisAberto((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const [iaConectado, setIaConectado] = useState(false)
+  const [iaConta, setIaConta] = useState<string | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -35,7 +92,7 @@ export default function AprovacaoPage() {
     // sempre aparece. RD-45: a RLS por empresa segue valendo nas duas consultas.
     const j = await supabase.from('agency_jobs')
       // RD-98 p4: não lista job com exclusão rastreável (excluido_em) — só os efetivamente em aprovação.
-      .select('id, titulo, numero, valor_job, cliente_id, data_prazo')
+      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, briefing_id, descricao')
       .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null).order('data_prazo')
     const jobsData = (j.data ?? []) as Job[]
     const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
@@ -44,6 +101,13 @@ export default function AprovacaoPage() {
       const { data: cl } = await supabase.from('agency_clientes').select('id, nome, nome_fantasia').eq('company_id', empresa).in('id', ids)
       clientesData = (cl ?? []) as Cli[]
     }
+    // Estado honesto do conector de Revisão por IA (RD-42): leitura pura; se a RPC não responder, fica "não conectado".
+    try {
+      const wi = await supabase.rpc('fn_agency_integracao_listar', { p_company_id: empresa })
+      const linhas = (wi.data ?? []) as Array<{ provedor: string; conta_ref: string | null; status: string }>
+      const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
+      setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
+    } catch { setIaConectado(false); setIaConta(null) }
     setJobs(jobsData); setClientes(clientesData); setSel(new Set()); setMostrar(PAGINA); setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,20 +122,81 @@ export default function AprovacaoPage() {
 
   async function decidir(j: Job, aprovar: boolean) {
     setBusy(true)
-    await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
+    const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    // CEO 01/12: o aviso diz POR QUE não deu — nunca marcar "aprovado" quando o banco recusou.
+    if (error || !r?.ok) {
+      setToast(error
+        ? erroAmigavel(error, 'Não foi possível atualizar o job. Tente de novo.')
+        : codigoAmigavel(r?.erro, 'Não foi possível atualizar o job. Tente de novo.'))
+      return
+    }
+    setToast(aprovar ? 'Job APROVADO · publicado.' : 'Job devolvido pra produção.'); void carregar()
+  }
+
+  // Gera (ou reaproveita) o link público de aprovação do job. O cliente abre sem login, aprova ou pede ajustes; a
+  // aprovação volta aqui como "aprovado pelo cliente" (origem=cliente) e publica o job. Reaproveita o link já em tela.
+  async function obterLink(j: Job): Promise<string | null> {
+    if (links[j.id]) return links[j.id]
+    const { data, error } = await supabase.rpc('fn_pm_job_gerar_link_aprovacao', { p_job_id: j.id })
+    const r = data as { ok?: boolean; token?: string; erro?: string } | null
+    if (error || !r?.ok || !r.token) return null
+    const url = `${window.location.origin}/p/aprovacao/${r.token}`
+    setLinks((m) => ({ ...m, [j.id]: url }))
+    return url
+  }
+  async function gerarLink(j: Job) {
+    setBusy(true); const url = await obterLink(j); setBusy(false)
+    if (!url) { setToast('Não foi possível gerar o link. Tente de novo.'); return }
+    try { await navigator.clipboard.writeText(url); setToast('Link copiado! Envie ao cliente.') }
+    catch { setToast('Link gerado — copie abaixo e envie ao cliente.') }
+  }
+
+  // Monta e abre o lembrete pronto do cliente (gera o link se ainda não houver). O texto leva o job e o link de
+  // aprovação; o gestor copia para o WhatsApp ou abre no e-mail. Não dispara nada — o envio é manual.
+  const textoLembrete = (j: Job, url: string) =>
+    `Olá! Passando para lembrar da aprovação do job "${j.titulo}". Quando puder, é só abrir o link, conferir e aprovar — ou pedir ajustes: ${url}`
+  async function lembrar(j: Job) {
+    setBusy(true); const url = await obterLink(j); setBusy(false)
+    if (!url) { setToast('Não foi possível preparar o lembrete. Gere o link do cliente e tente de novo.'); return }
+    setLembretes((m) => ({ ...m, [j.id]: true }))
+  }
+  async function copiarLembrete(texto: string) {
+    try { await navigator.clipboard.writeText(texto); setToast('Lembrete copiado! Cole no WhatsApp ou no e-mail do cliente.') }
+    catch { setToast('Não foi possível copiar — selecione o texto do lembrete e copie manualmente.') }
   }
 
   async function decidirLote(aprovar: boolean) {
     const alvo = jobs.filter((j) => sel.has(j.id))
+    setConfirmLote(null)
     if (!alvo.length) return
-    if (!window.confirm(`${aprovar ? 'Aprovar' : 'Reprovar'} ${alvo.length} job(s) selecionado(s)? ${aprovar ? 'Aprovar publica cada um.' : 'Reprovar devolve cada um pra produção.'}`)) return
     setBusy(true)
-    for (const j of alvo) await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
-    setBusy(false); setToast(`${alvo.length} job(s) ${aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'}.`); void carregar()
+    let ok = 0
+    let motivo: string | null = null
+    for (const j of alvo) {
+      const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: j.id, p_status: aprovar ? 'publicado' : 'em_producao' })
+      const r = data as { ok?: boolean; erro?: string } | null
+      if (error || !r?.ok) {
+        if (!motivo) motivo = error ? erroAmigavel(error, 'um job não pôde ser atualizado') : codigoAmigavel(r?.erro, 'um job não pôde ser atualizado')
+      } else ok++
+    }
+    setBusy(false)
+    // CEO 01/12: relata honestamente quantos entraram e o motivo do que falhou — nunca "todos aprovados" quando não foram.
+    const feito = aprovar ? 'aprovados · publicados' : 'devolvidos pra produção'
+    if (ok === alvo.length) setToast(`${alvo.length} job(s) ${feito}.`)
+    else if (ok === 0) setToast(motivo ?? 'Não foi possível atualizar os jobs. Tente de novo.')
+    else setToast(`${ok} de ${alvo.length} job(s) ${feito}. O restante não entrou: ${motivo}`)
+    void carregar()
   }
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Aprovação do cliente" ajudaChave="pm.aprovacao.tela" subtitulo="P&M · Produção">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver os jobs aguardando aprovação." />
+      </PaginaPremium>
+    )
+  }
 
   const termo = busca.trim().toLowerCase()
   const filtrados = termo
@@ -82,87 +207,215 @@ export default function AprovacaoPage() {
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const todosVisiveisSel = visiveis.length > 0 && visiveis.every((j) => sel.has(j.id))
   const toggleTodos = () => setSel((s) => { const n = new Set(s); if (todosVisiveisSel) visiveis.forEach((j) => n.delete(j.id)); else visiveis.forEach((j) => n.add(j.id)); return n })
+  const nLote = jobs.filter((j) => sel.has(j.id)).length
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 900, margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🏭 P&amp;M · Produção</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Aprovação do cliente<AjudaCampo chave="pm.aprovacao.tela" rota="/dashboard/pm/aprovacao" /></h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Jobs em conferência aguardando o OK. Aprovar publica; reprovar volta pra produção.</p>
-        </header>
-
-        {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : jobs.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nada aguardando aprovação.</div>
-          : (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220 }}>
-                  <input value={busca} onChange={(e) => { setBusca(e.target.value); setMostrar(PAGINA) }} placeholder="Buscar por título, número ou cliente…" style={inpBusca} data-testid="aprovacao-busca" />
-                  <AjudaCampo chave="pm.aprovacao.busca" rota="/dashboard/pm/aprovacao" />
-                </div>
-                <span style={{ fontSize: 12, color: TEXTM }} data-testid="aprovacao-contagem">
-                  {termo ? `${filtrados.length} de ${jobs.length}` : `${jobs.length} aguardando`}
+    <PaginaPremium
+      titulo="Aprovação do cliente"
+      ajudaChave="pm.aprovacao.tela"
+      subtitulo="Jobs aguardando aprovação. Envie o link de aprovação para o cliente aprovar pelo celular — ou registre o OK recebido por fora: Aprovar publica; Reprovar volta pra produção."
+    >
+      {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
+        : jobs.length === 0 ? <EstadoVazio titulo="Nada aguardando aprovação" descricao="Quando um job for enviado para aprovação, ele aparece aqui para você aprovar (publica) ou reprovar (volta pra produção)." />
+        : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
+                <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
+                  <Search size={16} strokeWidth={1.75} aria-hidden style={{ position: 'absolute', left: 10, color: TEXTM }} />
+                  <input value={busca} onChange={(e) => { setBusca(e.target.value); setMostrar(PAGINA) }} placeholder="Buscar por título, número ou cliente…" style={{ ...inpBusca, paddingLeft: 32 }} data-testid="aprovacao-busca" />
                 </span>
+                <AjudaCampo chave="pm.aprovacao.busca" rota={ROTA} />
               </div>
-              {filtrados.length === 0
-                ? <div style={{ padding: 32, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }} data-testid="aprovacao-sem-resultado">Nenhum job com “{busca.trim()}”.</div>
-                : (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: TEXTM, cursor: 'pointer' }}>
-                        <input type="checkbox" checked={todosVisiveisSel} onChange={toggleTodos} style={{ width: 16, height: 16, accentColor: ESPRESSO }} data-testid="aprovacao-sel-todos" />
-                        Selecionar todos os visíveis
-                        <AjudaCampo chave="pm.aprovacao.selecionar" rota="/dashboard/pm/aprovacao" />
-                      </label>
-                      {sel.size > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }} data-testid="aprovacao-barra-lote">
-                          <span style={{ fontSize: 12, color: ESPRESSO, fontWeight: 700 }}>{sel.size} selecionado{sel.size > 1 ? 's' : ''}</span>
-                          <button disabled={busy} onClick={() => decidirLote(true)} style={btnOk} data-testid="aprovacao-lote-aprovar">✓ Aprovar selecionados</button>
-                          <button disabled={busy} onClick={() => decidirLote(false)} style={btnNo} data-testid="aprovacao-lote-reprovar">↩ Reprovar selecionados</button>
-                          <button onClick={() => setSel(new Set())} style={btnLimpar}>Limpar</button>
-                          <AjudaCampo chave="pm.aprovacao.acao_lote" rota="/dashboard/pm/aprovacao" />
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }} data-testid="aprovacao-contagem">
+                {termo ? `${filtrados.length} de ${jobs.length}` : `${jobs.length} aguardando`}
+              </span>
+            </div>
+            {filtrados.length === 0
+              ? <div data-testid="aprovacao-sem-resultado"><EstadoVazio titulo={`Nenhum job com “${busca.trim()}”`} descricao="Ajuste a busca por título, número ou cliente." /></div>
+              : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: TEXTM, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={todosVisiveisSel} onChange={toggleTodos} style={{ width: 16, height: 16, accentColor: 'var(--ps-estrutura)' }} data-testid="aprovacao-sel-todos" />
+                      Selecionar todos os visíveis
+                      <AjudaCampo chave="pm.aprovacao.selecionar" rota={ROTA} />
+                    </label>
+                    {sel.size > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', marginLeft: 'auto', flexWrap: 'wrap' }} data-testid="aprovacao-barra-lote">
+                        <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTO, fontWeight: 700 }}>{sel.size} selecionado{sel.size > 1 ? 's' : ''}</span>
+                        <button disabled={busy} onClick={() => setConfirmLote('aprovar')} style={btnOk} data-testid="aprovacao-lote-aprovar"><Check size={15} strokeWidth={2} aria-hidden /> Aprovar selecionados</button>
+                        <button disabled={busy} onClick={() => setConfirmLote('reprovar')} style={btnNo} data-testid="aprovacao-lote-reprovar"><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar selecionados</button>
+                        <button onClick={() => setSel(new Set())} style={btnLimpar}>Limpar</button>
+                        <AjudaCampo chave="pm.aprovacao.acao_lote" rota={ROTA} />
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
+                    {visiveis.map((j) => (
+                      <div key={j.id} style={{ background: SUPERF, border: `1px solid ${sel.has(j.id) ? DESTAQUE : BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', display: 'flex', gap: 'var(--ps-space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <div data-ajuda="pm.aprovacao.selecionar" style={{ display: 'flex', alignItems: 'center' }}>
+                          <input type="checkbox" checked={sel.has(j.id)} onChange={() => toggle(j.id)} style={{ width: 16, height: 16, accentColor: 'var(--ps-estrutura)' }} aria-label={`Selecionar ${j.titulo}`} data-testid={`aprovacao-sel-${j.id}`} />
                         </div>
-                      )}
-                    </div>
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {visiveis.map((j) => (
-                        <div key={j.id} style={{ background: '#fff', border: `1px solid ${sel.has(j.id) ? DOURADO : BORDA}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                          <div data-ajuda="pm.aprovacao.selecionar" style={{ display: 'flex', alignItems: 'center' }}>
-                            <input type="checkbox" checked={sel.has(j.id)} onChange={() => toggle(j.id)} style={{ width: 16, height: 16, accentColor: ESPRESSO }} aria-label={`Selecionar ${j.titulo}`} data-testid={`aprovacao-sel-${j.id}`} />
-                          </div>
-                          <div style={{ flex: 1, minWidth: 160 }}>
-                            <div style={{ fontWeight: 700 }}>{j.titulo}</div>
-                            <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center' }}>
-                            <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}>✓ Aprovar</button>
-                            <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota="/dashboard/pm/aprovacao" />
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center' }}>
-                            <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}>↩ Reprovar</button>
-                            <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota="/dashboard/pm/aprovacao" />
-                          </div>
+                        <div style={{ flex: 1, minWidth: 160 }}>
+                          <div style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
                         </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              {restantes > 0 && (
-                <div style={{ textAlign: 'center', marginTop: 12 }}>
-                  <button onClick={() => setMostrar((m) => m + PAGINA)} style={btnMais} data-testid="aprovacao-mais">Mostrar mais ({restantes} restante{restantes > 1 ? 's' : ''})</button>
-                </div>
+                        <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-conferencia-${j.id}`}>
+                          <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>
+                            Conferência antes do cliente
+                            <AjudaCampo chave="pm.aprovacao.conferencia" rota={ROTA} />
+                          </span>
+                          {conferirJob(j).map((it) => (
+                            <span key={it.rotulo} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: it.ok ? VERDE : AMARELO, fontWeight: 600 }}>
+                              {it.ok ? <CheckCircle2 size={14} strokeWidth={2} aria-hidden /> : <AlertTriangle size={14} strokeWidth={2} aria-hidden />}
+                              {it.rotulo}: {it.ok ? 'ok' : 'falta'}
+                            </span>
+                          ))}
+                        </div>
+                        {/* F12: ações principais sempre à vista (também no celular) */}
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button disabled={busy} onClick={() => gerarLink(j)} style={btnLink} data-testid={`aprovacao-link-${j.id}`}><Link2 size={15} strokeWidth={2} aria-hidden /> Link do cliente</button>
+                          <AjudaCampo chave="pm.aprovacao.link_cliente" rota={ROTA} />
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <button disabled={busy} onClick={() => decidir(j, true)} style={btnOk}><Check size={15} strokeWidth={2} aria-hidden /> Aprovar</button>
+                          <AjudaCampo chave="pm.aprovacao.acao_aprovar" rota={ROTA} />
+                        </div>
+                        {/* F12: "Mais" só no celular revela as demais ações (no desktop seguem todas visíveis) */}
+                        <button type="button" onClick={() => toggleMais(j.id)} className="sm:hidden" style={btnLembrar} data-testid={`aprovacao-mais-${j.id}`} aria-expanded={maisAberto.has(j.id)}>
+                          {maisAberto.has(j.id) ? 'Menos' : 'Mais'}
+                        </button>
+                        <div className={`${maisAberto.has(j.id) ? 'flex' : 'hidden'} sm:flex`} style={{ alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-acoes-mais-${j.id}`}>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button disabled={busy} onClick={() => void lembrar(j)} style={btnLembrar} data-testid={`aprovacao-lembrar-${j.id}`}><BellRing size={15} strokeWidth={2} aria-hidden /> Lembrar cliente</button>
+                            <AjudaCampo chave="pm.aprovacao.lembrar" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                            <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar</button>
+                            <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota={ROTA} />
+                          </span>
+                        </div>
+                        {links[j.id] && (
+                          <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-xs)', color: TEXTO, wordBreak: 'break-all' }}>
+                            Link do cliente: <a href={links[j.id]} target="_blank" rel="noreferrer" style={{ color: DESTAQUE, fontWeight: 600 }}>{links[j.id]}</a>
+                          </div>
+                        )}
+                        {lembretes[j.id] && links[j.id] && (
+                          <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid={`aprovacao-lembrete-${j.id}`}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Lembrete pronto para o cliente</div>
+                            <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{textoLembrete(j, links[j.id])}</div>
+                            <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                              <button onClick={() => void copiarLembrete(textoLembrete(j, links[j.id]))} style={btnLink} data-testid={`aprovacao-lembrete-copiar-${j.id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar lembrete</button>
+                              {/* Abrir no WhatsApp: wa.me text-share oficial (sem número) abre o WhatsApp com o lembrete pronto
+                                  e o gestor escolhe o contato do cliente — "copiar ou abrir" sem copiar/colar à mão (fatia c). */}
+                              <a href={`https://wa.me/?text=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-whatsapp-${j.id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
+                              <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
+                              <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
-            </>
-          )}
-      </div>
+            {restantes > 0 && (
+              <div style={{ textAlign: 'center', marginTop: 'var(--ps-space-3)' }}>
+                <button onClick={() => setMostrar((m) => m + PAGINA)} style={btnMais} data-testid="aprovacao-mais">Mostrar mais ({restantes} restante{restantes > 1 ? 's' : ''})</button>
+              </div>
+            )}
+          </>
+        )}
+
+      {confirmLote && (
+        <div role="dialog" aria-modal="true" aria-label="Confirmar decisão em lote" style={overlay} onClick={() => setConfirmLote(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>{confirmLote === 'aprovar' ? 'Aprovar' : 'Reprovar'} {nLote} job{nLote > 1 ? 's' : ''}?</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>
+              {confirmLote === 'aprovar' ? 'Aprovar publica cada um dos jobs selecionados.' : 'Reprovar devolve cada um dos jobs selecionados pra produção.'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+              <button onClick={() => setConfirmLote(null)} style={btnLimpar}>Cancelar</button>
+              <button onClick={() => void decidirLote(confirmLote === 'aprovar')} style={confirmLote === 'aprovar' ? btnOk : btnNo}>
+                {confirmLote === 'aprovar' ? <Check size={15} strokeWidth={2} aria-hidden /> : <Undo2 size={15} strokeWidth={2} aria-hidden />} Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {proofing && (
+        <ProofingPeca
+          jobId={proofing.id}
+          jobTitulo={proofing.titulo}
+          aprovadoCliente={false}
+          onClose={() => setProofing(null)}
+          onToast={(m) => setToast(m)}
+        />
+      )}
+      {iaJob && (
+        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={() => setIaJob(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()} data-testid="aprovacao-ia-painel">
+            <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>
+              <Sparkles size={18} strokeWidth={1.75} aria-hidden /> Revisão por IA
+            </h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>
+              Peça: <strong style={{ color: TEXTO }}>{iaJob.titulo}</strong>
+            </p>
+            {/* O que a IA confere contra o kit da marca e o briefing: deixa claro o valor antes mesmo de conectar. */}
+            <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4, fontWeight: 700, margin: 'var(--ps-space-3) 0 0' }}>O que a IA confere na peça</p>
+            <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }}>
+              {CONFERE_IA.map(({ Icone, rotulo, detalhe }) => (
+                <li key={rotulo} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                  <Icone size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE, flexShrink: 0, marginTop: 2 }} />
+                  <span><strong>{rotulo}</strong> — {detalhe}.</span>
+                </li>
+              ))}
+            </ul>
+            {iaConectado ? (
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
+                IA de revisão conectada{iaConta ? <> (<strong>{iaConta}</strong>)</> : null}. A revisão automática desta peça entra em etapa própria.
+              </p>
+            ) : (
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: 'var(--ps-space-3) 0 0', lineHeight: 1.5 }}>
+                A revisão automática por IA ainda não está ligada. Conecte a IA de revisão do cliente nas Integrações
+                (a credencial é do próprio cliente, guardada com segurança — RD-42) para que ela confira cada peça antes
+                de você mandar para aprovação.
+              </p>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)', flexWrap: 'wrap' }}>
+              <button onClick={() => setIaJob(null)} style={btnLimpar}>Fechar</button>
+              {!iaConectado && (
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <Link href="/dashboard/pm/integracoes" style={btnLink} data-testid="aprovacao-ia-conectar">
+                    <Plug size={15} strokeWidth={2} aria-hidden /> Conectar IA de revisão
+                  </Link>
+                  <AjudaCampo chave="pm.aprovacao.ia_conectar" rota={ROTA} />
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
-const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnNo: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, cursor: 'pointer', minHeight: 42 }
-const btnLimpar: CSSProperties = { border: `1px solid ${BORDA}`, color: TEXTM, background: '#fff', borderRadius: 8, padding: '8px 12px', fontSize: 12, cursor: 'pointer', minHeight: 42 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
-const inpBusca: CSSProperties = { flex: 1, minWidth: 0, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 12px', fontSize: 13, color: ESPRESSO, background: '#fff', minHeight: 42 }
-const btnMais: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '8px 16px', fontSize: 13, cursor: 'pointer', minHeight: 42 }
+const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE }
+const btnNo: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, fontWeight: 600 }
+const btnLink: CSSProperties = { ...botaoBase, border: `1px solid ${DESTAQUE}`, color: DESTAQUE }
+const btnLembrar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600 }
+const btnLimpar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTM, fontWeight: 600, fontSize: 'var(--ps-fs-xs)', padding: '8px 12px' }
+const btnMais: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600, padding: '8px 16px' }
+const inpBusca: CSSProperties = { flex: 1, minWidth: 0, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '8px 12px', fontSize: 'var(--ps-fs-sm)', color: TEXTO, background: SUPERF, minHeight: 42 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }

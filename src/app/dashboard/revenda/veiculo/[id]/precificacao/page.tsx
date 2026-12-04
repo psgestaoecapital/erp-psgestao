@@ -7,6 +7,13 @@
 import { useCallback, useEffect, useMemo, useState, Suspense } from 'react'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { parseNumBR } from '@/lib/num'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+
+// RD-95: a rota da ajuda colapsa o segmento dinâmico [id] (mesma convenção do irmão /veiculo/custos).
+const ROTA_AJUDA = '/dashboard/revenda/veiculo/precificacao'
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
@@ -15,7 +22,8 @@ const C = {
 }
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const brDate = (d?: string | null) => d ? String(d).slice(0, 10).split('-').reverse().join('/') : ''
-const numOrNull = (s: string): number | null => { const n = Number(String(s).replace(',', '.')); return s.trim() !== '' && Number.isFinite(n) ? n : null }
+// aceita decimal BR com milhar via fonte única parseNumBR (RD-52, src/lib/num.ts)
+const numOrNull = (s: string): number | null => parseNumBR(s)
 
 type Encargo = { pct: number | null; valor: number | null; configurado: boolean; fonte?: string | null; base?: string | null; rotulo?: string | null; na_precificacao?: boolean; status?: string | null }
 type Precif = {
@@ -77,7 +85,7 @@ function Inner() {
     const r = pr as Precif | null
     if (r?.ok) {
       setP(r)
-      if (r.preco_venda != null) setPrecoVenda(String(r.preco_venda))
+      if (r.preco_venda != null) setPrecoVenda(numeroParaMoeda(r.preco_venda))
       if (r.margem_alvo_pct != null) setMargem(String(r.margem_alvo_pct))
     }
     if (comp) {
@@ -100,7 +108,7 @@ function Inner() {
   // fonte única — encargos e margem incidem sobre o PREÇO. O piso vem do servidor (piso_sem_margem).
   const sim = useMemo(() => {
     if (!p?.custo) return null
-    const pv = numOrNull(precoVenda)
+    const pv = moedaParaNumero(precoVenda)
     const mg = numOrNull(margem) ?? 0
     const imp = p.encargos?.impostos.pct ?? 0
     const com = p.encargos?.comissao.pct ?? 0
@@ -120,7 +128,7 @@ function Inner() {
   }, [p, precoVenda, margem])
 
   async function salvar() {
-    const pv = numOrNull(precoVenda)
+    const pv = moedaParaNumero(precoVenda)
     if (pv == null || pv <= 0) { setErro('Informe o preço de venda (maior que zero).'); return }
     setSalvando(true); setErro(null)
     const { data } = await supabase.rpc('fn_veic_precificacao_salvar', { p_veiculo_id: veiculoId, p_dados: { preco_venda: String(pv), margem_alvo_pct: consignado ? null : (margem || null), observacao: obs || null }, p_user: await userId() })
@@ -163,10 +171,12 @@ function Inner() {
       <Bloco titulo="Valor de venda">
         <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>Carro consignado: não tem custo de aquisição nem preço mínimo — defina só por quanto ele sai.</div>
         <label style={{ display: 'block', fontSize: 12, color: C.espM }}>Valor de venda
-          <input value={precoVenda} onChange={(e) => setPrecoVenda(e.target.value)} inputMode="decimal" placeholder="R$ 0,00"
+          <CampoMoeda value={precoVenda} onChange={setPrecoVenda} placeholder="R$ 0,00" testId="precif-valor-consignado"
             style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 12, fontSize: 18, border: `1px solid ${C.border}`, borderRadius: 10, color: C.esp }} />
         </label>
-        <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="observação (opcional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 12, padding: 10, fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp }} />
+        <label style={{ display: 'block', marginTop: 12 }}><span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, color: C.espM }}>Observação (opcional)<AjudaCampo chave="revenda.veiculo.precificacao.observacao" rota={ROTA_AJUDA} /></span>
+          <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="observação (opcional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 10, fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp }} />
+        </label>
         <button disabled={salvando} onClick={() => void salvar()} style={{ marginTop: 12, background: salvando ? C.espL : C.gold, color: '#fff', border: 'none', borderRadius: 10, padding: '12px 22px', fontSize: 15, fontWeight: 700, cursor: salvando ? 'wait' : 'pointer' }}>{salvando ? 'Salvando…' : 'SALVAR VALOR DE VENDA'}</button>
         {p.precificado_em && <span style={{ fontSize: 11.5, color: C.espL, marginLeft: 10 }}>definido em {brDate(p.precificado_em)}</span>}
       </Bloco>
@@ -222,10 +232,10 @@ function Inner() {
       <Bloco titulo="Quero vender por">
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label style={{ fontSize: 12, color: C.espM, flex: 1 }}>Preço de venda
-            <input value={precoVenda} onChange={(e) => setPrecoVenda(e.target.value)} inputMode="decimal" placeholder="R$ 0,00"
+            <CampoMoeda value={precoVenda} onChange={setPrecoVenda} placeholder="R$ 0,00" testId="precif-preco-venda"
               style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 12, fontSize: 18, border: `1px solid ${sim?.abaixoPiso ? C.red : C.border}`, borderRadius: 10, color: sim?.abaixoPiso ? C.red : C.esp }} />
           </label>
-          <label style={{ fontSize: 12, color: C.espM, width: 110 }}>Margem
+          <label style={{ fontSize: 12, color: C.espM, width: 110 }}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Margem<AjudaCampo chave="revenda.veiculo.precificacao.margem" rota={ROTA_AJUDA} /></span>
             <input value={margem} onChange={(e) => setMargem(e.target.value)} inputMode="decimal" placeholder="%"
               style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 12, fontSize: 16, border: `1px solid ${C.border}`, borderRadius: 10, color: C.esp }} />
           </label>
@@ -240,7 +250,9 @@ function Inner() {
           <div><div style={{ fontSize: 10.5, textTransform: 'uppercase', color: C.gold }}>Teto de compra</div><div style={{ fontSize: 18, fontWeight: 700, color: C.esp }}>{sim?.teto != null ? brl(sim.teto) : '—'}</div></div>
         </div>
         <div style={{ fontSize: 11, color: C.espL, marginTop: 6 }}>Para vender pelo preço acima com essa margem, você pode pagar até o teto na aquisição.</div>
-        <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="observação (opcional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 12, padding: 10, fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp }} />
+        <label style={{ display: 'block', marginTop: 12 }}><span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, color: C.espM }}>Observação (opcional)<AjudaCampo chave="revenda.veiculo.precificacao.observacao" rota={ROTA_AJUDA} /></span>
+          <input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="observação (opcional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: 10, fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 8, color: C.esp }} />
+        </label>
         <button disabled={salvando} onClick={() => void salvar()} style={{ marginTop: 12, background: salvando ? C.espL : C.gold, color: '#fff', border: 'none', borderRadius: 10, padding: '12px 22px', fontSize: 15, fontWeight: 700, cursor: salvando ? 'wait' : 'pointer' }}>{salvando ? 'Salvando…' : 'SALVAR PREÇO'}</button>
         {p.precificado_em && <span style={{ fontSize: 11.5, color: C.espL, marginLeft: 10 }}>precificado em {brDate(p.precificado_em)}</span>}
       </Bloco>

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { selecionarTodas } from '@/lib/selecionarTodas'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import MarcarPagoModal from './MarcarPagoModal'
 import MarcarPagoLoteModal from './MarcarPagoLoteModal'
 import EmitirNFSeButton from './EmitirNFSeButton'
@@ -12,6 +13,9 @@ import GerarBoletoButton from './GerarBoletoButton'
 import BoletoActions, { type ClienteContato, type BoletoEstado } from './BoletoActions'
 
 const SEM_CONTA = '— sem conta informada —' // 3b: chip de filtro p/ lançamentos sem conta bancária
+// #9991 · opção "Sem categoria" no filtro de categoria: leva o usuário direto aos títulos ainda
+// não classificados (os que distorcem o DRE). Sentinela que não colide com nenhum código de conta.
+const SEM_CATEGORIA = '— sem categoria —'
 import ConciliarTituloModal from './ConciliarTituloModal'
 // #71 · Editar abre a MESMA tela da inclusão (NovaDespesaForm/NovaReceitaForm em modo edição)
 import NovaDespesaModal from './NovaDespesaModal'
@@ -60,6 +64,7 @@ type Resultado = {
   parcela: string | null
   observacoes: string | null
   documento: string | null   // RD-41 · CPF/CNPJ do cliente/fornecedor (do cadastro) p/ busca
+  antecipado?: boolean   // SPEC receita antecipada (só receber): recebível antecipado no banco (selo + filtro)
 }
 
 type KpiBlock = { valor: number; qtd: number }
@@ -75,6 +80,7 @@ type Resposta = {
     pagos: KpiBlock
     total: number
   }
+  total_rows?: number   // total de linhas do período (pré-LIMIT 5000) — p/ o card Total e aviso de truncagem
   resultados: Resultado[]
 }
 
@@ -115,8 +121,8 @@ const MESES = [
 
 const CORES_SITUACAO: Record<Situacao, string> = {
   vencido: '#DC2626',
-  hoje: '#C8941A',
-  a_vencer: '#3D2314',
+  hoje: 'var(--ps-destaque,#C8941A)',
+  a_vencer: 'var(--ps-estrutura,#3D2314)',
   pago: '#16A34A',
   conciliado: '#0D9488',
   agendado: '#2F5AA8',
@@ -128,6 +134,166 @@ type PeriodoChoice = 'mes_atual' | 'mes_passado' | 'ano_atual' | 'personalizado'
 interface Props {
   companyId: string
   tipo: Tipo
+}
+
+// RD-98 (critério e) · o usuário NUNCA vê o erro cru do banco/rede. O detalhe técnico vai só
+// para o console (diagnóstico do dev); a tela mostra uma frase em linguagem do usuário, com o
+// que fazer. `acao` entra na frase no infinitivo (ex.: 'excluir' -> "Não foi possível excluir…").
+function erroAmigavel(err: unknown, acao: string): string {
+  if (err) { try { console.error(`[financeiro] falha ao ${acao}:`, err) } catch { /* console indisponível */ } }
+  return `Não foi possível ${acao} agora. Tente de novo em instantes; se continuar, fale com o suporte.`
+}
+
+// Gap /dashboard/financeiro/pagar (critério e · auditor 11/11): sem alert() nativo. Aviso em linguagem do
+// usuário, DENTRO da tela e visível no celular (390px). Erro = card central com fundo escurecido e botão
+// "Entendi" (confirmação explícita; RD-58: aviso de ação de dinheiro nunca pode "passar batido" num toast de
+// canto); sucesso/info = faixa no topo que some sozinha. Cores do design system PS (psgc-tokens). Nunca vaza
+// erro cru do banco — o texto já chega amigável de erroAmigavel()/contrato {erro,orientacao}.
+type AvisoTipo = 'erro' | 'sucesso' | 'info'
+
+// #6732 item 3 · bancos cujo conector já envia a baixa/cancelamento do boleto pela API
+// (mesma lista do BoletoActions: /api/banco/<provider>/cancelar-boleto, #5404). Os demais
+// só avisam para cancelar no internet banking.
+const PROVIDERS_CANCELA_API = new Set<string>(['sicoob', 'bb'])
+type AvisoEstado = { tipo: AvisoTipo; texto: string } | null
+
+function AvisoBox({ aviso, onFechar }: { aviso: AvisoEstado; onFechar: () => void }) {
+  useEffect(() => {
+    if (!aviso || aviso.tipo === 'erro') return
+    const t = setTimeout(onFechar, 6000)
+    return () => clearTimeout(t)
+  }, [aviso, onFechar])
+  if (!aviso) return null
+
+  if (aviso.tipo === 'erro') {
+    return (
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        onClick={onFechar}
+        style={{
+          position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(42,26,14,0.45)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+        }}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: '#FFFFFF', borderRadius: 12, maxWidth: 440, width: '100%',
+            boxShadow: '0 12px 40px rgba(42,26,14,0.3)', borderTop: '4px solid #C44536', padding: '20px 22px',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <span aria-hidden="true" style={{ fontSize: 22, lineHeight: '24px' }}>⚠️</span>
+            <div style={{ whiteSpace: 'pre-line', color: 'var(--ps-estrutura,#3D2314)', fontSize: 14, lineHeight: 1.5, flex: 1 }}>
+              {aviso.texto}
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 18 }}>
+            <button
+              type="button"
+              autoFocus
+              onClick={onFechar}
+              style={{
+                background: 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2', border: 'none', padding: '9px 20px',
+                borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer',
+              }}
+            >Entendi</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const cor = aviso.tipo === 'sucesso'
+    ? { bg: '#E8F5DD', fg: '#3C6224', barra: '#5C8D3F' }
+    : { bg: '#E5EEF8', fg: '#294E73', barra: '#3D6FA8' }
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 3000,
+        width: 'calc(100vw - 32px)', maxWidth: 520, background: cor.bg, color: cor.fg,
+        borderLeft: `4px solid ${cor.barra}`, borderRadius: 8, padding: '12px 14px',
+        boxShadow: '0 8px 28px rgba(42,26,14,0.18)', display: 'flex', alignItems: 'flex-start', gap: 10,
+      }}
+    >
+      <div style={{ whiteSpace: 'pre-line', fontSize: 13, lineHeight: 1.5, flex: 1 }}>{aviso.texto}</div>
+      <button
+        type="button"
+        onClick={onFechar}
+        aria-label="Fechar aviso"
+        style={{ background: 'transparent', border: 'none', color: cor.fg, fontSize: 18, lineHeight: '18px', cursor: 'pointer', padding: 0 }}
+      >×</button>
+    </div>
+  )
+}
+
+// Confirmação de ação de DINHEIRO (bloquear/excluir/cancelar/estornar) SEM diálogo nativo do navegador
+// (prompt()/confirm()) — RD-99/RD-58: card central com fundo escurecido, confirmação explícita, visível no
+// celular (390px). Quando a ação pede um motivo, mostra um textarea (com "?") no mesmo card, em vez do prompt().
+type ConfirmAcao = {
+  titulo: string
+  mensagem: string
+  detalhe?: string
+  perigo?: boolean
+  confirmLabel: string
+  motivoLabel?: string
+  motivoObrigatorio?: boolean
+  placeholderMotivo?: string
+  rotaAjuda?: string
+  motivoChave?: string
+  executar: (motivo: string) => Promise<void>
+}
+
+function ConfirmAcaoModal({ acao, onFechar }: { acao: ConfirmAcao | null; onFechar: () => void }) {
+  const [motivo, setMotivo] = useState('')
+  const [erroMotivo, setErroMotivo] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setMotivo(''); setErroMotivo(null); setBusy(false) }, [acao])
+  if (!acao) return null
+  const barra = acao.perigo ? '#C44536' : '#3D6FA8'
+  const confirmar = async () => {
+    if (acao.motivoObrigatorio && !motivoValido(motivo)) { setErroMotivo('Informe o motivo (mínimo 3 caracteres).'); return }
+    setErroMotivo(null); setBusy(true)
+    try { await acao.executar(motivo.trim()) } finally { setBusy(false) }
+  }
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      onClick={() => { if (!busy) onFechar() }}
+      style={{ position: 'fixed', inset: 0, zIndex: 3100, background: 'rgba(42,26,14,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{ background: '#FFFFFF', borderRadius: 12, maxWidth: 460, width: '100%', boxShadow: '0 12px 40px rgba(42,26,14,0.3)', borderTop: `4px solid ${barra}`, padding: '20px 22px' }}
+      >
+        <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 8 }}>{acao.titulo}</div>
+        <div style={{ whiteSpace: 'pre-line', color: 'var(--ps-estrutura,#3D2314)', fontSize: 14, lineHeight: 1.5 }}>{acao.mensagem}</div>
+        {acao.detalhe && <div style={{ marginTop: 8, fontSize: 13, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', fontVariantNumeric: 'tabular-nums' }}>{acao.detalhe}</div>}
+        {acao.motivoLabel && (
+          <label style={{ display: 'block', marginTop: 14 }}>
+            <span style={{ display: 'block', fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 6 }}>{acao.motivoLabel}{acao.motivoObrigatorio ? ' *' : ''}{acao.motivoChave && <> <AjudaCampo chave={acao.motivoChave} rota={acao.rotaAjuda} /></>}</span>
+            <textarea
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder={acao.placeholderMotivo}
+              rows={3}
+              autoFocus
+              style={{ width: '100%', resize: 'vertical', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', borderRadius: 8, padding: '8px 10px', fontSize: 13, fontFamily: 'inherit', color: 'var(--ps-estrutura,#3D2314)', boxSizing: 'border-box' }}
+            />
+          </label>
+        )}
+        {erroMotivo && <div style={{ marginTop: 8, fontSize: 12, color: '#C44536' }}>{erroMotivo}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
+          <button type="button" disabled={busy} onClick={onFechar} style={{ background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 30%, transparent)', padding: '9px 18px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer' }}>Voltar</button>
+          <button type="button" disabled={busy} onClick={() => void confirmar()} style={{ background: acao.perigo ? '#C44536' : 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2', border: 'none', padding: '9px 20px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1 }}>{busy ? 'Processando…' : acao.confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
@@ -149,6 +315,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const [bloqueioMap, setBloqueioMap] = useState<Record<string, string>>({})
   const [ehMaster, setEhMaster] = useState(false)
   const [soBloqueadas, setSoBloqueadas] = useState(false)
+  const [soAntecipados, setSoAntecipados] = useState(false)   // SPEC receita antecipada (só receber)
   const [reloadKey, setReloadKey] = useState(0)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   // Ações em massa (RD-41 · só despesas): alterar valor / excluir em lote.
@@ -213,6 +380,18 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const [loading, setLoading] = useState(false)
   const [sincLiqBusy, setSincLiqBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // Aviso de ação (sem alert() nativo) — ver AvisoBox. Erro bloqueia até "Entendi"; sucesso some sozinho.
+  const [aviso, setAviso] = useState<AvisoEstado>(null)
+  // Confirmação de ação de dinheiro (sem prompt()/confirm() nativos) — ver ConfirmAcaoModal.
+  const [confirmAcao, setConfirmAcao] = useState<ConfirmAcao | null>(null)
+  const rotaAjuda = tipo === 'pagar' ? '/dashboard/financeiro/pagar' : '/dashboard/financeiro/receber'
+  // GAP2 (consistência): "+ Nova despesa/receita" abre o MESMO modal in-place da edição, sem pulo de tela.
+  const [criandoNovo, setCriandoNovo] = useState(false)
+  // #584 (aud8 86/95 · RD-98 p1 · estado vazio enganoso): quando o período padrão (mês atual) vem
+  // vazio mas a empresa TEM títulos fora dele (vencidos/outros meses), o empty-state antigo dizia só
+  // "cadastrar a primeira" e ESCONDIA os vencidos — risco de perder pagamento atrasado em tela de dinheiro.
+  // Aqui guardamos o resumo do que existe fora do período para o EmptyState oferecer "Ver vencidas".
+  const [foraPeriodo, setForaPeriodo] = useState<{ vencidasQtd: number; vencidasValor: number; totalFora: number } | null>(null)
   const [nfseMap, setNfseMap] = useState<Record<string, 'autorizada' | 'processando' | 'rejeitada' | 'cancelada'>>({})
   const [nfseDocMap, setNfseDocMap] = useState<Record<string, { pdf?: string | null; xml?: string | null; notaId?: string }>>({})
   const [nfeMap, setNfeMap] = useState<Record<string, 'autorizada' | 'processando' | 'rejeitada' | 'cancelada' | 'denegada'>>({})
@@ -229,6 +408,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const [conciliandoItem, setConciliandoItem] = useState<Resultado | null>(null)
   const [cartaoItem, setCartaoItem] = useState<Resultado | null>(null)   // F2 · registrar recebimento em cartão
   const [editandoItem, setEditandoItem] = useState<Resultado | null>(null)
+  // Deep-link do Fluxo de Caixa (RD-98 g): ?abrir=<id> abre a ficha daquele título (e ?excluir=1
+  // dispara a exclusão rastreável), para a tabela de Movimentações do fluxo ter Editar/Excluir por linha.
+  const [abrirId, setAbrirId] = useState<string | null>(null)
+  const [abrirAcao, setAbrirAcao] = useState<'editar' | 'excluir'>('editar')
   const [historicoItem, setHistoricoItem] = useState<Resultado | null>(null)
   const [historicoGlobalAberto, setHistoricoGlobalAberto] = useState(false)
   // Camada1/Fatia2 estabilizacao contas a pagar (08/07):
@@ -237,6 +420,11 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   // PR3b (Jordana #106/#38): por título de receber, o split das baixas — conciliado x aguardando conciliação.
   const [baixaMap, setBaixaMap] = useState<Record<string, { conc: number; agu: number }>>({})
   const [contasSel, setContasSel] = useState<Set<string>>(new Set())
+  // #9991 fatia 3: quando a lista abre já filtrada por um aviso/botão "Resolver" (deep-link, ex.
+  // ?status=vencido, ?semcategoria=1, ?busca=<OS>), mostra no topo "Filtrando por <X> — mostrar
+  // todos", para o usuário entender de onde veio o recorte e voltar à visão completa (chamado #9991
+  // item 2). Só UI; não altera dados nem a consulta — reaproveita os filtros já existentes.
+  const [filtroAviso, setFiltroAviso] = useState<string | null>(null)
 
   // GE-CARDS-404 · filtro inicial via query param (?status=vencido|hoje|avencer), disparado pelos
   // KPI cards do painel Gestão Empresarial. Lê UMA vez no mount (client-only, sem useSearchParams p/
@@ -249,21 +437,53 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     // Chamado #5427 · "Faturada - ver na GE" (OS) chega com ?busca=<nº da OS>: abre a busca já preenchida e o período
     // largo (a OS pode ter parcelas fora do mês atual). Limpar o campo volta a lista ao normal.
     const buscaUrl = (qs.get('busca') ?? '').trim().slice(0, 80)
-    if (buscaUrl) {
+    // Fluxo de Caixa → ?abrir=<id do título> (+ ?excluir=1): abre a ficha (ou a exclusão) daquele
+    // lançamento. Precisa de período largo porque o título pode estar fora do mês atual; a paginação é
+    // client-side (todos os títulos do período já vêm do fn_ge_listagem_v2), então o alvo é encontrado
+    // em memória independentemente da página. Limpa a URL para não reabrir ao navegar/atualizar.
+    const abrirUrl = (qs.get('abrir') ?? '').trim().slice(0, 64)
+    if (abrirUrl) {
+      const ano = new Date().getFullYear()
+      setAbrirId(abrirUrl)
+      setAbrirAcao(qs.get('excluir') === '1' ? 'excluir' : 'editar')
+      setPeriodoChoice('personalizado')
+      setDataInicio(`${ano - 5}-01-01`)
+      setDataFim(`${ano + 5}-12-31`)
+      try {
+        const limpa = new URL(window.location.href)
+        limpa.searchParams.delete('abrir')
+        limpa.searchParams.delete('excluir')
+        window.history.replaceState(null, '', limpa.pathname + limpa.search)
+      } catch { /* history indisponível */ }
+    } else if (buscaUrl) {
       const ano = new Date().getFullYear()
       setBusca(buscaUrl)
       setPeriodoChoice('personalizado')
       setDataInicio(`${ano - 5}-01-01`)
       setDataFim(`${ano + 5}-12-31`)
+      setFiltroAviso(`Busca: "${buscaUrl}"`)
     } else if (st === 'vencido') {
       setStatusSel(['vencidos'])
       setPeriodoChoice('personalizado')
       setDataInicio(`${new Date().getFullYear() - 5}-01-01`)
       setDataFim(fimMesAtual())
+      setFiltroAviso('Vencidos (em atraso)')
     } else if (st === 'hoje') {
       setStatusSel(['hoje'])
+      setFiltroAviso('Vencendo hoje')
     } else if (st === 'avencer') {
       setStatusSel(['avencer'])
+      setFiltroAviso('A vencer')
+    }
+    // #9991 · aviso "X despesas/receitas sem categoria — classificar p/ o DRE" chega com
+    // ?semcategoria=1: abre a lista já filtrada só nos títulos sem categoria, período largo
+    // (podem ser de meses anteriores). Reusa o filtro de categoria existente (sentinela).
+    if (qs.get('semcategoria') === '1') {
+      setCategoria(SEM_CATEGORIA)
+      setPeriodoChoice('personalizado')
+      setDataInicio(`${new Date().getFullYear() - 5}-01-01`)
+      setDataFim(fimMesAtual())
+      setFiltroAviso('Sem categoria (classificar p/ o DRE sair certo)')
     }
     // roda só no mount: é o filtro inicial vindo da URL
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -447,16 +667,76 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
         if (!alive) return
         setLoading(false)
         if (error) {
-          setErro(error.message)
+          setErro(erroAmigavel(error, 'carregar os lançamentos'))
           return
         }
         setData(data as Resposta)
         setPage(1)
+        // SPEC receita antecipada (só receber): marca `antecipado` por id (fn_ge_listagem_v2 não traz) — leitura aditiva, RLS
+        if (tipo === 'receber') {
+          const ids = ((data as Resposta).resultados ?? []).map((r) => r.id)
+          if (ids.length) {
+            supabase.from('erp_receber').select('id').eq('company_id', companyId).eq('antecipado', true).in('id', ids)
+              .then(({ data: ant }) => {
+                if (!alive) return
+                const s = new Set(((ant ?? []) as Array<{ id: string }>).map((x) => x.id))
+                setData((prev) => (prev ? { ...prev, resultados: (prev.resultados ?? []).map((r) => ({ ...r, antecipado: s.has(r.id) })) } : prev))
+              })
+          }
+        }
       })
     return () => {
       alive = false
     }
   }, [companyId, tipo, dataInicio, dataFim, statusSel, reloadKey])
+
+  // #584 · empty-state honesto: só investigamos "fora do período" quando o período PADRÃO (mês atual)
+  // veio vazio e o usuário não aplicou nenhum filtro — assim não disparamos a consulta larga à toa.
+  const semResultadoPeriodo = !!data && !data.sem_plano && (data.resultados?.length ?? 0) === 0
+  const periodoPadraoMesAtual = periodoChoice === 'mes_atual'
+  const semFiltrosUsuario =
+    statusSel.length === 0 && !busca.trim() && !categoria && !soBloqueadas &&
+    contasSel.size === 0 && !fPessoa.trim() && !fForma && !fValorMin.trim() && !fValorMax.trim()
+  useEffect(() => {
+    if (!companyId || !(semResultadoPeriodo && periodoPadraoMesAtual && semFiltrosUsuario)) {
+      setForaPeriodo(null)
+      return
+    }
+    let alive = true
+    const ano = new Date().getFullYear()
+    // Uma única chamada larga (janela ±5 anos) quando o mês atual está vazio: devolve os KPIs
+    // (vencidos: qtd+valor) e o total de linhas do período amplo para a mensagem.
+    supabase
+      .rpc('fn_ge_listagem_v2', {
+        p_company_id: companyId,
+        p_tipo: tipo,
+        p_data_inicio: `${ano - 5}-01-01`,
+        p_data_fim: `${ano + 5}-12-31`,
+        p_status_filtros: null,
+      })
+      .then(({ data: amplo, error }) => {
+        if (!alive) return
+        if (error || !amplo) { setForaPeriodo(null); return }
+        const a = amplo as Resposta
+        const totalFora = a.total_rows ?? a.resultados?.length ?? 0
+        setForaPeriodo({
+          vencidasQtd: a.kpis?.vencidos?.qtd ?? 0,
+          vencidasValor: a.kpis?.vencidos?.valor ?? 0,
+          totalFora,
+        })
+      })
+    return () => { alive = false }
+  }, [companyId, tipo, semResultadoPeriodo, periodoPadraoMesAtual, semFiltrosUsuario, reloadKey])
+
+  // Ações do empty-state honesto (#584): reusam o fluxo ?status=vencido já existente (período largo até hoje).
+  const verVencidas = () => {
+    const ano = new Date().getFullYear()
+    setStatusSel(['vencidos'])
+    setPeriodoChoice('personalizado')
+    setDataInicio(`${ano - 5}-01-01`)
+    setDataFim(fimMesAtual())
+    setPage(1)
+  }
 
   const resultadosFiltrados = useMemo(() => {
     const base = data?.resultados ?? []
@@ -467,8 +747,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     const vMin = parseValorBR(fValorMin)
     const vMax = parseValorBR(fValorMax)
     const filtrado = base.filter((r) => {
-      if (categoria && r.categoria !== categoria) return false
+      if (categoria === SEM_CATEGORIA) { if ((r.categoria ?? '').trim() !== '') return false }
+      else if (categoria && r.categoria !== categoria) return false
       if (soBloqueadas && !(r.id in bloqueioMap)) return false   // #1672
+      if (soAntecipados && !r.antecipado) return false   // SPEC receita antecipada
       // item 3 + 3b: filtro Conta (sentinel "— sem conta informada —" = linha sem conta bancária)
       if (contasSel.size > 0) {
         const ck = contaMap[r.id]?.trim() ? contaMap[r.id] : SEM_CONTA
@@ -501,7 +783,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       })
     }
     return filtrado
-  }, [data, busca, categoria, nomeCategoria, contasSel, contaMap, pagSort, fPessoa, fForma, fValorMin, fValorMax, soBloqueadas, bloqueioMap])
+  }, [data, busca, categoria, nomeCategoria, contasSel, contaMap, pagSort, fPessoa, fForma, fValorMin, fValorMax, soBloqueadas, soAntecipados, bloqueioMap])
 
   // GE-CARDS-FILTRO (bug André): os KPIs do topo vinham do fn_ge_listagem_v2 (período inteiro, SEM os
   // filtros client-side de categoria/conta/busca/coluna) — enquanto a LISTA já era filtrada, então os
@@ -527,6 +809,27 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     }
   }, [resultadosFiltrados])
 
+  // GAP PDCA (auditor_pdca_2): quando NÃO há filtro client-side nem status selecionado, os cards
+  // devem vir do `kpis` do SERVIDOR (calculado sobre TODAS as linhas do período, pré-LIMIT 5000) —
+  // senão, em empresa com >5000 títulos, o recálculo a partir das 5000 linhas SUBCONTA (ex.: Total
+  // R$248.560,01 virava o somatório só das 5000). Com filtro ativo, mantém o kpisFiltrados (bug André).
+  const semFiltroClient = !busca.trim() && !categoria && contasSel.size === 0 && !fPessoa.trim()
+    && !fForma && !fValorMin.trim() && !fValorMax.trim() && !soBloqueadas
+    && statusSel.length === 0   // [] = todos (StatusOpt não tem 'todos')
+  const cardsKpis = (semFiltroClient && data && !data.sem_plano)
+    ? {
+        vencidos: data.kpis.vencidos,
+        hoje: data.kpis.hoje,
+        avencer: data.kpis.avencer,
+        pagos: data.kpis.pagos,
+        total: data.kpis.total,
+        totalQtd: data.total_rows ?? resultadosFiltrados.length,
+      }
+    : kpisFiltrados
+  // Lista truncada no teto de 5000 do servidor: avisar (RD-98 pilar 1 — dado não some em silêncio).
+  const totalReal = data?.total_rows ?? 0
+  const listaTruncada = !!data && !data.sem_plano && totalReal > (data.resultados?.length ?? 0)
+
   const idsSelecionaveis = useMemo(
     () => resultadosFiltrados.filter((r) => r.situacao !== 'pago').map((r) => r.id),
     [resultadosFiltrados],
@@ -537,7 +840,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     const statusMap: Record<string, string> = { todos: 'Todos', avencer: 'A vencer', vencidos: 'Vencidos', hoje: 'Hoje', pagos: labels.pagosLabel, conciliado: 'Conciliado', agendado: 'Agendado', incluido_remessa: 'Incluído na remessa' }
     const statusTxt = statusSel.length ? statusSel.map((s) => statusMap[s]).join(' + ') : 'Todos'
     const partes = [`Periodo ${fmtData(dataInicio)} a ${fmtData(dataFim)}`, `Status: ${statusTxt}`]
-    if (categoria) partes.push(`Categoria: ${categoria}`)
+    if (categoria) partes.push(categoria === SEM_CATEGORIA ? 'Categoria: Sem categoria' : `Categoria: ${categoria}`)
     if (busca.trim()) partes.push(`Busca: "${busca.trim()}"`)
     if (fPessoa.trim()) partes.push(`${tipo === 'pagar' ? 'Fornecedor' : 'Cliente'}: ${fPessoa.trim()}`)
     if (fForma) partes.push(`Forma: ${fForma}`)
@@ -602,6 +905,27 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   const filtrosColunaAtivos = (fPessoa.trim() ? 1 : 0) + (fValorMin.trim() ? 1 : 0) + (fValorMax.trim() ? 1 : 0) + (fForma ? 1 : 0)
   const limparFiltrosColuna = () => { setFPessoa(''); setFValorMin(''); setFValorMax(''); setFForma(''); setPage(1) }
 
+  // #9991 fatia 3: "Mostrar todos" do aviso de deep-link — volta a lista à visão completa padrão
+  // (mês atual, todos os status, sem categoria/busca) e tira os parâmetros da URL para o recorte não
+  // voltar ao atualizar/navegar. Reaproveita os setters dos filtros já existentes; não toca em dados.
+  const limparFiltroAviso = () => {
+    setStatusSel([])
+    setCategoria('')
+    setBusca('')
+    setPeriodoChoice('mes_atual')
+    setDataInicio(inicioMesAtual())
+    setDataFim(fimMesAtual())
+    setPage(1)
+    setFiltroAviso(null)
+    if (typeof window !== 'undefined') {
+      try {
+        const limpa = new URL(window.location.href)
+        for (const p of ['status', 'semcategoria', 'busca']) limpa.searchParams.delete(p)
+        window.history.replaceState(null, '', limpa.pathname + limpa.search)
+      } catch { /* history indisponível */ }
+    }
+  }
+
   // Camada1/Fatia2 item 3: busca a conta bancaria (texto) de cada linha carregada,
   // padrao aditivo (mesmo dos maps de nfse/boleto). Se a coluna nao existir (ex.
   // erp_receber), o erro e ignorado e o filtro simplesmente nao aparece.
@@ -648,14 +972,25 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
   async function alternarBloqueio(r: Resultado) {
     const bloquear = !(r.id in bloqueioMap)
-    const motivo = prompt(bloquear ? `BLOQUEAR o pagamento de "${r.descricao}"?\nInforme o motivo:` : `DESBLOQUEAR o pagamento de "${r.descricao}"?\nInforme o motivo:`)
-    if (motivo === null) return
-    if (!motivoValido(motivo)) { alert('Informe o motivo (mínimo 3 caracteres).'); return }
-    const { data: j, error } = await supabase.rpc('fn_pagar_bloquear', { p_id: r.id, p_bloquear: bloquear, p_motivo: motivo.trim() })
-    if (error) { alert('Erro: ' + error.message); return }
-    const res = j as { sucesso?: boolean; erro?: string } | null
-    if (!res?.sucesso) { alert(res?.erro ?? 'Não foi possível alterar o bloqueio.'); return }
-    setReloadKey((k) => k + 1)
+    setConfirmAcao({
+      titulo: bloquear ? 'Bloquear pagamento' : 'Desbloquear pagamento',
+      mensagem: `${bloquear ? 'Bloquear' : 'Desbloquear'} o pagamento de "${r.descricao}".`,
+      perigo: bloquear,
+      confirmLabel: bloquear ? 'Bloquear' : 'Desbloquear',
+      motivoLabel: 'Motivo (fica no histórico)',
+      motivoObrigatorio: true,
+      placeholderMotivo: 'Ex.: aguardando conferência da nota',
+      rotaAjuda,
+      motivoChave: `financeiro.${tipo}.acao_motivo`,
+      executar: async (motivo) => {
+        const { data: j, error } = await supabase.rpc('fn_pagar_bloquear', { p_id: r.id, p_bloquear: bloquear, p_motivo: motivo })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'alterar o bloqueio') }); return }
+        const res = j as { sucesso?: boolean; erro?: string } | null
+        if (!res?.sucesso) { setAviso({ tipo: 'erro', texto: res?.erro ?? 'Não foi possível alterar o bloqueio.' }); return }
+        setReloadKey((k) => k + 1)
+      },
+    })
   }
 
   // PR3b (Jordana #106/#38): busca as baixas dos títulos de receber visíveis e agrega por título em
@@ -712,55 +1047,257 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
   // há conciliação REAL (vínculo no banco); se o título só está baixado (pago), oferece cancelar a baixa e
   // excluir. Mensagem honesta do motivo real (RD-51). Auditoria em erp_lancamento_log.
   const excluir = async (r: Resultado) => {
-    if (!confirm(`EXCLUIR "${r.descricao}"?\nR$ ${(r.valor_documento).toFixed(2)} · venc ${fmtData(r.data_vencimento)}\n\nEsta ação fica registrada no histórico (imutável).`)) return
     const rpc = tipo === 'pagar' ? 'fn_pagar_excluir' : 'fn_receber_excluir'
 
     const chamar = async (cancelarBaixa: boolean) => {
       const { data, error } = await supabase.rpc(rpc, { p_id: r.id, p_cancelar_baixa: cancelarBaixa })
-      if (error) { alert('Erro ao excluir: ' + error.message); return null }
+      if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'excluir') }); return null }
       return data as { sucesso?: boolean; erro?: string; orientacao?: string } | null
     }
 
-    let j = await chamar(false)
-    if (j === null) return
-    // Só baixado (pago), sem conciliação: pergunta se cancela a baixa e exclui.
-    if (!j?.sucesso && j?.erro === 'requer_cancelar_baixa') {
-      if (!confirm(`${j.orientacao ?? 'Este lançamento está baixado (pago). Cancelar a baixa e excluir?'}\n\nA baixa será cancelada e o lançamento excluído (fica registrado no histórico).`)) return
-      j = await chamar(true)
-      if (j === null) return
-    }
-    if (!j?.sucesso) {
-      if (j?.erro === 'bloqueado_conciliado') {
-        alert(
-          `Este lançamento está CONCILIADO com o banco.\n\n` +
-          `Excluir agora deixaria um movimento bancário órfão.\n` +
-          `${j.orientacao ?? 'Cancele a conciliação no inbox, depois volte aqui.'}`,
-        )
-      } else if (j?.erro === 'bloqueado_boleto_ativo') {
-        alert(
-          `Este título tem BOLETO EMITIDO no banco.\n\n` +
-          `Se excluir, o banco continua cobrando um boleto de um título que não existe mais.\n` +
-          `${j.orientacao ?? 'Cancele o boleto primeiro, depois exclua.'}`,
-        )
-      } else {
-        alert('Não foi possível excluir: ' + (j?.orientacao ?? j?.erro ?? 'desconhecido'))
+    const finalizar = (j: { sucesso?: boolean; erro?: string; orientacao?: string } | null) => {
+      if (!j?.sucesso) {
+        if (j?.erro === 'bloqueado_conciliado') {
+          setAviso({ tipo: 'erro', texto:
+            `Este lançamento está CONCILIADO com o banco.\n\n` +
+            `Excluir agora deixaria um movimento bancário órfão.\n` +
+            `${j.orientacao ?? 'Cancele a conciliação no inbox, depois volte aqui.'}` })
+        } else if (j?.erro === 'bloqueado_boleto_ativo') {
+          setAviso({ tipo: 'erro', texto:
+            `Este título tem BOLETO EMITIDO no banco.\n\n` +
+            `Se excluir, o banco continua cobrando um boleto de um título que não existe mais.\n` +
+            `${j.orientacao ?? 'Cancele o boleto primeiro, depois exclua.'}` })
+        } else {
+          setAviso({ tipo: 'erro', texto: 'Não foi possível excluir: ' + (j?.orientacao ?? j?.erro ?? 'desconhecido') })
+        }
+        return
       }
+      setReloadKey((k) => k + 1)
+    }
+
+    setConfirmAcao({
+      titulo: 'Excluir lançamento',
+      mensagem: `Excluir "${r.descricao}". Esta ação fica registrada no histórico (imutável).`,
+      detalhe: `R$ ${(r.valor_documento).toFixed(2)} · venc ${fmtData(r.data_vencimento)}`,
+      perigo: true,
+      confirmLabel: 'Excluir',
+      executar: async () => {
+        const j = await chamar(false)
+        if (j === null) { setConfirmAcao(null); return }
+        // Só baixado (pago), sem conciliação: abre um 2º card pedindo confirmação de cancelar a baixa.
+        if (!j?.sucesso && j?.erro === 'requer_cancelar_baixa') {
+          setConfirmAcao({
+            titulo: 'Cancelar baixa e excluir',
+            mensagem: `${j.orientacao ?? 'Este lançamento está baixado (pago).'}\n\nA baixa será cancelada e o lançamento excluído (fica registrado no histórico).`,
+            perigo: true,
+            confirmLabel: 'Cancelar baixa e excluir',
+            executar: async () => {
+              const j2 = await chamar(true)
+              setConfirmAcao(null)
+              if (j2 !== null) finalizar(j2)
+            },
+          })
+          return
+        }
+        setConfirmAcao(null)
+        finalizar(j)
+      },
+    })
+  }
+
+  // Chamado #6732 (item 3) · evitar pagamento em duplicidade: ao cancelar o título, o boleto
+  // registrado continua COBRÁVEL no banco (o título some, o boleto não). Depois de cancelar o
+  // título, oferece cancelar o boleto vinculado pela API — mesma rota do botão "Cancelar boleto"
+  // do BoletoActions (Sicoob/BB, #5404). Bancos sem rota de baixa (Sicredi/Bradesco) ou conta sem
+  // roteamento só recebem o aviso para cancelar no internet banking. Sem gravar nada à força.
+  const oferecerCancelarBoletoVinculado = async (r: Resultado) => {
+    const bo = boletoMap[r.id]
+    if (!bo || bo.status !== 'registrado') return   // sem boleto ativo: nada a cancelar
+    const res = rotBoleto ? resolverProviderDaConta(rotBoleto, contaIdMap[r.id]) : null
+    const prov = res && res.ok ? res.provider : null
+    const ref = bo.nossoNumero ? ` ${bo.nossoNumero}` : ''
+    if (prov && PROVIDERS_CANCELA_API.has(prov)) {
+      const nome = NOME_BANCO[prov as BoletoProvider] ?? prov
+      // RD-99/RD-58: ação de DINHEIRO confirma pelo card in-app (ConfirmAcaoModal), nunca pelo confirm()
+      // nativo do navegador — coerente com o resto desta tela (cancelar/estornar/excluir) e usável no celular.
+      setConfirmAcao({
+        titulo: 'Cancelar boleto no banco',
+        mensagem:
+          `O título foi cancelado, mas o boleto${ref} continua REGISTRADO no ${nome} e ainda pode ser pago.\n\n`
+          + 'Cancelar o boleto no banco agora, para evitar pagamento em duplicidade?',
+        perigo: true,
+        confirmLabel: 'Cancelar boleto',
+        executar: async () => {
+          setConfirmAcao(null)
+          try {
+            const { data: { session } } = await supabase.auth.getSession()
+            const resp = await fetch(`/api/banco/${prov}/cancelar-boleto`, {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'content-type': 'application/json', authorization: session ? `Bearer ${session.access_token}` : '' },
+              body: JSON.stringify({ receber_id: r.id }),
+            })
+            const j = await resp.json().catch(() => ({}))
+            if (!resp.ok || !j.ok) {
+              setAviso({ tipo: 'erro', texto: `Título cancelado, mas não foi possível cancelar o boleto no banco: ${j.erro ?? `HTTP ${resp.status}`}. Cancele o boleto no internet banking.` })
+              return
+            }
+            setAviso({ tipo: 'sucesso', texto: 'Título e boleto cancelados — o boleto não pode mais ser pago.' })
+          } catch (e) {
+            setAviso({ tipo: 'erro', texto: `Título cancelado, mas houve erro ao cancelar o boleto no banco (${(e as Error).message || 'rede'}). Cancele o boleto no internet banking.` })
+          }
+        },
+      })
+    } else {
+      setAviso({ tipo: 'info', texto: `O título foi cancelado, mas o boleto${ref} continua registrado no banco e pode ser pago. Cancele o boleto no internet banking para evitar pagamento em duplicidade.` })
+    }
+  }
+
+  // #6732 item 3 (baixa por outro meio): se a baixa QUITOU o título por completo, o boleto registrado
+  // deixa de ter contrapartida e segue cobrável — mesmo risco do cancelamento. Só oferece quando o
+  // saldo zera; baixa PARCIAL mantém o boleto para o restante. Relê o saldo no banco (não confia no
+  // valor em memória, que é anterior à baixa).
+  const aposBaixaOferecerCancelarBoleto = async (r: Resultado | null) => {
+    if (!r || tipo !== 'receber') return
+    const bo = boletoMap[r.id]
+    if (!bo || bo.status !== 'registrado') return
+    // erp_receber tem a coluna `valor` (não `valor_documento` — este é só o alias em memória do loader da lista).
+    // O select errado respondia 400 (42703) e o erro era engolido → a oferta de cancelar o boleto nunca aparecia
+    // no caminho pós-baixa, deixando risco de pagamento em duplicidade do boleto órfão. Não engolir o erro.
+    const { data, error } = await supabase.from('erp_receber').select('valor, valor_pago').eq('id', r.id).maybeSingle()
+    if (error || !data) {
+      setAviso({ tipo: 'info', texto: `Não foi possível confirmar o saldo para oferecer o cancelamento do boleto${bo.nossoNumero ? ` (nº ${bo.nossoNumero})` : ''}. Se o título foi quitado, cancele o boleto no internet banking para evitar pagamento em duplicidade.` })
       return
     }
-    setReloadKey((k) => k + 1)
+    const d = data as { valor?: number; valor_pago?: number }
+    const saldo = Number(d.valor ?? 0) - Number(d.valor_pago ?? 0)
+    if (saldo > 0.01) return   // baixa parcial: mantém o boleto para o saldo restante
+    await oferecerCancelarBoletoVinculado(r)
   }
 
   // BUG #13b · cancelar título manualmente (defensivo): status='cancelado' com motivo + histórico.
   // Sai de inadimplentes na hora. Cobre título sem vínculo OMIE / falha de sync. Só recebíveis.
   const cancelarTitulo = async (r: Resultado) => {
-    const motivo = prompt(`CANCELAR o título "${r.descricao}"?\nR$ ${r.valor_documento.toFixed(2)} · venc ${fmtData(r.data_vencimento)}\n\nO título sai de inadimplentes (não é exclusão — fica como cancelado, recuperável).\nMotivo (fica no histórico):`, '')
-    if (motivo === null) return
-    const { data, error } = await supabase.rpc('fn_receber_cancelar', { p_id: r.id, p_motivo: motivo.trim() || null })
-    if (error) { alert('Erro ao cancelar: ' + error.message); return }
-    const j = data as { sucesso?: boolean; erro?: string; ja_cancelado?: boolean } | null
-    if (!j?.sucesso) { alert('Não foi possível cancelar: ' + (j?.erro ?? 'desconhecido')); return }
-    setReloadKey((k) => k + 1)
+    setConfirmAcao({
+      titulo: 'Cancelar título',
+      mensagem: `Cancelar o título "${r.descricao}". O título sai de inadimplentes (não é exclusão — fica como cancelado, recuperável).`,
+      detalhe: `R$ ${r.valor_documento.toFixed(2)} · venc ${fmtData(r.data_vencimento)}`,
+      perigo: true,
+      confirmLabel: 'Cancelar título',
+      motivoLabel: 'Motivo (fica no histórico)',
+      rotaAjuda,
+      motivoChave: `financeiro.${tipo}.acao_motivo`,
+      executar: async (motivo) => {
+        const { data, error } = await supabase.rpc('fn_receber_cancelar', { p_id: r.id, p_motivo: motivo || null })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'cancelar o título') }); return }
+        const j = data as { sucesso?: boolean; erro?: string; ja_cancelado?: boolean } | null
+        if (!j?.sucesso) { setAviso({ tipo: 'erro', texto: 'Não foi possível cancelar: ' + (j?.erro ?? 'desconhecido') }); return }
+        await oferecerCancelarBoletoVinculado(r)   // #6732 item 3: evita pagamento duplicado do boleto vinculado
+        setReloadKey((k) => k + 1)
+      },
+    })
   }
+
+  // Chamado #6713 (Jordana): estornar o recebimento/pagamento para CORRIGIR o valor e lançar de novo —
+  // sem excluir o título. Desfaz a baixa (volta para EM ABERTO) via RPC guardada (fn_receber_estornar_baixa /
+  // fn_pagar_cancelar_pagamento): bloqueia se conciliado (avisa p/ desconciliar no inbox antes) e registra
+  // quem/quando/motivo no histórico. Depois é só Editar o valor e Marcar recebido/pago de novo.
+  const estornarBaixa = async (r: Resultado) => {
+    const rpc = tipo === 'pagar' ? 'fn_pagar_cancelar_pagamento' : 'fn_receber_estornar_baixa'
+    const acao = tipo === 'pagar' ? 'o pagamento' : 'o recebimento'
+    const verbo = tipo === 'pagar' ? 'pagar' : 'receber'
+    setConfirmAcao({
+      titulo: `Estornar ${tipo === 'pagar' ? 'pagamento' : 'recebimento'}`,
+      mensagem:
+        `Estornar ${acao} de "${r.descricao}". A baixa é desfeita e o título volta para EM ABERTO. ` +
+        `Depois você pode corrigir o valor (Editar) e ${verbo} de novo. ` +
+        `O título NÃO é excluído e fica tudo registrado no histórico.`,
+      detalhe: `R$ ${r.valor_documento.toFixed(2)} · venc ${fmtData(r.data_vencimento)}`,
+      perigo: true,
+      confirmLabel: 'Estornar',
+      motivoLabel: 'Motivo (fica no histórico)',
+      rotaAjuda,
+      motivoChave: `financeiro.${tipo}.acao_motivo`,
+      executar: async (motivo) => {
+        const { data, error } = await supabase.rpc(rpc, { p_id: r.id, p_motivo: motivo || null })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'estornar') }); return }
+        const j = data as { sucesso?: boolean; erro?: string; orientacao?: string; valor_estornado?: number } | null
+        if (!j?.sucesso) {
+          if (j?.erro === 'bloqueado_conciliado') {
+            setAviso({ tipo: 'erro', texto:
+              `Este lançamento está CONCILIADO com o banco.\n\n` +
+              `Estornar agora deixaria um movimento bancário órfão.\n` +
+              `${j.orientacao ?? 'Cancele a conciliação no inbox, depois volte aqui.'}` })
+          } else {
+            setAviso({ tipo: 'erro', texto: 'Não foi possível estornar: ' + (j?.orientacao ?? j?.erro ?? 'desconhecido') })
+          }
+          return
+        }
+        setReloadKey((k) => k + 1)
+      },
+    })
+  }
+
+  // SPEC receita antecipada (só receber): marcar vários (borderô) e desfazer a marca.
+  const anteciparSelecionados = () => {
+    const ids = Array.from(selecionados)
+    if (!ids.length) return
+    setConfirmAcao({
+      titulo: 'Antecipar recebíveis',
+      mensagem:
+        `Marcar ${ids.length} título(s) como ANTECIPADOS no banco. Eles continuam "a vencer" (com o selo Antecipado) ` +
+        `e na inadimplência; quando o crédito entrar no extrato, concilie como antecipação. ` +
+        `Só vale para título aberto ou vencido, sem baixa.`,
+      confirmLabel: 'Antecipar',
+      motivoLabel: 'Observação (opcional)',
+      rotaAjuda,
+      motivoChave: 'financeiro.receber.acao_antecipar',
+      executar: async (motivo) => {
+        const { data, error } = await supabase.rpc('fn_receber_antecipar_marcar', {
+          p_company_id: companyId, p_receber_ids: ids, p_data: null, p_conta_bancaria_id: null, p_obs: motivo || null })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'antecipar') }); return }
+        const j = data as { ok?: boolean; marcados?: number; erros?: unknown[] } | null
+        const nerr = Array.isArray(j?.erros) ? j!.erros!.length : 0
+        setAviso({ tipo: nerr ? 'info' : 'sucesso',
+          texto: `${j?.marcados ?? 0} título(s) marcados como antecipados.` + (nerr ? ` ${nerr} não puderam (só aberto/vencido, sem baixa).` : '') })
+        limparSelecao(); setReloadKey((k) => k + 1)
+      },
+    })
+  }
+  const desmarcarAntecipacao = (r: Resultado) => {
+    setConfirmAcao({
+      titulo: 'Desfazer antecipação',
+      mensagem: `Tirar a marca de antecipado de "${r.descricao}". Só funciona enquanto a antecipação não foi conciliada no banco; ` +
+        `se já conciliou o crédito, desfaça a conciliação primeiro.`,
+      detalhe: `R$ ${r.valor_documento.toFixed(2)} · venc ${fmtData(r.data_vencimento)}`,
+      confirmLabel: 'Desfazer',
+      rotaAjuda,
+      executar: async () => {
+        const { data, error } = await supabase.rpc('fn_receber_antecipar_desmarcar', { p_company_id: companyId, p_receber_ids: [r.id] })
+        setConfirmAcao(null)
+        if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'desfazer antecipação') }); return }
+        const j = data as { ok?: boolean; erros?: unknown[] } | null
+        if (Array.isArray(j?.erros) && j!.erros!.length) {
+          setAviso({ tipo: 'erro', texto: 'A antecipação já foi conciliada no banco. Desfaça a conciliação primeiro (tela de Conciliação).' }); return }
+        setReloadKey((k) => k + 1)
+      },
+    })
+  }
+
+  // Deep-link do Fluxo de Caixa: quando ?abrir chegou e a lista (período largo) já carregou, localiza o
+  // título por id e abre a ficha — ou dispara a exclusão rastreável se veio ?excluir=1. Uma vez só.
+  useEffect(() => {
+    if (!abrirId) return
+    const alvo = (data?.resultados ?? []).find((r) => r.id === abrirId)
+    if (!alvo) return
+    setAbrirId(null)
+    if (abrirAcao === 'excluir') void excluir(alvo)
+    else setEditandoItem(alvo)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirId, abrirAcao, data])
 
   // Edição em massa (Jordana #6) · aplica o MESMO valor do CAMPO escolhido a N selecionados. Reusa a RPC
   // do domínio (whitelist + pula pagos p/ valor/vencimento + RLS + log — RD-55/RD-57).
@@ -769,7 +1306,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     ? parseFloat((massaNovoValor || '').replace(',', '.')) > 0
     : (massaNovoValor || '').trim() !== ''
   const aplicarAlterarValorMassa = async () => {
-    if (!massaValorValido) { alert('Informe o novo valor.'); return }
+    if (!massaValorValido) { setAviso({ tipo: 'erro', texto: 'Informe o novo valor.' }); return }
     const raw = (massaNovoValor || '').trim()
     const val = campoMassaDef.tipo === 'num' ? String(parseFloat(raw.replace(',', '.'))) : raw
     setMassaBusy(true)
@@ -778,9 +1315,9 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       p_ids: Array.from(selecionados), p_campos: { [massaCampo]: val },
     })
     setMassaBusy(false)
-    if (error) { alert('Erro ao alterar: ' + error.message); return }
+    if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'alterar os títulos') }); return }
     const j = data as { sucesso?: boolean; erro?: string; alterados?: number; pulados_pago?: number; falhas?: number } | null
-    if (j?.sucesso === false) { alert('Não foi possível: ' + (j?.erro ?? 'campo não permitido')); return }
+    if (j?.sucesso === false) { setAviso({ tipo: 'erro', texto: 'Não foi possível: ' + (j?.erro ?? 'campo não permitido') }); return }
     const extra = [
       j?.pulados_pago ? `${j.pulados_pago} paga(s) puladas` : '',
       j?.falhas ? `${j.falhas} falha(s)` : '',
@@ -798,13 +1335,13 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     const rpc = tipo === 'pagar' ? 'fn_pagar_excluir_massa' : 'fn_receber_excluir_massa'
     const { data, error } = await supabase.rpc(rpc, { p_ids: Array.from(selecionados) })
     setMassaBusy(false)
-    if (error) { alert('Erro ao excluir: ' + error.message); return }
+    if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'excluir os títulos') }); return }
     const j = data as {
       sucesso?: boolean; erro?: string
       excluidos?: number; ignoradas_pago_conciliado?: number; ignoradas_boleto_ativo?: number
       ja_excluidas?: number; outras_falhas?: number
     } | null
-    if (j?.sucesso === false) { alert('Não foi possível excluir: ' + (j?.erro ?? 'desconhecido')); return }
+    if (j?.sucesso === false) { setAviso({ tipo: 'erro', texto: 'Não foi possível excluir: ' + (j?.erro ?? 'desconhecido') }); return }
     setMassaExcluirAberto(false)
 
     const excluidos = j?.excluidos ?? 0
@@ -825,11 +1362,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       const motivo = j?.ignoradas_boleto_ativo
         ? 'Cancele o boleto no banco antes de excluir esses títulos.'
         : (j?.ignoradas_pago_conciliado ? 'Contas pagas/conciliadas precisam ser tratadas antes de excluir.' : '')
-      alert(
+      setAviso({ tipo: 'erro', texto:
         `Nenhuma conta foi excluída.` +
         (ignoradas.length ? `\n\nBloqueadas: ${ignoradas.join(' · ')}.` : '') +
-        (motivo ? `\n\n${motivo}` : ''),
-      )
+        (motivo ? `\n\n${motivo}` : '') })
       return
     }
 
@@ -844,9 +1380,9 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
     const { data, error } = await supabase.rpc('fn_lancamento_duplicar', {
       p_tipo: tipo, p_id: r.id,
     })
-    if (error) { alert('Erro ao duplicar: ' + error.message); return }
+    if (error) { setAviso({ tipo: 'erro', texto: erroAmigavel(error, 'duplicar') }); return }
     const j = data as { sucesso?: boolean; erro?: string } | null
-    if (!j?.sucesso) { alert('Erro ao duplicar: ' + (j?.erro ?? 'desconhecido')); return }
+    if (!j?.sucesso) { setAviso({ tipo: 'erro', texto: 'Não foi possível duplicar: ' + (j?.erro ?? 'desconhecido') }); return }
     setReloadKey((k) => k + 1)
   }
 
@@ -865,17 +1401,17 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
         body: JSON.stringify({ company_id: companyId }),
       })
       const j = await r.json()
-      if (!j.ok) { alert(j.erro || 'Nao foi possivel sincronizar.'); return }
+      if (!j.ok) { setAviso({ tipo: 'erro', texto: j.erro || 'Não foi possível sincronizar as liquidações.' }); return }
       const q = Number(j.liquidados ?? 0)
       const c = Number(j.consultados ?? 0)
       const partes: string[] = []
       partes.push(q === 0 ? 'Nenhum boleto ALTEROU (nada pago desde a ultima sincronizacao).' : `${q} boleto(s) ALTEROU para liquidado.`)
       if (c > 0) partes.push(`${c} consultado(s).`)
       if (Array.isArray(j.erros) && j.erros.length > 0) partes.push(`${j.erros.length} com erro.`)
-      alert(partes.join(' '))
+      setAviso({ tipo: 'sucesso', texto: partes.join(' ') })
       setReloadKey((k) => k + 1)
     } catch (e) {
-      alert(`Falha ao sincronizar: ${(e as Error).message || 'erro de rede'}`)
+      setAviso({ tipo: 'erro', texto: erroAmigavel(e, 'sincronizar as liquidações') })
     } finally {
       setSincLiqBusy(false)
     }
@@ -883,29 +1419,57 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
   return (
     <Wrapper>
+      <AvisoBox aviso={aviso} onFechar={() => setAviso(null)} />
+      <ConfirmAcaoModal acao={confirmAcao} onFechar={() => setConfirmAcao(null)} />
+      {filtroAviso && (
+        <div
+          role="status"
+          style={{
+            display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+            background: '#FBF3E2', border: '1px solid #E4C66B', color: '#5A3E12',
+            borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 13,
+          }}>
+          <span>🔎 Filtrando por <b>{filtroAviso}</b> — você chegou aqui por um aviso. A lista mostra só esses itens.</span>
+          <button
+            type="button"
+            onClick={limparFiltroAviso}
+            style={{
+              marginLeft: 'auto', background: '#fff', color: '#7A4B12', border: '1px solid var(--ps-destaque,#C8941A)',
+              borderRadius: 6, padding: '5px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
+            }}>
+            Mostrar todos
+          </button>
+        </div>
+      )}
       <Header
         labels={labels}
+        tipo={tipo}
         onHistorico={() => setHistoricoGlobalAberto(true)}
+        onNovo={() => setCriandoNovo(true)}
         acaoExtra={
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <Link
               href="/dashboard/importar-universal"
               title="Importar receitas e despesas em massa por planilha (migração/implantação)"
               style={{
-                background: 'transparent', color: '#3D2314', border: '1px solid #C8941A',
+                background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '1px solid var(--ps-destaque,#C8941A)',
                 padding: '7px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700,
                 textDecoration: 'none', whiteSpace: 'nowrap',
               }}>
               📥 Importar em massa
             </Link>
-            <ExportarListaButton
-              companyId={companyId}
-              tipo={tipo}
-              titulo={labels.titulo}
-              filtros={filtrosDesc}
-              kpis={kpisExport}
-              linhas={resultadosFiltrados}
-            />
+            <AjudaCampo chave={`financeiro.${tipo}.acao_importar`} />
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <ExportarListaButton
+                companyId={companyId}
+                tipo={tipo}
+                titulo={labels.titulo}
+                filtros={filtrosDesc}
+                kpis={kpisExport}
+                linhas={resultadosFiltrados}
+              />
+              <AjudaCampo chave={`financeiro.${tipo}.acao_exportar`} />
+            </span>
             {/* #3281: período longo sem esperar na tela — o Excel chega em Meus relatórios */}
             <GerarSegundoPlanoButton
               companyId={companyId}
@@ -920,13 +1484,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
       {/* #88: com mais de um banco configurado para boleto, a operadora escolhe em qual emitir. */}
       {tipo === 'receber' && providers.length > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 12, color: '#3D2314' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 12, color: 'var(--ps-estrutura,#3D2314)' }}>
           <label htmlFor="boleto-banco" style={{ fontWeight: 600 }}>Emitir boleto pelo banco:</label>
           <select id="boleto-banco" data-testid="boleto-banco" value={provider ?? ''}
             onChange={(e) => { const p = e.target.value as BoletoProvider; setProvider(p); lembrarProviderBoleto(companyId, p) }}
-            style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid rgba(61,35,20,0.2)', fontSize: 12, background: '#fff' }}>
+            style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', fontSize: 12, background: '#fff' }}>
             {providers.map((p) => <option key={p} value={p}>{NOME_BANCO[p]}</option>)}
           </select>
+          <AjudaCampo chave="financeiro.receber.ctrl_boleto_banco" />
         </div>
       )}
 
@@ -940,13 +1505,14 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             disabled={sincLiqBusy}
             title="Consulta os bancos (Sicoob, Sicredi, Bradesco) e marca como liquidados os boletos já pagos da empresa"
             style={{
-              background: sincLiqBusy ? 'rgba(200,148,26,0.4)' : '#C8941A',
-              color: '#3D2314', border: 'none', padding: '6px 12px',
+              background: sincLiqBusy ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 40%, transparent)' : 'var(--ps-destaque,#C8941A)',
+              color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '6px 12px',
               borderRadius: 6, fontSize: 12, fontWeight: 700,
               cursor: sincLiqBusy ? 'wait' : 'pointer', whiteSpace: 'nowrap',
             }}>
             {sincLiqBusy ? 'Sincronizando…' : '↻ Sincronizar liquidação'}
           </button>
+          <AjudaCampo chave="financeiro.receber.ctrl_sincronizar_liquidacao" alinhar="fim" />
         </div>
       )}
 
@@ -971,53 +1537,84 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
         >
           <KpiCard
             titulo={labels.vencidosLabel}
-            valor={kpisFiltrados.vencidos.valor}
-            qtd={kpisFiltrados.vencidos.qtd}
+            valor={cardsKpis.vencidos.valor}
+            qtd={cardsKpis.vencidos.qtd}
             cor="#DC2626"
-            destaque={kpisFiltrados.vencidos.qtd > 0}
+            destaque={cardsKpis.vencidos.qtd > 0}
             ativo={statusSel.includes('vencidos')}
             onClick={() => toggleStatus('vencidos')}
+            chave={`financeiro.${tipo}.kpi_vencidos`}
           />
           <KpiCard
             titulo={labels.hojeLabel}
-            valor={kpisFiltrados.hoje.valor}
-            qtd={kpisFiltrados.hoje.qtd}
-            cor="#C8941A"
+            valor={cardsKpis.hoje.valor}
+            qtd={cardsKpis.hoje.qtd}
+            cor="var(--ps-destaque,#C8941A)"
             ativo={statusSel.includes('hoje')}
             onClick={() => toggleStatus('hoje')}
+            chave={`financeiro.${tipo}.kpi_hoje`}
           />
           <KpiCard
             titulo="A vencer"
-            valor={kpisFiltrados.avencer.valor}
-            qtd={kpisFiltrados.avencer.qtd}
-            cor="#3D2314"
+            valor={cardsKpis.avencer.valor}
+            qtd={cardsKpis.avencer.qtd}
+            cor="var(--ps-estrutura,#3D2314)"
             ativo={statusSel.includes('avencer')}
             onClick={() => toggleStatus('avencer')}
+            chave={`financeiro.${tipo}.kpi_avencer`}
           />
           <KpiCard
             titulo={labels.pagosLabel}
-            valor={kpisFiltrados.pagos.valor}
-            qtd={kpisFiltrados.pagos.qtd}
+            valor={cardsKpis.pagos.valor}
+            qtd={cardsKpis.pagos.qtd}
             cor="#16A34A"
             ativo={statusSel.includes('pagos')}
             onClick={() => toggleStatus('pagos')}
+            chave={`financeiro.${tipo}.kpi_pagos`}
           />
           <KpiCard
             titulo="Total"
-            valor={kpisFiltrados.total}
-            qtd={kpisFiltrados.totalQtd}
-            cor="#3D2314"
+            valor={cardsKpis.total}
+            qtd={cardsKpis.totalQtd}
+            cor="var(--ps-estrutura,#3D2314)"
             ativo={statusSel.length === 0}
             onClick={() => setStatusSel([])}
+            chave={`financeiro.${tipo}.kpi_total`}
           />
         </div>
       </div>
+
+      {listaTruncada && (
+        <div
+          role="status"
+          style={{
+            background: '#FDF6E3',
+            border: '0.5px solid #E6CE8F',
+            borderRadius: 12,
+            padding: '10px 16px',
+            marginBottom: 16,
+            fontSize: 13,
+            color: '#7A5A12',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <span aria-hidden="true">ℹ️</span>
+          <span>
+            Este período tem <b>{totalReal.toLocaleString('pt-BR')}</b> lançamentos; a lista mostra os
+            primeiros <b>{(data?.resultados?.length ?? 0).toLocaleString('pt-BR')}</b>. Os indicadores
+            no topo já consideram <b>todos</b> — para navegar o restante na lista, estreite o período ou
+            use a busca e os filtros.
+          </span>
+        </div>
+      )}
 
       {/* Filtros */}
       <div
         style={{
           background: '#FFFFFF',
-          border: '0.5px solid rgba(61,35,20,0.12)',
+          border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
           borderRadius: 12,
           padding: '16px 20px',
           marginBottom: 16,
@@ -1026,7 +1623,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           gap: 12,
         }}
       >
-        <Campo label="Período">
+        <Campo label="Período" ajuda={`financeiro.${tipo}.filtro_periodo`}>
           <select value={periodoChoice} onChange={(e) => aplicarPeriodo(e.target.value as PeriodoChoice)} style={inputStyle}>
             <option value="mes_atual">Mês atual ({MESES[hoje.getMonth()]})</option>
             <option value="mes_passado">Mês passado</option>
@@ -1037,7 +1634,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
         {periodoChoice === 'personalizado' && (
           <>
-            <Campo label="Data início">
+            <Campo label="Data início" ajuda={`financeiro.${tipo}.filtro_data_inicio`}>
               <input
                 type="date"
                 value={dataInicio}
@@ -1045,7 +1642,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                 style={inputStyle}
               />
             </Campo>
-            <Campo label="Data fim">
+            <Campo label="Data fim" ajuda={`financeiro.${tipo}.filtro_data_fim`}>
               <input
                 type="date"
                 value={dataFim}
@@ -1056,7 +1653,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           </>
         )}
 
-        <Campo label="Status (múltiplo)">
+        <Campo label="Status (múltiplo)" ajuda={`financeiro.${tipo}.filtro_status`}>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {/* Vocabulário da Jordana (RD-41): Aberto = A vencer + Hoje (não pago, não vencido). Multi-select preservado.
                 'Incluído na remessa' e 'Agendado' vêm da remessa (só a pagar) — na lista como os demais, sem 2ª classe. */}
@@ -1077,8 +1674,8 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
               return (
                 <button key={key} type="button" data-testid={`status-chip-${key}`} onClick={toggle}
                   style={{ padding: '6px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                    border: `0.5px solid ${on ? '#C8941A' : 'rgba(61,35,20,0.2)'}`,
-                    background: on ? 'rgba(200,148,26,0.15)' : '#fff', color: on ? '#8A5A0B' : 'rgba(61,35,20,0.7)' }}>
+                    border: `0.5px solid ${on ? 'var(--ps-destaque,#C8941A)' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)'}`,
+                    background: on ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 15%, transparent)' : '#fff', color: on ? '#8A5A0B' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
                   {on ? '✓ ' : ''}{l}
                 </button>
               )
@@ -1086,27 +1683,36 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             {tipo === 'pagar' && (
               <button type="button" data-testid="status-chip-bloqueada" onClick={() => { setSoBloqueadas((v) => !v); setPage(1) }}
                 style={{ padding: '6px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                  border: `0.5px solid ${soBloqueadas ? '#DC2626' : 'rgba(61,35,20,0.2)'}`,
-                  background: soBloqueadas ? '#FEE2E2' : '#fff', color: soBloqueadas ? '#991B1B' : 'rgba(61,35,20,0.7)' }}>
+                  border: `0.5px solid ${soBloqueadas ? '#DC2626' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)'}`,
+                  background: soBloqueadas ? '#FEE2E2' : '#fff', color: soBloqueadas ? '#991B1B' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
                 {soBloqueadas ? '✓ ' : ''}🔒 Bloqueadas
               </button>
             )}
+            {tipo === 'receber' && (
+              <button type="button" data-testid="status-chip-antecipado" onClick={() => { setSoAntecipados((v) => !v); setPage(1) }}
+                style={{ padding: '6px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                  border: `0.5px solid ${soAntecipados ? '#C8941A' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)'}`,
+                  background: soAntecipados ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 15%, transparent)' : '#fff', color: soAntecipados ? '#8A5A0B' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
+                {soAntecipados ? '✓ ' : ''}Antecipado<AjudaCampo chave="financeiro.receber.filtro_antecipado" />
+              </button>
+            )}
             {statusSel.length > 0
-              ? <button type="button" onClick={() => { setStatusSel([]); setPage(1) }} style={{ padding: '6px 8px', borderRadius: 6, fontSize: 11.5, cursor: 'pointer', border: '0.5px solid rgba(61,35,20,0.2)', background: 'transparent', color: 'rgba(61,35,20,0.6)' }}>limpar</button>
-              : <span style={{ fontSize: 11.5, color: 'rgba(61,35,20,0.45)' }}>Todos</span>}
+              ? <button type="button" onClick={() => { setStatusSel([]); setPage(1) }} style={{ padding: '6px 8px', borderRadius: 6, fontSize: 11.5, cursor: 'pointer', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', background: 'transparent', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>limpar</button>
+              : <span style={{ fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)' }}>Todos</span>}
           </div>
         </Campo>
 
-        <Campo label="Categoria">
+        <Campo label="Categoria" ajuda={`financeiro.${tipo}.filtro_categoria`}>
           <select value={categoria} onChange={(e) => { setCategoria(e.target.value); setPage(1) }} style={inputStyle}>
             <option value="">Todas</option>
+            <option value={SEM_CATEGORIA}>Sem categoria (classificar p/ o DRE)</option>
             {categoriasDistinct.map((c) => (
               <option key={c} value={c}>{rotuloCategoria(c)}</option>
             ))}
           </select>
         </Campo>
 
-        <Campo label="Buscar">
+        <Campo label="Buscar" ajuda={`financeiro.${tipo}.filtro_busca`}>
           <input
             value={busca}
             onChange={(e) => { setBusca(e.target.value); setPage(1) }}
@@ -1120,7 +1726,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       <div style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => setFiltrosAbertos((v) => !v)}
-            style={{ background: filtrosColunaAtivos ? '#3D2314' : '#FAF7F2', color: filtrosColunaAtivos ? '#FAF7F2' : '#3D2314', border: '0.5px solid rgba(61,35,20,0.2)', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            style={{ background: filtrosColunaAtivos ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2', color: filtrosColunaAtivos ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {filtrosAbertos ? '▾' : '▸'} Filtros{filtrosColunaAtivos ? ` · ${filtrosColunaAtivos}` : ''}
           </button>
           {filtrosColunaAtivos > 0 && (
@@ -1134,20 +1740,20 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           )}
         </div>
         {filtrosAbertos && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginTop: 10, padding: 12, background: '#FAF7F2', border: '0.5px solid rgba(61,35,20,0.15)', borderRadius: 10 }}>
-            <Campo label={tipo === 'pagar' ? 'Fornecedor' : 'Cliente'}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginTop: 10, padding: 12, background: '#FAF7F2', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)', borderRadius: 10 }}>
+            <Campo label={tipo === 'pagar' ? 'Fornecedor' : 'Cliente'} ajuda={`financeiro.${tipo}.filtro_pessoa`}>
               <input value={fPessoa} onChange={(e) => { setFPessoa(e.target.value); setPage(1) }} placeholder={`Nome do ${tipo === 'pagar' ? 'fornecedor' : 'cliente'}`} style={inputStyle} />
             </Campo>
-            <Campo label="Forma de pagamento">
+            <Campo label="Forma de pagamento" ajuda={`financeiro.${tipo}.filtro_forma`}>
               <select value={fForma} onChange={(e) => { setFForma(e.target.value); setPage(1) }} style={inputStyle}>
                 <option value="">Todas</option>
                 {formasDistinct.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             </Campo>
-            <Campo label="Valor mín (R$)">
+            <Campo label="Valor mín (R$)" ajuda={`financeiro.${tipo}.filtro_valor_min`}>
               <input value={fValorMin} onChange={(e) => { setFValorMin(e.target.value); setPage(1) }} inputMode="decimal" placeholder="0,00" style={inputStyle} />
             </Campo>
-            <Campo label="Valor máx (R$)">
+            <Campo label="Valor máx (R$)" ajuda={`financeiro.${tipo}.filtro_valor_max`}>
               <input value={fValorMax} onChange={(e) => { setFValorMax(e.target.value); setPage(1) }} inputMode="decimal" placeholder="0,00" style={inputStyle} />
             </Campo>
           </div>
@@ -1157,7 +1763,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       {/* Camada1/Fatia2 item 3: filtro Conta = multi-select com chips (só aparece se houver contas) */}
       {contasDistinct.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, marginRight: 4 }}>Conta:</span>
+          <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.5, marginRight: 4 }}>Conta:<AjudaCampo chave={`financeiro.${tipo}.filtro_conta`} /></span>
           {contasDistinct.map((c) => {
             const on = contasSel.has(c)
             return (
@@ -1170,8 +1776,8 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                   setContasSel(ns); setPage(1)
                 }}
                 style={{
-                  background: on ? '#3D2314' : '#FAF7F2', color: on ? '#FAF7F2' : '#3D2314',
-                  border: '0.5px solid rgba(61,35,20,0.2)', padding: '4px 12px', borderRadius: 16,
+                  background: on ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2', color: on ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)',
+                  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '4px 12px', borderRadius: 16,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
               >{on ? '✓ ' : ''}{c}</button>
@@ -1207,23 +1813,30 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       <div
         style={{
           background: '#FFFFFF',
-          border: '0.5px solid rgba(61,35,20,0.12)',
+          border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
           borderRadius: 12,
           overflow: 'hidden',
         }}
       >
         {loading ? (
-          <div style={{ padding: 32, textAlign: 'center', color: 'rgba(61,35,20,0.55)', fontSize: 13 }}>
+          <div style={{ padding: 32, textAlign: 'center', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', fontSize: 13 }}>
             Carregando...
           </div>
         ) : pageItems.length === 0 ? (
-          <EmptyState labels={labels} />
+          <EmptyState
+            labels={labels}
+            foraPeriodo={foraPeriodo}
+            filtrosOcultaram={(data?.resultados?.length ?? 0) > 0}
+            onVerVencidas={verVencidas}
+            onAmpliarPeriodo={() => aplicarPeriodo('ano_atual')}
+            onNovo={() => setCriandoNovo(true)}
+          />
         ) : (
           <>
             {selecionados.size > 0 && (
               <div style={{
                 position: 'sticky', top: 0, zIndex: 5,
-                background: '#3D2314', color: '#FAF7F2',
+                background: 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2',
                 padding: '12px 16px', borderRadius: '12px 12px 0 0',
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 gap: 12, flexWrap: 'wrap', marginBottom: -1,
@@ -1243,7 +1856,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                       <button
                         type="button"
                         onClick={() => { setMassaNovoValor(''); setMassaCampo('valor'); setMassaValorAberto(true) }}
-                        style={{ background: '#FAF7F2', color: '#3D2314', border: 'none', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                        style={{ background: '#FAF7F2', color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
                       >
                         Alterar em massa
                       </button>
@@ -1259,10 +1872,16 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                   <button
                     type="button"
                     onClick={() => setLoteAberto(true)}
-                    style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                    style={{ background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
                   >
                     {tipo === 'pagar' ? `Marcar ${selecionados.size} pagas` : `Marcar ${selecionados.size} recebidas`}
                   </button>
+                  {tipo === 'receber' && (
+                    <button type="button" data-testid="bulk-antecipar" onClick={anteciparSelecionados}
+                      style={{ background: 'transparent', color: '#FAF7F2', border: '0.5px solid rgba(250,247,242,0.5)', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+                      Antecipar {selecionados.size}<AjudaCampo chave="financeiro.receber.acao_antecipar" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={limparSelecao}
@@ -1282,10 +1901,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                 return { qtd: rows.length, valor: rows.reduce((a, r) => a + (r.valor_documento || 0), 0) }
               }
               const info: Record<StatusOpt, { label: string; cor: string; valor: number; qtd: number }> = {
-                vencidos: { label: labels.vencidosLabel, cor: '#DC2626', valor: kpisFiltrados.vencidos.valor, qtd: kpisFiltrados.vencidos.qtd },
-                hoje: { label: labels.hojeLabel, cor: '#C8941A', valor: kpisFiltrados.hoje.valor, qtd: kpisFiltrados.hoje.qtd },
-                avencer: { label: 'A vencer', cor: '#3D2314', valor: kpisFiltrados.avencer.valor, qtd: kpisFiltrados.avencer.qtd },
-                pagos: { label: labels.pagosLabel, cor: '#16A34A', valor: kpisFiltrados.pagos.valor, qtd: kpisFiltrados.pagos.qtd },
+                vencidos: { label: labels.vencidosLabel, cor: '#DC2626', valor: cardsKpis.vencidos.valor, qtd: cardsKpis.vencidos.qtd },
+                hoje: { label: labels.hojeLabel, cor: 'var(--ps-destaque,#C8941A)', valor: cardsKpis.hoje.valor, qtd: cardsKpis.hoje.qtd },
+                avencer: { label: 'A vencer', cor: 'var(--ps-estrutura,#3D2314)', valor: cardsKpis.avencer.valor, qtd: cardsKpis.avencer.qtd },
+                pagos: { label: labels.pagosLabel, cor: '#16A34A', valor: cardsKpis.pagos.valor, qtd: cardsKpis.pagos.qtd },
                 conciliado: { label: 'Conciliado', cor: '#0D9488', ...derivar('conciliado') },
                 agendado: { label: 'Agendado', cor: '#2F5AA8', ...derivar('agendado') },
                 incluido_remessa: { label: 'Incluído na remessa', cor: '#4F46E5', ...derivar('incluido_remessa') },
@@ -1297,12 +1916,12 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                     return (
                       <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 8, background: `${c.cor}12`, border: `0.5px solid ${c.cor}44` }}>
                         <span style={{ fontSize: 12.5, fontWeight: 700, color: c.cor }}>{c.label}</span>
-                        <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.7)' }}>{c.qtd} · {fmtBRL(c.valor)}</span>
+                        <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>{c.qtd} · {fmtBRL(c.valor)}</span>
                         <button onClick={() => { toggleStatus(s); setPage(1) }} title="Remover este status" style={{ background: 'transparent', border: 'none', color: c.cor, cursor: 'pointer', fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✕</button>
                       </span>
                     )
                   })}
-                  <button onClick={() => { setStatusSel([]); setPage(1) }} style={{ marginLeft: 'auto', background: 'transparent', border: '0.5px solid rgba(61,35,20,0.25)', color: 'rgba(61,35,20,0.7)', borderRadius: 6, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>ver todos ✕</button>
+                  <button onClick={() => { setStatusSel([]); setPage(1) }} style={{ marginLeft: 'auto', background: 'transparent', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)', borderRadius: 6, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>ver todos ✕</button>
                 </div>
               )
             })()}
@@ -1310,7 +1929,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: '#FAF7F2', borderBottom: '0.5px solid rgba(61,35,20,0.12)' }}>
+                  <tr style={{ background: '#FAF7F2', borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)' }}>
                     <Th>
                       <input
                         type="checkbox"
@@ -1320,11 +1939,11 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                         aria-label="Selecionar todos não pagos"
                       />
                     </Th>
-                    <Th>Descrição</Th>
-                    <Th>Quem</Th>
-                    <Th>Categoria</Th>
-                    <Th>Vencimento</Th>
-                    <Th>
+                    <Th chave={`financeiro.${tipo}.col_descricao`}>Descrição</Th>
+                    <Th chave={`financeiro.${tipo}.col_quem`}>Quem</Th>
+                    <Th chave={`financeiro.${tipo}.col_categoria`}>Categoria</Th>
+                    <Th chave={`financeiro.${tipo}.col_vencimento`}>Vencimento</Th>
+                    <Th chave={`financeiro.${tipo}.col_pagamento`}>
                       <span
                         onClick={() => setPagSort((s) => (s === 'off' ? 'asc' : s === 'asc' ? 'desc' : 'off'))}
                         style={{ cursor: 'pointer', userSelect: 'none' }}
@@ -1334,10 +1953,10 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                         Pagamento {pagSort === 'asc' ? '▲' : pagSort === 'desc' ? '▼' : '⇅'}
                       </span>
                     </Th>
-                    <Th align="right">Valor</Th>
-                    <Th>Status</Th>
-                    {tipo === 'receber' && <Th>Fiscal</Th>}
-                    <Th align="right">Ação</Th>
+                    <Th align="right" chave={`financeiro.${tipo}.col_valor`}>Valor</Th>
+                    <Th chave={`financeiro.${tipo}.col_status`}>Status</Th>
+                    {tipo === 'receber' && <Th chave="financeiro.receber.col_fiscal">Fiscal</Th>}
+                    <Th align="right" chave={`financeiro.${tipo}.col_acao`}>Ação</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1347,7 +1966,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                     const corLinha = CORES_SITUACAO[r.situacao]
                     const parcelaVisivel = r.parcela && r.parcela.trim() !== '' && r.parcela !== '1/1' && r.parcela !== '001/001'
                     return (
-                      <tr key={r.id} style={{ borderBottom: '0.5px solid rgba(61,35,20,0.06)', background: checked ? 'rgba(200,148,26,0.06)' : 'transparent', boxShadow: `inset 4px 0 0 ${corLinha}` }}>
+                      <tr key={r.id} style={{ borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 6%, transparent)', background: checked ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 6%, transparent)' : 'transparent', boxShadow: `inset 4px 0 0 ${corLinha}` }}>
                         <Td>
                           {!pago && (
                             <input
@@ -1364,12 +1983,12 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                             <strong
                               onClick={() => setEditandoItem(r)}
                               title="Abrir ficha completa (conferir todos os dados do lançamento)"
-                              style={{ color: '#3D2314', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'rgba(61,35,20,0.25)', textUnderlineOffset: 2 }}
+                              style={{ color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', textUnderlineOffset: 2 }}
                             >
                               {r.descricao}
                             </strong>
                             {parcelaVisivel && (
-                              <span style={{ fontSize: 10, fontWeight: 700, color: '#854F0B', background: 'rgba(200,148,26,0.12)', border: '0.5px solid rgba(200,148,26,0.35)', padding: '2px 6px', borderRadius: 4, fontVariantNumeric: 'tabular-nums' }} title="Parcela atual / total">
+                              <span style={{ fontSize: 10, fontWeight: 700, color: '#854F0B', background: 'color-mix(in srgb, var(--ps-destaque,#C8941A) 12%, transparent)', border: '0.5px solid color-mix(in srgb, var(--ps-destaque,#C8941A) 35%, transparent)', padding: '2px 6px', borderRadius: 4, fontVariantNumeric: 'tabular-nums' }} title="Parcela atual / total">
                                 ⛓ {r.parcela}
                               </span>
                             )}
@@ -1378,23 +1997,23 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                             )}
                           </div>
                           {r.observacoes && r.observacoes.trim() !== '' && (
-                            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', fontStyle: 'italic', marginTop: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', fontStyle: 'italic', marginTop: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                               {r.observacoes}
                             </div>
                           )}
                           {r.numero_documento && (
-                            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)' }}>nº {r.numero_documento}</div>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)' }}>nº {r.numero_documento}</div>
                           )}
                           {/* Camada1/Fatia2 item 4: resumo (categoria · fornecedor · forma) na linha */}
                           {(r.categoria || r.nome_pessoa || r.forma_pagamento) && (
-                            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)' }}>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)' }}>
                               {[rotuloCategoria(r.categoria), r.nome_pessoa].filter(Boolean).join(' · ')}
                               {r.forma_pagamento && <span style={{ marginLeft: (r.categoria || r.nome_pessoa) ? 6 : 0 }}>💳 {r.forma_pagamento}</span>}
                             </div>
                           )}
                         </Td>
                         <Td>{r.nome_pessoa || '—'}</Td>
-                        <Td><span style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)' }}>{rotuloCategoria(r.categoria) || '—'}</span></Td>
+                        <Td><span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>{rotuloCategoria(r.categoria) || '—'}</span></Td>
                         <Td>{fmtData(r.data_vencimento)}</Td>
                         <Td>{r.data_pagamento ? fmtData(r.data_pagamento) : '—'}</Td>
                         <Td align="right">
@@ -1402,13 +2021,13 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                           <strong>{fmtBRL(r.valor_documento)}</strong>
                           {r.status === 'parcial' && (r.valor_pago ?? 0) > 0 && (
                             tipo === 'pagar' ? (
-                              <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
+                              <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginTop: 2 }}>
                                 pago {fmtBRL(r.valor_pago ?? 0)} · saldo {fmtBRL(Math.max(0, r.valor_documento - (r.valor_pago ?? 0)))}
                               </div>
                             ) : (
                               /* PR3b (Jordana #106): saldo aberto e o pago em DUAS linhas — o recebido aguardando
                                  conciliação é dinheiro que entrou mas ainda não casou no extrato (não é saldo a cobrar). */
-                              <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.55)', marginTop: 2, lineHeight: 1.5 }}>
+                              <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginTop: 2, lineHeight: 1.5 }}>
                                 <div>aberto {fmtBRL(Math.max(0, r.valor_documento - (r.valor_pago ?? 0)))}</div>
                                 {(baixaMap[r.id]?.agu ?? 0) > 0 && (
                                   <div style={{ color: '#0D9488' }}>pago aguardando conciliação {fmtBRL(baixaMap[r.id]!.agu)}</div>
@@ -1442,6 +2061,13 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                 parcial
                               </span>
                             )}
+                            {/* SPEC receita antecipada: selo "Antecipado" (recebível já antecipado no banco) */}
+                            {tipo === 'receber' && r.antecipado && (
+                              <span title="Recebível antecipado no banco — segue a vencer até o cliente pagar" data-testid="selo-antecipado"
+                                style={{ fontSize: 9, background: 'color-mix(in srgb, var(--ps-destaque,#C8941A) 18%, transparent)', color: '#8A5A0B', padding: '2px 6px', borderRadius: 3, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase' }}>
+                                antecipado
+                              </span>
+                            )}
                           </div>
                         </Td>
                         {tipo === 'receber' && (
@@ -1459,6 +2085,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                 notaId={nfseDocMap[r.id]?.notaId}
                                 onSucesso={() => setReloadKey((k) => k + 1)}
                               />
+                              <AjudaCampo chave="financeiro.receber.acao_nfse" alinhar="fim" />
                               <EmitirNFeButton
                                 companyId={companyId}
                                 erpReceberId={r.id}
@@ -1472,6 +2099,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                 motivo={nfeDocMap[r.id]?.motivo ?? undefined}
                                 onSucesso={() => setReloadKey((k) => k + 1)}
                               />
+                              <AjudaCampo chave="financeiro.receber.acao_nfe" alinhar="fim" />
                               {(() => {
                                 // #5404: o boleto sai pelo banco da CONTA do título; conta sem boleto → mensagem, nunca outro banco
                                 const res = rotBoleto ? resolverProviderDaConta(rotBoleto, contaIdMap[r.id]) : null
@@ -1498,15 +2126,19 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                                   />
                                 )
                               })()}
+                              <AjudaCampo chave="financeiro.receber.acao_boleto" alinhar="fim" />
                               {!pago && (
+                                <>
                                 <button
                                   type="button"
                                   onClick={() => setCartaoItem(r)}
                                   title="Cliente pagou no cartão: baixa o cliente + cria o recebível da adquirente + lança a taxa"
-                                  style={{ background: '#FFFFFF', color: '#3D2314', border: '0.5px solid #C8941A', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  style={{ background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid var(--ps-destaque,#C8941A)', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
                                 >
                                   💳 Cartão
                                 </button>
+                                <AjudaCampo chave="financeiro.receber.acao_cartao" alinhar="fim" />
+                                </>
                               )}
                             </div>
                           </Td>
@@ -1514,25 +2146,40 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                         <Td align="right">
                           <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end', flexWrap: 'wrap', alignItems: 'center' }}>
                             {!pago && capExtrato && (
+                              <>
                               <button
                                 type="button"
                                 onClick={() => setConciliandoItem(r)}
                                 title="Buscar movimento no extrato bancário e dar baixa automaticamente"
-                                style={{ background: '#FFFFFF', color: '#3D2314', border: '0.5px solid #C8941A', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                style={{ background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid var(--ps-destaque,#C8941A)', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
                                 Conciliar
                               </button>
+                              <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_conciliar' : 'financeiro.receber.acao_conciliar'} alinhar="fim" />
+                              </>
                             )}
                             {!pago && (
+                              <>
                               <button
                                 type="button"
-                                onClick={() => { if (tipo === 'pagar' && r.id in bloqueioMap) { alert('Conta BLOQUEADA para pagamento. Desbloqueie antes de dar baixa.'); return } setPagandoItem(r) }}
-                                style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                onClick={() => { if (tipo === 'pagar' && r.id in bloqueioMap) { setAviso({ tipo: 'erro', texto: 'Conta BLOQUEADA para pagamento. Desbloqueie antes de dar baixa.' }); return } setPagandoItem(r) }}
+                                style={{ background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
                                 {tipo === 'pagar' ? 'Marcar pago' : 'Marcar recebido'}
                               </button>
+                              <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_marcar_pago' : 'financeiro.receber.acao_marcar_recebido'} alinhar="fim" />
+                              {tipo === 'receber' && r.antecipado && (<>
+                                <button type="button" data-testid="row-desfazer-antecipacao" onClick={() => desmarcarAntecipacao(r)}
+                                  title="Tirar a marca de antecipado (só se ainda não conciliado no banco)"
+                                  style={{ background: '#FFFFFF', color: '#8A5A0B', border: '0.5px solid var(--ps-destaque,#C8941A)', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                                  Desfazer antecipação
+                                </button>
+                                <AjudaCampo chave="financeiro.receber.acao_desfazer_antecipacao" alinhar="fim" />
+                              </>)}
+                              </>
                             )}
                             {tipo === 'pagar' && ehMaster && !pago && (
+                              <>
                               <button
                                 type="button"
                                 onClick={() => void alternarBloqueio(r)}
@@ -1541,45 +2188,69 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                               >
                                 {r.id in bloqueioMap ? '🔓 Desbloquear' : '🔒 Bloquear'}
                               </button>
+                              <AjudaCampo chave="financeiro.pagar.acao_bloquear" alinhar="fim" />
+                              </>
                             )}
-                            {pago && <span style={{ fontSize: 10, color: 'rgba(61,35,20,0.4)', marginRight: 6 }}>✓ baixado</span>}
+                            {pago && (
+                              <>
+                                <span style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 40%, transparent)', marginRight: 2 }}>✓ baixado</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void estornarBaixa(r)}
+                                  title={tipo === 'pagar'
+                                    ? 'Cancelar pagamento: desfaz a baixa e volta o título para EM ABERTO (p/ corrigir o valor e pagar de novo). Bloqueado se conciliado.'
+                                    : 'Estornar recebimento: desfaz a baixa e volta o título para EM ABERTO (p/ corrigir o valor e receber de novo). Bloqueado se conciliado.'}
+                                  aria-label={tipo === 'pagar' ? 'Cancelar pagamento' : 'Estornar recebimento'}
+                                  style={{ background: 'transparent', color: '#8A5A00', border: '0.5px solid color-mix(in srgb, var(--ps-destaque,#C8941A) 45%, transparent)', padding: '4px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', marginRight: 2 }}
+                                >
+                                  ↩️ {tipo === 'pagar' ? 'Cancelar pagto' : 'Estornar'}
+                                </button>
+                                <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.cancelar_pagamento' : 'financeiro.receber.estornar_baixa'} />
+                              </>
+                            )}
                             <button
                               type="button"
                               onClick={() => setEditandoItem(r)}
                               title="Editar lançamento"
                               aria-label="Editar"
-                              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.15)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                              style={{ background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                             >
                               ✏️
                             </button>
+                            <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_editar' : 'financeiro.receber.acao_editar'} alinhar="fim" />
                             <button
                               type="button"
                               onClick={() => setHistoricoItem(r)}
                               title="Ver histórico (quem alterou/excluiu/duplicou)"
                               aria-label="Histórico"
-                              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.15)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                              style={{ background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                             >
                               🕐
                             </button>
+                            <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_historico' : 'financeiro.receber.acao_historico'} alinhar="fim" />
                             <button
                               type="button"
                               onClick={() => void duplicar(r)}
                               title="Duplicar como novo lançamento (aberto)"
                               aria-label="Duplicar"
-                              style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.15)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                              style={{ background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                             >
                               📋
                             </button>
+                            <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_duplicar' : 'financeiro.receber.acao_duplicar'} alinhar="fim" />
                             {tipo === 'receber' && r.status !== 'cancelado' && (
+                              <>
                               <button
                                 type="button"
                                 onClick={() => void cancelarTitulo(r)}
                                 title="Cancelar título (sai de inadimplentes · não é exclusão · recuperável)"
                                 aria-label="Cancelar título"
-                                style={{ background: 'transparent', color: '#8A5A00', border: '0.5px solid rgba(200,148,26,0.35)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                                style={{ background: 'transparent', color: '#8A5A00', border: '0.5px solid color-mix(in srgb, var(--ps-destaque,#C8941A) 35%, transparent)', width: 26, height: 26, borderRadius: 4, cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                               >
                                 🚫
                               </button>
+                              <AjudaCampo chave="financeiro.receber.acao_cancelar" alinhar="fim" />
+                              </>
                             )}
                             <button
                               type="button"
@@ -1590,6 +2261,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
                             >
                               🗑️
                             </button>
+                            <AjudaCampo chave={tipo === 'pagar' ? 'financeiro.pagar.acao_excluir' : 'financeiro.receber.acao_excluir'} alinhar="fim" />
                           </div>
                         </Td>
                       </tr>
@@ -1603,22 +2275,27 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
             <div
               style={{
                 padding: '12px 20px',
-                borderTop: '0.5px solid rgba(61,35,20,0.12)',
+                borderTop: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: 12,
                 flexWrap: 'wrap',
                 fontSize: 12,
-                color: 'rgba(61,35,20,0.65)',
+                color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span>
                   Mostrando {pageStart + 1}–{Math.min(pageStart + pageSize, resultadosFiltrados.length)} de {resultadosFiltrados.length}
+                  {listaTruncada && (
+                    <span style={{ color: 'var(--ps-destaque,#C8941A)', fontWeight: 600 }}>
+                      {' '}(lista limitada a {resultadosFiltrados.length.toLocaleString('pt-BR')} de {totalReal.toLocaleString('pt-BR')} no período)
+                    </span>
+                  )}
                 </span>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>Itens por página:</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Itens por página:<AjudaCampo chave={`financeiro.${tipo}.itens_por_pagina`} /></span>
                   <select
                     value={pageSize}
                     onChange={(e) => trocarPageSize(Number(e.target.value))}
@@ -1655,7 +2332,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       <MarcarPagoModal
         open={!!pagandoItem}
         onClose={() => setPagandoItem(null)}
-        onSucesso={() => setReloadKey((k) => k + 1)}
+        onSucesso={() => { const alvo = pagandoItem; void aposBaixaOferecerCancelarBoleto(alvo).finally(() => setReloadKey((k) => k + 1)) }}
         companyId={companyId}
         tipo={tipo}
         itemId={pagandoItem?.id ?? ''}
@@ -1676,18 +2353,18 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
 
       {tipo === 'pagar' ? (
         <NovaDespesaModal
-          aberto={!!editandoItem}
+          aberto={!!editandoItem || criandoNovo}
           editarId={editandoItem?.id}
           companyId={companyId}
-          onFechar={() => setEditandoItem(null)}
+          onFechar={() => { setEditandoItem(null); setCriandoNovo(false) }}
           onSucesso={() => setReloadKey((k) => k + 1)}
         />
       ) : (
         <NovaReceitaModal
-          aberto={!!editandoItem}
+          aberto={!!editandoItem || criandoNovo}
           editarId={editandoItem?.id}
           companyId={companyId}
-          onFechar={() => setEditandoItem(null)}
+          onFechar={() => { setEditandoItem(null); setCriandoNovo(false) }}
           onSucesso={() => setReloadKey((k) => k + 1)}
         />
       )}
@@ -1697,7 +2374,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           companyId={companyId}
           receber={{ id: cartaoItem.id, descricao: cartaoItem.descricao, valor: cartaoItem.valor_documento, cliente: cartaoItem.nome_pessoa }}
           onClose={() => setCartaoItem(null)}
-          onSucesso={(m) => { setCartaoItem(null); alert(m); setReloadKey((k) => k + 1) }}
+          onSucesso={(m) => { setCartaoItem(null); setAviso({ tipo: 'sucesso', texto: m }); setReloadKey((k) => k + 1) }}
         />
       )}
 
@@ -1734,19 +2411,22 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           confirmarLabel={massaBusy ? 'Aplicando…' : 'Aplicar'}
           confirmarDisabled={massaBusy || !massaValorValido}
         >
-          <div style={{ fontSize: 12, marginBottom: 6 }}>Campo a alterar</div>
-          <select
-            value={massaCampo}
-            onChange={(e) => { setMassaCampo(e.target.value); setMassaNovoValor('') }}
-            style={{ width: '100%', padding: '10px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: '#3D2314', boxSizing: 'border-box', marginBottom: 12 }}
-          >
-            {CAMPOS_MASSA.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}
-          </select>
+          <label style={{ display: 'block' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, marginBottom: 6 }}>Campo a alterar<AjudaCampo chave={`financeiro.${tipo}.massa_campo`} /></span>
+            <select
+              value={massaCampo}
+              onChange={(e) => { setMassaCampo(e.target.value); setMassaNovoValor('') }}
+              style={{ width: '100%', padding: '10px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', boxSizing: 'border-box', marginBottom: 12 }}
+            >
+              {CAMPOS_MASSA.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}
+            </select>
+          </label>
 
-          <div style={{ fontSize: 12, marginBottom: 6 }}>Novo valor · {campoMassaDef.l}</div>
+          <label style={{ display: 'block' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, marginBottom: 6 }}>Novo valor · {campoMassaDef.l}<AjudaCampo chave={`financeiro.${tipo}.massa_valor`} /></span>
           {campoMassaDef.tipo === 'select' ? (
             <select value={massaNovoValor} onChange={(e) => setMassaNovoValor(e.target.value)}
-              style={{ width: '100%', padding: '10px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: '#3D2314', boxSizing: 'border-box' }}>
+              style={{ width: '100%', padding: '10px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', boxSizing: 'border-box' }}>
               <option value="">— escolher —</option>
               {FORMAS_PAGAMENTO.map((f) => <option key={f.v} value={f.v}>{f.l}</option>)}
             </select>
@@ -1759,11 +2439,12 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
               value={massaNovoValor}
               onChange={(e) => setMassaNovoValor(e.target.value)}
               placeholder={campoMassaDef.tipo === 'num' ? '0,00' : ''}
-              style={{ width: '100%', padding: '10px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: '#3D2314', boxSizing: 'border-box' }}
+              style={{ width: '100%', padding: '10px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', borderRadius: 6, fontSize: 14, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', boxSizing: 'border-box' }}
             />
           )}
+          </label>
 
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)', marginTop: 8 }}>
+          <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginTop: 8 }}>
             {selecionados.size} lançamento{selecionados.size !== 1 ? 's' : ''} → <b>{campoMassaDef.l}</b>{massaNovoValor ? <> = <b>{massaNovoValor}</b></> : ''}.
             {(massaCampo === 'valor' || massaCampo === 'data_vencimento') && <> Contas <b>pagas/conciliadas</b> são puladas.</>}
           </div>
@@ -1779,11 +2460,11 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
           confirmarLabel={massaBusy ? 'Excluindo…' : `Excluir ${selecionados.size}`}
           confirmarDisabled={massaBusy}
         >
-          <div style={{ fontSize: 13, color: '#3D2314' }}>
+          <div style={{ fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }}>
             Contas <b>pagas</b> ou já <b>conciliadas</b> serão ignoradas. Esta ação registra histórico e pode ser auditada.
           </div>
           {tipo === 'receber' && (
-            <div style={{ fontSize: 12, color: '#854F0B', marginTop: 8, background: '#FEF6E0', border: '1px solid #C8941A', borderRadius: 6, padding: '8px 10px' }}>
+            <div style={{ fontSize: 12, color: '#854F0B', marginTop: 8, background: '#FEF6E0', border: '1px solid var(--ps-destaque,#C8941A)', borderRadius: 6, padding: '8px 10px' }}>
               Títulos com <b>boleto emitido ativo</b> não serão excluídos — cancele o boleto no banco antes, senão o banco continua cobrando.
             </div>
           )}
@@ -1791,7 +2472,7 @@ export default function ListagemPagarReceberView({ companyId, tipo }: Props) {
       )}
 
       {massaMsg && (
-        <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 2000, background: '#3D2314', color: '#FAF7F2', padding: '12px 18px', borderRadius: 10, fontSize: 13, fontWeight: 600, boxShadow: '0 8px 24px rgba(61,35,20,0.25)' }}>
+        <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 2000, background: 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2', padding: '12px 18px', borderRadius: 10, fontSize: 13, fontWeight: 600, boxShadow: '0 8px 24px color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)' }}>
           {massaMsg}
         </div>
       )}
@@ -1805,16 +2486,16 @@ function ModalMassa({ titulo, children, onClose, confirmar, confirmarLabel, conf
   confirmar: () => void; confirmarLabel: string; confirmarDisabled?: boolean
 }) {
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1500, padding: 20 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFFFFF', borderRadius: 12, maxWidth: 420, width: '100%', overflow: 'hidden', border: '0.5px solid rgba(61,35,20,0.15)' }}>
-        <div style={{ background: '#3D2314', color: '#FAF7F2', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1500, padding: 20 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFFFFF', borderRadius: 12, maxWidth: 420, width: '100%', overflow: 'hidden', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)' }}>
+        <div style={{ background: 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <b style={{ fontSize: 14 }}>{titulo}</b>
           <button onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', border: 'none', color: '#FAF7F2', fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
         <div style={{ padding: 16 }}>{children}</div>
-        <div style={{ padding: '12px 16px', borderTop: '0.5px solid rgba(61,35,20,0.12)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button onClick={onClose} style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '8px 16px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
-          <button onClick={confirmar} disabled={confirmarDisabled} style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: confirmarDisabled ? 'not-allowed' : 'pointer', opacity: confirmarDisabled ? 0.55 : 1 }}>{confirmarLabel}</button>
+        <div style={{ padding: '12px 16px', borderTop: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button onClick={onClose} style={{ background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)', padding: '8px 16px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+          <button onClick={confirmar} disabled={confirmarDisabled} style={{ background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: confirmarDisabled ? 'not-allowed' : 'pointer', opacity: confirmarDisabled ? 0.55 : 1 }}>{confirmarLabel}</button>
         </div>
       </div>
     </div>
@@ -1859,11 +2540,17 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   )
 }
 
-function Header({ labels, onHistorico, acaoExtra }: {
+function Header({ labels, tipo, onHistorico, acaoExtra, onNovo }: {
   labels: ReturnType<typeof labelsPorTipo>
+  tipo: Tipo
   onHistorico?: () => void
   acaoExtra?: React.ReactNode
+  onNovo?: () => void
 }) {
+  const ctaStyle: React.CSSProperties = {
+    background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', padding: '10px 22px', borderRadius: 6,
+    fontSize: 13, fontWeight: 500, textDecoration: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+  }
   return (
     <div
       style={{
@@ -1879,7 +2566,7 @@ function Header({ labels, onHistorico, acaoExtra }: {
         <div
           style={{
             fontSize: 11,
-            color: 'rgba(61,35,20,0.55)',
+            color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
             textTransform: 'uppercase',
             letterSpacing: 1,
             marginBottom: 6,
@@ -1887,8 +2574,8 @@ function Header({ labels, onHistorico, acaoExtra }: {
         >
           {labels.breadcrumb}
         </div>
-        <h1 style={{ fontSize: 24, color: '#3D2314', margin: 0, fontWeight: 500 }}>{labels.titulo}</h1>
-        <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4 }}>{labels.subtitulo}</div>
+        <h1 style={{ fontSize: 24, color: 'var(--ps-estrutura,#3D2314)', margin: 0, fontWeight: 500 }}>{labels.titulo}</h1>
+        <div style={{ fontSize: 13, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', marginTop: 4 }}>{labels.subtitulo}</div>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         {acaoExtra}
@@ -1898,8 +2585,8 @@ function Header({ labels, onHistorico, acaoExtra }: {
             onClick={onHistorico}
             title="Histórico global de alterações, exclusões e duplicações"
             style={{
-              background: '#FFFFFF', color: '#3D2314',
-              border: '0.5px solid rgba(61,35,20,0.25)',
+              background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)',
+              border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
               padding: '9px 16px', borderRadius: 6,
               fontSize: 12, fontWeight: 600, cursor: 'pointer',
               display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -1907,27 +2594,20 @@ function Header({ labels, onHistorico, acaoExtra }: {
             🕐 Histórico
           </button>
         )}
-        <Link
-          href={labels.rotaNovo + '?area=gestao_empresarial'}
-          style={{
-            background: '#C8941A',
-            color: '#3D2314',
-            padding: '10px 22px',
-            borderRadius: 6,
-            fontSize: 13,
-            fontWeight: 500,
-            textDecoration: 'none',
-          }}
-        >
-          + {labels.ctaNovo}
-        </Link>
+        <AjudaCampo chave={`financeiro.${tipo}.header_historico`} alinhar="fim" />
+        {onNovo ? (
+          <button type="button" onClick={onNovo} style={ctaStyle}>+ {labels.ctaNovo}</button>
+        ) : (
+          <Link href={labels.rotaNovo + '?area=gestao_empresarial'} style={ctaStyle}>+ {labels.ctaNovo}</Link>
+        )}
+        <AjudaCampo chave={`financeiro.${tipo}.cta_novo`} alinhar="fim" />
       </div>
     </div>
   )
 }
 
-function KpiCard({ titulo, valor, qtd, cor, destaque = false, onClick, ativo = false }: {
-  titulo: string; valor: number; qtd: number; cor: string; destaque?: boolean; onClick?: () => void; ativo?: boolean
+function KpiCard({ titulo, valor, qtd, cor, destaque = false, onClick, ativo = false, chave }: {
+  titulo: string; valor: number; qtd: number; cor: string; destaque?: boolean; onClick?: () => void; ativo?: boolean; chave?: string
 }) {
   const clicavel = !!onClick
   return (
@@ -1939,7 +2619,7 @@ function KpiCard({ titulo, valor, qtd, cor, destaque = false, onClick, ativo = f
       title={clicavel ? (ativo ? 'Clique para ver todos' : `Ver os ${qtd} lançamento(s) de ${titulo}`) : undefined}
       style={{
         background: ativo ? cor : destaque ? '#FCEBEB' : '#FFFFFF',
-        border: `${ativo ? '1.5px' : '0.5px'} solid ${ativo || destaque ? cor : 'rgba(61,35,20,0.12)'}`,
+        border: `${ativo ? '1.5px' : '0.5px'} solid ${ativo || destaque ? cor : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)'}`,
         boxShadow: ativo ? `0 0 0 3px ${cor}22` : undefined,
         borderRadius: 12,
         padding: '16px 18px',
@@ -1950,16 +2630,18 @@ function KpiCard({ titulo, valor, qtd, cor, destaque = false, onClick, ativo = f
       <div
         style={{
           fontSize: 11,
-          color: ativo ? 'rgba(255,255,255,0.85)' : 'rgba(61,35,20,0.55)',
+          color: ativo ? 'rgba(255,255,255,0.85)' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
           textTransform: 'uppercase',
           letterSpacing: 1,
           marginBottom: 8,
         }}
       >
-        {titulo}{ativo ? ' · filtrando' : ''}
+        <span style={{ display: 'inline-flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+          {titulo}{ativo ? ' · filtrando' : ''}{chave && <AjudaCampo chave={chave} />}
+        </span>
       </div>
       <div style={{ fontSize: 20, color: ativo ? '#FFFFFF' : cor, fontWeight: 600 }}>{fmtBRL(valor)}</div>
-      <div style={{ fontSize: 11, color: ativo ? 'rgba(255,255,255,0.85)' : 'rgba(61,35,20,0.55)', marginTop: 4 }}>
+      <div style={{ fontSize: 11, color: ativo ? 'rgba(255,255,255,0.85)' : 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginTop: 4 }}>
         {qtd} {qtd === 1 ? 'lançamento' : 'lançamentos'}
       </div>
     </div>
@@ -1974,8 +2656,8 @@ function Pill({ situacao, tipo }: { situacao: Situacao; tipo?: Tipo }) {
     conciliado: { bg: '#CCFBF1', cor: '#0D9488', label: 'Conciliado' },
     agendado: { bg: '#E8EEF9', cor: '#2F5AA8', label: 'Agendado' },
     incluido_remessa: { bg: '#EEF0FE', cor: '#4F46E5', label: 'Incluído na remessa' },
-    a_vencer: { bg: '#FEF3C7', cor: '#C8941A', label: 'A vencer' },
-    hoje: { bg: '#FEF3C7', cor: '#C8941A', label: 'Hoje' },
+    a_vencer: { bg: '#FEF3C7', cor: 'var(--ps-destaque,#C8941A)', label: 'A vencer' },
+    hoje: { bg: '#FEF3C7', cor: 'var(--ps-destaque,#C8941A)', label: 'Hoje' },
     vencido: { bg: '#FEE2E2', cor: '#DC2626', label: 'Vencido' },
   }
   const s = map[situacao] ?? map.a_vencer
@@ -1995,28 +2677,99 @@ function Pill({ situacao, tipo }: { situacao: Situacao; tipo?: Tipo }) {
   )
 }
 
-function EmptyState({ labels }: { labels: ReturnType<typeof labelsPorTipo> }) {
+function EmptyState({
+  labels,
+  foraPeriodo,
+  filtrosOcultaram,
+  onVerVencidas,
+  onAmpliarPeriodo,
+  onNovo,
+}: {
+  labels: ReturnType<typeof labelsPorTipo>
+  foraPeriodo?: { vencidasQtd: number; vencidasValor: number; totalFora: number } | null
+  filtrosOcultaram?: boolean
+  onVerVencidas?: () => void
+  onAmpliarPeriodo?: () => void
+  onNovo?: () => void
+}) {
+  const singular = labels.tipoPlural === 'despesas' ? 'despesa' : 'receita'
+  const ctaNovoStyle: React.CSSProperties = {
+    display: 'inline-block', background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', padding: '10px 22px',
+    borderRadius: 6, fontSize: 13, fontWeight: 500, textDecoration: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+  }
+  const ctaNovo = onNovo ? (
+    <button type="button" onClick={onNovo} style={ctaNovoStyle}>+ {labels.ctaNovo}</button>
+  ) : (
+    <Link href={labels.rotaNovo + '?area=gestao_empresarial'} style={ctaNovoStyle}>+ {labels.ctaNovo}</Link>
+  )
+  const btnSecundario: React.CSSProperties = {
+    background: '#FFFFFF',
+    color: 'var(--ps-estrutura,#3D2314)',
+    border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 30%, transparent)',
+    padding: '10px 18px',
+    borderRadius: 6,
+    fontSize: 13,
+    fontWeight: 500,
+    cursor: 'pointer',
+  }
+
+  // #584 · a empresa TEM títulos fora do mês atual (vencidos/outros meses): não dizer "cadastre o primeiro".
+  // Mostrar o que existe e levar aos vencidos — nunca esconder atraso numa tela de dinheiro.
+  if (foraPeriodo && foraPeriodo.totalFora > 0) {
+    const temVencidas = foraPeriodo.vencidasQtd > 0
+    const mesAtual = new Date().toLocaleDateString('pt-BR', { month: 'long' })
+    const partes: string[] = []
+    if (temVencidas) {
+      partes.push(
+        `${foraPeriodo.vencidasQtd} vencida${foraPeriodo.vencidasQtd > 1 ? 's' : ''} (${fmtBRL(foraPeriodo.vencidasValor)})`,
+      )
+    }
+    const outros = foraPeriodo.totalFora - foraPeriodo.vencidasQtd
+    if (outros > 0) partes.push(`${outros} em outros meses`)
+    return (
+      <div style={{ padding: 32, textAlign: 'center' }}>
+        <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, marginBottom: 6 }}>
+          Nenhuma {singular} vence em {mesAtual}.
+        </div>
+        <div style={{ fontSize: 13, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)', marginBottom: 16 }}>
+          {partes.length ? `Você tem ${partes.join(' e ')}.` : 'Há títulos fora deste período.'}
+        </div>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          {temVencidas && onVerVencidas && (
+            <button type="button" onClick={onVerVencidas} style={{ ...btnSecundario, borderColor: '#DC2626', color: '#DC2626' }}>
+              Ver vencidas
+            </button>
+          )}
+          {onAmpliarPeriodo && (
+            <button type="button" onClick={onAmpliarPeriodo} style={btnSecundario}>
+              Ampliar período
+            </button>
+          )}
+          {ctaNovo}
+        </div>
+      </div>
+    )
+  }
+
+  // Há títulos no período, mas os filtros aplicados esconderam todos.
+  if (filtrosOcultaram) {
+    return (
+      <div style={{ padding: 32, textAlign: 'center' }}>
+        <div style={{ fontSize: 14, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)', marginBottom: 12 }}>
+          Nenhuma {singular} encontrada com os filtros aplicados. Ajuste ou limpe os filtros acima.
+        </div>
+        {ctaNovo}
+      </div>
+    )
+  }
+
+  // Empresa realmente sem nenhum título: convidar a cadastrar o primeiro.
   return (
     <div style={{ padding: 32, textAlign: 'center' }}>
-      <div style={{ fontSize: 14, color: 'rgba(61,35,20,0.7)', marginBottom: 12 }}>
-        Nenhuma {labels.tipoPlural === 'despesas' ? 'despesa' : 'receita'} encontrada neste período.
-        Que tal cadastrar a primeira?
+      <div style={{ fontSize: 14, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)', marginBottom: 12 }}>
+        Nenhuma {singular} encontrada neste período. Que tal cadastrar a primeira?
       </div>
-      <Link
-        href={labels.rotaNovo + '?area=gestao_empresarial'}
-        style={{
-          display: 'inline-block',
-          background: '#C8941A',
-          color: '#3D2314',
-          padding: '10px 22px',
-          borderRadius: 6,
-          fontSize: 13,
-          fontWeight: 500,
-          textDecoration: 'none',
-        }}
-      >
-        + {labels.ctaNovo}
-      </Link>
+      {ctaNovo}
     </div>
   )
 }
@@ -2024,46 +2777,49 @@ function EmptyState({ labels }: { labels: ReturnType<typeof labelsPorTipo> }) {
 // RD-41 · chip de filtro ativo (rótulo + × p/ remover)
 function FiltroChip({ label, onX }: { label: string; onX: () => void }) {
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#F0ECE3', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 16, padding: '3px 6px 3px 10px', fontSize: 11, fontWeight: 600, color: '#3D2314' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#F0ECE3', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', borderRadius: 16, padding: '3px 6px 3px 10px', fontSize: 11, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>
       {label}
       <button type="button" onClick={onX} aria-label="remover filtro" style={{ background: 'transparent', border: 'none', color: '#A32D2D', fontSize: 13, lineHeight: 1, cursor: 'pointer', padding: '0 2px' }}>×</button>
     </span>
   )
 }
 
-function Campo({ label, children }: { label: string; children: React.ReactNode }) {
+function Campo({ label, children, ajuda }: { label: string; children: React.ReactNode; ajuda?: string }) {
   return (
     <div>
       <label
         style={{
-          display: 'block',
+          display: 'flex',
+          alignItems: 'center',
           fontSize: 11,
-          color: 'rgba(61,35,20,0.65)',
+          color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)',
           marginBottom: 4,
           fontWeight: 500,
         }}
       >
-        {label}
+        {label}{ajuda && <AjudaCampo chave={ajuda} />}
       </label>
       {children}
     </div>
   )
 }
 
-function Th({ children, align = 'left' }: { children: React.ReactNode; align?: 'left' | 'right' }) {
+function Th({ children, align = 'left', chave }: { children: React.ReactNode; align?: 'left' | 'right'; chave?: string }) {
   return (
     <th
       style={{
         padding: '10px 14px',
         textAlign: align,
         fontSize: 11,
-        color: 'rgba(61,35,20,0.55)',
+        color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
         textTransform: 'uppercase',
         letterSpacing: 1,
         fontWeight: 500,
       }}
     >
-      {children}
+      {chave
+        ? <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: align === 'right' ? 'flex-end' : 'flex-start' }}>{children}<AjudaCampo chave={chave} /></span>
+        : children}
     </th>
   )
 }
@@ -2075,7 +2831,7 @@ function Td({ children, align = 'left' }: { children: React.ReactNode; align?: '
         padding: '12px 14px',
         textAlign: align,
         fontSize: 13,
-        color: 'rgba(61,35,20,0.85)',
+        color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 85%, transparent)',
         verticalAlign: 'top',
       }}
     >
@@ -2087,18 +2843,18 @@ function Td({ children, align = 'left' }: { children: React.ReactNode; align?: '
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '8px 10px',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
   borderRadius: 6,
   fontSize: 13,
   background: '#FFFFFF',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
 }
 
 const btnPaginacao = (disabled: boolean): React.CSSProperties => ({
   background: disabled ? '#F3EFE8' : '#FFFFFF',
-  color: disabled ? 'rgba(61,35,20,0.35)' : '#3D2314',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  color: disabled ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 35%, transparent)' : 'var(--ps-estrutura,#3D2314)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
   padding: '6px 14px',
   borderRadius: 6,
   fontSize: 12,

@@ -9,11 +9,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PatioAlertaPecas } from '@/components/oficina/PatioAlertaPecas'
 import { useAcesso } from '@/hooks/useAcesso'
 import VisaoExecucaoModal from '@/components/oficina/VisaoExecucaoModal'
 import AssinaturaModal from '@/components/oficina/AssinaturaModal'
 import { useOficinaRamo } from '@/lib/oficina/ramo'
+import { useOficinaModelo } from '@/lib/oficina/modelo'   // SPEC4 · no modelo tablet o card abre a OS de execução
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const C = {
   espresso: '#3D2314', espressoM: '#6B5D4F', espressoD: '#9C8E80',
@@ -136,6 +139,9 @@ export default function PatioKanbanPage() {
   const { config: ramo } = useOficinaRamo(companyId)   // RD-41 · card/labels coerentes por ramo
   // RD-41 · Auxiliar (OPERATOR) → abre a Visão de Execução (sem R$/gerencial).
   const { isOperator } = useAcesso(companyId)
+  // SPEC4 · no modelo tablet, tocar no card abre a OS de execução (não o seletor de status).
+  const { modelo: modeloOficina } = useOficinaModelo(companyId)
+  const abrePelaExecucao = isOperator || modeloOficina === 'tablet'
 
   const [oss, setOss] = useState<OS[]>([])
   const [execOs, setExecOs] = useState<OS | null>(null)   // OPERATOR: visão de execução em contexto
@@ -176,7 +182,7 @@ export default function PatioKanbanPage() {
       .not('status', 'in', '("entregue","cancelada")')  // pátio = carros ativos; entregues recentes entram via coluna própria abaixo
       .order('updated_at', { ascending: true })
       .limit(400)
-    if (error) { setErro(error.message); setLoading(false); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o pátio. Tente de novo.')); setLoading(false); return }
     // Entregues recentes (a coluna filtra só as de HOJE; o resto vira "ver histórico").
     const { data: entregues } = await supabase
       .from('erp_os')
@@ -209,7 +215,7 @@ export default function PatioKanbanPage() {
     })
     setRemovendo(false)
     const r = data as { ok?: boolean; acao?: string; bloqueada?: boolean; mensagem?: string; precisa_motivo?: boolean; erro?: string } | null
-    if (error) { setToastMsg('❌ ' + error.message); return }
+    if (error) { setToastMsg('❌ ' + erroAmigavel(error, 'Não foi possível remover a OS. Tente de novo.')); return }
     if (r?.bloqueada) { setRemoverBloqueio(r.mensagem ?? 'Esta OS tem vínculo lançado.'); return }
     if (r?.precisa_motivo) { setToastMsg('Informe o motivo do cancelamento.'); return }
     if (!r || r.ok === false) { setToastMsg('❌ ' + (r?.erro ?? 'Falha ao remover')); return }
@@ -265,7 +271,7 @@ export default function PatioKanbanPage() {
     const { data, error } = await supabase.rpc(rpc, { p_os_id: cardAberto.id, p_nome: nome.trim(), p_mecanico_id: mecSelId })
     setSalvandoMec(false)
     const res = data as { ok?: boolean; erro?: string } | null
-    if (error || !res?.ok) { setErro(error?.message || res?.erro || 'Falha ao designar mecânico'); return }
+    if (error || !res?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível designar o mecânico. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível designar o mecânico. Tente de novo.')); return }
     setNovoMec(''); setMecSelId(null)
     await Promise.all([carregarMecsOS(cardAberto.id), carregarMecanicos(), carregar()])
   }
@@ -275,7 +281,7 @@ export default function PatioKanbanPage() {
     const { data, error } = await supabase.rpc('fn_os_remover_mecanico', { p_os_mecanico_id: id })
     setSalvandoMec(false)
     const res = data as { ok?: boolean; erro?: string } | null
-    if (error || !res?.ok) { setErro(error?.message || res?.erro || 'Falha ao remover'); return }
+    if (error || !res?.ok) { setErro(error ? erroAmigavel(error, 'Não foi possível remover o mecânico. Tente de novo.') : codigoAmigavel(res?.erro, 'Não foi possível remover o mecânico. Tente de novo.')); return }
     await Promise.all([carregarMecsOS(cardAberto.id), carregar()])
   }
 
@@ -289,7 +295,7 @@ export default function PatioKanbanPage() {
       .update({ status: novoStatus, updated_at: new Date().toISOString() })
       .eq('id', os.id).eq('company_id', os.company_id)
     setSalvandoId(null); setCardAberto(null)
-    if (error) { setErro(error.message); void carregar(); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível mover a OS. Tente de novo.')); void carregar(); return }
   }
 
   // OFIC-A (#10) · "Apontar chegada": leva pro recebimento (check-in) pré-preenchido com o agendamento.
@@ -323,11 +329,14 @@ export default function PatioKanbanPage() {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <PatioAlertaPecas companyId={companyId} />
-          <select value={filtroMec} onChange={(e) => setFiltroMec(e.target.value)}
-            style={{ padding: '10px 12px', fontSize: 14, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.espresso }}>
-            <option value="todos">👥 Todos os mecânicos</option>
-            {mecLimpos.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AjudaCampo chave="oficina.patio.filtro_mecanico" />
+            <select value={filtroMec} onChange={(e) => setFiltroMec(e.target.value)}
+              style={{ padding: '10px 12px', fontSize: 14, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.espresso }}>
+              <option value="todos">👥 Todos os mecânicos</option>
+              {mecLimpos.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
           <button onClick={() => void carregar()} title="Atualizar"
             style={{ padding: '10px 14px', fontSize: 14, fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.espresso, cursor: 'pointer' }}>↻</button>
         </div>
@@ -415,7 +424,7 @@ export default function PatioKanbanPage() {
                       <div key={o.id}
                         draggable={!isOperator}
                         onDragStart={() => { if (!isOperator) setDragId(o.id) }}
-                        onClick={() => (isOperator ? setExecOs(o) : setCardAberto(o))}
+                        onClick={() => (abrePelaExecucao ? setExecOs(o) : setCardAberto(o))}
                         style={{ background: C.white, border: `1px solid ${C.border}`, borderLeft: `4px solid ${cor}`, borderRadius: 8, padding: '7px 9px', cursor: 'pointer', opacity: salvandoId === o.id ? 0.5 : 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
                         {/* linha 1: placa (destaque) + tempo na coluna (semáforo/SLA) */}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -504,6 +513,7 @@ export default function PatioKanbanPage() {
                   ))}
                 </div>
               )}
+              <AjudaCampo chave="oficina.patio.designar_mecanico" />
               <input list="mec-limpos" value={novoMec}
                 onChange={(e) => { setNovoMec(e.target.value); setMecSelId(null) }}
                 placeholder="Nome do mecânico" enterKeyHint="done"
@@ -573,6 +583,7 @@ export default function PatioKanbanPage() {
           osResumo={{ numero: execOs.numero, placa: placaDe(execOs), marca: execOs.marca, modelo: execOs.modelo, cliente_nome: execOs.cliente_nome }}
           aberto
           onFechar={() => { setExecOs(null); void carregar() }}
+          onAtualizou={() => void carregar()}
         />
       )}
 
@@ -589,9 +600,11 @@ export default function PatioKanbanPage() {
                 <div style={{ fontSize: 13, color: C.espresso, background: '#FEF3C7', border: '1px solid #C8941A', borderRadius: 8, padding: '10px 12px', marginBottom: 10 }}>
                   {removerBloqueio}
                 </div>
-                <div style={{ fontSize: 12, color: C.espressoM, marginBottom: 6 }}>Se quiser mesmo tirar do pátio, você pode <b>cancelar a OS</b> (mantém o histórico financeiro). Informe o motivo:</div>
-                <textarea value={removerMotivo} onChange={(e) => setRemoverMotivo(e.target.value)} rows={2}
-                  placeholder="Ex.: cliente desistiu do serviço" style={{ width: '100%', border: `1px solid ${C.border}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: C.espresso, boxSizing: 'border-box', fontFamily: 'inherit', resize: 'vertical' }} />
+                <label style={{ display: 'block' }}>
+                  <span style={{ display: 'block', fontSize: 12, color: C.espressoM, marginBottom: 6 }}>Se quiser mesmo tirar do pátio, você pode <b>cancelar a OS</b> (mantém o histórico financeiro). Informe o motivo: <AjudaCampo chave="oficina.patio.remover_motivo" /></span>
+                  <textarea value={removerMotivo} onChange={(e) => setRemoverMotivo(e.target.value)} rows={2}
+                    placeholder="Ex.: cliente desistiu do serviço" style={{ width: '100%', border: `1px solid ${C.border}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: C.espresso, boxSizing: 'border-box', fontFamily: 'inherit', resize: 'vertical' }} />
+                </label>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   <button onClick={() => { setRemoverOs(null); setRemoverBloqueio(null) }} disabled={removendo}
                     style={{ padding: '10px 14px', borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.espresso, cursor: 'pointer', fontWeight: 600 }}>Voltar</button>

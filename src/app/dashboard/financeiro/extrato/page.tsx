@@ -1,10 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import GerarSegundoPlanoButton from '@/components/relatorios/GerarSegundoPlanoButton'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+
+const ROTA_AJUDA = '/dashboard/financeiro/extrato'
 
 interface Linha {
   id: string
@@ -25,6 +29,7 @@ interface Linha {
 interface Extrato {
   periodo: { inicio: string; fim: string }
   resultados: Linha[]
+  total_linhas?: number
   totalizadores: {
     saldo_anterior: number
     saldo_atual: number
@@ -100,11 +105,25 @@ export default function ExtratoPage() {
   const [dataFim, setDataFim] = useState<string>(isoToday())
   const [tipo, setTipo] = useState<Tipo>('todos')
   const [busca, setBusca] = useState<string>('')
+  const [buscaDebounced, setBuscaDebounced] = useState<string>('')
   const [pageSize, setPageSize] = useState<number>(50)
   const [pagina, setPagina] = useState<number>(1)
 
   const [extrato, setExtrato] = useState<Extrato | null>(null)
+  const [totalLinhas, setTotalLinhas] = useState<number>(0)
   const [loading, setLoading] = useState(true)
+  const [exportando, setExportando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [semPlano, setSemPlano] = useState(false)
+
+  // Busca com atraso: evita uma ida ao servidor por tecla. Volta sempre à página 1.
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscaDebounced(busca.trim()); setPagina(1) }, 300)
+    return () => clearTimeout(t)
+  }, [busca])
+
+  // Mudou empresa, conta, período ou tipo → volta à página 1 (a paginação é do servidor).
+  useEffect(() => { setPagina(1) }, [empresaUnica, contaId, dataInicio, dataFim, tipo])
 
   useEffect(() => {
     let ignore = false
@@ -119,45 +138,69 @@ export default function ExtratoPage() {
     return () => { ignore = true }
   }, [empresaUnica])
 
+  // A paginação e os filtros (tipo/busca) rodam NO SERVIDOR: a tela baixa só a página pedida.
+  // Antes a RPC devolvia TODAS as linhas num JSON (ex.: 11.110 linhas = ~4 MB) e estourava o tempo
+  // da requisição; agora o payload por página é de alguns KB. #extrato-timeout.
   useEffect(() => {
     let ignore = false
     if (!empresaUnica) return
     ;(async () => {
       setLoading(true)
-      const { data } = await supabase.rpc('fn_ge_extrato_conta', {
+      const { data, error } = await supabase.rpc('fn_ge_extrato_conta', {
         p_company_id: empresaUnica,
         p_conta_id: contaId || null,
         p_data_inicio: dataInicio,
         p_data_fim: dataFim,
+        p_tipo: tipo,
+        p_busca: buscaDebounced || null,
+        p_limit: pageSize,
+        p_offset: (pagina - 1) * pageSize,
       })
       if (!ignore) {
-        setExtrato(data as Extrato)
-        setPagina(1)
+        if (error) {
+          // BUG3: antes o erro era ignorado e a tela mostrava "Nenhum movimento" (falha disfarçada de vazio).
+          setErro(erroAmigavel(error, 'Não foi possível carregar o extrato. Tente de novo.'))
+          setExtrato(null); setTotalLinhas(0); setSemPlano(false)
+        } else if (data && (data as { sem_plano?: boolean }).sem_plano) {
+          // BUG1: a RPC devolve { sem_plano:true } SEM 'resultados'; tratar sem crashar (TELA BRANCA).
+          setSemPlano(true); setExtrato(null); setTotalLinhas(0); setErro(null)
+        } else {
+          const ext = data as Extrato
+          setExtrato(ext); setTotalLinhas(ext.total_linhas ?? (ext.resultados?.length ?? 0))
+          setSemPlano(false); setErro(null)
+        }
         setLoading(false)
       }
     })()
     return () => { ignore = true }
-  }, [empresaUnica, contaId, dataInicio, dataFim])
+  }, [empresaUnica, contaId, dataInicio, dataFim, tipo, buscaDebounced, pageSize, pagina])
 
-  const linhasFiltradas = useMemo<Linha[]>(() => {
-    if (!extrato) return []
-    const buscaLow = busca.trim().toLowerCase()
-    return extrato.resultados.filter((l) => {
-      if (tipo === 'entradas' && l.sinal <= 0) return false
-      if (tipo === 'saidas' && l.sinal >= 0) return false
-      if (!buscaLow) return true
-      const haystack = `${l.descricao ?? ''} ${l.nome_pessoa ?? ''} ${l.categoria ?? ''}`.toLowerCase()
-      return haystack.includes(buscaLow)
-    })
-  }, [extrato, tipo, busca])
-
-  const totalPaginas = Math.max(1, Math.ceil(linhasFiltradas.length / pageSize))
+  const totalPaginas = Math.max(1, Math.ceil(totalLinhas / pageSize))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const linhasPagina = linhasFiltradas.slice((paginaAtual - 1) * pageSize, paginaAtual * pageSize)
+  const linhasPagina = extrato?.resultados ?? []
 
-  function exportarCSV() {
+  async function exportarCSV() {
+    // Export baixa TODAS as linhas do período (com os filtros atuais), não só a página na tela.
+    if (!empresaUnica || exportando) return
+    setExportando(true)
+    const { data, error } = await supabase.rpc('fn_ge_extrato_conta', {
+      p_company_id: empresaUnica,
+      p_conta_id: contaId || null,
+      p_data_inicio: dataInicio,
+      p_data_fim: dataFim,
+      p_tipo: tipo,
+      p_busca: buscaDebounced || null,
+      p_limit: null,
+      p_offset: 0,
+    })
+    setExportando(false)
+    if (error || !data || (data as { sem_plano?: boolean }).sem_plano) {
+      setErro(erroAmigavel(error, 'Não foi possível exportar o extrato agora. Tente de novo.'))
+      return
+    }
+    const linhas = ((data as Extrato).resultados ?? [])
     const head = ['Data', 'Descrição', 'Categoria', 'Pessoa', 'Valor', 'Saldo Acumulado', 'Status', 'Documento']
-    const rows = linhasFiltradas.map((l) => [
+    const rows = linhas.map((l) => [
       fmtDate(l.data),
       (l.descricao ?? '').replace(/"/g, '""'),
       (l.categoria ?? '').replace(/"/g, '""'),
@@ -195,12 +238,12 @@ export default function ExtratoPage() {
           ← Painel Gestão Empresarial
         </button>
 
-        <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
+        <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: 'var(--ps-estrutura,#3D2314)', margin: '0 0 6px' }}>
           Extrato Conta Corrente
         </h1>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>
-          <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0 }}>
-            {extrato ? `${fmtDate(extrato.periodo.inicio)} a ${fmtDate(extrato.periodo.fim)} · ${linhasFiltradas.length} lançamentos` : 'Carregando…'}
+          <p style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', fontSize: 13, margin: 0 }}>
+            {extrato ? `${fmtDate(extrato.periodo.inicio)} a ${fmtDate(extrato.periodo.fim)} · ${totalLinhas} lançamentos` : 'Carregando…'}
           </p>
           {/* #3281: movimentação de todas as contas do período, em Excel, sem esperar na tela */}
           {empresaUnica && (
@@ -208,8 +251,9 @@ export default function ExtratoPage() {
           )}
         </div>
 
-        <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#FAF7F2', padding: '8px 0 16px', marginBottom: 16, borderBottom: '0.5px solid rgba(61,35,20,0.08)' }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div style={{ position: 'sticky', top: 0, zIndex: 10, background: '#FAF7F2', padding: '8px 0 16px', marginBottom: 16, borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Período rápido<AjudaCampo chave="ge.extrato.acao.periodo_rapido" rota={ROTA_AJUDA} /></span>
             <button type="button" onClick={() => { setDataInicio(isoToday()); setDataFim(isoToday()) }} style={quickBtn}>Hoje</button>
             <button type="button" onClick={() => { setDataInicio(isoMinus(7)); setDataFim(isoToday()) }} style={quickBtn}>7 dias</button>
             <button type="button" onClick={() => { setDataInicio(isoMinus(30)); setDataFim(isoToday()) }} style={quickBtn}>30 dias</button>
@@ -218,65 +262,104 @@ export default function ExtratoPage() {
             <button type="button" onClick={() => { const h = new Date(); setDataInicio(toISO(new Date(h.getFullYear(), h.getMonth() - 1, 1))); setDataFim(toISO(new Date(h.getFullYear(), h.getMonth(), 0))) }} style={quickBtn}>Mês passado</button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-            <select value={contaId} onChange={(e) => setContaId(e.target.value)} style={input}>
-              <option value="">Todas as contas</option>
-              {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-            </select>
-            <input type="date" value={dataInicio} onChange={(e) => setDataInicio(e.target.value)} style={input} />
-            <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} style={input} />
-            <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)} style={input}>
-              <option value="todos">Todos os tipos</option>
-              <option value="entradas">Só entradas</option>
-              <option value="saidas">Só saídas</option>
-            </select>
-            <input placeholder="Buscar descrição, pessoa, categoria…" value={busca} onChange={(e) => setBusca(e.target.value)} style={input} />
+            <label style={campoFiltro}>
+              <span style={campoCaption}>Conta<AjudaCampo chave="ge.extrato.filtro.conta" rota={ROTA_AJUDA} /></span>
+              <select value={contaId} onChange={(e) => setContaId(e.target.value)} style={input}>
+                <option value="">Todas as contas</option>
+                {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+            </label>
+            <label style={campoFiltro}>
+              <span style={campoCaption}>De<AjudaCampo chave="ge.extrato.filtro.data_inicio" rota={ROTA_AJUDA} /></span>
+              <input type="date" value={dataInicio} onChange={(e) => setDataInicio(e.target.value)} style={input} />
+            </label>
+            <label style={campoFiltro}>
+              <span style={campoCaption}>Até<AjudaCampo chave="ge.extrato.filtro.data_fim" rota={ROTA_AJUDA} /></span>
+              <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} style={input} />
+            </label>
+            <label style={campoFiltro}>
+              <span style={campoCaption}>Tipo<AjudaCampo chave="ge.extrato.filtro.tipo" rota={ROTA_AJUDA} /></span>
+              <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)} style={input}>
+                <option value="todos">Todos os tipos</option>
+                <option value="entradas">Só entradas</option>
+                <option value="saidas">Só saídas</option>
+              </select>
+            </label>
+            <label style={campoFiltro}>
+              <span style={campoCaption}>Buscar<AjudaCampo chave="ge.extrato.filtro.busca" rota={ROTA_AJUDA} /></span>
+              <input placeholder="Descrição, pessoa, categoria…" value={busca} onChange={(e) => setBusca(e.target.value)} style={input} />
+            </label>
           </div>
         </div>
 
-        {/* ONDA-A-EXTRATO-KPIs-UNIFICADOS-v1: fonte unica = totalizadores do RPC (ancorados no saldo_inicial) */}
+        {/* RD-95/#2634: os 4 cartões FECHAM sob o mesmo período/conta — saldo inicial do período + entradas − saídas = saldo final.
+            O saldo inicial é o saldo_anterior (saldo no início do período filtrado), não a abertura histórica da conta. */}
+        {!erro && !semPlano && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 20 }}>
           <Card
-            label="Saldo inicial"
-            valor={`R$ ${fmt(total?.saldo_base)}`}
-            cor="rgba(61,35,20,0.55)"
-            sub={total?.data_ancora ? `em ${fmtDate(total.data_ancora)}` : '—'}
+            label="Saldo inicial do período"
+            ajudaChave="ge.extrato.kpi.saldo_inicial"
+            valor={`R$ ${fmt(total?.saldo_anterior)}`}
+            cor="color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)"
+            sub={extrato ? `antes de ${fmtDate(extrato.periodo.inicio)}` : '—'}
           />
-          <Card label="Entradas (período)" valor={`+ R$ ${fmt(total?.total_entradas)}`} cor="#3B6D11" />
-          <Card label="Saídas (período)" valor={`− R$ ${fmt(total?.total_saidas)}`} cor="#A32D2D" />
+          <Card label="Entradas (período)" ajudaChave="ge.extrato.kpi.entradas" valor={`+ R$ ${fmt(total?.total_entradas)}`} cor="#3B6D11" />
+          <Card label="Saídas (período)" ajudaChave="ge.extrato.kpi.saidas" valor={`− R$ ${fmt(total?.total_saidas)}`} cor="#A32D2D" />
           <Card
-            label="Saldo atual"
+            label="Saldo final do período"
+            ajudaChave="ge.extrato.kpi.saldo_final"
             valor={`R$ ${fmt(total?.saldo_atual)}`}
             cor={Number(total?.saldo_atual ?? 0) < 0 ? '#A32D2D' : '#3B6D11'}
+            sub={extrato ? `em ${fmtDate(extrato.periodo.fim)}` : undefined}
             destaque
           />
         </div>
+        )}
 
         {loading ? (
-          <div style={{ ...emptyBox, color: 'rgba(61,35,20,0.55)' }}>Carregando lançamentos…</div>
-        ) : linhasFiltradas.length === 0 ? (
+          <div style={{ ...emptyBox, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Carregando lançamentos…</div>
+        ) : erro ? (
           <div style={emptyBox}>
-            <div style={{ fontSize: 14, color: '#3D2314', marginBottom: 6, fontWeight: 600 }}>Nenhum movimento no período</div>
-            <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', marginBottom: 16 }}>
+            <div style={{ fontSize: 14, color: '#A32D2D', marginBottom: 6, fontWeight: 600 }}>Não foi possível carregar o extrato</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>{erro}</div>
+          </div>
+        ) : semPlano ? (
+          <div style={emptyBox}>
+            <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, fontWeight: 600 }}>Extrato indisponível para esta empresa</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginBottom: 16 }}>
+              O Extrato Conta Corrente faz parte da Gestão Empresarial, que ainda não está ativa nesta empresa. Fale com o responsável pelo plano para liberar.
+            </div>
+            <button onClick={() => router.push('/dashboard/gestao-empresarial')} style={primaryBtn}>
+              Ver Gestão Empresarial
+            </button>
+          </div>
+        ) : totalLinhas === 0 ? (
+          <div style={emptyBox}>
+            <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, fontWeight: 600 }}>Nenhum movimento no período</div>
+            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 16 }}>
               Importe seu extrato ou aguarde primeiros lançamentos.
             </div>
-            <button onClick={() => router.push('/dashboard/financeiro/conciliacao')} style={primaryBtn}>
-              Importar OFX
-            </button>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <button onClick={() => router.push('/dashboard/financeiro/conciliacao')} style={primaryBtn}>
+                Importar OFX
+              </button>
+              <AjudaCampo chave="ge.extrato.acao.importar_ofx" rota={ROTA_AJUDA} />
+            </span>
           </div>
         ) : (
           <>
-            <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, overflow: 'auto' }}>
+            <div style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, overflow: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: 'rgba(61,35,20,0.04)' }}>
-                    <th style={th}>Data</th>
-                    <th style={th}>Descrição</th>
-                    <th style={th}>Categoria</th>
-                    <th style={th}>Pessoa</th>
-                    <th style={{ ...th, textAlign: 'right' }}>Valor</th>
-                    <th style={{ ...th, textAlign: 'right' }}>Saldo</th>
-                    <th style={th}>Status</th>
-                    <th style={{ ...th, width: 36 }} aria-label="Editar"></th>
+                  <tr style={{ background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 4%, transparent)' }}>
+                    <th style={th}>Data<AjudaCampo chave="ge.extrato.col.data" rota={ROTA_AJUDA} /></th>
+                    <th style={th}>Descrição<AjudaCampo chave="ge.extrato.col.descricao" rota={ROTA_AJUDA} /></th>
+                    <th style={th}>Categoria<AjudaCampo chave="ge.extrato.col.categoria" rota={ROTA_AJUDA} /></th>
+                    <th style={th}>Pessoa<AjudaCampo chave="ge.extrato.col.pessoa" rota={ROTA_AJUDA} /></th>
+                    <th style={{ ...th, textAlign: 'right' }}>Valor<AjudaCampo chave="ge.extrato.col.valor" rota={ROTA_AJUDA} /></th>
+                    <th style={{ ...th, textAlign: 'right' }}>Saldo<AjudaCampo chave="ge.extrato.col.saldo" rota={ROTA_AJUDA} /></th>
+                    <th style={th}>Status<AjudaCampo chave="ge.extrato.col.status" rota={ROTA_AJUDA} /></th>
+                    <th style={{ ...th, width: 36 }} aria-label="Abrir registro"><AjudaCampo chave="ge.extrato.acao.abrir_registro" rota={ROTA_AJUDA} /></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -284,13 +367,13 @@ export default function ExtratoPage() {
                     const parcelaVisivel = l.parcela && l.parcela.trim() !== '' && l.parcela !== '1/1' && l.parcela !== '001/001'
                     const categoriaCor = l.categoria ? hashColor(l.categoria) : null
                     return (
-                    <tr key={l.id} style={{ borderTop: '0.5px solid rgba(61,35,20,0.08)', background: idx % 2 ? 'rgba(61,35,20,0.015)' : 'transparent' }}>
+                    <tr key={l.id} style={{ borderTop: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)', background: idx % 2 ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 1.5%, transparent)' : 'transparent' }}>
                       <td style={td}>{fmtDate(l.data)}</td>
                       <td style={td}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span>{l.descricao ?? '—'}</span>
                           {parcelaVisivel && (
-                            <span style={{ fontSize: 10, fontWeight: 600, color: 'rgba(61,35,20,0.65)', background: 'rgba(61,35,20,0.06)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
+                            <span style={{ fontSize: 10, fontWeight: 600, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 6%, transparent)', padding: '1px 6px', borderRadius: 3 }} title="Parcela atual / total">
                               parcela {l.parcela}
                             </span>
                           )}
@@ -302,14 +385,17 @@ export default function ExtratoPage() {
                             {l.categoria}
                           </span>
                         ) : (
-                          <span style={{ color: 'rgba(61,35,20,0.45)', fontSize: 12 }}>—</span>
+                          // Sem categoria classificada: mostra a natureza do movimento em vez de "—" (RD-98 p1), sem inventar categoria.
+                          <span style={{ fontSize: 11, fontWeight: 500, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 5%, transparent)', padding: '2px 8px', borderRadius: 4, whiteSpace: 'nowrap', fontStyle: 'italic' }} title="Lançamento sem categoria classificada">
+                            {l.sinal < 0 ? 'Despesa' : 'Receita'}
+                          </span>
                         )}
                       </td>
-                      <td style={{ ...td, color: 'rgba(61,35,20,0.85)', fontSize: 12 }}>{l.nome_pessoa ?? '—'}</td>
+                      <td style={{ ...td, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 85%, transparent)', fontSize: 12 }}>{l.nome_pessoa ?? '—'}</td>
                       <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: l.sinal < 0 ? '#A32D2D' : '#3B6D11', fontWeight: 600 }}>
                         {l.sinal < 0 ? '−' : '+'} R$ {fmt(Math.abs(l.sinal))}
                       </td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: '#3D2314' }}>R$ {fmt(l.saldo_acumulado)}</td>
+                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: 'var(--ps-estrutura,#3D2314)' }}>R$ {fmt(l.saldo_acumulado)}</td>
                       <td style={td}>
                         <span style={statusBadge(l.status)}>{l.status}</span>
                       </td>
@@ -327,21 +413,23 @@ export default function ExtratoPage() {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 12 }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)' }}>Por página:</span>
+                <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>Por página:<AjudaCampo chave="ge.extrato.filtro.por_pagina" rota={ROTA_AJUDA} /></span>
                 <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPagina(1) }} style={{ ...input, width: 80 }}>
                   <option value={50}>50</option>
                   <option value={100}>100</option>
                   <option value={200}>200</option>
                 </select>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)' }}>
-                  {(paginaAtual - 1) * pageSize + 1}–{Math.min(paginaAtual * pageSize, linhasFiltradas.length)} de {linhasFiltradas.length}
+                <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
+                  {(paginaAtual - 1) * pageSize + 1}–{Math.min(paginaAtual * pageSize, totalLinhas)} de {totalLinhas}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <AjudaCampo chave="ge.extrato.acao.paginacao" rota={ROTA_AJUDA} />
                 <button onClick={() => setPagina(Math.max(1, paginaAtual - 1))} disabled={paginaAtual <= 1} style={secondaryBtn(paginaAtual <= 1)}>← Anterior</button>
                 <button onClick={() => setPagina(Math.min(totalPaginas, paginaAtual + 1))} disabled={paginaAtual >= totalPaginas} style={secondaryBtn(paginaAtual >= totalPaginas)}>Próxima →</button>
-                <button onClick={exportarCSV} style={primaryBtn}>Exportar CSV</button>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}><AjudaCampo chave="ge.extrato.acao.conciliar" rota={ROTA_AJUDA} /><button onClick={() => router.push('/dashboard/financeiro/conciliacao')} style={secondaryBtn(false)}>Conciliar</button></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}><AjudaCampo chave="ge.extrato.acao.exportar_csv" rota={ROTA_AJUDA} /><button onClick={exportarCSV} disabled={exportando} style={exportando ? secondaryBtn(true) : primaryBtn}>{exportando ? 'Exportando…' : 'Exportar CSV'}</button></span>
               </div>
             </div>
           </>
@@ -351,37 +439,58 @@ export default function ExtratoPage() {
   )
 }
 
-function Card({ label, valor, cor, destaque, sub }: { label: string; valor: string; cor: string; destaque?: boolean; sub?: string }) {
+function Card({ label, valor, cor, destaque, sub, ajudaChave }: { label: string; valor: string; cor: string; destaque?: boolean; sub?: string; ajudaChave?: string }) {
   return (
     <div style={{
       background: destaque ? '#FFF8E7' : '#FFFFFF',
-      border: '0.5px solid rgba(61,35,20,0.12)',
+      border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
       borderLeft: `3px solid ${cor}`,
       borderRadius: 8,
       padding: '14px 16px',
     }}>
-      <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6 }}>
+        {label}
+        {ajudaChave && <AjudaCampo chave={ajudaChave} rota={ROTA_AJUDA} />}
+      </div>
       <div style={{ fontSize: 18, fontWeight: 600, color: cor, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-      {sub && <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>{sub}</div>}
     </div>
   )
 }
 
 const input: React.CSSProperties = {
   background: '#FFFFFF',
-  border: '0.5px solid rgba(61,35,20,0.2)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
   borderRadius: 6,
   padding: '8px 10px',
   fontSize: 13,
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
+  width: '100%',
+  boxSizing: 'border-box',
+}
+
+const campoFiltro: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 4,
+}
+
+const campoCaption: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  fontSize: 10.5,
+  fontWeight: 600,
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
+  textTransform: 'uppercase',
+  letterSpacing: 0.6,
 }
 
 const th: React.CSSProperties = {
   textAlign: 'left',
   padding: '12px 14px',
   fontSize: 11,
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   textTransform: 'uppercase',
   letterSpacing: 0.8,
   fontWeight: 600,
@@ -390,13 +499,13 @@ const th: React.CSSProperties = {
 
 const td: React.CSSProperties = {
   padding: '10px 14px',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   whiteSpace: 'nowrap',
 }
 
 const primaryBtn: React.CSSProperties = {
-  background: '#C8941A',
-  color: '#3D2314',
+  background: 'var(--ps-destaque,#C8941A)',
+  color: 'var(--ps-estrutura,#3D2314)',
   border: 'none',
   padding: '10px 18px',
   borderRadius: 6,
@@ -407,8 +516,8 @@ const primaryBtn: React.CSSProperties = {
 
 const quickBtn: React.CSSProperties = {
   background: 'transparent',
-  color: '#3D2314',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  color: 'var(--ps-estrutura,#3D2314)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 25%, transparent)',
   padding: '6px 12px',
   borderRadius: 4,
   fontSize: 12,
@@ -420,7 +529,7 @@ const quickBtn: React.CSSProperties = {
 const pencilBtn: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   fontSize: 14,
   cursor: 'pointer',
   padding: '2px 6px',
@@ -430,8 +539,8 @@ const pencilBtn: React.CSSProperties = {
 function secondaryBtn(disabled: boolean): React.CSSProperties {
   return {
     background: 'transparent',
-    color: disabled ? 'rgba(61,35,20,0.3)' : '#3D2314',
-    border: '0.5px solid rgba(61,35,20,0.2)',
+    color: disabled ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 30%, transparent)' : 'var(--ps-estrutura,#3D2314)',
+    border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
     padding: '8px 14px',
     borderRadius: 6,
     fontSize: 13,
@@ -445,7 +554,7 @@ function statusBadge(status: string): React.CSSProperties {
     recebido: { fg: '#3B6D11', bg: '#EAF3DE' },
     aberto: { fg: '#BA7517', bg: '#FAEEDA' },
   }
-  const tone = map[status] ?? { fg: 'rgba(61,35,20,0.65)', bg: 'rgba(61,35,20,0.08)' }
+  const tone = map[status] ?? { fg: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', bg: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' }
   return {
     background: tone.bg,
     color: tone.fg,
@@ -461,7 +570,7 @@ function statusBadge(status: string): React.CSSProperties {
 const backLink: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
-  color: 'rgba(61,35,20,0.55)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   fontSize: 12,
   cursor: 'pointer',
   padding: 0,
@@ -471,7 +580,7 @@ const backLink: React.CSSProperties = {
 const loadingBox: React.CSSProperties = {
   padding: 40,
   textAlign: 'center',
-  color: 'rgba(61,35,20,0.65)',
+  color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)',
   background: '#FAF7F2',
   minHeight: '100vh',
 }
@@ -480,12 +589,12 @@ const infoBox: React.CSSProperties = {
   padding: 40,
   background: '#FAF7F2',
   minHeight: '100vh',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
 }
 
 const emptyBox: React.CSSProperties = {
   background: '#FFFFFF',
-  border: '0.5px solid rgba(61,35,20,0.12)',
+  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)',
   borderRadius: 8,
   padding: 48,
   textAlign: 'center',

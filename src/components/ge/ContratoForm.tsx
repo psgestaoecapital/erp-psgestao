@@ -4,6 +4,29 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import ContratoArquivos from './ContratoArquivos'
 import ContratoAssinatura from './ContratoAssinatura'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-mascara'
+import { erroAmigavel } from '@/lib/erroAmigavel'
+
+// RD-95: chaves ge.contratos.* cadastradas na rota canônica (o form abre dentro dela).
+const ROTA_AJUDA = '/dashboard/cadastros/contratos-recorrentes'
+
+// RD-106: cor só por token PS (hex apenas como fallback dentro de var()); color-mix preserva o alfa exato.
+const ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const DESTAQUE_ESCURO = 'var(--ps-destaque-escuro, #854F0B)'
+const VERDE = 'var(--ps-verde, #3B6D11)'
+const VERMELHO = 'var(--ps-vermelho, #A32D2D)'
+const VERMELHO_SUAVE = 'var(--ps-vermelho-suave, #FCEBEB)'
+const AMARELO = 'var(--ps-amarelo, #BA7517)'
+const SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const FUNDO = 'var(--ps-fundo, #FAF7F2)'
+const estruturaAlfa = (p: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${p}%, transparent)`
+const verdeAlfa = (p: number) => `color-mix(in srgb, var(--ps-verde, #3B6D11) ${p}%, transparent)`
+const destaqueAlfa = (p: number) => `color-mix(in srgb, var(--ps-destaque, #C8941A) ${p}%, transparent)`
+const vermelhoAlfa = (p: number) => `color-mix(in srgb, var(--ps-vermelho, #A32D2D) ${p}%, transparent)`
+const amareloAlfa = (p: number) => `color-mix(in srgb, var(--ps-amarelo, #BA7517) ${p}%, transparent)`
 
 interface Cliente {
   id: string
@@ -56,10 +79,12 @@ const PERIODICIDADES = [
   { value: 'anual', label: 'Uma vez por ano' },
 ]
 
+// RD-38: sem percentual "aproximado" cravado no rótulo (não vinha de índice real e induzia a erro).
+// O usuário informa o % no campo "% anual"; estes são só a base de cálculo.
 const TIPOS_REAJUSTE = [
   { value: 'nenhum', label: 'Sem reajuste' },
-  { value: 'ipca', label: 'Anual IPCA (~4,5%)' },
-  { value: 'igpm', label: 'Anual IGPM (~6%)' },
+  { value: 'ipca', label: 'Anual pelo IPCA' },
+  { value: 'igpm', label: 'Anual pelo IGP-M' },
   { value: 'personalizado', label: 'Personalizado' },
 ]
 
@@ -73,11 +98,11 @@ interface Props {
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '10px 12px',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  border: `0.5px solid ${estruturaAlfa(25)}`,
   borderRadius: 6,
   fontSize: 14,
-  color: '#3D2314',
-  background: '#FFFFFF',
+  color: ESTRUTURA,
+  background: SUPERFICIE,
   boxSizing: 'border-box',
 }
 
@@ -96,7 +121,8 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
   const [nome, setNome] = useState(contrato?.nome ?? '')
   const [tipo, setTipo] = useState(contrato?.tipo ?? 'mensalidade')
   const [clienteId, setClienteId] = useState(contrato?.cliente_id ?? '')
-  const [valorMensal, setValorMensal] = useState(contrato?.valor_mensal?.toString() ?? '')
+  // #6874 — valor com máscara R$: o estado guarda o texto mascarado; moedaParaNumero converte na validação e no envio.
+  const [valorMensal, setValorMensal] = useState(contrato?.valor_mensal != null ? numeroParaMoeda(Number(contrato.valor_mensal)) : '')
   const [dataInicio, setDataInicio] = useState(
     contrato?.data_inicio ?? new Date().toISOString().split('T')[0],
   )
@@ -131,7 +157,8 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
       setErro('Dá um nome para essa cobrança — ex: "Aluguel sala 101"')
       return
     }
-    if (!valorMensal || parseFloat(valorMensal) <= 0) {
+    const valorMensalNum = moedaParaNumero(valorMensal)
+    if (valorMensalNum == null || valorMensalNum <= 0) {
       setErro('Valor precisa ser maior que zero')
       return
     }
@@ -144,9 +171,9 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
 
     const clienteSel = clientes.find((c) => c.id === clienteId) ?? null
 
-    const payload = {
-      company_id: companyId,
-      numero: contrato?.numero || `CTR-${Date.now().toString().slice(-6)}`,
+    // RD-98/RD-99: salvar via RPC guardada fn_contrato_salvar (validação + multi-tenant + audit + número único no
+    // servidor). Antes era INSERT/UPDATE direto em erp_contratos, sem guarda e com número CTR-Date.now que podia colidir.
+    const dados = {
       nome: nome.trim(),
       tipo,
       cliente_id: clienteId || null,
@@ -154,39 +181,43 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
       cliente_cnpj: clienteSel?.cnpj_cpf ?? null,
       cliente_email: clienteSel?.email ?? null,
       cliente_telefone: clienteSel?.telefone ?? null,
-      valor_mensal: parseFloat(valorMensal),
-      valor_atual: parseFloat(valorMensal),
+      valor_mensal: String(valorMensalNum),
       data_inicio: dataInicio,
       data_fim: dataFim || null,
-      data_primeiro_vencimento: dataInicio,
-      dia_vencimento: parseInt(diaVencimento, 10) || 10,
+      dia_vencimento: diaVencimento,
       periodicidade,
       tipo_reajuste: tipoReajuste,
-      reajuste_percentual: parseFloat(reajustePercentual) || 0,
+      reajuste_percentual: reajustePercentual,
       descricao: descricao.trim() || null,
       status,
-      updated_at: new Date().toISOString(),
     }
 
-    const result = contrato?.id
-      ? await supabase.from('erp_contratos').update(payload).eq('id', contrato.id)
-      : await supabase.from('erp_contratos').insert(payload)
+    const { data, error } = await supabase.rpc('fn_contrato_salvar', {
+      p_id: contrato?.id ?? null,
+      p_company_id: companyId,
+      p_dados: dados,
+    })
 
     setSalvando(false)
-    if (result.error) setErro('Não consegui salvar: ' + result.error.message)
-    else onSaved()
+    const r = data as { ok?: boolean; erro?: string; mensagem?: string } | null
+    if (error || !r?.ok) {
+      // A RPC devolve mensagem em linguagem do usuário; falha de transporte vira texto amigável (nunca o erro cru do banco).
+      setErro(!error && r?.mensagem ? r.mensagem : erroAmigavel(error, 'Não consegui salvar a cobrança. Tente de novo.'))
+      return
+    }
+    onSaved()
   }
 
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
+      style={{ position: 'fixed', inset: 0, background: estruturaAlfa(50), display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ background: '#FAF7F2', borderRadius: 12, maxWidth: 700, width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
+        style={{ background: FUNDO, borderRadius: 12, maxWidth: 700, width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
       >
-        <div style={{ background: '#3D2314', color: '#FAF7F2', padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
+        <div style={{ background: ESTRUTURA, color: FUNDO, padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
             {contrato?.id ? 'Editar cobrança' : 'Nova cobrança recorrente'}
           </h2>
@@ -194,7 +225,7 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            style={{ background: 'transparent', color: '#FAF7F2', border: 'none', fontSize: 22, cursor: 'pointer', padding: 0, width: 28, height: 28, lineHeight: 1 }}
+            style={{ background: 'transparent', color: FUNDO, border: 'none', fontSize: 22, cursor: 'pointer', padding: 0, width: 28, height: 28, lineHeight: 1 }}
           >
             ×
           </button>
@@ -202,22 +233,22 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
 
         <div style={{ padding: 20 }}>
           {erro && (
-            <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
+            <div style={{ background: VERMELHO_SUAVE, color: VERMELHO, padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
           )}
 
-          <Campo label="Nome da cobrança *" hint='Ex: "Aluguel sala 101", "Mensalidade Cliente ABC"'>
+          <Campo ajuda="ge.contratos.form.nome" label="Nome da cobrança *" hint='Ex: "Aluguel sala 101", "Mensalidade Cliente ABC"'>
             <input value={nome} onChange={(e) => setNome(e.target.value)} style={inputStyle} />
           </Campo>
 
           <div style={gridResponsivo}>
-            <Campo label="Tipo *">
+            <Campo ajuda="ge.contratos.form.tipo" label="Tipo *">
               <select value={tipo} onChange={(e) => setTipo(e.target.value)} style={inputStyle}>
                 {TIPOS.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
             </Campo>
-            <Campo label="Status">
+            <Campo ajuda="ge.contratos.form.status" label="Status">
               <select value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
                 <option value="ativo">Ativo · cobrando</option>
                 <option value="suspenso">Pausado</option>
@@ -226,7 +257,7 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
             </Campo>
           </div>
 
-          <Campo label="Cliente (opcional)" hint="Vincule a um cliente cadastrado. Se vazio, fica como cobrança avulsa.">
+          <Campo ajuda="ge.contratos.form.cliente" label="Cliente (opcional)" hint="Vincule a um cliente cadastrado. Se vazio, fica como cobrança avulsa.">
             <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} style={inputStyle}>
               <option value="">— Sem cliente vinculado —</option>
               {clientes.map((c) => (
@@ -239,48 +270,48 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
           </Campo>
 
           <div style={{ ...gridResponsivo, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-            <Campo label="Valor *">
-              <input type="number" step="0.01" value={valorMensal} onChange={(e) => setValorMensal(e.target.value)} placeholder="0,00" style={inputStyle} />
+            <Campo ajuda="ge.contratos.form.valor" label="Valor *">
+              <CampoMoeda value={valorMensal} onChange={setValorMensal} placeholder="0,00" style={inputStyle} />
             </Campo>
-            <Campo label="Frequência *">
+            <Campo ajuda="ge.contratos.form.frequencia" label="Frequência *">
               <select value={periodicidade} onChange={(e) => setPeriodicidade(e.target.value)} style={inputStyle}>
                 {PERIODICIDADES.map((p) => (
                   <option key={p.value} value={p.value}>{p.label}</option>
                 ))}
               </select>
             </Campo>
-            <Campo label="Dia vence *">
+            <Campo ajuda="ge.contratos.form.dia_vencimento" label="Dia vence *">
               <input type="number" min={1} max={31} value={diaVencimento} onChange={(e) => setDiaVencimento(e.target.value)} style={inputStyle} />
             </Campo>
           </div>
 
           <div style={gridResponsivo}>
-            <Campo label="Quando começa *">
+            <Campo ajuda="ge.contratos.form.inicio" label="Quando começa *">
               <input type="date" value={dataInicio} onChange={(e) => setDataInicio(e.target.value)} style={inputStyle} />
             </Campo>
-            <Campo label="Quando acaba (deixe vazio se indefinido)">
+            <Campo ajuda="ge.contratos.form.fim" label="Quando acaba (deixe vazio se indefinido)">
               <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} style={inputStyle} />
             </Campo>
           </div>
 
           <div style={gridResponsivo}>
-            <Campo label="Reajuste">
+            <Campo ajuda="ge.contratos.form.reajuste" label="Reajuste">
               <select value={tipoReajuste} onChange={(e) => setTipoReajuste(e.target.value)} style={inputStyle}>
                 {TIPOS_REAJUSTE.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
             </Campo>
-            <Campo label="% anual">
+            <Campo ajuda="ge.contratos.form.reajuste_pct" label="% anual">
               <input type="number" step="0.01" value={reajustePercentual} onChange={(e) => setReajustePercentual(e.target.value)} disabled={tipoReajuste === 'nenhum'} style={inputStyle} />
             </Campo>
           </div>
 
-          <Campo label="Observações (opcional)">
+          <Campo ajuda="ge.contratos.form.observacoes" label="Observações (opcional)">
             <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} rows={3} style={{ ...inputStyle, fontFamily: 'inherit' }} placeholder="Algum detalhe importante?" />
           </Campo>
 
-          <div style={{ marginTop: 18, paddingTop: 16, borderTop: '0.5px solid rgba(61,35,20,0.12)' }}>
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: `0.5px solid ${estruturaAlfa(12)}` }}>
             {contrato?.id ? (
               <>
                 <ContratoArquivos companyId={companyId} contratoId={contrato.id} />
@@ -289,17 +320,17 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
                 }} />
               </>
             ) : (
-              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)', fontStyle: 'italic', padding: '4px 0' }}>
+              <div style={{ fontSize: 12, color: estruturaAlfa(60), fontStyle: 'italic', padding: '4px 0' }}>
                 Salve a cobrança primeiro pra anexar o contrato assinado (PDF/imagem).
               </div>
             )}
           </div>
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20, flexWrap: 'wrap' }}>
-            <button type="button" onClick={onClose} disabled={salvando} style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>
+            <button type="button" onClick={onClose} disabled={salvando} style={{ background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(25)}`, padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>
               Cancelar
             </button>
-            <button type="button" onClick={handleSalvar} disabled={salvando} style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}>
+            <button type="button" onClick={handleSalvar} disabled={salvando} style={{ background: DESTAQUE, color: ESTRUTURA, border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}>
               {salvando ? 'Salvando…' : contrato?.id ? 'Salvar alterações' : 'Cadastrar cobrança'}
             </button>
           </div>
@@ -309,14 +340,15 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
   )
 }
 
-function Campo({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Campo({ label, hint, ajuda, children }: { label: string; hint?: string; ajuda?: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
+      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
         {label}
+        {ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}
       </label>
       {children}
-      {hint && <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)', marginTop: 4 }}>{hint}</div>}
+      {hint && <div style={{ fontSize: 11, color: estruturaAlfa(50), marginTop: 4 }}>{hint}</div>}
     </div>
   )
 }

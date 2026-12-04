@@ -24,8 +24,10 @@ import {
   Gauge,
   Calculator,
   Route,
+  Truck,
   type LucideIcon,
 } from "lucide-react";
+import HubRotaGuard from "@/components/layout/HubRotaGuard";
 
 interface Tab {
   href: string;
@@ -56,6 +58,7 @@ const EXECUCAO: Tab[] = [
   { href: "/dashboard/projetos/obras/resultado", label: "Resultado",      icon: BarChart3,    key: "0" },
   { href: "/dashboard/projetos/cockpit",         label: "Cockpit",        icon: Gauge,        key: "" },
   { href: "/dashboard/projetos/viagens",         label: "Viagens",        icon: Route,        key: "" },
+  { href: "/dashboard/projetos/frota",           label: "Frota",          icon: Truck,        key: "" },
 ];
 
 const CONFIG: Tab = {
@@ -184,7 +187,7 @@ export default function ProjetosLayout({ children }: { children: React.ReactNode
         </div>
       </div>
 
-      {children}
+      <HubRotaGuard>{children}</HubRotaGuard>
     </div>
   );
 }

@@ -6,7 +6,9 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 
 const y = readFileSync('.github/workflows/acionar-revisor.yml', 'utf8')
 const semComentario = y.replace(/^\s*#.*$/gm, '')
-ok(/on:\s*\n\s*pull_request_target:\s*\n\s*types:\s*\[labeled, synchronize, ready_for_review\]/.test(semComentario), 'pull_request_target [labeled, synchronize, ready_for_review]')
+// CEO/Eng. Chefe 02/12 (startup_failure): `synchronize` saiu — o re-despertar por push de cada PR vira a varredura */15
+// + patch-id (nova versão invalida o MERGE AUTORIZADO; a fila nunca publica conteúdo não revisado). Não afrouxa a via revisada.
+ok(/on:\s*\n\s*pull_request_target:\s*\n\s*types:\s*\[labeled, ready_for_review\]/.test(semComentario), 'pull_request_target [labeled, ready_for_review]')
 ok(!/\n\s+pull_request:/.test(semComentario), 'não usa pull_request (roda o código da main)')
 ok(/!github\.event\.pull_request\.draft/.test(semComentario) && /head\.repo\.full_name == github\.repository/.test(semComentario)
   && /contains\(github\.event\.pull_request\.labels\.\*\.name, 'revisao-eng-chefe'\)/.test(semComentario), 'só PR não draft, do próprio repo, com revisao-eng-chefe')
@@ -23,5 +25,6 @@ ok(/::warning[^\n]*\n?[^\n]*REVISOR_ROTINA/.test(semComentario) && /exit 0/.test
 ok(/cron: '\*\/15 \* \* \* \*'/.test(semComentario) && /varredura:/.test(semComentario) && /'varredura'/.test(semComentario) && /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request_target' \}\}/.test(semComentario), 'varredura a cada 15 min, grupo próprio, sem auto-cancelamento')
 ok(/acionar-revisor\.yml/.test(readFileSync('AGENTS.md', 'utf8')), 'AGENTS.md documenta o acionar-revisor.yml')
 
+ok(/github\.event\.label\.name == 'ceo-aprovado'/.test(semComentario), 'OK de sócio (ceo-aprovado) acorda o revisor na hora (CEO 07/11)')
 if (falhas) { console.error(`\n${falhas} falha(s) em acionar-revisor`); process.exit(1) }
 console.log('\nAcionar revisor: ok')

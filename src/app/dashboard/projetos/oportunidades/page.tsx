@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { comPrazo } from '@/lib/comPrazo'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import { labelUsuario } from '@/lib/usuarioLabel'
 import OportunidadeFormModal, { empty as oportunidadeVazia, type OportunidadeRow } from './OportunidadeFormModal'
 import { clienteDaUrl } from '../clientes/clientes-regras'
@@ -114,6 +115,19 @@ export default function OportunidadesPage() {
     window.history.replaceState(null, '', url.pathname + url.search)
   }, [empresaUnica])
 
+  // Vindo do Dashboard geral (Funil · número clicável, §310 "indicador clicável abre a lista filtrada"):
+  // abre o funil já filtrado pela etapa escolhida (ex.: "Ganhas" → ?etapa=ganho) e limpa o ?etapa= da URL
+  // para não refiltrar ao recarregar. Só aceita etapa conhecida (ETAPAS) — valor estranho é ignorado.
+  useEffect(() => {
+    if (!empresaUnica) return
+    const raw = new URLSearchParams(window.location.search).get('etapa')
+    if (!raw || !ETAPAS.some((e) => e.v === raw)) return
+    setFiltroEtapa(raw)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('etapa')
+    window.history.replaceState(null, '', url.pathname + url.search)
+  }, [empresaUnica])
+
   function rowParaForm(r: Row): OportunidadeRow {
     return {
       id: r.id,
@@ -146,7 +160,7 @@ export default function OportunidadesPage() {
     if (error) {
       const msg = /permission|rls|policy/i.test(error.message)
         ? 'Sem permissao para excluir esta oportunidade.'
-        : `Erro ao excluir: ${error.message}`
+        : erroAmigavel(error, 'Não foi possível excluir a oportunidade. Tente de novo.')
       setToast(msg)
       return
     }
@@ -162,7 +176,7 @@ export default function OportunidadesPage() {
     if (!empresaUnica) return
     // Usuários via RPC SECURITY DEFINER (users tem RLS: join direto vem vazio p/ não-admin).
     supabase
-      .rpc('fn_usuarios_da_empresa', { p_company_id: empresaUnica })
+      .rpc('fn_pessoas_do_cliente', { p_company_id: empresaUnica })
       .then(({ data }) => {
         setResponsaveis((data ?? []) as { id: string; email: string | null; full_name?: string | null }[])
       })

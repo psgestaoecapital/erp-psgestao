@@ -6,10 +6,16 @@ name: Acionar revisor
 # lida como dado (git fetch + diff para o patch-id, sem checkout e sem executar nada dela).
 #  · rajada de eventos na mesma PR = 1 acionamento (concurrency cancela o anterior; espera 120 s antes de acionar);
 #  · se a PR já tem "MERGE AUTORIZADO #N — gilberto-revisor · patch-id <hex>" com o patch-id do conteúdo atual, não aciona;
+#  · CEO 07/11: a etiqueta ceo-aprovado (OK de sócio da bandeja) também acorda — antes a PR esperava a varredura,
+#    que o GitHub atrasa por horas sob carga;
 #  · segredos REVISOR_ROTINA_URL / REVISOR_ROTINA_TOKEN ausentes = ::warning com o passo a passo, sem falhar a PR.
 on:
   pull_request_target:
-    types: [labeled, synchronize, ready_for_review]
+    types: [labeled, ready_for_review]
+  # CEO/Eng. Chefe 02/12 (startup_failure / saturação de runner): tirado o `synchronize` — acordar o revisor a cada push
+  # de cada PR era amplificador por-PR e é coberto pela varredura */15 abaixo + pelo patch-id: uma nova versão do ramo
+  # muda o patch-id e INVALIDA o "MERGE AUTORIZADO" anterior, então a fila nunca publica conteúdo não revisado; a
+  # varredura reacorda o revisor em ≤15 min. Não afrouxa a via revisada (só ≤15 min de latência no re-despertar).
   # CEO 23/10: varredura a cada 15 min — o revisor acorda, passa por TODAS as PRs pendentes da alçada dele num run só,
   # e para até ser acordado de novo (sessão curta, sem loop). (Era */5; 15 min reduz 3× os despertares e basta.)
   schedule:
@@ -33,7 +39,7 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'revisao-eng-chefe') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'revisao-eng-chefe')
+      (github.event.action != 'labeled' || github.event.label.name == 'revisao-eng-chefe' || github.event.label.name == 'ceo-aprovado')
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:

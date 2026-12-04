@@ -6,6 +6,7 @@ import { UploadCloud, Sparkles, Check, AlertTriangle, Archive, Link2, Info, Penc
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { codigoAmigavel, erroAmigavel } from '@/lib/erroAmigavel'
+import { parseNumBR } from '@/lib/num'
 import { contarAmbientes, etapaAtual, etapasTakeoff, progressoPlanta, situacaoPlanta, type ContagemAmbientes } from '@/lib/hub/takeoff'
 
 const ROTA = '/dashboard/projetos/takeoff'
@@ -217,15 +218,19 @@ export default function TakeoffPage() {
         .eq('company_id', companyId).eq('ativo', true).order('nome').limit(500)
       if (!alive) return
       if (eo || es) setErro(falhaTela(eo ?? es))
-      setOrcamentos((o as Orc[]) ?? [])
-      // 1 só orçamento em aberto: já vem escolhido (destino claro, sem o campo parado em "— selecione —").
-      if (((o as Orc[]) ?? []).length === 1) setOrcId((prev) => prev || (o as Orc[])[0].id)
+      const abertos = (o as Orc[]) ?? []
+      setOrcamentos(abertos)
+      // Sugere o destino já escolhido (lista ordenada por created_at desc → o mais recente em aberto),
+      // para o campo não ficar parado em "— selecione —". O usuário pode trocar.
+      // Exceção: take-off vindo de uma oportunidade — ali o fluxo é CRIAR um orçamento novo vinculado
+      // a ela (banner + botão "Criar novo"), então não pré-seleciona um orçamento existente.
+      if (!oportunidadeIdParam && abertos.length >= 1) setOrcId((prev) => prev || abertos[0].id)
       setServicos((s as Servico[]) ?? [])
       await recarregarRecentes(companyId)
       if (alive) setCarregado(true)
     })()
     return () => { alive = false }
-  }, [companyId, recarregarRecentes])
+  }, [companyId, oportunidadeIdParam, recarregarRecentes])
 
   const abrirPlanta = async (id: string) => {
     setErro(null); setMsg(null); setOrcGerado(false)
@@ -533,7 +538,7 @@ export default function TakeoffPage() {
     perimetro_ml: string; pe_direito_m: string
   }) => {
     if (!companyId || !planta) return
-    const num = (v: string) => (v.trim() ? Number(v) : null)
+    const num = (v: string) => parseNumBR(v) // aceita vírgula decimal e ponto de milhar (pt-BR)
     setBusy(true); setErro(null)
     try {
       const { error } = await supabase.rpc('fn_takeoff_ambiente_criar_manual', {
@@ -1027,8 +1032,11 @@ function AmbienteManualModal({
   const [peDireito, setPeDireito] = useState('')
 
   // Se digita L×C, sugere área e perímetro (o backend recalcula igual, isso é só preview)
-  const areaCalc = largura.trim() && comprimento.trim() ? (Number(largura) * Number(comprimento)) : null
-  const perimCalc = largura.trim() && comprimento.trim() ? (2 * (Number(largura) + Number(comprimento))) : null
+  // parseNumBR: aceita vírgula decimal (ex.: "2,80") e ponto de milhar — não muda a regra de cálculo.
+  const larguraN = parseNumBR(largura)
+  const comprimentoN = parseNumBR(comprimento)
+  const areaCalc = larguraN != null && comprimentoN != null ? (larguraN * comprimentoN) : null
+  const perimCalc = larguraN != null && comprimentoN != null ? (2 * (larguraN + comprimentoN)) : null
 
   const inp = 'w-full rounded-xl border border-[#E7DECF] bg-white p-2 text-sm text-[#3D2314]'
   const lbl = 'block text-[11px] font-medium mb-1'

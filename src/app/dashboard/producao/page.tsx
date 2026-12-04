@@ -8,17 +8,34 @@ import { ClienteBusca } from '@/components/pm/ClienteBusca'
 import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
+import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { Esqueleto } from '@/components/comum/EstadosTela'
+import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { AlertTriangle, ArrowLeft, Clock, MoreHorizontal, X } from 'lucide-react'
 
-// Identidade Espresso (mesmos tokens do CRM Oportunidades / Financiamentos)
-const ESPRESSO = '#3D2314'
-const OFFWHITE = '#FAF7F2'
-const DOURADO  = '#C8941A'
-const BORDA    = '#E7DED3'
-const TEXTM    = '#6b5444'
-const TEXTD    = '#9a8e80'
-const GREEN    = '#1F5A1F'
-const YELLOW   = '#7A5A0F'
-const RED      = '#7A1F1F'
+// Padrão de tela PS (RD-106): a paleta lê os tokens de ui_padrao_tela, com
+// fallback só de segurança. Troca de fundo bege por superfície única e habilita
+// o modo escuro (os tokens escuros entram sozinhos pelo conjunto Escuro).
+const ESPRESSO = 'var(--ps-texto, #2A1E16)'
+const OFFWHITE = 'var(--ps-superficie, #FFFFFF)'
+const DOURADO  = 'var(--ps-destaque, #C8941A)'
+const BORDA    = 'var(--ps-borda, #E7DED3)'
+const TEXTM    = 'var(--ps-texto-suave, #6B5D50)'
+const TEXTD    = 'var(--ps-texto-suave, #9A8E80)'
+const GREEN    = 'var(--ps-verde, #1F5A1F)'
+const YELLOW   = 'var(--ps-amarelo, #7A5A0F)'
+const RED      = 'var(--ps-vermelho, #7A1F1F)'
+// Tinta de aviso derivada do token (RD-106, padrão color-mix do #6693): sem cor cravada —
+// acompanha a Aparência do usuário e o modo escuro.
+const AVISO_BG     = 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))'
+const AVISO_BORDA  = 'color-mix(in srgb, var(--ps-amarelo) 45%, var(--ps-superficie))'
+// Borda do botão de ação destrutiva derivada do token vermelho (mesmo padrão color-mix do aviso): sem cor cravada.
+const PERIGO_BORDA = 'color-mix(in srgb, var(--ps-vermelho) 45%, var(--ps-superficie))'
 
 const brl = (v: number) => v === 0 || v == null
   ? '—'
@@ -33,6 +50,7 @@ type Cliente = {
 type Job = {
   id: string; numero: string; titulo: string; tipo: string; status: string
   prioridade: string; cliente_id: string; responsavel_id: string; responsavel_nome: string | null
+  atendimento_id?: string | null
   data_inicio: string | null; data_prazo: string; valor_job: number; horas_estimadas: number; horas_realizadas: number
   percentual_comissao: number | null; descricao: string | null; created_at: string
   briefing_id?: string | null
@@ -58,21 +76,31 @@ type Tarefa = {
   horas_estimadas: number | null; horas_realizadas: number | null
 }
 
+// Tintas do semáforo de status derivadas dos tokens (RD-106, color-mix padrão do #6693): sem cor cravada,
+// acompanham a Aparência do usuário e o modo escuro. O comentário ao lado mostra a cor fixa que substituem.
+const TINTA_NEUTRA  = 'color-mix(in srgb, var(--ps-borda) 55%, var(--ps-superficie))'    // era #F0E9DE
+const TINTA_AMARELA = 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))'  // era #FFF3D6
+const TINTA_AMBAR   = 'color-mix(in srgb, var(--ps-amarelo) 28%, var(--ps-superficie))'  // era #FCE9C2
+const TINTA_VERDE   = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'    // era #DCEFD7
+const TINTA_PUBLIC  = 'var(--ps-borda, #E7DED3)'                                          // era #E7DED3 (= borda)
+const TINTA_EXTRA   = 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' // era #FBE4D8
+const TINTA_HOVER   = 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' // era #F3E9D8
+
 // Status das ETAPAS do job (agency_tarefas). Sem trava — a equipe começa a usar agora.
 const ETAPA_STATUS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'pendente',     l: 'A fazer',     bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_andamento', l: 'Fazendo',     bg: '#FFF3D6', fg: YELLOW },
-  { v: 'concluida',    l: 'Concluída',   bg: '#DCEFD7', fg: GREEN },
+  { v: 'pendente',     l: 'A fazer',     bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_andamento', l: 'Fazendo',     bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'concluida',    l: 'Concluída',   bg: TINTA_VERDE, fg: GREEN },
 ]
 const etapaStatusCfg = (v: string) => ETAPA_STATUS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
 // 5 estagios oficiais (spec). Ordem: esquerda -> direita.
 const ESTAGIOS: { v: string; l: string; bg: string; fg: string }[] = [
-  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: '#F0E9DE', fg: TEXTM },
-  { v: 'em_producao',   l: 'Em produção',   bg: '#FFF3D6', fg: YELLOW },
-  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: '#FCE9C2', fg: YELLOW },
-  { v: 'concluida',     l: 'Concluída',     bg: '#DCEFD7', fg: GREEN },
-  { v: 'publicado',     l: 'Publicado',     bg: '#E7DED3', fg: ESPRESSO },
+  { v: 'nao_iniciada',  l: 'Não iniciada',  bg: TINTA_NEUTRA, fg: TEXTM },
+  { v: 'em_producao',   l: 'Em produção',   bg: TINTA_AMARELA, fg: YELLOW },
+  { v: 'em_aprovacao',  l: 'Em aprovação',  bg: TINTA_AMBAR, fg: YELLOW },
+  { v: 'concluida',     l: 'Concluída',     bg: TINTA_VERDE, fg: GREEN },
+  { v: 'publicado',     l: 'Publicado',     bg: TINTA_PUBLIC, fg: ESPRESSO },
 ]
 const estagioCfg = (v: string) => ESTAGIOS.find((e) => e.v === v) ?? { v, l: v, bg: OFFWHITE, fg: ESPRESSO }
 
@@ -83,6 +111,28 @@ const PRIORIDADES: Record<string, { l: string; cor: string }> = {
   urgente: { l: 'Urgente', cor: RED },
 }
 
+// Higiene do job (tela 10 · go-live P&M): o título carrega o trabalho, não a data. Data no título (ex.: "( 01/12)")
+// vira texto solto que não entra em prazo/agenda e bagunça a busca. Detecta dd/mm, dd/mm/aa(aa) e dd-mm — e sugere
+// usar o campo Prazo. É só um aviso claro (nunca erro cru): o usuário pode criar o job mesmo assim.
+function dataNoTitulo(titulo: string): string | null {
+  const m = (titulo || '').match(/\(?\s*\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\b\s*\)?/)
+  return m ? m[0].trim() : null
+}
+// Higiene do job (tela 10 · go-live P&M): job PUBLICADO com prazo no futuro é incoerente — a entrega já saiu,
+// mas o prazo ainda "está por vir". Avisa (nunca erro cru) para o usuário corrigir o prazo ou o estágio.
+// Higiene do job (tela 10 · go-live P&M): job sem prazo é "planejamento sem fim" — não entra na agenda nem nos
+// avisos e tende a arrastar sem nunca fechar. Avisa (nunca erro cru) quando o job ainda está em aberto e sem prazo.
+function planejamentoSemFim(status: string | undefined, dataPrazo: string | undefined): boolean {
+  if (dataPrazo) return false
+  return !['concluida', 'publicado', 'cancelado'].includes(status ?? '')
+}
+function prazoAposPublicacao(status: string | undefined, dataPrazo: string | undefined): boolean {
+  if (status !== 'publicado' || !dataPrazo) return false
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  const prazo = new Date(dataPrazo + 'T00:00:00')
+  return !Number.isNaN(prazo.getTime()) && prazo.getTime() > hoje.getTime()
+}
+
 function ProducaoPageInner() {
   const searchParams = useSearchParams()
   const empresaParam = searchParams.get('empresa')
@@ -90,14 +140,18 @@ function ProducaoPageInner() {
   const [companies, setCompanies] = useState<Array<{ id: string; nome_fantasia: string | null; razao_social: string | null }>>([])
   const [sel, setSel] = useState('')
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'timesheet'>('kanban')
+  const [tab, setTab] = useState<'clientes' | 'jobs' | 'kanban' | 'calendario' | 'timeline' | 'mapa' | 'timesheet'>('kanban')
 
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [jobs, setJobs] = useState<Job[]>([])
   const [timesheets, setTimesheets] = useState<Timesheet[]>([])
   const [contratos, setContratos] = useState<ContratoOpt[]>([])
+  // Fees ativos (agency_contratos) p/ o aviso "job de fee nasce do planejamento" (Z1 · tela 113)
+  const [fees, setFees] = useState<Array<{ id: string; cliente_id: string | null; label: string }>>([])
   const [servicos, setServicos] = useState<ServicoOpt[]>([])   // catálogo p/ irrigar o job (horas/responsável/valor)
   const [responsaveis, setResponsaveis] = useState<Array<{ id: string; email: string | null; full_name?: string | null }>>([])
+  // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
+  const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
 
   const [showForm, setShowForm] = useState<'cliente' | 'job' | 'timesheet' | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
@@ -116,11 +170,25 @@ function ProducaoPageInner() {
   const [novaEtapa, setNovaEtapa] = useState<{ titulo: string; responsavel_id: string; data_prazo: string; horas_estimadas: string }>({ titulo: '', responsavel_id: '', data_prazo: '', horas_estimadas: '' })
   const [etapaBusy, setEtapaBusy] = useState<string | null>(null)
   const [maisDetalhesJob, setMaisDetalhesJob] = useState(false)
+  // Alerta amarelo (nunca bloqueia) quando o job novo ultrapassa o contratado do item (RD-38, blueprint)
+  const [previaContratado, setPreviaContratado] = useState<string | null>(null)
   // "Copiar de um job pronto" (CEO 03/10): null = fechado; '' = busca; id = já na prévia desse job
   const [copiar, setCopiar] = useState<string | null>(null)
 
   useEffect(() => { void loadCompanies() }, [])
   useEffect(() => { if (sel) void loadAll() }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Prévia do contratado ao montar um job novo: avisa (sem bloquear) se o job ultrapassa o contratado do item.
+  useEffect(() => {
+    if (showForm !== 'job' || editId || !sel || !form.cliente_id || !form.tipo) { setPreviaContratado(null); return }
+    let cancel = false
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: form.cliente_id as string, p_tipo: form.tipo as string, p_servico_id: null })
+      if (cancel) return
+      const r = data as { estouraria?: boolean; mensagem?: string } | null
+      setPreviaContratado(r?.estouraria ? (r.mensagem ?? 'Atenção: este job ultrapassa o contratado do item no período. Segue permitido.') : null)
+    })()
+    return () => { cancel = true }
+  }, [showForm, editId, sel, form.cliente_id, form.tipo]) // eslint-disable-line react-hooks/exhaustive-deps
   // Bloco 1: /dashboard/producao?novo=job (botão "Novo job" da Pauta) já abre o formulário
   const novoDoLink = useRef(false)
   useEffect(() => {
@@ -146,34 +214,74 @@ function ProducaoPageInner() {
       const r = await supabase.from('user_companies').select('companies(id,nome_fantasia,razao_social)').eq('user_id', user.id)
       d = ((r.data ?? []) as unknown as Array<{ companies: { id: string; nome_fantasia: string | null; razao_social: string | null } | null }>)
         .map((u) => u.companies).filter(Boolean) as typeof d
+      // determinístico: ordena a lista do usuário não-admin (o banco não garante ordem)
+      d.sort((a, b) => (a.nome_fantasia ?? a.razao_social ?? '').localeCompare(b.nome_fantasia ?? b.razao_social ?? ''))
+    }
+    const s = empresaParam || (typeof window !== 'undefined' ? localStorage.getItem('ps_empresa_sel') : '') || ''
+    // Seletor só com as empresas que USAM P&M (têm job ou cliente de agência). Numa conta com
+    // muitas empresas (o admin vê todas), a lista trazia todas e o gestor caía numa empresa sem
+    // P&M, com o Workspace zerado. A fonte é a fn_pm_empresas_com_agencia (SECURITY DEFINER, uma
+    // consulta por empresa, sem teto de linhas). Mantém sempre a empresa já escolhida
+    // (param/localStorage). Se NENHUMA usa P&M ainda, não esvazia o seletor — estado honesto
+    // (RD-98 pilar 1): mantém a lista como está.
+    let comJobs = new Set<string>()
+    if (d.length > 1) {
+      const ids = d.map((c) => c.id)
+      const { data: ag } = await supabase.rpc('fn_pm_empresas_com_agencia', { p_company_ids: ids })
+      const rows = (ag ?? []) as Array<{ company_id: string; tem_job: boolean }>
+      const comData = new Set(rows.map((r) => r.company_id))
+      comJobs = new Set(rows.filter((r) => r.tem_job).map((r) => r.company_id))
+      const filtrada = d.filter((c) => comData.has(c.id) || c.id === s)
+      if (filtrada.length > 0) d = filtrada
     }
     setCompanies(d)
-    const s = empresaParam || (typeof window !== 'undefined' ? localStorage.getItem('ps_empresa_sel') : '') || ''
     const m = s ? d.find((c) => c.id === s) : null
-    setSel(m ? m.id : (d[0]?.id ?? ''))
+    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM job (Workspace cheio),
+    // depois qualquer uma da lista (que já só tem empresa com P&M).
+    let padrao = d[0]?.id ?? ''
+    if (!m && d.length > 1) padrao = d.find((c) => comJobs.has(c.id))?.id ?? padrao
+    setSel(m ? m.id : padrao)
     setLoading(false)
   }
 
   async function loadAll() {
-    const [cl, jb, ts, us, ct, sv, ac] = await Promise.all([
+    // Janela do mês atual para o KPI "Horas no mês" — calculada ANTES do fetch para
+    // consultar o somatório direto no banco (filtrado por data), sem depender da lista
+    // de timesheet da aba, que é limitada (teto padrão do PostgREST). Com muitos
+    // lançamentos, o teto cortava linhas do mês e o KPI zerava falsamente (falso-zero).
+    const now = new Date()
+    const mesAtual = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    const inicioMes = `${mesAtual}-01`
+    const prox = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+    const inicioProxMes = `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-01`
+
+    const [cl, jb, ts, tsMes, us, at, ct, sv, ac, clAtivos, bi] = await Promise.all([
       supabase.from('agency_clientes').select('*').eq('company_id', sel).is('excluido_em', null).order('nome'),
       supabase.from('agency_jobs').select('*').eq('company_id', sel).is('excluido_em', null).order('created_at', { ascending: false }),
       supabase.from('agency_timesheet').select('id, company_id, job_id, tarefa_id, user_id, data, horas, descricao, tipo_atividade, aprovado, aprovado_por, created_at, inicio_em, fim_em, etapa_tipo, cliente_id').eq('company_id', sel).is('excluido_em', null).order('data', { ascending: false }),
+      // Somatório do mês (FALLBACK): só a coluna horas, filtrado por data no servidor.
+      supabase.from('agency_timesheet').select('horas').eq('company_id', sel).is('excluido_em', null).gte('data', inicioMes).lt('data', inicioProxMes).limit(20000),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: sel }),
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: sel }),  // #12648
       supabase.from('erp_contratos').select('id,numero,nome,valor_mensal,status').eq('company_id', sel).order('numero', { ascending: false }),
       supabase.rpc('fn_agency_servico_listar_proposta', { p_company_id: sel }),
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: sel }),
+      // KPI "Clientes ativos" (FALLBACK): contagem no servidor (head:true/count exact), não cl.data.length.
+      supabase.from('agency_clientes').select('*', { count: 'exact', head: true }).eq('company_id', sel).is('excluido_em', null).eq('status', 'ativo'),
+      // RD-38 (05c, CEO 29/11): os 4 KPIs vêm da MESMA função do BI da Agência (fn_pm_bi_kpis), agregada no
+      // servidor. A soma de horas no navegador subcontava (o fetch da lista bate no teto de linhas do PostgREST,
+      // mesmo com .limit(20000): DEMO P&M mostrava 80,3 h com o banco/BI em 127,6 h). Fonte única = sem divergência.
+      supabase.rpc('fn_pm_bi_kpis', { p_company_ids: [sel] }),
     ])
     setClientes((cl.data ?? []) as Cliente[])
     setJobs((jb.data ?? []) as Job[])
     setTimesheets((ts.data ?? []) as Timesheet[])
     type U = { id: string; email: string | null; full_name?: string | null }
     setResponsaveis((us.data ?? []) as U[])
+    setAtendOpts(((at.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))  // #12648
     setContratos((ct.data ?? []) as ContratoOpt[])
     setServicos(((sv.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
 
-    const now = new Date()
-    const mesAtual = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
     // Receita recorrente (MRR): mesma fonte de verdade de /dashboard/pm/contratos
     // (fn_agency_contrato_listar + idêntica fórmula): contratos recorrentes ATIVOS,
     // usando o valor da GE quando o fee está vinculado, senão o fee local. Antes somava
@@ -182,11 +290,27 @@ function ProducaoPageInner() {
     const mrr = ((ac.data ?? []) as ContratoMrr[])
       .filter((c) => c.status === 'ativo' && c.tipo === 'recorrente')
       .reduce((s, c) => s + Number((c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal) ?? 0), 0)
+    // Fees ativos para o seletor do job (Z1 · tela 113): job de fee nasce do planejamento, não aqui.
+    type ContratoOp = { contrato_id: string; cliente_nome?: string | null; erp_cliente_id?: string | null; tipo?: string; fee_mensal?: number | null; status?: string }
+    setFees(((ac.data ?? []) as ContratoOp[])
+      .filter((c) => c.status === 'ativo')
+      .map((c) => ({
+        id: c.contrato_id,
+        cliente_id: c.erp_cliente_id ?? null,
+        label: [c.cliente_nome || 'Cliente', c.tipo === 'projeto' ? 'projeto' : 'fee', c.fee_mensal ? brl(c.fee_mensal) : ''].filter(Boolean).join(' · '),
+      })))
+    // FALLBACK local (raro: usuário sem acesso à empresa → BI devolve empty_state). A soma no navegador pode
+    // subcontar por teto de linhas; por isso o caminho normal usa o BI (agregado no servidor).
+    const horasMesLocal = ((tsMes.data ?? []) as Array<{ horas?: number | string }>).reduce((s, t) => s + Number(t.horas ?? 0), 0)
+    const jobsAtivosLocal = (jb.data ?? []).filter((j: { status?: string }) => !['concluida', 'publicado', 'cancelado'].includes(j.status ?? '')).length
+    // Fonte única = BI da Agência (fn_pm_bi_kpis). Com empty_state (ou erro) cai no fallback local.
+    const b = (bi.data ?? {}) as { empty_state?: boolean; mrr?: number; clientes_ativos?: number; jobs_andamento?: number; horas_mes?: number }
+    const temBi = b.empty_state === false
     setMetrics({
-      clientes: (cl.data ?? []).filter((c: { status?: string }) => c.status === 'ativo').length,
-      jobs_ativos: (jb.data ?? []).filter((j: { status?: string }) => !['concluida', 'publicado', 'cancelado'].includes(j.status ?? '')).length,
-      horas_mes: (ts.data ?? []).filter((t: { data?: string }) => t.data?.startsWith(mesAtual)).reduce((s: number, t: { horas?: number }) => s + (t.horas ?? 0), 0),
-      receita_mes: mrr,
+      clientes: temBi ? Number(b.clientes_ativos ?? 0) : (clAtivos.count ?? 0),
+      jobs_ativos: temBi ? Number(b.jobs_andamento ?? 0) : jobsAtivosLocal,
+      horas_mes: temBi ? Number(b.horas_mes ?? 0) : horasMesLocal,
+      receita_mes: temBi ? Number(b.mrr ?? 0) : mrr,
     })
   }
 
@@ -195,7 +319,7 @@ function ProducaoPageInner() {
     const res = editId
       ? await supabase.from('agency_clientes').update(data).eq('id', editId)
       : await supabase.from('agency_clientes').insert(data)
-    if (res.error) { setToast(`Erro: ${res.error.message}`); return }
+    if (res.error) { setToast(erroAmigavel(res.error)); return }
     setToast(editId ? 'Cliente ALTERADO.' : 'Cliente CRIADO.')
     setShowForm(null); setEditId(null); setForm({}); loadAll()
   }
@@ -206,7 +330,7 @@ function ProducaoPageInner() {
     const res = editId
       ? await supabase.from('agency_jobs').update(data).eq('id', editId)
       : await supabase.from('agency_jobs').insert(data)
-    if (res.error) { setToast(`Erro: ${res.error.message}`); return }
+    if (res.error) { setToast(erroAmigavel(res.error)); return }
     setToast(editId ? 'Job ALTERADO.' : 'Job CRIADO.')
     setShowForm(null); setEditId(null); setForm({}); loadAll()
   }
@@ -214,6 +338,7 @@ function ProducaoPageInner() {
     setForm({
       titulo: j.titulo, tipo: j.tipo, status: j.status, prioridade: j.prioridade,
       cliente_id: j.cliente_id, responsavel_id: j.responsavel_id, responsavel_nome: j.responsavel_nome,
+      atendimento_id: j.atendimento_id ?? null,
       data_inicio: j.data_inicio, data_prazo: j.data_prazo, valor_job: j.valor_job,
       horas_estimadas: j.horas_estimadas, percentual_comissao: j.percentual_comissao,
       descricao: j.descricao, briefing_id: j.briefing_id ?? null,
@@ -237,7 +362,7 @@ function ProducaoPageInner() {
     const res = editId
       ? await supabase.from('agency_timesheet').update(form).eq('id', editId)
       : await supabase.from('agency_timesheet').insert({ ...form, company_id: sel, user_id: user?.id })
-    if (res.error) { setToast(`Erro: ${res.error.message}`); return }
+    if (res.error) { setToast(erroAmigavel(res.error)); return }
     setToast(editId ? 'Horas ALTERADAS.' : 'Horas REGISTRADAS.')
     setShowForm(null); setEditId(null); setForm({}); loadAll()
   }
@@ -249,7 +374,7 @@ function ProducaoPageInner() {
     if (!confirm('EXCLUIR este registro?')) return
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico de dado de cliente.
     const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: table, p_id: id })
-    if (error) { setToast(`Erro: ${error.message}`); return }
+    if (error) { setToast(erroAmigavel(error)); return }
     setToast('Registro EXCLUIDO.')
     loadAll()
   }
@@ -282,7 +407,7 @@ function ProducaoPageInner() {
       ordem: proxOrdem, status: 'pendente',
     })
     setEtapaBusy(null)
-    if (error) { setToast(`Erro: ${error.message}`); return }
+    if (error) { setToast(erroAmigavel(error)); return }
     setNovaEtapa({ titulo: '', responsavel_id: '', data_prazo: '', horas_estimadas: '' })
     await carregarEtapas(jobEtapas.id)
   }
@@ -292,7 +417,7 @@ function ProducaoPageInner() {
     const patch: Record<string, unknown> = { status: novo, updated_at: new Date().toISOString() }
     patch.data_conclusao = novo === 'concluida' ? new Date().toISOString().slice(0, 10) : null
     const { error } = await supabase.from('agency_tarefas').update(patch).eq('id', t.id)
-    if (error) { setEtapaBusy(null); setToast(`Erro: ${error.message}`); return }
+    if (error) { setEtapaBusy(null); setToast(erroAmigavel(error)); return }
     const atualizadas = etapas.map((e) => e.id === t.id ? { ...e, status: novo } : e)
     setEtapas(atualizadas)
     // Concluir a ÚLTIMA etapa move o job (todas concluídas → avança um estágio).
@@ -331,7 +456,7 @@ function ProducaoPageInner() {
     if (!confirm('Excluir esta etapa?')) return
     // RD-98 p4: exclusão rastreável (soft-delete + audit_log) — nunca DELETE físico.
     const { error } = await supabase.rpc('fn_pm_registro_excluir', { p_tabela: 'agency_tarefas', p_id: t.id })
-    if (error) { setToast(`Erro: ${error.message}`); return }
+    if (error) { setToast(erroAmigavel(error)); return }
     await carregarEtapas(jobEtapas.id)
   }
 
@@ -343,10 +468,19 @@ function ProducaoPageInner() {
     setJobs((prev) => prev.map((j) => j.id === jobId ? { ...j, status: novo } : j))
     const { data, error } = await supabase.rpc('fn_pm_job_mover_status', { p_job_id: jobId, p_status: novo })
     setMovendoId(null)
-    if (error) { setToast(`Erro ao mover: ${error.message}`); loadAll(); return }
+    if (error) { setToast(erroAmigavel(error, 'Não foi possível mover o job. Tente de novo.')); loadAll(); return }
     const r = data as { ok?: boolean; erro?: string } | null
-    if (r && r.ok === false) { setToast(`Erro: ${r.erro ?? 'falha'}`); loadAll(); return }
+    if (r && r.ok === false) { setToast(codigoAmigavel(r.erro, 'Não foi possível mover o job. Tente de novo.')); loadAll(); return }
     setToast(`Job movido para ${estagioCfg(novo).l}.`)
+    // Alerta amarelo "contratado ultrapassado" TAMBÉM ao MOVER o job (não só ao criar) — auditor_pdca_2 · Z1.
+    // Avisa (nunca bloqueia) se o cliente/tipo do job ultrapassa o contratado do item no período. Mesma RPC
+    // da criação, de Briefings e da tela Contratado × realizado (RD-26 reúso, RD-38 provado no dado).
+    const jobMovido = jobs.find((j) => j.id === jobId)
+    if (sel && jobMovido?.cliente_id && jobMovido.tipo) {
+      const { data: pc } = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: sel, p_cliente_id: jobMovido.cliente_id, p_tipo: jobMovido.tipo, p_servico_id: null })
+      const rc = pc as { estouraria?: boolean; mensagem?: string } | null
+      if (rc?.estouraria) setToast(`Job movido para ${estagioCfg(novo).l}. ⚠️ ${rc.mensagem ?? 'Este job ultrapassa o contratado do item no período.'} O job seguiu mesmo assim.`)
+    }
     loadAll()
   }
   function onDragStart(e: DragEvent<HTMLDivElement>, jobId: string) {
@@ -368,50 +502,62 @@ function ProducaoPageInner() {
     moverEstagio(jobId, etapa, atual)
   }
 
+  // Carregamento no padrão do kit (RD-106): esqueleto dentro da PaginaPremium, sem texto solto.
   if (loading) return (
-    <div className="min-h-screen p-6" style={{ background: OFFWHITE, color: TEXTM }}>Carregando…</div>
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban e timesheet da agência."
+    >
+      <Esqueleto linhas={6} />
+    </PaginaPremium>
+  )
+
+  // Controles do cabeçalho no kit (RD-106): seletor de empresa + atalho ao painel.
+  const acoesTopo = (
+    <div className="flex items-center gap-2">
+      <select
+        value={sel}
+        onChange={(e) => {
+          setSel(e.target.value)
+          if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
+        }}
+        style={selEmp}
+        aria-label="Empresa"
+      >
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
+        ))}
+      </select>
+      <AjudaCampo chave="pm.jobs.empresa" />
+      <a href="/dashboard" style={btnLink}><ArrowLeft size={14} aria-hidden /> Dashboard</a>
+    </div>
   )
 
   return (
-    <div className="min-h-screen p-4" style={{ background: OFFWHITE, color: ESPRESSO }}>
-      {/* HEADER */}
-      <header className="flex items-center justify-between gap-3 flex-wrap mb-4">
-        <div>
-          <h1 className="text-xl font-bold">🎨 Workspace · Produção & Marketing</h1>
-          <p className="text-sm" style={{ color: TEXTM }}>Clientes, jobs, kanban e timesheet da agência.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={sel}
-            onChange={(e) => {
-              setSel(e.target.value)
-              if (typeof window !== 'undefined') localStorage.setItem('ps_empresa_sel', e.target.value)
-            }}
-            style={selEmp}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome_fantasia || c.razao_social}</option>
-            ))}
-          </select>
-          <a href="/dashboard" style={btnLink}>← Dashboard</a>
-        </div>
-      </header>
-
-      {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-        <Kpi titulo="Clientes ativos" valor={String(metrics.clientes)} ajuda="pm.jobs.kpi_clientes_ativos" />
-        <Kpi titulo="Jobs em andamento" valor={String(metrics.jobs_ativos)} ajuda="pm.jobs.kpi_jobs_andamento" />
-        <Kpi titulo="Horas no mês" valor={`${metrics.horas_mes.toFixed(1)}h`} ajuda="pm.jobs.kpi_horas_mes" />
-        <Kpi titulo="Receita recorrente (fees)" valor={brl(metrics.receita_mes)} destaque ajuda="pm.jobs.kpi_receita_fees" />
-      </div>
+    <PaginaPremium
+      titulo="Workspace · Produção & Marketing"
+      subtitulo="Clientes, jobs, kanban, calendário, linha do tempo e timesheet da agência."
+      acaoPrincipal={acoesTopo}
+    >
+      {/* KPIs — faixa do kit (RD-106). Fonte única = fn_pm_bi_kpis (RD-38, #6631): mesmo número do BI da Agência. */}
+      <FaixaKpi
+        carregando={loading}
+        itens={[
+          { rotulo: 'Clientes ativos', valor: String(metrics.clientes), ajudaChave: 'pm.jobs.kpi_clientes_ativos' },
+          { rotulo: 'Jobs em andamento', valor: String(metrics.jobs_ativos), ajudaChave: 'pm.jobs.kpi_jobs_andamento' },
+          { rotulo: 'Horas no mês', valor: `${metrics.horas_mes.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`, ajudaChave: 'pm.jobs.kpi_horas_mes' },
+          { rotulo: 'Receita recorrente (fees)', valor: brl(metrics.receita_mes), ajudaChave: 'pm.jobs.kpi_receita_fees' },
+        ]}
+      />
 
       {/* TABS */}
       <nav style={tabBar}>
-        {(['kanban', 'jobs', 'clientes', 'timesheet'] as const).map((id) => (
+        {(['kanban', 'jobs', 'calendario', 'timeline', 'mapa', 'clientes', 'timesheet'] as const).map((id) => (
           <button key={id} onClick={() => setTab(id)} style={tabBtn(tab === id)}>
-            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
+            {id === 'kanban' ? 'Kanban' : id === 'jobs' ? 'Jobs (lista)' : id === 'calendario' ? 'Calendário' : id === 'timeline' ? 'Linha do tempo' : id === 'mapa' ? 'Mapa' : id === 'clientes' ? 'Clientes' : 'Timesheet'}
           </button>
         ))}
+        <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 4 }}><AjudaCampo chave="pm.jobs.abas" /></span>
       </nav>
 
       {/* ─── TAB: KANBAN ─── */}
@@ -430,6 +576,7 @@ function ProducaoPageInner() {
           onEtapas={abrirEtapas}
           onEditar={abrirEdicaoJob}
           onExcluir={(j) => excluir('agency_jobs', j.id)}
+          onApontar={(j) => { setForm({ job_id: j.id, data: new Date().toISOString().slice(0, 10) }); setEditId(null); setShowForm('timesheet') }}
           onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
         />
       )}
@@ -444,6 +591,37 @@ function ProducaoPageInner() {
           onEditar={abrirEdicaoJob}
           onEtapas={abrirEtapas}
           onExcluir={(j) => excluir('agency_jobs', j.id)}
+        />
+      )}
+
+      {/* ─── TAB: CALENDÁRIO ─── */}
+      {tab === 'calendario' && (
+        <CalendarView
+          jobs={jobs}
+          clientes={clientes}
+          onEditar={abrirEdicaoJob}
+          onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
+        />
+      )}
+
+      {/* ─── TAB: LINHA DO TEMPO ─── */}
+      {tab === 'timeline' && (
+        <TimelineView
+          jobs={jobs}
+          clientes={clientes}
+          onEditar={abrirEdicaoJob}
+          onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
+        />
+      )}
+
+      {/* ─── TAB: MAPA ─── */}
+      {tab === 'mapa' && (
+        <MapaView
+          companyId={sel}
+          jobs={jobs}
+          clientes={clientes}
+          onEditar={abrirEdicaoJob}
+          onAdd={() => { setForm({ status: 'nao_iniciada', prioridade: 'normal' }); setEditId(null); setShowForm('job') }}
         />
       )}
 
@@ -471,6 +649,7 @@ function ProducaoPageInner() {
         <TimesheetTabela
           timesheets={timesheets}
           jobs={jobs}
+          responsaveis={responsaveis}
           onNovo={() => { setEditId(null); setForm({ data: new Date().toISOString().slice(0, 10) }); setShowForm('timesheet') }}
           onEditar={abrirEdicaoTimesheet}
           onExcluir={(t) => excluir('agency_timesheet', t.id)}
@@ -488,7 +667,7 @@ function ProducaoPageInner() {
             <Field label="Telefone" v={form.telefone} on={(v) => setForm({ ...form, telefone: v })} />
             <Field label="Contato principal" v={form.contato_principal} on={(v) => setForm({ ...form, contato_principal: v })} />
             <Field label="Segmento" v={form.segmento} on={(v) => setForm({ ...form, segmento: v })} />
-            <Field label="Fee mensal (R$)" type="number" v={form.fee_mensal} on={(v) => setForm({ ...form, fee_mensal: parseFloat(v) || 0 })} />
+            <Field label="Fee mensal (R$)" moeda v={form.fee_mensal} on={(v) => setForm({ ...form, fee_mensal: parseFloat(v) || 0 })} />
             <Select label="Tipo de contrato" v={(form.tipo_contrato as string) ?? 'fee_mensal'} on={(v) => setForm({ ...form, tipo_contrato: v })}
               opts={[['fee_mensal', 'Fee mensal'], ['projeto', 'Projeto'], ['avulso', 'Avulso']]} />
             <Select label="Status" v={(form.status as string) ?? 'ativo'} on={(v) => setForm({ ...form, status: v })}
@@ -502,6 +681,17 @@ function ProducaoPageInner() {
               💡 Este cliente está vinculado a um contrato recorrente da Gestão Empresarial. As cobranças são geradas pelo motor da GE — a P&M não duplica financeiro.
             </p>
           ) : null}
+          {editId ? (
+            <details style={{ marginTop: 16, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: OFFWHITE }}>
+              <summary style={{ cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO, display: 'flex', alignItems: 'center', gap: 6 }}>
+                Marca <span style={{ fontWeight: 400, color: TEXTM }}>— kit da marca do cliente</span>
+                <AjudaCampo chave="pm.marca.aba" rota="/dashboard/producao" />
+              </summary>
+              <MarcaDoCliente clienteId={editId} />
+            </details>
+          ) : (
+            <p style={hintBox}>💡 Salve o cliente para liberar a aba <b>Marca</b> (kit da marca: tom de voz, cores, fontes, termos e exemplos).</p>
+          )}
           <div style={actions}>
             <button onClick={() => { setShowForm(null); setEditId(null); setForm({}) }} style={btnGhost}>Cancelar</button>
             <button onClick={saveCliente} style={btnPrimary}>{editId ? 'SALVAR' : 'CRIAR'}</button>
@@ -515,10 +705,10 @@ function ProducaoPageInner() {
           {/* #144 (Pdois · CEO 01/10): ordem do SIGA — Cliente → Peça/tipo → Título (grande) → Prazo → Responsável → Briefing */}
           {!editId && (
             <button type="button" onClick={() => setCopiar('')} data-testid="job-copiar-abrir" style={copiarBtn}>
-              <span style={{ fontSize: 16 }}>⧉</span>
+              <span style={{ fontSize: 'var(--ps-fs-base, 16px)' }}>⧉</span>
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left' }}>
-                <b style={{ fontSize: 13.5 }}>Copiar de um job pronto</b>
-                <span style={{ fontSize: 11.5, color: TEXTM, fontWeight: 400 }}>Busque um job parecido e aproveite briefing, peça e tarefas.</span>
+                <b style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>Copiar de um job pronto</b>
+                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}>Busque um job parecido e aproveite briefing, peça e tarefas.</span>
               </span>
             </button>
           )}
@@ -530,20 +720,48 @@ function ProducaoPageInner() {
               onLimpar={() => setForm({ ...form, cliente_id: null, cliente_nome_tmp: '' })} />
             <Select label="Peça / tipo" testId="job-tipo" v={(form.tipo as string) ?? ''} on={(v) => setForm({ ...form, tipo: v || null })}
               opts={[['', '— que peça vai ser feita —'], ...TIPOS_PECA]} />
+            {previaContratado && (
+              <div data-testid="job-alerta-contratado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)' }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}>{previaContratado} <b>Você pode criar o job mesmo assim.</b></span>
+                <AjudaCampo chave="pm.producao.alerta_contratado" />
+              </div>
+            )}
             <label style={lbl}>
               <span style={{ display: 'flex', alignItems: 'center' }}>Título *<AjudaCampo chave="pm.job.titulo" /></span>
               <textarea data-testid="job-titulo" rows={2} value={(form.titulo as string) ?? ''}
                 onChange={(e) => setForm({ ...form, titulo: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 placeholder="Ex.: Post Dia das Crianças — carrossel 3 cards"
-                style={{ ...inp, fontSize: 15, resize: 'vertical' }} />
+                style={{ ...inp, fontSize: 'var(--ps-fs-sm, 14px)', resize: 'vertical' }} />
             </label>
+            {dataNoTitulo((form.titulo as string) ?? '') && (
+              <div data-testid="job-aviso-data-titulo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)' }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}>Parece que o título tem uma data (<b>{dataNoTitulo((form.titulo as string) ?? '')}</b>). Use o campo <b>Prazo</b> abaixo para a data entrar na agenda e nos avisos — o título fica só com o trabalho. <b>Você pode criar o job mesmo assim.</b></span>
+              </div>
+            )}
             {!editId && <JobsParecidos empresa={sel} titulo={(form.titulo as string) ?? ''} onAbrir={(id) => setCopiar(id)} />}
           </div>
           <div style={grid2}>
             <Field label="Prazo" type="date" testId="job-prazo" v={form.data_prazo} on={(v) => setForm({ ...form, data_prazo: v })} />
             <Select label="Responsável" ajuda="pm.job.responsavel" testId="job-responsavel" v={(form.responsavel_id as string) ?? ''} on={(v) => setForm({ ...form, responsavel_id: v || null, responsavel_nome: v ? null : (form.responsavel_nome ?? null) })}
               opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
+            {/* #12648: quem cuida da conta do cliente (atendimento), separado do responsável pela execução */}
+            <Select label="Atendimento" ajuda="pm.job.atendimento" testId="job-atendimento" v={(form.atendimento_id as string) ?? ''} on={(v) => setForm({ ...form, atendimento_id: v || null })}
+              opts={[['', '—'], ...atendOpts.map((u) => [u.id, u.nome] as [string, string])]} />
           </div>
+          {prazoAposPublicacao(form.status as string | undefined, form.data_prazo as string | undefined) && (
+            <div data-testid="job-aviso-prazo-publicado" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+              <span style={{ flex: 1 }}>Este job está <b>Publicado</b>, mas o <b>Prazo</b> é uma data futura. Ajuste o prazo para a data real da entrega ou reveja o estágio. <b>Você pode salvar mesmo assim.</b></span>
+            </div>
+          )}
+          {planejamentoSemFim(form.status as string | undefined, form.data_prazo as string | undefined) && (
+            <div data-testid="job-aviso-sem-prazo" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
+              <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+              <span style={{ flex: 1 }}>Este job está <b>sem prazo</b>: sem uma data de fim ele não entra na agenda nem nos avisos e tende a arrastar sem fechar. Defina um <b>Prazo</b> acima. <b>Você pode salvar mesmo assim.</b></span>
+            </div>
+          )}
 
           {/* BRIEFING — por último, área grande */}
           <div style={{ marginTop: 12 }}>
@@ -559,7 +777,13 @@ function ProducaoPageInner() {
             {maisDetalhesJob ? '▾' : '▸'} Mais detalhes
           </button>
           {maisDetalhesJob && (
+            <>
             <div style={grid2}>
+              {fees.length > 0 && (
+                <Select label="Fee (contrato)" ajuda="pm.job.fee" testId="job-fee" v={(form.fee_id as string) ?? ''}
+                  on={(v) => { const f = fees.find((x) => x.id === v); setForm({ ...form, fee_id: v || null, cliente_id: (v && f?.cliente_id) ? f.cliente_id : form.cliente_id }) }}
+                  opts={[['', '— nenhum (job avulso) —'], ...fees.map((f) => [f.id, f.label] as [string, string])]} />
+              )}
               {servicos.length > 0 && (
                 <Select label="Serviço (catálogo)" v={(form.servico_id as string) ?? ''}
                   on={(v) => {
@@ -582,10 +806,17 @@ function ProducaoPageInner() {
               <Field label="Início" type="date" v={form.data_inicio} on={(v) => setForm({ ...form, data_inicio: v || null })} />
               <Field label="Responsável (sem login)" v={form.responsavel_nome as string | undefined}
                 on={(v) => setForm({ ...form, responsavel_nome: v || null, responsavel_id: v ? null : (form.responsavel_id ?? null) })} />
-              <Field label="Valor (R$)" type="number" v={form.valor_job} on={(v) => setForm({ ...form, valor_job: parseFloat(v) || 0 })} />
-              <Field label="Horas estimadas" type="number" v={form.horas_estimadas} on={(v) => setForm({ ...form, horas_estimadas: parseFloat(v) || 0 })} />
-              <Field label="% Comissão (preview)" type="number" v={form.percentual_comissao} on={(v) => setForm({ ...form, percentual_comissao: v === '' ? null : parseFloat(v) })} />
+              <Field label="Valor (R$)" moeda v={form.valor_job} on={(v) => setForm({ ...form, valor_job: parseFloat(v) || 0 })} />
+              <Field label="Horas estimadas" decimal v={form.horas_estimadas} on={(v) => setForm({ ...form, horas_estimadas: parseFloat(v) || 0 })} />
+              <Field label="% Comissão (preview)" decimal v={form.percentual_comissao} on={(v) => setForm({ ...form, percentual_comissao: v === '' ? null : parseFloat(v) })} />
             </div>
+            {form.fee_id ? (
+              <div data-testid="job-aviso-fee-planejamento" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '9px 12px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}>O <b>job de um fee nasce do Planejamento do mês</b>: gere o mês a partir do fee em <a href="/dashboard/pm/planejamento" style={{ color: YELLOW, fontWeight: 600, textDecoration: 'underline' }}>Planejamento</a> e use <b>Gerar job</b> em cada post — assim ele conta contra o escopo contratado. <b>Você pode criar o job avulso mesmo assim.</b></span>
+              </div>
+            ) : null}
+            </>
           )}
           {(form.valor_job && form.percentual_comissao) ? (
             <p style={hintBox}>
@@ -609,7 +840,7 @@ function ProducaoPageInner() {
                 .filter((j) => !['concluida', 'publicado', 'cancelado'].includes(j.status))
                 .map((j) => [j.id, j.titulo] as [string, string])]} />
             <Field label="Data *" ajuda="pm.timesheet.data" type="date" v={form.data} on={(v) => setForm({ ...form, data: v })} />
-            <Field label="Horas *" ajuda="pm.timesheet.horas" type="number" v={form.horas} on={(v) => setForm({ ...form, horas: parseFloat(v) || 0 })} />
+            <Field label="Horas *" ajuda="pm.timesheet.horas" decimal v={form.horas} on={(v) => setForm({ ...form, horas: parseFloat(v) || 0 })} />
             <Select label="Atividade" ajuda="pm.timesheet.atividade" v={(form.tipo_atividade as string) ?? ''} on={(v) => setForm({ ...form, tipo_atividade: v || null })}
               opts={[['', '— tipo —'], ['criacao', 'Criação'], ['atendimento', 'Atendimento'],
                 ['producao', 'Produção'], ['edicao', 'Edição'], ['revisao', 'Revisão'],
@@ -626,7 +857,7 @@ function ProducaoPageInner() {
       {/* ─── Painel: ETAPAS do job ─── */}
       {jobEtapas && (
         <Modal titulo={`Etapas · ${jobEtapas.titulo}`} onClose={() => { setJobEtapas(null); setEtapas([]) }}>
-          <div style={{ marginBottom: 8, fontSize: 12, color: TEXTM }}>
+          <div style={{ marginBottom: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
             Estágio do job: <span style={{ ...etapaChip, background: estagioCfg(jobEtapas.status).bg, color: estagioCfg(jobEtapas.status).fg }}>{estagioCfg(jobEtapas.status).l}</span>
             {etapas.length > 0 && <span style={{ marginLeft: 8 }}>· {etapas.filter((e) => e.status === 'concluida').length}/{etapas.length} concluídas</span>}
           </div>
@@ -649,8 +880,8 @@ function ProducaoPageInner() {
                       <button onClick={() => moverEtapaOrdem(t, 1)} disabled={i === etapas.length - 1 || busy} style={{ ...ordBtn, opacity: i === etapas.length - 1 ? 0.3 : 1 }} aria-label="Descer">▼</button>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 14, textDecoration: t.status === 'concluida' ? 'line-through' : 'none' }}>{i + 1}. {t.titulo}</div>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 3, fontSize: 12, color: TEXTM }}>
+                      <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: t.status === 'concluida' ? 'line-through' : 'none' }}>{i + 1}. {t.titulo}</div>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 3, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                         <span>{resp ? labelUsuario(resp, responsaveis) : '— sem responsável'}</span>
                         {t.data_prazo && <span style={{ color: prazoDias !== null && prazoDias < 0 && t.status !== 'concluida' ? RED : prazoDias !== null && prazoDias <= 3 && t.status !== 'concluida' ? YELLOW : TEXTM }}>
                           {t.status === 'concluida' ? `prazo ${t.data_prazo}` : prazoDias! < 0 ? `${Math.abs(prazoDias!)}d atrasada` : prazoDias === 0 ? 'vence hoje' : `${prazoDias}d`}
@@ -673,13 +904,13 @@ function ProducaoPageInner() {
 
           {/* Adicionar etapa */}
           <div style={{ marginTop: 14, borderTop: `1px solid ${BORDA}`, paddingTop: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>+ Adicionar etapa</div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>+ Adicionar etapa</div>
             <div style={grid2}>
               <Field label="Título da etapa *" v={novaEtapa.titulo} on={(v) => setNovaEtapa({ ...novaEtapa, titulo: v })} />
               <Select label="Responsável" v={novaEtapa.responsavel_id} on={(v) => setNovaEtapa({ ...novaEtapa, responsavel_id: v })}
                 opts={[['', '—'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
               <Field label="Prazo" type="date" v={novaEtapa.data_prazo} on={(v) => setNovaEtapa({ ...novaEtapa, data_prazo: v })} />
-              <Field label="Horas estimadas" type="number" v={novaEtapa.horas_estimadas} on={(v) => setNovaEtapa({ ...novaEtapa, horas_estimadas: v })} />
+              <Field label="Horas estimadas" decimal v={novaEtapa.horas_estimadas} on={(v) => setNovaEtapa({ ...novaEtapa, horas_estimadas: v })} />
             </div>
             <div style={actions}>
               <button onClick={addEtapa} disabled={etapaBusy === 'nova'} style={btnPrimary}>{etapaBusy === 'nova' ? 'Adicionando…' : 'Adicionar etapa'}</button>
@@ -694,14 +925,14 @@ function ProducaoPageInner() {
       )}
 
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
 // ─────────────────────────────────────────────────────────────
 function KanbanBoard({
   jobs, clientes, dragId, hoverCol, movendoId,
-  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir,
+  onDragStart, onDragOver, onDragLeave, onDrop, onMover, onEtapas, onAdd, onEditar, onExcluir, onApontar,
 }: {
   jobs: Job[]; clientes: Cliente[]; dragId: string | null; hoverCol: string | null; movendoId: string | null
   onDragStart: (e: DragEvent<HTMLDivElement>, id: string) => void
@@ -713,6 +944,7 @@ function KanbanBoard({
   onAdd: () => void
   onEditar: (job: Job) => void
   onExcluir: (job: Job) => void
+  onApontar: (job: Job) => void
 }) {
   const cliNome = (id: string) => {
     const c = clientes.find((x) => x.id === id)
@@ -726,7 +958,7 @@ function KanbanBoard({
   const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: '#FBE4D8', fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -738,7 +970,8 @@ function KanbanBoard({
         <div style={board}>
           {colunas.map((et) => {
             const cards = jobs.filter((j) => j.status === et.v)
-            const valor = cards.reduce((s, j) => s + (j.valor_job ?? 0), 0)
+            // RD-38: valor_job é numeric (string via PostgREST) — Number() evita concatenar texto no total da coluna
+            const valor = cards.reduce((s, j) => s + Number(j.valor_job ?? 0), 0)
             const hover = hoverCol === et.v
             return (
               <div
@@ -750,7 +983,7 @@ function KanbanBoard({
               >
                 <div style={colHead}>
                   <span style={{ ...etapaChip, background: et.bg, color: et.fg }}>{et.l}</span>
-                  <span style={{ fontSize: 11, color: TEXTM }}>{cards.length}</span>
+                  <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{cards.length}</span>
                 </div>
                 <div style={colSub}>{brl(valor)}</div>
                 <div style={colList}>
@@ -774,18 +1007,18 @@ function KanbanBoard({
                           cursor: movendoId === j.id ? 'wait' : 'grab',
                         }}
                       >
-                        <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 13 }}>{j.titulo}</div>
+                        <div style={{ fontWeight: 600, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{j.titulo}</div>
                         {j.cliente_id && cliNome(j.cliente_id) && (
-                          <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{cliNome(j.cliente_id)}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{cliNome(j.cliente_id)}</div>
                         )}
                         {previewBriefing(j.descricao) && (
-                          <div style={{ fontSize: 11, color: TEXTD, marginTop: 4, lineHeight: 1.35 }}>{previewBriefing(j.descricao)}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTD, marginTop: 4, lineHeight: 1.35 }}>{previewBriefing(j.descricao)}</div>
                         )}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 6 }}>
-                          <span style={{ fontSize: 13, fontWeight: 700, color: DOURADO }}>{brl(j.valor_job ?? 0)}</span>
+                          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: DOURADO }}>{brl(j.valor_job ?? 0)}</span>
                           {prazoDias !== null && (
                             <span style={{
-                              fontSize: 11, fontWeight: 600,
+                              fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600,
                               color: prazoDias < 0 ? RED : prazoDias <= 3 ? YELLOW : TEXTM,
                             }}>
                               {prazoDias < 0 ? `${Math.abs(prazoDias)}d atrasado` : prazoDias === 0 ? 'Hoje' : `${prazoDias}d`}
@@ -793,7 +1026,7 @@ function KanbanBoard({
                           )}
                         </div>
                         {comissao > 0 && (
-                          <div style={{ marginTop: 4, fontSize: 11, color: TEXTM }}>
+                          <div style={{ marginTop: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                             Comissão: <b style={{ color: ESPRESSO }}>{brl(comissao)}</b>
                           </div>
                         )}
@@ -815,11 +1048,22 @@ function KanbanBoard({
                               </option>
                             ))}
                           </select>
-                          <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
-                            <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
-                          </div>
+                          {/* req 0377bab7: 1 ação principal à vista (Apontar hora em 1 toque); o resto no "⋯" */}
+                          <button onClick={() => onApontar(j)} style={apontarBtn} data-testid="job-apontar-hora">
+                            <Clock size={14} aria-hidden /> Apontar hora
+                          </button>
+                          <details style={{ width: '100%' }}>
+                            <summary style={maisSummary} aria-label={`Mais ações do job ${j.titulo}`}>
+                              <MoreHorizontal size={16} aria-hidden /> Mais
+                            </summary>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                              <button onClick={() => onEtapas(j)} style={etapasBtn}>Etapas do job</button>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button onClick={() => onEditar(j)} style={{ ...btnSec, flex: 1, minHeight: 36 }}>Editar</button>
+                                <button onClick={() => onExcluir(j)} style={{ ...btnDanger, minHeight: 36 }} aria-label={`Excluir job ${j.titulo}`}>Excluir</button>
+                              </div>
+                            </div>
+                          </details>
                         </div>
                       </div>
                     )
@@ -834,20 +1078,435 @@ function KanbanBoard({
   )
 }
 
+// ─────────────────────────────────────────────────────────────
+// Calendário dos jobs (tela 10 · go-live P&M): a MESMA base de jobs (agency_jobs) vista por data de prazo.
+// Front-only — não lê nada novo do banco, só reorganiza os jobs que o kanban/lista já carregam.
+// Jobs sem prazo não somem (RD-98 p1): ficam numa lista "Sem prazo" com atalho pra abrir e dar o prazo.
+function CalendarView({
+  jobs, clientes, onEditar, onAdd,
+}: {
+  jobs: Job[]; clientes: Cliente[]
+  onEditar: (job: Job) => void
+  onAdd: () => void
+}) {
+  const cliNome = (id: string) => {
+    const c = clientes.find((x) => x.id === id)
+    return c?.nome_fantasia || c?.nome || null
+  }
+  const hoje = new Date()
+  const [ref, setRef] = useState(() => new Date(hoje.getFullYear(), hoje.getMonth(), 1))
+  const ano = ref.getFullYear()
+  const mes = ref.getMonth()
+
+  // data_prazo chega como 'YYYY-MM-DD' (date): comparo por string de DIA para não escorregar de fuso.
+  const diaStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const soDia = (iso: string | null | undefined) => (iso || '').slice(0, 10)
+  const hojeStr = diaStr(hoje)
+
+  const porDia = new Map<string, Job[]>()
+  const semPrazo: Job[] = []
+  for (const j of jobs) {
+    if (j.status === 'cancelado') continue
+    const d = soDia(j.data_prazo)
+    if (!d) { semPrazo.push(j); continue }
+    if (!porDia.has(d)) porDia.set(d, [])
+    porDia.get(d)!.push(j)
+  }
+
+  // Grade: domingo da semana do dia 1 + 42 células (6 semanas cobrem qualquer mês).
+  const primeiro = new Date(ano, mes, 1)
+  const inicioGrade = new Date(ano, mes, 1 - primeiro.getDay())
+  const celulas: Date[] = Array.from({ length: 42 }, (_, i) =>
+    new Date(inicioGrade.getFullYear(), inicioGrade.getMonth(), inicioGrade.getDate() + i))
+
+  const nomeMes = ref.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+  const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+  const prefixoMes = `${ano}-${String(mes + 1).padStart(2, '0')}`
+  const jobsNoMes = jobs.filter((j) => j.status !== 'cancelado' && soDia(j.data_prazo).startsWith(prefixoMes))
+
+  return (
+    <div>
+      {/* Toolbar: navegação de mês + novo job */}
+      <div style={calToolbar}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => setRef(new Date(ano, mes - 1, 1))} style={calNavBtn} aria-label="Mês anterior">‹</button>
+          <span style={{ fontWeight: 700, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textTransform: 'capitalize', minWidth: 140, textAlign: 'center' }}>{nomeMes}</span>
+          <button onClick={() => setRef(new Date(ano, mes + 1, 1))} style={calNavBtn} aria-label="Próximo mês">›</button>
+          <button onClick={() => setRef(new Date(hoje.getFullYear(), hoje.getMonth(), 1))} style={{ ...btnSec, minHeight: 36 }}>Hoje</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
+            Jobs pela data de prazo.<AjudaCampo chave="pm.jobs.abas" />
+          </span>
+        </div>
+        <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
+      </div>
+
+      {jobsNoMes.length === 0 && (
+        <div style={{ ...hintBox, marginBottom: 12 }}>
+          Nenhum job com prazo em <b style={{ textTransform: 'capitalize' }}>{nomeMes}</b>. Use ‹ › para ver outros meses{semPrazo.length > 0 ? ' ou dê um prazo aos jobs da lista “Sem prazo” abaixo' : ' ou crie um job com prazo'}.
+        </div>
+      )}
+
+      {/* Grade do mês — rola na horizontal no celular (mesmo padrão do Kanban) */}
+      <div style={boardWrap}>
+        <div style={calGrade}>
+          {DIAS.map((d) => <div key={d} style={calCabDia}>{d}</div>)}
+          {celulas.map((d) => {
+            const k = diaStr(d)
+            const noMes = d.getMonth() === mes
+            const ehHoje = k === hojeStr
+            const doDia = porDia.get(k) ?? []
+            return (
+              <div key={k} style={{ ...calCel, opacity: noMes ? 1 : 0.4, ...(ehHoje ? calCelHoje : {}) }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 2 }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: ehHoje ? 700 : 500, color: ehHoje ? DOURADO : TEXTM }}>{d.getDate()}</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  {doDia.map((j) => {
+                    const cfg = estagioCfg(j.status)
+                    const atrasado = k < hojeStr && !['concluida', 'publicado'].includes(j.status)
+                    return (
+                      <button
+                        key={j.id}
+                        onClick={() => onEditar(j)}
+                        title={`${j.titulo}${cliNome(j.cliente_id) ? ' · ' + cliNome(j.cliente_id) : ''}${atrasado ? ' (atrasado)' : ''} — abrir`}
+                        style={{ ...calChip, background: cfg.bg, color: cfg.fg, border: `1px solid ${atrasado ? PERIGO_BORDA : 'transparent'}` }}
+                      >
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* RD-98 p1: job real não pode sumir — os sem prazo ficam aqui, com atalho pra abrir e dar o prazo */}
+      {semPrazo.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Sem prazo ({semPrazo.length}) — abra para dar uma data e entrar no calendário</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {semPrazo.map((j) => {
+              const cfg = estagioCfg(j.status)
+              return (
+                <button
+                  key={j.id}
+                  onClick={() => onEditar(j)}
+                  style={{ ...calChip, maxWidth: 240, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                  title={`${j.titulo} — defina o prazo`}
+                >
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}{cliNome(j.cliente_id) ? ` · ${cliNome(j.cliente_id)}` : ''}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────
+// Linha do tempo (tela 10 · go-live P&M): a MESMA base de jobs (agency_jobs) vista como barras no mês,
+// do início ao prazo (data_inicio..data_prazo). Front-only — não lê nada novo do banco, só reorganiza os
+// jobs que o kanban/lista já carregam. Complementa o Calendário (que mostra o prazo num dia): aqui vê-se a
+// DURAÇÃO de cada job e a sobreposição entre eles ao longo do mês.
+// RD-98 p1: job real não some — job sem prazo fica numa lista "Sem prazo" com atalho pra abrir e dar a data.
+function TimelineView({
+  jobs, clientes, onEditar, onAdd,
+}: {
+  jobs: Job[]; clientes: Cliente[]
+  onEditar: (job: Job) => void
+  onAdd: () => void
+}) {
+  const cliNome = (id: string) => {
+    const c = clientes.find((x) => x.id === id)
+    return c?.nome_fantasia || c?.nome || null
+  }
+  const hoje = new Date()
+  const [ref, setRef] = useState(() => new Date(hoje.getFullYear(), hoje.getMonth(), 1))
+  const ano = ref.getFullYear()
+  const mes = ref.getMonth()
+
+  // Datas chegam como 'YYYY-MM-DD'; comparo por string de DIA para não escorregar de fuso.
+  const diaStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const soDia = (iso: string | null | undefined) => (iso || '').slice(0, 10)
+  const hojeStr = diaStr(hoje)
+
+  const diasNoMes = new Date(ano, mes + 1, 0).getDate()
+  const mesIni = diaStr(new Date(ano, mes, 1))
+  const mesFim = diaStr(new Date(ano, mes, diasNoMes))
+  // posição (0..diasNoMes) de uma data-dia; fora do mês, fixa na borda
+  const posDoDia = (d: string) => {
+    if (d < mesIni) return 0
+    if (d > mesFim) return diasNoMes
+    return Number(d.slice(8, 10)) - 1
+  }
+
+  // Jobs que cruzam o mês (início ≤ fim-do-mês e prazo ≥ início-do-mês). Sem início = barra de 1 dia no prazo.
+  const semPrazo: Job[] = []
+  const noMes = jobs
+    .filter((j) => j.status !== 'cancelado')
+    .flatMap((j) => {
+      const prazo = soDia(j.data_prazo)
+      if (!prazo) { semPrazo.push(j); return [] }
+      const inicio = soDia(j.data_inicio) || prazo
+      const ini = inicio <= prazo ? inicio : prazo // defensivo: início não passa do prazo
+      if (ini > mesFim || prazo < mesIni) return []
+      return [{ job: j, ini, prazo }]
+    })
+    .sort((a, b) => (a.ini < b.ini ? -1 : a.ini > b.ini ? 1 : 0))
+
+  const nomeMes = ref.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+  const ticks = Array.from({ length: diasNoMes }, (_, i) => i + 1)
+  const posHoje = hojeStr >= mesIni && hojeStr <= mesFim ? posDoDia(hojeStr) : null
+
+  return (
+    <div>
+      {/* Toolbar: navegação de mês + novo job (mesmo padrão do Calendário) */}
+      <div style={calToolbar}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button onClick={() => setRef(new Date(ano, mes - 1, 1))} style={calNavBtn} aria-label="Mês anterior">‹</button>
+          <span style={{ fontWeight: 700, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textTransform: 'capitalize', minWidth: 140, textAlign: 'center' }}>{nomeMes}</span>
+          <button onClick={() => setRef(new Date(ano, mes + 1, 1))} style={calNavBtn} aria-label="Próximo mês">›</button>
+          <button onClick={() => setRef(new Date(hoje.getFullYear(), hoje.getMonth(), 1))} style={{ ...btnSec, minHeight: 36 }}>Hoje</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
+            Jobs do início ao prazo.<AjudaCampo chave="pm.jobs.abas" />
+          </span>
+        </div>
+        <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
+      </div>
+
+      {noMes.length === 0 && (
+        <div style={{ ...hintBox, marginBottom: 12 }}>
+          Nenhum job em <b style={{ textTransform: 'capitalize' }}>{nomeMes}</b>. Use ‹ › para ver outros meses{semPrazo.length > 0 ? ' ou dê um prazo aos jobs da lista “Sem prazo” abaixo' : ' ou crie um job com início e prazo'}.
+        </div>
+      )}
+
+      {/* Gráfico — rola na horizontal no celular (mesmo padrão do Kanban/Calendário) */}
+      {noMes.length > 0 && (
+        <div style={boardWrap}>
+          <div style={tlGrade}>
+            {/* cabeçalho: dias do mês */}
+            <div style={tlCantoCab}>Job</div>
+            <div style={tlEixo}>
+              {ticks.map((d) => (
+                <div key={d} style={{ ...tlTick, ...(posDoDia(diaStr(new Date(ano, mes, d))) === posHoje ? tlTickHoje : {}) }}>{d}</div>
+              ))}
+            </div>
+            {/* linhas: 1 job por linha */}
+            {noMes.map(({ job, ini, prazo }) => {
+              const cfg = estagioCfg(job.status)
+              const atrasado = prazo < hojeStr && !['concluida', 'publicado'].includes(job.status)
+              const left = (posDoDia(ini) / diasNoMes) * 100
+              const width = Math.max(((posDoDia(prazo) - posDoDia(ini) + 1) / diasNoMes) * 100, 100 / diasNoMes)
+              const cli = cliNome(job.cliente_id)
+              return (
+                <React.Fragment key={job.id}>
+                  <button onClick={() => onEditar(job)} style={tlRotulo} title={`${job.titulo}${cli ? ' · ' + cli : ''} — abrir`}>
+                    <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.titulo}</span>
+                    {cli && <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 500 }}>{cli}</span>}
+                  </button>
+                  <div style={tlTrilha}>
+                    {posHoje !== null && <div style={{ ...tlHojeLinha, left: `calc(${(posHoje / diasNoMes) * 100}% + ${(0.5 / diasNoMes) * 100}%)` }} aria-hidden />}
+                    <button
+                      onClick={() => onEditar(job)}
+                      title={`${job.titulo}${cli ? ' · ' + cli : ''} — ${ini === prazo ? 'prazo ' + ini.slice(8, 10) + '/' + ini.slice(5, 7) : ini.slice(8, 10) + '/' + ini.slice(5, 7) + ' → ' + prazo.slice(8, 10) + '/' + prazo.slice(5, 7)}${atrasado ? ' (atrasado)' : ''} — abrir`}
+                      style={{ ...tlBarra, left: `${left}%`, width: `${width}%`, background: cfg.bg, color: cfg.fg, border: `1px solid ${atrasado ? PERIGO_BORDA : 'transparent'}` }}
+                    >
+                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{estagioCfg(job.status).l}</span>
+                    </button>
+                  </div>
+                </React.Fragment>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* RD-98 p1: job real não pode sumir — os sem prazo ficam aqui, com atalho pra abrir e dar a data */}
+      {semPrazo.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Sem prazo ({semPrazo.length}) — abra para dar início e prazo e entrar na linha do tempo</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {semPrazo.map((j) => {
+              const cfg = estagioCfg(j.status)
+              return (
+                <button
+                  key={j.id}
+                  onClick={() => onEditar(j)}
+                  style={{ ...calChip, maxWidth: 240, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                  title={`${j.titulo} — defina início e prazo`}
+                >
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}{cliNome(j.cliente_id) ? ` · ${cliNome(j.cliente_id)}` : ''}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Mapa (tela 10): mostra os jobs por endereço. Hoje agency_jobs/agency_clientes não têm
+// coluna de local, então todo job cai no estado vazio honesto (RD-38/RD-98: sem mapa falso) e
+// a lista de jobs — na mesma base das outras abas — segue à mão, agrupada por cliente.
+function MapaView({
+  companyId, jobs, clientes, onEditar, onAdd,
+}: {
+  companyId: string | null
+  jobs: Job[]; clientes: Cliente[]
+  onEditar: (job: Job) => void
+  onAdd: () => void
+}) {
+  // Mapa de verdade (tela 10 · req 4c4fbbab): posiciona cada job pela cidade/UF do CADASTRO ÚNICO do cliente
+  // (public.erp_clientes), lida por fn_pm_jobs_mapa (uma chamada, só leitura; o P&M não copia endereço). Jobs cujo
+  // cliente ainda não tem cidade/UF caem no grupo "Sem local" com o próximo passo (cadastrar o endereço do cliente).
+  const [local, setLocal] = useState<Record<string, { cidade: string | null; uf: string | null }>>({})
+  const [carregando, setCarregando] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    if (!companyId) { setLocal({}); return }
+    setCarregando(true)
+    void supabase.rpc('fn_pm_jobs_mapa', { p_company_id: companyId }).then(({ data }) => {
+      if (!vivo) return
+      const rows = (data ?? []) as { job_id: string; cidade: string | null; uf: string | null }[]
+      setLocal(Object.fromEntries(rows.map((r) => [r.job_id, { cidade: r.cidade, uf: r.uf }])))
+      setCarregando(false)
+    })
+    return () => { vivo = false }
+  }, [companyId])
+
+  const cliNome = (id: string) => {
+    const c = clientes.find((x) => x.id === id)
+    return c?.nome_fantasia || c?.nome || 'Sem cliente'
+  }
+  const SEM_LOCAL = 'Sem local'
+  const localKey = (j: Job): string => {
+    const l = local[j.id]
+    if (!l || (!l.cidade && !l.uf)) return SEM_LOCAL
+    if (l.cidade && l.uf) return `${l.cidade} · ${l.uf}`
+    return (l.cidade || l.uf) as string
+  }
+  const ativos = jobs.filter((j) => j.status !== 'cancelado')
+  // Agrupa por LOCAL (cidade · UF); dentro do grupo ordena os jobs pelo cliente. "Sem local" por último.
+  const grupos = Array.from(
+    ativos.reduce((m, j) => {
+      const k = localKey(j)
+      ;(m.get(k) ?? m.set(k, []).get(k)!).push(j)
+      return m
+    }, new Map<string, Job[]>()),
+  ).sort((a, b) => {
+    if (a[0] === SEM_LOCAL) return 1
+    if (b[0] === SEM_LOCAL) return -1
+    return a[0].localeCompare(b[0], 'pt-BR')
+  })
+  const comLocal = ativos.filter((j) => localKey(j) !== SEM_LOCAL).length
+
+  return (
+    <div>
+      <div style={calToolbar}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
+          Jobs por cidade/UF do cliente.<AjudaCampo chave="pm.jobs.abas" />
+        </span>
+        <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
+      </div>
+
+      {/* Estado honesto (RD-38/RD-98): a cidade/UF vem do cadastro único do cliente; sem ela, o job fica em "Sem local". */}
+      <div style={{ ...hintBox, marginBottom: 12 }}>
+        O mapa agrupa cada job pela <b>cidade/UF do cliente</b> (cadastro único — a P&M não duplica endereço).
+        {comLocal === 0
+          ? ' Nenhum cliente com job ativo tem cidade/UF cadastrada ainda: abra o cliente e preencha o endereço para posicioná-lo.'
+          : ' Jobs cujo cliente ainda não tem cidade/UF aparecem em “Sem local” — preencha o endereço do cliente para posicioná-los.'}
+      </div>
+
+      {carregando ? (
+        <EmptyBox titulo="Carregando locais…" sub="Buscando a cidade/UF dos clientes." />
+      ) : ativos.length === 0 ? (
+        <EmptyBox titulo="Nenhum job para mostrar" sub="Crie o primeiro job para ele aparecer aqui." />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {grupos.map(([loc, lista]) => (
+            <div key={loc}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: loc === SEM_LOCAL ? TEXTM : ESPRESSO, marginBottom: 6 }}>
+                {loc === SEM_LOCAL ? 'Sem local (cliente sem cidade/UF)' : loc} ({lista.length})
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {lista
+                  .slice()
+                  .sort((a, b) => cliNome(a.cliente_id).localeCompare(cliNome(b.cliente_id), 'pt-BR'))
+                  .map((j) => {
+                    const cfg = estagioCfg(j.status)
+                    return (
+                      <button
+                        key={j.id}
+                        onClick={() => onEditar(j)}
+                        style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                        title={`${j.titulo} — ${cliNome(j.cliente_id)} — abrir`}
+                      >
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                      </button>
+                    )
+                  })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function JobsTabela({
   jobs, clientes, responsaveis, onNovo, onEditar, onEtapas, onExcluir,
 }: {
   jobs: Job[]; clientes: Cliente[]; responsaveis: Array<{ id: string; email: string | null; full_name?: string | null }>
   onNovo: () => void; onEditar: (j: Job) => void; onEtapas: (j: Job) => void; onExcluir: (j: Job) => void
 }) {
+  // Busca + filtros (RD-99 "achar um job em <=3 toques"): a lista crua de dezenas/centenas de jobs
+  // vira pesquisável por texto (título/cliente) e filtrável por cliente, responsável e estágio.
+  const [q, setQ] = useState('')
+  const [fCli, setFCli] = useState('')
+  const [fResp, setFResp] = useState('')
+  const [fEst, setFEst] = useState('')
+  const termo = q.trim().toLowerCase()
+  const cliById = (id: string) => clientes.find((c) => c.id === id)
+  const filtrados = jobs.filter((j) => {
+    if (fCli && j.cliente_id !== fCli) return false
+    if (fResp && j.responsavel_id !== fResp) return false
+    if (fEst && j.status !== fEst) return false
+    if (termo) {
+      const c = cliById(j.cliente_id)
+      const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
+      if (!alvo.includes(termo)) return false
+    }
+    return true
+  })
+  const filtrando = !!(termo || fCli || fResp || fEst)
+  const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold">Jobs ({jobs.length})</h2>
+        <h2 className="text-sm font-semibold">Jobs ({filtrando ? `${filtrados.length} de ${jobs.length}` : jobs.length})</h2>
         <button onClick={onNovo} style={btnPrimary}>+ Novo job</button>
       </div>
+      {jobs.length > 0 && (
+        <FiltroBarra onLimpar={filtrando ? limpar : undefined}>
+          <BuscaCampo chave="pm.jobs.filtro_busca" valor={q} on={setQ} placeholder="Buscar por título ou cliente…" />
+          <Select label="Cliente" ajuda="pm.jobs.filtro_cliente" v={fCli} on={setFCli}
+            opts={[['', 'Todos os clientes'], ...clientes.map((c) => [c.id, c.nome_fantasia || c.nome] as [string, string])]} />
+          <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
+            opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
+          <Select label="Estágio" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
+            opts={[['', 'Todos os estágios'], ...ESTAGIOS.map((e) => [e.v, e.l] as [string, string])]} />
+        </FiltroBarra>
+      )}
       {jobs.length === 0 ? (
         <EmptyBox titulo="Nenhum job ainda" sub="Comece criando o primeiro." />
+      ) : filtrados.length === 0 ? (
+        <EmptyBox titulo="Nenhum job com esse filtro" sub="Ajuste a busca ou limpe os filtros para ver todos." />
       ) : (
         <div style={tableWrap}>
           <table style={tableSt}>
@@ -859,7 +1518,7 @@ function JobsTabela({
               </tr>
             </thead>
             <tbody>
-              {jobs.map((j) => {
+              {filtrados.map((j) => {
                 const cli = clientes.find((c) => c.id === j.cliente_id)
                 const resp = responsaveis.find((u) => u.id === j.responsavel_id)
                 const cfg = estagioCfg(j.status)
@@ -894,14 +1553,37 @@ function ClientesTabela({
   clientes: Cliente[]; contratos: ContratoOpt[]
   onNovo: () => void; onEditar: (c: Cliente) => void; onExcluir: (c: Cliente) => void
 }) {
+  // Busca + filtro de status (RD-99): achar 1 cliente por nome em <=3 toques, mesmo com centenas na lista.
+  const [q, setQ] = useState('')
+  const [fStatus, setFStatus] = useState('')
+  const termo = q.trim().toLowerCase()
+  const filtrados = clientes.filter((c) => {
+    if (fStatus && c.status !== fStatus) return false
+    if (termo) {
+      const alvo = `${c.nome ?? ''} ${c.nome_fantasia ?? ''} ${c.contato_principal ?? ''} ${c.cnpj_cpf ?? ''} ${c.email ?? ''} ${c.segmento ?? ''}`.toLowerCase()
+      if (!alvo.includes(termo)) return false
+    }
+    return true
+  })
+  const filtrando = !!(termo || fStatus)
+  const limpar = () => { setQ(''); setFStatus('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold">Clientes da agência ({clientes.length})</h2>
+        <h2 className="text-sm font-semibold">Clientes da agência ({filtrando ? `${filtrados.length} de ${clientes.length}` : clientes.length})</h2>
         <button onClick={onNovo} style={btnPrimary}>+ Novo cliente</button>
       </div>
+      {clientes.length > 0 && (
+        <FiltroBarra onLimpar={filtrando ? limpar : undefined}>
+          <BuscaCampo chave="pm.clientes.filtro_busca" valor={q} on={setQ} placeholder="Buscar por nome, contato ou CNPJ/CPF…" />
+          <Select label="Status" ajuda="pm.clientes.filtro_status" v={fStatus} on={setFStatus}
+            opts={[['', 'Todos os status'], ['ativo', 'Ativo'], ['prospect', 'Prospect'], ['inativo', 'Inativo']]} />
+        </FiltroBarra>
+      )}
       {clientes.length === 0 ? (
         <EmptyBox titulo="Nenhum cliente ainda" sub="Cadastre os clientes da agência para começar." />
+      ) : filtrados.length === 0 ? (
+        <EmptyBox titulo="Nenhum cliente com esse filtro" sub="Ajuste a busca ou limpe os filtros para ver todos." />
       ) : (
         <div style={tableWrap}>
           <table style={tableSt}>
@@ -913,15 +1595,15 @@ function ClientesTabela({
               </tr>
             </thead>
             <tbody>
-              {clientes.map((c) => {
+              {filtrados.map((c) => {
                 const ct = contratos.find((x) => x.id === c.contrato_id)
                 return (
                   <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td>
                       <strong style={{ color: ESPRESSO }}>{c.nome_fantasia || c.nome}</strong>
-                      {c.nome_fantasia && <div style={{ fontSize: 11, color: TEXTM }}>{c.nome}</div>}
+                      {c.nome_fantasia && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.nome}</div>}
                     </Td>
-                    <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 11, color: TEXTM }}>{c.email}</span></Td>
+                    <Td>{c.contato_principal || '—'}<br /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{c.email}</span></Td>
                     <Td>{c.segmento || '—'}</Td>
                     <Td align="right">{c.fee_mensal > 0 ? brl(c.fee_mensal) : '—'}</Td>
                     <Td>{ct ? <span style={contratoChip}>📜 {ct.numero ?? ct.id.slice(0, 8)}</span> : '—'}</Td>
@@ -946,16 +1628,45 @@ function ClientesTabela({
 }
 
 function TimesheetTabela({
-  timesheets, jobs, onNovo, onEditar, onExcluir,
-}: { timesheets: Timesheet[]; jobs: Job[]; onNovo: () => void; onEditar: (t: Timesheet) => void; onExcluir: (t: Timesheet) => void }) {
+  timesheets, jobs, responsaveis, onNovo, onEditar, onExcluir,
+}: { timesheets: Timesheet[]; jobs: Job[]; responsaveis: Array<{ id: string; email: string | null; full_name?: string | null }>; onNovo: () => void; onEditar: (t: Timesheet) => void; onExcluir: (t: Timesheet) => void }) {
+  // Busca + filtros (RD-99): achar os lançamentos de um job/responsável sem rolar centenas de linhas.
+  const [q, setQ] = useState('')
+  const [fJob, setFJob] = useState('')
+  const [fResp, setFResp] = useState('')
+  const termo = q.trim().toLowerCase()
+  const jobById = (id: string) => jobs.find((j) => j.id === id)
+  const filtrados = timesheets.filter((t) => {
+    if (fJob && t.job_id !== fJob) return false
+    if (fResp && t.user_id !== fResp) return false
+    if (termo) {
+      const j = jobById(t.job_id)
+      const alvo = `${j?.titulo ?? ''} ${t.descricao ?? ''} ${t.tipo_atividade ?? ''}`.toLowerCase()
+      if (!alvo.includes(termo)) return false
+    }
+    return true
+  })
+  const filtrando = !!(termo || fJob || fResp)
+  const limpar = () => { setQ(''); setFJob(''); setFResp('') }
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold">Timesheet</h2>
+        <h2 className="text-sm font-semibold">Timesheet{filtrando ? ` (${filtrados.length} de ${timesheets.length})` : ''}</h2>
         <button onClick={onNovo} style={btnPrimary}>+ Registrar horas</button>
       </div>
+      {timesheets.length > 0 && (
+        <FiltroBarra onLimpar={filtrando ? limpar : undefined}>
+          <BuscaCampo chave="pm.timesheet.filtro_busca" valor={q} on={setQ} placeholder="Buscar por job, atividade ou descrição…" />
+          <Select label="Job" ajuda="pm.timesheet.filtro_job" v={fJob} on={setFJob}
+            opts={[['', 'Todos os jobs'], ...jobs.map((j) => [j.id, j.titulo] as [string, string])]} />
+          <Select label="Responsável" ajuda="pm.timesheet.filtro_responsavel" v={fResp} on={setFResp}
+            opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
+        </FiltroBarra>
+      )}
       {timesheets.length === 0 ? (
         <EmptyBox titulo="Nenhum registro de horas" sub="Registre as horas pra calcular rentabilidade." />
+      ) : filtrados.length === 0 ? (
+        <EmptyBox titulo="Nenhum lançamento com esse filtro" sub="Ajuste a busca ou limpe os filtros para ver todos." />
       ) : (
         <div style={tableWrap}>
           <table style={tableSt}>
@@ -966,7 +1677,7 @@ function TimesheetTabela({
               </tr>
             </thead>
             <tbody>
-              {timesheets.slice(0, 100).map((t) => {
+              {filtrados.slice(0, 100).map((t) => {
                 const job = jobs.find((j) => j.id === t.job_id)
                 return (
                   <tr key={t.id} style={{ borderTop: `1px solid ${BORDA}` }}>
@@ -1002,33 +1713,31 @@ const TIPOS_PECA: Array<[string, string]> = [
 ]
 
 // ─── helpers de UI ───────────────────────────────────────────
-function Kpi({ titulo, valor, destaque, ajuda }: { titulo: string; valor: string; destaque?: boolean; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: destaque ? DOURADO : ESPRESSO, marginTop: 4 }}>{valor}</div>
-    </div>
-  )
-}
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div style={overlay}>
       <div style={card}>
         <div style={head}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
-          <button onClick={onClose} style={closeBtn} aria-label="Fechar">✕</button>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: ESPRESSO, margin: 0 }}>{titulo}</h2>
+          <button onClick={onClose} style={closeBtn} aria-label="Fechar"><X size={18} aria-hidden /></button>
         </div>
         {children}
       </div>
     </div>
   )
 }
-function Field({ label, v, on, type = 'text', multiline, testId, ajuda }: { label: string; v: unknown; on: (v: string) => void; type?: string; multiline?: boolean; testId?: string; ajuda?: string }) {
+function Field({ label, v, on, type = 'text', multiline, moeda, decimal, testId, ajuda }: { label: string; v: unknown; on: (v: string) => void; type?: string; multiline?: boolean; moeda?: boolean; decimal?: boolean; testId?: string; ajuda?: string }) {
   return (
     <label style={lbl}>
       <span style={{ display: 'flex', alignItems: 'center' }}>{label}{ajuda && <AjudaCampo chave={ajuda} />}</span>
       {multiline ? (
         <textarea rows={3} value={(v as string) ?? ''} onChange={(e) => on(e.target.value)} data-testid={testId} style={{ ...inp, resize: 'vertical' }} />
+      ) : moeda ? (
+        // #6874 — valor em R$ com máscara ao digitar; devolve o número (string) p/ o parse do chamador
+        <CampoMoeda value={numeroParaMoeda(v === '' || v == null ? null : Number(v))} onChange={(m) => on(String(moedaParaNumero(m) ?? ''))} testId={testId} placeholder="R$ 0,00" style={inp} />
+      ) : decimal ? (
+        // #5660 — valor/percentual/horas decimal que ACEITA vírgula BR (e ponto); devolve o número (string) p/ o parse do chamador
+        <CampoDecimal value={v as number | string | null | undefined} onChange={(n) => on(n == null ? '' : String(n))} testId={testId} style={inp} />
       ) : (
         <input type={type} value={(v as string | number) ?? ''} onChange={(e) => on(e.target.value)} data-testid={testId} style={inp} />
       )}
@@ -1045,30 +1754,51 @@ function Select({ label, v, on, opts, testId, ajuda }: { label: string; v: strin
     </label>
   )
 }
+// Barra de busca/filtros das listas (Jobs, Clientes, Timesheet). Em coluna no celular (390px), em linha no desktop.
+function FiltroBarra({ children, onLimpar }: { children: React.ReactNode; onLimpar?: () => void }) {
+  return (
+    <div style={filtroBarra}>
+      {children}
+      {onLimpar && (
+        <button onClick={onLimpar} style={filtroLimpar} aria-label="Limpar filtros"><X size={13} aria-hidden /> Limpar</button>
+      )}
+    </div>
+  )
+}
+// Campo de busca por texto, com o "?" padrão (RD-95).
+function BuscaCampo({ chave, valor, on, placeholder }: { chave: string; valor: string; on: (v: string) => void; placeholder: string }) {
+  return (
+    <label style={{ ...lbl, minWidth: 0 }}>
+      <span style={{ display: 'flex', alignItems: 'center' }}>Buscar<AjudaCampo chave={chave} /></span>
+      <input type="search" value={valor} onChange={(e) => on(e.target.value)} placeholder={placeholder} style={inp} />
+    </label>
+  )
+}
 function EmptyBox({ titulo, sub }: { titulo: string; sub: string }) {
   return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
+    <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 32, textAlign: 'center' }}>
       <p style={{ fontWeight: 600, color: ESPRESSO, margin: 0 }}>{titulo}</p>
-      <p style={{ fontSize: 13, color: TEXTM, marginTop: 6 }}>{sub}</p>
+      <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{sub}</p>
     </div>
   )
 }
 function Th({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <th style={{ padding: '10px 12px', fontSize: 11, color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
+  return <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: align ?? 'left', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>{children}</th>
 }
 function Td({ children, align }: { children: React.ReactNode; align?: 'left' | 'right' | 'center' }) {
-  return <td style={{ padding: '10px 12px', fontSize: 13, color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
+  return <td style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, textAlign: align ?? 'left', verticalAlign: 'top' }}>{children}</td>
 }
 
 // ─── estilos ──────────────────────────────────────────────────
 const selEmp: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, color: ESPRESSO,
-  borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 600,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, color: ESPRESSO,
+  borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const btnLink: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 14px', border: `1px solid ${BORDA}`, borderRadius: 10,
-  color: ESPRESSO, fontSize: 13, textDecoration: 'none', background: '#fff',
+  color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: 'none', background: OFFWHITE,
 }
 const tabBar: CSSProperties = {
   display: 'flex', gap: 4, marginBottom: 16, borderBottom: `1px solid ${BORDA}`,
@@ -1076,7 +1806,7 @@ const tabBar: CSSProperties = {
 function tabBtn(active: boolean): CSSProperties {
   return {
     border: 'none', background: 'transparent', cursor: 'pointer',
-    padding: '10px 16px', fontSize: 14, fontWeight: active ? 600 : 400,
+    padding: '10px 16px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: active ? 600 : 400,
     color: active ? DOURADO : ESPRESSO,
     borderBottom: active ? `2px solid ${DOURADO}` : '2px solid transparent',
     marginBottom: -1, minHeight: 44,
@@ -1095,104 +1825,184 @@ const col: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 6,
   maxHeight: 'calc(100vh - 320px)',
 }
-const colHover: CSSProperties = { background: '#F3E9D8', borderColor: DOURADO }
+const colHover: CSSProperties = { background: TINTA_HOVER, borderColor: DOURADO }
 const colHead: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
 }
 const colSub: CSSProperties = {
-  fontSize: 11, color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
+  fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, paddingBottom: 4, borderBottom: `1px dashed ${BORDA}`,
 }
 const colList: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', flex: 1,
 }
 const etapaChip: CSSProperties = {
-  fontSize: 11, padding: '2px 8px', borderRadius: 999, fontWeight: 600,
+  fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 8px', borderRadius: 999, fontWeight: 600,
 }
 const kanbanCard: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
   padding: 10, userSelect: 'none', transition: 'opacity .15s',
 }
 const moverSel: CSSProperties = {
   width: '100%', border: `1px solid ${BORDA}`, borderRadius: 6,
-  padding: '4px 6px', fontSize: 11, color: ESPRESSO, background: '#fff',
+  padding: '4px 6px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, background: OFFWHITE,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const emptyHint: CSSProperties = {
-  textAlign: 'center', color: TEXTM, fontSize: 12, opacity: 0.6, padding: '12px 0',
+  textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', opacity: 0.6, padding: '12px 0',
+}
+// Calendário (tela 10): toolbar + grade de 7 colunas. A grade tem largura mínima e rola na horizontal
+// no celular (envolta em boardWrap), mesmo padrão do Kanban — garante legibilidade em 390px sem media query.
+const calToolbar: CSSProperties = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12,
+}
+const calNavBtn: CSSProperties = {
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
+  borderRadius: 8, width: 36, height: 36, fontSize: 'var(--ps-fs-sm, 14px)', lineHeight: 1,
+}
+const calGrade: CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'repeat(7, minmax(96px, 1fr))', gap: 6, minWidth: 700,
+}
+const calCabDia: CSSProperties = {
+  textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, padding: '2px 0',
+}
+const calCel: CSSProperties = {
+  minHeight: 92, background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: 6,
+  display: 'flex', flexDirection: 'column',
+}
+const calCelHoje: CSSProperties = {
+  borderColor: DOURADO, boxShadow: `inset 0 0 0 1px ${DOURADO}`,
+}
+const calChip: CSSProperties = {
+  width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: 6, padding: '3px 6px',
+  fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, minHeight: 24,
+}
+// Linha do tempo (tela 10): grade de 2 colunas (rótulo do job + trilha do mês). Largura mínima -> rola
+// na horizontal no celular (dentro de boardWrap), mesmo padrão do Kanban/Calendário, sem media query.
+const tlGrade: CSSProperties = {
+  display: 'grid', gridTemplateColumns: '180px 1fr', gap: '6px 10px', minWidth: 760, alignItems: 'center',
+}
+const tlCantoCab: CSSProperties = {
+  fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, padding: '2px 0',
+}
+const tlEixo: CSSProperties = {
+  display: 'grid', gridAutoFlow: 'column', gridAutoColumns: '1fr', gap: 0,
+  borderBottom: `1px solid ${BORDA}`, paddingBottom: 2,
+}
+const tlTick: CSSProperties = {
+  textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 500,
+}
+const tlTickHoje: CSSProperties = {
+  color: DOURADO, fontWeight: 700,
+}
+const tlRotulo: CSSProperties = {
+  textAlign: 'left', cursor: 'pointer', background: 'transparent', border: 'none', padding: 0,
+  color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, overflow: 'hidden',
+}
+const tlTrilha: CSSProperties = {
+  position: 'relative', height: 28, background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 8,
+}
+const tlBarra: CSSProperties = {
+  position: 'absolute', top: 3, bottom: 3, cursor: 'pointer', borderRadius: 6, padding: '0 6px',
+  fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, display: 'flex', alignItems: 'center', minWidth: 20,
+}
+const tlHojeLinha: CSSProperties = {
+  position: 'absolute', top: -2, bottom: -2, width: 2, background: DOURADO, opacity: 0.7,
 }
 const tableWrap: CSSProperties = {
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, overflow: 'auto',
 }
-const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 }
+const tableSt: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)' }
 const overlay: CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)',
+  position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto, #2A1E16) 45%, transparent)',
   display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
   padding: 16, zIndex: 50, overflow: 'auto',
 }
-const card: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 720 }
+const card: CSSProperties = { background: OFFWHITE, borderRadius: 16, padding: 20, width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)' }
 const head: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }
-const closeBtn: CSSProperties = { border: 'none', background: 'none', fontSize: 20, cursor: 'pointer', minWidth: 44, minHeight: 44 }
+const closeBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', color: ESPRESSO, cursor: 'pointer', minWidth: 44, minHeight: 44 }
 const grid2: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 10 }
-const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM }
+const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }
 const inp: CSSProperties = {
-  border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13,
-  minHeight: 40, background: '#fff', color: ESPRESSO,
+  border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)',
+  minHeight: 40, background: OFFWHITE, color: ESPRESSO,
   colorScheme: 'light' as CSSProperties['colorScheme'],
 }
 const actions: CSSProperties = { display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }
 const btnPrimary: CSSProperties = {
-  border: 'none', background: DOURADO, color: '#fff', borderRadius: 10,
+  border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', fontWeight: 600, minHeight: 44,
 }
 const btnGhost: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, borderRadius: 10,
   padding: '10px 16px', cursor: 'pointer', minHeight: 44, color: ESPRESSO,
 }
 const btnSec: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
-  borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
+  borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32,
 }
 const btnDanger: CSSProperties = {
-  border: '1px solid #E5C2C2', background: '#fff', color: '#9A1F1F',
-  borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 32,
+  border: `1px solid ${PERIGO_BORDA}`, background: OFFWHITE, color: RED,
+  borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32,
 }
 const toastStyle: CSSProperties = {
   position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
-  background: ESPRESSO, color: '#fff', padding: '10px 16px', borderRadius: 10,
-  fontSize: 13, zIndex: 60, maxWidth: '90vw',
+  background: ESPRESSO, color: OFFWHITE, padding: '10px 16px', borderRadius: 10,
+  fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60, maxWidth: '90vw',
+}
+const filtroBarra: CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+  gap: 10, alignItems: 'end', marginBottom: 12,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 12,
+}
+const filtroLimpar: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 5,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM,
+  borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40,
 }
 const statusChip: CSSProperties = {
-  fontSize: 11, padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
+  fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 10px', borderRadius: 999, fontWeight: 600, textTransform: 'uppercase',
 }
-const statusOk: CSSProperties = { background: '#DCEFD7', color: GREEN }
-const statusPend: CSSProperties = { background: '#FFF3D6', color: YELLOW }
-const statusOff: CSSProperties = { background: '#F0E9DE', color: TEXTM }
+const statusOk: CSSProperties = { background: TINTA_VERDE, color: GREEN }
+const statusPend: CSSProperties = { background: TINTA_AMARELA, color: YELLOW }
+const statusOff: CSSProperties = { background: TINTA_NEUTRA, color: TEXTM }
 const contratoChip: CSSProperties = {
-  display: 'inline-block', fontSize: 11, padding: '2px 8px', borderRadius: 999,
-  background: '#FAEEDA', color: '#7A5A0F', fontWeight: 600,
+  display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', padding: '2px 8px', borderRadius: 999,
+  background: AVISO_BG, color: YELLOW, fontWeight: 600,
 }
 const hintBox: CSSProperties = {
   background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10,
-  padding: 10, fontSize: 12, color: ESPRESSO, marginTop: 10,
+  padding: 10, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, marginTop: 10,
 }
 const etapaRow: CSSProperties = {
   display: 'flex', gap: 10, alignItems: 'flex-start',
-  background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
+  background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: 10,
 }
 const ordBtn: CSSProperties = {
-  border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
-  borderRadius: 6, width: 26, height: 22, fontSize: 10, cursor: 'pointer', lineHeight: 1,
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
+  borderRadius: 6, width: 26, height: 22, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', lineHeight: 1,
 }
 const etapasBtn: CSSProperties = {
-  width: '100%', border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO,
-  borderRadius: 6, padding: '6px 8px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 36,
+  width: '100%', border: `1px solid ${BORDA}`, background: OFFWHITE, color: ESPRESSO,
+  borderRadius: 6, padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 36,
+}
+// Ação principal do card (req 0377bab7): apontar hora em 1 toque, no tom destaque do token (sem cor cravada).
+const apontarBtn: CSSProperties = {
+  width: '100%', border: 'none', background: DOURADO, color: OFFWHITE, borderRadius: 8,
+  padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', minHeight: 40,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+}
+// Gatilho "⋯" do resto das ações. display:inline-flex remove o marcador nativo do <summary> (sem CSS externo).
+const maisSummary: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, width: '100%',
+  border: `1px solid ${BORDA}`, background: OFFWHITE, color: TEXTM, borderRadius: 8,
+  padding: '6px 8px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 32, listStyle: 'none',
 }
 const copiarBtn: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginBottom: 12, padding: '10px 12px', minHeight: 48,
-  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: '#FFFCF5', color: ESPRESSO, cursor: 'pointer',
+  border: `1px dashed ${DOURADO}`, borderRadius: 12, background: OFFWHITE, color: ESPRESSO, cursor: 'pointer',
 }
 const maisDetalhesBtn: CSSProperties = {
-  border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 13, fontWeight: 600,
+  border: 'none', background: 'transparent', color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
   cursor: 'pointer', padding: '8px 0', margin: '4px 0', minHeight: 40, textAlign: 'left', width: '100%',
 }
 

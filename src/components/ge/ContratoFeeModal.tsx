@@ -8,13 +8,17 @@
 // Cabeçalho grava direto em erp_contratos (RLS por empresa, igual ao ContratoForm da GE).
 
 import { useCallback, useEffect, useState } from 'react'
+import { Printer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import ContratoArquivos from './ContratoArquivos'
+import { SeloContratoSemAnexoBanner } from './SeloContratoSemAnexo'
 import ClientePickerInline from './ClientePickerInline'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import ParcelasContratoEditor from './ParcelasContratoEditor'
 import { FORMAS_PAGAMENTO, PERIODICIDADES_CONTRATO, TIPOS_REAJUSTE_CONTRATO, gradeContrato } from './contratoOpcoes'
 
-const C = { espresso: '#3D2314', espressoM: '#6B5D4F', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF', red: '#A32D2D', redBg: '#FCEBEB', green: '#1E7A46', greenBg: '#EAF6EE', cream2: '#F0ECE3' }
+// RD-106: paleta derivada dos tokens do design system (var(--ps-*)), sem hex cravado.
+const C = { espresso: 'var(--ps-estrutura)', espressoM: 'var(--ps-texto-suave)', cream: 'var(--ps-fundo)', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', white: 'var(--ps-superficie)', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', green: 'var(--ps-verde)', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', cream2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))' }
 const inp: React.CSSProperties = { width: '100%', minHeight: 38, padding: '8px 10px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, color: C.espresso, outline: 'none', boxSizing: 'border-box' }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -59,6 +63,10 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
   const [salvandoCab, setSalvandoCab] = useState(false)
   const [mudando, setMudando] = useState(false)
   const [abaTexto, setAbaTexto] = useState<'obs' | 'legal'>('obs')
+  // P2 (CEO 11/11): nº de anexos assinados, para o selo "Contrato não anexado". null = ainda carregando.
+  const [anexosAssinados, setAnexosAssinados] = useState<number | null>(null)
+  // P2 (CEO 12/11): gerar contas a receber ao ativar — ligado por padrão; desligue p/ cobrança externa/permuta/manual.
+  const [gerarReceber, setGerarReceber] = useState(true)
 
   // campos do cabeçalho
   const [titulo, setTitulo] = useState('')
@@ -83,6 +91,10 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
   const [reajuste, setReajuste] = useState('nenhum')
   const [reajustePct, setReajustePct] = useState('')
   const [especificas, setEspecificas] = useState('')
+  // P2 (CEO 11/11): empresa que fatura (escolha do financeiro). Lista = empresas do mesmo grupo com acesso.
+  const [empresasFat, setEmpresasFat] = useState<{ company_id: string; nome: string; atual: boolean }[]>([])
+  const [empresaFatId, setEmpresaFatId] = useState<string>('')
+  const [salvandoFat, setSalvandoFat] = useState(false)
 
   const carregar = useCallback(async () => {
     setLoading(true); setErro(null)
@@ -111,13 +123,60 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
 
   useEffect(() => { void carregar() }, [carregar])
 
+  // P2 (CEO 11/11): carrega as empresas que podem faturar (mesmo grupo + acesso do usuário)
+  const carregarEmpresasFat = useCallback(async () => {
+    const { data } = await supabase.rpc('fn_contrato_empresas_faturadoras', { p_contrato_id: contratoId })
+    const lista = (data ?? []) as { company_id: string; nome: string; atual: boolean }[]
+    setEmpresasFat(lista)
+    const atual = lista.find((e) => e.atual)
+    setEmpresaFatId(atual?.company_id ?? lista[0]?.company_id ?? '')
+  }, [contratoId])
+  useEffect(() => { void carregarEmpresasFat() }, [carregarEmpresasFat])
+
+  async function definirEmpresaFat(id: string) {
+    const anterior = empresaFatId
+    setEmpresaFatId(id)
+    setSalvandoFat(true)
+    const { data, error } = await supabase.rpc('fn_contrato_definir_empresa_faturadora', { p_contrato_id: contratoId, p_empresa_id: id })
+    setSalvandoFat(false)
+    const res = data as { ok?: boolean; erro?: string } | null
+    if (error || !res?.ok) {
+      setEmpresaFatId(anterior)
+      setErro(error?.message ?? traduz(res?.erro))
+      return
+    }
+    setToast('Empresa que fatura atualizada.')
+  }
+
   // Nº parcelas recalcula de De/Até (editável depois)
   useEffect(() => {
     const n = mesesEntre(de, ate)
     if (n > 0) setNParcelas(String(n))
   }, [de, ate])
 
+  // P2 (CEO 12/11): "Única (evento/avulso)" → 1 parcela, Até = De (vigência de 1 dia)
+  useEffect(() => {
+    if (periodicidade !== 'unica') return
+    if (de) setAte(de)
+    else setNParcelas('1')
+  }, [periodicidade, de])
+
   const ativo = row?.status === 'ativo'
+
+  // #6703 · ao escolher o cliente, o CPF/CNPJ do contratante vem do cadastro do cliente (erp_clientes),
+  // em vez de ser digitado à mão. Continua editável antes de gerar o contrato (RD-38: dado vem do cadastro).
+  async function escolherCliente(id: string) {
+    setCli(id)
+    if (!id) return
+    const { data } = await supabase
+      .from('erp_clientes')
+      .select('cnpj_cpf,cpf_cnpj')
+      .eq('id', id)
+      .maybeSingle()
+    const c = data as { cnpj_cpf?: string | null; cpf_cnpj?: string | null } | null
+    const docCad = (c?.cnpj_cpf ?? c?.cpf_cnpj ?? '').trim()
+    if (docCad) setDoc(docCad)
+  }
 
   async function salvarCabecalho() {
     setErro(null); setToast(null)
@@ -168,14 +227,18 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
       if (!mensagem.trim()) { setErro('Para pedir informação, escreva a mensagem.'); return }
     }
     setErro(null); setToast(null); setMudando(true)
-    const { data, error } = await supabase.rpc('fn_contrato_mudar_status', { p_contrato_id: contratoId, p_status: status, p_mensagem: mensagem })
+    const { data, error } = await supabase.rpc('fn_contrato_mudar_status', { p_contrato_id: contratoId, p_status: status, p_mensagem: mensagem, p_gerar_receber: status === 'ativo' ? gerarReceber : true })
     setMudando(false)
     if (error) { setErro(error.message); return }
     const r = data as { ok?: boolean; erro?: string; gerador?: { gerados?: number; total?: number } }
     if (!r?.ok) { setErro(traduz(r?.erro)); return }
     if (status === 'ativo') {
-      const g = r.gerador
-      setToast(`Contrato ativado. ${g?.gerados ?? 0} título(s) lançado(s) no financeiro${g?.total ? ` (de ${g.total})` : ''}.`)
+      if (!gerarReceber) {
+        setToast('Contrato ativado sem gerar contas a receber. Use "Gerar agora" no contrato quando quiser lançar as parcelas.')
+      } else {
+        const g = r.gerador
+        setToast(`Contrato ativado. ${g?.gerados ?? 0} título(s) lançado(s) no financeiro${g?.total ? ` (de ${g.total})` : ''}.`)
+      }
     } else {
       setToast(`Status alterado para "${STATUS_LABEL[status] ?? status}".`)
     }
@@ -184,14 +247,23 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.cream, borderRadius: 12, maxWidth: 760, width: '100%', maxHeight: '94vh', overflowY: 'auto' }}>
         <div style={{ background: C.espresso, color: C.cream, padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0, zIndex: 5 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
             Contrato de fee{row?.numero ? ` · nº ${row.numero}` : ''}
-            {row?.status ? <span style={{ marginLeft: 10, fontSize: 11, fontWeight: 600, background: '#5B4636', padding: '2px 8px', borderRadius: 10 }}>{STATUS_LABEL[row.status] ?? row.status}</span> : null}
+            {row?.status ? <span style={{ marginLeft: 10, fontSize: 11, fontWeight: 600, background: 'color-mix(in srgb, var(--ps-estrutura) 78%, var(--ps-superficie))', padding: '2px 8px', borderRadius: 10 }}>{STATUS_LABEL[row.status] ?? row.status}</span> : null}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: C.cream, border: 'none', fontSize: 22, cursor: 'pointer', width: 28, height: 28, lineHeight: 1 }}>×</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {contratoId ? (
+              <button type="button" onClick={() => window.open(`/dashboard/contratos/${contratoId}/imprimir`, '_blank')}
+                title="Imprimir / gerar PDF do contrato de fee"
+                style={{ background: 'transparent', color: C.cream, border: `1px solid ${C.cream}`, borderRadius: 8, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                <Printer size={13} strokeWidth={1.75} aria-hidden style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Imprimir / PDF
+              </button>
+            ) : null}
+            <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: C.cream, border: 'none', fontSize: 22, cursor: 'pointer', width: 28, height: 28, lineHeight: 1 }}>×</button>
+          </div>
         </div>
 
         <div style={{ padding: 20 }}>
@@ -201,10 +273,16 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
             <>
               {erro && <div style={{ background: C.redBg, color: C.red, padding: '10px 14px', borderRadius: 6, marginBottom: 14, fontSize: 13 }}>{erro}</div>}
               {toast && <div style={{ background: C.greenBg, color: C.green, padding: '10px 14px', borderRadius: 6, marginBottom: 14, fontSize: 13 }}>{toast}</div>}
+              {/* P2 (CEO 11/11): contrato ativo sem anexo assinado → aviso permanente com atalho para anexar */}
+              {ativo && anexosAssinados === 0 && (
+                <div style={{ marginBottom: 14 }}>
+                  <SeloContratoSemAnexoBanner onAnexar={() => document.getElementById('contrato-anexos')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} />
+                </div>
+              )}
 
               {/* Cabeçalho do fee */}
               <Campo label="Cliente">
-                <ClientePickerInline companyId={companyId} value={cli} onChange={(id) => setCli(id)} onToast={(s) => setToast(s)} />
+                <ClientePickerInline companyId={companyId} value={cli} onChange={(id) => void escolherCliente(id)} onToast={(s) => setToast(s)} onErro={(s) => setErro(s)} />
               </Campo>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <Campo label="Código identificador"><input style={inp} value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Ex.: FEE-2026-001" /></Campo>
@@ -259,10 +337,32 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
                 </button>
               </div>
 
+              {/* P2 (CEO 11/11): empresa que fatura — escolha do financeiro, só empresas do mesmo grupo com acesso */}
+              {empresasFat.length > 0 && (
+                <Secao titulo="Faturamento">
+                  <Campo label={<>Empresa que fatura <AjudaCampo chave="contrato.empresa_faturadora" rota="/dashboard/contratos" /></>}>
+                    <select
+                      style={inp}
+                      value={empresaFatId}
+                      disabled={ativo || salvandoFat || empresasFat.length < 2}
+                      onChange={(e) => void definirEmpresaFat(e.target.value)}
+                    >
+                      {empresasFat.map((e) => <option key={e.company_id} value={e.company_id}>{e.nome}</option>)}
+                    </select>
+                    <p style={{ fontSize: 11, color: C.espressoM, marginTop: 6 }}>
+                      As parcelas, as contas a receber e a nota fiscal nascem nesta empresa. O contrato e a produção seguem na empresa de origem.
+                      {empresasFat.length < 2 ? ' Não há outra empresa do mesmo grupo com o seu acesso.' : ''}
+                      {ativo ? ' Contrato ativo: não é mais possível trocar.' : ''}
+                    </p>
+                  </Campo>
+                </Secao>
+              )}
+
               {/* Parcelas */}
               <Secao titulo="Parcelas do fee">
                 <ParcelasContratoEditor
                   contratoId={contratoId} companyId={companyId}
+                  contasCompanyId={empresaFatId || companyId}
                   valorMensal={valorMensal ? Number(String(valorMensal).replace(',', '.')) : 0}
                   readOnly={ativo}
                   defaultPrimeiro={primeiroVenc || de || null}
@@ -290,9 +390,27 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
               </Secao>
 
               {/* Anexo do contrato assinado */}
-              <Secao titulo="Contrato assinado e referências (anexos)">
-                <ContratoArquivos companyId={companyId} contratoId={contratoId} />
-              </Secao>
+              <div id="contrato-anexos">
+                <Secao titulo="Contrato assinado e referências (anexos)">
+                  <ContratoArquivos companyId={companyId} contratoId={contratoId} onContagemAssinados={setAnexosAssinados} />
+                </Secao>
+              </div>
+
+              {/* P2 (CEO 12/11): gerar contas a receber ao ativar é opcional (ligado por padrão) */}
+              {!ativo && (
+                <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.border}` }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.espresso, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={gerarReceber} onChange={(e) => setGerarReceber(e.target.checked)} style={{ width: 16, height: 16, cursor: 'pointer' }} />
+                    <span style={{ fontWeight: 600 }}>Gerar contas a receber ao ativar</span>
+                    <AjudaCampo chave="ge.contrato.ativar.gerar_receber" rota="/dashboard/contratos" />
+                  </label>
+                  {!gerarReceber && (
+                    <div style={{ fontSize: 12, color: C.espressoM, marginTop: 6, marginLeft: 24 }}>
+                      Vai ativar <strong>sem lançar</strong> títulos no financeiro (cobrança por fora, permuta ou lançamento manual). Depois dá para gerar pelo botão “Gerar agora” no contrato.
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Ações de status */}
               <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.border}`, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -328,20 +446,20 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
 }
 
 function tabStyle(active: boolean): React.CSSProperties {
-  return { flex: 1, minHeight: 34, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? '#FFFFFF' : 'transparent', color: active ? '#3D2314' : '#6B5D4F', boxShadow: active ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }
+  return { flex: 1, minHeight: 34, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? C.white : 'transparent', color: active ? C.espresso : C.espressoM, boxShadow: active ? '0 1px 3px color-mix(in srgb, var(--ps-estrutura) 8%, transparent)' : 'none' }
 }
-function Campo({ label, children }: { label: string; children: React.ReactNode }) {
+function Campo({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{label}</label>
+      <label style={{ display: 'block', fontSize: 11, color: 'var(--ps-texto-suave)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{label}</label>
       {children}
     </div>
   )
 }
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(61,35,20,0.10)' }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: '#3D2314', marginBottom: 10 }}>{titulo}</div>
+    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--ps-borda)' }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ps-estrutura)', marginBottom: 10 }}>{titulo}</div>
       {children}
     </div>
   )
@@ -354,6 +472,9 @@ function traduz(e?: string): string {
     case 'status_invalido': return 'Status inválido.'
     case 'contrato_nao_encontrado': return 'Contrato não encontrado.'
     case 'sem_acesso': return 'Você não tem acesso a esta empresa.'
+    case 'contrato_ja_ativo': return 'O contrato já está ativo — a empresa que fatura não pode mais ser trocada.'
+    case 'empresa_fora_do_grupo': return 'Essa empresa não é do mesmo grupo econômico do contrato.'
+    case 'sem_acesso_empresa_faturadora': return 'Você não tem acesso à empresa escolhida para faturar.'
     default: return e || 'Não foi possível mudar o status.'
   }
 }

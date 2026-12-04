@@ -7,7 +7,14 @@
 import { useCallback, useEffect, useMemo, useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { parseNumBR } from '@/lib/num'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import PessoaFiscalBusca, { pessoaFiscalVazia, type PessoaFiscalValue } from '@/components/fiscal/PessoaFiscalBusca'
+
+const ROTA = '/dashboard/revenda/patio' // RD-95: rota das chaves de ajuda ("?")
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
@@ -100,7 +107,7 @@ function Inner() {
   const carregar = useCallback(async () => {
     if (!companyId) { setRows([]); return }
     const { data, error } = await supabase.from('v_veic_patio').select('*').eq('company_id', companyId).order('dias_patio', { ascending: false })
-    if (error) { setErro(error.message); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar o pátio. Tente de novo.')); return }
     const lista = (data as Veic[]) ?? []
     setRows(lista)
     // foto_url guarda o storage_path da principal (bucket privado) — assina para exibir.
@@ -250,22 +257,25 @@ function Inner() {
               )}
             </div>
           )}
-          <button onClick={() => setNovo(true)} style={{ padding: '9px 16px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>+ Novo veículo</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button onClick={() => setNovo(true)} style={{ padding: '9px 16px', border: 'none', borderRadius: 8, background: C.gold, color: C.white, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>+ Novo veículo</button>
+            <AjudaCampo chave="revenda.patio.novo_veiculo" rota={ROTA} />
+          </span>
         </div>
       </div>
-      <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 14px' }}>Dias parados e custo acumulado são calculados na hora — nunca gravados. Semáforo pelas faixas da empresa.</p>
+      <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 14px' }} className="inline-flex items-center">Dias parados e custo acumulado são calculados na hora — nunca gravados. Semáforo pelas faixas da empresa.<AjudaCampo chave="revenda.patio.indicadores_card" rota={ROTA} /></p>
 
       {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }} onClick={() => setErro(null)}>{erro}</div>}
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ fontSize: 12, color: C.espM }}>Situação&nbsp;
+        <label style={{ fontSize: 12, color: C.espM }} className="inline-flex items-center">Situação<AjudaCampo chave="revenda.patio.filtro_situacao" rota={ROTA} />&nbsp;
           <select value={filtro} onChange={(e) => setFiltro(e.target.value)} style={inp}>
             <option value="estoque">estoque atual (padrão)</option>
             <option value="todos">todas (inclui vendidos/entregues)</option>
             {SIT.map((s) => <option key={s} value={s}>{SIT_LABEL[s] ?? s.replace('_', ' ')}</option>)}
           </select>
         </label>
-        <label style={{ fontSize: 12, color: C.espM }}>Completude&nbsp;
+        <label style={{ fontSize: 12, color: C.espM }} className="inline-flex items-center">Completude<AjudaCampo chave="revenda.patio.filtro_completude" rota={ROTA} />&nbsp;
           <select value={compl} onChange={(e) => setCompl(e.target.value)} style={inp}>
             <option value="todos">todas</option>
             <option value="sem_custo">sem custo de aquisição{nSemCusto ? ` (${nSemCusto})` : ''}</option>
@@ -278,7 +288,7 @@ function Inner() {
             <option value="faltam_nota">faltam campos p/ nota{nFaltam ? ` (${nFaltam})` : ''}</option>
           </select>
         </label>
-        <label style={{ fontSize: 12, color: C.espM }}>Ordenar&nbsp;
+        <label style={{ fontSize: 12, color: C.espM }} className="inline-flex items-center">Ordenar<AjudaCampo chave="revenda.patio.ordenar" rota={ROTA} />&nbsp;
           <select value={ordem} onChange={(e) => setOrdem(e.target.value as 'dias' | 'sangria' | 'vira' | 'roi')} style={inp}>
             <option value="dias">dias parados</option>
             <option value="sangria">maior sangria</option>
@@ -287,7 +297,7 @@ function Inner() {
           </select>
         </label>
         {/* R7a · filtro PS por sinal (o que o dono quer caçar no pátio) */}
-        <label style={{ fontSize: 12, color: C.espM }}>Sinal&nbsp;
+        <label style={{ fontSize: 12, color: C.espM }} className="inline-flex items-center">Sinal<AjudaCampo chave="revenda.patio.filtro_sinal" rota={ROTA} />&nbsp;
           <select value={filtroPS} onChange={(e) => setFiltroPS(e.target.value as typeof filtroPS)} style={inp}>
             <option value="todos">todos</option>
             <option value="vira_prejuizo">vai virar prejuízo</option>
@@ -298,7 +308,10 @@ function Inner() {
           </select>
         </label>
         {/* R7a · busca por modelo/placa (Alliance 23/09: ocupa a linha inteira no celular) */}
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar modelo/placa" style={{ ...inp, width: isMobile ? '100%' : 170, flex: isMobile ? '1 1 100%' : undefined, boxSizing: 'border-box' }} />
+        <label className="inline-flex items-center" style={{ flex: isMobile ? '1 1 100%' : undefined }}>
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar modelo/placa" style={{ ...inp, width: isMobile ? '100%' : 170, flex: isMobile ? '1 1 100%' : undefined, boxSizing: 'border-box' }} />
+          <AjudaCampo chave="revenda.patio.busca" rota={ROTA} />
+        </label>
         {/* R7a-2 · controle segmentado Lista | Cards (comunica a alternância; no celular abre em Lista) */}
         <div style={{ display: 'inline-flex', border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
           <button onClick={() => setDensa(true)} title="lista densa — uma linha por carro"
@@ -306,22 +319,26 @@ function Inner() {
           <button onClick={() => setDensa(false)} title="cards com foto"
             style={{ padding: '8px 12px', fontSize: 12.5, fontWeight: 700, border: 'none', borderLeft: `1px solid ${C.border}`, cursor: 'pointer', background: !densa ? C.gold : C.white, color: !densa ? C.white : C.espM }}>▦ Cards</button>
         </div>
+        <AjudaCampo chave="revenda.patio.modo_exibicao" rota={ROTA} />
         <span style={{ fontSize: 12, color: C.espM }}>{visiveis.length} veículo(s)</span>
       </div>
 
       {/* Onda 0 + Alliance 23/09: contador de completude fiscal — sobre o pátio filtrado (base) */}
       {base.length > 0 && (
-        <button onClick={() => setCompl(compl === 'faltam_nota' ? 'todos' : 'faltam_nota')}
-          style={{ display: 'block', width: '100%', textAlign: 'left', background: nFaltam > 0 ? C.amberBg : C.greenBg, border: `1px solid ${nFaltam > 0 ? C.amber : C.green}55`, borderRadius: 10, padding: '9px 12px', marginBottom: 12, cursor: 'pointer', fontSize: 13, color: nFaltam > 0 ? '#8A4B08' : C.green }}>
-          <b>{nPronto} de {base.length}</b> prontos para emitir nota{nFaltam > 0 ? ` · toque para ver os ${nFaltam} pendentes` : ' ✅'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 12 }}>
+          <button onClick={() => setCompl(compl === 'faltam_nota' ? 'todos' : 'faltam_nota')}
+            style={{ display: 'block', flex: 1, textAlign: 'left', background: nFaltam > 0 ? C.amberBg : C.greenBg, border: `1px solid ${nFaltam > 0 ? C.amber : C.green}55`, borderRadius: 10, padding: '9px 12px', cursor: 'pointer', fontSize: 13, color: nFaltam > 0 ? '#8A4B08' : C.green }}>
+            <b>{nPronto} de {base.length}</b> prontos para emitir nota{nFaltam > 0 ? ` · toque para ver os ${nFaltam} pendentes` : ' ✅'}
+          </button>
+          <AjudaCampo chave="revenda.patio.prontos_nota" rota={ROTA} />
+        </div>
       )}
 
       {/* R7a-2 · mapa de calor: dias parados × dinheiro parado. Clique numa faixa filtra o pátio. */}
       {rows.length > 0 && (
         <div style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: C.espM, fontWeight: 700, marginBottom: 6 }}>
-            Onde o dinheiro está parado <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· por tempo no pátio</span>
+          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: C.espM, fontWeight: 700, marginBottom: 6 }} className="inline-flex items-center">
+            Onde o dinheiro está parado <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· por tempo no pátio</span><AjudaCampo chave="revenda.patio.mapa_calor" rota={ROTA} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
             {heat.map((h) => {
@@ -506,7 +523,7 @@ function LoteModal({ companyId, ids, onClose, onAplicado, onErro }: { companyId:
   const [prev, setPrev] = useState<LoteResultado[] | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const valorNum = Number(String(valor).replace(',', '.'))
+  const valorNum = parseNumBR(valor) ?? NaN
   const valorOk = valor.trim() !== '' && Number.isFinite(valorNum) && (modo === 'preco' ? valorNum > 0 : valorNum !== 0)
 
   async function chamar(aplicar: boolean): Promise<LoteResultado[] | null> {
@@ -514,7 +531,7 @@ function LoteModal({ companyId, ids, onClose, onAplicado, onErro }: { companyId:
       p_company_id: companyId, p_veiculo_ids: ids, p_modo: modo, p_valor: valorNum, p_aplicar: aplicar, p_user: null,
     })
     const r = data as { ok?: boolean; erro?: string; resultados?: LoteResultado[] } | null
-    if (error || !r?.ok) { onErro(error?.message || r?.erro || 'Falha na reprecificação em lote'); return null }
+    if (error || !r?.ok) { onErro(erroAmigavel(error, codigoAmigavel(r?.erro, 'Não foi possível reprecificar em lote. Tente de novo.'))); return null }
     return r.resultados ?? []
   }
   async function previsualizar() { if (!valorOk) return; setBusy(true); const r = await chamar(false); setBusy(false); if (r) setPrev(r) }
@@ -589,22 +606,45 @@ function Rot({ t, children, full }: { t: string; children: React.ReactNode; full
 
 function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: string; onClose: () => void; onSaved: (id?: string) => void; onErro: (m: string) => void }) {
   const [f, setF] = useState({ chassi: '', placa: '', marca: '', modelo: '', ano_modelo: '', cor: '', origem: 'compra_pf', valor_aquisicao: '', km_entrada: '', tem_manual: '', tem_chave_reserva: '' })
+  // #9787 + Task F · remetente da entrada (compra PF/PJ/troca) puxado do cadastro, com município pelo IBGE (nunca texto
+  // livre; ninguém digita IBGE). PessoaFiscalBusca grava cidade/UF + codigo_ibge no vendedor_pf.
+  const [vendPessoa, setVendPessoa] = useState<PessoaFiscalValue>(pessoaFiscalVazia())
   // #101 (Fábio): o ano ia parar no campo modelo ("2009") — o campo só tinha placeholder, sem rótulo
   const modeloPareceAno = /^(19|20)\d{2}$/.test(f.modelo.trim())
   const [busy, setBusy] = useState(false)
   async function salvar() {
     setBusy(true)
+    // FASE 3 · remetente capturado para compra PF, compra PJ e troca (todas emitem NF-e de entrada).
+    const ORIGENS_REM = ['compra_pf', 'compra_pj', 'troca']
+    const temRem = ORIGENS_REM.includes(f.origem)
+    // Task F · o endereço/UF/município e o IBGE vêm travados do CepEndereco (deriva do CEP ou por cidade/UF) — não há
+    // mais o fallback manual de UF por CEP aqui. `documento` = CPF ou CNPJ; mantém `cpf` por retrocompat.
+    const vdoc = vendPessoa.documento.replace(/\D/g, '')
+    const ve = vendPessoa.endereco
     const { data: { session } } = await supabase.auth.getSession(); const user = session?.user
     const { data, error } = await supabase.rpc('fn_veic_criar', {
       p_company_id: companyId,
       // números vão como TEXTO: o banco aceita formato BR ("72.956,00") — Number() dava NaN e o valor sumia
-      p_veiculo: { chassi: f.chassi.trim(), placa: f.placa.trim() || null, marca: f.marca.trim() || null, modelo: f.modelo.trim() || null, ano_modelo: f.ano_modelo.trim() || null, cor: f.cor.trim() || null, origem: f.origem, valor_aquisicao: f.valor_aquisicao.trim() || null, km_entrada: f.km_entrada.trim() || null, km_atual: f.km_entrada.trim() || null, tem_manual: f.tem_manual || null, tem_chave_reserva: f.tem_chave_reserva || null },
+      p_veiculo: { chassi: f.chassi.trim(), placa: f.placa.trim() || null, marca: f.marca.trim() || null, modelo: f.modelo.trim() || null, ano_modelo: f.ano_modelo.trim() || null, cor: f.cor.trim() || null, origem: f.origem, valor_aquisicao: f.valor_aquisicao.trim() || null, km_entrada: f.km_entrada.trim() || null, km_atual: f.km_entrada.trim() || null, tem_manual: f.tem_manual || null, tem_chave_reserva: f.tem_chave_reserva || null,
+        // #9787 + FASE 3 + Task F · remetente da entrada no MESMO jsonb vendedor_pf, com codigo_ibge travado.
+        ...(temRem && (vendPessoa.nome.trim() || vdoc) ? { vendedor_pf: {
+          nome: vendPessoa.nome.trim() || null,
+          documento: vdoc || null,
+          cpf: vdoc || null,
+          cep: ve.cep.replace(/\D/g, '') || null,
+          logradouro: ve.logradouro.trim() || null,
+          numero: ve.numero.trim() || null,
+          bairro: ve.bairro.trim() || null,
+          municipio: ve.cidade.trim() || null,
+          uf: ve.uf.trim().toUpperCase() || null,
+          codigo_ibge: (ve.codigo_ibge_municipio || '').replace(/\D/g, '') || null,
+        } } : {}) },
       p_user: user?.id ?? null,
     })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; id?: string; campo?: string; valor?: string } | null
     const ROT: Record<string, string> = { ano_modelo: 'ano modelo', valor_aquisicao: 'valor de aquisição', km_entrada: 'KM', km_atual: 'KM' }
-    if (error || !r?.ok) { onErro(r?.erro === 'chassi_ja_cadastrado' ? 'Chassi já cadastrado nesta empresa.' : r?.erro === 'chassi_obrigatorio' ? 'Chassi é obrigatório.' : r?.erro === 'valor_invalido' ? `Valor inválido em "${ROT[r.campo ?? ''] ?? r.campo}"${r.valor ? ` ("${r.valor}")` : ''} — use só números, ex.: 72956 ou 72.956,00.` : (error?.message || 'Falha ao salvar')); return }
+    if (error || !r?.ok) { onErro(r?.erro === 'chassi_ja_cadastrado' ? 'Chassi já cadastrado nesta empresa.' : r?.erro === 'chassi_obrigatorio' ? 'Chassi é obrigatório.' : r?.erro === 'valor_invalido' ? `Valor inválido em "${ROT[r.campo ?? ''] ?? r.campo}"${r.valor ? ` ("${r.valor}")` : ''} — use só números, ex.: 72956 ou 72.956,00.` : erroAmigavel(error, 'Não foi possível salvar. Tente de novo.')); return }
     onSaved(r.id)
   }
   return (
@@ -635,8 +675,23 @@ function NovoVeiculo({ companyId, onClose, onSaved, onErro }: { companyId: strin
               <option value="compra_pf">compra PF</option><option value="compra_pj">compra PJ</option><option value="consignacao">consignação</option><option value="troca">troca</option>
             </select>
           </Rot>
-          <Rot t="Valor de aquisição"><input value={f.valor_aquisicao} onChange={(e) => setF({ ...f, valor_aquisicao: e.target.value })} inputMode="decimal" placeholder="ex.: 72.956,00" style={inpW} /></Rot>
+          <Rot t="Valor de aquisição"><CampoMoeda value={f.valor_aquisicao} onChange={(v) => setF({ ...f, valor_aquisicao: v })} placeholder="ex.: R$ 72.956,00" style={inpW} /></Rot>
         </div>
+        {/* #9787 + FASE 3 + Task F · remetente da NF-e de entrada — compra PF, compra PJ e troca. Puxa do cadastro e o
+            município vem pelo IBGE (nunca texto livre). "?" do grupo nome/doc e do endereço dentro do componente. */}
+        {['compra_pf', 'compra_pj', 'troca'].includes(f.origem) && (
+          <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }} className="inline-flex items-center">
+              {f.origem === 'compra_pj' ? 'Fornecedor (pessoa jurídica)' : f.origem === 'troca' ? 'Quem entregou o veículo na troca' : 'Vendedor (pessoa física)'}
+            </div>
+            <PessoaFiscalBusca
+              companyId={companyId} value={vendPessoa} onChange={setVendPessoa}
+              rota={ROTA} idPrefixo="patio-vendedor"
+              rotuloNome={f.origem === 'compra_pj' ? 'razão social do fornecedor' : 'nome de quem entregou o veículo'}
+              ajudaNomeDoc="revenda.patio.vendedor_pf" ajudaEndereco="revenda.patio.vendedor_endereco"
+              ajudaCadastrar="revenda.patio.vendedor_cadastrar" />
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
           <button onClick={onClose} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.espM, cursor: 'pointer' }}>Cancelar</button>
           <button disabled={!f.chassi.trim() || busy} onClick={() => void salvar()} style={{ padding: '8px 16px', border: 'none', borderRadius: 8, background: f.chassi.trim() && !busy ? C.gold : C.espL, color: C.white, fontWeight: 700, cursor: f.chassi.trim() && !busy ? 'pointer' : 'not-allowed' }}>{busy ? 'Salvando…' : 'Salvar'}</button>

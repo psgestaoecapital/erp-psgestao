@@ -73,6 +73,39 @@ flush_estado() {
     -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
     -H 'Content-Type: application/json' -d "$payload" >/dev/null 2>&1 || true
 }
+# Painel enxerga as publicações (CEO 03/12, /dashboard/dev cego desde 02/12 21:22): o registrar-entrega.yml depende do
+# pull_request_target, que voltou a dar 100% startup_failure. A própria fila grava (a) a ORDEM REAL da rodada e (b) cada
+# merge como evento 'publicada' em erp_dev_entrega — mesmo upsert (pr_numero, evento, sha) do registrar-entrega.mjs, então
+# o cron e o webhook não duplicam. Guardado: sem SUPABASE_URL/SERVICE_KEY é no-op; falha só loga (NUNCA derruba o merge).
+supa_upsert() {
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  curl -fsS --max-time 15 -X POST "$SUPABASE_URL/rest/v1/$1" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -H 'Prefer: resolution=merge-duplicates,return=minimal' -d "$2" > /dev/null 2>&1
+}
+gravar_ordem_fila() {   # $1 = fila na ordem da rodada · $2 = FILA_FRENTE presente
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  local j
+  j=$(jq -cn --arg o "$1" --arg f "$2" --arg r "${RUN_URL:-}" \
+    '{id: 1, ordem: ($o | split(" ") | map(select(test("^[0-9]+$")) | tonumber)), frente: ($f | split(" ") | map(select(test("^[0-9]+$")) | tonumber)),
+      run_url: (if $r == "" then null else $r end), atualizado_em: (now | todate)}' 2> /dev/null) || return 0
+  supa_upsert 'erp_esteira_fila_ordem?on_conflict=id' "$j" || echo "::warning::fila: não gravei a ordem da fila (segue a rodada)"
+  return 0
+}
+registrar_publicada() { # $1 = PR · $2 = sha do merge · $3 = título · $4 = via (rapida|revisada)
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  local code linha agora
+  agora=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # Code = o mesmo dos eventos 'aberta'/'pronta' da PR (o registrar-entrega.mjs resolveu pela linha "Code:" ou pela caixa)
+  code=$(curl -fsS --max-time 15 "$SUPABASE_URL/rest/v1/erp_dev_entrega?pr_numero=eq.$1&evento=in.(aberta,pronta)&select=code&order=criado_em.desc&limit=1" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" 2> /dev/null | jq -r '.[0].code // empty' 2> /dev/null)
+  linha=$(jq -cn --argjson n "$1" --arg sha "$2" --arg t "$3" --arg via "$4" --arg code "${code:-não identificado}" --arg url "https://github.com/$REPO/pull/$1" --arg em "$agora" \
+    '[{pr_numero: $n, titulo: $t, code: $code, via: (if $via == "revisada" then "revisada" else "rapida" end), url: $url, evento: "publicada", sha: $sha, ocorrido_em: $em}]' 2> /dev/null) || return 0
+  if supa_upsert 'erp_dev_entrega?on_conflict=pr_numero,evento,sha' "$linha"; then echo "#$1 publicada registrada em erp_dev_entrega (${2:0:7})"
+  else echo "::warning::fila: #$1 mergeada, mas não gravei 'publicada' em erp_dev_entrega (o cron do registrar-entrega cobre)"; fi
+  supa_upsert 'erp_esteira_fila_ordem?on_conflict=id' "$(jq -cn --argjson n "$1" --arg em "$agora" '{id: 1, ultimo_merge_em: $em, ultimo_merge_pr: $n}')" || true
+  return 0
+}
 # Comentário é informativo: falha (ex.: rate limit secundário, 403, 12/10) NUNCA derruba a rodada — senão a fila morre no
 # meio e as PRs seguintes não são avaliadas nem publicadas. Sempre retorna 0; COMENTOU=0 sinaliza a falha ao
 # comentar_uma_vez (que então não marca como "já comentado" e tenta de novo na próxima rodada).
@@ -238,19 +271,49 @@ estado_main() {
 
 # (a2) Deadlock do deploy vermelho (Eng. Chefe 14/10, #2542): o deploy-migrations da main quebrou numa migration; a PR que a
 # CONSERTA também tem migration e esperaria o deploy ficar verde — que só fica verde com ela. Exceção estreita: a main está
-# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que o
-# commit do run vermelho trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+# com o deploy VERMELHO (completed/failure) e TODA migration da PR é um arquivo MODIFICADO (nenhuma adicionada) que um
+# commit do STREAK VERMELHO trouxe. Sem versão nova, a régua de versão não se aplica. Ecoa 1 (é o conserto) ou 0.
+#
+# CORREÇÃO DO DEADLOCK (code-desenvolvedor-3, 29/11, incidente #6508/#6545): antes exigíamos que o arquivo estivesse no
+# commit do ÚLTIMO run do deploy. Quando a main AVANÇA (outras PRs entram por cima) enquanto o deploy fica vermelho, o
+# commit do último run já não tem mais a migration que quebrou — ela foi trazida por um commit ANTERIOR do streak. Aí o
+# conserto autorizado+verde nunca entrava (tratado como "migration esperando a main") e TRAVAVA toda a fila de migrations.
+# Agora varremos os commits de TODOS os runs de deploy VERMELHOS desde o último VERDE (o streak) e exigimos que cada
+# arquivo modificado tenha sido trazido por um deles — alvo igualmente estreito, mas imune ao avanço da main.
 corrige_deploy_vermelho() {
-  local n=$1 r st conc hsha mods quebrados f
+  local n=$1 r st conc hsha mods quebrados rid status filename prev changes alvo
   r=$(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.head_sha)"')
   read -r st conc hsha <<< "$r"
   { [ "$st" = completed ] && [ "$conc" = failure ] && [ -n "$hsha" ]; } || { echo 0; return; }
-  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | "\(.status) \(.filename)"')
+  # arquivos de migration tocados pela PR, em TSV: status <TAB> filename <TAB> previous_filename <TAB> changes
+  mods=$(api "repos/$REPO/pulls/$n/files" --paginate --jq '.[] | select(.filename | startswith("supabase/migrations/")) | [.status, .filename, (.previous_filename // ""), (.changes // 0)] | @tsv')
   [ -n "$mods" ] || { echo 0; return; }
-  grep -qv '^modified ' <<< "$mods" && { echo 0; return; }
-  quebrados=$(api "repos/$REPO/commits/$hsha" --jq '.files[].filename')
-  while read -r _ f; do
-    grep -qxF "$f" <<< "$quebrados" || { echo 0; return; }
+  # Só é conserto do deploy quando a PR SÓ toca migration MODIFICADA (conteúdo) ou RENOMEADA PURA (0 linhas alteradas,
+  # git diff -M sem mudança de conteúdo — Eng. Chefe 29/11, caso #6585/#6592). Add/delete, ou rename COM mudança de
+  # conteúdo, NÃO entram por esta via rápida: seguem a regra normal (esperam a main/@pos).
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    case "$status" in
+      modified) ;;
+      renamed) [ "${changes:-0}" = 0 ] || { echo 0; return; } ;;
+      *) echo 0; return ;;
+    esac
+  done <<< "$mods"
+  # SHAs dos runs de deploy FAILURE desde o último SUCCESS (para no 1º verde; ignora cancelados — não são vermelhos).
+  quebrados=$(
+    for rid in $(api "repos/$REPO/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15" \
+                   --jq '.workflow_runs[] | select(.status=="completed") | "\(.conclusion) \(.head_sha)"' \
+                 | awk '$1=="success"{exit} $1=="failure"{print $2}'); do
+      api "repos/$REPO/commits/$rid" --jq '.files[].filename'
+    done | sort -u
+  )
+  [ -n "$quebrados" ] || { echo 0; return; }
+  # Cada arquivo tocado tem de pertencer ao streak vermelho: a MODIFICADA pelo nome ATUAL; a RENOMEADA PURA pelo nome
+  # ORIGINAL (previous_filename) — é o arquivo que quebrou o deploy, agora só renomeado para uma versão válida.
+  while IFS=$'\t' read -r status filename prev changes; do
+    [ -n "$status" ] || continue
+    if [ "$status" = renamed ]; then alvo=$prev; else alvo=$filename; fi
+    grep -qxF "$alvo" <<< "$quebrados" || { echo 0; return; }
   done <<< "$mods"
   echo 1
 }
@@ -511,7 +574,7 @@ Continuam obrigatórios: gates, guarda de funções, réguas, compilação, prev
 
 # Verificação de checks do commit de cabeça. $2 = rapida | revisada. Ecoa: ok | esperar:<motivo> | vermelho:<motivo>
 estado_checks() {
-  local sha=$1 via=${2:-revisada} so_docs=${3:-0} n=${4:-} regime_disp=${5:-0} acc_quar=0 base_main falhos quar_novos linhas pend verm canc acc esgotou id vercel_ok vercel_ruim acc_conc acc_url acc_run proprios
+  local sha=$1 via=${2:-revisada} so_docs=${3:-0} n=${4:-} regime_disp=${5:-0} acc_quar=0 base_main falhos quar_novos linhas pend verm canc acc esgotou id vercel_ok bp acc_conc acc_url acc_run proprios
   linhas=$(api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
     --jq '.check_runs[] | select(.name != "fila") | [.name, .status, (.conclusion // "-"), .details_url] | @tsv')
   # REGRA DO TESTE PRÓPRIO (CEO 16/10): dentro da janela da aceitação revisada (#2665) a aceitação é informativa — MAS se um
@@ -681,19 +744,57 @@ estado_checks() {
     acc=$(awk -F'\t' '$1 == "aceitacao" {print $3}' <<< "$linhas" | tail -1)
     case "$acc" in success|skipped|neutral) ;; '') echo "esperar:aceitação (preview) ainda não rodou"; return;; *) echo "vermelho:aceitação $acc"; return;; esac
   fi
-  # Vercel (preview): status de commit ou check-run cujo nome começa com Vercel — só build REAL conta como verde
-  # (build pulado aparece como success "Canceled by Ignored Build Step": conta como pendente)
+  # COMPILAÇÃO (CEO 10/11, custo da Vercel): o `next build` SAIU do preview da Vercel (desligado em
+  # scripts/vercel-ignore.mjs) e roda no GitHub Actions (build-pr.yml → check "build-pr"), de graça. O check "build-pr"
+  # já entra no cálculo geral de pendentes/vermelhos acima (pendente = espera; failure = vermelho); aqui exigimos que ele
+  # EXISTA e esteja verde — como se exigia o preview da Vercel. Preview pulado ("Canceled by Ignored Build Step") nunca
+  # contou e segue sem contar. TRANSIÇÃO: aceita também um preview REAL da Vercel já verde (head antigo, aberto antes
+  # desta mudança, que ainda não ganhou o build-pr — ao sincronizar com a main ele passa a ter o build-pr). Gate:
+  # check-vercel-build.ts.
+  # build-pr verde se QUALQUER invocação do build-pr.yml concluiu `success` nesta SHA. Duas check-runs "build-pr"
+  # podem coexistir no mesmo commit (uma real `success` e uma `skipped` do caminho pulado): o antigo `tail -1` pegava a
+  # ÚLTIMA da lista da API e às vezes caía na `skipped`, segurando a PR para SEMPRE (drenagem travada — #5170, 15/11).
+  # Qualquer success já prova que compilou.
+  if awk -F'\t' '$1 == "build-pr" && $3 == "success" { ok = 1 } END { exit ok ? 0 : 1 }' <<< "$linhas"; then echo ok; return; fi
   vercel_ok=$( { api "repos/$REPO/commits/$sha/status" --jq '.statuses[] | select(.context | startswith("Vercel"))
-                   | if (.state == "success" and ((.description // "") | test("cancel|ignor"; "i"))) then "pending" else .state end'
+                   | if (.state == "success" and ((.description // "") | test("cancel|ignor"; "i"))) then "pending" else .state end' 2> /dev/null
                  awk -F'\t' '$1 ~ /^Vercel/ {print $3}' <<< "$linhas"; } | sort -u)
-  vercel_ruim=$(grep -vE '^(success)$' <<< "$vercel_ok" | grep -v '^$' || true)
-  [ -n "$vercel_ok" ] || { echo "esperar:Vercel ainda não respondeu"; return; }
-  case "$vercel_ruim" in '') echo ok;; *pending*) echo "esperar:Vercel em andamento";; *) echo "vermelho:Vercel $vercel_ruim";; esac
+  grep -qx success <<< "$vercel_ok" && { echo ok; return; }
+  echo "esperar:compilação (build-pr) ainda não rodou"; return
 }
 
-# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>
+# (CEO 30/11) OK de SÓCIO do banco vale como autorização. Ecoa "nome · em" e retorna 0 se há decisão APROVADA de sócio
+# em erp_pr_aprovacao cujo patch-id casa com o CONTEÚDO ATUAL (pid/pid_cru). A fonte da verdade é o BANCO (usuário
+# logado no ERP), NUNCA só o texto do comentário (todos os comentários saem da mesma conta do GitHub). Sem
+# SUPABASE_URL/SERVICE_KEY → 1 (nunca libera; igual ao resto da fila que fala com o banco).
+autorizacao_socio() {
+  local n=$1 pid=$2 pid_cru=$3 resp psoc nome em
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  resp=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_pr_aprovacao_valida" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -d "{\"p_pr\": $n}" 2> /dev/null || true)
+  [ -n "$resp" ] || return 1
+  while IFS=$'\t' read -r psoc nome em; do
+    [ -n "$psoc" ] || continue
+    autorizacao_casa "$psoc" "$pid" "$pid_cru" && { echo "$nome · $em"; return 0; }
+  done < <(jq -r '.[]? | [.patch_id, .aprovado_nome, .aprovado_em] | @tsv' <<< "$resp" 2> /dev/null)
+  return 1
+}
+# Atalho a partir do nº da PR (calcula o patch-id e consulta o banco). Usado no desvio do `nao-publicar`.
+tem_ok_socio() {
+  local n=$1 base pid pid_cru
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 1
+  git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force 2> /dev/null || true
+  base=$(git merge-base origin/main "refs/fila/pr-$n" 2> /dev/null || true); [ -n "$base" ] || return 1
+  pid=$(patch_id_estavel "$base" "refs/fila/pr-$n" || true); pid_cru=$(patch_id_cru "$base" "refs/fila/pr-$n" || true)
+  [ -n "$pid" ] || return 1
+  autorizacao_socio "$n" "$pid" "$pid_cru"
+}
+
+# (c) autorização pelo conteúdo. Ecoa: ok | vermelho:<motivo>. Vale o MERGE AUTORIZADO do gilberto-revisor OU o OK de
+# sócio no banco (CEO 30/11) — qualquer um casando com o patch-id do conteúdo atual.
 autorizacao() {
-  local n=$1 pid pid_cru corpo pid_aut base
+  local n=$1 pid pid_cru corpo pid_aut base socio fora
   git fetch -q origin "pull/$n/head:refs/fila/pr-$n" --force
   # CEO 16/10 16:45: patch-id ESTÁVEL à renumeração de migration (scripts/merge/patch-id-lib.sh); o cru entra só para
   # autorizações antigas. PR sem patch-id calculável é dita, nunca pulada em silêncio.
@@ -713,11 +814,55 @@ autorizacao() {
         and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO|AJUSTES ANTES DO MERGE|AGUARDANDO ENG\\. CHEFE)")))]
       | last // empty | split("\n")[0] | select(test("^FORA DA LISTA DE REVISÃO — pode mergear.*\\(patch-id [0-9a-f]{8,40}\\)[ \\t\\r]*$"))')
   [ -n "$fora" ] && corpo=$fora
-  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor para o conteúdo atual"; return; }
-  pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+  if [ -n "$corpo" ]; then
+    pid_aut=$(grep -oE 'patch-id[: ]+[0-9a-f]{8,40}' <<< "$corpo" | tail -1 | grep -oE '[0-9a-f]{8,40}$' || true)
+    if [ -n "$pid_aut" ] && autorizacao_casa "$pid_aut" "$pid" "$pid_cru"; then echo ok; return; fi
+  fi
+  # sem MERGE AUTORIZADO válido para o conteúdo atual → vale o OK de sócio do banco (CEO 30/11). O log vai para o stderr
+  # (o stdout é lido como "ok"/"vermelho:..." por quem chama autorizacao).
+  if socio=$(autorizacao_socio "$n" "$pid" "$pid_cru"); then
+    echo "fila: #$n autorizada por OK de sócio ($socio)" >&2
+    echo ok; return
+  fi
+  [ -n "$corpo" ] || { echo "vermelho:PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual"; return; }
   [ -n "$pid_aut" ] || { echo "vermelho:a autorização do revisor não traz o identificador do conteúdo — o revisor repete após rodar \`scripts/merge/patch-id.sh $n\`"; return; }
-  autorizacao_casa "$pid_aut" "$pid" "$pid_cru" || { echo "vermelho:o conteúdo mudou depois da autorização do revisor — exige nova revisão"; return; }
-  echo ok
+  echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
+}
+
+# ITEM 2 (CEO 02/12) — CI QUE NÃO DISPAROU → a fila reacende. Um `git push` de SESSÃO (do Code) NÃO gera o evento
+# `pull_request`, então build-pr/check-migrations podem NUNCA rodar e a PR fica presa em "ainda não rodou" para sempre
+# (hoje 12 PRs). Quando a fila vê a PR Ready SEM o build-pr e o head tem mais de REACENDE_IDADE_MIN (20) min, faz
+# close+reopen pela API (o evento do PAT reacende build-pr E check-migrations — AMBOS rodam em `reopened`). Guardas:
+#  · 1× por SHA PERSISTENTE entre rodadas (marca de comentário <!-- fila:reacende-$sha -->; $TMPF é por-rodada e não serve);
+#  · teto REACENDE_MAX (3) por rodada; · idade >= 20 min (dá tempo de o CI disparar sozinho, se fosse disparar);
+#  · REABRE com retry — NUNCA deixa a PR fechada (se o reopen falhar, erro alto + intervenção, não repete). so_docs não
+#    chega aqui (estado_checks devolve ok antes do build-pr). Ecoa 0 quando reacendeu; 1 em qualquer guarda (segue a fila).
+REACENDE_MAX=${REACENDE_MAX:-3}
+REACENDE_IDADE_MIN=${REACENDE_IDADE_MIN:-20}
+reacendidos=0
+reacender_ci_parado() {
+  local n=$1 sha=$2 criado idade_s tent ok=0 agora
+  # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
+  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+    log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
+  fi
+  [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
+  criado=$(api "repos/$REPO/commits/$sha" --jq '.commit.committer.date' 2> /dev/null || true)
+  [ -n "$criado" ] || { log "#$n: não li a data do head $sha para decidir o reacende — segue"; return 1; }
+  agora=$(date -u +%s)
+  idade_s=$(( agora - $(date -u -d "$criado" +%s 2> /dev/null || echo "$agora") ))
+  if [ "$idade_s" -lt $((REACENDE_IDADE_MIN * 60)) ]; then
+    log "#$n: build-pr ainda não rodou, mas o head tem $((idade_s / 60)) min (< $REACENDE_IDADE_MIN) — ainda pode disparar sozinho, espera"; return 1
+  fi
+  api -X PATCH "repos/$REPO/pulls/$n" -f state=closed > /dev/null 2>&1 || { log "#$n: não consegui fechar para reacender o CI — segue"; return 1; }
+  sleep 2
+  for tent in 1 2 3 4; do api -X PATCH "repos/$REPO/pulls/$n" -f state=open > /dev/null 2>&1 && { ok=1; break; }; sleep $((tent * 2)); done
+  [ "$ok" = 1 ] || { log "::error::#$n: FECHEI mas NÃO consegui REABRIR no reacende do CI — REABRA MANUALMENTE a PR $n"; echo "::error::fila: #$n fechada e não reaberta (reacende) — intervenção humana"; return 1; }
+  reacendidos=$((reacendidos + 1))
+  comentar "$n" "🔄 **Fila de merge:** o CI (build-pr/check-migrations) não havia disparado no commit \`${sha:0:7}\` — um \`git push\` de sessão não gera o evento \`pull_request\`. Reabri a PR (close+reopen) para reacender os checks.
+<!-- fila:reacende-$sha -->"
+  log "#$n: CI não havia disparado (head $((idade_s / 60)) min) — close+reopen reacendeu ($reacendidos/$REACENDE_MAX)"
+  return 0
 }
 
 git fetch -q origin main
@@ -750,31 +895,74 @@ fila=$(while read -r linha; do
 # com a label 'hub' (não só as de hoje; vale para as próximas ondas conforme ficarem prontas). Depois a FILA_PRIORIDADE
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
 # (CEO: "sem trava nenhuma; reauditamos depois") — só as travas ESTRUTURAIS ficam (gates/build/deploy).
-_hub=''; for hn in $fila; do jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# FRIOESTE PRIMEIRO (CEO 03/12 07:19 — cliente Frioeste, reuniões agora; Eng. Chefe a183e9bc): lista fixa de PRs NO
+# CÓDIGO (variável, sem evento de label), ANTES de hub e prioridade. Só REORDENA — a PR continua exigindo MERGE
+# AUTORIZADO (se revisada), gates, build/preview e aceitação; NÃO libera via rápida, NÃO mexe em crítica-solo nem
+# patch-id. PR já publicada some da fila sozinha. Ajuste a lista aqui (ou via env FILA_FRENTE) conforme a ordem do CEO.
+FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
+_frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && _frente="$_frente $f"; done
+_hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
+# PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
+# aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
+# Só reordena. (PR já na frente por 'frente' ou 'hub' não reconta aqui.)
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_frente" && continue; grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_hub $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_frente" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_frente" || grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_frente $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
+gravar_ordem_fila "$fila" "$_frente" || true
 
-# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC)
+# próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
+# TETO RD-52 (CEO 29/11, consertos #6577/#6595): a versão escolhida NUNCA pode passar do limite do check:migrations
+# (now+2d). Se o piso (última da main) já está perto/acima do teto, não dá para gerar versão válida — devolve vazio
+# (status 1) e quem chama RECUSA com aviso, em vez de gerar versão no futuro que trava o deploy-migrations.
 proxima_versao() {
-  local piso=$1 ss=$2 t cand
-  t=$(date -u +%s)
+  local piso=$1 ss=$2 t cand limite now piso_epoch
+  limite=$(date -u -d '+2 days' +%Y%m%d%H%M%S)
+  now=$(date -u +%s)
+  # começa no MAIOR entre agora e o instante do piso, para não iterar minuto a minuto desde agora quando o piso está no
+  # futuro (o teto abaixo encerra em O(1) nesse caso, em vez de varrer meses de minutos).
+  piso_epoch=$(date -u -d "${piso:0:4}-${piso:4:2}-${piso:6:2} ${piso:8:2}:${piso:10:2}:${piso:12:2}" +%s 2> /dev/null || echo "$now")
+  t=$(( now > piso_epoch ? now : piso_epoch ))
   while :; do
     cand="$(date -u -d "@$t" +%Y%m%d%H%M)$ss"
+    [ "$cand" -gt "$limite" ] && return 1   # passaria do teto now+2d antes de superar o piso: não há versão válida
     [ "$cand" -gt "$piso" ] && break
     t=$((t + 60))
   done
   echo "$cand"
 }
 
+# Detecção PURA das migrations da PR que precisam renumerar (testada pelo gate check-fila-colisao-main.ts).
+# Entradas: $1 = última versão da main (ult_main, 14 díg); $2 = TODAS as versões (14 díg) presentes nos ARQUIVOS da
+# main (uma por linha); stdin = JSON dos arquivos da PR (como a API .../pulls/N/files). Saída: nomes de arquivo (sem o
+# prefixo supabase/migrations/) que precisam renumerar, um por linha.
+# Dois critérios (UNIÃO):
+#   (a) versão <= ult_main  — a régua de sempre (migration abaixo da última da main).
+#   (b) COLISÃO EXATA: a versão já existe num ARQUIVO da main — mesmo que > ult_main (incidente 30/11 10:01: #6775/#6801
+#       entraram com 20261202060045, versão já usada por pm_pauta_ajuda_pecas_finais; o git/trees da main veio stale e o
+#       critério (a) escapou). Dobrar a colisão exata no conjunto de renumeração fecha o buraco sem afrouxar nada.
+detectar_renumeracao() {
+  local ult="$1" mains="$2"
+  jq -r --arg u "$ult" --argjson mv "$(printf '%s\n' "$mains" | jq -R 'select(length>0)' | jq -s 'map(.[0:14])')" '
+    .[]
+    | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_")))
+    | (.filename | ltrimstr("supabase/migrations/")) as $f
+    | ($f[0:14]) as $v
+    | select(($v <= $u) or (($mv | index($v)) != null))
+    | $f
+  '
+}
+
 # Renomeia (commit no ramo da PR, pela API de conteúdo) as migrations NOVAS da PR com versão <= a última da main.
 # Retorna 0 se renumerou (a PR segue no próximo commit) e 1 se não pôde (quem chama recusa como antes). Não renumera se
 # outro arquivo da PR cita a versão antiga (gate/spec que lê a migration pelo nome): aí a decisão é de quem fez a PR.
 renumerar_migrations() {
-  local n=$1 pj=$2 ult=$3 baixas=$4 via=$5 ref piso f v rest novo c b64 fsha lista=''
-  ref=$(jq -r .head.ref <<< "$pj"); piso=$ult
+  local n=$1 pj=$2 ult=$3 baixas=$4 via=$5 ref head tree tree_novo commit piso f v rest novo c fsha lista='' resumo='' entradas='[]'
+  ref=$(jq -r .head.ref <<< "$pj"); head=$(jq -r .head.sha <<< "$pj"); piso=$ult
+  { [ -n "$head" ] && [ "$head" != null ]; } || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}
@@ -782,19 +970,34 @@ renumerar_migrations() {
       log "#$n: outro arquivo da PR cita a versão $v: não renumero sozinha"; return 1
     fi
   done <<< "$baixas"
+  # CEO 09/11 (corte de build da Vercel): UM commit só, com o rename (árvore nova = nome novo + nome antigo removido,
+  # mesmo blob). O par PUT+DELETE pelo contents gerava 2 commits = 2 builds de preview por renumeração. Base é o head da
+  # PR (`pj`) e a ref avança sem force: se a branch andou no meio, o PATCH recusa e a rodada não renumera nada.
+  tree=$(api "repos/$REPO/git/commits/$head" --jq .tree.sha) || return 1
+  { [ -n "$tree" ] && [ "$tree" != null ]; } || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     v=${f:0:14}; rest=${f:15}
-    novo=$(proxima_versao "$piso" "${v:12:2}"); piso=$novo
-    c=$(api "repos/$REPO/contents/supabase/migrations/$f?ref=$ref") || return 1
-    b64=$(jq -r .content <<< "$c" | tr -d '\n'); fsha=$(jq -r .sha <<< "$c")
-    { [ -n "$b64" ] && [ "$fsha" != null ]; } || return 1
-    api -X PUT "repos/$REPO/contents/supabase/migrations/${novo}_$rest" -f message="fila: renumera migration $v para $novo (acima da última da main $ult)" -f content="$b64" -f branch="$ref" > /dev/null || return 1
-    api -X DELETE "repos/$REPO/contents/supabase/migrations/$f" -f message="fila: remove migration $v (renumerada para $novo)" -f sha="$fsha" -f branch="$ref" > /dev/null || return 1
+    novo=$(proxima_versao "$piso" "${v:12:2}") || { log "#$n: NÃO renumero — piso $piso perto do teto RD-52 (now+2d); versão válida não cabe. Recuso e aviso em vez de gerar versão no futuro (consertos #6577/#6595)."; return 1; }
+    piso=$novo
+    c=$(api "repos/$REPO/contents/supabase/migrations/$f?ref=$head") || return 1
+    fsha=$(jq -r .sha <<< "$c")   # sha do BLOB: o conteúdo não muda, só o nome do arquivo
+    { [ -n "$fsha" ] && [ "$fsha" != null ]; } || return 1
+    entradas=$(jq --arg nw "supabase/migrations/${novo}_$rest" --arg old "supabase/migrations/$f" --arg b "$fsha" \
+      '. + [{path: $nw, mode: "100644", type: "blob", sha: $b}, {path: $old, mode: "100644", type: "blob", sha: null}]' <<< "$entradas") || return 1
     lista="$lista
 - \`${v}_$rest\` → \`${novo}_$rest\`"
+    resumo="$resumo ${v} → ${novo};"
   done <<< "$baixas"
-  log "#$n: migration(s) renumerada(s) pela fila"
+  tree_novo=$(jq -n --arg base "$tree" --argjson t "$entradas" '{base_tree: $base, tree: $t}' \
+    | api -X POST "repos/$REPO/git/trees" --input - --jq .sha) || return 1
+  { [ -n "$tree_novo" ] && [ "$tree_novo" != null ]; } || return 1
+  commit=$(jq -n --arg m "fila: renumera migration(s) acima da última da main $ult (conteúdo idêntico):$resumo" \
+    --arg t "$tree_novo" --arg p "$head" '{message: $m, tree: $t, parents: [$p]}' \
+    | api -X POST "repos/$REPO/git/commits" --input - --jq .sha) || return 1
+  { [ -n "$commit" ] && [ "$commit" != null ]; } || return 1
+  jq -n --arg s "$commit" '{sha: $s}' | api -X PATCH "repos/$REPO/git/refs/heads/$ref" --input - > /dev/null || return 1
+  log "#$n: migration(s) renumerada(s) pela fila (1 commit:$resumo)"
   # Eng. Chefe 02/11: a renumeração só troca o NOME do arquivo (conteúdo idêntico — e esta função recusa acima se outro
   # arquivo cita a versão). O patch-id ESTÁVEL (patch-id-lib.sh normaliza supabase/migrations/<14 díg>_) NÃO muda, então
   # a autorização do revisor CONTINUA VALENDO (provado em check-fila-patchid-estavel). Por isso NÃO tiramos/recolocamos a
@@ -804,6 +1007,7 @@ renumerar_migrations() {
   comentar "$n" "🔢 **Fila de merge:** a migration desta PR estava com versão NÃO maior que a última da main (\`$ult\`); renumerei sozinha (commit no ramo, conteúdo idêntico):$lista
 
 Os checks rodam de novo no commit novo.$([ "$via" = revisada ] && echo " **Via revisada: autorização mantida — só renumeração; o patch-id do conteúdo é estável, não precisa de nova revisão.**")"
+  RENUM_PISO_FINAL=$piso   # último piso atribuído: a rodada reserva isto para a próxima PR com migration (Eng. Chefe 11/11)
   return 0
 }
 
@@ -836,15 +1040,31 @@ merges=0
 # O @pos-migration da main roda uma vez para o lote. LOTE_MIG_MAX=1 desliga (comportamento antigo).
 # ESCALA NO ADITIVO, CAUTELA NO CRÍTICO (CEO 23/10): o teto geral do lote (LOTE_MIG_MAX) sobe para drenar o backlog de
 # migrations ADITIVAS mais rápido; a migration CRÍTICA (via revisada) tem um teto PRÓPRIO (LOTE_MIG_CRIT_MAX).
-# LOTE DE CRÍTICAS (CEO 01/11): a fila crítica chegou a 44 com vazão de 2-3/h (cada crítica saía sozinha e esperava ~20 min
-# de @pos). O CEO aprovou batelar até LOTE_MIG_CRIT_MAX=5 migrations CRÍTICAS num MESMO @pos. CARVE-OUT: as categorias
-# perigosas demais (NR-36, fiscal, financeiro de cliente, RLS/permissão/LGPD) e qualquer conserto-main continuam SOZINHAS
-# (1 por @pos) — classificador critica-solo.ts, viés de segurança (dúvida → SOLO). Se o @pos do lote falhar, o guardião
-# (gilberto-esteira) BISSECTA: reverte metade, roda o @pos, repete até isolar a PR culpada, reverte só ela e republica as
-# inocentes (procedimento no AGENTS.md / PROTOCOLO DE MAIN VERMELHA). LOTE_MIG_CRIT_MAX=1 volta ao comportamento antigo.
+# LOTE DE CRÍTICAS (CEO 01/11; teto revisto p/ 10 em CEO 25/11): a fila crítica chegou a 44 com vazão de 2-3/h (cada
+# crítica saía sozinha e esperava ~20 min de @pos). O CEO aprovou batelar até LOTE_MIG_CRIT_MAX migrations CRÍTICAS
+# BATELÁVEIS (não-SOLO) num MESMO @pos — padrão subiu de 5 para 10 (item B, CEO 25/11), para drenar o backlog crítico
+# mais rápido. CARVE-OUT: as categorias perigosas demais (NR-36, fiscal, financeiro de cliente, RLS/permissão/LGPD) e
+# qualquer conserto-main continuam SOZINHAS (1 por @pos) — classificador critica-solo.ts, viés de segurança (dúvida →
+# SOLO). Se o @pos do lote falhar, o guardião (gilberto-esteira) BISSECTA: reverte metade, roda o @pos, repete até isolar
+# a PR culpada, reverte só ela e republica as inocentes (procedimento no AGENTS.md / PROTOCOLO DE MAIN VERMELHA). Com 10,
+# o pior caso da bissecção são ~4 rodadas de @pos para isolar a culpada (ceil(log2(10))). LOTE_MIG_CRIT_MAX=1 volta ao
+# comportamento antigo (1 crítica por @pos).
+# SO-DEMO (CEO 21/11 20:18): migration que SÓ mexe em empresa DEMO (toda escrita guardada por is_demo=true / ids
+# b0700000-…) NÃO deve publicar SOZINHA só por cair no carve-out do critica-solo (travava a fila, 1 por @pos de ~45 min).
+# O gilberto-revisor, DEPOIS de PROVAR na revisão profunda a guarda is_demo e a ausência de DDL de estrutura, põe a label
+# `so-demo` (MERGE AUTORIZADO "SÓ-DEMO comprovado"). A fila então deixa a crítica BATELÁVEL (n_critica=1 mas n_critica_solo=0:
+# entra no LOTE DE CRÍTICAS, espera o @pos), NUNCA aditiva/via-rápida. Backstop so-demo-batelavel.ts (viés p/ SOLO): mesmo
+# com a label, mantém SOLO se o conteúdo toca risco máximo que is_demo não cobre (fiscal/NR-36/RLS/LGPD/Wealth-CVM) ou faz
+# DDL de estrutura em objeto existente. Gate: check-fila-lote-critico.ts.
 LOTE_MIG_MAX=${LOTE_MIG_MAX:-6}
-LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-5}
+LOTE_MIG_CRIT_MAX=${LOTE_MIG_CRIT_MAX:-10}   # item B (CEO 25/11): era 5; sobe p/ 10 (só críticas BATELÁVEIS; SOLO segue 1 por @pos)
 lote_mig_n=0; lote_mig_crit_n=0; lote_mig_sqls=()
+# Eng. Chefe 11/11: PISO de versão RESERVADO na rodada. A renumeração automática calcula a versão nova a partir da
+# última da MAIN, mas a main NÃO reflete as versões que a própria rodada já atribuiu aos ramos de outras PRs. Logo duas
+# PRs renumeradas na MESMA rodada recebiam a MESMA versão (incidente 20261113140220: #4606 e #4608 → db push pulou uma
+# em silêncio e o deploy-migrations ficou vermelho). Agora cada renumeração incrementa sobre o MAIOR entre a última da
+# main e as versões já reservadas nesta rodada; renumerar_migrations devolve o seu último piso em RENUM_PISO_FINAL.
+piso_reservado_rodada=''
 mkdir -p "$TMPF/mig"
 # SQL das migrations da PR no SHA conferido → $TMPF/mig/<n>.sql (vazio/falha = dúvida na checagem de independência)
 baixar_sql_migrations() {
@@ -863,15 +1083,21 @@ for n in $fila; do
   [ "$(jq -r .draft <<< "$pj")" = false ] || { log "#$n é rascunho (draft): fora da fila"; continue; }
   [ "$(jq -r .base.ref <<< "$pj")" = main ] || { log "#$n não é para a main: fora da fila"; continue; }
   [ "$(jq -r .head.repo.full_name <<< "$pj")" = "$REPO" ] || { log "#$n é de fork: fora da fila"; continue; }
-  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10)
+  # nao-publicar: a fila pula a PR e avisa UMA vez (CEO 08/10) — SALVO se houver OK de sócio para o conteúdo atual
+  # (CEO 30/11: "o OK libera"). A entrega da bandeja já tira a label na aprovação; este desvio cobre a janela entre o
+  # OK no ERP e a passada da bandeja.
   if jq -e --arg l "$NAO_PUBLICAR" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null; then
-    log "#$n tem a label $NAO_PUBLICAR: pulada"
-    comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
-    continue
+    if socio_npub=$(tem_ok_socio "$n"); then
+      log "#$n tem $NAO_PUBLICAR, mas há OK de sócio para o conteúdo atual ($socio_npub): o OK libera (CEO 30/11) — segue na fila"
+    else
+      log "#$n tem a label $NAO_PUBLICAR: pulada"
+      comentar_uma_vez "$n" "$NAO_PUBLICAR" "⏸️ **Fila de merge:** #$n tem a label \`$NAO_PUBLICAR\` — a fila não publica esta PR. Tire a label quando ela puder ser publicada."
+      continue
+    fi
   fi
   # conflito: a lista não traz o mergeable; aparece no update-branch (PR atrás da main) ou na recusa do merge
 
-  com_migration=0; so_docs=0; n_critica=0
+  com_migration=0; so_docs=0; n_critica=0; autoriz_cache=''   # autoriz_cache (A, CEO 25/11): autorização calculada uma vez, reusada na via revisada (c)
   # VIA EXPRESSA DO HUB (CEO 23/10): label 'hub' = via rápida + lote aditivo, sem revisor nem serialização de crítica
   # ("sem trava nenhuma; reauditamos depois"). Só as travas estruturais ficam (deploy_travado, gates, build, independência).
   n_hub=0; jq -e '.labels | map(.name) | index("hub")' <<< "$pj" > /dev/null 2>&1 && n_hub=1
@@ -903,6 +1129,25 @@ for n in $fila; do
         log "#$n: etiqueta $SENSIVEL (tela), mas a migration só grava catálogo de ajuda/metadado — ADITIVA p/ serialização do @pos (segue via revisada p/ a tela)"
       fi
     fi
+    # (A, CEO 25/11) "precisa de revisão" ≠ "migration crítica": a etiqueta $SENSIVEL vem de TELA/cálculo/área crítica, mas
+    # a SERIALIZAÇÃO do @pos só precisa acontecer quando a MIGRATION é crítica. Para PR com MERGE AUTORIZADO VÁLIDO
+    # (o revisor já olhou), a serialização é decidida pelo CONTEÚDO da migration (migracao-criticidade.ts → migracaoCritica,
+    # a MESMA regra da etiqueta, + rede do dinheiro): migration ADITIVA (CREATE novo, CREATE OR REPLACE de função sem tocar
+    # tabela crítica, GRANT/REVOKE, índice, FK, catálogo) batela como aditiva (gate = deploy verde, não espera o @pos);
+    # DML/ALTER/DROP em objeto existente, RLS/policy existente, CREATE OR REPLACE VIEW, movimento de dinheiro → continua
+    # crítica. VIÉS DE SEGURANÇA: sem autorização, SQL ilegível/sem conteúdo, ou saída não-"false" → fica crítica. A
+    # autorização é cacheada (autoriz_cache) e reusada na via revisada (c) — sem 2ª chamada à API/git.
+    if [ "$n_critica" = 1 ]; then
+      [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
+      autoriz_cache=$(autorizacao "$n")
+      # conserto-main é SEMPRE crítico e SOLO (tratado pela etiqueta no bloco de SOLO abaixo): NUNCA rebaixa, mesmo autorizado.
+      if [ "$autoriz_cache" = ok ] && [ -s "$TMPF/mig/$n.sql" ] \
+         && ! jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1 \
+         && [ "$(npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/migracao-criticidade.ts" "$TMPF/mig/$n.sql" 2> /dev/null | jq -r 'if .critica == false then "nao" else "sim" end' 2> /dev/null)" = nao ]; then
+        n_critica=0
+        log "#$n: autorizada e migration ADITIVA pelo conteúdo (migracaoCritica) — batela como aditiva, não serializa o @pos (segue via revisada p/ a tela)"
+      fi
+    fi
     # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
     # cliente, RLS/permissão/LGPD) e qualquer conserto-main publicam SOZINHAS (1 por @pos), fora do lote. Classificador
     # puro e testado (critica-solo.ts), viés de segurança: migration ilegível/dúvida → SOLO.
@@ -923,6 +1168,29 @@ for n in $fila; do
           # viés de segurança: SÓ é batelável (não-solo) quando o classificador diz .solo==false EXPLÍCITO. Ausente,
           # saída vazia (crash) ou qualquer dúvida → SOLO. (Não use `.solo // true`: no jq, `false // true` vale true.)
           [ "$(jq -r 'if .solo == false then "nao" else "sim" end' <<< "$solo_json" 2> /dev/null)" = nao ] || n_critica_solo=1
+        fi
+      fi
+      # SO-DEMO (CEO 21/11 20:18): migration que SÓ mexe em empresa DEMO não publica SOZINHA só por cair no carve-out do
+      # critica-solo (ex.: #5747 limpeza da DEMO GE, #5779 bot P&M travavam a fila, 1 por @pos de ~45 min). A label
+      # `so-demo` (posta pelo gilberto-revisor, que PROVOU na revisão profunda que TODA escrita é guardada por
+      # is_demo=true / ids b0700000-… e que NÃO há DDL de estrutura) deixa a crítica BATELÁVEL (entra no lote de
+      # críticas), NUNCA aditiva/via-rápida. BACKSTOP de segurança (so-demo-batelavel.ts, viés p/ SOLO): mesmo com a
+      # label, mantém SOLO se o conteúdo toca risco máximo que is_demo NÃO cobre (fiscal/NR-36/RLS/LGPD/Wealth-CVM), faz
+      # DDL de estrutura em objeto existente, ou é ilegível. conserto-main nunca é so-demo (já saiu como SOLO acima).
+      if [ "$n_critica_solo" = 1 ] \
+         && jq -e '.labels | map(.name) | index("so-demo")' <<< "$pj" > /dev/null 2>&1 \
+         && jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 \
+         && ! jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1 \
+         && [ -s "$TMPF/mig/$n.sql" ]; then
+        sodemo_b64=$(base64 -w0 < "$TMPF/mig/$n.sql" 2> /dev/null || base64 < "$TMPF/mig/$n.sql" 2> /dev/null | tr -d '\n')
+        sodemo_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$sodemo_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/so-demo-batelavel.ts" 2> /dev/null)
+        # viés de segurança: SÓ rebaixa p/ batelável quando o classificador diz .batelavel==true EXPLÍCITO (saída vazia/
+        # crash/qualquer dúvida → mantém SOLO). Não use `.batelavel // true`: no jq, `false // true` vale true.
+        if [ "$(jq -r 'if .batelavel == true then "sim" else "nao" end' <<< "$sodemo_json" 2> /dev/null)" = sim ]; then
+          n_critica_solo=0
+          log "#$n: label so-demo comprovada — migration crítica BATELÁVEL no lote de críticas, não SOLO ($(jq -r '.motivo // ""' <<< "$sodemo_json" 2> /dev/null))"
+        else
+          log "#$n: label so-demo, mas o conteúdo mantém SOLO (viés de segurança: $(jq -r '.motivo // "risco máximo/DDL/ilegível"' <<< "$sodemo_json" 2> /dev/null))"
         fi
       fi
       [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
@@ -963,7 +1231,7 @@ for n in $fila; do
 
   # (c) sensível → autorização pelo conteúdo
   if [ "$via" = revisada ]; then
-    a=$(autorizacao "$n")
+    a=${autoriz_cache:-$(autorizacao "$n")}   # (A) reusa a autorização já calculada no bloco de criticidade (sem 2ª chamada)
     [ "$a" = ok ] || { tirar_da_fila "$n" "${a#vermelho:}" "$sha"; continue; }
     log "#$n: autorização do gilberto-revisor confere com o conteúdo (patch-id)"
   fi
@@ -1006,7 +1274,11 @@ for n in $fila; do
     # Só conta como "em preparo" o PREVIEW que a própria fila dispara: PR VIA RÁPIDA com check rodando (não "gates ainda
     # não rodaram", que é PR estagnada). A aceitação (demo-e2e, serial/lenta) das PRs via REVISADA NÃO é preparo da fila —
     # contá-la inflava o em_preparo (13-14 no run 9299) e esfomeava as via-rápida atrás da main. (Correção da regressão do #2361.)
-    esperar:*) { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+    esperar:*)
+      # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
+      # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
+      if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
+      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
@@ -1057,13 +1329,26 @@ for n in $fila; do
     # Régua de versão NA HORA do merge (incidente 08/10: #2239 entrou com 20261008140005 abaixo da 150005 já aplicada e o
     # `db push` recusou — deploy vermelho por horas). Recalcula a última migration da main agora (não usa o check antigo
     # da PR). Com o deploy-migrations verde (estado_main livre), a última da main = a última aplicada em produção.
-    ult_main=$(api "repos/$REPO/git/trees/main:supabase/migrations" | jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max')
-    baixas=$(api "repos/$REPO/pulls/$n/files" --paginate | jq -r --arg u "$ult_main" '.[] | select(.status == "added" and (.filename | test("^supabase/migrations/[0-9]{14}_"))) | .filename | ltrimstr("supabase/migrations/") | select(.[0:14] <= $u)')
+    # Lê a árvore da main UMA vez: dela sai a última versão (ult_main) E o conjunto de TODAS as versões já usadas por
+    # arquivo da main (main_versoes), para detectar colisão EXATA (incidente 30/11 10:01).
+    main_tree=$(api "repos/$REPO/git/trees/main:supabase/migrations")
+    ult_main=$(jq -r '[.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]] | max' <<< "$main_tree")
+    main_versoes=$(jq -r '.tree[].path | select(test("^[0-9]{14}_")) | .[0:14]' <<< "$main_tree")
+    # Quais migrations precisam renumerar (detecção pura, testada no gate): ABAIXO da última da main (por $ult_main — NÃO
+    # pelo piso reservado, que é timestamp de agora e varreria migrations legítimas acima da main) OU COLISÃO EXATA com
+    # uma versão já usada por arquivo da main.
+    baixas=$(detectar_renumeracao "$ult_main" "$main_versoes" <<< "$(api "repos/$REPO/pulls/$n/files" --paginate)")
+    # PISO EFETIVO (só o CHÃO da renumeração, não a detecção) = maior entre a última da main e o já reservado NESTA rodada
+    # (Eng. Chefe 11/11), para 2 PRs renumeradas na mesma rodada não receberem a mesma versão. Comparação de string vale
+    # para timestamps de 14 dígitos de largura fixa.
+    piso_efetivo=$ult_main
+    { [ -n "$piso_reservado_rodada" ] && [ "$piso_reservado_rodada" '>' "$piso_efetivo" ]; } && piso_efetivo=$piso_reservado_rodada
     if [ -n "$baixas" ]; then
       # Renumeração AUTOMÁTICA (Eng. Chefe 09/10): em vez de recusar, a fila renomeia a(s) migration(s) da PR com um commit
       # no ramo dela (versão nova = timestamp do momento, mantendo os 2 últimos dígitos = faixa do agente). O commit roda
       # os checks de novo; a PR revisada MANTÉM a autorização: só o nome muda, o patch-id ESTÁVEL do conteúdo não (Eng. Chefe 02/11).
-      if renumerar_migrations "$n" "$pj" "$ult_main" "$baixas" "$via"; then continue; fi
+      # Usa o PISO EFETIVO (acima também do que esta rodada já reservou) e reserva o último piso para a próxima PR da rodada.
+      if renumerar_migrations "$n" "$pj" "$piso_efetivo" "$baixas" "$via"; then piso_reservado_rodada=$RENUM_PISO_FINAL; continue; fi
       tirar_da_fila "$n" "migration com versão NÃO maior que a última da main ($ult_main): $(tr '\n' ' ' <<< "$baixas") — não consegui renumerar sozinha; renumere para uma versão acima e atualize com a main (o db push recusa versão abaixo da última aplicada)" "$sha"; continue
     fi
   fi
@@ -1071,6 +1356,9 @@ for n in $fila; do
   # merge travado no SHA conferido (se alguém empurrou no meio, o GitHub recusa). O GitHub faz o 3-way contra a main VIVA:
   # PR sem migration que só está "atrás" das outras deste lote (não conflitante) é mergeada; conflito real → recusa abaixo.
   if out=$(api -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=squash -f sha="$sha" -f commit_title="$titulo (#$n)" 2>&1); then
+    # CEO 03/12: registra a publicação na hora (sha do merge; sem ele, o head conferido). Falha só loga.
+    msha=$(jq -r '.sha // empty' <<< "$out" 2> /dev/null || true)
+    registrar_publicada "$n" "${msha:-$sha}" "$titulo" "$via" || true
     if [ "$com_migration" = 1 ]; then
       # migration: publica e abre/segue o LOTE de migrations independentes (até LOTE_MIG_MAX); fechado o lote, ENCERRA a rodada
       # (a próxima migration espera o deploy + @pos-migration do lote)

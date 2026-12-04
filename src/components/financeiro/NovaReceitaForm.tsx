@@ -12,6 +12,7 @@ import Modal from '@/components/ui/Modal'
 import ClienteForm, { type ClienteFormInitial } from '@/components/clientes/ClienteForm'
 import { PSGC_COLORS } from '@/lib/psgc-tokens'
 import { parcelasCartao } from '@/lib/financeiro/cartaoParcelas'
+import { validarAnoCompetencia } from '@/lib/financeiro/competencia'
 // RD-41 · padrão único de "erro de salvamento" (piloto)
 import FeedbackSalvar from '@/components/ui/feedback/FeedbackSalvar'
 import { Campo } from '@/components/ui/feedback/Campo'
@@ -46,13 +47,26 @@ type ContaBancaria = {
 }
 
 type CentroCusto = { id: string; nome: string }
+// Linha de negócio (business_lines) — o Resultado por negócio (fn_ge_resultado_por_negocio_calc) casa a
+// receita à linha por NOME (lower(trim(business_lines.name)) = lower(trim(erp_receber.linha_negocio))), por isso
+// a coluna guarda o NOME da linha, não o id.
+type LinhaNegocio = { id: string; name: string }
 
 interface NovaReceitaFormProps {
   companyId: string
-  onSucesso?: (receitaId: string) => void
+  // #nfse · 2º parâmetro (aditivo) = TODAS as parcelas criadas; o vínculo da NFS-e precisa de todas (soma = líquido).
+  // Os chamadores antigos (OS, boleto) ignoram o 2º arg.
+  onSucesso?: (receitaId: string, todosIds?: string[]) => void
   onCancelar?: () => void
   // Pré-preenchimento (ex.: "Gerar financeiro" a partir da OS, chamado #20 §2.4). Opcional.
-  initial?: { clienteId?: string; clienteNome?: string; valor?: string; descricao?: string }
+  // #nfse · "Gerar financeiro" a partir da NFS-e (igual à OS): além de cliente/valor/descrição, a nota prefixa o
+  // nº do documento, categoria, competência, mostra o quadro bruto/retenções/líquido (cabecalho) e deixa o
+  // vencimento VAZIO e obrigatório (cada venda tem seu prazo). Tudo aditivo e livre para editar.
+  initial?: {
+    clienteId?: string; clienteNome?: string; valor?: string; descricao?: string
+    numeroDocumento?: string; categoriaCodigo?: string; dataCompetencia?: string; dataRecebimento?: string
+    cabecalho?: React.ReactNode; vencimentoHint?: string
+  }
   // #71 · id de erp_receber → a tela abre em modo EDIÇÃO (mesmos campos/listas da inclusão)
   editarId?: string
 }
@@ -78,6 +92,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [contas, setContas] = useState<ContaBancaria[]>([])
   const [centros, setCentros] = useState<CentroCusto[]>([])
+  const [linhasNegocio, setLinhasNegocio] = useState<LinhaNegocio[]>([])
 
   const [clienteId, setClienteId] = useState(initial?.clienteId ?? '')
   const [clienteNome, setClienteNome] = useState(initial?.clienteNome ?? '')
@@ -97,10 +112,11 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   }, [clientes, clienteBusca])
   const [descricao, setDescricao] = useState(initial?.descricao ?? '')
   const [valor, setValor] = useState(initial?.valor ?? '')
+  // #nfse: a nota manda o vencimento VAZIO (''); sem initial, segue o padrão de hoje. ('' não é nullish → fica vazio.)
   const [dataRecebimento, setDataRecebimento] = useState(
-    new Date().toISOString().split('T')[0],
+    initial?.dataRecebimento ?? new Date().toISOString().split('T')[0],
   )
-  const [dataCompetencia, setDataCompetencia] = useState('')
+  const [dataCompetencia, setDataCompetencia] = useState(initial?.dataCompetencia ?? '')
   const [parcelas, setParcelas] = useState(1)
   const [intervaloDias, setIntervaloDias] = useState(30)
   // Dia fixo de vencimento (1–31) · só faz sentido mensal/bimestral. Vazio = comportamento antigo.
@@ -109,13 +125,15 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   // (total/N, última absorve resto) ou valor de CADA parcela (valor×N). Editável.
   const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
   const [parcelasEdit, setParcelasEdit] = useState<{ vencimento: string; valor: number }[]>([])
-  const [categoriaCodigo, setCategoriaCodigo] = useState('')
-  const [numeroDocumento, setNumeroDocumento] = useState('')
+  const [categoriaCodigo, setCategoriaCodigo] = useState(initial?.categoriaCodigo ?? '')
+  const [numeroDocumento, setNumeroDocumento] = useState(initial?.numeroDocumento ?? '')
   const [formaRecebimento, setFormaRecebimento] = useState('pix')
   const [tipoChavePix, setTipoChavePix] = useState('cpf_cnpj')
   const [chavePix, setChavePix] = useState('')
   const [contaBancaria, setContaBancaria] = useState('') // agora guarda o ID da conta (erp_banco_contas.id)
   const [centroCustoId, setCentroCustoId] = useState('')
+  // Nome da linha de negócio (business_lines.name) — opcional; é o que segmenta a receita no Resultado por negócio.
+  const [linhaNegocio, setLinhaNegocio] = useState('')
   const [observacao, setObservacao] = useState('')
   // #71 · só na edição (ajustes do título): juros / multa / desconto
   const [juros, setJuros] = useState('')
@@ -123,6 +141,9 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   const [desconto, setDesconto] = useState('')
   const [jaRecebido, setJaRecebido] = useState(false)
   const [dataPagamento, setDataPagamento] = useState(new Date().toISOString().split('T')[0])
+  // TELA 355: dropdown "Salvar / Salvar e lançar nova / Salvar e duplicar" (criar como cópia).
+  const [salvarMenu, setSalvarMenu] = useState(false)
+  const [dupModo, setDupModo] = useState<'fechar' | 'nova' | 'duplicar'>('fechar')
 
   // CART-1 · cartão: adquirente + bandeira + modalidade → líquido/data_repasse via fn_cartao_calcular (RD-26).
   const ehCartao = formaRecebimento === 'cartao_credito' || formaRecebimento === 'cartao_debito'
@@ -242,7 +263,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     if (!companyId) return
     let alive = true
     ;(async () => {
-      const [cli, cats, bcs, ccs] = await Promise.all([
+      const [cli, cats, bcs, ccs, bls] = await Promise.all([
         supabase
           .from('erp_clientes')
           .select('id, nome_fantasia, razao_social, cpf_cnpj, cidade, uf')
@@ -268,12 +289,19 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
           .eq('company_id', companyId)
           .eq('ativo', true)
           .order('nome'),
+        supabase
+          .from('business_lines')
+          .select('id, name')
+          .eq('company_id', companyId)
+          .eq('is_active', true)
+          .order('ln_number'),
       ])
       if (!alive) return
       setClientes((cli.data as Cliente[] | null) ?? [])
       setCategorias((cats.data as Categoria[] | null) ?? [])
       setContas((bcs.data as ContaBancaria[] | null) ?? [])
       setCentros((ccs.data as CentroCusto[] | null) ?? [])
+      setLinhasNegocio((bls.data as LinhaNegocio[] | null) ?? [])
     })()
     return () => {
       alive = false
@@ -352,7 +380,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     categoriaCodigo: String(l.categoria ?? ''), numeroDocumento: String(l.numero_documento ?? ''),
     formaRecebimento: String(l.forma_pagamento ?? ''), tipoChavePix: String(l.tipo_chave_pix ?? 'cpf_cnpj'),
     chavePix: String(l.chave_pix ?? ''), contaBancaria: String(l.conta_bancaria_id ?? ''),
-    centroCustoId: String(l.centro_custo_id ?? ''), observacao: String(l.observacoes ?? ''),
+    centroCustoId: String(l.centro_custo_id ?? ''), linhaNegocio: String(l.linha_negocio ?? ''), observacao: String(l.observacoes ?? ''),
     juros: l.juros == null ? '' : String(l.juros), multa: l.multa == null ? '' : String(l.multa),
     desconto: l.desconto == null ? '' : String(l.desconto),
   })
@@ -368,6 +396,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       numero_documento: v.numeroDocumento || null, forma_pagamento: v.formaRecebimento || null,
       tipo_chave_pix: pix ? v.tipoChavePix : null, chave_pix: pix ? normalizarChavePix(v.tipoChavePix, v.chavePix) : null,
       conta_bancaria_id: v.contaBancaria || null, centro_custo_id: v.centroCustoId || null,
+      linha_negocio: v.linhaNegocio || null,
       observacoes: v.observacao || null,
       juros: v.juros || null, multa: v.multa || null, desconto: v.desconto || null,
     }
@@ -380,7 +409,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     setClienteId(v.clienteId); setClienteNome(v.clienteNome); setDescricao(v.descricao); setValor(v.valor)
     setDataRecebimento(v.dataRecebimento); setDataCompetencia(v.dataCompetencia); setCategoriaCodigo(v.categoriaCodigo)
     setNumeroDocumento(v.numeroDocumento); setFormaRecebimento(v.formaRecebimento); setTipoChavePix(v.tipoChavePix)
-    setChavePix(v.chavePix); setContaBancaria(v.contaBancaria); setCentroCustoId(v.centroCustoId); setObservacao(v.observacao)
+    setChavePix(v.chavePix); setContaBancaria(v.contaBancaria); setCentroCustoId(v.centroCustoId); setLinhaNegocio(v.linhaNegocio); setObservacao(v.observacao)
     setJuros(v.juros); setMulta(v.multa); setDesconto(v.desconto)
   }, [ed.linha])
 
@@ -391,6 +420,8 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     setToast(null); limparFeedback()
     if (!valor || parseFloat(valor) <= 0) { setErroCampo('valor'); setFeedback({ tipo: 'erro', texto: 'Faltou preencher: Valor' }); return }
     if (!dataRecebimento) { setErroCampo('dataRecebimento'); setFeedback({ tipo: 'erro', texto: 'Faltou preencher: Quando entra na conta' }); return }
+    const eComp = validarAnoCompetencia(dataCompetencia)
+    if (eComp) { setErroCampo('dataCompetencia'); setFeedback({ tipo: 'erro', texto: eComp }); return }
     if (ehPix(formaRecebimento) && chavePix.trim()) {
       const eChave = validarChavePix(tipoChavePix, chavePix)
       if (eChave) { setErroCampo('chavePix'); setFeedback({ tipo: 'erro', texto: `Chave PIX: ${eChave}` }); return }
@@ -399,7 +430,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     const atual: ValoresReceita = {
       clienteId, clienteNome, descricao: descricao.trim() || `${clienteNome || 'Receita'}${compRef ? ' · ' + compRef : ''}`,
       valor, dataRecebimento, dataCompetencia, categoriaCodigo, numeroDocumento, formaRecebimento, tipoChavePix, chavePix,
-      contaBancaria, centroCustoId, observacao, juros, multa, desconto,
+      contaBancaria, centroCustoId, linhaNegocio, observacao, juros, multa, desconto,
     }
     const base = valoresDaLinha(ed.linha)
     const nomeBase = String(ed.linha.conta_bancaria ?? '') || null
@@ -425,6 +456,8 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     if (!valor || parseFloat(valor) <= 0) return { campo: 'valor', banner: 'Faltou preencher: Valor' }
     if (!dataRecebimento) return { campo: 'dataRecebimento', banner: 'Faltou preencher: Quando entra na conta' }
     if (parcelas < 1 || parcelas > 60) return { campo: 'parcelas', banner: 'Parcelas devem ficar entre 1 e 60' }
+    const eComp = validarAnoCompetencia(dataCompetencia)
+    if (eComp) return { campo: 'dataCompetencia', banner: eComp }
     // #3740 · venda no cartão (fora da conciliação) exige maquininha, bandeira e modalidade; débito é sempre 1x.
     if (vendaCartao) {
       if (!adquirenteId || !bandeira || !modalidadeCartao) return { campo: 'cartao', banner: 'Faltou preencher: maquininha, bandeira e modalidade do cartão' }
@@ -435,7 +468,12 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
     return null
   }
 
-  async function salvar(forcar = false) {
+  // TELA 355 (CEO 21/11): "criar como cópia" — 'nova' salva e limpa pra lançar outra; 'duplicar' salva e
+  // MANTÉM os valores pra lançar uma parecida; 'fechar' = comportamento padrão (navega/onSucesso). Paridade
+  // com a Nova Despesa, que já tinha o dropdown.
+  async function salvar(modo: 'fechar' | 'nova' | 'duplicar' = 'fechar', forcar = false) {
+    setSalvarMenu(false)
+    setDupModo(modo)
     setToast(null)
     limparFeedback()
     const faltou = validarCampos()
@@ -524,6 +562,8 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       if (dataCompFinal) patch.data_competencia = dataCompFinal
       if (contaBancaria) patch.conta_bancaria_id = contaBancaria
       if (centroCustoId) patch.centro_custo_id = centroCustoId
+      // Linha de negócio (opcional): guarda o NOME (o Resultado por negócio casa receita↔linha pelo nome).
+      if (linhaNegocio) patch.linha_negocio = linhaNegocio
       // PIX: grava tipo+chave (normalizada); outras formas limpam o lixo.
       const pixR = ehPix(formaRecebimento) && chavePix.trim()
       patch.tipo_chave_pix = pixR ? tipoChavePix : null
@@ -540,7 +580,16 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
         // valor_taxa/valor_liquido são do TOTAL — só gravo quando é 1 recebível (evita total em cada parcela).
         if (parcelas === 1) { patch.valor_taxa = cartaoCalc.valor_taxa; patch.valor_liquido = cartaoCalc.valor_liquido }
       }
-      if (Object.keys(patch).length) await supabase.from('erp_receber').update(patch).in('id', ids)
+      // RD-98 pilar 3: o que se salva FICA salvo. Confere o retorno e avisa em vez de sucesso falso
+      // (competência/conta/centro/PIX/cartão não podem sumir em silêncio por RLS ou erro de write).
+      if (Object.keys(patch).length) {
+        const { error: ePatch } = await supabase.from('erp_receber').update(patch).in('id', ids)
+        if (ePatch) {
+          setLoading(false)
+          setFeedback({ tipo: 'erro', texto: 'A receita foi criada, mas alguns dados (competência, conta, centro de custo ou PIX) não foram gravados. Abra o título e complete os campos.' })
+          return
+        }
+      }
     }
 
     // #3740 · venda no cartão: quita o cliente e gera um título da operadora por parcela (bruto, taxa,
@@ -606,12 +655,31 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       router.push('/dashboard/financeiro/conciliacao/inbox')
       return
     }
+    // "criar como cópia": NÃO navega — fica no form (igual à Nova Despesa).
+    if (modo === 'nova') {
+      limparReceita()
+      setToast(`${msg} · form limpo pra lançar outra`)
+      return
+    }
+    if (modo === 'duplicar') {
+      setToast(`${msg} · valores mantidos, ajuste e salve outra`)
+      return
+    }
     if (primeiroId && onSucesso) {
-      onSucesso(primeiroId)
+      onSucesso(primeiroId, ids)
     } else {
       setToast(msg)
       router.push('/dashboard/financeiro/receber?area=gestao_empresarial')
     }
+  }
+
+  // "Salvar e lançar nova": limpa os campos do lançamento (mantém listas carregadas). Paridade com a Nova Despesa.
+  function limparReceita() {
+    setClienteId(''); setClienteNome(''); setClienteBusca(''); setDescricao(''); setValor('')
+    setDataRecebimento(new Date().toISOString().split('T')[0]); setDataCompetencia('')
+    setParcelas(1); setIntervaloDias(30); setDiaFixo(''); setCategoriaCodigo(''); setNumeroDocumento('')
+    setCentroCustoId(''); setLinhaNegocio(''); setObservacao(''); setJaRecebido(false); setContaBancaria('')
+    setDupWarn(false)
   }
 
   // #72 · fecha o passo de boleto — segue o mesmo destino do salvar normal.
@@ -625,9 +693,9 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   // #72 · passo pós-criação: emitir o(s) boleto(s) da receita recém-criada, aqui mesmo.
   if (boletos) {
     return (
-      <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+      <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '32px 28px' }}>
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#3D2314' }}>Receita criada ✓</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)' }}>Receita criada ✓</div>
           <GerarBoletosReceita companyId={companyId} ids={boletos.ids} onConcluir={concluirBoleto} />
         </div>
       </div>
@@ -635,7 +703,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
   }
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '32px 28px' }}>
       <div style={{ marginBottom: 24 }}>
         <div
           style={{
@@ -648,11 +716,14 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
         >
           Financeiro · Receitas a receber
         </div>
-        <h1 style={{ fontSize: 24, color: '#3D2314', margin: 0, fontWeight: 500 }}>{editando ? 'Editar receita' : 'Nova receita'}</h1>
+        <h1 style={{ fontSize: 24, color: 'var(--ps-estrutura,#3D2314)', margin: 0, fontWeight: 500 }}>{editando ? 'Editar receita' : 'Nova receita'}</h1>
         <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4 }}>
           {editando ? 'Mesma tela da inclusão · as alterações ficam no histórico do lançamento' : 'Cadastre uma entrada nova · venda · serviço · mensalidade'}
         </div>
       </div>
+
+      {/* #nfse · quadro fixo da nota (bruto/retenções/líquido + "voltar à nota"); outros fluxos não mandam nada. */}
+      {initial?.cabecalho ? <div style={{ maxWidth: 720, marginBottom: 18 }}>{initial.cabecalho}</div> : null}
 
       {editando && (ed.carregando || ed.erroCarga) ? (
         <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: '24px 28px', maxWidth: 720, fontSize: 13, color: ed.erroCarga ? PSGC_COLORS.alta : 'rgba(61,35,20,0.65)' }}>
@@ -708,15 +779,16 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               disabled={editando && ed.baixado}
               style={{ ...inputStyle, ...estiloBordaInput(erroCampo === 'dataRecebimento' ? 'x' : null), ...(editando && ed.baixado ? travadoStyle : {}) }}
             />
+            {initial?.vencimentoHint ? <small style={helperStyle}>{initial.vencimentoHint}</small> : null}
           </Campo>
 
-          <Campo ajuda="financeiro.receita.competencia" ajudaRota={ROTA_AJUDA} label="Data de competência (opcional)">
+          <Campo ajuda="financeiro.receita.competencia" ajudaRota={ROTA_AJUDA} label="Data de competência (opcional)" erro={erroCampo === 'dataCompetencia' ? 'Confira o ano da competência' : null}>
             <input
               type="date"
               value={dataCompetencia}
-              onChange={(e) => setDataCompetencia(e.target.value)}
+              onChange={(e) => { setDataCompetencia(e.target.value); if (erroCampo === 'dataCompetencia') limparFeedback() }}
               placeholder={dataRecebimento}
-              style={inputStyle}
+              style={{ ...inputStyle, ...estiloBordaInput(erroCampo === 'dataCompetencia' ? 'x' : null) }}
             />
             <small style={helperStyle}>
               Mês contábil ao qual essa receita pertence. Default = data de recebimento.
@@ -747,7 +819,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                       <div key={c.id}
                         onMouseDown={() => { setClienteId(c.id); setClienteNome(exibirNomeCliente(c)); setClienteBusca(''); setClienteAberto(false) }}
                         style={{ padding: '7px 10px', cursor: 'pointer', borderTop: '1px solid #F0ECE3' }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314' }}>{exibirNomeCliente(c)}</div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>{exibirNomeCliente(c)}</div>
                         <div style={{ fontSize: 11, color: '#6B5D4F' }}>{[c.cpf_cnpj || 'sem CNPJ', cidadeUf(c) || 'sem cidade'].join(' · ')}</div>
                       </div>
                     ))}
@@ -842,11 +914,11 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
           {parcelas >= 2 && !vendaCartao && (
             <div style={{ gridColumn: '1 / -1' }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', fontWeight: 500 }}>O valor informado é:</span>
+                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', fontWeight: 500 }}>O valor informado é: <AjudaCampo chave="financeiro.receita.modo_valor" rota={ROTA_AJUDA} /></span>
                 <div style={{ display: 'inline-flex', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, overflow: 'hidden' }}>
                   {([['total', 'Total da conta'], ['parcela', 'Valor de cada parcela']] as const).map(([m, rot]) => (
                     <button key={m} type="button" onClick={() => setModoValor(m)}
-                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? '#3D2314' : 'transparent', color: modoValor === m ? '#FAF7F2' : '#3D2314' }}>
+                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? 'var(--ps-estrutura,#3D2314)' : 'transparent', color: modoValor === m ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)' }}>
                       {rot}
                     </button>
                   ))}
@@ -870,7 +942,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                     </div>
                   </div>
                 ))}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: '#FAF7F2' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: 'var(--ps-fundo,#FAF7F2)' }}>
                   <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>Soma das parcelas</span>
                   <b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{brl(somaParcelas)}</b>
                 </div>
@@ -879,6 +951,11 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               {modoValor === 'total' && Math.abs(somaParcelas - (parseFloat(valor) || 0)) > 0.01 && (
                 <div style={{ marginTop: 8, background: PSGC_COLORS.amareloSoft, border: `1px solid ${PSGC_COLORS.dourado}`, borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#854F0B' }}>
                   A soma das parcelas difere do total informado ({brl(parseFloat(valor) || 0)}) — variação permitida.
+                </div>
+              )}
+              {parcelasEdit.some((p) => !(Number(p.valor) > 0)) && (
+                <div style={{ marginTop: 8, background: PSGC_COLORS.amareloSoft, border: `1px solid ${PSGC_COLORS.dourado}`, borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#854F0B' }}>
+                  Há parcela com valor vazio ou zerado — confira o valor de cada parcela antes de salvar.
                 </div>
               )}
               <small style={helperStyle}>Ajuste vencimento e valor de cada parcela livremente (permite parcelas de valor/data variável).</small>
@@ -938,7 +1015,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
 
               {cartaoCalc?.ok && (
                 <div style={{ gridColumn: '1 / -1', background: PSGC_COLORS.amareloSoft, border: `1px solid ${PSGC_COLORS.dourado}`, borderRadius: 10, padding: '12px 14px' }}>
-                  <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600 }}>
+                  <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600 }}>
                     Taxa {Number(cartaoCalc.taxa_percentual).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}% · Você recebe <b>{brl(cartaoCalc.valor_liquido)}</b>
                     {' '}<span style={{ color: 'rgba(61,35,20,0.6)', fontWeight: 400 }}>(bruto {brl(parseFloat(valor) || 0)})</span>
                   </div>
@@ -947,7 +1024,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                     {parcelas > 1 && !vendaCartao ? ` · por parcela: ${brl((cartaoCalc.valor_liquido || 0) / parcelas)} líquido` : ''}
                   </div>
                   {vendaCartao && parcelas > 1 && (
-                    <div style={{ marginTop: 8, display: 'grid', gap: 2, fontSize: 12.5, color: '#3D2314', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ marginTop: 8, display: 'grid', gap: 2, fontSize: 12.5, color: 'var(--ps-estrutura,#3D2314)', fontVariantNumeric: 'tabular-nums' }}>
                       {parcelasCartao(parseFloat(valor) || 0, parcelas, Number(cartaoCalc.taxa_percentual), cartaoCalc.prazo_repasse_dias, dataRecebimento).map((pc) => (
                         <div key={pc.i}>
                           {pc.i}/{parcelas} · cai em <b>{pc.repasse.split('-').reverse().join('/')}</b> · bruto {brl(pc.bruto)} − taxa {brl(pc.taxa)} = <b>{brl(pc.liquido)}</b>
@@ -1010,6 +1087,26 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
             )}
           </Campo>
 
+          <Campo ajuda="financeiro.receita.linha_negocio" ajudaRota={ROTA_AJUDA} label="Linha de negócio (opcional)">
+            <select
+              value={linhaNegocio}
+              onChange={(e) => setLinhaNegocio(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">— sem linha de negócio —</option>
+              {linhasNegocio.map((l) => (
+                <option key={l.id} value={l.name}>{l.name}</option>
+              ))}
+            </select>
+            {linhasNegocio.length === 0 ? (
+              <small style={{ ...helperStyle, color: '#854F0B' }}>
+                Nenhuma linha de negócio · <a href="/dashboard/gestao-empresarial/resultado-por-negocio" style={{ color: PSGC_COLORS.dourado }}>cadastrar</a>
+              </small>
+            ) : (
+              <small style={helperStyle}>Separa a receita por negócio no Resultado por negócio e no DRE por linha.</small>
+            )}
+          </Campo>
+
           <Campo ajuda="financeiro.receita.documento" ajudaRota={ROTA_AJUDA} label="Número do documento (opcional)">
             <input
               value={numeroDocumento}
@@ -1051,13 +1148,13 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                 {podeParcelarEdicao(ed.linha) && (
                   <div data-testid="edicao-parcelar" style={{ marginTop: 8, fontSize: 12, color: 'rgba(61,35,20,0.7)' }}>
                     Precisa dividir em parcelas ou mudar a forma (ex.: era PIX à vista e virou 2 boletos)?{' '}
-                    <a href={urlParcelarEdicao(ed.linha)} style={{ color: '#C8941A', fontWeight: 700 }}>Parcelar / mudar a forma de recebimento →</a>
+                    <a href={urlParcelarEdicao(ed.linha)} style={{ color: 'var(--ps-destaque,#C8941A)', fontWeight: 700 }}>Parcelar / mudar a forma de recebimento →</a>
                     <div style={{ marginTop: 2 }}>Abre o Acerto já com este título marcado: ele vira as novas parcelas e fica registrado como renegociado (dá para desfazer).</div>
                   </div>
                 )}
               </>
             ) : vendaCartao ? (
-              <div style={{ background: PSGC_COLORS.amareloSoft, color: '#3D2314', padding: '10px 12px', borderRadius: 8, fontSize: 12, border: `0.5px solid ${PSGC_COLORS.dourado}` }}>
+              <div style={{ background: PSGC_COLORS.amareloSoft, color: 'var(--ps-estrutura,#3D2314)', padding: '10px 12px', borderRadius: 8, fontSize: 12, border: `0.5px solid ${PSGC_COLORS.dourado}` }}>
                 Venda no cartão: o cliente já pagou. O dinheiro entra na conta no dia de cada repasse da operadora.
               </div>
             ) : origemConciliacao ? (
@@ -1067,7 +1164,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
                 pelo sistema (não precisa marcar &quot;já recebi&quot;).
               </div>
             ) : (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#3D2314', cursor: 'pointer', fontWeight: 600 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer', fontWeight: 600 }}>
                 <input
                   type="checkbox"
                   checked={jaRecebido}
@@ -1117,7 +1214,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
             disabled={loading}
             style={{
               background: 'transparent',
-              color: '#3D2314',
+              color: 'var(--ps-estrutura,#3D2314)',
               border: '0.5px solid rgba(61,35,20,0.25)',
               padding: '10px 20px',
               borderRadius: 6,
@@ -1127,13 +1224,14 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
           >
             Cancelar
           </button>
+          {editando ? (
           <button
-            data-testid={editando ? 'salvar-edicao' : undefined}
-            onClick={() => (editando ? void salvarEdicao() : salvar())}
-            disabled={loading || salvandoEdicao || (editando && !ed.linha)}
+            data-testid="salvar-edicao"
+            onClick={() => void salvarEdicao()}
+            disabled={loading || salvandoEdicao || !ed.linha}
             style={{
               background: PSGC_COLORS.dourado,
-              color: '#3D2314',
+              color: 'var(--ps-estrutura,#3D2314)',
               border: 'none',
               padding: '10px 28px',
               borderRadius: 6,
@@ -1143,8 +1241,48 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
               opacity: (loading || salvandoEdicao) ? 0.6 : 1,
             }}
           >
-            {(loading || salvandoEdicao) ? 'Salvando...' : editando ? 'Salvar alterações' : 'Salvar receita'}
+            {(loading || salvandoEdicao) ? 'Salvando...' : 'Salvar alterações'}
           </button>
+          ) : (
+          /* TELA 355: dropdown Salvar (Salvar / Salvar e lançar nova / Salvar e duplicar) — criar como cópia */
+          <div style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              data-testid="salvar-receita"
+              onClick={() => void salvar('fechar')}
+              disabled={loading}
+              style={{
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
+                padding: '10px 20px', borderRadius: '6px 0 0 6px', fontSize: 13, fontWeight: 500,
+                cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
+              }}
+            >
+              {loading ? 'Salvando...' : 'Salvar receita'}
+            </button>
+            <button
+              type="button"
+              aria-label="Mais opções de salvar"
+              data-testid="salvar-receita-opcoes"
+              onClick={() => setSalvarMenu((v) => !v)}
+              disabled={loading}
+              style={{
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
+                borderLeft: '1px solid rgba(61,35,20,0.25)', padding: '10px 12px',
+                borderRadius: '0 6px 6px 0', fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
+              }}
+            >
+              ▾
+            </button>
+            <span style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 6 }}>
+              <AjudaCampo chave="financeiro.receita.salvar_opcoes" rota={ROTA_AJUDA} />
+            </span>
+            {salvarMenu && !loading && (
+              <div style={{ position: 'absolute', bottom: '100%', right: 0, marginBottom: 6, background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.15)', borderRadius: 8, boxShadow: '0 8px 24px rgba(61,35,20,0.15)', zIndex: 20, minWidth: 200, overflow: 'hidden' }}>
+                <button type="button" data-testid="salvar-receita-nova" onClick={() => void salvar('nova')} style={menuItemStyleReceita}>Salvar e lançar nova</button>
+                <button type="button" data-testid="salvar-receita-duplicar" onClick={() => void salvar('duplicar')} style={{ ...menuItemStyleReceita, borderTop: '0.5px solid rgba(61,35,20,0.1)' }}>Salvar e duplicar (cópia)</button>
+              </div>
+            )}
+          </div>
+          )}
         </div>
       </div>
       )}
@@ -1162,13 +1300,13 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
       {dupWarn && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 20, maxWidth: 440, width: '100%', border: '1px solid #E7DED3' }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#3D2314', marginBottom: 8 }}>Título parecido já existe</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 8 }}>Título parecido já existe</div>
             <div style={{ fontSize: 13, color: '#6b5444', lineHeight: 1.5, marginBottom: 16 }}>
-              Já existe um título igual: <strong style={{ color: '#3D2314' }}>{descricao.trim() || '—'}</strong> · R$ {parseFloat(valor || '0').toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc {dataRecebimento ? dataRecebimento.split('-').reverse().join('/') : '—'}. Isso costuma ser duplicidade. Deseja criar mesmo assim?
+              Já existe um título igual: <strong style={{ color: 'var(--ps-estrutura,#3D2314)' }}>{descricao.trim() || '—'}</strong> · R$ {parseFloat(valor || '0').toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc {dataRecebimento ? dataRecebimento.split('-').reverse().join('/') : '—'}. Isso costuma ser duplicidade. Deseja criar mesmo assim?
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: '#3D2314', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={() => salvar(true)} disabled={loading} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: PSGC_COLORS.dourado, color: '#fff', fontWeight: 600, fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1 }}>Criar mesmo assim</button>
+              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: 'var(--ps-estrutura,#3D2314)', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => salvar(dupModo, true)} disabled={loading} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: PSGC_COLORS.dourado, color: '#fff', fontWeight: 600, fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1 }}>Criar mesmo assim</button>
             </div>
           </div>
         </div>
@@ -1200,7 +1338,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
           onClick={() => setToast(null)}
           style={{
             position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)',
-            background: '#3D2314', color: '#FAF7F2', padding: '10px 18px', borderRadius: 8,
+            background: 'var(--ps-estrutura,#3D2314)', color: 'var(--ps-fundo,#FAF7F2)', padding: '10px 18px', borderRadius: 8,
             fontSize: 13, fontWeight: 500, zIndex: 1100, boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
             cursor: 'pointer', maxWidth: '90vw',
           }}
@@ -1214,7 +1352,7 @@ export default function NovaReceitaForm({ companyId, onSucesso, onCancelar, init
 
 const clienteBtnStyle: React.CSSProperties = {
   background: 'transparent',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   border: '0.5px solid rgba(61,35,20,0.25)',
   borderRadius: 6,
   padding: '0 12px',
@@ -1244,7 +1382,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 6,
   fontSize: 13,
   background: '#FFFFFF',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
 }
 
@@ -1278,6 +1416,11 @@ function vencDiaFixo(iso: string, i: number, passoMeses: number, dia: number): s
   return new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth(), d)).toISOString().slice(0, 10)
 }
 const cellHead: React.CSSProperties = { padding: '7px 10px', fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.6)' }
-const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: '#3D2314' }
-const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: '#3D2314', fontFamily: 'inherit', boxSizing: 'border-box' }
+const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }
+const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', fontFamily: 'inherit', boxSizing: 'border-box' }
+// TELA 355: item do dropdown "Salvar e ..." (criar como cópia).
+const menuItemStyleReceita: React.CSSProperties = {
+  display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none',
+  padding: '10px 14px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer',
+}
 

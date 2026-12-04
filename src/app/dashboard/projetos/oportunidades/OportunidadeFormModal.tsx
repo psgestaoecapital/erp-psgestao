@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import SeletorUsuario from '@/components/crm/SeletorUsuario'
 import AnexosCard, { type AnexosCardHandle } from '@/components/crm/AnexosCard'
 import { telefoneDoCliente, tituloOportunidade, erroOportunidade } from '@/lib/crm/oportunidadeCliente'
@@ -132,7 +134,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
   useEffect(() => {
     // Usuários via RPC SECURITY DEFINER (users tem RLS: join direto vem vazio p/ não-admin).
     supabase
-      .rpc('fn_usuarios_da_empresa', { p_company_id: companyId })
+      .rpc('fn_pessoas_do_cliente', { p_company_id: companyId })
       .then(({ data }) => {
         setUsers((data ?? []) as UserOpt[])
       })
@@ -193,7 +195,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
       .select('id, nome_fantasia, cpf_cnpj, telefone')
       .single()
     setNovoCliSaving(false)
-    if (error) { setErr(`Erro ao criar cliente: ${error.message}`); return }
+    if (error) { setErr(erroAmigavel(error, 'Não foi possível criar o cliente. Tente de novo.')); return }
     const d = data as { id: string; nome_fantasia: string | null; cpf_cnpj: string | null; telefone: string | null }
     escolherCliente({ id: d.id, nome: d.nome_fantasia ?? novoCliNome.trim(), cpf_cnpj: d.cpf_cnpj, telefone: d.telefone })
     setNovoCliOpen(false)
@@ -242,7 +244,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
       })
       .select('id')
       .single()
-    if (error) { setErr(`Erro ao cadastrar o cliente: ${error.message}`); return null }
+    if (error) { setErr(erroAmigavel(error, 'Não foi possível cadastrar o cliente. Tente de novo.')); return null }
     setTelCliOrig(telCli.trim())
     return (data as { id: string }).id
   }
@@ -253,7 +255,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
     if (form.etapa !== 'orcando') return undefined
     const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: id })
     const j = data as { ok?: boolean; erro?: string; mensagem?: string; numero?: string; ja_existia?: boolean } | null
-    if (error || !j?.ok) return `Orçamento não gerado: ${j?.mensagem ?? error?.message ?? j?.erro ?? 'falha'}`
+    if (error || !j?.ok) return j?.mensagem ?? erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.')
     return j.ja_existia ? undefined : `Orçamento ${j.numero} criado na lista de orçamentos.`
   }
 
@@ -261,6 +263,12 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
     const nomeCliente = cliSel?.nome ?? buscaCli
     const invalido = erroOportunidade(form.titulo, nomeCliente)
     if (invalido) { setErr(invalido); return }
+    // #9475 · ao marcar a proposta como enviada, o vendedor responsável é obrigatório —
+    // é quem conduz a negociação com o cliente a partir daí.
+    if (form.etapa === 'proposta_enviada' && !form.responsavel_id) {
+      setErr('Selecione o vendedor responsável antes de marcar a proposta como enviada — é ele quem conduz a negociação com o cliente.')
+      return
+    }
     setSaving(true)
     setErr(null)
     let clienteId = form.cliente_id
@@ -317,7 +325,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
     }
     if (isEdit && initial?.id) {
       const { error } = await supabase.from('erp_crm_oportunidade').update(payload).eq('id', initial.id)
-      if (error) { setSaving(false); setErr(error.message); return }
+      if (error) { setSaving(false); setErr(erroAmigavel(error, 'Não foi possível salvar a oportunidade. Tente de novo.')); return }
       const avisoOrc = await garantirOrcamento(initial.id)
       setSaving(false)
       onSaved(initial.id, avisoOrc)
@@ -327,7 +335,7 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
         .insert(payload)
         .select('id')
         .single()
-      if (error) { setSaving(false); setErr(error.message); return }
+      if (error) { setSaving(false); setErr(erroAmigavel(error, 'Não foi possível salvar a oportunidade. Tente de novo.')); return }
       const novoId = (data as { id: string }).id
       // #266 · anexos em espera (tmp/) passam a pertencer à oportunidade; um que falhe não perde a oportunidade
       if (anexosRef.current?.temPendentes()) {
@@ -512,16 +520,16 @@ export default function OportunidadeFormModal({ companyId, initial, onClose, onS
           </label>
           <label style={lbl}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Probabilidade (%) <AjudaCampo chave="projetos.oportunidade.form.probabilidade" rota="/dashboard/projetos/oportunidades" /></span>
-            <input
-              type="number" min={0} max={100}
-              value={form.probabilidade ?? ''}
-              onChange={(e) => setF('probabilidade', e.target.value === '' ? null : Number(e.target.value))}
+            <CampoDecimal
+              min={0} max={100}
+              value={form.probabilidade}
+              onChange={(n) => setF('probabilidade', n)}
               style={inp}
             />
           </label>
           <label style={lbl}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Responsável <AjudaCampo chave="projetos.oportunidade.form.responsavel" rota="/dashboard/projetos/oportunidades" /></span>
-            {/* FIX 3 · seletor de usuários do tenant (fn_usuarios_da_empresa). Grava responsavel_id +
+            {/* FIX 3 · seletor de pessoas do cliente (fn_pessoas_do_cliente — sem a equipe PS). Grava responsavel_id +
                 responsavel_nome (full_name). Sem mais prefixo de e-mail / responsavel_id nulo. */}
             <SeletorUsuario
               users={users}

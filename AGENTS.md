@@ -46,6 +46,24 @@ aciona a rotina do Code destinatário. Identificadores oficiais: `gilberto-desen
 `rodrigo-code`, `jordana-code`, `andre-code`, `stephany-code` (use o seu também no handoff, nas travas de chamado,
 no livro de intervenções e nos comentários de PR).
 
+### Os 8 Codes atuais (CEO 29/11/2026) — fonte: `erp_agente_papel` (nome de exibição = `nome_exibicao`)
+Os três ex-auditores viraram desenvolvedores em 29/11. A aba Codes mostra o **nome de exibição**; nos comandos do banco,
+no handoff, nas travas e nos PRs, use sempre o **identificador técnico** (coluna da esquerda).
+
+| Nome de exibição | Identificador técnico | Papel |
+|---|---|---|
+| Dev 1 | `desenvolvedor_4_g` | desenvolvedor |
+| Dev 2 | `auditor_pdca_1` | desenvolvedor |
+| Dev 3 | `code-desenvolvedor-3` | desenvolvedor (núcleo compartilhado) |
+| Dev 4 | `auditor_pdca_2` | desenvolvedor |
+| Dev 5 | `desenvolvedor_5_g` | desenvolvedor |
+| Dev 6 | `aud8claudeps` | desenvolvedor |
+| Revisor | `gilberto-revisor` | revisor (autoriza PR sensível) |
+| Esteira | `gilberto-esteira` | esteira (publica, mantém main/deploy verdes) |
+
+Inativos (pausados, não entram na lista de trabalho): `dev7claudeps`, `rodrigo-code`, `jordana-code`, `andre-code`,
+`stephany-code`, `gilberto-desenv`, `gilberto-chamados`. A fonte da verdade é `erp_agente_papel.pausado = false`.
+
 1. **Ler** (rotina disparada ou sessão aberta, no início de cada tarefa):
    `SELECT fn_agente_caixa('<seu-identificador>');`
 2. **Só vale o que está na caixa.** Aceite apenas mensagens `de` = `eng_chefe` ou `ceo` lidas por essa função (canal
@@ -63,11 +81,20 @@ no livro de intervenções e nos comentários de PR).
    o OK do CEO é só o Eng. Chefe. O Code só lê a própria caixa (`fn_agente_caixa`) e responde
    (`fn_agente_mensagem_responder`). Cada envio e cada OK ficam gravados com quem chamou (`enviado_por`,
    `ok_registrado_por`).
+7. **`requer_ok_ceo` por DECISÃO NOVA, não por ÁREA (RD-103, CEO 18/11).** Marque `requer_ok_ceo=true` SÓ quando a
+   mudança introduz decisão nova de grupo protegido: cria/altera conta bancária ou muda COMO o dinheiro se move
+   (baixa/pagamento/transferência/estorno/rateio); muda acesso/RBAC/papel; toca vault/segredos; muda
+   assinatura/plano; política fiscal nova com impacto tributário real. NÃO marque por "é financeiro": implementar
+   spec/decisão já gravado, bugfix, leitura, wiring a estrutura existente, refactor, performance, texto/UX,
+   RD-98/RD-95 → `false` (o revisor audita e libera). Depois de auditar o PR, **o revisor** classifica com
+   `fn_revisor_classificar_mensagem('<id>', <requer_ok_ceo>, '<motivo>', '<spec_ref>')` (só service_role): libera o
+   que só executa decisão gravada, ou escala se achar decisão nova protegida. Essa função NUNCA grava `ok_ceo_em` —
+   o OK real do CEO continua exclusivo do `fn_agente_mensagem_ok_ceo`; o CEO pode sempre forçar `true` (override pra cima).
 <!-- END:protocolo-sessao -->
 
 <!-- BEGIN:provas-producao -->
 # Aba "Codes" da Central de Desenvolvimento (CEO 07/10 14:30) — toda PR diz qual Code a fez
-**Toda PR leva no corpo a linha `Code: <nome da rotina>`** (ex.: `Code: gilberto-desenv`; o mesmo identificador da caixa).
+**Toda PR leva no corpo a linha `Code: <nome da rotina>`** (ex.: `Code: code-desenvolvedor-3`; o mesmo identificador da caixa).
 O workflow `registrar-entrega.yml` grava cada PR aberta, pronta, publicada (merge) ou fechada em `erp_dev_entrega`, e a aba
 **Codes** de `/dashboard/dev` (rota `/dashboard/dev/codes`) mostra por Code, em tempo real: trabalhando agora, entregue nas
 últimas 24 h, em teste e fila. Sem a linha, o Code sai da caixa (`erp_agente_mensagem.pr_numero`) ou fica "não identificado".
@@ -137,6 +164,9 @@ quebrou em 31/08–01/09/2026 (10 órfãos de SIC-F1/DEMO-F1/NF-e/estoque).
 3. **Nada é marcado como aplicado sem ter rodado de verdade.** Um ledger que mente sobre o
    que foi aplicado é pior que um desalinhado.
 
+**VIEW nova no `public` (Eng. Chefe 03/12, main vermelha 14:51):** o Supabase dá a `anon`/`authenticated` todos os privilégios por padrão; toda
+`CREATE VIEW` no `public` vem com `REVOKE ALL … FROM anon, PUBLIC; REVOKE ALL … FROM authenticated; GRANT SELECT … TO authenticated`.
+
 ## Aceitação que depende de migration → tag `@pos-migration` (CEO 26/09)
 
 Banco de testes (CEO 06/10 17:38): o `montar-banco-testes` copia da produção só os DADOS das tabelas globais da
@@ -186,6 +216,18 @@ Responder chamado exige usuário logado (`auth.uid()`), e a rotina/Code é conex
    e o aviso por e-mail sai pelo mesmo caminho da aprovação normal.
 3. Sem OK do CEO na caixa: não responda o chamado; registre `recusada` com o motivo.
 
+# Aprovação pelos SÓCIOS (CEO 06/11/2026) — "nada deve ficar parado; deve fluir com OK de qualquer um de nós"
+Gilberto (CEO), Rodrigo e Jordana aprovam **igual** — qualquer PR da bandeja (inclusive de outros Codes) e qualquer OK de núcleo.
+- **PR na "BANDEJA DO CEO"** do revisor: qualquer sócio aprova/recusa no ERP (aba Codes › **Aprovações dos sócios**,
+  `fn_pr_bandeja_aprovar`, logado, justificativa obrigatória, presa ao patch-id da bandeja). O workflow `bandeja-socios.yml`
+  (a cada 15 min) entrega no GitHub: comentário `OK DE SÓCIO #N — <nome>` + etiqueta **`ceo-aprovado`**. Para o revisor e a
+  fila, `ceo-aprovado` posta assim vale **exatamente** como a do CEO.
+- **OK de núcleo da caixa** (`requer_ok_ceo`): além do Eng. Chefe (`fn_agente_mensagem_ok_ceo`), qualquer sócio logado dá o OK
+  (`fn_aprovador_ok_mensagem`, `ok_ceo_origem = 'OK de <nome> no ERP'`); o Code trata igual (`pode_executar`).
+- **Chamados:** Rodrigo e Jordana têm escopo (`erp_agente_escopo`); a resposta ao cliente do chamado deles sai com o OK do
+  próprio sócio no chamado (`fn_agente_ok_socio`).
+- Aprovadores em `erp_aprovador_pr` (só por migration). Gate: `scripts/gates/check-aprovacao-socios.ts`.
+
 # Merge pelo Code (RD-94, CEO 04/10) — o CEO não faz merge
 O Code PODE mergear uma PR com `gh pr merge` (nunca auto-merge) somente quando: (1) há na SUA caixa uma mensagem do
 `eng_chefe` com "MERGE AUTORIZADO #NNNN" para essa PR; (2) a PR está Ready, atualizada com a main, com todos os checks e
@@ -207,11 +249,14 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   **LOTE (CEO 09/10):** numa mesma rodada a fila publica **VÁRIAS PRs SEM migration** (até o teto `LOTE_MAX`, padrão 6).
   **LOTE DE MIGRATIONS (CEO 16/10, tetos revistos 23/10):** numa rodada a fila publica migrations **INDEPENDENTES** entre si
   (`scripts/merge/migrations-independentes.ts`; qualquer dúvida → 1), com DOIS tetos — **`LOTE_MIG_MAX` (padrão 6)** para o
-  conjunto e **`LOTE_MIG_CRIT_MAX` (padrão 5 desde CEO 01/11; era 1)** só para as **CRÍTICAS** (etiqueta `revisao-eng-chefe`).
-  O `@pos-migration` da main roda uma vez para o lote; `LOTE_MIG_MAX=1` desliga (comportamento antigo, 1 migration/rodada).
-  **LOTE DE CRÍTICAS (CEO 01/11):** a fila crítica chegou a **44** com vazão de **2-3/h** (cada crítica saía sozinha e
-  esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`=5** migrations **CRÍTICAS** num **mesmo
-  `@pos`**, desde que INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
+  conjunto e **`LOTE_MIG_CRIT_MAX` (padrão 10 desde CEO 25/11 item B; era 5 desde CEO 01/11, era 1)** só para as **CRÍTICAS**
+  BATELÁVEIS (etiqueta `revisao-eng-chefe`). O `@pos-migration` da main roda uma vez para o lote; `LOTE_MIG_MAX=1` desliga
+  (comportamento antigo, 1 migration/rodada). O efetivo por rodada é `min(LOTE_MIG_CRIT_MAX, LOTE_MIG_MAX)` — o teto geral
+  `LOTE_MIG_MAX` (padrão 6) também limita; para chegar às 10 críticas, suba também o `LOTE_MIG_MAX`.
+  **LOTE DE CRÍTICAS (CEO 01/11; teto 5→10 em CEO 25/11 item B):** a fila crítica chegou a **44** com vazão de **2-3/h**
+  (cada crítica saía sozinha e esperava ~20 min de `@pos`). O CEO aprovou batelar até **`LOTE_MIG_CRIT_MAX`** migrations
+  **CRÍTICAS** num **mesmo `@pos`** (padrão subiu de 5 para **10**; pior caso da bissecção ~4 rodadas de `@pos`), desde que
+  INDEPENDENTES. **CARVE-OUT — publicam SOZINHAS (1 por `@pos`, "como hoje"):** migrations de **NR-36,
   fiscal, financeiro de cliente, RLS/permissão/LGPD** e **qualquer `conserto-main`**. O `conserto-main` é detectado pela
   etiqueta; o resto pelo classificador puro e testado `scripts/merge/critica-solo.ts` (viés de SEGURANÇA: migration
   ilegível/dúvida → SOLO). Prioridade segue valendo (`FILA_PRIORIDADE` / `MERGE AUTORIZADO` vão primeiro). No script:
@@ -219,6 +264,18 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   VERMELHA do guardião): reverte metade do lote, roda o `@pos`, repete até ISOLAR a PR culpada, reverte só ela (PR com
   `conserto-main`) e republica as inocentes. Gate: `scripts/gates/check-fila-lote-critico.ts` (teto 5, carve-out SOLO,
   encerra a rodada no SOLO e o caminho de falha). Nunca afrouxe o crítico para drenar.
+  **SÓ-DEMO deixa de publicar SOZINHA (CEO 21/11 20:18) — label `so-demo` + lote de críticas:** migration que SÓ mexe em
+  empresa DEMO (toda escrita guardada por `companies.is_demo = true` ou pelos ids `b0700000-…`) caía no CARVE-OUT acima e
+  publicava SOZINHA (1 por `@pos` de ~45 min), travando a fila (ex.: `#5747` limpeza da DEMO GE, `#5779` bot P&M atrás de
+  críticas reais). Agora a PR revisada com a label **`so-demo`** continua **crítica** (`n_critica=1`, espera o `@pos`) mas
+  **NÃO é SOLO** (`n_critica_solo=0`): entra no **LOTE DE CRÍTICAS**, nunca vira aditiva/via-rápida. **Quem põe a label é só
+  o `gilberto-revisor`**, e SÓ depois de PROVAR na revisão profunda que toda escrita é guardada por `is_demo` (ou pelos ids
+  da DEMO) e que NÃO há DDL de estrutura (tabela de domínio) nem categoria de risco máximo; o comentário `MERGE AUTORIZADO`
+  passa a dizer **"SÓ-DEMO comprovado"**. **Backstop de segurança na fila** (`scripts/merge/so-demo-batelavel.ts`, viés p/
+  SOLO — qualquer dúvida → SOLO): mesmo com a label, a crítica MANTÉM SOLO se o conteúdo toca risco máximo que `is_demo`
+  NÃO cobre (**fiscal/NR-36/RLS/permissão/LGPD/Wealth-CVM**) ou faz **DDL de estrutura** em objeto existente
+  (ALTER/DROP/TRUNCATE/RLS/`CREATE OR REPLACE VIEW`), ou é ilegível. `conserto-main` nunca é `so-demo` (fica SOLO pela
+  etiqueta). No script: `so-demo-batelavel.ts` dentro do bloco `n_critica_solo`. Gate: `scripts/gates/check-fila-lote-critico.ts`.
   **VIA EXPRESSA DO HUB (CEO 23/10 — "Hub inteiro no dev, sem parar; publicação direta e prioritária, sem trava nenhuma;
   reauditamos depois"):** PR com a label **`hub`** é tratada pela fila como **via rápida** (SEM revisor, mesmo com
   `revisao-eng-chefe`) e como **ADITIVA** (batela até `LOTE_MIG_MAX`, NÃO entra no teto `LOTE_MIG_CRIT_MAX`), e vai na
@@ -368,7 +425,8 @@ Gate: `scripts/gates/check-quarentena.ts`.
   CREATE OR REPLACE de view/função existente, RLS/policies/grants, funções de guarda, fiscal, financeiro de cliente, NR-36,
   LGPD/salários, Wealth/CVM, alterar ou apagar dado de cliente.
 - **Núcleo compartilhado** (financeiro, fiscal, cadastros, permissões/RLS, menu, segurança, `/_compartilhado`, qualquer função/tabela
-  usada por mais de uma vertical) só é alterado pela `gilberto-desenv`; os Codes de vertical abrem pedido no BOX e o Eng. Chefe repassa.
+  usada por mais de uma vertical) só é alterado pela `code-desenvolvedor-3` (dev do núcleo desde 07/11; a `gilberto-desenv` foi
+  excluída no incidente de créditos); os Codes de vertical abrem pedido no BOX e o Eng. Chefe repassa.
 
 # Chamado de agente de sócio (CEO 05/10) — o `gilberto-chamados` NÃO age nele
 Chamado **aberto pelo sócio** ou com o sócio como **responsável** (`sugestoes.responsavel_id`) pertence ao agente de sócio
@@ -402,6 +460,43 @@ Responda a cada rodada com ENTREGUE / EM TESTE / PRÓXIMO até zerar a lista.
 - **Checklist de revisão de PR de tela:** (1) todo campo/filtro/indicador/ação tem "?" com chave existente no banco; (2) tarefa principal
   em até 3 toques; (3) a tela aparece no menu do banco e em `system_screens` (entrega só conta se o usuário a enxerga); (4) nomes e
   fluxo próprios, nada decalcado de concorrente; (5) funciona no celular; (6) teste do caminho principal como usuário real.
+
+# Auditor PDCA — nota 95 = o usuário faz o trabalho SOZINHO (CEO 06/11, PERMANENTE)
+> **SUPERSEDIDA pela decisão do CEO de 29/11/2026:** os três ex-auditores viraram **DESENVOLVEDORES** e esta seção
+> **não vale mais para eles** — `auditor_pdca_1` = **Dev 2**, `auditor_pdca_2` = **Dev 4**, `aud8claudeps` = **Dev 6**.
+> Eles pegam só tarefa da própria caixa (de `eng_chefe` ou `ceo`): **não auditam, não dão nota e não abrem tarefa para
+> outro Code.** A **auditoria profunda (Gold/PDCA, nota, selo `auditada_ok`) passou a ser do Eng. Chefe.** O texto abaixo
+> fica só como histórico da doutrina de auditoria enquanto o Eng. Chefe não publica a versão nova.
+
+Origem: nas visitas aos clientes (Pdois no P&M; Tryo/FC no Hub) o sistema foi achado **confuso e pouco intuitivo**, e
+55 de 58 telas aprovadas tinham nota exatamente 95. A nota tinha virado "não achei gap técnico". A partir de agora ela
+mede **jornada de usuário real**. Vale para `auditor_pdca_1`, `auditor_pdca_2`, `aud8claudeps` e qualquer auditor novo,
+em toda vertical (Hub, P&M, Gestão Empresarial…), em toda rodada — não depende de aviso na caixa.
+- **Jornada ponta a ponta, não tela isolada:** audite o caminho do trabalho (ex.: oportunidade → orçamento → proposta →
+  contrato/obra → custos → medição → faturamento → resultado), na DEMO (RD-69/LGPD), contando toques e onde trava.
+- **Critérios a–h** (cada falha = gap CONCRETO em `bugs_detectados`, com rota e o que acontece):
+  a. a tarefa principal da tela sai em até 3 toques, sem ajuda externa;
+  b. o dado já informado CARREGA para a etapa seguinte (cliente, valor, itens) — redigitar é gap;
+  c. o que se salva FICA salvo e o status muda sozinho quando deve;
+  d. estado vazio diz o que fazer e tem o botão para fazer;
+  e. sem botões duplicados ou ambíguos; nomes na língua do cliente; erro em linguagem do usuário (nunca erro cru do banco);
+  f. listas só com o que é da empresa;
+  g. incluir, editar e excluir visíveis (RD-98);
+  h. requisito ESSENCIAL do `blueprint_tela_requisito` da rota ausente/parcial (cruze com `blueprint_tela_cobertura`) = gap.
+- **Nota 95 só se passa em a–h.** Se não passa, grave a nota REAL (pode cair) e retire o selo `auditada_ok`. Tela com
+  selo **não é pulada** quando a nota dela é anterior a 06/11/2026 — recontar primeiro as mais antigas.
+- **Chamados de cliente são evidência:** leia as `sugestoes` das empresas reais da vertical (últimos 45 dias) e reproduza
+  na DEMO; problema que o cliente relatou e a tela ainda tem = gap.
+- **Saída:** 1 linha em `erp_contexto_projeto` (categoria `descoberta`) por jornada (onde trava, quantos toques, o que
+  falta) + 1 tarefa por tela ao dev, consolidada nas existentes; atualize `blueprint_tela_cobertura` do que verificar.
+- **Divisão (CEO 07/11, substitui a de 06/11):** três papéis, nenhum se sobrepõe.
+  - `auditor_pdca_1` = **JORNADAS ponta a ponta** do Hub de Projetos + P&M.
+  - `auditor_pdca_2` = **JORNADAS ponta a ponta** da Gestão Empresarial (GE: primeiros passos, pagar/receber, banco,
+    compra→pagar, venda→receber, rateio→resultado→DRE→fluxo de caixa, fechamento).
+  - `aud8claudeps` = **AUDITORIA DE USABILIDADE VISUAL, tela a tela, de TODAS as verticais** (não só Hub/P&M, não só GE):
+    foto, celular, toques. É o **PORTÃO DO SELO** (`auditada_ok`): tela só ganha o selo quando passa em a–h.
+  Financeiro, fiscal, cadastros e permissões são NÚCLEO: quem audita só audita e manda a tarefa ao dev do núcleo. O
+  Eng. Chefe muda a divisão pela caixa.
 
 # RD-100 — nenhum nome de sistema de terceiros no produto (CEO 01/11, INEGOCIÁVEL) — vale para TODOS os Codes
 Nenhum nome de sistema de terceiros pode aparecer em NADA que o usuário veja: tela (strings de interface em `src/`),

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { authFetch } from '@/lib/authFetch';
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
 const GO="#C6973F",GOL="#E8C872",BG="#0C0C0A",BG2="#161614",BG3="#1E1E1B",
   G="#34D399",R="#F87171",Y="#FBBF24",B="#60A5FA",P="#A78BFA",
@@ -121,7 +122,7 @@ export default function CusteioPage(){
       }else{
         alert("Erro: "+(d.error||"Falha no processamento"));
       }
-    }catch(e:any){alert("Erro: "+e.message);}
+    }catch(e:any){alert("Não foi possível processar o custeio. Tente novamente.");}
     setProcessing(false);
   };
 
@@ -150,12 +151,18 @@ export default function CusteioPage(){
           <div style={{fontSize:10,color:TXD}}>CPC 16 • Absorção + Variável • Multi-ERP • Reforma Tributária 2026-2033</div>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center"}}>
-          <select value={sel} onChange={e=>setSel(e.target.value)} style={ss}>
-            {companies.map(c=><option key={c.id} value={c.id}>{c.nome_fantasia||c.razao_social}</option>)}
-          </select>
-          <select value={mesAno} onChange={e=>setMesAno(e.target.value)} style={ss}>
-            {mOps.map(m=><option key={m} value={m}>{nMes(m)}</option>)}
-          </select>
+          <span style={{display:"inline-flex",alignItems:"center"}}>
+            <select value={sel} onChange={e=>setSel(e.target.value)} style={ss} aria-label="Empresa">
+              {companies.map(c=><option key={c.id} value={c.id}>{c.nome_fantasia||c.razao_social}</option>)}
+            </select>
+            <AjudaCampo chave="custeio.empresa" />
+          </span>
+          <span style={{display:"inline-flex",alignItems:"center"}}>
+            <select value={mesAno} onChange={e=>setMesAno(e.target.value)} style={ss} aria-label="Período">
+              {mOps.map(m=><option key={m} value={m}>{nMes(m)}</option>)}
+            </select>
+            <AjudaCampo chave="custeio.periodo" />
+          </span>
           <button onClick={processar} disabled={processing} style={{padding:"8px 18px",borderRadius:8,background:processing?BD:`linear-gradient(135deg,${GO},${GOL})`,color:BG,fontSize:11,fontWeight:700,border:"none",cursor:processing?"wait":"pointer"}}>
             {processing?"⏳ Processando...":"🔄 Processar Período"}
           </button>
@@ -363,7 +370,7 @@ export default function CusteioPage(){
                 <div style={{background:BG3,borderRadius:8,padding:12}}>
                   <div style={{display:"flex",gap:8,marginBottom:8,alignItems:"flex-start"}}>
                     <span style={{background:G+"20",color:G,padding:"2px 8px",borderRadius:4,fontSize:10,fontWeight:700,minWidth:70,textAlign:"center"}}>Camada 1</span>
-                    <div><div style={{fontSize:11,fontWeight:600,color:TX}}>Distribuição do ERP (Omie)</div><div style={{fontSize:10,color:TXD}}>Se o lançamento tem departamento no Omie (campo distribuicao[]), usa o percentual exato definido lá. É a forma mais precisa.</div></div>
+                    <div><div style={{fontSize:11,fontWeight:600,color:TX}}>Distribuição do ERP de origem</div><div style={{fontSize:10,color:TXD}}>Se o lançamento tem departamento no ERP de origem (campo distribuicao[]), usa o percentual exato definido lá. É a forma mais precisa.</div></div>
                   </div>
                   <div style={{display:"flex",gap:8,marginBottom:8,alignItems:"flex-start"}}>
                     <span style={{background:B+"20",color:B,padding:"2px 8px",borderRadius:4,fontSize:10,fontWeight:700,minWidth:70,textAlign:"center"}}>Camada 2</span>
@@ -425,7 +432,7 @@ export default function CusteioPage(){
               <div style={{marginBottom:20}}>
                 <div style={{fontSize:13,fontWeight:700,color:GO,marginBottom:8}}>Fontes de dados suportadas</div>
                 <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-                  {["Omie","Nibo","ContaAzul","Bling","Entrada Manual","Módulo Industrial"].map(s=>(
+                  {["Conectores (API)","Importação por planilha","Entrada Manual","Módulo Industrial"].map(s=>(
                     <span key={s} style={{padding:"4px 10px",borderRadius:6,background:GO+"15",color:GOL,fontSize:10,fontWeight:500}}>{s}</span>
                   ))}
                 </div>
@@ -459,7 +466,7 @@ export default function CusteioPage(){
                 <span style={{fontSize:12,fontWeight:700,color:Y}}>R$ {result.naoAlocado.toLocaleString("pt-BR",{minimumFractionDigits:0})} em custos não alocados</span>
               </div>
               <div style={{fontSize:11,color:TXM,lineHeight:1.6}}>
-                Esses custos não possuem departamento no Omie (distribuicao[]) nem regra de fallback por CNPJ. Para alocar, configure as regras de rateio por CNPJ no módulo de administração ou solicite ao financeiro que distribua os custos por departamento no Omie.
+                Esses custos não possuem departamento no ERP de origem (distribuicao[]) nem regra de fallback por CNPJ. Para alocar, configure as regras de rateio por CNPJ no módulo de administração ou solicite ao financeiro que distribua os custos por departamento no ERP de origem.
               </div>
             </div>
           )}

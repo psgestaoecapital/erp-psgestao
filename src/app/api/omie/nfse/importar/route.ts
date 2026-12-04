@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { exigirUsuario, exigirEmpresas, negar } from '@/lib/auth/guardaApi'
 import { credencialEmpresa } from '@/lib/credenciais/servidor'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { mapearNfseOmie, extrairLista, type NfseOmie } from '@/lib/omie/nfse'
+import { mapearNfseOmie, motivoPulo, extrairLista, type NfseOmie } from '@/lib/omie/nfse'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -70,6 +70,8 @@ export async function POST(req: NextRequest) {
   const r = { paginas: 0, total_omie: 0, lidas: 0, inseridas: 0, atualizadas: 0, xml_ok: 0, xml_sem: 0, puladas: 0, erros: [] as string[] }
   let amostra: unknown = null
   let proxima: number | null = null
+  // Diagnóstico de notas puladas (#2712): por que cada uma não mapeou — só NOMES de chave (LGPD), nunca valores.
+  const pulos: ReturnType<typeof motivoPulo>[] = []
 
   for (let pag = inicio; pag <= fim; pag++) {
     const resp = await omieNfse(appKey, appSecret, 'ListarNFSEs', { nPagina: pag, nRegPorPagina: POR_PAGINA })
@@ -81,10 +83,11 @@ export async function POST(req: NextRequest) {
     if (!amostra && lista[0]) amostra = lista[0]
     r.lidas += lista.length
 
-    if (!dry) {
-      for (const item of lista as NfseOmie[]) {
-        const m = mapearNfseOmie(item, { cnpj: emp.cnpj, razao: emp.razao_social ?? '', im: emp.inscricao_municipal ?? null })
-        if (!m) { r.puladas++; continue }
+    for (const item of lista as NfseOmie[]) {
+      const m = mapearNfseOmie(item, { cnpj: emp.cnpj, razao: emp.razao_social ?? '', im: emp.inscricao_municipal ?? null })
+      // Conta as puladas sempre (inclusive em dry_run) para o dry-run refletir os pulos reais da inserção (#2712).
+      if (!m) { r.puladas++; if (pulos.length < 5) pulos.push(motivoPulo(item)); continue }
+      if (!dry) {
         const { data: ja } = await supabaseAdmin
           .from('erp_nfse_emitidas')
           .select('id, xml_storage_path')
@@ -115,5 +118,42 @@ export async function POST(req: NextRequest) {
     proxima = pag + 1
   }
 
-  return NextResponse.json({ ok: r.erros.length === 0, dry_run: dry, ...r, proxima_pagina: proxima, amostra: dry ? amostra : undefined })
+  // Registra o lote em omie_imports (import_type='nfse') — mesmo padrão de /api/omie/sync: uma linha por
+  // tipo/empresa (delete+insert), com a contagem AUTORITATIVA de NFS-e já importadas do Omie, robusta à
+  // retomada paginada. Só escreve em omie_imports (nenhum dado fiscal/cliente é alterado aqui). (#chamado OMIE NFS-e)
+  if (!dry) {
+    const { count: totalNfse } = await supabaseAdmin
+      .from('erp_nfse_emitidas')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', companyId!)
+      .eq('provider', 'omie')
+    // marca a última importação (um registro por company×import_type): atualiza o existente, senão insere — sem apagar nada.
+    const marca = {
+      company_id: companyId,
+      import_type: 'nfse',
+      record_count: totalNfse ?? r.inseridas + r.atualizadas,
+      import_data: {
+        lote: { paginas: r.paginas, lidas: r.lidas, inseridas: r.inseridas, atualizadas: r.atualizadas, puladas: r.puladas, xml_ok: r.xml_ok, xml_sem: r.xml_sem },
+        proxima_pagina: proxima,
+        total_omie: r.total_omie,
+      },
+    }
+    const { data: atualizados } = await supabaseAdmin.from('omie_imports')
+      .update(marca).eq('company_id', companyId!).eq('import_type', 'nfse').select('id')
+    if (!atualizados || atualizados.length === 0) {
+      await supabaseAdmin.from('omie_imports').insert(marca)
+    }
+  }
+
+  // Em dry_run, diagnostica a 1ª nota (mapeia? quais chaves tem?) sem gravar — pin do nome real dos campos do OMIE.
+  const amostra_diag = dry && amostra ? motivoPulo(amostra as NfseOmie) : undefined
+  return NextResponse.json({
+    ok: r.erros.length === 0,
+    dry_run: dry,
+    ...r,
+    proxima_pagina: proxima,
+    amostra: dry ? amostra : undefined,
+    amostra_diag,
+    pulos: pulos.length ? pulos : undefined,
+  })
 }

@@ -6,18 +6,21 @@
 // complementares. A regra 5/6/7 pela UF é a mesma da rota (src/lib/fiscal/nfeAvulsa.ts) e aparece antes de emitir.
 // Os 5 tipos de erp_fiscal_remessa_tipos continuam como atalhos. Nesta etapa a nota não gera título nem mexe no estoque.
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { esperaConsulta, AVISO_PROCESSANDO } from '@/lib/fiscal/consultaRetorno'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { traduzirRejeicaoSefaz } from '@/lib/fiscal/rejeicoes-sefaz'
+import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import {
   validarNFeAvulsa, cfopNoCatalogo, formatarCfop, ufDestino, soDigitos,
   ICMS_OPCOES_SIMPLES, ICMS_OPCOES_NORMAL, type CfopSaida, type FinalidadeNFe,
 } from '@/lib/fiscal/nfeAvulsa'
 import { termosBuscaProduto, filtroTermoProduto, filtroPrefixoProduto, juntarResultados } from '@/lib/fiscal/buscaProdutoAvulsa'
-import { ArrowLeft, Loader2, AlertCircle, FileText, Plus, Trash2, Info } from 'lucide-react'
+import { buscarDestinatarios, termoValido, textoOpcao, type OpcaoDestinatario } from '@/lib/fiscal/destinatarioBusca'
+import { ArrowLeft, Loader2, AlertCircle, FileText, Plus, Trash2, Info, Save, FolderOpen, Percent } from 'lucide-react'
 
 interface DestPessoa {
   id: string
@@ -51,7 +54,27 @@ interface ItemRem {
   quantidade: number
   valorUnitarioOverride?: number
   cfop?: string
+  valorUnitarioTexto?: string // #5660 · buffer de digitação (pt-BR vírgula); não vai ao payload
+  // #9929 (Gean) · impostos do ICMS POR ITEM (opcional). Em branco mantém o "ICMS da operação" da nota /
+  // o cadastro do produto — comportamento atual, sem regressão. Preenchido, vira o icmsOverride do item na rota.
+  icmsCst?: string
+  icmsBase?: number
+  icmsAliquota?: number
+  icmsValor?: number
+  icmsBaseTexto?: string // buffers de digitação pt-BR; não vão ao payload
+  icmsAliquotaTexto?: string
+  icmsValorTexto?: string
+  // #9929 · IPI/PIS/COFINS POR ITEM (opcional; regime normal). Em branco = comportamento atual, sem regressão.
+  ipiCst?: string; ipiAliquota?: number; ipiValor?: number
+  ipiAliquotaTexto?: string; ipiValorTexto?: string
+  pisCst?: string; pisAliquota?: number; pisValor?: number
+  pisAliquotaTexto?: string; pisValorTexto?: string
+  cofinsCst?: string; cofinsAliquota?: number; cofinsValor?: number
+  cofinsAliquotaTexto?: string; cofinsValorTexto?: string
 }
+
+// #5660 · aceita vírgula pt-BR em campo monetário: texto + replace(',', '.') (padrão do Perfil fiscal da revenda)
+const numOrNull = (s: string): number | null => { const n = Number(String(s).replace(',', '.')); return String(s).trim() !== '' && Number.isFinite(n) ? n : null }
 
 function resolveCompanyId(): string | null {
   if (typeof window === 'undefined') return null
@@ -78,8 +101,38 @@ interface NotaRecusada {
   payload_enviado: { modalidade_frete?: number; informacoes_adicionais_contribuinte?: string } | null
 }
 
+// #6728 · rascunho da NF-e avulsa: só o conteúdo digitado (não emite, não gera título/estoque/numeração).
+interface RascunhoMeta {
+  id: string
+  titulo: string | null
+  criado_em: string
+  atualizado_em: string
+}
+// o que entra no payload do rascunho (buffers de digitação pt-BR ficam de fora — recalculam ao abrir)
+interface RascunhoPayload {
+  destTabela: 'erp_clientes' | 'erp_fornecedores'
+  destinatarioId: string
+  tipoId: string
+  natureza: string
+  cfop: string
+  finalidade: FinalidadeNFe
+  chaveRef: string
+  icmsCodigo: string
+  modalidadeFrete: number
+  valorFrete: number
+  observacoes: string
+  itens: Array<Pick<ItemRem, 'produtoId' | 'produtoLabel' | 'quantidade' | 'valorUnitarioOverride' | 'cfop'
+    | 'icmsCst' | 'icmsBase' | 'icmsAliquota' | 'icmsValor'
+    | 'ipiCst' | 'ipiAliquota' | 'ipiValor' | 'pisCst' | 'pisAliquota' | 'pisValor' | 'cofinsCst' | 'cofinsAliquota' | 'cofinsValor'>>
+}
+
 const fmtBRL = (v: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
+
+const fmtDataHora = (iso: string) => {
+  try { return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) }
+  catch { return iso }
+}
 
 const inputCls = 'w-full px-3 py-2 text-[13px] border border-[#3D2314]/20 rounded-lg focus:outline-none focus:border-[#C8941A]'
 const rotuloCls = 'flex items-center gap-1 text-[11px] text-[#3D2314]/70 mb-1'
@@ -91,7 +144,9 @@ export default function RemessaClient() {
   const [simples, setSimples] = useState(false)
 
   const [destTabela, setDestTabela] = useState<'erp_clientes' | 'erp_fornecedores'>('erp_clientes')
-  const [pessoas, setPessoas] = useState<DestPessoa[]>([])
+  // destinatário escolhido (linha completa, lida por id) e resultado da busca feita no servidor (chamado #11084)
+  const [destSelecionado, setDestSelecionado] = useState<DestPessoa | null>(null)
+  const [destResultado, setDestResultado] = useState<{ chave: string; opcoes: OpcaoDestinatario[]; erro: string | null } | null>(null)
   const [destinatarioId, setDestinatarioId] = useState('')
 
   const [tipos, setTipos] = useState<RemessaTipo[]>([])
@@ -106,13 +161,19 @@ export default function RemessaClient() {
   const [icmsCodigo, setIcmsCodigo] = useState('')
   const [modalidadeFrete, setModalidadeFrete] = useState(9)
   const [valorFrete, setValorFrete] = useState(0)
+  const [valorFreteTexto, setValorFreteTexto] = useState<string | null>(null) // #5660 · buffer de digitação pt-BR
   const [observacoes, setObservacoes] = useState('')
 
   const [produtosFiltrados, setProdutosFiltrados] = useState<Produto[]>([])
   const [itens, setItens] = useState<ItemRem[]>([])
+  // #9929 · índices dos itens com o painel "Impostos (ICMS)" aberto
+  const [impostosAbertos, setImpostosAbertos] = useState<Set<number>>(new Set())
   const [produtoBusca, setProdutoBusca] = useState('')
+  const buscaProdutoRef = useRef<HTMLInputElement>(null)
 
   const [enviando, setEnviando] = useState(false)
+  // #9724 (decisão B) · espelho em PDF da nota montada (sob demanda, sem transmitir/numerar)
+  const [baixandoEspelho, setBaixandoEspelho] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [sucesso, setSucesso] = useState<{ numero: string; chave?: string; danfeUrl?: string } | null>(null)
   // #3861 · 'processando' na Focus NÃO é falha: nota enviada, aguardando a SEFAZ (consulta até a resposta final)
@@ -121,6 +182,12 @@ export default function RemessaClient() {
   const [reenvioInfo, setReenvioInfo] = useState<string | null>(null)
   // destinatário da nota recusada: escolhido depois que a lista da tabela certa carrega
   const [destPendente, setDestPendente] = useState<DestPessoa | null>(null)
+
+  // #6728 · rascunho: salvar o que foi digitado sem emitir, retomar depois pela lista e remover ao emitir.
+  const [rascunhos, setRascunhos] = useState<RascunhoMeta[]>([])
+  const [rascunhoId, setRascunhoId] = useState<string | null>(null)
+  const [salvandoRascunho, setSalvandoRascunho] = useState(false)
+  const [rascunhoMsg, setRascunhoMsg] = useState<string | null>(null)
 
   useEffect(() => {
     const cid = resolveCompanyId()
@@ -222,43 +289,51 @@ export default function RemessaClient() {
     })()
   }, [companyId])
 
+  // reenvio: o destinatário da nota recusada já entra escolhido
   useEffect(() => {
-    if (!companyId) return
+    if (!destPendente) return
+    setDestSelecionado(destPendente)
+    setDestinatarioId(destPendente.id)
+  }, [destPendente])
+
+  // escolhido por id (clique na busca, rascunho aberto): lê a linha completa (UF, IE, contribuinte) do cadastro da empresa
+  useEffect(() => {
+    if (!companyId || !destinatarioId || destSelecionado?.id === destinatarioId) return
     let cancelado = false
     void (async () => {
       const { data } = await supabase
         .from(destTabela)
         .select('id, razao_social, nome_fantasia, cnpj_cpf, cpf_cnpj, uf, ie, contribuinte_icms')
-        .eq('company_id', companyId)
-        .eq('ativo', true)
-        .order('razao_social')
-        .limit(500)
+        .eq('id', destinatarioId).eq('company_id', companyId).maybeSingle()
       if (cancelado) return
-      const lista = (data ?? []) as DestPessoa[]
-      // reenvio: garante o destinatário da nota recusada na lista (a lista corta em 500)
-      if (destPendente && !lista.some((p) => p.id === destPendente.id)) lista.unshift(destPendente)
-      setPessoas(lista)
-      setDestinatarioId(destPendente && lista.some((p) => p.id === destPendente.id) ? destPendente.id : '')
+      if (data) setDestSelecionado(data as DestPessoa)
+      else setDestinatarioId('')   // cadastro não é desta empresa/tipo (rascunho antigo): pede para escolher de novo
     })()
     return () => { cancelado = true }
-  }, [companyId, destTabela, destPendente])
+  }, [companyId, destinatarioId, destTabela, destSelecionado?.id])
 
-  const destinatario = pessoas.find((p) => p.id === destinatarioId)
+  const destinatario = destSelecionado && destSelecionado.id === destinatarioId ? destSelecionado : undefined
   const [destBusca, setDestBusca] = useState('')
   const [destAberto, setDestAberto] = useState(false)
   const textoDest = (p: DestPessoa) =>
     `${p.razao_social ?? p.nome_fantasia ?? p.id}${p.cnpj_cpf || p.cpf_cnpj ? ` · ${p.cnpj_cpf ?? p.cpf_cnpj}` : ''}${p.uf ? ` · ${p.uf}` : ''}`
-  // busca por qualquer parte do nome/razão/fantasia (sem acento) e por CPF/CNPJ com ou sem pontuação
-  const pessoasFiltradas = useMemo(() => {
-    const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
-    const q = norm(destBusca)
-    const d = soDigitos(destBusca)
-    if (!q) return pessoas.slice(0, 50)
-    return pessoas.filter((p) => {
-      if (norm(`${p.razao_social ?? ''} ${p.nome_fantasia ?? ''}`).includes(q)) return true
-      return d.length > 0 && soDigitos(p.cnpj_cpf ?? p.cpf_cnpj).includes(d)
-    }).slice(0, 50)
-  }, [pessoas, destBusca])
+
+  // busca NO SERVIDOR pela função canônica (fn_cliente_buscar / fn_fornecedor_buscar): nome fantasia OU razão social OU
+  // CPF/CNPJ — pessoa física (razão social vazia) aparece igual a pessoa jurídica, em qualquer tamanho de cadastro
+  const termoDest = destBusca.trim()
+  const chaveBusca = `${destTabela}|${companyId}|${termoDest}`
+  useEffect(() => {
+    if (!destAberto || !companyId || !termoValido(termoDest)) return
+    let vivo = true
+    const t = setTimeout(async () => {
+      const r = await buscarDestinatarios(async (fn, args) => await supabase.rpc(fn, args), destTabela, companyId, termoDest)
+      if (vivo) setDestResultado({ chave: chaveBusca, opcoes: r.opcoes, erro: r.erro })
+    }, 250)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [destAberto, companyId, destTabela, termoDest, chaveBusca])
+  const buscaPronta = destResultado?.chave === chaveBusca
+  const opcoesDest = buscaPronta ? destResultado.opcoes : []
+  const buscandoDest = destAberto && termoValido(termoDest) && !buscaPronta
   const ufDest = ufDestino(destinatario?.uf)
 
   function escolherCfop(codigo: string) {
@@ -298,6 +373,21 @@ export default function RemessaClient() {
 
   function removerItem(idx: number) {
     setItens((arr) => arr.filter((_, i) => i !== idx))
+    // #9929 · ao remover, acompanha os painéis de imposto abertos (os índices acima descem 1)
+    setImpostosAbertos((s) => {
+      const n = new Set<number>()
+      for (const i of s) { if (i < idx) n.add(i); else if (i > idx) n.add(i - 1) }
+      return n
+    })
+  }
+
+  // #9929 · abre/fecha o painel de impostos (ICMS) do item
+  function alternarImpostos(idx: number) {
+    setImpostosAbertos((s) => {
+      const n = new Set(s)
+      if (n.has(idx)) n.delete(idx); else n.add(idx)
+      return n
+    })
   }
 
   // #3861: busca no banco (todos os produtos ativos da empresa), não numa lista dos 500 primeiros.
@@ -349,6 +439,8 @@ export default function RemessaClient() {
       simples,
       catalogo,
       destinatario: { doc: destinatario.cnpj_cpf ?? destinatario.cpf_cnpj, ie: destinatario.ie, contribuinteIcms: destinatario.contribuinte_icms },
+      // #9929 · impostos do ICMS por item (prévia valida a consistência ao vivo)
+      itensIcms: itens.map((it) => ({ cst: it.icmsCst, base: it.icmsBase, aliquota: it.icmsAliquota, valor: it.icmsValor })),
     })
   }, [cfop, destinatario, itens, ufEmpresa, ufDest, finalidade, chaveRef, icmsCodigo, simples, catalogo])
 
@@ -372,7 +464,7 @@ export default function RemessaClient() {
       }
       if (json?.status === 'rejeitada' || json?.status === 'denegada') {
         setAguardando(null)
-        setErro(`Nota ${json.status} pela SEFAZ: ${json.motivoRejeicao ?? 'motivo não informado'}. Use "Corrigir e reenviar" em Notas emitidas.`)
+        setErro(`${traduzirRejeicaoSefaz(json.motivoRejeicao, `Nota ${json.status} pela SEFAZ`)} Você pode usar "Corrigir e reenviar" em Notas emitidas.`)
         return
       }
     } catch { /* falha de rede na consulta: tenta de novo no próximo degrau */ }
@@ -385,6 +477,77 @@ export default function RemessaClient() {
     void consultarRetorno(aguardando.nfeId, 0)
   }
 
+  // Corpo da emissão — reaproveitado na emissão e no espelho (apenasPrevia), para o PDF refletir
+  // exatamente o que seria transmitido (sem cálculo paralelo).
+  function payloadRemessa(): Record<string, unknown> {
+    return {
+      companyId,
+      destinatarioId,
+      destinatarioTabela: destTabela,
+      tipoId: tipoId || null,
+      cfop: soDigitos(cfop),
+      naturezaOperacao: natureza,
+      ...(reenvioDe ? { reenvioDe } : {}),
+      finalidade,
+      chaveReferenciada: soDigitos(chaveRef) || undefined,
+      icmsCodigo: icmsCodigo || undefined,
+      observacoes: observacoes.trim() || undefined,
+      modalidadeFrete,
+      valorFrete,
+      itens: itens.map((it) => ({
+        produtoId: it.produtoId,
+        quantidade: Number(it.quantidade),
+        valorUnitarioOverride: Number(it.valorUnitarioOverride ?? 0),
+        ...(it.cfop ? { cfop: soDigitos(it.cfop) } : {}),
+        // #9929 · impostos (ICMS) por item — só vão ao payload quando preenchidos
+        ...(it.icmsCst ? { icmsCst: soDigitos(it.icmsCst) } : {}),
+        ...(it.icmsBase != null ? { icmsBase: Number(it.icmsBase) } : {}),
+        ...(it.icmsAliquota != null ? { icmsAliquota: Number(it.icmsAliquota) } : {}),
+        ...(it.icmsValor != null ? { icmsValor: Number(it.icmsValor) } : {}),
+        // #9929 · IPI/PIS/COFINS por item — só vão ao payload quando preenchidos
+        ...(it.ipiCst ? { ipiCst: soDigitos(it.ipiCst) } : {}),
+        ...(it.ipiAliquota != null ? { ipiAliquota: Number(it.ipiAliquota) } : {}),
+        ...(it.ipiValor != null ? { ipiValor: Number(it.ipiValor) } : {}),
+        ...(it.pisCst ? { pisCst: soDigitos(it.pisCst) } : {}),
+        ...(it.pisAliquota != null ? { pisAliquota: Number(it.pisAliquota) } : {}),
+        ...(it.pisValor != null ? { pisValor: Number(it.pisValor) } : {}),
+        ...(it.cofinsCst ? { cofinsCst: soDigitos(it.cofinsCst) } : {}),
+        ...(it.cofinsAliquota != null ? { cofinsAliquota: Number(it.cofinsAliquota) } : {}),
+        ...(it.cofinsValor != null ? { cofinsValor: Number(it.cofinsValor) } : {}),
+      })),
+    }
+  }
+
+  // #9724 (decisão B) · baixa o PDF da nota MONTADA marcada "PRÉVIA — SEM VALOR FISCAL".
+  // apenasPrevia=true: o servidor monta a nota e devolve o resumo sem transmitir nem numerar.
+  async function baixarEspelho() {
+    if (!podeEnviar || !previa) return
+    setBaixandoEspelho(true); setErro(null)
+    try {
+      const resp = await authFetch('/api/fiscal/nfe/remessa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payloadRemessa(), apenasPrevia: true }),
+      })
+      const json = await resp.json()
+      // espelho é prévia síncrona (nunca 'processando'): falhou quando não há a nota montada (sem tratar ok=false como erro, #3861)
+      if (!resp.ok || !json?.previa?.nota) {
+        setErro(json?.mensagem ?? json?.motivoRejeicao ?? 'Não foi possível montar o espelho da nota.')
+        return
+      }
+      await baixarEspelhoNFePdf(json.previa.nota as EspelhoNota, {
+        empresa: null,
+        emitidoEmISO: new Date().toISOString(),
+        modelo: 'nfe55',
+        informacoesComplementares: json.previa.informacoesComplementares ?? null,
+      })
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao gerar o espelho em PDF')
+    } finally {
+      setBaixandoEspelho(false)
+    }
+  }
+
   async function emitir() {
     if (!podeEnviar || !previa) return
     const resumo = `EMITIR NF-e avulsa · CFOP ${formatarCfop(previa.cfop)} · ${itens.length} item(ns)?`
@@ -395,27 +558,7 @@ export default function RemessaClient() {
       const resp = await authFetch('/api/fiscal/nfe/remessa', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId,
-          destinatarioId,
-          destinatarioTabela: destTabela,
-          tipoId: tipoId || null,
-          cfop: soDigitos(cfop),
-          naturezaOperacao: natureza,
-          ...(reenvioDe ? { reenvioDe } : {}),
-          finalidade,
-          chaveReferenciada: soDigitos(chaveRef) || undefined,
-          icmsCodigo: icmsCodigo || undefined,
-          observacoes: observacoes.trim() || undefined,
-          modalidadeFrete,
-          valorFrete,
-          itens: itens.map((it) => ({
-            produtoId: it.produtoId,
-            quantidade: Number(it.quantidade),
-            valorUnitarioOverride: Number(it.valorUnitarioOverride ?? 0),
-            ...(it.cfop ? { cfop: soDigitos(it.cfop) } : {}),
-          })),
-        }),
+        body: JSON.stringify(payloadRemessa()),
       })
       const json = await resp.json()
       setEnviando(false)
@@ -427,13 +570,17 @@ export default function RemessaClient() {
           void consultarRetorno(json.nfeId, 0)
           return
         }
-        setErro(json?.mensagem ?? json?.motivoRejeicao ?? 'Falha ao emitir')
+        setErro(
+          json?.motivoRejeicao
+            ? traduzirRejeicaoSefaz(json.motivoRejeicao, 'Não foi possível emitir')
+            : (json?.mensagem ?? 'Falha ao emitir'),
+        )
         return
       }
       if (json?.status === 'autorizada') {
         setSucesso({ numero: String(json.numero ?? '?'), chave: json.chave, danfeUrl: json.danfeUrl })
       } else if (json?.status === 'rejeitada' || json?.status === 'denegada') {
-        setErro(`Nota ${json.status} pela SEFAZ: ${json.motivoRejeicao ?? 'motivo não informado'}. Use "Corrigir e reenviar" em Notas emitidas.`)
+        setErro(`${traduzirRejeicaoSefaz(json.motivoRejeicao, `Nota ${json.status} pela SEFAZ`)} Você pode usar "Corrigir e reenviar" em Notas emitidas.`)
       } else if (json?.nfeId) {
         setAguardando({ nfeId: json.nfeId, esgotou: false })
         void consultarRetorno(json.nfeId, 0)
@@ -443,6 +590,162 @@ export default function RemessaClient() {
     } catch (e) {
       setErro((e as Error)?.message ?? 'Erro ao emitir')
       setEnviando(false)
+    }
+  }
+
+  // #6728 · há conteúdo digitado ainda não emitido? (controla o aviso ao sair e o botão "Salvar rascunho")
+  const formPreenchido = useMemo(
+    () => !!destinatarioId || !!soDigitos(cfop) || !!natureza.trim() || itens.length > 0 || !!observacoes.trim() || !!soDigitos(chaveRef),
+    [destinatarioId, cfop, natureza, itens, observacoes, chaveRef],
+  )
+
+  async function carregarRascunhos() {
+    if (!companyId) return
+    const { data } = await supabase.rpc('fn_nfe_avulsa_rascunho_listar', { p_company_id: companyId })
+    const r = data as { ok?: boolean; rascunhos?: RascunhoMeta[] } | null
+    if (r?.ok) setRascunhos(r.rascunhos ?? [])
+  }
+
+  useEffect(() => {
+    if (companyId) void carregarRascunhos()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId])
+
+  function montarPayload(): RascunhoPayload {
+    return {
+      destTabela, destinatarioId, tipoId, natureza, cfop: soDigitos(cfop), finalidade,
+      chaveRef: soDigitos(chaveRef), icmsCodigo, modalidadeFrete, valorFrete, observacoes,
+      itens: itens.map((it) => ({
+        produtoId: it.produtoId, produtoLabel: it.produtoLabel, quantidade: it.quantidade,
+        valorUnitarioOverride: it.valorUnitarioOverride, ...(it.cfop ? { cfop: it.cfop } : {}),
+        // #9929 · guarda os impostos por item no rascunho
+        ...(it.icmsCst ? { icmsCst: it.icmsCst } : {}),
+        ...(it.icmsBase != null ? { icmsBase: it.icmsBase } : {}),
+        ...(it.icmsAliquota != null ? { icmsAliquota: it.icmsAliquota } : {}),
+        ...(it.icmsValor != null ? { icmsValor: it.icmsValor } : {}),
+        ...(it.ipiCst ? { ipiCst: it.ipiCst } : {}),
+        ...(it.ipiAliquota != null ? { ipiAliquota: it.ipiAliquota } : {}),
+        ...(it.ipiValor != null ? { ipiValor: it.ipiValor } : {}),
+        ...(it.pisCst ? { pisCst: it.pisCst } : {}),
+        ...(it.pisAliquota != null ? { pisAliquota: it.pisAliquota } : {}),
+        ...(it.pisValor != null ? { pisValor: it.pisValor } : {}),
+        ...(it.cofinsCst ? { cofinsCst: it.cofinsCst } : {}),
+        ...(it.cofinsAliquota != null ? { cofinsAliquota: it.cofinsAliquota } : {}),
+        ...(it.cofinsValor != null ? { cofinsValor: it.cofinsValor } : {}),
+      })),
+    }
+  }
+
+  async function salvarRascunho() {
+    if (!companyId || !formPreenchido || salvandoRascunho) return
+    setSalvandoRascunho(true); setRascunhoMsg(null); setErro(null)
+    try {
+      const nomeDest = destinatario ? (destinatario.razao_social ?? destinatario.nome_fantasia ?? '') : ''
+      const titulo = [nomeDest, natureza.trim()].filter(Boolean).join(' · ').slice(0, 120) || 'Rascunho de NF-e avulsa'
+      const { data, error } = await supabase.rpc('fn_nfe_avulsa_rascunho_salvar', {
+        p_company_id: companyId,
+        p_payload: montarPayload(),
+        p_titulo: titulo,
+        p_rascunho_id: rascunhoId,
+      })
+      const r = data as { ok?: boolean; id?: string; erro?: string } | null
+      if (error || !r?.ok) {
+        setRascunhoMsg(r?.erro === 'rascunho_vazio' ? 'Preencha algo antes de salvar o rascunho.' : 'Não foi possível salvar o rascunho. Tente de novo.')
+        return
+      }
+      setRascunhoId(r.id ?? null)
+      setRascunhoMsg('Rascunho salvo. Você pode sair e voltar depois pela lista "Rascunhos".')
+      await carregarRascunhos()
+    } catch {
+      setRascunhoMsg('Não foi possível salvar o rascunho. Tente de novo.')
+    } finally {
+      setSalvandoRascunho(false)
+    }
+  }
+
+  async function abrirRascunho(id: string) {
+    if (formPreenchido && id !== rascunhoId && !confirm('Abrir este rascunho substitui o que está na tela agora. Continuar?')) return
+    const { data } = await supabase.rpc('fn_nfe_avulsa_rascunho_abrir', { p_rascunho_id: id })
+    const r = data as { ok?: boolean; payload?: RascunhoPayload } | null
+    if (!r?.ok || !r.payload) { setRascunhoMsg('Não foi possível abrir o rascunho.'); return }
+    const p = r.payload
+    setDestPendente(null)
+    setDestTabela(p.destTabela === 'erp_fornecedores' ? 'erp_fornecedores' : 'erp_clientes')
+    setDestinatarioId(p.destinatarioId ?? '')
+    setTipoId(p.tipoId ?? '')
+    setNatureza(p.natureza ?? '')
+    setCfop(soDigitos(p.cfop))
+    setFinalidade(p.finalidade ?? 'normal')
+    setChaveRef(soDigitos(p.chaveRef))
+    setIcmsCodigo(p.icmsCodigo ?? '')
+    setModalidadeFrete(typeof p.modalidadeFrete === 'number' ? p.modalidadeFrete : 9)
+    setValorFrete(Number(p.valorFrete ?? 0)); setValorFreteTexto(null)
+    setObservacoes(p.observacoes ?? '')
+    setItens((p.itens ?? []).map((it) => ({
+      produtoId: it.produtoId, produtoLabel: it.produtoLabel,
+      quantidade: Number(it.quantidade ?? 1), valorUnitarioOverride: Number(it.valorUnitarioOverride ?? 0),
+      ...(it.cfop ? { cfop: it.cfop } : {}),
+      // #9929 · restaura os impostos por item do rascunho
+      ...(it.icmsCst ? { icmsCst: it.icmsCst } : {}),
+      ...(it.icmsBase != null ? { icmsBase: Number(it.icmsBase) } : {}),
+      ...(it.icmsAliquota != null ? { icmsAliquota: Number(it.icmsAliquota) } : {}),
+      ...(it.icmsValor != null ? { icmsValor: Number(it.icmsValor) } : {}),
+      ...(it.ipiCst ? { ipiCst: it.ipiCst } : {}),
+      ...(it.ipiAliquota != null ? { ipiAliquota: Number(it.ipiAliquota) } : {}),
+      ...(it.ipiValor != null ? { ipiValor: Number(it.ipiValor) } : {}),
+      ...(it.pisCst ? { pisCst: it.pisCst } : {}),
+      ...(it.pisAliquota != null ? { pisAliquota: Number(it.pisAliquota) } : {}),
+      ...(it.pisValor != null ? { pisValor: Number(it.pisValor) } : {}),
+      ...(it.cofinsCst ? { cofinsCst: it.cofinsCst } : {}),
+      ...(it.cofinsAliquota != null ? { cofinsAliquota: Number(it.cofinsAliquota) } : {}),
+      ...(it.cofinsValor != null ? { cofinsValor: Number(it.cofinsValor) } : {}),
+    })))
+    setImpostosAbertos(new Set())
+    setRascunhoId(id); setErro(null); setSucesso(null)
+    setRascunhoMsg('Rascunho carregado. Confira os dados e emita quando quiser.')
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  async function excluirRascunho(id: string) {
+    if (!confirm('Excluir este rascunho? Esta ação não pode ser desfeita.')) return
+    const { data } = await supabase.rpc('fn_nfe_avulsa_rascunho_excluir', { p_rascunho_id: id })
+    const r = data as { ok?: boolean } | null
+    if (r?.ok) {
+      if (id === rascunhoId) setRascunhoId(null)
+      setRascunhoMsg('Rascunho excluído.')
+      await carregarRascunhos()
+    } else {
+      setRascunhoMsg('Não foi possível excluir o rascunho.')
+    }
+  }
+
+  // ao emitir com sucesso (em qualquer caminho), remove o rascunho de origem e some da lista.
+  useEffect(() => {
+    if (!sucesso || !rascunhoId) return
+    const id = rascunhoId
+    void (async () => {
+      await supabase.rpc('fn_nfe_avulsa_rascunho_excluir', { p_rascunho_id: id })
+      setRascunhoId(null)
+      await carregarRascunhos()
+    })()
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [sucesso])
+
+  // aviso do navegador ao fechar/recarregar com nota não emitida (fechar aba, F5, voltar do navegador).
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (formPreenchido && !sucesso && !enviando) { e.preventDefault(); e.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [formPreenchido, sucesso, enviando])
+
+  // sair pela navegação interna (link "Notas emitidas"): pergunta antes de perder a nota não emitida.
+  function sairComGuarda(e: { preventDefault: () => void }) {
+    if (formPreenchido && !sucesso && !enviando) {
+      if (!confirm('Você tem uma nota preenchida e ainda não emitida. Salve como rascunho antes de sair para não perder o que digitou.\n\nSair mesmo assim?')) {
+        e.preventDefault()
+      }
     }
   }
 
@@ -460,7 +763,7 @@ export default function RemessaClient() {
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto">
       <div className="flex items-center gap-3 mb-5">
-        <Link href="/dashboard/fiscal/nfe" className="text-[#3D2314]/65 hover:text-[#3D2314] flex items-center gap-1.5 text-[12.5px]">
+        <Link href="/dashboard/fiscal/nfe" onClick={sairComGuarda} className="text-[#3D2314]/65 hover:text-[#3D2314] flex items-center gap-1.5 text-[12.5px]">
           <ArrowLeft size={14} /> Notas emitidas
         </Link>
         <span className="text-[#3D2314]/30">/</span>
@@ -477,6 +780,43 @@ export default function RemessaClient() {
           Teste cada operação nova em homologação e confirme o CFOP e o ICMS com a contabilidade.
         </span>
       </div>
+
+      {rascunhos.length > 0 && (
+        <div className="mb-4 bg-white border border-[#3D2314]/10 rounded-xl p-4 sm:p-5" data-testid="nfe-avulsa-rascunhos">
+          <h2 className="text-[12.5px] font-semibold text-[#3D2314] mb-3 flex items-center gap-1.5">
+            <FolderOpen size={14} className="text-[#C8941A]" /> Rascunhos
+            <AjudaCampo chave="fiscal.nfe_avulsa.rascunhos" />
+          </h2>
+          <ul className="divide-y divide-[#3D2314]/5">
+            {rascunhos.map((r) => (
+              <li key={r.id} className="py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] text-[#3D2314] truncate">{r.titulo || 'Rascunho de NF-e avulsa'}{r.id === rascunhoId && <span className="ml-2 text-[10.5px] text-[#C8941A]">(em edição)</span>}</div>
+                  <div className="text-[10.5px] text-[#3D2314]/55">Salvo em {fmtDataHora(r.atualizado_em)}</div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button type="button" onClick={() => abrirRascunho(r.id)}
+                    className="px-2.5 py-1 text-[11.5px] font-semibold rounded-lg border border-[#C8941A] text-[#3D2314] hover:bg-[#FBF3E0]"
+                    data-testid={`nfe-avulsa-rascunho-abrir-${r.id}`}>
+                    Abrir
+                  </button>
+                  <button type="button" onClick={() => excluirRascunho(r.id)}
+                    className="text-[#A32D2D] hover:bg-[#A32D2D]/10 p-1 rounded" aria-label="Excluir rascunho">
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {rascunhoMsg && (
+        <div className="mb-4 p-3 bg-[#FBF3E0] border border-[#C8941A]/40 rounded-lg text-[12.5px] text-[#3D2314] flex items-start gap-2" data-testid="nfe-avulsa-rascunho-msg">
+          <Info size={14} className="flex-shrink-0 mt-0.5 text-[#C8941A]" />
+          <span>{rascunhoMsg}</span>
+        </div>
+      )}
 
       {reenvioInfo && (
         <div className="mb-4 p-3 bg-[#FBF3E0] border border-[#C8941A]/40 rounded-lg text-[12.5px] text-[#3D2314] flex items-start gap-2" data-testid="nfe-avulsa-reenvio">
@@ -520,7 +860,7 @@ export default function RemessaClient() {
             <span className={rotuloCls}>Tipo de pessoa <AjudaCampo chave="fiscal.nfe_avulsa.destinatario_tipo" /></span>
             <select
               value={destTabela}
-              onChange={(e) => { setDestPendente(null); setDestTabela(e.target.value as 'erp_clientes' | 'erp_fornecedores') }}
+              onChange={(e) => { setDestPendente(null); setDestSelecionado(null); setDestinatarioId(''); setDestTabela(e.target.value as 'erp_clientes' | 'erp_fornecedores') }}
               className={inputCls}
             >
               <option value="erp_clientes">Cliente</option>
@@ -542,14 +882,19 @@ export default function RemessaClient() {
             />
             {destAberto && (
               <div className="absolute z-20 left-0 right-0 mt-1 max-h-72 overflow-y-auto bg-white border border-[#3D2314]/15 rounded-lg shadow-lg">
-                {pessoasFiltradas.map((p) => (
-                  <button key={p.id} type="button"
-                    onMouseDown={() => { setDestinatarioId(p.id); setDestAberto(false) }}
+                {opcoesDest.map((o) => (
+                  <button key={o.id} type="button" data-testid="nfe-avulsa-destinatario-opcao"
+                    onMouseDown={() => { setDestinatarioId(o.id); setDestAberto(false) }}
                     className="w-full text-left px-3 py-2 hover:bg-[#FAF7F2] border-b border-[#3D2314]/5 last:border-0 text-[12px] text-[#3D2314]">
-                    {textoDest(p)}
+                    {textoOpcao(o)}
                   </button>
                 ))}
-                {pessoasFiltradas.length === 0 && (
+                {!termoValido(termoDest) && (
+                  <div className="px-3 py-2 text-[12px] text-[#3D2314]/55">Digite ao menos 2 letras do nome ou o CPF/CNPJ.</div>
+                )}
+                {buscandoDest && <div className="px-3 py-2 text-[12px] text-[#3D2314]/55">Buscando…</div>}
+                {buscaPronta && destResultado.erro && <div className="px-3 py-2 text-[12px] text-[#A32D2D]">{destResultado.erro}</div>}
+                {buscaPronta && !destResultado.erro && opcoesDest.length === 0 && (
                   <div className="px-3 py-2 text-[12px] text-[#3D2314]/55">Nenhum cadastro encontrado.</div>
                 )}
               </div>
@@ -670,6 +1015,7 @@ export default function RemessaClient() {
             <span className={rotuloCls}>Buscar produto <AjudaCampo chave="fiscal.nfe_avulsa.produto_busca" /></span>
             <input
               type="text"
+              ref={buscaProdutoRef}
               value={produtoBusca}
               onChange={(e) => setProdutoBusca(e.target.value)}
               placeholder="Nome ou código..."
@@ -697,8 +1043,15 @@ export default function RemessaClient() {
         </div>
 
         {itens.length === 0 ? (
-          <div className="text-center py-6 text-[12px] text-[#3D2314]/55">
-            Busque um produto acima para adicionar.
+          <div className="text-center py-6">
+            <p className="text-[12px] text-[#3D2314]/55 mb-2.5">Nenhum item na nota ainda. Busque um produto para adicionar.</p>
+            <button
+              type="button"
+              onClick={() => buscaProdutoRef.current?.focus()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-[#C8941A] border border-[#C8941A]/40 rounded-lg hover:bg-[#FBF3E0]"
+            >
+              <Plus size={13} /> Buscar produto
+            </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -710,14 +1063,20 @@ export default function RemessaClient() {
                   <th className="px-2 py-1.5 text-right text-[10.5px] text-[#3D2314]/65 uppercase">Vlr Unit <AjudaCampo chave="fiscal.nfe_avulsa.item_valor" /></th>
                   <th className="px-2 py-1.5 text-left text-[10.5px] text-[#3D2314]/65 uppercase">CFOP <AjudaCampo chave="fiscal.nfe_avulsa.item_cfop" /></th>
                   <th className="px-2 py-1.5 text-right text-[10.5px] text-[#3D2314]/65 uppercase">Subtotal</th>
-                  <th></th>
+                  <th className="px-2 py-1.5 text-right"><AjudaCampo chave="fiscal.nfe_avulsa.item_remover" /></th>
                 </tr>
               </thead>
               <tbody>
                 {itens.map((it, idx) => {
                   const subtotal = (it.valorUnitarioOverride ?? 0) * it.quantidade
+                  const impAberto = impostosAbertos.has(idx)
+                  const temImposto = !!it.icmsCst || it.icmsBase != null || it.icmsAliquota != null || it.icmsValor != null
+                    || !!it.ipiCst || it.ipiAliquota != null || it.ipiValor != null
+                    || !!it.pisCst || it.pisAliquota != null || it.pisValor != null
+                    || !!it.cofinsCst || it.cofinsAliquota != null || it.cofinsValor != null
                   return (
-                    <tr key={idx} className="border-t border-[#3D2314]/5">
+                    <Fragment key={idx}>
+                    <tr className="border-t border-[#3D2314]/5">
                       <td className="px-2 py-1.5 text-[#3D2314]">{it.produtoLabel}</td>
                       <td className="px-2 py-1.5 text-right">
                         <input
@@ -729,9 +1088,10 @@ export default function RemessaClient() {
                       </td>
                       <td className="px-2 py-1.5 text-right">
                         <input
-                          type="number" min="0" step="0.01"
-                          value={it.valorUnitarioOverride ?? 0}
-                          onChange={(e) => atualizarItem(idx, { valorUnitarioOverride: Number(e.target.value) })}
+                          type="text" inputMode="decimal"
+                          value={it.valorUnitarioTexto ?? (it.valorUnitarioOverride != null ? String(it.valorUnitarioOverride).replace('.', ',') : '')}
+                          onChange={(e) => atualizarItem(idx, { valorUnitarioTexto: e.target.value, valorUnitarioOverride: numOrNull(e.target.value) ?? 0 })}
+                          onBlur={() => atualizarItem(idx, { valorUnitarioTexto: undefined })}
                           className="w-24 px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded"
                         />
                       </td>
@@ -746,11 +1106,133 @@ export default function RemessaClient() {
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums text-[#3D2314]">{fmtBRL(subtotal)}</td>
                       <td className="px-2 py-1.5">
-                        <button type="button" onClick={() => removerItem(idx)} className="text-[#A32D2D] hover:bg-[#A32D2D]/10 p-1 rounded" aria-label="Remover item">
-                          <Trash2 size={13} />
-                        </button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => alternarImpostos(idx)}
+                            aria-label="Impostos do item"
+                            aria-expanded={impAberto}
+                            title="Impostos (ICMS) deste item"
+                            className={`p-1 rounded ${impAberto || temImposto ? 'text-[#C8941A] bg-[#FBF3E0]' : 'text-[#3D2314]/55 hover:bg-[#3D2314]/5'}`}
+                          >
+                            <Percent size={13} />
+                          </button>
+                          <button type="button" onClick={() => removerItem(idx)} className="text-[#A32D2D] hover:bg-[#A32D2D]/10 p-1 rounded" aria-label="Remover item">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
+                    {impAberto && (
+                      <tr className="bg-[#FBF9F5]">
+                        <td colSpan={6} className="px-3 py-3">
+                          <div className="flex items-center gap-1.5 mb-2">
+                            <Percent size={12} className="text-[#C8941A]" />
+                            <span className="text-[10.5px] font-semibold text-[#3D2314]/70 uppercase tracking-wide">Impostos do item — ICMS</span>
+                            <AjudaCampo chave="fiscal.nfe_avulsa.item_icms" />
+                          </div>
+                          <p className="text-[11px] text-[#3D2314]/55 mb-2.5">
+                            Em branco, o item segue o “ICMS da operação” da nota (ou o cadastro do produto). Preencha para destacar o ICMS deste item na NF-e.
+                          </p>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <label className="block">
+                              <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">{simples ? 'CSOSN' : 'CST'} <AjudaCampo chave="fiscal.nfe_avulsa.item_icms_cst" /></span>
+                              <select
+                                value={it.icmsCst ?? ''}
+                                onChange={(e) => atualizarItem(idx, { icmsCst: e.target.value || undefined })}
+                                className="w-full px-2 py-1 text-[12px] border border-[#3D2314]/15 rounded bg-white"
+                              >
+                                <option value="">Do ICMS da operação</option>
+                                {icmsOpcoes.map((o) => <option key={o.codigo} value={o.codigo}>{o.rotulo}</option>)}
+                              </select>
+                            </label>
+                            <label className="block">
+                              <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">Base de cálculo (R$) <AjudaCampo chave="fiscal.nfe_avulsa.item_icms_base" /></span>
+                              <input
+                                type="text" inputMode="decimal"
+                                value={it.icmsBaseTexto ?? (it.icmsBase != null ? String(it.icmsBase).replace('.', ',') : '')}
+                                onChange={(e) => atualizarItem(idx, { icmsBaseTexto: e.target.value, icmsBase: numOrNull(e.target.value) ?? undefined })}
+                                onBlur={() => atualizarItem(idx, { icmsBaseTexto: undefined })}
+                                placeholder="0,00"
+                                className="w-full px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">Alíquota (%) <AjudaCampo chave="fiscal.nfe_avulsa.item_icms_aliquota" /></span>
+                              <input
+                                type="text" inputMode="decimal"
+                                value={it.icmsAliquotaTexto ?? (it.icmsAliquota != null ? String(it.icmsAliquota).replace('.', ',') : '')}
+                                onChange={(e) => atualizarItem(idx, { icmsAliquotaTexto: e.target.value, icmsAliquota: numOrNull(e.target.value) ?? undefined })}
+                                onBlur={() => atualizarItem(idx, { icmsAliquotaTexto: undefined })}
+                                placeholder="0,00"
+                                className="w-full px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">Valor do ICMS (R$) <AjudaCampo chave="fiscal.nfe_avulsa.item_icms_valor" /></span>
+                              <input
+                                type="text" inputMode="decimal"
+                                value={it.icmsValorTexto ?? (it.icmsValor != null ? String(it.icmsValor).replace('.', ',') : '')}
+                                onChange={(e) => atualizarItem(idx, { icmsValorTexto: e.target.value, icmsValor: numOrNull(e.target.value) ?? undefined })}
+                                onBlur={() => atualizarItem(idx, { icmsValorTexto: undefined })}
+                                placeholder="0,00"
+                                className="w-full px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded"
+                              />
+                            </label>
+                          </div>
+                          {/* #9929 · IPI/PIS/COFINS por item — só regime normal (no Simples não há destaque). Opcional. */}
+                          {!simples && (
+                            <div className="mt-3 pt-3 border-t border-[#3D2314]/10">
+                              <div className="flex items-center gap-1.5 mb-2">
+                                <Percent size={12} className="text-[#C8941A]" />
+                                <span className="text-[10.5px] font-semibold text-[#3D2314]/70 uppercase tracking-wide">Impostos do item — IPI, PIS e COFINS</span>
+                                <AjudaCampo chave="fiscal.nfe_avulsa.item_impostos_federais" />
+                              </div>
+                              <p className="text-[11px] text-[#3D2314]/55 mb-2.5">Em branco, o item segue o cadastro do produto (sem regressão). Preencha para destacar estes tributos na NF-e.</p>
+                              {([
+                                { key: 'ipi', rot: 'IPI', cst: it.ipiCst, aliq: it.ipiAliquota, aliqTxt: it.ipiAliquotaTexto, val: it.ipiValor, valTxt: it.ipiValorTexto,
+                                  onCst: (v?: string) => atualizarItem(idx, { ipiCst: v }),
+                                  onAliq: (t: string) => atualizarItem(idx, { ipiAliquotaTexto: t, ipiAliquota: numOrNull(t) ?? undefined }), onAliqBlur: () => atualizarItem(idx, { ipiAliquotaTexto: undefined }),
+                                  onVal: (t: string) => atualizarItem(idx, { ipiValorTexto: t, ipiValor: numOrNull(t) ?? undefined }), onValBlur: () => atualizarItem(idx, { ipiValorTexto: undefined }) },
+                                { key: 'pis', rot: 'PIS', cst: it.pisCst, aliq: it.pisAliquota, aliqTxt: it.pisAliquotaTexto, val: it.pisValor, valTxt: it.pisValorTexto,
+                                  onCst: (v?: string) => atualizarItem(idx, { pisCst: v }),
+                                  onAliq: (t: string) => atualizarItem(idx, { pisAliquotaTexto: t, pisAliquota: numOrNull(t) ?? undefined }), onAliqBlur: () => atualizarItem(idx, { pisAliquotaTexto: undefined }),
+                                  onVal: (t: string) => atualizarItem(idx, { pisValorTexto: t, pisValor: numOrNull(t) ?? undefined }), onValBlur: () => atualizarItem(idx, { pisValorTexto: undefined }) },
+                                { key: 'cofins', rot: 'COFINS', cst: it.cofinsCst, aliq: it.cofinsAliquota, aliqTxt: it.cofinsAliquotaTexto, val: it.cofinsValor, valTxt: it.cofinsValorTexto,
+                                  onCst: (v?: string) => atualizarItem(idx, { cofinsCst: v }),
+                                  onAliq: (t: string) => atualizarItem(idx, { cofinsAliquotaTexto: t, cofinsAliquota: numOrNull(t) ?? undefined }), onAliqBlur: () => atualizarItem(idx, { cofinsAliquotaTexto: undefined }),
+                                  onVal: (t: string) => atualizarItem(idx, { cofinsValorTexto: t, cofinsValor: numOrNull(t) ?? undefined }), onValBlur: () => atualizarItem(idx, { cofinsValorTexto: undefined }) },
+                              ]).map((row) => (
+                                <div key={row.key} className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-2 items-end">
+                                  <span className="text-[11px] font-medium text-[#3D2314]/75 self-center">{row.rot}</span>
+                                  <label className="block">
+                                    <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">CST <AjudaCampo chave={`fiscal.nfe_avulsa.item_${row.key}_cst`} /></span>
+                                    <input type="text" inputMode="numeric" value={row.cst ?? ''}
+                                      onChange={(e) => row.onCst(soDigitos(e.target.value).slice(0, 2) || undefined)}
+                                      placeholder="ex.: 50" className="w-full px-2 py-1 text-[12px] font-mono border border-[#3D2314]/15 rounded" />
+                                  </label>
+                                  <label className="block">
+                                    <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">Alíquota (%) <AjudaCampo chave={`fiscal.nfe_avulsa.item_${row.key}_aliquota`} /></span>
+                                    <input type="text" inputMode="decimal"
+                                      value={row.aliqTxt ?? (row.aliq != null ? String(row.aliq).replace('.', ',') : '')}
+                                      onChange={(e) => row.onAliq(e.target.value)} onBlur={row.onAliqBlur}
+                                      placeholder="0,00" className="w-full px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded" />
+                                  </label>
+                                  <label className="block">
+                                    <span className="block text-[10.5px] text-[#3D2314]/65 mb-1">Valor (R$) <AjudaCampo chave={`fiscal.nfe_avulsa.item_${row.key}_valor`} /></span>
+                                    <input type="text" inputMode="decimal"
+                                      value={row.valTxt ?? (row.val != null ? String(row.val).replace('.', ',') : '')}
+                                      onChange={(e) => row.onVal(e.target.value)} onBlur={row.onValBlur}
+                                      placeholder="0,00" className="w-full px-2 py-1 text-right text-[12px] border border-[#3D2314]/15 rounded" />
+                                  </label>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   )
                 })}
               </tbody>
@@ -771,7 +1253,7 @@ export default function RemessaClient() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block">
             <span className={rotuloCls}>Frete <AjudaCampo chave="fiscal.nfe_avulsa.modalidade_frete" /></span>
-            <select value={modalidadeFrete} onChange={(e) => { const m = Number(e.target.value); setModalidadeFrete(m); if (m === 9) setValorFrete(0) }} className={inputCls}>
+            <select value={modalidadeFrete} onChange={(e) => { const m = Number(e.target.value); setModalidadeFrete(m); if (m === 9) { setValorFrete(0); setValorFreteTexto(null) } }} className={inputCls}>
               <option value={9}>Sem frete</option>
               <option value={0}>Por conta do emitente (CIF)</option>
               <option value={1}>Por conta do destinatário (FOB)</option>
@@ -780,8 +1262,10 @@ export default function RemessaClient() {
           </label>
           <label className="block">
             <span className={rotuloCls}>Valor do frete <AjudaCampo chave="fiscal.nfe_avulsa.valor_frete" /></span>
-            <input type="number" min="0" step="0.01" value={valorFrete} disabled={modalidadeFrete === 9}
-              onChange={(e) => setValorFrete(Math.max(0, Number(e.target.value)))} className={`${inputCls} disabled:bg-[#FAF7F2]`} />
+            <input type="text" inputMode="decimal" disabled={modalidadeFrete === 9}
+              value={valorFreteTexto ?? (valorFrete ? String(valorFrete).replace('.', ',') : '')}
+              onChange={(e) => { setValorFreteTexto(e.target.value); setValorFrete(Math.max(0, numOrNull(e.target.value) ?? 0)) }}
+              onBlur={() => setValorFreteTexto(null)} className={`${inputCls} disabled:bg-[#FAF7F2]`} />
           </label>
           <label className="block sm:col-span-2">
             <span className={rotuloCls}>Informações complementares <AjudaCampo chave="fiscal.nfe_avulsa.observacoes" /></span>
@@ -797,8 +1281,30 @@ export default function RemessaClient() {
         </div>
       )}
 
-      <div className="flex justify-end items-center gap-2">
+      <div className="flex flex-wrap justify-end items-center gap-2">
+        <AjudaCampo chave="fiscal.nfe_avulsa.salvar_rascunho" />
+        <button
+          type="button"
+          onClick={salvarRascunho}
+          disabled={!formPreenchido || salvandoRascunho || enviando}
+          data-testid="nfe-avulsa-salvar-rascunho"
+          className="px-4 py-2 text-[12.5px] font-semibold rounded-lg border border-[#C8941A] text-[#3D2314] hover:bg-[#FBF3E0] disabled:opacity-50 flex items-center gap-1.5"
+        >
+          {salvandoRascunho ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+          {salvandoRascunho ? 'Salvando…' : rascunhoId ? 'Atualizar rascunho' : 'Salvar rascunho'}
+        </button>
         <AjudaCampo chave="fiscal.nfe_avulsa.emitir" />
+        {/* #9724 (decisão B) · espelho/prévia em PDF — não transmite, não numera */}
+        <button
+          type="button"
+          onClick={() => void baixarEspelho()}
+          disabled={!podeEnviar || baixandoEspelho}
+          data-testid="nfe-remessa-espelho"
+          title="Baixa um PDF da nota montada marcado como PRÉVIA — SEM VALOR FISCAL. Não transmite nem numera."
+          className="px-5 py-2 text-[12.5px] font-semibold rounded-lg border border-[#3D2314]/15 text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-50"
+        >
+          {baixandoEspelho ? 'Gerando…' : 'Baixar espelho (PDF)'}
+        </button>
         <button
           type="button"
           onClick={emitir}

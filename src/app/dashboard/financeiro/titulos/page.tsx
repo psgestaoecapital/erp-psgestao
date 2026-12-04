@@ -22,6 +22,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useRouter, usePathname } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -86,7 +87,7 @@ function statusBadge(status: string, tipoLinha?: string): { bg: string; tx: stri
 
 export default function TitulosPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#FAF7F2] p-8 text-[#3D2314]">Carregando…</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#FAF7F2] p-8 text-[var(--ps-estrutura,#3D2314)]">Carregando…</div>}>
       <TitulosInner />
     </Suspense>
   )
@@ -155,13 +156,27 @@ function TitulosInner() {
       setTitulos((data ?? []) as Titulo[])
       setTotal(count ?? 0)
 
-      // Agregados separados (para KPIs no header)
-      const aggQ = supabase
-        .from('v_titulos_consolidados')
-        .select('tipo, valor, status_calculado')
-        .in('company_id', ids)
-      const { data: aggData } = await aggQ
-      setAggregados((aggData ?? []) as { tipo: string; valor: number | null; status_calculado: string }[])
+      // Agregados para os KPIs do cabeçalho — somam TODOS os títulos da(s)
+      // empresa(s), não apenas os da página atual.
+      // #6712 (Gean Auto, 1.348 títulos): o select simples era limitado a 1.000
+      // linhas pelo PostgREST (max-rows), então os totais do cabeçalho vinham
+      // incompletos — o cliente relatou "não filtra pela informação do cabeçalho".
+      // Paginamos até esgotar para que os KPIs fiquem corretos e completos.
+      const AGG_PAGE = 1000
+      const AGG_MAX_PAGES = 50 // trava de segurança (até 50k linhas)
+      const agg: { tipo: string; valor: number | null; status_calculado: string }[] = []
+      for (let p = 0; p < AGG_MAX_PAGES; p++) {
+        const { data: aggData, error: aggErr } = await supabase
+          .from('v_titulos_consolidados')
+          .select('tipo, valor, status_calculado')
+          .in('company_id', ids)
+          .range(p * AGG_PAGE, p * AGG_PAGE + AGG_PAGE - 1)
+        if (aggErr) throw aggErr
+        const lote = (aggData ?? []) as { tipo: string; valor: number | null; status_calculado: string }[]
+        agg.push(...lote)
+        if (lote.length < AGG_PAGE) break
+      }
+      setAggregados(agg)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       setErro(msg || 'Falha ao carregar títulos.')
@@ -191,17 +206,17 @@ function TitulosInner() {
         {/* Header */}
         <header className="mb-8">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#3D2314]">
-              <CalendarClock className="h-6 w-6 text-[#C8941A]" />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--ps-estrutura,#3D2314)]">
+              <CalendarClock className="h-6 w-6 text-[var(--ps-destaque,#C8941A)]" />
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+              <p className="text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
                 Financeiro · Visão Consolidada
               </p>
-              <h1 className="mt-1 text-2xl font-semibold text-[#3D2314] md:text-3xl">
+              <h1 className="mt-1 text-2xl font-semibold text-[var(--ps-estrutura,#3D2314)] md:text-3xl">
                 Títulos a pagar e a receber
               </h1>
-              <p className="mt-1 text-sm text-[#3D2314]/60">
+              <p className="mt-1 text-sm text-[var(--ps-estrutura,#3D2314)]/60">
                 Todos os títulos registrados no sistema, em uma única tela.
               </p>
             </div>
@@ -217,14 +232,17 @@ function TitulosInner() {
 
         {/* KPIs */}
         <section className="mb-6 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <KpiCard label="A pagar (aberto + vencido + agendado)" valor={kpiPagar} tone="amber" Icon={ArrowUpFromLine} />
-          <KpiCard label="A receber (aberto + vencido + agendado)" valor={kpiReceber} tone="emerald" Icon={ArrowDownToLine} />
-          <KpiCard label="Total vencido" valor={kpiVencido} tone="rose" Icon={CalendarClock} />
+          <KpiCard label="A pagar (aberto + vencido + agendado)" chave="financeiro.titulos.kpi_pagar" valor={kpiPagar} tone="amber" Icon={ArrowUpFromLine}
+            filtroHref={urlComFiltro({ tipo: 'pagar', status: 'todos', page: '1' })} filtroAtivo={tipo === 'pagar' && status === 'todos'} />
+          <KpiCard label="A receber (aberto + vencido + agendado)" chave="financeiro.titulos.kpi_receber" valor={kpiReceber} tone="emerald" Icon={ArrowDownToLine}
+            filtroHref={urlComFiltro({ tipo: 'receber', status: 'todos', page: '1' })} filtroAtivo={tipo === 'receber' && status === 'todos'} />
+          <KpiCard label="Total vencido" chave="financeiro.titulos.kpi_vencido" valor={kpiVencido} tone="rose" Icon={CalendarClock}
+            filtroHref={urlComFiltro({ tipo: 'todos', status: 'vencido', page: '1' })} filtroAtivo={status === 'vencido'} />
         </section>
 
         {/* Filtros */}
-        <section className="mb-6 rounded-2xl border border-[#3D2314]/10 bg-white p-4 md:p-5">
-          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+        <section className="mb-6 rounded-2xl border border-[var(--ps-estrutura,#3D2314)]/10 bg-white p-4 md:p-5">
+          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
             <Filter className="h-3.5 w-3.5" /> Filtros
           </div>
           <div className="flex flex-wrap gap-2">
@@ -237,6 +255,7 @@ function TitulosInner() {
               ]}
               atual={tipo}
               campo="tipo"
+              chave="financeiro.titulos.filtro_tipo"
               urlBuilder={urlComFiltro}
             />
             <FiltroGrupo
@@ -253,18 +272,20 @@ function TitulosInner() {
               ]}
               atual={status}
               campo="status"
+              chave="financeiro.titulos.filtro_status"
               urlBuilder={urlComFiltro}
             />
           </div>
           {companies && companies.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+              <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
                 Empresa:
+                <AjudaCampo chave="financeiro.titulos.filtro_empresa" />
               </span>
               <Link
                 href={urlComFiltro({ empresa: 'todas' })}
                 className={`rounded-full px-3 py-1 text-xs font-medium ${
-                  empresa === 'todas' ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                  empresa === 'todas' ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                 }`}
               >
                 Todas ({selInfo.tipo === 'consolidado' ? selInfo.count : companies.length})
@@ -274,7 +295,7 @@ function TitulosInner() {
                   key={c.id}
                   href={urlComFiltro({ empresa: c.id })}
                   className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    empresa === c.id ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    empresa === c.id ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                   }`}
                 >
                   {c.nome_fantasia || c.razao_social || c.id.slice(0, 8)}
@@ -285,21 +306,21 @@ function TitulosInner() {
         </section>
 
         {/* Tabela */}
-        <section className="overflow-hidden rounded-2xl border border-[#3D2314]/10 bg-white">
-          <div className="border-b border-[#3D2314]/10 px-4 py-3 text-xs font-medium uppercase tracking-wider text-[#3D2314]/50 md:px-5">
+        <section className="overflow-hidden rounded-2xl border border-[var(--ps-estrutura,#3D2314)]/10 bg-white">
+          <div className="border-b border-[var(--ps-estrutura,#3D2314)]/10 px-4 py-3 text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50 md:px-5">
             {total.toLocaleString('pt-BR')} título{total !== 1 ? 's' : ''}
           </div>
           {loading ? (
-            <div className="px-5 py-12 text-center text-sm text-[#3D2314]/60">Carregando…</div>
+            <div className="px-5 py-12 text-center text-sm text-[var(--ps-estrutura,#3D2314)]/60">Carregando…</div>
           ) : titulos.length === 0 ? (
-            <div className="px-5 py-12 text-center text-sm text-[#3D2314]/60">
-              <Search className="mx-auto mb-3 h-8 w-8 text-[#3D2314]/30" />
+            <div className="px-5 py-12 text-center text-sm text-[var(--ps-estrutura,#3D2314)]/60">
+              <Search className="mx-auto mb-3 h-8 w-8 text-[var(--ps-estrutura,#3D2314)]/30" />
               Nenhum título encontrado com esses filtros.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
-                <thead className="bg-[#FAF7F2] text-left text-xs font-medium uppercase tracking-wider text-[#3D2314]/60">
+                <thead className="bg-[#FAF7F2] text-left text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/60">
                   <tr>
                     <th className="px-4 py-3 md:px-5">Tipo</th>
                     <th className="px-4 py-3">Contraparte</th>
@@ -309,7 +330,7 @@ function TitulosInner() {
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#3D2314]/5">
+                <tbody className="divide-y divide-[var(--ps-estrutura,#3D2314)]/5">
                   {titulos.map((t) => {
                     const sb = statusBadge(t.status_calculado, t.tipo)
                     return (
@@ -323,15 +344,15 @@ function TitulosInner() {
                             {t.tipo === 'pagar' ? 'P' : 'R'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-[#3D2314]">{t.contraparte_nome || '—'}</td>
-                        <td className="px-4 py-3 text-[#3D2314]/70">
+                        <td className="px-4 py-3 text-[var(--ps-estrutura,#3D2314)]">{t.contraparte_nome || '—'}</td>
+                        <td className="px-4 py-3 text-[var(--ps-estrutura,#3D2314)]/70">
                           {t.descricao || '—'}
                           {t.numero_nf && (
-                            <span className="ml-1 text-xs text-[#3D2314]/40">· NF {t.numero_nf}</span>
+                            <span className="ml-1 text-xs text-[var(--ps-estrutura,#3D2314)]/40">· NF {t.numero_nf}</span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-[#3D2314]/70">{fmtDate(t.data_vencimento)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-[#3D2314]">
+                        <td className="whitespace-nowrap px-4 py-3 text-[var(--ps-estrutura,#3D2314)]/70">{fmtDate(t.data_vencimento)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-[var(--ps-estrutura,#3D2314)]">
                           {fmtBRL(Number(t.valor))}
                         </td>
                         <td className="px-4 py-3">
@@ -347,15 +368,15 @@ function TitulosInner() {
             </div>
           )}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#3D2314]/10 px-4 py-3 md:px-5">
-              <span className="text-xs text-[#3D2314]/50">
+            <div className="flex items-center justify-between border-t border-[var(--ps-estrutura,#3D2314)]/10 px-4 py-3 md:px-5">
+              <span className="text-xs text-[var(--ps-estrutura,#3D2314)]/50">
                 Página {page} de {totalPages}
               </span>
               <div className="flex gap-2">
                 {page > 1 && (
                   <Link
                     href={urlComFiltro({ page: String(page - 1) })}
-                    className="rounded-md border border-[#3D2314]/15 px-3 py-1 text-xs font-medium text-[#3D2314] hover:bg-[#FAF7F2]"
+                    className="rounded-md border border-[var(--ps-estrutura,#3D2314)]/15 px-3 py-1 text-xs font-medium text-[var(--ps-estrutura,#3D2314)] hover:bg-[#FAF7F2]"
                   >
                     ← Anterior
                   </Link>
@@ -363,7 +384,7 @@ function TitulosInner() {
                 {page < totalPages && (
                   <Link
                     href={urlComFiltro({ page: String(page + 1) })}
-                    className="rounded-md bg-[#3D2314] px-3 py-1 text-xs font-medium text-white hover:bg-[#3D2314]/90"
+                    className="rounded-md bg-[var(--ps-estrutura,#3D2314)] px-3 py-1 text-xs font-medium text-white hover:bg-[var(--ps-estrutura,#3D2314)]/90"
                   >
                     Próxima →
                   </Link>
@@ -373,7 +394,7 @@ function TitulosInner() {
           )}
         </section>
 
-        <footer className="mt-6 text-xs text-[#3D2314]/40">
+        <footer className="mt-6 text-xs text-[var(--ps-estrutura,#3D2314)]/40">
           PS Gestão · Financeiro · view v_titulos_consolidados · Estrela Polar V1.2
         </footer>
       </div>
@@ -386,50 +407,78 @@ function TitulosInner() {
 /* ─────────── Sub-componentes ─────────── */
 
 function KpiCard({
-  label, valor, tone, Icon,
+  label, chave, valor, tone, Icon, filtroHref, filtroAtivo,
 }: {
-  label: string; valor: number;
+  label: string; chave: string; valor: number;
   tone: 'amber' | 'emerald' | 'rose';
   Icon: typeof CalendarClock;
+  // #6712 (Gean Auto): clicar no KPI do cabeçalho filtra a lista pela mesma
+  // informação (tipo/status). Opcional: sem href o card continua só leitura.
+  filtroHref?: string;
+  filtroAtivo?: boolean;
 }) {
   const tones = {
     amber: 'bg-amber-50 text-amber-700',
     emerald: 'bg-emerald-50 text-emerald-700',
     rose: 'bg-rose-50 text-rose-700',
   } as const
-  return (
-    <div className="rounded-2xl border border-[#3D2314]/10 bg-white p-4">
+  const valorFmt = valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  const conteudo = (
+    <>
       <div className="flex items-center gap-2">
         <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tones[tone]}`}>
           <Icon className="h-4 w-4" />
         </div>
-        <p className="text-xs text-[#3D2314]/60">{label}</p>
+        <p className="inline-flex items-center text-xs text-[var(--ps-estrutura,#3D2314)]/60">
+          {label}
+          <AjudaCampo chave={chave} />
+        </p>
       </div>
-      <p className="mt-3 text-2xl font-semibold text-[#3D2314]">
-        {valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-      </p>
-    </div>
+      <p className="mt-3 text-2xl font-semibold text-[var(--ps-estrutura,#3D2314)]">{valorFmt}</p>
+      {filtroHref && (
+        <p className="mt-1 text-[11px] font-medium text-[var(--ps-destaque,#C8941A)]">
+          {filtroAtivo ? '✓ filtrando por este indicador' : 'clique para filtrar a lista'}
+        </p>
+      )}
+    </>
   )
+  const base = 'block rounded-2xl border bg-white p-4 text-left transition'
+  if (filtroHref) {
+    return (
+      <Link
+        href={filtroHref}
+        aria-pressed={filtroAtivo}
+        className={`${base} ${filtroAtivo ? 'border-[var(--ps-destaque,#C8941A)] ring-1 ring-[var(--ps-destaque,#C8941A)]/40' : 'border-[var(--ps-estrutura,#3D2314)]/10 hover:border-[var(--ps-destaque,#C8941A)]/60 hover:shadow-sm'}`}
+      >
+        {conteudo}
+      </Link>
+    )
+  }
+  return <div className={`${base} border-[var(--ps-estrutura,#3D2314)]/10`}>{conteudo}</div>
 }
 
 function FiltroGrupo({
-  label, opcoes, atual, campo, urlBuilder,
+  label, opcoes, atual, campo, chave, urlBuilder,
 }: {
   label: string;
   opcoes: { v: string; l: string }[];
   atual: string;
   campo: string;
+  chave: string;
   urlBuilder: (patch: Record<string, string>) => string;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">{label}:</span>
+      <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
+        {label}:
+        <AjudaCampo chave={chave} />
+      </span>
       {opcoes.map((o) => (
         <Link
           key={o.v}
           href={urlBuilder({ [campo]: o.v })}
           className={`rounded-full px-3 py-1 text-xs font-medium ${
-            atual === o.v ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+            atual === o.v ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
           }`}
         >
           {o.l}

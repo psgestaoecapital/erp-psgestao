@@ -4,7 +4,8 @@
  * fn_faturar, grava veic_venda.nfe_id, campos opcionais que não mudam o fluxo atual).
  */
 import { readFileSync } from 'node:fs'
-import { montarItemVeiculo, cstRegimeNormal, codigoCombustivel, type DadosVendaVeiculo } from '../../src/lib/fiscal/nfe-veiculo'
+import { nomeDestinatarioNFe } from '../../src/lib/fiscal/nomeDestinatarioNFe'
+import { montarItemVeiculo, cstRegimeNormal, codigoCombustivel, fraseReducaoBaseIcms, infComplementarVeiculo, type DadosVendaVeiculo } from '../../src/lib/fiscal/nfe-veiculo'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error(`✘ ${m}`) } else console.log(`✓ ${m}`) }
@@ -48,9 +49,21 @@ ok(/nfeStatusAtual === 'autorizada'/.test(rota), 'rota recusa venda que já tem 
 const loaderCodigo = loader.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
 ok(!/fn_faturar|baixar_estoque|erp_pedidos/.test(loaderCodigo), 'caminho A: sem fn_faturar, sem pedido paralelo, sem baixa de estoque')
 ok(/veic_venda_recebimento/.test(loader) && /body\.erpReceberId = vendaVeic\.receberId/.test(rota), 'nota ligada ao título que a venda já criou (erp_receber)')
-ok(/input\.vendaVeiculo/.test(builder) && /veiculoMontado \? \[veiculoMontado\.item\] : itensNFe/.test(builder), 'builder: modo novo opcional; itens atuais intocados')
+ok(/input\.vendaVeiculo/.test(builder) && /veiculoMontado \? \[veiculoMontado\.item\] :/.test(builder) && /entradaMontadoItem \? \[entradaMontadoItem\] : itensNFe/.test(builder), 'builder: modo novo opcional (venda/entrada); itens atuais intocados (fallback itensNFe)')
 ok(/\.\.\.\(item\.veiculo \?/.test(focus) && /\.\.\.\(item\.ibsCbs \?/.test(focus) && /item\.icms\?\.reducaoBase != null/.test(focus) && !/veiculo_renavam/.test(focus), 'provider: campos opcionais da Focus, sem campo RENAVAM')
-ok(/emitirNfe\(v\)/.test(tela) && /revenda\.vendas\.emitir_nfe/.test(tela), 'tela: botão Emitir NF-e com "?"')
+// #7641: o botão "Emitir NF-e" abre o CARD DE CONFERÊNCIA (abrirCardEmissao) em vez de emitir direto (emitirNfe foi removido)
+ok(/abrirCardEmissao\(v\)/.test(tela) && /revenda\.vendas\.emitir_nfe/.test(tela), 'tela: botão Emitir NF-e com "?"')
+ok(/nomeDestinatarioNFe\(cli\.razao_social, cli\.nome_fantasia, docLimpo\)/.test(builder) && /nome_fantasia/.test(builder.split('input.vendaVeiculo) {')[1] ?? ''), 'builder usa nomeDestinatarioNFe e carrega nome_fantasia')
+ok(nomeDestinatarioNFe(null, 'CLIENTE TESTE HOMOLOGACAO', '52998224725') === 'CLIENTE TESTE HOMOLOGACAO', 'PF sem razão social usa nome_fantasia como xNome')
+ok(nomeDestinatarioNFe('  Maria da Silva ', 'Mari', '52998224725') === 'Maria da Silva', 'PF com razão social mantém a razão')
+ok(nomeDestinatarioNFe(null, 'Fantasia SA', '11222333000181') === '' && nomeDestinatarioNFe('  ', 'Fantasia SA', '11222333000181') === '', 'PJ sem razão social segue vazia (validador recusa com a mesma mensagem)')
+
+// #7641 (Alliance): frase da redução de base nas informações complementares — só com CST 20 e % > 0, % vindo do perfil.
+const itemRed = montarItemVeiculo(base, 'SC', 'SC', false)
+ok(/Redução da base de cálculo do ICMS de 95%, Cfe art\. 8º, II, Anexo 2, do RICMS-SC\/01/.test(itemRed.observacoes ?? '') && /Chassi: /.test(itemRed.observacoes ?? ''), 'infCpl: frase de redução 95% + citação legal (RICMS-SC/01) + dados do veículo preservados')
+ok(fraseReducaoBaseIcms('20', 12.5) === 'Redução da base de cálculo do ICMS de 12,5%, Cfe art. 8º, II, Anexo 2, do RICMS-SC/01', 'infCpl: percentual vem do parâmetro (12,5%) + citação legal')
+ok(fraseReducaoBaseIcms('20', 0) === null && fraseReducaoBaseIcms('20', null) === null && fraseReducaoBaseIcms('00', 95) === null, 'infCpl: sem redução/CST≠20 não recebe a frase')
+ok((infComplementarVeiculo(base.veiculo, 'Redução da base de cálculo do ICMS de 95%', 'Redução da base de cálculo do ICMS de 95%').match(/Redução da base/g) ?? []).length === 1, 'infCpl: não duplica se o texto do perfil já traz a frase')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }
 console.log('\nOK')

@@ -19,10 +19,12 @@
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 import FornecedorContatosCard from './FornecedorContatosCard'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import { buscarCEP } from '@/lib/cadastros/buscarCEP'
 import { deveConferirDuplicidade } from '@/lib/cadastros/duplicidadeDocumento'
+import { cpfValido, soDigitosCpf } from '@/lib/documentos/cpf'
 
 export interface Pessoa {
   id: string
@@ -30,6 +32,10 @@ export interface Pessoa {
   nome_fantasia: string
   razao_social: string | null
   cnpj_cpf: string | null
+  // Coluna irmã de documento: o form do CRM (ClienteForm) grava em cpf_cnpj, o cadastro em
+  // cnpj_cpf. Enquanto a consolidação (item 1, migration sensível) não ocorre, a tela lê/exibe/
+  // busca as DUAS para não "perder" cliente criado pelo CRM. Ver PDCA 17/11.
+  cpf_cnpj?: string | null
   tipo_pessoa: 'PF' | 'PJ' | null
   ie?: string | null
   inscricao_municipal?: string | null
@@ -45,18 +51,44 @@ export interface Pessoa {
   cidade: string | null
   uf: string | null
   codigo_ibge_municipio?: string | null   // só erp_clientes
+  // Dados comerciais (só erp_clientes). O form do CRM (ClienteForm) já os edita; o cadastro OFICIAL
+  // (esta tela) passa a ver/editar os mesmos campos — RD-98 (CRUD completo no cadastro). PDCA 17/11.
+  codigo?: string | null
+  limite_credito?: number | null
+  condicao_pagamento_padrao?: string | null
+  prazo_medio_dias?: number | null
+  segmento?: string | null
+  regime_tributario?: string | null
+  origem?: string | null
+  vendedor_nome?: string | null
+  observacoes?: string | null
+  // Dados bancários para pagamento (só erp_fornecedores; colunas já existentes, antes sem tela) — PDCA 23/11.
+  banco?: string | null
+  agencia?: string | null
+  conta?: string | null
+  pix?: string | null
   ativo: boolean
   tags: string[] | null
 }
 
 export const TAGS_SUGERIDAS = ['Cliente', 'Fornecedor', 'Funcionário', 'Parceiro', 'Prospect']
 
+// Opções comerciais — espelham o form do CRM (ClienteForm) para gravar no MESMO cadastro (erp_clientes).
+const CONDS_PGTO = ['À vista', '7 dias', '14 dias', '21 dias', '28 dias', '30 dias', '30/60 dias', '30/60/90 dias', '45 dias', '60 dias', '90 dias', 'Boleto 30d', 'PIX']
+const REGIMES = ['Simples Nacional', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Produtor Rural', 'Isento']
+const SEGMENTOS = ['Indústria', 'Comércio', 'Serviço', 'Construção', 'Agro', 'Transporte', 'Educação', 'Saúde', 'Tecnologia', 'Varejo', 'Atacado', 'Outro']
+const ORIGENS = ['Indicação', 'Site', 'WhatsApp', 'Instagram', 'Google', 'Feira', 'Cold Call', 'Cliente Antigo', 'Parceiro', 'Outro']
+
 interface Props {
   companyId: string
   tipo: 'cliente' | 'fornecedor'
   pessoa: Pessoa | null
   onClose: () => void
-  onSaved: () => void
+  // onSaved recebe o id do cadastro gravado (ou do existente, quando o usuário opta por abrir o duplicado),
+  // para quem precisa vincular o cliente logo após salvar (ex.: cadastrar cliente a partir de um lead da P&M).
+  onSaved: (id?: string) => void
+  // Pré-preenche o nome só na criação (pessoa === null) — ex.: o nome já digitado no lead. Não entra no modo edição.
+  initialNome?: string
 }
 
 const inputStyle: React.CSSProperties = {
@@ -98,14 +130,14 @@ function enderecoIncompleto(v: {
   return faltando.length > 0 ? faltando.join(', ') : null
 }
 
-export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }: Props) {
+export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved, initialNome }: Props) {
   const tabela = tipo === 'cliente' ? 'erp_clientes' : 'erp_fornecedores'
   const label = tipo === 'cliente' ? 'cliente' : 'fornecedor'
 
   const [tipoPessoa, setTipoPessoa] = useState<'PF' | 'PJ'>(pessoa?.tipo_pessoa ?? 'PJ')
   const [cnpjCpf, setCnpjCpf] = useState(pessoa?.cnpj_cpf ?? '')
-  const [nomeFantasia, setNomeFantasia] = useState(pessoa?.nome_fantasia ?? '')
-  const [razaoSocial, setRazaoSocial] = useState(pessoa?.razao_social ?? '')
+  const [nomeFantasia, setNomeFantasia] = useState(pessoa?.nome_fantasia ?? (pessoa ? '' : initialNome) ?? '')
+  const [razaoSocial, setRazaoSocial] = useState(pessoa?.razao_social ?? (pessoa ? '' : initialNome) ?? '')
   const [ie, setIe] = useState(pessoa?.ie ?? '')
   const [inscricaoMunicipal, setInscricaoMunicipal] = useState(pessoa?.inscricao_municipal ?? '')
   const [contribuinteIcms, setContribuinteIcms] = useState<'' | 'contribuinte' | 'isento' | 'nao_contribuinte'>(pessoa?.contribuinte_icms ?? '')
@@ -125,11 +157,31 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
   const [ibgeManual, setIbgeManual] = useState(false)
   const [tags, setTags] = useState<string[]>(pessoa?.tags ?? (tipo === 'cliente' ? ['Cliente'] : ['Fornecedor']))
   const [novaTag, setNovaTag] = useState('')
+  // Dados comerciais (só cliente) — RD-98: o cadastro oficial passa a ver/editar o que vive no registro.
+  const [codigo, setCodigo] = useState(pessoa?.codigo ?? '')
+  const [limiteCredito, setLimiteCredito] = useState(pessoa?.limite_credito != null ? String(pessoa.limite_credito) : '')
+  const [condPagamento, setCondPagamento] = useState(pessoa?.condicao_pagamento_padrao ?? '')
+  const [prazoMedio, setPrazoMedio] = useState(pessoa?.prazo_medio_dias != null ? String(pessoa.prazo_medio_dias) : '')
+  const [segmento, setSegmento] = useState(pessoa?.segmento ?? '')
+  const [regimeTributario, setRegimeTributario] = useState(pessoa?.regime_tributario ?? '')
+  const [origem, setOrigem] = useState(pessoa?.origem ?? '')
+  const [vendedorNome, setVendedorNome] = useState(pessoa?.vendedor_nome ?? '')
+  const [observacoes, setObservacoes] = useState(pessoa?.observacoes ?? '')
+  // Dados bancários (só fornecedor) — RD-98: a conta de pagamento vive no cadastro, não é redigitada a cada título.
+  const [banco, setBanco] = useState(pessoa?.banco ?? '')
+  const [agencia, setAgencia] = useState(pessoa?.agencia ?? '')
+  const [conta, setConta] = useState(pessoa?.conta ?? '')
+  const [pix, setPix] = useState(pessoa?.pix ?? '')
   const [buscandoCNPJ, setBuscandoCNPJ] = useState(false)
   const [buscandoCEP, setBuscandoCEP] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  // Feedback contextual do documento (PF): valida o CPF e avisa se já existe na própria empresa.
+  // Chamado #5436: enquanto não há fonte aprovada para auto-preencher PF, a tela já valida o número
+  // e avisa duplicidade. Não bloqueia o save (mantém a validação "soft": só o nome é obrigatório).
+  const [docMsg, setDocMsg] = useState<{ tipo: 'erro' | 'aviso' | 'ok'; texto: string } | null>(null)
+  const [checandoDoc, setChecandoDoc] = useState(false)
 
   function adicionarTag(t: string) {
     const limpa = t.trim()
@@ -176,6 +228,40 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
     if (ehCliente && !ibgeManual && !cidade && dados.cidade && dados.uf) {
       const cod = await ibgePorCidadeUf(dados.cidade, dados.uf)
       if (cod) setIbge(cod)
+    }
+  }
+
+  // PF: ao sair do campo CPF, valida o número e avisa se já existe na própria empresa (chamado #5436).
+  // Só leitura, filtrada por company_id (RLS) e cadastros ativos — mesmo critério do save.
+  async function checarDocumentoCpf() {
+    if (tipoPessoa !== 'PF') return
+    const d = soDigitosCpf(cnpjCpf)
+    if (d.length === 0) { setDocMsg(null); return }
+    if (d.length !== 11) { setDocMsg({ tipo: 'erro', texto: 'CPF precisa ter 11 números.' }); return }
+    if (!cpfValido(d)) { setDocMsg({ tipo: 'erro', texto: 'CPF inválido — o dígito verificador não confere. Confira os números.' }); return }
+    setChecandoDoc(true)
+    const base = supabase
+      .from(tabela)
+      .select('nome_fantasia, razao_social')
+      .eq('company_id', companyId)
+    // erp_clientes tem a coluna canônica `documento_digitos` (gerada, só dígitos): casa mesmo quando a base
+    // guarda o documento FORMATADO (~metade dos cadastros). O pré-check batia na coluna CRUA com .eq.<dígitos>
+    // e não disparava o aviso amigável para esses — o usuário só era barrado pelo trigger no save (#5848, item 5).
+    // Fornecedor ainda não tem a coluna gerada → mantém a conferência nas duas colunas cruas.
+    const comDoc = ehCliente
+      ? base.eq('documento_digitos', d)
+      : base.or(`cnpj_cpf.eq.${d},cpf_cnpj.eq.${d}`)
+    const { data: dup } = await comDoc
+      .neq('id', pessoa?.id ?? '00000000-0000-0000-0000-000000000000')
+      .eq('ativo', true)
+      .limit(1)
+    setChecandoDoc(false)
+    if (dup && dup.length > 0) {
+      const ex = dup[0] as { nome_fantasia: string | null; razao_social: string | null }
+      const nomeEx = ex.nome_fantasia || ex.razao_social || `${label} cadastrado`
+      setDocMsg({ tipo: 'aviso', texto: `Já existe um ${label} com este CPF: ${nomeEx}.` })
+    } else {
+      setDocMsg({ tipo: 'ok', texto: 'CPF válido.' })
     }
   }
 
@@ -226,11 +312,17 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
 
     // Duplicidade de CNPJ/CPF na empresa (so PJ ou PF com documento). Na EDIÇÃO só confere se o documento mudou (#130).
     if (deveConferirDuplicidade(pessoa, cnpjLimpo)) {
-      const { data: dup } = await supabase
+      const baseDup = supabase
         .from(tabela)
         .select('id, nome_fantasia, razao_social')
         .eq('company_id', companyId)
-        .eq('cnpj_cpf', cnpjLimpo)
+      // erp_clientes: casa pela coluna canônica de dígitos (pega também documento guardado FORMATADO); fornecedor
+      // segue nas colunas cruas (ainda sem a coluna gerada). Mesmo fix do item 5 (#5848) — o pré-check amigável
+      // "já existe, abrir?" passa a disparar para os ~50% de clientes com documento pontuado, não só o trigger.
+      const dupComDoc = ehCliente
+        ? baseDup.eq('documento_digitos', cnpjLimpo)
+        : baseDup.or(`cnpj_cpf.eq.${cnpjLimpo},cpf_cnpj.eq.${cnpjLimpo}`)
+      const { data: dup } = await dupComDoc
         .neq('id', pessoa?.id ?? '00000000-0000-0000-0000-000000000000')
         // Chamados #129/#130 (Jordana · KGF/Gean): a checagem de duplicidade só considera cadastros ATIVOS.
         // Um duplicado INATIVADO (ativo=false, usado para "arquivar" um cadastro errado sem perder histórico)
@@ -247,8 +339,8 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
         )
         if (queroAbrir) {
           // Usuario decide editar o existente — fecha o form e pula a inclusao.
-          // PessoasList faz refresh em onSaved, basta dispará-lo.
-          onSaved()
+          // PessoasList faz refresh em onSaved; devolve o id do existente para quem precisa vincular (lead da P&M).
+          onSaved(existente.id)
           return
         }
         // Se o usuario quis MESMO duplicar, segue o save abaixo.
@@ -326,18 +418,36 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
       tags: tags.length > 0 ? tags : null,
     }
     // erp_fornecedores não tem a coluna. NULL deixa o gatilho do banco tentar pela cidade + UF.
-    if (ehCliente) payload.codigo_ibge_municipio = ibgeF
+    if (ehCliente) {
+      payload.codigo_ibge_municipio = ibgeF
+      // Dados comerciais (só erp_clientes). Mesmos campos/colunas do form do CRM — um só cadastro.
+      payload.codigo = codigo.trim() || null
+      payload.limite_credito = limiteCredito.trim() ? (Number(limiteCredito) || 0) : null
+      payload.condicao_pagamento_padrao = condPagamento || null
+      payload.prazo_medio_dias = prazoMedio.trim() ? (parseInt(prazoMedio, 10) || 0) : null
+      payload.segmento = segmento || null
+      payload.regime_tributario = regimeTributario || null
+      payload.origem = origem || null
+      payload.vendedor_nome = vendedorNome.trim() || null
+      payload.observacoes = observacoes.trim() || null
+    } else {
+      // Dados bancários para pagamento (só erp_fornecedores) — opcionais; vazio grava NULL.
+      payload.banco = banco.trim().slice(0, 100) || null
+      payload.agencia = agencia.trim().slice(0, 20) || null
+      payload.conta = conta.trim().slice(0, 30) || null
+      payload.pix = pix.trim().slice(0, 100) || null
+    }
 
     const result = pessoa?.id
-      ? await supabase.from(tabela).update(payload).eq('id', pessoa.id)
-      : await supabase.from(tabela).insert(payload)
+      ? await supabase.from(tabela).update(payload).eq('id', pessoa.id).select('id').maybeSingle()
+      : await supabase.from(tabela).insert(payload).select('id').maybeSingle()
 
     setSalvando(false)
     if (result.error) {
-      setErro('Erro: ' + result.error.message)
+      setErro(erroAmigavel(result.error))
       return
     }
-    onSaved()
+    onSaved((result.data as { id?: string } | null)?.id ?? pessoa?.id)
   }
 
   return (
@@ -372,7 +482,7 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
                   <button
                     key={t}
                     type="button"
-                    onClick={() => setTipoPessoa(t)}
+                    onClick={() => { setTipoPessoa(t); setDocMsg(null) }}
                     style={{
                       flex: 1,
                       padding: '8px',
@@ -399,7 +509,8 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 value={cnpjCpf}
-                onChange={(e) => setCnpjCpf(e.target.value)}
+                onChange={(e) => { setCnpjCpf(e.target.value); if (docMsg) setDocMsg(null) }}
+                onBlur={() => { if (tipoPessoa === 'PF') checarDocumentoCpf() }}
                 placeholder={tipoPessoa === 'PJ' ? '00.000.000/0000-00' : '000.000.000-00'}
                 style={{ ...inputStyle, flex: 1 }}
               />
@@ -414,6 +525,17 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
                 </button>
               )}
             </div>
+            {tipoPessoa === 'PF' && (checandoDoc || docMsg) && (
+              <div
+                style={{
+                  marginTop: 6,
+                  fontSize: 12,
+                  color: checandoDoc ? 'rgba(61,35,20,0.6)' : docMsg?.tipo === 'erro' ? '#A32D2D' : docMsg?.tipo === 'aviso' ? '#7A5A0F' : '#2E7D32',
+                }}
+              >
+                {checandoDoc ? 'Conferindo CPF…' : `${docMsg?.tipo === 'ok' ? '✓ ' : docMsg?.tipo === 'aviso' ? '⚠️ ' : ''}${docMsg?.texto}`}
+              </div>
+            )}
           </Campo>
 
           <Campo ajuda="cadastros.pessoa.nome" label="Nome / Apelido *" hint={`Como você identifica esse ${label} no dia-a-dia`}>
@@ -538,6 +660,92 @@ export default function PessoaForm({ companyId, tipo, pessoa, onClose, onSaved }
               </Campo>
             )}
           </div>
+
+          {/* Dados comerciais (só cliente) — RD-98: o cadastro oficial vê/edita o que o CRM edita no mesmo registro.
+              Limite de crédito, condição de pagamento, prazo, vendedor, segmento, origem e regime vivem em erp_clientes. */}
+          {ehCliente && (
+            <div style={{ marginTop: 8, padding: '12px 14px', background: '#FFFFFF', borderRadius: 8, border: '0.5px solid rgba(61,35,20,0.15)' }}>
+              <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10, fontWeight: 700 }}>
+                Dados comerciais
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Campo ajuda="cadastros.pessoa.codigo" label="Código interno" hint="Seu código/apelido do cliente (opcional)">
+                  <input value={codigo} onChange={(e) => setCodigo(e.target.value)} style={{ ...inputStyle, fontFamily: 'monospace' }} />
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.limite_credito" label="Limite de crédito (R$)">
+                  <input type="number" step="0.01" inputMode="decimal" value={limiteCredito} onChange={(e) => setLimiteCredito(e.target.value)} placeholder="0,00" style={inputStyle} />
+                </Campo>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Campo ajuda="cadastros.pessoa.condicao_pagamento" label="Condição de pagamento">
+                  <select value={condPagamento} onChange={(e) => setCondPagamento(e.target.value)} style={inputStyle}>
+                    <option value="">— não definida</option>
+                    {CONDS_PGTO.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.prazo_medio" label="Prazo médio (dias)">
+                  <input type="number" inputMode="numeric" value={prazoMedio} onChange={(e) => setPrazoMedio(e.target.value)} placeholder="ex.: 30" style={inputStyle} />
+                </Campo>
+              </div>
+
+              <Campo ajuda="cadastros.pessoa.vendedor" label="Vendedor responsável">
+                <input value={vendedorNome} onChange={(e) => setVendedorNome(e.target.value)} style={inputStyle} />
+              </Campo>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+                <Campo ajuda="cadastros.pessoa.segmento" label="Segmento">
+                  <select value={segmento} onChange={(e) => setSegmento(e.target.value)} style={inputStyle}>
+                    <option value="">—</option>
+                    {SEGMENTOS.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.origem" label="Origem">
+                  <select value={origem} onChange={(e) => setOrigem(e.target.value)} style={inputStyle}>
+                    <option value="">—</option>
+                    {ORIGENS.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.regime_tributario" label="Regime tributário">
+                  <select value={regimeTributario} onChange={(e) => setRegimeTributario(e.target.value)} style={inputStyle}>
+                    <option value="">—</option>
+                    {REGIMES.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </Campo>
+              </div>
+
+              <Campo ajuda="cadastros.pessoa.observacoes" label="Observações">
+                <textarea value={observacoes} onChange={(e) => setObservacoes(e.target.value)} rows={2} placeholder="Observações gerais sobre o cliente…" style={{ ...inputStyle, resize: 'vertical' }} />
+              </Campo>
+            </div>
+          )}
+
+          {/* Dados bancários para pagamento (só fornecedor) — blueprint 188 "Conta bancária para pagamento (PIX/CC p/ TED)".
+              Colunas já existentes em erp_fornecedores; antes a tela não as mostrava (0 de 11 mil fornecedores com conta). */}
+          {!ehCliente && (
+            <div style={{ marginTop: 8, padding: '12px 14px', background: '#FFFFFF', borderRadius: 8, border: '0.5px solid rgba(61,35,20,0.15)' }} data-testid="fornecedor-dados-bancarios">
+              <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 10, fontWeight: 700 }}>
+                Dados bancários para pagamento
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Campo ajuda="cadastros.pessoa.banco" label="Banco" hint="Nome ou código (ex.: 756 Sicoob)">
+                  <input value={banco} onChange={(e) => setBanco(e.target.value)} maxLength={100} placeholder="Ex.: 756 Sicoob" style={inputStyle} data-testid="fornecedor-banco" />
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.agencia" label="Agência">
+                  <input value={agencia} onChange={(e) => setAgencia(e.target.value)} maxLength={20} inputMode="numeric" placeholder="Ex.: 3069" style={inputStyle} data-testid="fornecedor-agencia" />
+                </Campo>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Campo ajuda="cadastros.pessoa.conta" label="Conta (com dígito)">
+                  <input value={conta} onChange={(e) => setConta(e.target.value)} maxLength={30} placeholder="Ex.: 12345-6" style={inputStyle} data-testid="fornecedor-conta" />
+                </Campo>
+                <Campo ajuda="cadastros.pessoa.pix" label="Chave PIX">
+                  <input value={pix} onChange={(e) => setPix(e.target.value)} maxLength={100} placeholder="CNPJ, e-mail, celular ou chave aleatória" style={inputStyle} data-testid="fornecedor-pix" />
+                </Campo>
+              </div>
+            </div>
+          )}
 
           <Campo ajuda="cadastros.pessoa.tags" label="Tags" hint="Categorize a pessoa · clique nas sugestões ou digite uma tag nova">
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>

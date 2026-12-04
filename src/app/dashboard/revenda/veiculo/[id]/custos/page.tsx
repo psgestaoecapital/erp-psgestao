@@ -8,6 +8,9 @@
 import { useCallback, useEffect, useMemo, useState, Suspense } from 'react'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero } from '@/lib/moeda-mascara'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF', cream: '#F0ECE3',
@@ -74,6 +77,12 @@ function Inner() {
     custos.forEach((c) => { m[c.categoria] = (m[c.categoria] || 0) + (Number(c.valor) || 0) })
     return m
   }, [custos])
+  // Resumo "fora da curva" sempre visível: compara cada custo com 2× a mediana da categoria (histórico da empresa).
+  const curvaResumo = useMemo(() => {
+    const comBase = Object.keys(medianas).length
+    const fora = custos.filter((c) => { const md = medianas[c.categoria]; return md != null && (Number(c.valor) || 0) > 2 * md })
+    return { comBase, foraCount: fora.length }
+  }, [custos, medianas])
 
   if (!veic) return <div style={{ padding: 40, color: C.espM, background: C.bg, minHeight: '100vh' }}>{erro ?? 'Carregando custos…'}</div>
 
@@ -117,6 +126,15 @@ function Inner() {
 
       {/* CUSTOS LANÇADOS */}
       <Bloco titulo="Custos lançados" hint="⚠️ Custo acima de 2× a mediana da categoria (no histórico da empresa) é sinalizado como “fora da curva”.">
+        {/* Indicação de comparação com a curva — SEMPRE visível (RD-98: estado honesto do que foi avaliado),
+            inclusive no estado vazio, para a comparação ser descoberta antes mesmo do primeiro lançamento. */}
+        {custos.length === 0
+          ? <div data-testid="curva-resumo" style={{ fontSize: 12, color: C.espM, background: C.cream, padding: '7px 11px', borderRadius: 8, marginBottom: 10 }}>Assim que houver custos lançados, cada um é comparado com a <b>curva da categoria</b>: “fora da curva” = acima de 2× a mediana da mesma categoria no histórico da empresa.</div>
+          : curvaResumo.comBase === 0
+            ? <div data-testid="curva-resumo" style={{ fontSize: 12, color: C.espM, background: C.cream, padding: '7px 11px', borderRadius: 8, marginBottom: 10 }}>Comparação com a curva disponível a partir de 3 lançamentos na mesma categoria (histórico da empresa).</div>
+            : curvaResumo.foraCount > 0
+              ? <div data-testid="curva-resumo" style={{ fontSize: 12.5, fontWeight: 700, color: C.red, background: C.redBg, padding: '7px 11px', borderRadius: 8, marginBottom: 10 }}>⚠️ {curvaResumo.foraCount} {curvaResumo.foraCount === 1 ? 'custo' : 'custos'} fora da curva (acima de 2× a mediana da categoria).</div>
+              : <div data-testid="curva-resumo" style={{ fontSize: 12.5, fontWeight: 600, color: C.green, background: C.greenBg, padding: '7px 11px', borderRadius: 8, marginBottom: 10 }}>Todos os custos estão dentro da curva da categoria.</div>}
         {custos.length === 0 ? <div style={{ fontSize: 12.5, color: C.espL, fontStyle: 'italic' }}>Nenhum custo ainda.</div> : (
           <div>
             {custos.map((c) => {
@@ -178,8 +196,10 @@ function NovoCusto({ veiculoId, onSaved, onErro }: { veiculoId: string; onSaved:
   const [f, setF] = useState(vazio)
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const valorNum = Number(String(f.valor).replace(',', '.'))
-  const valorOk = f.valor.trim() !== '' && Number.isFinite(valorNum) && valorNum > 0
+  // #6874 — valor em reais pelo campo monetário padrão (CampoMoeda): o texto fica mascarado ("R$ 1.234,56")
+  // e o número puro vai ao banco via moedaParaNumero. Nada muda no cálculo nem em dado já gravado.
+  const valorNum = moedaParaNumero(f.valor)
+  const valorOk = valorNum !== null && Number.isFinite(valorNum) && valorNum > 0
   const podeEnviar = valorOk && !!f.categoria.trim() && !!f.descricao.trim() && (!f.gerar || !!f.vencimento) && !busy
   async function salvar() {
     setErro(null)
@@ -189,7 +209,7 @@ function NovoCusto({ veiculoId, onSaved, onErro }: { veiculoId: string; onSaved:
     const { data: { session } } = await supabase.auth.getSession(); const user = session?.user
     const { data, error } = await supabase.rpc('fn_veic_custo_salvar', {
       p_veiculo_id: veiculoId,
-      p_custo: { categoria: f.categoria, valor: valorNum, descricao: f.descricao.trim(), fornecedor_nome: f.fornecedor_nome.trim() || null, data_custo: f.data_custo || null },
+      p_custo: { categoria: f.categoria, valor: valorNum ?? 0, descricao: f.descricao.trim(), fornecedor_nome: f.fornecedor_nome.trim() || null, data_custo: f.data_custo || null },
       p_gerar_pagar: f.gerar, p_vencimento: f.gerar ? (f.vencimento || null) : null, p_user: user?.id ?? null,
     })
     setBusy(false)
@@ -200,15 +220,30 @@ function NovoCusto({ veiculoId, onSaved, onErro }: { veiculoId: string; onSaved:
   return (
     <div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })} style={inp}>{CATS.map((c) => <option key={c} value={c}>{c.replace('_', ' ')}</option>)}</select>
-        <input value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="valor *" inputMode="decimal" style={{ ...inp, width: 90 }} />
-        <input value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="descrição *" style={{ ...inp, width: 170 }} />
-        <input value={f.fornecedor_nome} onChange={(e) => setF({ ...f, fornecedor_nome: e.target.value })} placeholder="fornecedor" style={{ ...inp, width: 130 }} />
-        <input type="date" value={f.data_custo} onChange={(e) => setF({ ...f, data_custo: e.target.value })} style={inp} />
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <select value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })} style={inp}>{CATS.map((c) => <option key={c} value={c}>{c.replace('_', ' ')}</option>)}</select>
+          <AjudaCampo chave="revenda.veiculo.custos.categoria" rota="/dashboard/revenda/veiculo/custos" />
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <CampoMoeda value={f.valor} onChange={(v) => setF({ ...f, valor: v })} placeholder="valor *" testId="custo-valor" style={{ ...inp, width: 120 }} />
+          <AjudaCampo chave="revenda.veiculo.custos.valor" rota="/dashboard/revenda/veiculo/custos" />
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <input value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="descrição *" style={{ ...inp, width: 170 }} />
+          <AjudaCampo chave="revenda.veiculo.custos.descricao" rota="/dashboard/revenda/veiculo/custos" />
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <input value={f.fornecedor_nome} onChange={(e) => setF({ ...f, fornecedor_nome: e.target.value })} placeholder="fornecedor" style={{ ...inp, width: 130 }} />
+          <AjudaCampo chave="revenda.veiculo.custos.fornecedor" rota="/dashboard/revenda/veiculo/custos" />
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <input type="date" value={f.data_custo} onChange={(e) => setF({ ...f, data_custo: e.target.value })} style={inp} />
+          <AjudaCampo chave="revenda.veiculo.custos.data" rota="/dashboard/revenda/veiculo/custos" />
+        </span>
         <label style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> gerar título em contas a pagar
+          <input type="checkbox" checked={f.gerar} onChange={(e) => setF({ ...f, gerar: e.target.checked })} /> gerar título em contas a pagar<AjudaCampo chave="revenda.veiculo.custos.gerar_titulo" rota="/dashboard/revenda/veiculo/custos" />
         </label>
-        {f.gerar && <label style={{ fontSize: 11, color: C.espM }}>venc.<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4 }} /></label>}
+        {f.gerar && <label style={{ fontSize: 11, color: C.espM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>venc.<input type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} style={{ ...inp, marginLeft: 4 }} /><AjudaCampo chave="revenda.veiculo.custos.vencimento" rota="/dashboard/revenda/veiculo/custos" /></label>}
         <button disabled={!podeEnviar} onClick={() => void salvar()} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: podeEnviar ? C.gold : C.espL, color: C.white, fontWeight: 700, cursor: podeEnviar ? 'pointer' : 'not-allowed' }}>{busy ? 'Salvando…' : '+ Custo'}</button>
       </div>
       {erro && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginTop: 6, display: 'inline-block' }}>{erro}</div>}

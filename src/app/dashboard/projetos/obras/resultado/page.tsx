@@ -16,7 +16,7 @@ type Linha = {
   obra_id: string; numero: string; nome: string; status: string
   custo_previsto: number; receita_prevista: number; receita_servico: number; receita_material: number
   custo_material: number; custo_viagens: number; margem_realizada: number
-  custo_mao_obra?: number; custo_rateio?: number; margem_alocada?: number
+  custo_mao_obra?: number; custo_rateio?: number; custo_contas_pagar?: number; margem_alocada?: number
   faturado?: number
 }
 
@@ -32,13 +32,33 @@ type EscopoResp = {
 }
 type EstadoEscopo = { loading: boolean; erro: string; dados: EscopoResp | null }
 
+// Caixa da obra mês a mês (fn_obra_caixa_mensal): entrada (medições + vendas) × saída (as 5 fontes de custo) ×
+// saldo do mês × saldo acumulado. Onda E Hub (tela 318). Só leitura, escopo por empresa.
+type CaixaMes = {
+  mes: string; mes_ordem: string | null
+  receita_medicao: number; receita_venda: number; entrada: number
+  custo_mao_obra: number; custo_rateio: number; custo_viagens: number; custo_contas_pagar: number; custo_material: number
+  saida: number; saldo_mes: number; saldo_acumulado: number
+}
+type EstadoCaixa = { loading: boolean; erro: string; dados: CaixaMes[] | null }
+
 const n = (v: unknown) => Number(v ?? 0)
 // Receita realizada: medição + material da view; se a view ainda não tem nada, usa o faturado (NFS-e autorizada, fn_obras_receita).
 const receita = (l: Linha) => (n(l.receita_servico) + n(l.receita_material)) || n(l.faturado)
-const custo = (l: Linha) => n(l.custo_material) + n(l.custo_viagens) + n(l.custo_mao_obra) + n(l.custo_rateio)
+// Custo realizado da obra = as 4 fontes alocadas (material, viagens, mão de obra apontada, custo fixo rateado) +
+// compras/subempreiteiros já em contas a pagar (centro de custo da obra). Fecha com a margem alocada da view
+// (margem_realizada − mão de obra − rateio − contas a pagar), ONDA 2 Hub "da obra ao resultado".
+const custo = (l: Linha) => n(l.custo_material) + n(l.custo_viagens) + n(l.custo_mao_obra) + n(l.custo_rateio) + n(l.custo_contas_pagar)
 // Sem receita não há margem: mostrar -custo como prejuízo seria alarme falso (falta lançar a medição, não estouro de custo).
 const semMedicao = (l: Linha) => receita(l) <= 0
-const margem = (l: Linha) => (semMedicao(l) ? 0 : receita(l) - custo(l))
+// Receita lançada mas NENHUM custo realizado: margem indisponível. Não é "margem saudável +100%" —
+// só falta lançar o custo. Fica fora da margem (per-obra e consolidado), P0 FC Pisos item 1 (RD-38).
+const semCusto = (l: Linha) => receita(l) > 0 && custo(l) <= 0
+const margem = (l: Linha) => (semMedicao(l) || semCusto(l) ? 0 : receita(l) - custo(l))
+// Saldo do custo (ONDA 2 Hub): orçado − realizado. Positivo = dentro do orçamento; negativo = estouro.
+// Sem custo previsto não há saldo (mostra "—"): seria alarme falso de estouro.
+const temOrcamentoCusto = (l: Linha) => n(l.custo_previsto) > 0
+const saldoCusto = (l: Linha) => n(l.custo_previsto) - custo(l)
 const pctPrevisto = (l: Linha) => (n(l.receita_prevista) > 0 ? Math.min(100, (receita(l) / n(l.receita_prevista)) * 100) : null)
 // Margem % sobre a receita realizada. Sem receita ainda → null (mostra "—"), para não dividir por zero.
 // Sem receita a margem % não existe: "N/A" ("—" parece dado que falhou ao carregar).
@@ -49,19 +69,23 @@ const margemPct = (rec: number, marg: number) => (rec > 0 ? (marg / rec) * 100 :
 const AMBAR = '#B45309'
 const situacaoObra = (l: Linha): { rot: string; cor: string } => {
   if (semMedicao(l)) return { rot: 'Sem medição', cor: MUT }
+  if (semCusto(l)) return { rot: 'Sem custo lançado', cor: MUT }
   const p = margemPct(receita(l), margem(l))
   if (p == null || p < 0) return { rot: 'Margem negativa', cor: VERM }
   return p < 10 ? { rot: 'Margem baixa', cor: AMBAR } : { rot: 'Margem saudável', cor: VERDE }
 }
 // Mesmo critério de situacaoObra, mas como chave estável para contar/filtrar (alerta de desvio de margem).
-const bucketMargem = (l: Linha): 'saudavel' | 'baixa' | 'negativa' | 'sem' => {
+const bucketMargem = (l: Linha): 'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo' => {
   if (semMedicao(l)) return 'sem'
+  if (semCusto(l)) return 'sem_custo'
   const p = margemPct(receita(l), margem(l))
   if (p == null || p < 0) return 'negativa'
   return p < 10 ? 'baixa' : 'saudavel'
 }
 const POR_PAGINA = 20
 const cockpit = (obraId: string) => `/dashboard/projetos/obras/${obraId}/cockpit`
+const medicoes = (obraId: string) => `/dashboard/projetos/obras/${obraId}/medicoes`
+const custos = (obraId: string) => `/dashboard/projetos/obras/${obraId}/custos`
 
 export default function ResultadoObrasPage() {
   const { companyIds } = useCompanyIds()
@@ -70,16 +94,34 @@ export default function ResultadoObrasPage() {
   const [erro, setErro] = useState('')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
-  const [sitFiltro, setSitFiltro] = useState<'' | 'saudavel' | 'baixa' | 'negativa' | 'sem'>('')
+  const [sitFiltro, setSitFiltro] = useState<'' | 'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo'>('')
   const [pagina, setPagina] = useState(0)
   // Drilldown por item de escopo: quais obras estão abertas e o escopo já carregado (lazy, só ao expandir).
   const [aberta, setAberta] = useState<Set<string>>(new Set())
   const [escopo, setEscopo] = useState<Record<string, EstadoEscopo>>({})
+  const [caixa, setCaixa] = useState<Record<string, EstadoCaixa>>({})
+
+  // Caixa mês a mês (lazy, só ao expandir; não bloqueia o escopo se falhar).
+  const carregarCaixa = useCallback(async (obraId: string) => {
+    let jaTem = false
+    setCaixa(prev => {
+      if (prev[obraId]?.dados || prev[obraId]?.loading) { jaTem = true; return prev }
+      return { ...prev, [obraId]: { loading: true, erro: '', dados: null } }
+    })
+    if (jaTem) return
+    try {
+      const r = await supabase.rpc('fn_obra_caixa_mensal', { p_obra_id: obraId })
+      if (r.error) { setCaixa(prev => ({ ...prev, [obraId]: { loading: false, erro: r.error!.message, dados: null } })); return }
+      setCaixa(prev => ({ ...prev, [obraId]: { loading: false, erro: '', dados: (r.data ?? []) as CaixaMes[] } }))
+    } catch { setCaixa(prev => ({ ...prev, [obraId]: { loading: false, erro: MSG_CARREGAMENTO_FALHOU, dados: null } })) }
+  }, [])
 
   const alternarItens = useCallback(async (obraId: string) => {
     const abrindo = !aberta.has(obraId)
     setAberta(prev => { const s = new Set(prev); if (abrindo) s.add(obraId); else s.delete(obraId); return s })
-    if (!abrindo || escopo[obraId]?.dados || escopo[obraId]?.loading) return
+    if (!abrindo) return
+    void carregarCaixa(obraId)
+    if (escopo[obraId]?.dados || escopo[obraId]?.loading) return
     setEscopo(prev => ({ ...prev, [obraId]: { loading: true, erro: '', dados: null } }))
     try {
       const r = await supabase.rpc('fn_obra_escopo', { p_obra_id: obraId })
@@ -87,7 +129,7 @@ export default function ResultadoObrasPage() {
       const dados = (r.data ?? null) as EscopoResp | null
       setEscopo(prev => ({ ...prev, [obraId]: { loading: false, erro: dados && dados.ok === false ? (dados.erro ?? 'sem_acesso') : '', dados } }))
     } catch { setEscopo(prev => ({ ...prev, [obraId]: { loading: false, erro: MSG_CARREGAMENTO_FALHOU, dados: null } })) }
-  }, [aberta, escopo])
+  }, [aberta, escopo, carregarCaixa])
 
   const carregar = useCallback(async () => {
     if (!companyIds?.length) { setLoading(false); return }
@@ -100,7 +142,7 @@ export default function ResultadoObrasPage() {
       )
       let r = await ler('v_obra_resultado_alocado')
       if (r.error) r = await ler('v_obra_resultado')
-      if (r.error) { setErro(r.error.message); return }
+      if (r.error) { setErro('Não foi possível carregar o resultado das obras. Tente novamente.'); return }
       const base = (r.data ?? []) as Linha[]
       // Faturado por obra (não bloqueia a tela se falhar).
       const fat = await supabase.rpc('fn_obras_receita', { p_company_ids: companyIds })
@@ -131,7 +173,7 @@ export default function ResultadoObrasPage() {
   }), { receita: 0, custo: 0, margem: 0, prevista: 0, custoPrev: 0 }), [filtradas])
   // Contagem por situação de margem (alerta de desvio): quantas obras saudáveis / baixa / negativa / sem medição.
   const contagem = useMemo(() => filtradas.reduce((a, l) => { a[bucketMargem(l)] += 1; return a },
-    { saudavel: 0, baixa: 0, negativa: 0, sem: 0 } as Record<'saudavel' | 'baixa' | 'negativa' | 'sem', number>), [filtradas])
+    { saudavel: 0, baixa: 0, negativa: 0, sem: 0, sem_custo: 0 } as Record<'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo', number>), [filtradas])
   const avancoReceita = resumo.prevista > 0 ? Math.min(100, (resumo.receita / resumo.prevista) * 100) : null
   const avancoCusto = resumo.custoPrev > 0 ? (resumo.custo / resumo.custoPrev) * 100 : null
 
@@ -141,8 +183,8 @@ export default function ResultadoObrasPage() {
   }), { receita: 0, custo: 0, margem: 0, prevista: 0, custoPrev: 0 }), [visiveis])
 
   const baixarCsv = () => {
-    const cab = ['Obra', 'Nome', 'Receita serviço', 'Receita material', 'Custo material', 'Custo viagens', 'Mão de obra', 'Custo fixo rateado', 'Situação', 'Margem', 'Margem %', 'Receita prevista', 'Custo previsto']
-    const rows = visiveis.map(l => { const p = margemPct(receita(l), margem(l)); return [l.numero, l.nome, l.receita_servico, l.receita_material, l.custo_material, l.custo_viagens, n(l.custo_mao_obra), n(l.custo_rateio), situacaoObra(l).rot, margem(l), p === null ? '' : p.toFixed(1), l.receita_prevista, l.custo_previsto] })
+    const cab = ['Obra', 'Nome', 'Receita serviço', 'Receita material', 'Custo material', 'Custo viagens', 'Mão de obra', 'Custo fixo rateado', 'Compras/subempr. (a pagar)', 'Situação', 'Margem', 'Margem %', 'Receita prevista', 'Custo previsto', 'Saldo do custo']
+    const rows = visiveis.map(l => { const p = margemPct(receita(l), margem(l)); return [l.numero, l.nome, l.receita_servico, l.receita_material, l.custo_material, l.custo_viagens, n(l.custo_mao_obra), n(l.custo_rateio), n(l.custo_contas_pagar), situacaoObra(l).rot, margem(l), p === null ? '' : p.toFixed(1), l.receita_prevista, l.custo_previsto, temOrcamentoCusto(l) ? saldoCusto(l) : ''] })
     const csv = [cab, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
@@ -159,7 +201,7 @@ export default function ResultadoObrasPage() {
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <Link href="/dashboard/projetos/obras" style={{ color: GOLD, fontSize: 13 }}>← Obras</Link>
         <h1 style={{ fontSize: 22, margin: '8px 0 4px' }}>Resultado por obra</h1>
-        <p style={{ fontSize: 13, color: MUT, margin: '0 0 12px' }}>Receita (serviço medido + material vendido) menos custo (material, viagens e mão de obra apontada), previsto × realizado.</p>
+        <p style={{ fontSize: 13, color: MUT, margin: '0 0 12px' }}>Receita (serviço medido + material vendido) menos custo (material, viagens, mão de obra apontada, custo fixo rateado e compras/subempreiteiros a pagar), previsto × realizado.</p>
         {loading && <p data-testid="resultado-carregando">Carregando…</p>}
         {!loading && erro && <p role="alert" style={{ color: VERM }}>{erro} <button onClick={carregar}>Tentar de novo</button></p>}
         {!loading && !erro && linhas.length === 0 && (
@@ -185,6 +227,7 @@ export default function ResultadoObrasPage() {
                 { k: 'baixa', rot: 'Margem baixa', cor: AMBAR, nn: contagem.baixa },
                 { k: 'negativa', rot: 'Margem negativa', cor: VERM, nn: contagem.negativa },
                 { k: 'sem', rot: 'Sem medição', cor: MUT, nn: contagem.sem },
+                { k: 'sem_custo', rot: 'Sem custo lançado', cor: MUT, nn: contagem.sem_custo },
               ] as const).map(c => {
                 const ativo = sitFiltro === c.k
                 return (
@@ -234,13 +277,14 @@ export default function ResultadoObrasPage() {
             <div className="md:hidden no-print" data-testid="resultado-cartoes" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {daPagina.map(l => (
                 <div key={l.obra_id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <CartaoObra obraId={l.obra_id} titulo={`${l.numero} · ${l.nome}`} receita={receita(l)} custo={custo(l)} material={n(l.custo_material)} viagens={n(l.custo_viagens)} maoObra={n(l.custo_mao_obra)} rateio={n(l.custo_rateio)}
+                  <CartaoObra obraId={l.obra_id} titulo={`${l.numero} · ${l.nome}`} receita={receita(l)} custo={custo(l)} material={n(l.custo_material)} viagens={n(l.custo_viagens)} maoObra={n(l.custo_mao_obra)} rateio={n(l.custo_rateio)} contasPagar={n(l.custo_contas_pagar)}
                     margem={margem(l)} prevista={n(l.receita_prevista)} custoPrev={n(l.custo_previsto)} sem={semMedicao(l)} pct={pctPrevisto(l)} sit={situacaoObra(l)}
                     aberto={aberta.has(l.obra_id)} onVerItens={() => alternarItens(l.obra_id)} />
                   {aberta.has(l.obra_id) && <DrilldownEscopo mobile estado={escopo[l.obra_id]} onRecarregar={() => alternarItens(l.obra_id)} />}
+                  {aberta.has(l.obra_id) && <CaixaMensal mobile estado={caixa[l.obra_id]} />}
                 </div>
               ))}
-              <CartaoObra destaque titulo="Consolidado" receita={total.receita} custo={total.custo} material={visiveis.reduce((a, l) => a + n(l.custo_material), 0)} viagens={visiveis.reduce((a, l) => a + n(l.custo_viagens), 0)} maoObra={visiveis.reduce((a, l) => a + n(l.custo_mao_obra), 0)} rateio={visiveis.reduce((a, l) => a + n(l.custo_rateio), 0)}
+              <CartaoObra destaque titulo="Consolidado" receita={total.receita} custo={total.custo} material={visiveis.reduce((a, l) => a + n(l.custo_material), 0)} viagens={visiveis.reduce((a, l) => a + n(l.custo_viagens), 0)} maoObra={visiveis.reduce((a, l) => a + n(l.custo_mao_obra), 0)} rateio={visiveis.reduce((a, l) => a + n(l.custo_rateio), 0)} contasPagar={visiveis.reduce((a, l) => a + n(l.custo_contas_pagar), 0)}
                 margem={total.margem} prevista={total.prevista} custoPrev={total.custoPrev} />
             </div>
             <style>{'@media print{.resultado-tabela-wrap{display:block!important}}'}</style>
@@ -249,7 +293,7 @@ export default function ResultadoObrasPage() {
                 <thead><tr style={{ borderBottom: `1px solid ${LINE}` }}>
                   <th style={{ ...th, ...fixa, textAlign: 'left' }}>Obra</th><th style={th}>Receita <AjudaCampo chave="projetos.resultado_obra.receita" /></th><th style={th}>Custo <AjudaCampo chave="projetos.resultado_obra.custo" /></th>
                   <th style={th}>Materiais <AjudaCampo chave="projetos.resultado_obra.custo_material" /></th><th style={th}>Viagens <AjudaCampo chave="projetos.resultado_obra.custo_viagens" /></th>
-                  <th style={th}>Mão de obra <AjudaCampo chave="projetos.resultado_obra.mao_obra" /></th><th style={th}>Custo fixo rateado <AjudaCampo chave="projetos.resultado_obra.custo_rateio" /></th><th style={th}>Situação <AjudaCampo chave="projetos.resultado_obra.situacao" /></th><th style={th}>Margem <AjudaCampo chave="projetos.resultado_obra.margem" /></th><th style={th}>Margem % <AjudaCampo chave="projetos.resultado_obra.margem_pct" /></th><th style={th}>Receita prevista <AjudaCampo chave="projetos.resultado_obra.receita_prevista" /></th><th style={th}>Custo previsto <AjudaCampo chave="projetos.resultado_obra.custo_previsto" /></th>
+                  <th style={th}>Mão de obra <AjudaCampo chave="projetos.resultado_obra.mao_obra" /></th><th style={th}>Custo fixo rateado <AjudaCampo chave="projetos.resultado_obra.custo_rateio" /></th><th style={th}>Compras/subempr. <AjudaCampo chave="projetos.resultado_obra.custo_contas_pagar" /></th><th style={th}>Situação <AjudaCampo chave="projetos.resultado_obra.situacao" /></th><th style={th}>Margem <AjudaCampo chave="projetos.resultado_obra.margem" /></th><th style={th}>Margem % <AjudaCampo chave="projetos.resultado_obra.margem_pct" /></th><th style={th}>Receita prevista <AjudaCampo chave="projetos.resultado_obra.receita_prevista" /></th><th style={th}>Custo previsto <AjudaCampo chave="projetos.resultado_obra.custo_previsto" /></th><th style={th}>Saldo do custo <AjudaCampo chave="projetos.resultado_obra.saldo_custo" /></th>
                 </tr></thead>
                 <tbody>
                   {daPagina.map(l => {
@@ -265,17 +309,26 @@ export default function ResultadoObrasPage() {
                       <td style={td}>{fmtR(receita(l))}</td><td style={td}>{fmtR(custo(l))}</td>
                       <td style={td}>{fmtR(n(l.custo_material))}</td><td style={td}>{fmtR(n(l.custo_viagens))}</td>
                       <td style={td}>{fmtR(n(l.custo_mao_obra))}</td><td style={td}>{fmtR(n(l.custo_rateio))}</td>
+                      <td style={td}>{fmtR(n(l.custo_contas_pagar))}</td>
                       <td data-testid="resultado-situacao" style={{ ...td, color: situacaoObra(l).cor, fontWeight: 600 }}>{situacaoObra(l).rot}</td>
-                      {semMedicao(l)
-                        ? <td colSpan={2} data-testid="resultado-sem-medicao" style={{ ...td, color: MUT, fontSize: 12 }}>Sem medição ainda — margem indisponível</td>
+                      {semMedicao(l) || semCusto(l)
+                        ? <td colSpan={2} data-testid={semMedicao(l) ? 'resultado-sem-medicao' : 'resultado-sem-custo'} style={{ ...td, color: MUT, fontSize: 12 }}>
+                            {semMedicao(l)
+                              ? <>Nenhuma medição lançada — <Link href={medicoes(l.obra_id)} data-testid="resultado-lancar-medicao" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir as medições desta obra">lance a 1ª medição</Link></>
+                              : <>Sem custo lançado — <Link href={custos(l.obra_id)} data-testid="resultado-lancar-custo" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir os custos desta obra">lance o custo</Link></>}
+                          </td>
                         : <><td style={{ ...td, color: cor(margem(l)), fontWeight: 600 }}>{fmtR(margem(l))}</td>
                           <td style={{ ...td, color: cor(margem(l)) }}>{fmtPct(margemPct(receita(l), margem(l)))}</td></>}
                       <td style={td}>{fmtR(n(l.receita_prevista))}<Barra pct={pctPrevisto(l)} /></td><td style={td}>{fmtR(n(l.custo_previsto))}</td>
+                      {temOrcamentoCusto(l)
+                        ? <td style={{ ...td, color: saldoCusto(l) < 0 ? VERM : VERDE, fontWeight: 600 }}>{fmtR(saldoCusto(l))}</td>
+                        : <td style={{ ...td, color: MUT, fontSize: 12 }}>—</td>}
                     </tr>
                     {open && (
                       <tr data-testid="resultado-itens-linha">
-                        <td colSpan={12} style={{ padding: 0, background: '#FBF9F5', borderBottom: `1px solid ${LINE}` }}>
+                        <td colSpan={14} style={{ padding: 0, background: '#FBF9F5', borderBottom: `1px solid ${LINE}` }}>
                           <DrilldownEscopo estado={escopo[l.obra_id]} onRecarregar={() => alternarItens(l.obra_id)} />
+                          <CaixaMensal estado={caixa[l.obra_id]} />
                         </td>
                       </tr>
                     )}
@@ -287,10 +340,14 @@ export default function ResultadoObrasPage() {
                     <td style={td}>{fmtR(total.receita)}</td><td style={td}>{fmtR(total.custo)}</td>
                     <td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_material), 0))}</td><td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_viagens), 0))}</td>
                     <td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_mao_obra), 0))}</td>
-                    <td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_rateio), 0))}</td><td style={td} />
+                    <td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_rateio), 0))}</td>
+                    <td style={td}>{fmtR(visiveis.reduce((a, l) => a + n(l.custo_contas_pagar), 0))}</td><td style={td} />
                     <td style={{ ...td, color: cor(total.margem) }}>{fmtR(total.margem)}</td>
                     <td style={{ ...td, color: cor(total.margem) }}>{fmtPct(margemPct(total.receita, total.margem))}</td>
                     <td style={td}>{fmtR(total.prevista)}</td><td style={td}>{fmtR(total.custoPrev)}</td>
+                    {total.custoPrev > 0
+                      ? <td style={{ ...td, color: (total.custoPrev - total.custo) < 0 ? VERM : VERDE }}>{fmtR(total.custoPrev - total.custo)}</td>
+                      : <td style={{ ...td, color: MUT }}>—</td>}
                   </tr>
                 </tbody>
               </table>
@@ -304,8 +361,8 @@ export default function ResultadoObrasPage() {
 
 // Cartão da obra no celular: margem em destaque (verde/vermelho), realizado × previsto em pares. O "?" de cada
 // número fica no cartão Consolidado (mesmas chaves da tabela), para não repetir em cada obra.
-function CartaoObra({ obraId, titulo, receita, custo, material, viagens, maoObra, rateio, margem, prevista, custoPrev, destaque, sem, pct: pctPrev, sit, aberto, onVerItens }: {
-  obraId?: string; titulo: string; receita: number; custo: number; material: number; viagens: number; maoObra: number; rateio: number; margem: number; prevista: number; custoPrev: number; destaque?: boolean; sem?: boolean; pct?: number | null; sit?: { rot: string; cor: string }; aberto?: boolean; onVerItens?: () => void
+function CartaoObra({ obraId, titulo, receita, custo, material, viagens, maoObra, rateio, contasPagar, margem, prevista, custoPrev, destaque, sem, pct: pctPrev, sit, aberto, onVerItens }: {
+  obraId?: string; titulo: string; receita: number; custo: number; material: number; viagens: number; maoObra: number; rateio: number; contasPagar: number; margem: number; prevista: number; custoPrev: number; destaque?: boolean; sem?: boolean; pct?: number | null; sit?: { rot: string; cor: string }; aberto?: boolean; onVerItens?: () => void
 }) {
   const pct = margemPct(receita, margem)
   const par = (rot: string, v: number, chave?: string) => (
@@ -331,7 +388,14 @@ function CartaoObra({ obraId, titulo, receita, custo, material, viagens, maoObra
         {par('Receita', receita, 'projetos.resultado_obra.receita')}{par('Custo', custo, 'projetos.resultado_obra.custo')}
         {par('Materiais', material, 'projetos.resultado_obra.custo_material')}{par('Viagens', viagens, 'projetos.resultado_obra.custo_viagens')}
         {par('Mão de obra', maoObra, 'projetos.resultado_obra.mao_obra')}{par('Custo fixo rateado', rateio, 'projetos.resultado_obra.custo_rateio')}
-        {par('Receita prevista', prevista, 'projetos.resultado_obra.receita_prevista')}{par('Custo previsto', custoPrev, 'projetos.resultado_obra.custo_previsto')}
+        {par('Compras/subempr.', contasPagar, 'projetos.resultado_obra.custo_contas_pagar')}{par('Receita prevista', prevista, 'projetos.resultado_obra.receita_prevista')}
+        {par('Custo previsto', custoPrev, 'projetos.resultado_obra.custo_previsto')}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 11, color: MUT, display: 'flex', alignItems: 'center', gap: 2 }}>Saldo do custo{destaque && <AjudaCampo chave="projetos.resultado_obra.saldo_custo" />}</div>
+          {custoPrev > 0
+            ? <div style={{ fontSize: 13.5, fontWeight: 600, color: (custoPrev - custo) < 0 ? VERM : VERDE }}>{fmtR(custoPrev - custo)}</div>
+            : <div style={{ fontSize: 13.5, fontWeight: 600, color: MUT }}>—</div>}
+        </div>
       </div>
       {sit && <div data-testid="resultado-situacao-cartao" style={{ fontSize: 12, fontWeight: 600, color: sit.cor, marginTop: 8 }}>{sit.rot}</div>}
       {pctPrev != null && <Barra pct={pctPrev} />}
@@ -359,6 +423,7 @@ function DrilldownEscopo({ estado, onRecarregar, mobile }: { estado?: EstadoEsco
   )
   const d = estado.dados
   const itens = d?.itens ?? []
+  const lgd: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 2 }
   const titulo = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
       Itens do escopo <AjudaCampo chave="projetos.resultado_obra.itens" />
@@ -375,11 +440,19 @@ function DrilldownEscopo({ estado, onRecarregar, mobile }: { estado?: EstadoEsco
   if (mobile) return (
     <div data-testid="resultado-itens-lista" style={{ background: '#FBF9F5', border: `1px solid ${LINE}`, borderRadius: 12, padding: pad }}>
       {titulo}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: MUT, flexWrap: 'wrap', marginBottom: 6 }}>
-        <AjudaCampo chave="projetos.resultado_obra.item_qtd_contratada" /><AjudaCampo chave="projetos.resultado_obra.item_qtd_medida" />
-        <AjudaCampo chave="projetos.resultado_obra.item_pct_medido" /><AjudaCampo chave="projetos.resultado_obra.item_preco_unit" />
-        <AjudaCampo chave="projetos.resultado_obra.item_valor_contratado" /><AjudaCampo chave="projetos.resultado_obra.item_valor_medido" />
-        <AjudaCampo chave="projetos.resultado_obra.item_custo_previsto" />
+      {/* Legenda das colunas do cartão: cada "?" fica junto do NOME do campo (RD-95) — antes os "?" apareciam
+          soltos, sem rótulo, e o auditor via "interrogação isolada sem contexto". */}
+      <div style={{ fontSize: 11, color: MUT, marginBottom: 6 }}>
+        <span style={{ fontWeight: 600 }}>O que cada número quer dizer:</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+          <span style={lgd}>Contratada <AjudaCampo chave="projetos.resultado_obra.item_qtd_contratada" /></span>
+          <span style={lgd}>Medida <AjudaCampo chave="projetos.resultado_obra.item_qtd_medida" /></span>
+          <span style={lgd}>% medido <AjudaCampo chave="projetos.resultado_obra.item_pct_medido" /></span>
+          <span style={lgd}>Preço unit. <AjudaCampo chave="projetos.resultado_obra.item_preco_unit" /></span>
+          <span style={lgd}>Contratado <AjudaCampo chave="projetos.resultado_obra.item_valor_contratado" /></span>
+          <span style={lgd}>Medido <AjudaCampo chave="projetos.resultado_obra.item_valor_medido" /></span>
+          <span style={lgd}>Custo previsto <AjudaCampo chave="projetos.resultado_obra.item_custo_previsto" /></span>
+        </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {itens.map(it => (
@@ -446,6 +519,94 @@ function DrilldownEscopo({ estado, onRecarregar, mobile }: { estado?: EstadoEsco
 }
 
 // Cartão de KPI do resumo consolidado (topo). Rótulo + "?" (RD-95), valor em destaque e um sub opcional (margem % / avanço).
+// Caixa da obra mês a mês (Onda E Hub · tela 318): entrada (medições + vendas) × saída (as 5 fontes de custo) ×
+// saldo do mês × saldo acumulado. O "previsto" (desembolso do cronograma) chega numa fatia seguinte (onda D).
+function CaixaMensal({ estado, mobile }: { estado?: EstadoCaixa; mobile?: boolean }) {
+  const pad = mobile ? '10px 12px' : '10px 16px'
+  const wrap: React.CSSProperties = { padding: pad, borderTop: `1px solid ${LINE}`, background: '#fff' }
+  const titulo = (
+    <div style={{ fontSize: 12.5, fontWeight: 700, color: ESP, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+      Caixa da obra · mês a mês
+      <span style={{ fontWeight: 400, color: MUT, fontSize: 11.5 }}>(realizado — o previsto do cronograma entra em breve)</span>
+    </div>
+  )
+  if (!estado || estado.loading) return <div style={wrap}><div style={{ fontSize: 12.5, color: MUT }}>Carregando o caixa da obra…</div></div>
+  if (estado.erro) return <div style={wrap}>{titulo}<div style={{ fontSize: 12.5, color: VERM }}>Não foi possível carregar o caixa da obra.</div></div>
+  const linhas = estado.dados ?? []
+  if (linhas.length === 0) return (
+    <div style={wrap}>{titulo}
+      <div style={{ fontSize: 12.5, color: MUT }}>Sem movimento financeiro nesta obra ainda. Assim que houver medição aprovada, venda ou custo lançado, o caixa aparece mês a mês aqui.</div>
+    </div>
+  )
+  const hd: React.CSSProperties = { textAlign: 'right', padding: '6px 8px', fontSize: 11.5, color: MUT, fontWeight: 600, whiteSpace: 'nowrap' }
+  const cel: React.CSSProperties = { textAlign: 'right', padding: '6px 8px', fontSize: 12.5, whiteSpace: 'nowrap' }
+  const corSaldo = (v: number) => (n(v) < 0 ? VERM : VERDE)
+  return (
+    <div style={wrap}>
+      {titulo}
+      <HistogramaDesembolso linhas={linhas} mobile={mobile} />
+      <div style={{ overflowX: 'auto', border: `1px solid ${LINE}`, borderRadius: 10 }}>
+        <table data-testid="caixa-mensal-tabela" style={{ width: '100%', minWidth: 460, borderCollapse: 'collapse' }}>
+          <thead><tr style={{ borderBottom: `1px solid ${LINE}`, background: BG }}>
+            <th style={{ ...hd, textAlign: 'left' }}>Mês <AjudaCampo chave="projetos.resultado_obra.caixa_mes" /></th>
+            <th style={hd}>Entrada <AjudaCampo chave="projetos.resultado_obra.caixa_entrada" /></th>
+            <th style={hd}>Saída <AjudaCampo chave="projetos.resultado_obra.caixa_saida" /></th>
+            <th style={hd}>Saldo do mês <AjudaCampo chave="projetos.resultado_obra.caixa_saldo_mes" /></th>
+            <th style={hd}>Saldo acumulado <AjudaCampo chave="projetos.resultado_obra.caixa_saldo_acumulado" /></th>
+          </tr></thead>
+          <tbody>
+            {linhas.map((m, i) => (
+              <tr key={m.mes + i} style={{ borderBottom: i < linhas.length - 1 ? `1px solid ${LINE}` : 'none' }}>
+                <td style={{ ...cel, textAlign: 'left', fontWeight: 600, color: m.mes_ordem ? ESP : MUT }}>{m.mes}</td>
+                <td style={cel}>{fmtR(n(m.entrada))}</td>
+                <td style={cel}>{fmtR(n(m.saida))}</td>
+                <td style={{ ...cel, color: corSaldo(m.saldo_mes), fontWeight: 600 }}>{fmtR(n(m.saldo_mes))}</td>
+                <td style={{ ...cel, color: corSaldo(m.saldo_acumulado), fontWeight: 600 }}>{fmtR(n(m.saldo_acumulado))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// Histograma de desembolso mensal em R$ (Hub · tela 318: "não só em %"). Barra por mês = saída (desembolso) do
+// caixa da obra, lendo a MESMA fonte já carregada (fn_obra_caixa_mensal) — só apresentação, sem dado ou consulta
+// nova. Altura proporcional ao maior mês; o mês de pico fica em destaque. Mobile: rola na horizontal sem quebrar
+// a tela (HB0 correção 9). RD-95: "?" no indicador (chave do "Saída", já existente no banco).
+function HistogramaDesembolso({ linhas, mobile }: { linhas: CaixaMes[]; mobile?: boolean }) {
+  const comSaida = linhas.filter(m => n(m.saida) > 0)
+  if (comSaida.length === 0) return null
+  const max = Math.max(...comSaida.map(m => n(m.saida)))
+  const mesPico = comSaida.reduce((a, m) => (n(m.saida) > n(a.saida) ? m : a), comSaida[0])
+  const altura = mobile ? 72 : 96
+  return (
+    <div data-testid="caixa-histograma" style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 12, fontWeight: 600, color: MUT, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+        Desembolso mensal (R$) <AjudaCampo chave="projetos.resultado_obra.caixa_saida" />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, overflowX: 'auto', padding: '6px 4px', border: `1px solid ${LINE}`, borderRadius: 10, background: '#fff' }}>
+        {linhas.map((m, i) => {
+          const v = n(m.saida)
+          const destaque = v > 0 && m.mes === mesPico.mes
+          const h = max > 0 && v > 0 ? Math.max(3, Math.round((v / max) * altura)) : 0
+          return (
+            <div key={m.mes + i} title={`${m.mes}: ${fmtR(v)}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 34 }}>
+              <div style={{ height: altura, display: 'flex', alignItems: 'flex-end' }}>
+                {h > 0
+                  ? <div style={{ width: 16, height: h, borderRadius: '3px 3px 0 0', background: destaque ? GOLD : `${GOLD}66` }} />
+                  : <div style={{ width: 16, height: 2, borderRadius: 2, background: LINE }} />}
+              </div>
+              <span style={{ fontSize: 9.5, color: MUT, opacity: m.mes_ordem ? 1 : 0.6, whiteSpace: 'nowrap' }}>{m.mes.length > 7 ? m.mes.slice(0, 7) : m.mes}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function Kpi({ rotulo, chave, valor, sub, subCor, destaque }: { rotulo: string; chave: string; valor: string; sub?: string; subCor?: string; destaque?: boolean }) {
   return (
     <div style={{ background: '#fff', border: `1px solid ${destaque ? GOLD : LINE}`, borderRadius: 12, padding: '12px 14px' }}>

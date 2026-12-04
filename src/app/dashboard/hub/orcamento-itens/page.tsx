@@ -6,7 +6,14 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import AjudaCampo from "@/components/ajuda/AjudaCampo";
+import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { precedenciaPreco } from "@/lib/hub/precedenciaPreco";
+import { parseNumBR } from "@/lib/num";
+
+// #5660 · os campos numéricos (quantidade, preço, desconto %/R$) são digitados como texto e vão para a RPC,
+// que faz `(p_item->>'campo')::numeric`. "1,5" quebrava o cast ("invalid input syntax for numeric: 1,5").
+// Normaliza para ponto decimal (ou '' quando vazio, deixando a RPC aplicar o default) ANTES de enviar.
+const numStrBR = (v: string): string => { const n = parseNumBR(v); return n == null ? "" : String(n); };
 
 const ROTA = "/dashboard/hub/orcamento-itens";
 type Orc = { id: string; numero: string; cliente_nome: string | null; status: string; total: number | null; escopo_congelado_em: string | null };
@@ -52,7 +59,7 @@ export default function OrcamentoItensPage() {
       .then(({ data, error }) => {
         const l = (data as Orc[]) ?? [];
         setOrcs(l);
-        if (error) setMsg({ tipo: "erro", texto: error.message });
+        if (error) setMsg({ tipo: "erro", texto: erroAmigavel(error, "Não foi possível carregar os orçamentos. Tente de novo.") });
         else if (l.length > 0) setOrcId((atual) => atual || escolherOrc(l));
       }, () => setOrcs([]))
       .finally(() => setCarregandoOrcs(false));
@@ -80,9 +87,9 @@ export default function OrcamentoItensPage() {
   const carregar = useCallback(async (id: string) => {
     if (!id) { setLista(null); return; }
     const { data, error } = await supabase.rpc("fn_orcamento_item_listar", { p_orcamento_id: id });
-    if (error) { setMsg({ tipo: "erro", texto: error.message }); return; }
+    if (error) { setMsg({ tipo: "erro", texto: erroAmigavel(error, "Não foi possível listar os itens do orçamento. Tente de novo.") }); return; }
     const l = data as Lista;
-    if (!l.ok) { setMsg({ tipo: "erro", texto: l.erro ?? "Erro ao listar" }); setLista(null); return; }
+    if (!l.ok) { setMsg({ tipo: "erro", texto: codigoAmigavel(l.erro, "Não foi possível listar os itens do orçamento.") }); setLista(null); return; }
     setLista(l);
   }, []);
   // Aviso de flutuação: itens de catálogo cujo custo no estoque mudou desde que entraram no orçamento (RPC read-only).
@@ -95,13 +102,13 @@ export default function OrcamentoItensPage() {
 
   async function salvar() {
     if (!form || !orcId) return;
-    const corpo = { produto_nome: form.produto_nome, tipo_item: form.tipo_item, unidade: form.unidade, quantidade: form.quantidade,
-      preco_unitario: form.preco_unitario, desconto_percentual: form.desconto_percentual, desconto_valor: form.desconto_valor, observacoes: form.observacoes };
+    const corpo = { produto_nome: form.produto_nome, tipo_item: form.tipo_item, unidade: form.unidade, quantidade: numStrBR(form.quantidade),
+      preco_unitario: numStrBR(form.preco_unitario), desconto_percentual: numStrBR(form.desconto_percentual), desconto_valor: numStrBR(form.desconto_valor), observacoes: form.observacoes };
     const { data, error } = form.id
       ? await supabase.rpc("fn_orcamento_item_editar", { p_item_id: form.id, p_item: corpo })
       : await supabase.rpc("fn_orcamento_item_adicionar", { p_orcamento_id: orcId, p_item: corpo });
     const r = data as { ok: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error?.message ?? r?.erro ?? "Não foi possível salvar" }); return; }
+    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível salvar o item. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível salvar o item. Tente de novo.") }); return; }
     setMsg({ tipo: "ok", texto: form.id ? "Item atualizado." : "Item incluído." });
     setForm(null); await carregar(orcId); await revisarCustos(orcId);
   }
@@ -109,14 +116,14 @@ export default function OrcamentoItensPage() {
     if (!window.confirm(`Excluir o item "${it.produto_nome}"?`)) return;
     const { data, error } = await supabase.rpc("fn_orcamento_item_excluir", { p_item_id: it.id });
     const r = data as { ok: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error?.message ?? r?.erro ?? "Não foi possível excluir" }); return; }
+    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível excluir o item. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível excluir o item. Tente de novo.") }); return; }
     setMsg({ tipo: "ok", texto: "Item excluído." }); await carregar(orcId); await revisarCustos(orcId);
   }
   // Atualizar em 1 toque o custo de referência do item para o custo atual do estoque (reusa fn_orcamento_item_editar).
   async function atualizarCusto(f: FlutuaItem) {
     const { data, error } = await supabase.rpc("fn_orcamento_item_editar", { p_item_id: f.item_id, p_item: { preco_custo: String(f.custo_atual) } });
     const r = data as { ok: boolean; erro?: string } | null;
-    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error?.message ?? r?.erro ?? "Não foi possível atualizar o custo" }); return; }
+    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível atualizar o custo. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível atualizar o custo. Tente de novo.") }); return; }
     setMsg({ tipo: "ok", texto: `Custo de "${f.produto_nome}" atualizado para ${brl(f.custo_atual)}.` });
     await carregar(orcId); await revisarCustos(orcId);
   }
@@ -126,7 +133,7 @@ export default function OrcamentoItensPage() {
     if (!window.confirm(`Cadastrar "${it.produto_nome}" no catálogo de produtos? Ele vira um produto com código próprio e passa a ser um item de catálogo deste orçamento.`)) return;
     const { data, error } = await supabase.rpc("fn_orcamento_item_promover_produto", { p_item_id: it.id });
     const r = data as { ok: boolean; erro?: string; codigo?: string } | null;
-    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error?.message ?? r?.erro ?? "Não foi possível cadastrar o item no catálogo" }); return; }
+    if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível cadastrar o item no catálogo. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível cadastrar o item no catálogo. Tente de novo.") }); return; }
     setMsg({ tipo: "ok", texto: `Item cadastrado no catálogo (código ${r.codigo}). Já pode ser buscado nos próximos orçamentos.` });
     await carregar(orcId);
   }

@@ -15,6 +15,7 @@ import {
   Search,
   Upload,
   FileText,
+  Settings2,
 } from "lucide-react";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { supabaseBrowser } from "@/lib/authFetch";
@@ -23,6 +24,8 @@ import { CatalogoTable, type CatalogoColumn } from "@/components/projetos/Catalo
 import { EmptyStateImportar } from "@/components/projetos/EmptyStateImportar";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ComposicaoCpu } from "@/components/projetos/ComposicaoCpu";
+import BibliotecaPadraoPS from "@/components/projetos/BibliotecaPadraoPS";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 
 const ROTA = "/dashboard/projetos/catalogo";
 
@@ -149,13 +152,12 @@ export default function CatalogoServicosPage() {
 
   const [importando, setImportando] = useState(false);
   const [criando, setCriando] = useState(false);
-  // "Gerar orçamento a partir do serviço": encurta a cadeia FC (serviço → orçamento) para 1 clique.
-  const [gerandoOrc, setGerandoOrc] = useState<string | null>(null);
 
   // HB0 item 5 (CEO): clicar em "Novo serviço" NÃO grava mais em branco — abre o modal e só grava no "Criar serviço".
   // Detalhe da composição (material, mão de obra, equipamento, impostos e margem) aberto pelo selo de BOM, sem sair da tela.
   const [bomDe, setBomDe] = useState<Servico | null>(null);
   const [precos, setPrecos] = useState<Record<string, PrecoServico>>({});
+  const [semCustoFixo, setSemCustoFixo] = useState(false);
   // Exclusão rastreável (RD-98): pede o motivo; o serviço sai da lista mas nada é apagado.
   const [excluindo, setExcluindo] = useState<Servico | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -169,6 +171,17 @@ export default function CatalogoServicosPage() {
   const [produtos, setProdutos] = useState<ProdutoBusca[]>([]);
   const [novoAberto, setNovoAberto] = useState(false);
   const [novo, setNovo] = useState({ nome: "", codigo: "", categoria: "", unidade: "m²" });
+  // Abas do Catálogo (Onda C-1 · V31): "Meu catálogo" (serviços da empresa) × "Biblioteca padrão PS" (referência, só leitura).
+  const [aba, setAba] = useState<"meu" | "biblioteca">("meu");
+  // Deep-link da aba pela URL (?aba=biblioteca): permite que outras telas (ex.: o estado
+  // vazio do Orçamento por EAP, §315) mandem o usuário direto para a Biblioteca padrão PS.
+  // Lê via window.location (client-only em useEffect) — sem useSearchParams, para não exigir
+  // Suspense no build.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const abaUrl = new URLSearchParams(window.location.search).get("aba");
+    if (abaUrl === "biblioteca" || abaUrl === "meu") setAba(abaUrl);
+  }, []);
 
   const carregar = useCallback(async () => {
     if (!companyId) {
@@ -200,10 +213,11 @@ export default function CatalogoServicosPage() {
       const mapa: Record<string, PrecoServico> = {};
       if (!preR.error) {
         for (const p of ((preR.data as any)?.servicos ?? []) as PrecoServico[]) mapa[p.servico_id] = p;
+        setSemCustoFixo(!!(preR.data as { sem_custo_fixo?: boolean } | null)?.sem_custo_fixo);
       }
       setPrecos(mapa);
     } catch (e: any) {
-      setErro(e.message || "Falha ao carregar catálogo");
+      setErro(erroAmigavel(e, "Não foi possível carregar o catálogo. Tente de novo."));
     } finally {
       setLoading(false);
     }
@@ -277,7 +291,7 @@ export default function CatalogoServicosPage() {
       setNovoAberto(false);
       router.push(`/dashboard/projetos/catalogo/${data.id}`);
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui criar o serviço. Confira o código (pode já existir) e tente de novo."));
       setCriando(false);
     }
   }
@@ -301,7 +315,7 @@ export default function CatalogoServicosPage() {
         await carregar();
       }
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui duplicar o serviço. Tente de novo."));
     }
   }
 
@@ -334,7 +348,7 @@ export default function CatalogoServicosPage() {
       setExcluindo(null);
       await carregar();
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui excluir o serviço. Tente de novo."));
     } finally {
       setExcluindoOcupado(false);
     }
@@ -351,7 +365,7 @@ export default function CatalogoServicosPage() {
       if (error) throw error;
       setInsumosEst(((data as any)?.insumos ?? []) as InsumoEstoque[]);
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui carregar os insumos deste serviço."));
     } finally {
       setCarregandoEst(false);
     }
@@ -388,7 +402,7 @@ export default function CatalogoServicosPage() {
       if (estoqueDe) await abrirEstoque(estoqueDe);
       await carregar();
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui ligar o insumo ao estoque."));
     }
   }
 
@@ -410,7 +424,7 @@ export default function CatalogoServicosPage() {
       setTimeout(() => setAviso(null), 6000);
       await carregar();
     } catch (e: any) {
-      setErro(e.message);
+      setErro(erroAmigavel(e, "Não consegui importar a biblioteca. Tente de novo."));
     } finally {
       setImportando(false);
     }
@@ -455,6 +469,19 @@ export default function CatalogoServicosPage() {
                 Sem CPU
               </span>
             )}
+            {/* Chamado #11274: o custo mostrava só a mão de obra porque os materiais/equipamentos
+                estavam sem preço (entram como R$ 0,00 e não somam). Avisa na lista, onde o cliente
+                circulou o valor, para ele entender que falta precificar o material — não é bug de soma. */}
+            {(precos[s.id]?.insumos_total ?? 0) > 0 &&
+              (s.custo_material ?? 0) === 0 &&
+              (s.custo_equipamento ?? 0) === 0 && (
+                <span
+                  className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                  title="Há materiais/equipamentos na composição sem preço: eles entram como R$ 0,00 e não somam no custo. O valor ao lado reflete só o que tem preço (ex.: mão de obra). Abra o serviço e informe o custo do material."
+                >
+                  Material sem preço
+                </span>
+              )}
             {s.produtividade_unidade_dia === null && (
               <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800">
                 Sem produtividade
@@ -624,51 +651,13 @@ export default function CatalogoServicosPage() {
     // o selo "Sem RUP" e a explicação do que é RUP (auditoria PDCA 01/11). 12 → 11 colunas.
   ];
 
-  // RD-99 (cadeia FC): gera um orçamento rascunho já com este serviço dentro e abre a tela de Orçamentos.
-  // Reaproveita o mesmo caminho client-side da Calculadora (RLS por empresa, sem RPC nova); preço de venda
-  // do serviço vai como preço unitário (0 quando ainda sem BDI/precificação, para o usuário completar lá).
-  async function gerarOrcamento(s: Servico) {
-    if (!companyId || gerandoOrc) return;
-    setGerandoOrc(s.id);
-    setErro(null);
-    setAviso(null);
-    try {
-      const sb = supabaseBrowser();
-      const p = precos[s.id];
-      const precoVenda = Number(p?.preco_venda) || 0;
-      const custo = Number(p?.custo) || 0;
-      const { data: novo, error: e1 } = await sb
-        .from("erp_orcamentos")
-        .insert({ company_id: companyId, status: "rascunho", cliente_nome: `Orçamento — ${s.nome}` })
-        .select("id,numero")
-        .single();
-      if (e1 || !novo) {
-        setErro("Não consegui criar o orçamento: " + (e1?.message ?? "erro desconhecido"));
-        return;
-      }
-      const { error: e2 } = await sb.from("erp_orcamentos_itens").insert({
-        orcamento_id: novo.id,
-        company_id: companyId,
-        ordem: 1,
-        tipo_item: "servico",
-        servico_id: s.id,
-        servico_codigo: s.codigo,
-        servico_descricao: s.nome,
-        produto_nome: s.nome,
-        unidade: s.unidade || "UN",
-        quantidade: 1,
-        preco_unitario: precoVenda,
-        preco_custo: custo,
-        subtotal: precoVenda,
-      });
-      if (e2) {
-        setErro(`Orçamento ${novo.numero ?? ""} criado, mas não consegui incluir o serviço: ${e2.message}`);
-        return;
-      }
-      router.push("/dashboard/orcamento");
-    } finally {
-      setGerandoOrc(null);
-    }
+  // F1 (Eng. Chefe 03/12): o clique NÃO cria mais nada. Antes gravava um rascunho SEM cliente
+  // (órfãos ORC-2026-0042/0050 na Tryo) e navegava para "/dashboard/orcamento" (tela antiga
+  // "Orçamento por Categoria", tema escuro). Agora abre a tela viva de Orçamentos num NOVO
+  // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
+  // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
+  function gerarOrcamento(s: Servico) {
+    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
@@ -691,8 +680,7 @@ export default function CatalogoServicosPage() {
       <AjudaCampo chave="projetos.catalogo.acao_duplicar" rota={ROTA} />
       <button
         onClick={() => gerarOrcamento(s)}
-        disabled={gerandoOrc === s.id}
-        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314] disabled:opacity-40"
+        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314]"
         title="Gerar orçamento com este serviço"
       >
         <FileText size={14} />
@@ -730,6 +718,17 @@ export default function CatalogoServicosPage() {
                 <AjudaCampo chave="projetos.catalogo.bdi" rota={ROTA} />
               </span>
             )}
+            {/* Chamado #11474 ("onde eu encontro o BDI"): link direto para onde o BDI é definido,
+                sempre visível (inclusive quando ainda não há BDI configurado), mesmo destino do detalhe. */}
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/projetos/configuracoes?aba=precificacao")}
+              className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-[#C8941A] hover:text-[#9c7214] hover:underline"
+              title="Onde o BDI é definido: Projetos · Configurações · Precificação"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              {config?.bdi_total_pct != null ? "Configurar BDI" : "Definir o BDI"}
+            </button>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -753,7 +752,48 @@ export default function CatalogoServicosPage() {
         </div>
       </header>
 
+      <div className="mb-6 flex gap-1 border-b border-[#3D2314]/10">
+        <button
+          type="button"
+          onClick={() => setAba("meu")}
+          className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+            aba === "meu"
+              ? "border-[#C8941A] text-[#3D2314]"
+              : "border-transparent text-[#3D2314]/50 hover:text-[#3D2314]/80"
+          }`}
+        >
+          Meu catálogo
+        </button>
+        <button
+          type="button"
+          onClick={() => setAba("biblioteca")}
+          className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+            aba === "biblioteca"
+              ? "border-[#C8941A] text-[#3D2314]"
+              : "border-transparent text-[#3D2314]/50 hover:text-[#3D2314]/80"
+          }`}
+        >
+          Biblioteca padrão PS
+        </button>
+      </div>
+
+      {aba === "biblioteca" && <BibliotecaPadraoPS companyId={companyId} rota={ROTA} />}
+
+      {aba === "meu" && (
+      <>
       {erro && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</div>}
+      {semCustoFixo && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span><b>Seus preços estão sem custo fixo.</b> Preencha o custo fixo por m² (ou o custo fixo mensal e a meta de produção) para o preço cobrir a estrutura.</span>
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/projetos/configuracoes?aba=precificacao")}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            <Settings2 className="h-3.5 w-3.5" /> Configurações › Precificação
+          </button>
+        </div>
+      )}
       {aviso && (
         <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">✓ {aviso}</div>
       )}
@@ -1153,6 +1193,8 @@ export default function CatalogoServicosPage() {
             </button>
           </div>
         </div>
+      )}
+      </>
       )}
     </main>
   );

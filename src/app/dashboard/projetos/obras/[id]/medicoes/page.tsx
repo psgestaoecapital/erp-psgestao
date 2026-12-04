@@ -4,8 +4,10 @@
 // Esta fatia: criar / listar / aprovar / excluir (rastreável) medições da obra sobre a camada de
 // dados publicada (#3818: projetos_obra_medicao + _item, RPCs fn_obra_medicao_criar/_listar/
 // _aprovar/_excluir). Chama só RPCs já publicadas e guardadas (fn__guarda_empresa / auth.uid()).
-// A PONTE financeira (medição aprovada -> erp_receber na GE) é fatia SEPARADA e sensível — NÃO entra
-// aqui: aprovar só trava o acumulado no contratado e soma a quantidade medida do item (sem financeiro).
+// A PONTE financeira (medição aprovada -> erp_receber na GE) é fechada no NÚCLEO por trigger
+// (trg_obra_medicao_gerar_receber, #4397): aprovar a medição gera o título a receber. Esta tela NÃO
+// escreve no financeiro — apenas MOSTRA (somente leitura) se a medição aprovada já tem conta a receber
+// gerada, com link para o financeiro (critério b: o dado flui para a etapa seguinte).
 // RD-95: "?" em todo campo / filtro / indicador / ação. RD-96/RD-100: linguagem e layout próprios.
 
 import { use, useCallback, useEffect, useMemo, useState } from 'react'
@@ -13,6 +15,8 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { parseNumBR } from '@/lib/num'
+import { MedicaoEtapas } from '@/components/hub/MedicaoEtapas'
 
 const ROTA = '/dashboard/projetos/obras/[id]/medicoes'
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = 'rgba(61,35,20,0.18)', MUT = 'rgba(61,35,20,0.55)', VERM = '#A32D2D', VERDE = '#2E7D32'
@@ -24,7 +28,10 @@ function recursoEmLiberacao(e: unknown): boolean {
   const code = typeof err.code === 'string' ? err.code : ''
   const msg = typeof err.message === 'string' ? err.message.toLowerCase() : ''
   if (['42P01', 'PGRST202', 'PGRST205'].includes(code)) return true
-  return /does not exist|not found|schema cache/.test(msg)
+  // Só o schema cache do PostgREST (relação/função ainda não existe). NUNCA "does not exist"/"not found"
+  // genérico: um erro REAL de SQL (ex.: "operator does not exist: record ->> unknown") virava aviso falso
+  // de "recurso sendo liberado" e escondia o bug. O erro de verdade tem de aparecer e ser registrado.
+  return /schema cache/.test(msg)
 }
 
 const brl = (n: number | null | undefined) =>
@@ -49,6 +56,8 @@ type MedicaoItem = {
 type Medicao = {
   id: string; numero: number; tipo: string; competencia: string | null; status: string
   valor_total: number | null; observacoes: string | null; aprovada_em: string | null; criado_em: string | null
+  inss_pct: number | null; iss_pct: number | null; irrf_pct: number | null
+  valor_retido: number | null; valor_liquido: number | null
   itens: MedicaoItem[]
 }
 
@@ -62,14 +71,49 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
   const [emLiberacao, setEmLiberacao] = useState(false)
   const [filtro, setFiltro] = useState<'todas' | 'rascunho' | 'aprovada'>('todas')
   const [expandida, setExpandida] = useState<string | null>(null)
+  // Somente leitura: título a receber gerado pela aprovação da medição (trigger do núcleo, #4397).
+  // Mapa medicao.id -> { valor, status } do erp_receber (ref_externa_sistema='obra_medicao').
+  const [recebiveis, setRecebiveis] = useState<Record<string, { valor: number; status: string }>>({})
+  // Medição cujo título a receber está sendo gerado manualmente (desabilita o botão enquanto roda).
+  const [gerandoId, setGerandoId] = useState<string | null>(null)
 
-  // Formulário de nova medição.
+  // Formulário de nova medição / edição de rascunho (RD-98 p2). editId != null → editando.
   const [abrirForm, setAbrirForm] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [editNumero, setEditNumero] = useState<number | null>(null)
   const [tipo, setTipo] = useState<'percentual' | 'quantidade'>('percentual')
   const [competencia, setCompetencia] = useState<string>(() => new Date().toISOString().slice(0, 10))
   const [observacoes, setObservacoes] = useState('')
   const [linhas, setLinhas] = useState<Record<string, string>>({})
   const [salvando, setSalvando] = useState(false)
+
+  // Retenção na fonte (INSS/ISS/IRRF) — editável só em rascunho, aplicada no líquido do título.
+  const [retId, setRetId] = useState<string | null>(null)
+  const [retInss, setRetInss] = useState('')
+  const [retIss, setRetIss] = useState('')
+  const [retIrrf, setRetIrrf] = useState('')
+  const [retSalvando, setRetSalvando] = useState(false)
+
+  function fecharForm() { setAbrirForm(false); setEditId(null); setEditNumero(null); setLinhas({}); setObservacoes('') }
+  function novaMedicao() {
+    if (abrirForm && !editId) { fecharForm(); return }
+    setEditId(null); setEditNumero(null); setLinhas({}); setObservacoes(''); setTipo('percentual')
+    setCompetencia(new Date().toISOString().slice(0, 10)); setErro(null); setAbrirForm(true)
+  }
+  // RD-98 p2 · abre o formulário pré-preenchido com um rascunho (só rascunho pode ser editado).
+  function abrirEditar(med: Medicao) {
+    setErro(null)
+    setEditId(med.id); setEditNumero(med.numero)
+    setTipo(med.tipo === 'quantidade' ? 'quantidade' : 'percentual')
+    setCompetencia((med.competencia ?? new Date().toISOString()).slice(0, 10))
+    setObservacoes(med.observacoes ?? '')
+    const pre: Record<string, string> = {}
+    for (const it of med.itens) {
+      const v = med.tipo === 'percentual' ? it.percentual : it.quantidade
+      if (v != null && Number(v) !== 0) pre[it.obra_item_id] = String(v)
+    }
+    setLinhas(pre); setAbrirForm(true)
+  }
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null); setEmLiberacao(false)
@@ -89,11 +133,31 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     setCarregando(false)
     if (error) {
       if (recursoEmLiberacao(error)) { setEmLiberacao(true); return }
+      console.error('fn_obra_medicao_listar falhou', error)
       setErro(erroAmigavel(error, 'Não foi possível carregar as medições. Tente de novo.')); return
     }
     const r = (data ?? {}) as { ok?: boolean; erro?: string; medicoes?: Medicao[] }
     if (r.ok === false) { setErro(r.erro ?? 'Não foi possível carregar as medições.'); return }
-    setMedicoes(r.medicoes ?? [])
+    const meds = r.medicoes ?? []
+    setMedicoes(meds)
+
+    // Somente leitura: quais medições aprovadas já têm conta a receber gerada (núcleo, #4397).
+    // Falha/ausência aqui NÃO quebra a lista — o indicador é opcional e degrada em silêncio (RD-98).
+    const aprovadasIds = meds.filter((m) => m.status === 'aprovada').map((m) => m.id)
+    if (aprovadasIds.length === 0) { setRecebiveis({}); return }
+    try {
+      const { data: recs, error: er } = await supabase
+        .from('erp_receber')
+        .select('valor, status, ref_externa_id')
+        .eq('ref_externa_sistema', 'obra_medicao')
+        .in('ref_externa_id', aprovadasIds)
+      if (er || !recs) { setRecebiveis({}); return }
+      const mapa: Record<string, { valor: number; status: string }> = {}
+      for (const rec of recs as { valor: number | null; status: string | null; ref_externa_id: string | null }[]) {
+        if (rec.ref_externa_id) mapa[rec.ref_externa_id] = { valor: Number(rec.valor) || 0, status: rec.status ?? 'aberto' }
+      }
+      setRecebiveis(mapa)
+    } catch { setRecebiveis({}) }
   }, [id])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -112,10 +176,8 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
   const previaValor = useMemo(() => {
     let total = 0
     for (const it of itens) {
-      const raw = (linhas[it.id] ?? '').replace(',', '.').trim()
-      if (!raw) continue
-      const n = Number(raw)
-      if (!isFinite(n) || n === 0) continue
+      const n = parseNumBR(linhas[it.id]) // aceita vírgula decimal e ponto de milhar BR (#5660)
+      if (n == null || n === 0) continue
       const contr = Number(it.valor_contratado) || (Number(it.preco_unitario) || 0) * (Number(it.quantidade_contratada) || 0)
       total += tipo === 'percentual' ? (n / 100) * contr : n * (Number(it.preco_unitario) || 0)
     }
@@ -124,14 +186,12 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
 
   const medicoesFiltradas = medicoes.filter((m) => filtro === 'todas' || m.status === filtro)
 
-  async function criar() {
+  async function salvar() {
     if (!obra) return
     const payload = itens
       .map((it) => {
-        const raw = (linhas[it.id] ?? '').replace(',', '.').trim()
-        if (!raw) return null
-        const n = Number(raw)
-        if (!isFinite(n) || n === 0) return null
+        const n = parseNumBR(linhas[it.id]) // aceita vírgula decimal e ponto de milhar BR (#5660)
+        if (n == null || n === 0) return null
         return tipo === 'percentual'
           ? { obra_item_id: it.id, percentual: n }
           : { obra_item_id: it.id, quantidade: n }
@@ -139,14 +199,19 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
       .filter(Boolean)
     if (payload.length === 0) { setErro('Informe ao menos uma linha de medição (percentual ou quantidade > 0).'); return }
     setSalvando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_criar', {
-      p_obra_id: id, p_tipo: tipo, p_competencia: competencia, p_itens: payload, p_observacoes: observacoes || null,
-    })
+    const { data, error } = editId
+      ? await supabase.rpc('fn_obra_medicao_editar', {
+          p_medicao_id: editId, p_tipo: tipo, p_competencia: competencia, p_itens: payload, p_observacoes: observacoes || null,
+        })
+      : await supabase.rpc('fn_obra_medicao_criar', {
+          p_obra_id: id, p_tipo: tipo, p_competencia: competencia, p_itens: payload, p_observacoes: observacoes || null,
+        })
     setSalvando(false)
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível criar a medição.')); return }
+    const acao = editId ? 'salvar a medição' : 'criar a medição'
+    if (error) { setErro(erroAmigavel(error, `Não foi possível ${acao}.`)); return }
     const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível criar a medição.'); return }
-    setAbrirForm(false); setLinhas({}); setObservacoes('')
+    if (r.ok === false) { setErro(r.erro ?? `Não foi possível ${acao}.`); return }
+    fecharForm()
     await carregar()
   }
 
@@ -168,6 +233,48 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
     const r = (data ?? {}) as { ok?: boolean; erro?: string }
     if (r.ok === false) { setErro(r.erro ?? 'Não foi possível excluir a medição.'); return }
+    await carregar()
+  }
+
+  // Gera (uma vez, sem duplicar) o título a receber de uma medição APROVADA que ainda não tem.
+  // Cobre medições aprovadas antes do elo automático (#4397). Escrita no núcleo via RPC guardada.
+  async function gerarReceber(med: Medicao) {
+    if (!confirm(`Gerar a conta a receber da medição nº ${med.numero} (${brl(med.valor_total)})? O cliente passa a ter o título no financeiro. Fazer de novo não duplica.`)) return
+    setErro(null); setGerandoId(med.id)
+    const { data, error } = await supabase.rpc('fn_obra_medicao_gerar_receber_manual', { p_medicao_id: med.id })
+    setGerandoId(null)
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível gerar a conta a receber.')); return }
+    const r = (data ?? {}) as { ok?: boolean; erro?: string }
+    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível gerar a conta a receber.'); return }
+    await carregar()
+  }
+
+  // Abre o editor de retenção (só rascunho), pré-preenchido com os percentuais atuais.
+  function abrirRetencao(med: Medicao) {
+    if (retId === med.id) { setRetId(null); return }
+    setRetId(med.id)
+    setRetInss(med.inss_pct && Number(med.inss_pct) !== 0 ? String(med.inss_pct) : '')
+    setRetIss(med.iss_pct && Number(med.iss_pct) !== 0 ? String(med.iss_pct) : '')
+    setRetIrrf(med.irrf_pct && Number(med.irrf_pct) !== 0 ? String(med.irrf_pct) : '')
+  }
+
+  // Salva a retenção da medição em rascunho. O líquido é recalculado no banco (coluna gerada).
+  async function salvarRetencao(med: Medicao) {
+    const inss = parseNumBR(retInss) ?? 0
+    const iss = parseNumBR(retIss) ?? 0
+    const irrf = parseNumBR(retIrrf) ?? 0
+    if (inss < 0 || iss < 0 || irrf < 0 || inss + iss + irrf > 100) {
+      setErro('Retenção inválida: cada percentual de 0 a 100 e a soma até 100%.'); return
+    }
+    setRetSalvando(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_obra_medicao_retencao_salvar', {
+      p_medicao_id: med.id, p_inss_pct: inss, p_iss_pct: iss, p_irrf_pct: irrf,
+    })
+    setRetSalvando(false)
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível salvar a retenção.')); return }
+    const r = (data ?? {}) as { ok?: boolean; erro?: string }
+    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível salvar a retenção.'); return }
+    setRetId(null)
     await carregar()
   }
 
@@ -201,8 +308,8 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           <>
             {/* Barra de ações + filtro */}
             <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button onClick={() => setAbrirForm((v) => !v)} style={btn(GOLD, ESP)} data-testid="med-nova">
-                {abrirForm ? 'Fechar' : '+ Nova medição'}
+              <button onClick={() => novaMedicao()} style={btn(GOLD, ESP)} data-testid="med-nova">
+                {abrirForm && !editId ? 'Fechar' : '+ Nova medição'}
               </button>
               <AjudaCampo chave="projetos.medicao.criar" rota={ROTA} />
               <span style={{ flex: 1 }} />
@@ -219,6 +326,7 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
             {/* Formulário de nova medição */}
             {abrirForm && (
               <div style={{ ...card, marginTop: 12 }} data-testid="med-form">
+                {editId && <div style={{ fontSize: 14, fontWeight: 800, color: ESP, marginBottom: 10 }}>Editar rascunho — Medição nº {editNumero}</div>}
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 180 }} data-ajuda="projetos.medicao.tipo">
                     <div style={lbl}>Medir por <AjudaCampo chave="projetos.medicao.tipo" rota={ROTA} /></div>
@@ -286,8 +394,13 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                     <strong style={{ marginLeft: 6 }}>{brl(previaValor)}</strong>
                   </div>
                   <span style={{ flex: 1 }} />
-                  <button onClick={() => void criar()} disabled={salvando || itens.length === 0} style={{ ...btn(ESP), opacity: salvando || itens.length === 0 ? 0.6 : 1 }} data-testid="med-salvar">
-                    {salvando ? 'Salvando…' : 'Lançar medição'}
+                  {editId && (
+                    <button onClick={() => fecharForm()} disabled={salvando} style={{ ...btn('transparent', ESP), border: `1px solid ${LINE}` }} data-testid="med-cancelar-edicao">
+                      Cancelar
+                    </button>
+                  )}
+                  <button onClick={() => void salvar()} disabled={salvando || itens.length === 0} style={{ ...btn(ESP), opacity: salvando || itens.length === 0 ? 0.6 : 1 }} data-testid="med-salvar">
+                    {salvando ? 'Salvando…' : editId ? 'Salvar alterações' : 'Lançar medição'}
                   </button>
                 </div>
               </div>
@@ -314,12 +427,52 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                     </div>
                     {med.observacoes && <p style={{ fontSize: 13, color: MUT, margin: '8px 0 0' }}>{med.observacoes}</p>}
 
+                    {/* Retenção na fonte aplicada: o título a receber nasce pelo líquido (bruto - INSS/ISS/IRRF). */}
+                    {Number(med.valor_retido) > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap', fontSize: 13, color: ESP }} data-testid={`med-retencao-${med.numero}`}>
+                        <span style={{ color: MUT }}>
+                          Retenção na fonte: INSS {Number(med.inss_pct) || 0}% · ISS {Number(med.iss_pct) || 0}% · IRRF {Number(med.irrf_pct) || 0}% = <strong style={{ color: VERM }}>− {brl(med.valor_retido)}</strong>
+                        </span>
+                        <span>Líquido a receber <strong>{brl(med.valor_liquido)}</strong></span>
+                        <AjudaCampo chave="projetos.medicao.valor_liquido" rota={ROTA} />
+                      </div>
+                    )}
+
+                    {/* Somente leitura: conta a receber gerada pela aprovação (núcleo, #4397). Critério b. */}
+                    {med.status === 'aprovada' && recebiveis[med.id] && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }} data-testid={`med-receber-${med.numero}`}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: VERDE, border: `1px solid ${VERDE}`, borderRadius: 999, padding: '2px 10px' }}>Conta a receber gerada</span>
+                        <span style={{ color: ESP }}>{brl(recebiveis[med.id].valor)}</span>
+                        <span style={{ color: MUT }}>· {recebiveis[med.id].status}</span>
+                        <Link href="/dashboard/financeiro/receber" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }}>Ver no financeiro →</Link>
+                        <AjudaCampo chave="projetos.medicao.receber_gerado" rota={ROTA} />
+                      </div>
+                    )}
+
+                    {/* Medição aprovada SEM título a receber (ex.: aprovada antes do elo automático #4397):
+                        ação para gerar o título uma vez, sem duplicar (RPC guardada do núcleo). Critério b. */}
+                    {med.status === 'aprovada' && !recebiveis[med.id] && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap', fontSize: 13 }} data-testid={`med-gerar-receber-${med.numero}`}>
+                        <span style={{ color: MUT }}>Sem conta a receber ainda.</span>
+                        <button onClick={() => gerarReceber(med)} disabled={gerandoId === med.id} style={{ ...btn(VERDE), opacity: gerandoId === med.id ? 0.6 : 1, cursor: gerandoId === med.id ? 'default' : 'pointer' }}>
+                          {gerandoId === med.id ? 'Gerando…' : 'Gerar conta a receber'}
+                        </button>
+                        <AjudaCampo chave="projetos.medicao.gerar_receber" rota={ROTA} />
+                      </div>
+                    )}
+
                     <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
                       <button onClick={() => setExpandida(aberta ? null : med.id)} style={{ ...btn('transparent', GOLD), padding: '6px 10px', border: `1px solid ${LINE}` }}>
                         {aberta ? 'Ocultar itens' : `Ver itens (${med.itens.length})`}
                       </button>
                       {med.status === 'rascunho' && (
                         <>
+                          <button onClick={() => abrirEditar(med)} style={{ ...btn('transparent', ESP), padding: '6px 10px', border: `1px solid ${LINE}` }} data-testid={`med-editar-${med.numero}`}>Editar</button>
+                          <AjudaCampo chave="projetos.medicao.editar" rota={ROTA} />
+                          <button onClick={() => abrirRetencao(med)} style={{ ...btn('transparent', ESP), padding: '6px 10px', border: `1px solid ${LINE}` }} data-testid={`med-retencao-abrir-${med.numero}`}>
+                            {retId === med.id ? 'Fechar retenção' : 'Retenção'}
+                          </button>
+                          <AjudaCampo chave="projetos.medicao.inss_pct" rota={ROTA} />
                           <button onClick={() => void aprovar(med)} style={btn(VERDE)} data-testid={`med-aprovar-${med.numero}`}>Aprovar</button>
                           <AjudaCampo chave="projetos.medicao.aprovar" rota={ROTA} />
                         </>
@@ -328,6 +481,42 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                       <button onClick={() => void excluir(med)} style={{ ...btn('transparent', VERM), padding: '6px 10px', border: `1px solid ${VERM}` }} data-testid={`med-excluir-${med.numero}`}>Excluir</button>
                       <AjudaCampo chave="projetos.medicao.excluir" rota={ROTA} />
                     </div>
+
+                    {/* Editor de retenção na fonte (só rascunho). O líquido é recalculado no banco. */}
+                    {med.status === 'rascunho' && retId === med.id && (
+                      <div style={{ marginTop: 12, padding: 14, border: `1px dashed ${LINE}`, borderRadius: 10, background: BG }} data-testid={`med-retencao-form-${med.numero}`}>
+                        <div style={{ fontSize: 13, fontWeight: 800, color: ESP, marginBottom: 4 }}>Retenção na fonte (opcional)</div>
+                        <p style={{ fontSize: 12, color: MUT, margin: '0 0 10px', maxWidth: 560 }}>
+                          Quando o cliente retém impostos na fonte, informe os percentuais. O título a receber nasce pelo líquido (bruto − retenções). Deixe em branco se não há retenção.
+                        </p>
+                        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                          <div style={{ minWidth: 130 }} data-ajuda="projetos.medicao.inss_pct">
+                            <div style={lbl}>INSS retido (%) <AjudaCampo chave="projetos.medicao.inss_pct" rota={ROTA} /></div>
+                            <input inputMode="decimal" value={retInss} onChange={(e) => setRetInss(e.target.value)} placeholder="0" style={{ ...inp, marginTop: 4, textAlign: 'right' }} data-testid={`med-ret-inss-${med.numero}`} />
+                          </div>
+                          <div style={{ minWidth: 130 }} data-ajuda="projetos.medicao.iss_pct">
+                            <div style={lbl}>ISS retido (%) <AjudaCampo chave="projetos.medicao.iss_pct" rota={ROTA} /></div>
+                            <input inputMode="decimal" value={retIss} onChange={(e) => setRetIss(e.target.value)} placeholder="0" style={{ ...inp, marginTop: 4, textAlign: 'right' }} data-testid={`med-ret-iss-${med.numero}`} />
+                          </div>
+                          <div style={{ minWidth: 130 }} data-ajuda="projetos.medicao.irrf_pct">
+                            <div style={lbl}>IRRF retido (%) <AjudaCampo chave="projetos.medicao.irrf_pct" rota={ROTA} /></div>
+                            <input inputMode="decimal" value={retIrrf} onChange={(e) => setRetIrrf(e.target.value)} placeholder="0" style={{ ...inp, marginTop: 4, textAlign: 'right' }} data-testid={`med-ret-irrf-${med.numero}`} />
+                          </div>
+                          <div style={{ fontSize: 13, color: ESP }} data-ajuda="projetos.medicao.valor_liquido">
+                            <div style={{ color: MUT }}>Líquido estimado <AjudaCampo chave="projetos.medicao.valor_liquido" rota={ROTA} /></div>
+                            <strong>{brl((Number(med.valor_total) || 0) * (1 - Math.min(100, (parseNumBR(retInss) ?? 0) + (parseNumBR(retIss) ?? 0) + (parseNumBR(retIrrf) ?? 0)) / 100))}</strong>
+                          </div>
+                          <span style={{ flex: 1 }} />
+                          <button onClick={() => void salvarRetencao(med)} disabled={retSalvando} style={{ ...btn(ESP), opacity: retSalvando ? 0.6 : 1 }} data-testid={`med-ret-salvar-${med.numero}`}>
+                            {retSalvando ? 'Salvando…' : 'Salvar retenção'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {aberta && (
+                      <MedicaoEtapas medicaoId={med.id} onMudou={() => void carregar()} />
+                    )}
 
                     {aberta && (
                       <div style={{ marginTop: 12, overflowX: 'auto' }}>

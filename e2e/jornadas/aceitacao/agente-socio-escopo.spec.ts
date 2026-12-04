@@ -8,9 +8,18 @@ const RUN = `${process.env.GITHUB_RUN_ID ?? 'local'}-${Date.now().toString(36)}`
 type Resp = { ok?: boolean; erro?: string; dono?: string }
 type Chamado = { id: string }
 
-test.describe('Escopo de agente de sócio e OK do sócio', () => {
+// APOSENTADO (CEO 25/11/2026 21:13): os Codes dos sócios (rodrigo-code, jordana-code) não existem mais;
+// escopo/dono/rotina deles desativados no banco e os chamados devolvidos à fila geral dos devs ativos
+// (erp_contexto_projeto "Codes mortos fora da fila de chamados"). Este spec prova o roteamento por
+// escopo de sócio, que deixou de existir — fica como histórico, sem rodar.
+test.describe.skip('Escopo de agente de sócio e OK do sócio', () => {
   const criadas: string[] = []
   let rodrigo = ''
+  // socio_user_id de TODOS os escopos ativos (não só rodrigo): desde a #4004 (CEO 06/11
+  // "Aprovação pelos sócios") jordana-code também tem escopo, então um chamado "de outro"
+  // escolhido só por "não é do rodrigo" pode pertencer ao escopo da jordana (dono = jordana-code).
+  // Para provar "de ninguém, dono null" o "outro" precisa estar FORA de todo escopo de sócio.
+  let socios: string[] = []
   test.afterEach(async ({}, testInfo) => {
     await registrarJornada('aceitacao-agente-socio-escopo', testInfo.status === testInfo.expectedStatus ? 'verde' : 'vermelho', testInfo.title)
   })
@@ -26,6 +35,8 @@ test.describe('Escopo de agente de sócio e OK do sócio', () => {
     const e = await dbSelect<{ socio_user_id: string; ativo: boolean }>('erp_agente_escopo', 'agente=eq.rodrigo-code&select=socio_user_id,ativo')
     expect(e.length, 'rodrigo-code tem escopo').toBe(1)
     rodrigo = e[0].socio_user_id
+    const ativos = await dbSelect<{ socio_user_id: string }>('erp_agente_escopo', 'ativo=eq.true&select=socio_user_id')
+    socios = ativos.map((s) => s.socio_user_id)
   })
 
   const msg = async (para: string, extra: Record<string, unknown> = {}) => {
@@ -40,7 +51,8 @@ test.describe('Escopo de agente de sócio e OK do sócio', () => {
   test('escopo: aberto pelo sócio ou com ele de responsável; de outro, não', { tag: '@pos-migration' }, async () => {
     const meu = await dbSelect<Chamado>('sugestoes', `user_id=eq.${rodrigo}&select=id&limit=1`)
     const resp = await dbSelect<Chamado>('sugestoes', `responsavel_id=eq.${rodrigo}&user_id=neq.${rodrigo}&select=id&limit=1`)
-    const outro = await dbSelect<Chamado>('sugestoes', `responsavel_id=neq.${rodrigo}&user_id=neq.${rodrigo}&select=id&limit=1`)
+    const foraEscopo = `(${socios.join(',')})`
+    const outro = await dbSelect<Chamado>('sugestoes', `user_id=not.in.${foraEscopo}&responsavel_id=not.in.${foraEscopo}&select=id&limit=1`)
     for (const c of [meu[0], resp[0]]) {
       expect(await rpc<boolean>('fn_agente_escopo_chamado', { p_agente: 'rodrigo-code', p_chamado: c.id })).toBe(true)
       expect(await rpc<string>('fn_chamado_agente_dono', { p_chamado: c.id })).toBe('rodrigo-code')
@@ -52,9 +64,13 @@ test.describe('Escopo de agente de sócio e OK do sócio', () => {
   test('guarda: outro agente não age em chamado de sócio; agente de sócio só com OK do sócio', { tag: '@pos-migration' }, async () => {
     const meu = (await dbSelect<Chamado>('sugestoes', `user_id=eq.${rodrigo}&select=id&limit=1`))[0]
     const outro = (await dbSelect<Chamado>('sugestoes', `responsavel_id=neq.${rodrigo}&user_id=neq.${rodrigo}&select=id&limit=1`))[0]
-    const chm = await msg('gilberto-chamados', { requer_ok_ceo: true, ok_ceo_em: new Date().toISOString(), ok_ceo_origem: 'teste' })
+    // "outro agente" (não-sócio, ativo) barrado no chamado de sócio. Era gilberto-chamados, que o CEO
+    // tirou do mapa de Codes ativos em 20/11/2026 (migration 20261122100735_agentes_mapa_codes_ativos):
+    // Code inativo não recebe mais tarefa do eng_chefe (o gatilho recusa o INSERT). Usa code-desenvolvedor-3
+    // (Code ativo, não-sócio). A verificação é a mesma: qualquer agente não-dono recebe 'chamado_de_agente_socio'.
+    const chm = await msg('code-desenvolvedor-3', { requer_ok_ceo: true, ok_ceo_em: new Date().toISOString(), ok_ceo_origem: 'teste' })
     const r1 = await rpc<Resp>('fn_agente_chamado_responder', { p_mensagem_agente: chm, p_sugestao_id: meu.id, p_texto: 'x' })
-    expect(r1.erro, 'gilberto-chamados barrado').toBe('chamado_de_agente_socio')
+    expect(r1.erro, 'agente não-dono barrado').toBe('chamado_de_agente_socio')
     const rod = await msg('rodrigo-code')
     const r2 = await rpc<Resp>('fn_agente_chamado_responder', { p_mensagem_agente: rod, p_sugestao_id: meu.id, p_texto: 'x' })
     expect(r2.erro, 'sem OK do sócio').toBe('sem_ok_do_socio')
