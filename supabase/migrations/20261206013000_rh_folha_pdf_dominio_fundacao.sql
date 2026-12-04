@@ -4,7 +4,8 @@
 -- admissão, salário base, verbas com horas, totais e bases). Aqui só a estrutura:
 --   1. colunas aditivas em folha_competencia (dados da pessoa + totais + bases);
 --   2. colunas aditivas em folha_verba (referência em horas + origem do dado);
---   3. rh_departamento_map (código do depto no PDF -> setor da empresa).
+--   3. rh_departamento_map (código do depto no PDF -> setor da empresa);
+--   4. compliance_funcionarios.cbo (o recibo traz o CBO; a ficha não tinha onde guardar).
 -- O leitor do PDF, a prévia e a gravação entram em PRs seguintes.
 -- LGPD: salário é dado sensível. A visibilidade por linha já é gated pela policy
 --   folha_competencia_pol (company_id + fn__pode_ver_folha). Aqui fechamos o buraco
@@ -40,6 +41,14 @@ ALTER TABLE public.folha_verba
 
 COMMENT ON COLUMN public.folha_verba.referencia IS
   'Referência da verba como no recibo (ex.: horas 227:18, 30 dias)';
+
+-- 2b. compliance_funcionarios: CBO (código brasileiro de ocupação) do recibo -----------
+-- A ficha de funcionário não tinha onde guardar o CBO que vem no recibo do Domínio.
+-- Aditivo; a tabela já tem RLS company-scoped (não mexe em grant).
+ALTER TABLE public.compliance_funcionarios
+  ADD COLUMN IF NOT EXISTS cbo text;
+COMMENT ON COLUMN public.compliance_funcionarios.cbo IS
+  'Código Brasileiro de Ocupação (CBO) lido do recibo do Domínio.';
 
 -- 3. rh_departamento_map: código do departamento do PDF -> setor da empresa ------------
 -- O PDF do Domínio traz só o código do depto (ex.: "2"). O RH mapeia uma vez; depois é
