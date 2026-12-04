@@ -188,6 +188,8 @@ function AbaListas({ empresa }: { empresa: string | null }) {
   const [novoRot, setNovoRot] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  // RD-106: confirmação pelo kit (sem window.confirm cru do navegador)
+  const [confExcluir, setConfExcluir] = useState<Opcao | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) return
@@ -205,15 +207,17 @@ function AbaListas({ empresa }: { empresa: string | null }) {
     if (error || (j && j.ok === false)) { setMsg(error ? erroAmigavel(error) : codigoAmigavel(j?.erro)); return }
     void carregar()
   }
-  async function excluir(id: string) {
-    if (!confirm('Remover esta opção?')) return
+  function pedirExcluir(o: Opcao) { setMsg(''); setConfExcluir(o) }
+  async function confirmarExcluir() {
+    const o = confExcluir
+    if (!o) return
     setBusy(true); setMsg('')
-    const { data, error } = await supabase.rpc('fn_agency_config_excluir', { p_id: id })
+    const { data, error } = await supabase.rpc('fn_agency_config_excluir', { p_id: o.id })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string; mensagem?: string } | null
-    if (error) { setMsg(erroAmigavel(error)); return }
-    if (j && j.ok === false) { setMsg(j.mensagem ?? (j.erro === 'opcao_em_uso' ? 'Opção em uso — oculte em vez de remover.' : codigoAmigavel(j.erro, 'Não foi possível remover a opção.'))); return }
-    void carregar()
+    if (error) { setConfExcluir(null); setMsg(erroAmigavel(error)); return }
+    if (j && j.ok === false) { setConfExcluir(null); setMsg(j.mensagem ?? (j.erro === 'opcao_em_uso' ? 'Opção em uso — oculte em vez de remover.' : codigoAmigavel(j.erro, 'Não foi possível remover a opção.'))); return }
+    setConfExcluir(null); void carregar()
   }
   async function adicionar() {
     const r = novoRot.trim()
@@ -236,11 +240,20 @@ function AbaListas({ empresa }: { empresa: string | null }) {
           <div key={o.id} data-ajuda="pm.config.listas_rotulo" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
             <input value={o.rotulo} onChange={(e) => setRows((arr) => arr.map((x) => (x.id === o.id ? { ...x, rotulo: e.target.value } : x)))} onBlur={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: o.ativo })} style={inp} />
             <button type="button" onClick={() => void salvar({ id: o.id, valor: o.valor, rotulo: o.rotulo, ordem: o.ordem, ativo: !o.ativo })} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', border: `1px solid ${LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativa' : 'oculta'}</button>
-            <button type="button" disabled={busy} onClick={() => void excluir(o.id)} title="Remover" aria-label="Remover opção" style={{ ...btnGhost, color: VERM, borderColor: VERM, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
+            <button type="button" disabled={busy} onClick={() => pedirExcluir(o)} title="Remover" aria-label="Remover opção" style={{ ...btnGhost, color: VERM, borderColor: VERM, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
           </div>
         ))}
         {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhuma opção nesta lista ainda.</div>}
       </div>
+      {confExcluir && (
+        <div style={{ border: `1px solid ${VERM}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', borderRadius: 8, padding: '10px 12px', marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' }}>Remover a opção <strong>{confExcluir.rotulo}</strong>?</span>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" onClick={() => setConfExcluir(null)} style={btnGhost}>Cancelar</button>
+            <button type="button" disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnGhost, borderColor: VERM, color: 'var(--ps-superficie)', background: VERM }}>Remover</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
         <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
           <input value={novoRot} onChange={(e) => setNovoRot(e.target.value)} placeholder="Nova opção…" style={inp} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} />
