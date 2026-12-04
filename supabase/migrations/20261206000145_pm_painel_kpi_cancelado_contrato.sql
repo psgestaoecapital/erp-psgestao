@@ -58,3 +58,8 @@ BEGIN
     'horas_mes', v_horas, 'comissao_pagar', v_com, 'receber_vencido', v_venc);
   RETURN v;
 END $function$;
+
+-- Guarda da função (check-fn-guards · RD-52): CREATE OR REPLACE preserva os grants, mas a régua exige o
+-- REVOKE explícito na própria migration. Mantém o estado vivo (authenticated + service_role; anon nunca teve).
+REVOKE ALL ON FUNCTION public.fn_pm_bi_kpis(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_bi_kpis(uuid[]) TO authenticated, service_role;
