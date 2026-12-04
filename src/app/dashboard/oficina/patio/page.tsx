@@ -547,8 +547,16 @@ export default function PatioKanbanPage() {
               </button>
             </div>
 
+            {/* Imprimir OS — reaproveita a MESMA via da ficha (abre /dashboard/commerce/otc/imprimir/<id>,
+                que usa fn_os_imprimir_dados; sem fotos por padrão, opção de fotos na própria página; a permissão
+                e a mensagem de "não dá para imprimir" são as mesmas da ficha, pela própria rota). */}
+            <button onClick={() => window.open(`/dashboard/commerce/otc/imprimir/${cardAberto.id}`, '_blank', 'noopener,noreferrer')}
+              data-testid="patio-imprimir-os"
+              style={{ width: '100%', marginTop: 10, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.espresso, cursor: 'pointer' }}>
+              Imprimir OS
+            </button>
             <button onClick={() => { router.push(`/dashboard/os?os=${cardAberto.id}`) }}
-              style={{ width: '100%', marginTop: 10, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.espresso, cursor: 'pointer' }}>
+              style={{ width: '100%', marginTop: 8, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.espresso, cursor: 'pointer' }}>
               📋 Abrir a Ordem de Serviço
             </button>
             {/* FIX 2 · remover veículo do pátio (com salvaguarda) */}
