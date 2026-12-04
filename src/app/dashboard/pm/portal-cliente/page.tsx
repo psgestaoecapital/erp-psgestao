@@ -9,7 +9,7 @@
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X } from 'lucide-react'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -78,6 +78,18 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
 }
 
+// Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
+// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
+// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
+type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
+function anomaliaLinha(l: RelLinha): Anomalia | null {
+  // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
+  if (l.contratado <= 0) return null
+  if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
+  if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  return null
+}
+
 export default function PortalClientePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -95,11 +107,25 @@ export default function PortalClientePage() {
   const [waTexto, setWaTexto] = useState('')
   const [waBusy, setWaBusy] = useState(false)
   const [waMsg, setWaMsg] = useState<{ tipo: 'ok' | 'erro' | 'aviso'; texto: string } | null>(null)
-  const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
+  const [mesRef, setMesRef] = useState<Date>(() => {
+    // Link que se atualiza (tela 122 · req 8f8f0389): ao reabrir pelo link copiado, o relatório volta no mesmo mês
+    // e relê os números atuais do banco (leitura pura). O mês vai no parâmetro ?mes=AAAA-MM-01.
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('mes')
+      if (p && /^\d{4}-\d{2}-\d{2}$/.test(p)) {
+        const d = new Date(`${p}T00:00:00`)
+        if (!Number.isNaN(d.getTime())) return primeiroDiaDoMes(d)
+      }
+    }
+    return primeiroDiaDoMes(new Date())
+  })
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
   // Modo apresentação (tela 122 · req consolidado): mostra o consolidado dos clientes em tela cheia, limpo, para reunião.
   const [apresentacao, setApresentacao] = useState(false)
+  // Ações do relatório mensal (tela 122 · req 8f8f0389): baixar em PDF, link que se atualiza e agendar envio.
+  const [agendarAberto, setAgendarAberto] = useState(false)
+  const [relToast, setRelToast] = useState<string | null>(null)
 
   const mesAtual = primeiroDiaDoMes(new Date())
   const ehMesCorrente = mesRef.getTime() >= mesAtual.getTime()
@@ -134,7 +160,7 @@ export default function PortalClientePage() {
 
       // Peças entregues (aprovadas) pela RPC já existente da Biblioteca — leitura, RLS por empresa.
       const pmap: Record<string, PecaMin[]> = {}
-      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_cliente_id: null })
+      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_company_id: empresa, p_cliente_id: null })
       const pecas = (pd && (pd as { pecas?: PecaMin[] }).pecas) || []
       for (const p of pecas as PecaMin[]) {
         if (!p.job_id) continue
@@ -317,10 +343,12 @@ export default function PortalClientePage() {
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
+    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
   }, [rel])
 
@@ -329,6 +357,21 @@ export default function PortalClientePage() {
     { chave: 'contratado', titulo: 'Contratado', alinhar: 'centro', render: (l) => (l.contratado > 0 ? String(l.contratado) : '—') },
     { chave: 'entregue', titulo: 'Entregue', alinhar: 'centro', render: (l) => String(l.entregue) },
     { chave: 'pct', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.pct == null ? '—' : `${l.pct}%`) },
+    {
+      chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
+      render: (l) => {
+        const a = anomaliaLinha(l)
+        if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
+        const fundo = a.tipo === 'sem_entrega'
+          ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
+          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
+            <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
+          </span>
+        )
+      },
+    },
     {
       chave: 'situacao', titulo: 'Situação',
       render: (l) => {
@@ -341,6 +384,27 @@ export default function PortalClientePage() {
       },
     },
   ]
+
+  // Baixar em PDF: usa a impressão do navegador (Salvar como PDF). Sem serviço externo nem custo fixo (RD-42).
+  function baixarPdf() {
+    if (typeof window !== 'undefined') window.print()
+  }
+  // Link que se atualiza: copia o endereço deste relatório no mês escolhido. Ao abrir, relê os números atuais do banco.
+  async function copiarLinkVivo() {
+    try {
+      const url = `${window.location.origin}${window.location.pathname}?mes=${mesIso(mesRef)}`
+      await navigator.clipboard.writeText(url)
+      setRelToast('Link copiado. Ao abrir, o relatório mostra sempre os números atualizados deste mês.')
+    } catch {
+      setRelToast('Não foi possível copiar o link. Copie da barra de endereço do navegador.')
+    }
+  }
+
+  const btnAcaoRel: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
+    borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)',
+    color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer',
+  }
 
   const btnMes: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32,
@@ -419,6 +483,27 @@ export default function PortalClientePage() {
               <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
                 <CalendarRange size={18} strokeWidth={1.75} aria-hidden /> Relatório mensal
               </h2>
+              {/* Ações do relatório (tela 122 · req 8f8f0389): baixar PDF, link que se atualiza e agendar envio */}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={baixarPdf} disabled={carregando}>
+                    <Download size={15} strokeWidth={2} aria-hidden /> Baixar em PDF
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_pdf" rota="/dashboard/pm/portal-cliente" />
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => void copiarLinkVivo()}>
+                    <Link2 size={15} strokeWidth={2} aria-hidden /> Link que se atualiza
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_link_vivo" rota="/dashboard/pm/portal-cliente" />
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => setAgendarAberto(true)}>
+                    <CalendarClock size={15} strokeWidth={2} aria-hidden /> Agendar envio
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_agendar" rota="/dashboard/pm/portal-cliente" />
+                </span>
+              </div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
                 <button type="button" style={btnMes} aria-label="Mês anterior"
                         onClick={() => setMesRef((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>
@@ -453,6 +538,11 @@ export default function PortalClientePage() {
                 />
               )}
             </div>
+            {relToast && (
+              <p role="status" style={{ margin: 'var(--ps-space-3, 12px) 0 0', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-verde)' }}>
+                {relToast}
+              </p>
+            )}
           </section>
 
           {/* Pedidos pelo WhatsApp (tela 119 · req 33831b9d) — entrada colada + estado honesto do canal (RD-42) */}
@@ -519,6 +609,45 @@ export default function PortalClientePage() {
                 </button>
               </div>
               <div style={{ flex: 1 }}>{tabelaConsol}</div>
+            </div>
+          )}
+
+          {/* Agendar envio (tela 122 · req 8f8f0389): estado honesto (RD-42). O envio automático recorrente depende de
+              configuração do cliente/canal; enquanto não está ligado, a tela oferece o caminho manual que já funciona:
+              baixar em PDF agora e copiar o link que se atualiza para mandar ao cliente. Sem cron novo. */}
+          {agendarAberto && (
+            <div role="dialog" aria-modal="true" aria-label="Agendar envio do relatório"
+                 style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)' }}
+                 onClick={() => setAgendarAberto(false)}>
+              <div onClick={(e) => e.stopPropagation()}
+                   style={{ width: '100%', maxWidth: 460, background: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-3, 12px)', border: '1px solid var(--ps-borda)', padding: 'var(--ps-space-5, 24px)', display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-4, 16px)' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)' }}>
+                  <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                    <CalendarClock size={18} strokeWidth={1.75} aria-hidden /> Agendar envio
+                  </h2>
+                  <button type="button" onClick={() => setAgendarAberto(false)} autoFocus aria-label="Fechar"
+                          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', cursor: 'pointer' }}>
+                    <X size={15} aria-hidden />
+                  </button>
+                </div>
+                <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', lineHeight: 1.5 }}>
+                  O envio automático todo mês depende de ligar o e-mail ou o WhatsApp do cliente nas Integrações. Enquanto
+                  isso não está configurado, use agora o caminho manual: baixe o relatório em PDF ou copie o link que se
+                  atualiza e mande ao cliente.
+                </p>
+                <div style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => { baixarPdf(); setAgendarAberto(false) }}>
+                    <Download size={15} strokeWidth={2} aria-hidden /> Baixar em PDF
+                  </button>
+                  <button type="button" style={btnAcaoRel} onClick={() => { void copiarLinkVivo(); setAgendarAberto(false) }}>
+                    <Copy size={15} strokeWidth={2} aria-hidden /> Copiar link que se atualiza
+                  </button>
+                  <Link href="/dashboard/pm/integracoes"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: 'none' }}>
+                    <ExternalLink size={15} strokeWidth={2} aria-hidden /> Conectar canal
+                  </Link>
+                </div>
+              </div>
             </div>
           )}
         </>

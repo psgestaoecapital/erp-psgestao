@@ -152,8 +152,6 @@ export default function CatalogoServicosPage() {
 
   const [importando, setImportando] = useState(false);
   const [criando, setCriando] = useState(false);
-  // "Gerar orçamento a partir do serviço": encurta a cadeia FC (serviço → orçamento) para 1 clique.
-  const [gerandoOrc, setGerandoOrc] = useState<string | null>(null);
 
   // HB0 item 5 (CEO): clicar em "Novo serviço" NÃO grava mais em branco — abre o modal e só grava no "Criar serviço".
   // Detalhe da composição (material, mão de obra, equipamento, impostos e margem) aberto pelo selo de BOM, sem sair da tela.
@@ -653,51 +651,13 @@ export default function CatalogoServicosPage() {
     // o selo "Sem RUP" e a explicação do que é RUP (auditoria PDCA 01/11). 12 → 11 colunas.
   ];
 
-  // RD-99 (cadeia FC): gera um orçamento rascunho já com este serviço dentro e abre a tela de Orçamentos.
-  // Reaproveita o mesmo caminho client-side da Calculadora (RLS por empresa, sem RPC nova); preço de venda
-  // do serviço vai como preço unitário (0 quando ainda sem BDI/precificação, para o usuário completar lá).
-  async function gerarOrcamento(s: Servico) {
-    if (!companyId || gerandoOrc) return;
-    setGerandoOrc(s.id);
-    setErro(null);
-    setAviso(null);
-    try {
-      const sb = supabaseBrowser();
-      const p = precos[s.id];
-      const precoVenda = Number(p?.preco_venda) || 0;
-      const custo = Number(p?.custo) || 0;
-      const { data: novo, error: e1 } = await sb
-        .from("erp_orcamentos")
-        .insert({ company_id: companyId, status: "rascunho", cliente_nome: `Orçamento — ${s.nome}` })
-        .select("id,numero")
-        .single();
-      if (e1 || !novo) {
-        setErro(erroAmigavel(e1, "Não consegui criar o orçamento. Tente de novo."));
-        return;
-      }
-      const { error: e2 } = await sb.from("erp_orcamentos_itens").insert({
-        orcamento_id: novo.id,
-        company_id: companyId,
-        ordem: 1,
-        tipo_item: "servico",
-        servico_id: s.id,
-        servico_codigo: s.codigo,
-        servico_descricao: s.nome,
-        produto_nome: s.nome,
-        unidade: s.unidade || "UN",
-        quantidade: 1,
-        preco_unitario: precoVenda,
-        preco_custo: custo,
-        subtotal: precoVenda,
-      });
-      if (e2) {
-        setErro(`Orçamento ${novo.numero ?? ""} criado, mas não consegui incluir o serviço. ${erroAmigavel(e2, "Abra o orçamento e adicione o serviço manualmente.")}`);
-        return;
-      }
-      router.push("/dashboard/orcamento");
-    } finally {
-      setGerandoOrc(null);
-    }
+  // F1 (Eng. Chefe 03/12): o clique NÃO cria mais nada. Antes gravava um rascunho SEM cliente
+  // (órfãos ORC-2026-0042/0050 na Tryo) e navegava para "/dashboard/orcamento" (tela antiga
+  // "Orçamento por Categoria", tema escuro). Agora abre a tela viva de Orçamentos num NOVO
+  // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
+  // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
+  function gerarOrcamento(s: Servico) {
+    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
@@ -720,8 +680,7 @@ export default function CatalogoServicosPage() {
       <AjudaCampo chave="projetos.catalogo.acao_duplicar" rota={ROTA} />
       <button
         onClick={() => gerarOrcamento(s)}
-        disabled={gerandoOrc === s.id}
-        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314] disabled:opacity-40"
+        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314]"
         title="Gerar orçamento com este serviço"
       >
         <FileText size={14} />

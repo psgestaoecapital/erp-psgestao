@@ -62,6 +62,71 @@ type Ponderada = {
   mensagem: string;
 };
 
+// Retorno de fn_pm_servico_checklist (banco #7366): o checklist (etapas) de cada serviço ativo da empresa.
+type ServicoEtapa = {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  ordem: number | null;
+  medir_tempo: boolean;
+};
+type ServicoChecklist = {
+  servico_id: string;
+  servico: string;
+  tipo: string | null;
+  area: string | null;
+  ordem: number | null;
+  etapas: ServicoEtapa[];
+  total_etapas: number;
+};
+type ChecklistResp = { ok: boolean; servicos: ServicoChecklist[] };
+
+// Retorno de fn_pm_cliente_parado (banco #7400): jobs ativos parados aguardando o cliente, agrupados por cliente.
+type JobParado = { job_id: string; titulo: string | null; dias: number; motivo: string | null };
+type ClienteParado = {
+  cliente_id: string | null;
+  cliente: string;
+  jobs_parados: number;
+  dias_max: number;
+  dias_min: number;
+  jobs: JobParado[];
+};
+type ClienteParadoResp = {
+  gerado_em: string;
+  dias_min: number;
+  total_clientes: number;
+  total_jobs: number;
+  clientes: ClienteParado[];
+  mensagem: string;
+};
+const DIAS_PARADO = [3, 5, 7, 14];
+
+// Retorno de fn_pm_planejamento_mes_seguinte (banco #7458): rascunho do próximo mês a partir do fee recorrente
+// ativo e dos jobs do mês atual. Só leitura (projeção) — nada é criado; o título financeiro é da GE.
+type PlanejTipo = { tipo: string; qtd: number };
+type PlanejCliente = {
+  cliente_id: string | null;
+  cliente: string;
+  fee_mensal: number;
+  jobs_mes_base: number;
+  tipos: PlanejTipo[];
+  jobs_sugeridos: number;
+  nota: string | null;
+};
+type PlanejResp = {
+  ok: boolean;
+  mes_base: { de: string; ate: string };
+  mes_seguinte: { de: string; ate: string };
+  totais: { clientes: number; jobs_sugeridos: number; fee_total: number };
+  clientes: PlanejCliente[];
+  mensagem: string;
+};
+const brl = (n: number) => (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const rotuloMes = (s: string) => {
+  const d = new Date(s + "T00:00:00Z");
+  return d.toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 // Segunda-feira da semana de uma data (igual ao date_trunc('week') do Postgres).
 function segundaDaSemana(d: Date): Date {
   const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -102,6 +167,38 @@ export default function ProdutividadePage() {
   const [pond, setPond] = useState<Ponderada | null>(null);
   const [pondErro, setPondErro] = useState<string | null>(null);
   const [pondCarregando, setPondCarregando] = useState(true);
+  // Checklist por serviço (tela 115): as etapas padrão de cada serviço ativo — o roteiro que toda entrega segue.
+  const [checklist, setChecklist] = useState<ServicoChecklist[]>([]);
+  const [checklistErro, setChecklistErro] = useState<string | null>(null);
+  const [checklistCarregando, setChecklistCarregando] = useState(true);
+  // Cobrança do cliente parado (tela 115): jobs ativos aguardando o cliente há N dias ou mais, por cliente.
+  const [parado, setParado] = useState<ClienteParadoResp | null>(null);
+  const [paradoErro, setParadoErro] = useState<string | null>(null);
+  const [paradoCarregando, setParadoCarregando] = useState(true);
+  const [paradoDias, setParadoDias] = useState(3);
+  // Planejamento do próximo mês (tela 115): rascunho a partir do fee e dos jobs do mês atual — só leitura.
+  const [planej, setPlanej] = useState<PlanejResp | null>(null);
+  const [planejErro, setPlanejErro] = useState<string | null>(null);
+  const [planejCarregando, setPlanejCarregando] = useState(true);
+
+  useEffect(() => {
+    if (!empresa) { setPlanejCarregando(false); return; }
+    let vivo = true;
+    setPlanejCarregando(true); setPlanejErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_planejamento_mes_seguinte", { p_company_id: empresa });
+      if (!vivo) return;
+      if (error) {
+        console.error("planejamento do próximo mês: falha ao carregar", error);
+        setPlanejErro(erroAmigavel(error, "Não foi possível carregar o planejamento do próximo mês. Tente de novo."));
+        setPlanejCarregando(false);
+        return;
+      }
+      setPlanej((data ?? null) as PlanejResp | null);
+      setPlanejCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
 
   useEffect(() => {
     if (!empresa) { setPondCarregando(false); return; }
@@ -121,6 +218,45 @@ export default function ProdutividadePage() {
     })();
     return () => { vivo = false; };
   }, [empresa]);
+
+  useEffect(() => {
+    if (!empresa) { setChecklistCarregando(false); return; }
+    let vivo = true;
+    setChecklistCarregando(true); setChecklistErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_servico_checklist", { p_company_id: empresa });
+      if (!vivo) return;
+      if (error) {
+        console.error("checklist por serviço: falha ao carregar", error);
+        setChecklistErro(erroAmigavel(error, "Não foi possível carregar o checklist por serviço. Tente de novo."));
+        setChecklistCarregando(false);
+        return;
+      }
+      const resp = (data ?? null) as ChecklistResp | null;
+      setChecklist(resp?.servicos ?? []);
+      setChecklistCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
+
+  useEffect(() => {
+    if (!empresa) { setParadoCarregando(false); return; }
+    let vivo = true;
+    setParadoCarregando(true); setParadoErro(null);
+    void (async () => {
+      const { data, error } = await supabase.rpc("fn_pm_cliente_parado", { p_company_id: empresa, p_dias_min: paradoDias });
+      if (!vivo) return;
+      if (error) {
+        console.error("cliente parado: falha ao carregar", error);
+        setParadoErro(erroAmigavel(error, "Não foi possível carregar os clientes parados. Tente de novo."));
+        setParadoCarregando(false);
+        return;
+      }
+      setParado((data ?? null) as ClienteParadoResp | null);
+      setParadoCarregando(false);
+    })();
+    return () => { vivo = false; };
+  }, [empresa, paradoDias]);
 
   useEffect(() => {
     if (!empresa) { setCarregando(false); return; }
@@ -310,6 +446,218 @@ export default function ProdutividadePage() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Clientes parados
+              <AjudaCampo chave="pm.cliente_parado.painel" rota={ROTA} />
+            </h2>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Parado há:</span>
+              {DIAS_PARADO.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setParadoDias(d)}
+                  className={`min-h-[40px] rounded-lg border px-3 text-[length:var(--ps-fs-xs)] ${paradoDias === d ? "border-[color:var(--ps-estrutura)] bg-[var(--ps-estrutura)] text-white" : "border-[color:var(--ps-borda)] text-[color:var(--ps-texto)]"}`}
+                >
+                  {d}+ dias
+                </button>
+              ))}
+              <AjudaCampo chave="pm.cliente_parado.dias_min" rota={ROTA} />
+            </div>
+          </div>
+
+          {paradoCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : paradoErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{paradoErro}</p>
+          ) : !parado || parado.total_jobs === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              {parado?.mensagem ?? `Nenhum cliente parado há ${paradoDias} dia(s) ou mais.`}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{parado.mensagem}</p>
+              <div className="space-y-3">
+                {parado.clientes.map((c) => (
+                  <div key={c.cliente_id ?? c.cliente} className={cartao}>
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{c.cliente}</span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold"
+                        style={{
+                          background: c.dias_max >= 7
+                            ? "color-mix(in srgb, var(--ps-vermelho) 20%, var(--ps-superficie))"
+                            : "color-mix(in srgb, var(--ps-amarelo) 24%, var(--ps-superficie))",
+                          color: "var(--ps-texto)",
+                        }}
+                      >
+                        {c.dias_max} {c.dias_max === 1 ? "dia" : "dias"} parado
+                        <AjudaCampo chave="pm.cliente_parado.dias_max" rota={ROTA} />
+                      </span>
+                    </div>
+                    <p className="mb-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {c.jobs_parados} {c.jobs_parados === 1 ? "job parado" : "jobs parados"} aguardando o cliente
+                      <AjudaCampo chave="pm.cliente_parado.jobs" rota={ROTA} />
+                    </p>
+                    <ul className="space-y-1">
+                      {c.jobs.map((j) => (
+                        <li key={j.job_id} className="flex flex-wrap items-baseline gap-x-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                          <span className="font-medium">{j.titulo ?? "Job sem título"}</span>
+                          <span className="text-[color:var(--ps-texto-suave)]">· {j.dias} {j.dias === 1 ? "dia" : "dias"}</span>
+                          {j.motivo && <span className="text-[color:var(--ps-texto-suave)]">· {j.motivo}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            Job parado no cliente não vira entrega. Acione o cliente para destravar e volte a produzir.
+          </p>
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Checklist por serviço
+              <AjudaCampo chave="pm.servico.etapas" rota={ROTA} />
+            </h2>
+            {!checklistCarregando && !checklistErro && (
+              <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                {checklist.length} {checklist.length === 1 ? "serviço ativo" : "serviços ativos"}
+              </span>
+            )}
+          </div>
+
+          {checklistCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : checklistErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{checklistErro}</p>
+          ) : checklist.length === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              Nenhum serviço ativo com checklist. Cadastre os serviços e suas etapas em{" "}
+              <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a> para que cada entrega siga o mesmo roteiro.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {checklist.map((s) => (
+                <div key={s.servico_id} className={cartao}>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{s.servico}</span>
+                    <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {s.total_etapas} {s.total_etapas === 1 ? "etapa" : "etapas"}
+                    </span>
+                  </div>
+                  {s.etapas.length === 0 ? (
+                    <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Serviço ainda sem etapas cadastradas.</p>
+                  ) : (
+                    <ol className="space-y-1">
+                      {s.etapas.map((e, i) => (
+                        <li key={e.id} className="flex items-start gap-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                          <span className="min-w-[1.25rem] text-right font-semibold text-[color:var(--ps-texto-suave)]">{i + 1}.</span>
+                          <span className="flex-1">
+                            <span className="font-medium">{e.nome}</span>
+                            {e.descricao && <span className="block text-[color:var(--ps-texto-suave)]">{e.descricao}</span>}
+                            {e.medir_tempo && (
+                              <span className="mt-0.5 inline-block rounded border border-[color:var(--ps-borda)] px-1 text-[color:var(--ps-texto-suave)]">mede o tempo</span>
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            O checklist é o roteiro padrão de cada serviço: toda entrega segue as mesmas etapas, na mesma ordem. Edite as etapas no{" "}
+            <a href="/dashboard/pm/servicos" className="underline">Catálogo de serviços</a>.
+          </p>
+        </section>
+      )}
+
+      {empresa && (
+        <section className={`${cartao} mb-4`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">
+              Planejamento do próximo mês
+              <AjudaCampo chave="pm.produtividade.planej_painel" rota={ROTA} />
+            </h2>
+            {planej && (
+              <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                base {rotuloMes(planej.mes_base.de)} → {rotuloMes(planej.mes_seguinte.de)}
+              </span>
+            )}
+          </div>
+
+          {planejCarregando ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</p>
+          ) : planejErro ? (
+            <p role="alert" className="rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] p-3 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]">{planejErro}</p>
+          ) : !planej || planej.totais.clientes === 0 ? (
+            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">
+              {planej?.mensagem ?? "Nenhum cliente com fee recorrente ativo para planejar o próximo mês."}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]">{planej.mensagem}</p>
+              <div className="grid grid-cols-3 gap-3">
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Clientes de fee<AjudaCampo chave="pm.produtividade.planej_cliente" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{planej.totais.clientes}</p>
+                </div>
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Jobs sugeridos<AjudaCampo chave="pm.produtividade.planej_sugeridos" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{planej.totais.jobs_sugeridos}</p>
+                </div>
+                <div className={cartao}>
+                  <p className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Fee recorrente<AjudaCampo chave="pm.produtividade.planej_fee" rota={ROTA} /></p>
+                  <p className="text-lg font-bold text-[color:var(--ps-texto)]">{brl(planej.totais.fee_total)}</p>
+                </div>
+              </div>
+              <div className="space-y-3">
+                {planej.clientes.map((c) => (
+                  <div key={c.cliente_id ?? c.cliente} className={cartao}>
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{c.cliente}</span>
+                      <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{brl(c.fee_mensal)}/mês</span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                      <span>
+                        Jobs no mês atual: <strong>{c.jobs_mes_base}</strong>
+                        <AjudaCampo chave="pm.produtividade.planej_jobs_base" rota={ROTA} />
+                      </span>
+                      <span>Sugeridos p/ o próximo mês: <strong>{c.jobs_sugeridos}</strong></span>
+                    </div>
+                    {c.tipos.length > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-2">
+                        {c.tipos.map((t) => (
+                          <li key={t.tipo} className="rounded border border-[color:var(--ps-borda)] px-2 py-0.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto)]">
+                            {t.tipo} · {t.qtd}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {c.nota && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{c.nota}</p>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+            É um rascunho automático: repete no próximo mês a mesma carga de jobs do mês atual, por cliente de fee. Nada é criado — use como ponto de partida e ajuste o que mudar.
+          </p>
         </section>
       )}
 
