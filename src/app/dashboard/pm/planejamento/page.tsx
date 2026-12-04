@@ -93,6 +93,11 @@ export default function PlanejamentoPage() {
   const [postEdit, setPostEdit] = useState<PostRascunho | null>(null);
   const [postErro, setPostErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Tela 132 · publicação honesta (req b287bdb1): ao marcar "Publicado", o usuário cola o link ao vivo do post
+  // (RD-42: colado à mão enquanto não há conexão oficial com a rede). A gravação passa pela RPC guardada
+  // fn_agency_post_publicar (#7263), que valida login + empresa e grava link_publicado/publicado_em.
+  const [publicando, setPublicando] = useState<string | null>(null);
+  const [linkPub, setLinkPub] = useState("");
   const [erroPlan, setErroPlan] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null);
   // Nascer do fee (Z1 · e65d58a6): fees ativos do cliente escolhido no novo planejamento.
@@ -267,6 +272,30 @@ export default function PlanejamentoPage() {
     setBusy(false);
     if (error) { setToast({ texto: mensagemErro(error) }); return; }
     await aposMudarPost(data as Post, !post.job_id && !!(data as Post).job_id);
+  }
+
+  // Marca o post como publicado pela RPC honesta (#7263), guardando o link ao vivo quando informado. Enquanto a
+  // migração #7263 não está na main, a RPC ainda não existe: caímos no update de status de sempre (sem link), sem
+  // regressão. A validação do http(s) espelha a da RPC, para dar o erro em linguagem do usuário antes de ir ao banco.
+  async function publicarPost(post: Post, link: string) {
+    const url = link.trim();
+    if (url && !/^https?:\/\//i.test(url)) { setToast({ texto: "O link da publicação precisa começar com http:// ou https://." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_agency_post_publicar", { p_post_id: post.id, p_link: url || null });
+    const rpcAusente = !!error && (error.code === "PGRST202" || /Could not find the function|does not exist/i.test(error.message ?? ""));
+    if (rpcAusente) {
+      const r2 = await supabase.from("agency_posts").update({ status: "publicado" }).eq("id", post.id);
+      if (r2.error) { setBusy(false); setToast({ texto: mensagemErro(r2.error) }); return; }
+    } else if (error) {
+      setBusy(false); setToast({ texto: mensagemErro(error) }); return;
+    } else {
+      const r = data as { ok?: boolean; erro?: string } | null;
+      if (!r?.ok) { setBusy(false); setToast({ texto: r?.erro || "Não foi possível publicar o post." }); return; }
+    }
+    setBusy(false);
+    setPublicando(null);
+    setLinkPub("");
+    await aposMudarPost(post, false);
   }
 
   // Gerar job (Fase 2, CEO 09/11): a RPC liga a flag do gatilho e o post fica em Não Iniciada; o banco cria o job (um só).
@@ -515,10 +544,23 @@ export default function PlanejamentoPage() {
                               <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-verde)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
                             )}
                             {p.status === "nao_iniciada" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "em_aprovacao")} className={btnSec} data-testid="post-enviar"><Send size={13} /> Enviar para aprovação</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
-                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "publicado")} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
+                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => { setPublicando(p.id); setLinkPub(p.link_publicado ?? ""); }} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             {p.status === "em_aprovacao" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "nao_iniciada")} className={btnSec}><Undo2 size={13} /> Não iniciada</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="post para a lixeira"><Trash2 size={14} /></button>
                           </div>
+                          {publicando === p.id && (
+                            <div className="mt-2 rounded-xl border border-[color:var(--ps-borda)] bg-[color-mix(in_srgb,var(--ps-texto)_3%,transparent)] p-3" data-testid="post-publicar-painel">
+                              <label className="block">
+                                <span className={rot}>Link da publicação ao vivo<AjudaCampo chave="pm.planejamento.link_publicado" /></span>
+                                <input type="url" inputMode="url" placeholder="https://..." className={inp} value={linkPub} onChange={(e) => setLinkPub(e.target.value)} data-testid="post-link-input" />
+                              </label>
+                              <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Cole o endereço do post já no ar (opcional). Enquanto não há conexão oficial com a rede, o link é colado à mão.</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <button disabled={busy} onClick={() => void publicarPost(p, linkPub)} className={btnSec} data-testid="post-confirmar-publicacao"><Megaphone size={13} /> Confirmar publicação</button>
+                                <button disabled={busy} onClick={() => { setPublicando(null); setLinkPub(""); }} className={btnSec} data-testid="post-cancelar-publicacao"><X size={13} /> Cancelar</button>
+                              </div>
+                            </div>
+                          )}
                           {p.status === "publicado" && (p.link_publicado || p.publicado_em) && (
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="post-publicacao">
                               {p.publicado_em && <span>Publicado em {quandoBR(p.publicado_em)}</span>}
