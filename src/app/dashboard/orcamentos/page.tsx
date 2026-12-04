@@ -149,7 +149,7 @@ const fmtR=(v:number)=>`R$ ${(v||0).toLocaleString("pt-BR",{minimumFractionDigit
 const fmtQ=(v:number)=>(v||0).toLocaleString("pt-BR",{maximumFractionDigits:3});
 const fmtD=(v:string)=>v?new Date(v+'T00:00:00').toLocaleDateString("pt-BR"):'—';
 const addDias=(d:number)=>{const x=new Date();x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
-const addDiasEm=(base:string,d:number)=>{if(!base)return '';const x=new Date(base+'T00:00:00');x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
+const addDiasEm=(base:string|undefined,d:number)=>{if(!base)return '';const x=new Date(base+'T00:00:00');x.setDate(x.getDate()+d);return x.toISOString().slice(0,10);};
 // Validade padrão por empresa (orcamento_config_empresa); sem configuração mantém os 15 dias de sempre.
 const VALIDADE_PADRAO_DIAS=15;
 const getValidadeDias=async(companyId:string)=>{
