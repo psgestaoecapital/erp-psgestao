@@ -27,6 +27,26 @@ type Pi = {
   campanha_id: string | null; campanha_nome: string | null
   job_id: string | null; job_titulo: string | null
   observacao: string | null; criado_em: string
+  // fatia b (#6781): a autorização do PI gera o título a pagar na GE. A RPC já devolve a situação do PI e o
+  // status do título; a tela mostra numa coluna só de leitura (ação de cancelar vem na próxima fatia).
+  situacao?: string | null; autorizado_em?: string | null; pagar_id?: string | null; pagar_status?: string | null
+}
+
+// Título a pagar (GE) de um PI, em linguagem do usuário. Enquanto o PI é rascunho não há título; ao autorizar,
+// o título nasce "A pagar" (aberto/vencido/agendado/parcial da GE) e vira "Pago" quando quitado; cancelar o PI
+// cancela o título. Só leitura — reflete o status real do título na GE (erp_pagar), sem recalcular aqui.
+function tituloGe(p: Pi): string {
+  if (p.pagar_id) {
+    switch (p.pagar_status) {
+      case 'pago': return 'Pago'
+      case 'cancelado': return 'Cancelado'
+      case 'parcial': return 'A pagar (parcial)'
+      default: return 'A pagar' // aberto, vencido, agendado
+    }
+  }
+  if (p.situacao === 'cancelado') return 'Cancelado'
+  if (p.situacao === 'autorizado') return 'A gerar'
+  return '—' // rascunho: ainda não autorizado, sem título
 }
 type Opcao = { id: string; rotulo: string }
 
@@ -174,6 +194,7 @@ export default function MidiaPiPage() {
     { chave: 'campanha', titulo: 'Campanha', ajudaChave: 'pm.midia.pi.campanha', render: (p) => p.campanha_nome ?? '—' },
     { chave: 'periodo', titulo: 'Período', render: (p) => periodoBr(p) },
     { chave: 'liquido', titulo: 'Líquido', ajudaChave: 'pm.midia.pi.valor_liquido', alinhar: 'fim', render: (p) => fmtR(Number(p.valor_liquido)) },
+    { chave: 'titulo_ge', titulo: 'Título a pagar (GE)', ajudaChave: 'pm.midia.pi.titulo_ge', render: (p) => tituloGe(p) },
   ]
 
   const acaoPrincipal = (
