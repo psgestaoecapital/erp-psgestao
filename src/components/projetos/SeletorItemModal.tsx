@@ -35,6 +35,21 @@ interface ProdutoRow {
   nome: string;
   unidade: string | null;
   custo: number | null;
+  classificacao?: string | null; // material/equipamento/ferramenta/epi (fatia A do item 3; ausente = RPC antigo)
+  saldo?: number | null; // saldo total (estoque_atual)
+}
+
+// aba do seletor → classificação do produto no cadastro (a aba Material mostra os produtos 'material').
+const ABA_CLASSIFICACAO: Record<string, string> = {
+  insumo: "material",
+  equipamento: "equipamento",
+  ferramenta: "ferramenta",
+  epi: "epi",
+};
+function fmtSaldo(v: number | null | undefined, unidade: string | null) {
+  if (v === null || v === undefined) return null;
+  const n = v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  return unidade ? `${n} ${unidade}` : n;
 }
 
 interface MoRow {
@@ -106,7 +121,9 @@ export function SeletorItemModal({
   const [pessoas, setPessoas] = useState<PessoaRow[]>([]);
   const [locais, setLocais] = useState<LocalRow[]>([]);
   const [produtoLocais, setProdutoLocais] = useState<Record<string, string[]>>({});
+  const [saldoPorLocal, setSaldoPorLocal] = useState<Record<string, Record<string, number>>>({});
   const [localSel, setLocalSel] = useState<string>(TODOS);
+  const [mostrarTodos, setMostrarTodos] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -150,11 +167,12 @@ export function SeletorItemModal({
             .limit(500),
         ]);
         if (cancel) return;
-        const f = (fontesR.data as { produtos?: ProdutoRow[]; locais?: LocalRow[]; produto_locais?: Record<string, string[]> } | null) ?? null;
+        const f = (fontesR.data as { produtos?: ProdutoRow[]; locais?: LocalRow[]; produto_locais?: Record<string, string[]>; saldo_por_local?: Record<string, Record<string, number>> } | null) ?? null;
         // Robustez (#5513): uma fonte que falha não derruba a outra aba.
         setProdutos(!fontesR.error && f ? f.produtos ?? [] : []);
         setLocais(!fontesR.error && f ? f.locais ?? [] : []);
         setProdutoLocais(!fontesR.error && f ? f.produto_locais ?? {} : {});
+        setSaldoPorLocal(!fontesR.error && f ? f.saldo_por_local ?? {} : {});
         setMos(!moR.error ? ((moR.data as MoRow[]) || []) : []);
         setEquipes(!equipeR.error ? ((equipeR.data as EquipeRow[]) || []) : []);
         setPessoas(!pessoaR.error ? ((pessoaR.data as PessoaRow[]) || []) : []);
@@ -173,8 +191,10 @@ export function SeletorItemModal({
     };
   }, [open, companyId]);
 
-  // Linha da lista: selo (Função/Pessoa/Equipe) + o ItemEscolhido limpo que vai no escolher().
-  type Linha = { key: string; selo: string | null; item: ItemEscolhido };
+  // Linha da lista: selo (Função/Pessoa/Equipe) + o ItemEscolhido limpo que vai no escolher() + saldo p/ exibir.
+  type Linha = { key: string; selo: string | null; item: ItemEscolhido; saldo?: string | null };
+  // Classificação só existe depois da fatia A (coluna classificacao_bom). Sem ela, não filtra (mostra tudo).
+  const temClassificacao = useMemo(() => produtos.some((p) => p.classificacao != null), [produtos]);
   const itensFiltrados = useMemo<Linha[]>(() => {
     const q = busca.toLowerCase().trim();
     if (aba === "mao_obra") {
@@ -206,8 +226,14 @@ export function SeletorItemModal({
       return out;
     }
     const localItem = localSel !== TODOS && localSel !== SEM_LOCAL ? localSel : null;
+    const classAlvo = ABA_CLASSIFICACAO[aba];
     return produtos
       .filter((p) => {
+        // Filtra pela classificação da aba (Equipamento/Ferramentas/EPI/Material), a menos que "mostrar todos"
+        // esteja ligado ou o banco ainda não tenha a coluna (RPC antigo → mostra tudo, sem esconder nada).
+        if (!mostrarTodos && temClassificacao && classAlvo) {
+          if ((p.classificacao ?? "material") !== classAlvo) return false;
+        }
         if (q) {
           const hay = `${p.nome} ${p.codigo || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -217,21 +243,26 @@ export function SeletorItemModal({
         if (localItem) return locs.includes(localItem);
         return true; // "Todos": nunca esconde produto por falta de local
       })
-      .map((p) => ({
-        key: p.id,
-        selo: null,
-        item: {
-          tipo: aba,
-          item_id: p.id,
-          produto_id: p.id,
-          local_id: localItem,
-          manual: false,
-          nome: p.nome,
-          unidade: p.unidade,
-          custo: p.custo,
-        } as ItemEscolhido,
-      }));
-  }, [aba, busca, produtos, mos, equipes, pessoas, localSel, produtoLocais]);
+      .map((p) => {
+        // Saldo respeitando o filtro de local: local específico → saldo daquele local; senão, saldo total.
+        const saldoVal = localItem ? saldoPorLocal[p.id]?.[localItem] ?? 0 : p.saldo;
+        return {
+          key: p.id,
+          selo: null,
+          saldo: fmtSaldo(saldoVal, p.unidade),
+          item: {
+            tipo: aba,
+            item_id: p.id,
+            produto_id: p.id,
+            local_id: localItem,
+            manual: false,
+            nome: p.nome,
+            unidade: p.unidade,
+            custo: p.custo,
+          } as ItemEscolhido,
+        };
+      });
+  }, [aba, busca, produtos, mos, equipes, pessoas, localSel, produtoLocais, saldoPorLocal, mostrarTodos, temClassificacao]);
 
   function escolher(it: ItemEscolhido) {
     onSelect(it);
@@ -268,7 +299,7 @@ export function SeletorItemModal({
             return (
               <button
                 key={a.tipo}
-                onClick={() => { setAba(a.tipo); setBusca(""); setManualOn(false); }}
+                onClick={() => { setAba(a.tipo); setBusca(""); setManualOn(false); setMostrarTodos(false); }}
                 className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-3 text-sm font-medium transition-colors ${ativa ? "border-[#C8941A] bg-white text-[#3D2314]" : "border-transparent text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314]"}`}
               >
                 <Icon size={16} />
@@ -301,6 +332,15 @@ export function SeletorItemModal({
               </select>
               <AjudaCampo chave="projetos.catalogo.seletor.local" rota={ROTA_AJUDA_SERVICO} />
             </label>
+          )}
+
+          {/* Classificação da aba: por padrão a aba mostra só os produtos da classe dela; "mostrar todos" desliga o filtro. */}
+          {estoqueAba && temClassificacao && ABA_CLASSIFICACAO[aba] && (
+            <button type="button" onClick={() => setMostrarTodos((v) => !v)} data-testid="bom-seletor-mostrar-todos"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C8941A] hover:text-[#B07F12]">
+              <Search size={13} />
+              {mostrarTodos ? "Mostrar só os produtos desta aba" : "Mostrar todos os produtos (ignorar a classificação)"}
+            </button>
           )}
 
           {aba === "mao_obra" && (
@@ -352,7 +392,11 @@ export function SeletorItemModal({
             <div className="p-6 text-center text-sm text-[#3D2314]/60">Carregando…</div>
           ) : itensFiltrados.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#3D2314]/60">
-              {busca || (estoqueAba && localSel !== TODOS) ? "Nenhum item encontrado — tente outro local ou digite manual" : "Catálogo vazio nessa aba — use “Digitar item manual”"}
+              {estoqueAba && temClassificacao && ABA_CLASSIFICACAO[aba] && !mostrarTodos && !busca
+                ? "Nenhum produto classificado como desta aba. Use “Mostrar todos” acima, ou defina a classificação no cadastro do produto."
+                : busca || (estoqueAba && localSel !== TODOS)
+                  ? "Nenhum item encontrado — tente outro local ou digite manual"
+                  : "Catálogo vazio nessa aba — use “Digitar item manual”"}
             </div>
           ) : (
             <ul className="divide-y divide-[#3D2314]/8">
@@ -364,7 +408,15 @@ export function SeletorItemModal({
                         {row.selo && <span className="shrink-0 rounded bg-[#C8941A]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#B07F12]">{row.selo}</span>}
                         <span className="truncate font-medium text-[#3D2314]">{row.item.nome}</span>
                       </div>
-                      <div className="text-xs text-[#3D2314]/60">{row.item.unidade && <span>Unidade: {row.item.unidade}</span>}</div>
+                      <div className="text-xs text-[#3D2314]/60">
+                        {row.item.unidade && <span>Unidade: {row.item.unidade}</span>}
+                        {row.saldo != null && (
+                          <span>
+                            {row.item.unidade ? " · " : ""}Saldo: {row.saldo}
+                            {localSel !== TODOS && localSel !== SEM_LOCAL ? " (neste local)" : ""}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="text-right">
                       <div className="font-mono text-sm text-[#3D2314]">{fmtBRL(row.item.custo)}</div>
