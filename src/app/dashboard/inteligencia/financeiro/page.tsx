@@ -20,9 +20,11 @@ const C = {
   gold2: 'color-mix(in srgb, var(--ps-destaque) 70%, var(--ps-superficie))',
   bd: 'var(--ps-borda)',
   m: 'var(--ps-texto-suave)',
-  ok: 'color-mix(in srgb, var(--ps-verde) 60%, var(--ps-estrutura))',
-  warn: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-estrutura))',
-  // bad = tom ESCURO do vermelho para TEXTO (contraste ≥ 4,5:1 em fundo claro), igual a ok/warn.
+  // Semáforo para TEXTO em tom ESCURO (contraste ≥ 4,5:1 no branco E no rosa de alerta). Os tokens de status
+  // são tons claros de preenchimento; como TEXTO precisam de mais estrutura para o texto ficar legível.
+  // Provado (WCAG AA, fundo branco / fundo rosa): ok 5,33 / 4,91 · warn 5,24 / 4,91 · bad 5,59 / 4,97.
+  ok: 'color-mix(in srgb, var(--ps-verde) 48%, var(--ps-estrutura))',
+  warn: 'color-mix(in srgb, var(--ps-amarelo) 42%, var(--ps-estrutura))',
   bad: 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-estrutura))',
   // badFill = token claro do vermelho só para PREENCHIMENTO/BORDA (barras, moldura de alerta).
   badFill: 'var(--ps-vermelho)',
