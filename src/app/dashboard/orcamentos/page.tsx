@@ -214,6 +214,7 @@ export default function OrcamentosPage(){
   const [centrosCusto,setCentrosCusto]=useState<{id:string;nome:string;codigo:string|null}[]>([]);
   
   // Autocomplete
+  const clienteInputRef=useRef<HTMLInputElement>(null); // F1: foco no Cliente ao abrir via deep-link do catálogo
   const [buscaCliente,setBuscaCliente]=useState("");
   const [clientesBusca,setClientesBusca]=useState<any[]>([]);
   const [showBuscaCliente,setShowBuscaCliente]=useState(false);
@@ -462,6 +463,35 @@ export default function OrcamentosPage(){
     void(async()=>{
       const{data}=await supabase.from('erp_clientes').select('id,razao_social,nome_fantasia,cpf_cnpj,email,telefone,company_id').in('company_id',companyIds).eq('id',cid).eq('ativo',true).maybeSingle();
       await abrirNovo(data?{id:data.id,nome_fantasia:data.nome_fantasia,razao_social:data.razao_social,cpf_cnpj:data.cpf_cnpj,email:data.email,telefone:data.telefone}:undefined);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[companyIds.join(',')]);
+
+  // F1 (Eng. Chefe 03/12): deep-link ?novo=1&servico=<id> vindo do ícone "Gerar orçamento com este
+  // serviço" do catálogo do Hub. Antes o catálogo criava um rascunho SEM cliente e caía na tela antiga;
+  // agora abre um NOVO orçamento aqui (nada gravado até salvar), pré-carrega o serviço de engenharia
+  // pelo MESMO motor de preço (selecionarServicoEng → v_projetos_bdi_impacto) e foca o campo Cliente.
+  const deepLinkNovoServicoAberto=useRef(false);
+  useEffect(()=>{
+    if(deepLinkNovoServicoAberto.current || companyIds.length===0) return;
+    const sp=typeof window!=='undefined' ? new URLSearchParams(window.location.search) : null;
+    if(!sp || sp.get('novo')!=='1') return;
+    const servicoId=sp.get('servico');
+    deepLinkNovoServicoAberto.current=true;
+    void(async()=>{
+      await abrirNovo();
+      if(servicoId){
+        const{data:r}=await supabase.from('v_projetos_servicos_catalogo')
+          .select('id,codigo,nome,unidade,custo_unitario_total,company_id')
+          .in('company_id',companyIds).eq('id',servicoId).maybeSingle();
+        if(r){
+          const eng={id:r.id as string,codigo:(r.codigo as string|null)??null,nome:r.nome as string,unidade:(r.unidade as string|null)??null,custo_unitario_total:Number(r.custo_unitario_total)||0};
+          setItens([{...EMPTY_ITEM_SERVICO_ENG,ordem:1}]);
+          setPendingPick({idx:0,r:{tipo:'catalogo',eng,codigo:eng.codigo,nome:eng.nome,preco:eng.custo_unitario_total}});
+        }
+      }
+      // foco no Cliente: a jornada começa por quem recebe o orçamento
+      setTimeout(()=>{try{clienteInputRef.current?.focus();}catch{/* sem foco: ok */}},150);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[companyIds.join(',')]);
@@ -1133,7 +1163,7 @@ export default function OrcamentosPage(){
           <div style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr",gap:10,marginBottom:12,position:"relative"}}>
             <div style={{position:"relative"}}>
               <div style={{fontSize:10,color:TXD,marginBottom:3}}>Buscar Cliente *</div>
-              <input value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
+              <input ref={clienteInputRef} value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
               {showBuscaCliente&&clientesBusca.length>0&&(
                 <div style={{position:"absolute",top:"100%",left:0,right:0,background:BG2,border:`1px solid ${BD}`,borderRadius:6,marginTop:2,zIndex:10,maxHeight:240,overflowY:"auto",boxShadow:"0 4px 12px rgba(0,0,0,0.1)"}}>
                   {clientesBusca.map(c=>(
