@@ -44,6 +44,8 @@ function FolhaInner() {
   const [ok, setOk] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [podeVer, setPodeVer] = useState<boolean | null>(null)
+  // Lembrete do mês (passo 8): a competência do mês fechado anterior ainda não foi importada.
+  const [lembrete, setLembrete] = useState<{ exibir: boolean; mensagem: string | null } | null>(null)
   const [confirmExcluir, setConfirmExcluir] = useState(false)
   const [excluindo, setExcluindo] = useState(false)
   const aba = useAbaRH(ABAS_FOLHA, 'folha')
@@ -64,6 +66,19 @@ function FolhaInner() {
     void supabase.rpc('fn__pode_ver_folha', { p_company_id: empresaUnica }).then(({ data }) => { if (alive) setPodeVer(data === true) })
     return () => { alive = false }
   }, [empresaUnica])
+
+  // Lembrete mensal (passo 8): sem salário, só estado. Falha/função ausente → sem banner (tela honesta).
+  useEffect(() => {
+    if (!empresaUnica) { setLembrete(null); return }
+    let alive = true
+    void supabase.rpc('fn_rh_folha_lembrete_pendente', { p_company_id: empresaUnica }).then(({ data, error }) => {
+      if (!alive) return
+      if (error || !data) { setLembrete(null); return }
+      const d = data as { exibir?: boolean; mensagem?: string | null }
+      setLembrete({ exibir: d.exibir === true, mensagem: d.mensagem ?? null })
+    })
+    return () => { alive = false }
+  }, [empresaUnica, rows])
 
   const competencias = useMemo(() => {
     const m = new Map<string, { n: number; total: number; secoes: string | null }>()
@@ -137,6 +152,11 @@ function FolhaInner() {
       {aba === 'encargos' && empresaUnica && <EncargosTab companyId={empresaUnica} podeVer={podeVer === true} />}
 
       {aba === 'folha' && <>
+      {lembrete?.exibir && lembrete.mensagem && (
+        <div style={{ ...aviso(GOLD_D, 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))'), display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Upload size={15} aria-hidden /> {lembrete.mensagem}
+        </div>
+      )}
       {erro && <div style={aviso(RED, RED_BG)}>{erro}</div>}
       {ok && <div style={{ ...aviso(GREEN, GREEN_BG), display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} aria-hidden /> {ok}</div>}
 
