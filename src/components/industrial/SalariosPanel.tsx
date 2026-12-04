@@ -10,8 +10,10 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA = '/dashboard/industrial/rh/mao-de-obra'
-const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+// RD-106: cores do design system (tokens --ps-* do banco ui_padrao_tela); fallback só para degradar sem o token.
+const ESP = 'var(--ps-estrutura,#3D2314)', GOLD = 'var(--ps-destaque,#C8941A)', LINE = 'var(--ps-borda,#E7DECF)', MUT = 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)'
+const GREEN = 'var(--ps-verde,#166534)', GREENBG = 'color-mix(in srgb, var(--ps-verde,#166534) 8%, var(--ps-superficie,#fff))', RED = 'var(--ps-vermelho,#B42318)', REDBG = 'color-mix(in srgb, var(--ps-vermelho,#B42318) 8%, var(--ps-superficie,#fff))'
+const SUP = 'var(--ps-superficie,#fff)'
 
 type Cargo = { id: string; nome: string }
 type Base = { id: string; cargo_id: string; valor: number; fonte: string; vigencia_inicio: string }
@@ -22,11 +24,11 @@ const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', curren
 const dataBR = (iso: string) => { const [a, m, d] = iso.split('-'); return d ? `${d}/${m}/${a}` : iso }
 const hojeISO = () => new Date().toISOString().slice(0, 10)
 
-const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
-const btnDel: React.CSSProperties = { ...btnOut, color: RED, borderColor: 'rgba(180,35,24,0.35)' }
+const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: SUP, color: ESP, width: '100%', boxSizing: 'border-box' }
+const card: React.CSSProperties = { background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: SUP, fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: SUP, color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const btnDel: React.CSSProperties = { ...btnOut, color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho,#B42318) 35%, transparent)' }
 
 const erroSal: Record<string, string> = {
   company_obrigatoria: 'Escolha uma empresa antes de salvar.',

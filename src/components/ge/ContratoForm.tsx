@@ -12,6 +12,22 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 // RD-95: chaves ge.contratos.* cadastradas na rota canônica (o form abre dentro dela).
 const ROTA_AJUDA = '/dashboard/cadastros/contratos-recorrentes'
 
+// RD-106: cor só por token PS (hex apenas como fallback dentro de var()); color-mix preserva o alfa exato.
+const ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const DESTAQUE_ESCURO = 'var(--ps-destaque-escuro, #854F0B)'
+const VERDE = 'var(--ps-verde, #3B6D11)'
+const VERMELHO = 'var(--ps-vermelho, #A32D2D)'
+const VERMELHO_SUAVE = 'var(--ps-vermelho-suave, #FCEBEB)'
+const AMARELO = 'var(--ps-amarelo, #BA7517)'
+const SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const FUNDO = 'var(--ps-fundo, #FAF7F2)'
+const estruturaAlfa = (p: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${p}%, transparent)`
+const verdeAlfa = (p: number) => `color-mix(in srgb, var(--ps-verde, #3B6D11) ${p}%, transparent)`
+const destaqueAlfa = (p: number) => `color-mix(in srgb, var(--ps-destaque, #C8941A) ${p}%, transparent)`
+const vermelhoAlfa = (p: number) => `color-mix(in srgb, var(--ps-vermelho, #A32D2D) ${p}%, transparent)`
+const amareloAlfa = (p: number) => `color-mix(in srgb, var(--ps-amarelo, #BA7517) ${p}%, transparent)`
+
 interface Cliente {
   id: string
   nome_fantasia: string
@@ -82,11 +98,11 @@ interface Props {
 const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '10px 12px',
-  border: '0.5px solid rgba(61,35,20,0.25)',
+  border: `0.5px solid ${estruturaAlfa(25)}`,
   borderRadius: 6,
   fontSize: 14,
-  color: '#3D2314',
-  background: '#FFFFFF',
+  color: ESTRUTURA,
+  background: SUPERFICIE,
   boxSizing: 'border-box',
 }
 
@@ -195,13 +211,13 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
+      style={{ position: 'fixed', inset: 0, background: estruturaAlfa(50), display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{ background: '#FAF7F2', borderRadius: 12, maxWidth: 700, width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
+        style={{ background: FUNDO, borderRadius: 12, maxWidth: 700, width: '100%', maxHeight: '92vh', overflowY: 'auto' }}
       >
-        <div style={{ background: '#3D2314', color: '#FAF7F2', padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
+        <div style={{ background: ESTRUTURA, color: FUNDO, padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
             {contrato?.id ? 'Editar cobrança' : 'Nova cobrança recorrente'}
           </h2>
@@ -209,7 +225,7 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            style={{ background: 'transparent', color: '#FAF7F2', border: 'none', fontSize: 22, cursor: 'pointer', padding: 0, width: 28, height: 28, lineHeight: 1 }}
+            style={{ background: 'transparent', color: FUNDO, border: 'none', fontSize: 22, cursor: 'pointer', padding: 0, width: 28, height: 28, lineHeight: 1 }}
           >
             ×
           </button>
@@ -217,7 +233,7 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
 
         <div style={{ padding: 20 }}>
           {erro && (
-            <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
+            <div style={{ background: VERMELHO_SUAVE, color: VERMELHO, padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 13 }}>{erro}</div>
           )}
 
           <Campo ajuda="ge.contratos.form.nome" label="Nome da cobrança *" hint='Ex: "Aluguel sala 101", "Mensalidade Cliente ABC"'>
@@ -295,7 +311,7 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
             <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} rows={3} style={{ ...inputStyle, fontFamily: 'inherit' }} placeholder="Algum detalhe importante?" />
           </Campo>
 
-          <div style={{ marginTop: 18, paddingTop: 16, borderTop: '0.5px solid rgba(61,35,20,0.12)' }}>
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: `0.5px solid ${estruturaAlfa(12)}` }}>
             {contrato?.id ? (
               <>
                 <ContratoArquivos companyId={companyId} contratoId={contrato.id} />
@@ -304,17 +320,17 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
                 }} />
               </>
             ) : (
-              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)', fontStyle: 'italic', padding: '4px 0' }}>
+              <div style={{ fontSize: 12, color: estruturaAlfa(60), fontStyle: 'italic', padding: '4px 0' }}>
                 Salve a cobrança primeiro pra anexar o contrato assinado (PDF/imagem).
               </div>
             )}
           </div>
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20, flexWrap: 'wrap' }}>
-            <button type="button" onClick={onClose} disabled={salvando} style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>
+            <button type="button" onClick={onClose} disabled={salvando} style={{ background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(25)}`, padding: '10px 20px', borderRadius: 6, fontSize: 13, cursor: 'pointer' }}>
               Cancelar
             </button>
-            <button type="button" onClick={handleSalvar} disabled={salvando} style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}>
+            <button type="button" onClick={handleSalvar} disabled={salvando} style={{ background: DESTAQUE, color: ESTRUTURA, border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: salvando ? 'wait' : 'pointer' }}>
               {salvando ? 'Salvando…' : contrato?.id ? 'Salvar alterações' : 'Cadastrar cobrança'}
             </button>
           </div>
@@ -327,12 +343,12 @@ export default function ContratoForm({ companyId, contrato, onClose, onSaved }: 
 function Campo({ label, hint, ajuda, children }: { label: string; hint?: string; ajuda?: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
+      <label style={{ display: 'flex', alignItems: 'center', fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
         {label}
         {ajuda && <AjudaCampo chave={ajuda} rota={ROTA_AJUDA} />}
       </label>
       {children}
-      {hint && <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.5)', marginTop: 4 }}>{hint}</div>}
+      {hint && <div style={{ fontSize: 11, color: estruturaAlfa(50), marginTop: 4 }}>{hint}</div>}
     </div>
   )
 }

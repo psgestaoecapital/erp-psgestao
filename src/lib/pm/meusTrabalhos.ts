@@ -1,6 +1,11 @@
 // P&M · Meus Trabalhos (tela 25 do SIGA, blueprint V8): três agrupamentos (Por prazo / Por início / Por situação),
 // 6 indicadores e a situação na própria linha. Regras puras, testadas no build (scripts/gates/check-pm-meus-trabalhos.ts).
 // Lê a mesma lista da Pauta (atalho "meus"); nada de tabela nova.
+//
+// req 4b99c6da — VOCABULÁRIO ÚNICO: o quadro "Por situação" e o selo da linha falam o MESMO vocabulário
+// canônico da P&M (src/lib/pmStatus), não mais um mapa local. O agrupamento "Por situação" é o kanban da
+// jornada: os jobs ativos entram na coluna da situação canônica, na ordem natural (statusPm.ordem).
+import { statusPm } from '../pmStatus'
 
 export type Agrupamento = 'prazo' | 'inicio' | 'situacao'
 export interface TrabalhoJob { id: string; codigo: string; titulo: string | null; cliente: string | null; status: string; data_prazo: string | null; data_inicio: string | null; atrasado: boolean }
@@ -10,11 +15,8 @@ const FECHADOS = ['concluida', 'concluido', 'publicado', 'cancelado', 'cancelada
 export const ativo = (status: string) => !FECHADOS.includes((status || '').toLowerCase())
 const dia = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : null)
 
-export const SITUACAO: Record<string, string> = {
-  nao_iniciada: 'Não iniciada', em_producao: 'Em produção', em_aprovacao: 'Em aprovação', concluida: 'Concluído', publicado: 'Publicado',
-}
-export const rotuloSituacao = (s: string) => SITUACAO[s] ?? (s ? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : 'Sem situação')
-const ORDEM_SITUACAO = ['nao_iniciada', 'em_producao', 'em_aprovacao']
+// Rótulo da situação no vocabulário único (canônico) — o MESMO texto que o resto da P&M exibe.
+export const rotuloSituacao = (s: string) => statusPm(s).rotulo
 
 export interface Indicadores { jobsAtivos: number; jobsAtrasados: number; tarefasAtivas: number; tarefasAtrasadas: number; inicioHoje: number; prazoHoje: number }
 export function indicadores(jobs: TrabalhoJob[], tarefas: TrabalhoTarefa[], hoje: string): Indicadores {
@@ -38,13 +40,13 @@ export function rotuloData(iso: string | null | undefined, vazio: string): strin
 }
 
 // Agrupa os jobs ativos. Por prazo: "Atrasados" no topo, depois por dia, "Sem prazo" no fim. Por início: por dia de início.
-// Por situação: Não iniciada → Em produção → Em aprovação → demais.
+// Por situação: na ordem da jornada canônica (Novo → Em andamento → Aguardando aprovação → …).
 export function agrupar(jobs: TrabalhoJob[], modo: Agrupamento, hoje: string): { grupo: string; itens: TrabalhoJob[] }[] {
   const lista = jobs.filter((j) => ativo(j.status))
   const mapa = new Map<string, { ordem: string; itens: TrabalhoJob[] }>()
   const por = (g: string, ordem: string, j: TrabalhoJob) => { const e = mapa.get(g) ?? { ordem, itens: [] }; e.itens.push(j); mapa.set(g, e) }
   for (const j of lista) {
-    if (modo === 'situacao') { const i = ORDEM_SITUACAO.indexOf(j.status); por(rotuloSituacao(j.status), String(i < 0 ? 9 : i), j) }
+    if (modo === 'situacao') { const s = statusPm(j.status); por(s.rotulo, String(s.ordem).padStart(2, '0'), j) }
     else if (modo === 'inicio') { const d = dia(j.data_inicio); por(rotuloData(d, 'Sem início'), d ?? '9999', j) }
     else { const d = dia(j.data_prazo); if (j.atrasado || (d && d < hoje)) por('Atrasados', '0000', j); else por(rotuloData(d, 'Sem prazo'), d ?? '9999', j) }
   }
