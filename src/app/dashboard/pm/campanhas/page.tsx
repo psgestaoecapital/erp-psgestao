@@ -1,0 +1,311 @@
+'use client'
+// CAMPANHAS (P&M · tela 118). Agrupa jobs numa campanha e mostra custo/receita/resultado por campanha,
+// pelo elo agency_jobs.campanha_id. Escopo por company_id (RLS + guarda nas RPCs). RD-98: CRUD completo
+// (incluir/editar) + exclusão rastreável (soft-delete com motivo). RD-95: "?" em todo campo/coluna/ação.
+// RD-106: casco PaginaPremium + tokens --ps-*; confirmação/exclusão por modal (sem window.confirm).
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { supabase } from '@/lib/supabase'
+import { useCompanyIds } from '@/lib/useCompanyIds'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
+import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { Plus, Link2 } from 'lucide-react'
+
+const ROTA = '/dashboard/pm/campanhas'
+const TEXTO = 'var(--ps-texto)'
+const TEXTM = 'var(--ps-texto-suave)'
+const BORDA = 'var(--ps-borda)'
+const SUPERF = 'var(--ps-superficie)'
+const FUNDO = 'var(--ps-fundo)'
+const DESTAQUE = 'var(--ps-destaque)'
+const ESTRUT = 'var(--ps-estrutura)'
+const VERDE = 'var(--ps-verde)'
+const VERMELHO = 'var(--ps-vermelho)'
+const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const dataL = (d: string | null) => { if (!d) return '—'; const [y, m, dd] = d.slice(0, 10).split('-'); return `${dd}/${m}/${y}` }
+
+const STATUS: Record<string, { l: string; fg: string; bg: string }> = {
+  planejada: { l: 'Planejada', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
+  ativa: { l: 'Ativa', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
+  encerrada: { l: 'Encerrada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
+  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+}
+const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'rgba(107,93,80,0.12)' }
+const STATUS_OPC = ['planejada', 'ativa', 'encerrada', 'cancelada'] as const
+
+type Campanha = {
+  id: string; nome: string; cliente_id: string | null; cliente_nome: string | null
+  inicio: string | null; fim: string | null; status: string; objetivo: string | null; orcamento: number
+  n_jobs: number; receita: number; custo: number; resultado: number
+}
+type Cliente = { id: string; nome: string }
+type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
+type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string }
+
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', inicio: '', fim: '', status: 'ativa', orcamento: '', objetivo: '' }
+
+export default function CampanhasPage() {
+  const { selInfo, companyIds } = useCompanyIds()
+  const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
+  const [campanhas, setCampanhas] = useState<Campanha[]>([])
+  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
+  const [form, setForm] = useState<FormState | null>(null)
+  const [excluirAlvo, setExcluirAlvo] = useState<Campanha | null>(null); const [motivoExcluir, setMotivoExcluir] = useState('')
+  const [ligarAlvo, setLigarAlvo] = useState<Campanha | null>(null); const [jobsCampanha, setJobsCampanha] = useState<Job[]>([]); const [jobsLivres, setJobsLivres] = useState<Job[]>([])
+
+  const carregar = async () => {
+    if (!empresa) { setLoading(false); return }
+    setLoading(true)
+    const [r, c] = await Promise.all([
+      supabase.rpc('fn_agency_campanhas_rollup', { p_company_id: empresa }),
+      supabase.from('agency_clientes').select('id, nome').eq('company_id', empresa).order('nome'),
+    ])
+    const j = r.data as { ok?: boolean; campanhas?: Campanha[] } | null
+    setCampanhas((j?.campanhas ?? []) as Campanha[])
+    setClientes((c.data ?? []) as Cliente[])
+    setLoading(false)
+  }
+  useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+
+  const kpis = useMemo(() => ({
+    ativas: campanhas.filter((c) => c.status === 'ativa').length,
+    receita: campanhas.reduce((s, c) => s + Number(c.receita ?? 0), 0),
+    resultado: campanhas.reduce((s, c) => s + Number(c.resultado ?? 0), 0),
+  }), [campanhas])
+
+  function abrirNovo() { setForm({ ...FORM_VAZIO }) }
+  function abrirEditar(c: Campanha) {
+    setForm({ id: c.id, nome: c.nome, cliente_id: c.cliente_id ?? '', inicio: c.inicio?.slice(0, 10) ?? '', fim: c.fim?.slice(0, 10) ?? '', status: c.status, orcamento: c.orcamento ? numeroParaMoeda(c.orcamento) : '', objetivo: c.objetivo ?? '' })
+  }
+  async function salvar() {
+    if (!empresa || !form) return
+    if (!form.nome.trim()) { setToast('Dê um nome à campanha.'); return }
+    if (form.inicio && form.fim && form.fim < form.inicio) { setToast('O fim não pode ser antes do início.'); return }
+    const orc = form.orcamento ? (moedaParaNumero(form.orcamento) ?? 0) : null
+    if (orc != null && orc < 0) { setToast('O orçamento não pode ser negativo.'); return }
+    setBusy(true)
+    const args = { p_nome: form.nome.trim(), p_cliente_id: form.cliente_id || null, p_inicio: form.inicio || null, p_fim: form.fim || null, p_status: form.status, p_objetivo: form.objetivo.trim() || null, p_orcamento: orc }
+    const { data, error } = form.id
+      ? await supabase.rpc('fn_agency_campanha_editar', { p_id: form.id, ...args })
+      : await supabase.rpc('fn_agency_campanha_criar', { p_company_id: empresa, ...args })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível salvar a campanha.') : erroAmigavel(error, 'Não foi possível salvar a campanha.')); return }
+    setForm(null); setToast(form.id ? 'Campanha atualizada.' : 'Campanha criada.'); void carregar()
+  }
+  async function confirmarExcluir() {
+    if (!excluirAlvo) return
+    const alvo = excluirAlvo; const motivo = motivoExcluir.trim()
+    setExcluirAlvo(null); setMotivoExcluir('')
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_campanha_excluir', { p_id: alvo.id, p_motivo: motivo || null })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível excluir a campanha.') : erroAmigavel(error, 'Não foi possível excluir a campanha.')); return }
+    setToast('Campanha excluída (registrada na auditoria).'); void carregar()
+  }
+
+  async function abrirLigar(c: Campanha) {
+    if (!empresa) return
+    setLigarAlvo(c); setJobsCampanha([]); setJobsLivres([])
+    const { data } = await supabase.from('agency_jobs').select('id, titulo, valor_job, campanha_id')
+      .eq('company_id', empresa).is('excluido_em', null)
+      .or(`campanha_id.eq.${c.id},campanha_id.is.null`).order('titulo')
+    const todos = (data ?? []) as Job[]
+    setJobsCampanha(todos.filter((j) => j.campanha_id === c.id))
+    setJobsLivres(todos.filter((j) => j.campanha_id === null))
+  }
+  async function vincular(jobId: string) {
+    if (!ligarAlvo) return
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_campanha_vincular_job', { p_campanha_id: ligarAlvo.id, p_job_id: jobId })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível ligar o job.') : erroAmigavel(error, 'Não foi possível ligar o job.')); return }
+    await abrirLigar(ligarAlvo); void carregar()
+  }
+  async function desvincular(jobId: string) {
+    if (!ligarAlvo) return
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_campanha_desvincular_job', { p_job_id: jobId })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) { setToast(j?.erro ? codigoAmigavel(j.erro, 'Não foi possível desligar o job.') : erroAmigavel(error, 'Não foi possível desligar o job.')); return }
+    await abrirLigar(ligarAlvo); void carregar()
+  }
+
+  if (!empresa) {
+    return (
+      <PaginaPremium titulo="Campanhas" ajudaChave="pm.campanhas.tela" subtitulo="P&M · Comercial">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver as campanhas e seus resultados." />
+      </PaginaPremium>
+    )
+  }
+
+  return (
+    <PaginaPremium
+      titulo="Campanhas"
+      ajudaChave="pm.campanhas.tela"
+      subtitulo="Agrupa jobs numa campanha e mostra custo e resultado de cada uma."
+      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="campanha-novo"><Plus size={16} strokeWidth={2} aria-hidden /> Nova campanha</button><AjudaCampo chave="pm.campanhas.acao_novo" rota={ROTA} /></span>}
+    >
+      <div style={{ marginBottom: 'var(--ps-space-4)' }}>
+        <FaixaKpi itens={[
+          { rotulo: 'Campanhas ativas', valor: String(kpis.ativas), ajudaChave: 'pm.campanhas.kpi_campanhas' },
+          { rotulo: 'Receita ligada', valor: brl(kpis.receita), ajudaChave: 'pm.campanhas.kpi_receita' },
+          { rotulo: 'Resultado', valor: brl(kpis.resultado), ajudaChave: 'pm.campanhas.kpi_resultado' },
+        ]} carregando={loading} />
+      </div>
+
+      {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
+        : campanhas.length === 0 ? <EstadoVazio titulo="Nenhuma campanha ainda" descricao="Crie a primeira campanha e ligue os jobs dela para ver custo e resultado." acao={<button onClick={abrirNovo} style={btnPri} data-testid="campanha-vazio-novo"><Plus size={16} strokeWidth={2} aria-hidden /> Nova campanha</button>} />
+        : (
+          <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 820 }}>
+              <thead style={{ background: FUNDO }}><tr>
+                <Th chave="pm.campanhas.col_nome">Campanha</Th><Th chave="pm.campanhas.col_periodo">Período</Th>
+                <Th chave="pm.campanhas.col_jobs">Jobs</Th><Th chave="pm.campanhas.col_receita">Receita</Th>
+                <Th chave="pm.campanhas.col_custo">Custo</Th><Th chave="pm.campanhas.col_resultado">Resultado</Th>
+                <Th chave="pm.campanhas.col_status">Situação</Th><Th chave="pm.campanhas.col_acoes">Ações</Th>
+              </tr></thead>
+              <tbody>
+                {campanhas.map((c) => {
+                  const cfg = stCfg(c.status)
+                  return (
+                    <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`campanha-${c.id}`}>
+                      <Td><strong style={{ color: TEXTO }}>{c.nome}</strong>{c.cliente_nome && <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{c.cliente_nome}</div>}</Td>
+                      <Td>{dataL(c.inicio)} → {dataL(c.fim)}</Td>
+                      <Td>{c.n_jobs}</Td>
+                      <Td>{brl(Number(c.receita ?? 0))}</Td>
+                      <Td>{brl(Number(c.custo ?? 0))}</Td>
+                      <Td style={{ fontWeight: 700, color: Number(c.resultado ?? 0) < 0 ? VERMELHO : TEXTO }}>{brl(Number(c.resultado ?? 0))}</Td>
+                      <Td><span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: cfg.fg, background: cfg.bg, padding: '2px 8px', borderRadius: 999 }}>{cfg.l}</span></Td>
+                      <Td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => void abrirLigar(c)} style={btnGhost} data-testid={`campanha-ligar-${c.id}`}><Link2 size={13} aria-hidden /> Ligar jobs</button><AjudaCampo chave="pm.campanhas.acao_ligar" rota={ROTA} /></span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => abrirEditar(c)} style={btnGhost} data-testid={`campanha-editar-${c.id}`}>Editar</button><AjudaCampo chave="pm.campanhas.acao_editar" rota={ROTA} /></span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => { setExcluirAlvo(c); setMotivoExcluir('') }} style={btnDel} data-testid={`campanha-excluir-${c.id}`}>Excluir</button><AjudaCampo chave="pm.campanhas.acao_excluir" rota={ROTA} /></span>
+                        </div>
+                      </Td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 'var(--ps-space-4)', fontStyle: 'italic' }}>
+        Receita e custo saem dos <strong>jobs ligados</strong> à campanha (valor do job e custo real/estimado).
+        Use <strong>“Ligar jobs”</strong> para incluir ou remover jobs — nenhum job é apagado ao sair da campanha.
+      </p>
+
+      {form && (
+        <div role="dialog" aria-modal="true" style={modalWrap} onClick={() => !busy && setForm(null)}>
+          <div style={modalBox} onClick={(e) => e.stopPropagation()} data-testid="campanha-form">
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 12px', color: TEXTO }}>{form.id ? 'Editar campanha' : 'Nova campanha'}</h2>
+            <Campo label="Nome da campanha" ajuda="pm.campanhas.campo_nome">
+              <input type="text" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="campanha-f-nome" autoFocus placeholder="Ex.: Campanha de Verão 2026" />
+            </Campo>
+            <Campo label="Cliente (opcional)" ajuda="pm.campanhas.campo_cliente">
+              <select value={form.cliente_id} onChange={(e) => setForm({ ...form, cliente_id: e.target.value })} style={inp} data-testid="campanha-f-cliente">
+                <option value="">— Sem cliente —</option>
+                {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+            </Campo>
+            <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+              <Campo label="Início" ajuda="pm.campanhas.campo_inicio" flex>
+                <input type="date" value={form.inicio} onChange={(e) => setForm({ ...form, inicio: e.target.value })} style={inp} data-testid="campanha-f-inicio" />
+              </Campo>
+              <Campo label="Fim" ajuda="pm.campanhas.campo_fim" flex>
+                <input type="date" value={form.fim} onChange={(e) => setForm({ ...form, fim: e.target.value })} style={inp} data-testid="campanha-f-fim" />
+              </Campo>
+            </div>
+            <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+              <Campo label="Situação" ajuda="pm.campanhas.campo_status" flex>
+                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} style={inp} data-testid="campanha-f-status">
+                  {STATUS_OPC.map((s) => <option key={s} value={s}>{STATUS[s].l}</option>)}
+                </select>
+              </Campo>
+              <Campo label="Orçamento (R$)" ajuda="pm.campanhas.campo_orcamento" flex>
+                <CampoMoeda value={form.orcamento} onChange={(v) => setForm({ ...form, orcamento: v })} placeholder="R$ 0,00" style={inp} testId="campanha-f-orcamento" />
+              </Campo>
+            </div>
+            <Campo label="Objetivo (opcional)" ajuda="pm.campanhas.campo_objetivo">
+              <textarea value={form.objetivo} onChange={(e) => setForm({ ...form, objetivo: e.target.value })} rows={2} style={{ ...inp, resize: 'vertical' }} data-testid="campanha-f-objetivo" placeholder="Ex.: aumentar vendas de verão em 20%." />
+            </Campo>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-2)' }}>
+              <button disabled={busy} onClick={() => setForm(null)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy} onClick={salvar} style={btnPri} data-testid="campanha-f-salvar">{form.id ? 'Salvar' : 'Criar campanha'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ligarAlvo && (
+        <div role="dialog" aria-modal="true" aria-label="Ligar jobs à campanha" style={modalWrap} onClick={() => !busy && setLigarAlvo(null)}>
+          <div style={modalBox} onClick={(e) => e.stopPropagation()} data-testid="campanha-ligar-modal">
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 4px', color: TEXTO }}>Ligar jobs · {ligarAlvo.nome}</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 12px' }}>Inclua jobs sem campanha ou remova os que já estão nesta.</p>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', marginBottom: 6 }}>Nesta campanha ({jobsCampanha.length})</div>
+            {jobsCampanha.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginBottom: 12 }}>Nenhum job ligado ainda.</div>
+              : <div style={{ marginBottom: 12 }}>{jobsCampanha.map((j) => (
+                  <div key={j.id} style={linhaJob}><span>{j.titulo} · {brl(Number(j.valor_job ?? 0))}</span><button disabled={busy} onClick={() => void desvincular(j.id)} style={btnDel} data-testid={`campanha-desligar-${j.id}`}>Remover</button></div>
+                ))}</div>}
+            <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', marginBottom: 6 }}>Jobs sem campanha ({jobsLivres.length})</div>
+            {jobsLivres.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Não há jobs livres para ligar.</div>
+              : <div>{jobsLivres.map((j) => (
+                  <div key={j.id} style={linhaJob}><span>{j.titulo} · {brl(Number(j.valor_job ?? 0))}</span><button disabled={busy} onClick={() => void vincular(j.id)} style={btnOk} data-testid={`campanha-vincular-${j.id}`}>Ligar</button></div>
+                ))}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--ps-space-4)' }}>
+              <button disabled={busy} onClick={() => setLigarAlvo(null)} style={btnGhost} data-testid="campanha-ligar-fechar">Fechar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {excluirAlvo && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir campanha" style={modalWrap} onClick={() => setExcluirAlvo(null)}>
+          <div style={{ ...modalBox, maxWidth: 'var(--ps-formulario-max)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>Excluir campanha</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>A exclusão é rastreável (soft-delete) e fica registrada na auditoria. Os jobs ligados voltam a ficar sem campanha (nenhum job é apagado).</p>
+            <label style={{ display: 'block', marginTop: 'var(--ps-space-4)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: TEXTO }}>Motivo da exclusão<AjudaCampo chave="pm.campanhas.acao_excluir" rota={ROTA} /></span>
+              <textarea value={motivoExcluir} onChange={(e) => setMotivoExcluir(e.target.value)} rows={3} autoFocus placeholder="Ex.: cadastrada em duplicidade…" style={{ ...inp, resize: 'vertical' }} data-testid="campanha-excluir-motivo" />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+              <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy} onClick={() => void confirmarExcluir()} style={btnDelSolido} data-testid="campanha-excluir-confirmar">Excluir</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && <div style={toastStyle}>{toast}</div>}
+    </PaginaPremium>
+  )
+}
+
+function Campo({ label, ajuda, children, flex }: { label: string; ajuda: string; children: ReactNode; flex?: boolean }) {
+  return <label data-ajuda={ajuda} style={{ display: 'block', marginBottom: 'var(--ps-space-3)', flex: flex ? '1 1 140px' : undefined }}>
+    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={ajuda} rota={ROTA} /></span>
+    {children}
+  </label>
+}
+function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
+function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: TEXTO, ...style }}>{children}</td> }
+const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
+const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
+const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
+const linhaJob: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO, padding: '6px 0', borderTop: `1px solid ${BORDA}` }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
