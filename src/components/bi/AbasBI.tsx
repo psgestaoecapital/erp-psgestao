@@ -32,7 +32,7 @@ export function AbasBI({ abas, ativa, onAtiva, render }: AbasBIProps) {
         style={{
           gap: 'var(--ps-space-1, 4px)',
           overflowX: 'auto',
-          borderBottom: '1px solid var(--ps-borda, #ECE7E1)',
+          borderBottom: '1px solid var(--ps-borda)',
           marginBottom: 'var(--ps-space-4, 16px)',
         }}
       >
@@ -51,11 +51,11 @@ export function AbasBI({ abas, ativa, onAtiva, render }: AbasBIProps) {
                 minHeight: 36,
                 background: 'none',
                 border: 'none',
-                borderBottom: `2px solid ${sel ? 'var(--ps-destaque, #C8941A)' : 'transparent'}`,
+                borderBottom: `2px solid ${sel ? 'var(--ps-destaque)' : 'transparent'}`,
                 cursor: a.desabilitada ? 'not-allowed' : 'pointer',
                 fontSize: 'var(--ps-fs-sm, 14px)',
                 fontWeight: sel ? 700 : 500,
-                color: a.desabilitada ? 'var(--ps-texto-suave, #6B5D50)' : sel ? 'var(--ps-texto, #2A1E16)' : 'var(--ps-texto-suave, #6B5D50)',
+                color: a.desabilitada ? 'var(--ps-texto-suave)' : sel ? 'var(--ps-texto)' : 'var(--ps-texto-suave)',
                 opacity: a.desabilitada ? 0.6 : 1,
                 whiteSpace: 'nowrap',
               }}

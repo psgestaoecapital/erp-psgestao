@@ -15,7 +15,16 @@ import { TrendingUp, Clock, ChevronDown, ArrowUp, ArrowDown, Search, ArrowUpDown
 
 const ROTA = '/dashboard/inteligencia/comercial'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)', GREEN = '#166534', RED = '#A32D2D', AMBER = '#B8860B'
+// RD-106 · cores do design system (tokens --ps-*). Semáforo em color-mix para manter contraste de texto escuro.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const RED = 'color-mix(in srgb, var(--ps-vermelho) 60%, var(--ps-estrutura))'
+const AMBER = 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-estrutura))'
+const SURF = 'var(--ps-superficie)'                                                  // superfície branca
+const GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 68%, var(--ps-estrutura))'     // rótulos dourado-escuro
+const BG_CREAM = 'color-mix(in srgb, var(--ps-destaque) 7%, var(--ps-superficie))'   // fundo creme sutil
+const BG_GOLD = 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))'   // fundo dourado claro de destaque
+const BG_CHIP = 'color-mix(in srgb, var(--ps-destaque) 22%, var(--ps-superficie))'   // chip dourado
 const brl = (n: number | null) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const nf = (n: number | null, d = 0) => n == null ? '—' : n.toLocaleString('pt-BR', { maximumFractionDigits: d, minimumFractionDigits: d })
 const brlCompact = (n: number | null) => n == null ? '—' : n >= 1e6 ? `R$ ${nf(n / 1e6, 1)} mi` : n >= 1e3 ? `R$ ${nf(n / 1e3, 0)} mil` : brl(n)
@@ -217,7 +226,7 @@ function Inner() {
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
           <span
             title={`Os números são recalculados automaticamente a cada 30 minutos a partir da origem ATAK. Última atualização: ${(() => { try { return new Date(atualizadoEm).toLocaleString('pt-BR') } catch { return atualizadoEm } })()}.`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: MUT, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '4px 11px', cursor: 'default' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: MUT, background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '4px 11px', cursor: 'default' }}
           >
             <Clock size={12} /> {fmtAtualizado(atualizadoEm)}
           </span>
@@ -228,7 +237,7 @@ function Inner() {
       <div role="tablist" aria-label="Análises comerciais" style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 6, marginBottom: 12, borderBottom: `1px solid ${LINE}`, WebkitOverflowScrolling: 'touch' }}>
         {ABAS.map(a => { const Icon = a.icon; const on = aba === a.v; return (
           <button key={a.v} role="tab" aria-selected={on} onClick={() => setAba(a.v)}
-            style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '8px 13px', borderRadius: '10px 10px 0 0', border: 'none', cursor: 'pointer', color: on ? ESP : MUT, background: on ? '#fff' : 'transparent', borderBottom: on ? `2px solid ${GOLD}` : '2px solid transparent', marginBottom: -1 }}>
+            style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '8px 13px', borderRadius: '10px 10px 0 0', border: 'none', cursor: 'pointer', color: on ? ESP : MUT, background: on ? SURF : 'transparent', borderBottom: on ? `2px solid ${GOLD}` : '2px solid transparent', marginBottom: -1 }}>
             <Icon size={14} style={{ color: on ? GOLD : MUT }} /> {a.l}
           </button>
         ) })}
@@ -242,13 +251,13 @@ function Inner() {
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
         {aba === 'geral' && (
-          <div style={{ display: 'inline-flex', gap: 3, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3 }}>
+          <div style={{ display: 'inline-flex', gap: 3, background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3 }}>
             {GRANS.map(g => <button key={g.v} onClick={() => { setGran(g.v); setPreset('custom') }} style={pill(gran === g.v)}>{g.l}</button>)}
           </div>
         )}
         {ehLider && (
           <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-            <select value={vendedor ?? ''} onChange={e => setVendedor(e.target.value || null)} aria-label="Filtrar por vendedor" style={{ appearance: 'none', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '7px 28px 7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: '#fff', cursor: 'pointer' }}>
+            <select value={vendedor ?? ''} onChange={e => setVendedor(e.target.value || null)} aria-label="Filtrar por vendedor" style={{ appearance: 'none', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '7px 28px 7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: SURF, cursor: 'pointer' }}>
               <option value="">Todos os vendedores</option>
               {(ranking?.ranking ?? []).map(v => <option key={v.cod_vend_comp} value={v.cod_vend_comp}>{v.vendedor || v.cod_vend_comp}</option>)}
             </select>
@@ -256,7 +265,7 @@ function Inner() {
             <AjudaCampo chave="comercial.bi.vendedor_sel" rota={ROTA} />
           </span>
         )}
-        {escopo === 'vendedor' && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: GOLD, background: '#F3E6C9', borderRadius: 999, padding: '5px 11px' }}>Vendo apenas minhas vendas</span>}
+        {escopo === 'vendedor' && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: GOLD, background: BG_CHIP, borderRadius: 999, padding: '5px 11px' }}>Vendo apenas minhas vendas</span>}
         <span style={{ flex: 1 }} />
         {preset === 'custom' ? (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -343,7 +352,7 @@ function Inner() {
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
                     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flex: '1 1 200px' }}>
                       <Search size={13} style={{ position: 'absolute', left: 9, color: MUT, pointerEvents: 'none' }} />
-                      <input value={paretoBusca} onChange={e => setParetoBusca(e.target.value)} placeholder={`Buscar ${(DIMS.find(x => x.v === dim)?.l ?? '').toLowerCase()}…`} style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 10px 6px 28px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#fff' }} />
+                      <input value={paretoBusca} onChange={e => setParetoBusca(e.target.value)} placeholder={`Buscar ${(DIMS.find(x => x.v === dim)?.l ?? '').toLowerCase()}…`} style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 10px 6px 28px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: SURF }} />
                       <AjudaCampo chave="comercial.bi.pareto_busca" rota={ROTA} />
                     </span>
                     <button onClick={() => setParetoOrdem(o => (o === 'desc' ? 'asc' : 'desc'))} style={{ ...chip(false), display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -452,7 +461,7 @@ function AbaAnalise({ companyId, de, ate, vendedor, aba }: { companyId: string; 
 
   return (
     <>
-      {leitura && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#FBF7EC', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 13px', marginBottom: 10 }}>{leitura}</div>}
+      {leitura && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: BG_CREAM, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 13px', marginBottom: 10 }}>{leitura}</div>}
 
       {/* resumo do recorte */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 8, marginBottom: 12 }}>
@@ -466,7 +475,7 @@ function AbaAnalise({ companyId, de, ate, vendedor, aba }: { companyId: string; 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
           <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flex: '1 1 200px' }}>
             <Search size={13} style={{ position: 'absolute', left: 9, color: MUT, pointerEvents: 'none' }} />
-            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder={`Buscar ${aba === 'vendedores' ? 'vendedor' : aba === 'clientes' ? 'cliente' : aba === 'cidades' ? 'cidade' : 'produto (nome ou código)'}…`} aria-label="Buscar na lista" style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 10px 6px 28px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#fff' }} />
+            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder={`Buscar ${aba === 'vendedores' ? 'vendedor' : aba === 'clientes' ? 'cliente' : aba === 'cidades' ? 'cidade' : 'produto (nome ou código)'}…`} aria-label="Buscar na lista" style={{ width: '100%', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 10px 6px 28px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: SURF }} />
             <AjudaCampo chave="comercial.bi.busca_analise" rota={ROTA} />
           </span>
           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, whiteSpace: 'nowrap' }}>{filtrados.length} de {itens.length}</span>
@@ -475,7 +484,7 @@ function AbaAnalise({ companyId, de, ate, vendedor, aba }: { companyId: string; 
         {carregando ? <div style={{ color: MUT, fontSize: 'var(--ps-fs-xs, 12px)', padding: '12px 0' }}>Carregando…</div> : itens.length === 0 ? <div style={{ color: MUT, fontSize: 'var(--ps-fs-xs, 12px)', padding: '12px 0' }}>Sem movimento no período.</div> : (
           <div style={{ maxHeight: 520, overflowY: 'auto', overflowX: 'auto', border: `0.5px solid ${LINE}`, borderRadius: 10 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)', minWidth: 540 }}>
-              <thead><tr style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 1, boxShadow: `0 1px 0 ${LINE}` }}>
+              <thead><tr style={{ position: 'sticky', top: 0, background: SURF, zIndex: 1, boxShadow: `0 1px 0 ${LINE}` }}>
                 <th style={{ textAlign: 'left', padding: '8px 10px', fontWeight: 700, color: MUT, fontSize: 'var(--ps-fs-xs, 12px)' }}>{aba === 'vendedores' ? 'Vendedor' : aba === 'clientes' ? 'Cliente' : aba === 'cidades' ? 'Cidade' : 'Produto'}</th>
                 <th style={{ textAlign: 'right', padding: '8px 10px' }}>{sortBtn('faturamento', 'Faturamento')}</th>
                 <th style={{ textAlign: 'right', padding: '8px 10px' }}>{sortBtn('kg', 'Volume')}</th>
@@ -498,7 +507,7 @@ function AbaAnalise({ companyId, de, ate, vendedor, aba }: { companyId: string; 
                         {aba === 'vendedores' && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{it.cargo || 'Vendedor'}{it.filial ? ` · filial ${it.filial}` : ''} · {nf(it.n_clientes, 0)} clientes</div>}
                         {aba === 'cidades' && it.uf && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{it.uf} · {nf(it.n_clientes, 0)} clientes · {nf(it.n_produtos, 0)} produtos</div>}
                         {aba === 'produtos' && (it.chave || ehDespojo(rot)) && (
-                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ehDespojo(rot) ? '#8A6A1E' : MUT, fontWeight: ehDespojo(rot) ? 700 : 400 }}>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ehDespojo(rot) ? GOLD_D : MUT, fontWeight: ehDespojo(rot) ? 700 : 400 }}>
                             {it.chave && it.chave !== rot ? `cód. ${it.chave}` : ''}
                             {it.chave && it.chave !== rot && ehDespojo(rot) ? ' · ' : ''}
                             {ehDespojo(rot) ? 'despojo / não comestível' : ''}
@@ -546,7 +555,7 @@ function DrillPanel({ companyId, de, ate, vendedor, item, aba, onClose }: { comp
             <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', color: ESP }}>{rot}</div>
             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{brl(item.faturamento)} · {nf(item.kg, 0)} kg · R$/kg {item.rpkg != null ? brl(item.rpkg) : '—'} · flex <span style={{ color: flexCor(item.flex_pct), fontWeight: 700 }}>{flexTxt(item.flex_pct)}</span></div>
           </div>
-          <button onClick={onClose} aria-label="Fechar" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: ESP, fontSize: 'var(--ps-fs-base, 16px)' }}>×</button>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: ESP, fontSize: 'var(--ps-fs-base, 16px)' }}>×</button>
         </div>
         {porCidade && <DrillLista titulo="Clientes nesta cidade" dados={clientes.dados} carregando={clientes.carregando} modo="cliente" />}
         <DrillLista titulo={porCidade ? 'Produtos nesta cidade' : 'Produtos deste cliente'} dados={produtos.dados} carregando={produtos.carregando} modo="produto" />
@@ -583,10 +592,10 @@ function AbaFlex({ companyId, de, ate, vendedor }: { companyId: string; de: stri
   if (dados && dados.ok === false) return <Vazio t="Sem acesso comercial" l="Seu login não tem acesso a este painel." />
   return (
     <>
-      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#FBF7EC', border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 13px', marginBottom: 10 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: BG_CREAM, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '9px 13px', marginBottom: 10 }}>
         Flex é o quanto o preço praticado ficou <strong>abaixo da tabela</strong> (desconto). Flex médio do recorte: <span style={{ color: flexCor(total?.flex_pct), fontWeight: 700 }}>{flexTxt(total?.flex_pct)}</span>. Verde = perto da tabela; vermelho = desconto alto.
       </div>
-      <div style={{ display: 'inline-flex', gap: 3, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3, marginBottom: 12 }}>
+      <div style={{ display: 'inline-flex', gap: 3, background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3, marginBottom: 12 }}>
         {DIMSF.map(d => <button key={d.v} onClick={() => setDim(d.v)} style={pill(dim === d.v)}>{d.l}</button>)}
       </div>
       <Card>
@@ -616,8 +625,8 @@ function AbaFlex({ companyId, de, ate, vendedor }: { companyId: string; de: stri
 
 function AbaLogistica() {
   return (
-    <div style={{ background: '#FBF3DE', border: `0.5px dashed ${GOLD}`, borderRadius: 14, padding: '26px 20px', textAlign: 'center' }}>
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: '#8A6A1E', textTransform: 'uppercase', letterSpacing: 0.4 }}><Truck size={14} /> Em preparação</div>
+    <div style={{ background: BG_GOLD, border: `0.5px dashed ${GOLD}`, borderRadius: 14, padding: '26px 20px', textAlign: 'center' }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: GOLD_D, textTransform: 'uppercase', letterSpacing: 0.4 }}><Truck size={14} /> Em preparação</div>
       <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, color: ESP, marginTop: 8 }}>Logística — frete por placa</div>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 6, maxWidth: 440, marginInline: 'auto' }}>
         A origem ATAK já traz a placa do veículo em cada venda. O cruzamento de frete por placa (integração Brasil Sat) entra numa onda posterior — esta aba fica preparada para receber o custo de frete por rota/placa. Nenhum número estimado é mostrado até o dado chegar.
@@ -627,8 +636,8 @@ function AbaLogistica() {
 }
 function AbaMetas() {
   return (
-    <div style={{ background: '#FBF3DE', border: `0.5px dashed ${GOLD}`, borderRadius: 14, padding: '26px 20px', textAlign: 'center' }}>
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: '#8A6A1E', textTransform: 'uppercase', letterSpacing: 0.4 }}><Target size={14} /> Em preparação</div>
+    <div style={{ background: BG_GOLD, border: `0.5px dashed ${GOLD}`, borderRadius: 14, padding: '26px 20px', textAlign: 'center' }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: GOLD_D, textTransform: 'uppercase', letterSpacing: 0.4 }}><Target size={14} /> Em preparação</div>
       <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, color: ESP, marginTop: 8 }}>Metas e cotas</div>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 6, maxWidth: 440, marginInline: 'auto' }}>
         A origem atual (ATAK) não envia cota/meta por vendedor. Esta aba fica preparada para comparar realizado × meta assim que a cota for cadastrada no ERP. Sem meta cadastrada, não inventamos alvo (RD-58).
@@ -639,7 +648,7 @@ function AbaMetas() {
 
 function MiniKpi({ label, valor, cor, chave }: { label: string; valor: string; cor?: string; chave?: string }) {
   return (
-    <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '11px 13px' }}>
+    <div style={{ background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '11px 13px' }}>
       <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: cor ?? ESP, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>{label}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
     </div>
@@ -657,7 +666,7 @@ function PainelProdutos({ produtos, aberto, setAberto, aClassificar, salvandoCod
         <ChevronDown size={16} style={{ color: MUT, transform: aberto ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }} />
         <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP }}>Produtos no cálculo</span>
         <AjudaCampo chave="comercial.bi.produtos_no_calculo" rota={ROTA} />
-        {aClassificar > 0 && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: '#8A6A1E', background: '#F3E6C9', borderRadius: 999, padding: '2px 9px' }}>{aClassificar} a classificar</span>}
+        {aClassificar > 0 && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GOLD_D, background: BG_CHIP, borderRadius: 999, padding: '2px 9px' }}>{aClassificar} a classificar</span>}
         <span style={{ flex: 1 }} />
         <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{lista.length} produto{lista.length === 1 ? '' : 's'}</span>
       </div>
@@ -667,7 +676,7 @@ function PainelProdutos({ produtos, aberto, setAberto, aClassificar, salvandoCod
         : (
           <div style={{ marginTop: 10, maxHeight: 360, overflowY: 'auto', border: `0.5px solid ${LINE}`, borderRadius: 10 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)' }}>
-              <thead><tr style={{ color: MUT, position: 'sticky', top: 0, background: '#fff', zIndex: 1 }}>
+              <thead><tr style={{ color: MUT, position: 'sticky', top: 0, background: SURF, zIndex: 1 }}>
                 <th style={{ textAlign: 'left', padding: '8px 10px', fontWeight: 600 }}>Produto</th>
                 <th style={{ textAlign: 'right', padding: '8px 10px', fontWeight: 600 }}>Volume</th>
                 <th style={{ textAlign: 'right', padding: '8px 10px', fontWeight: 600 }}>Faturamento</th>
@@ -678,10 +687,10 @@ function PainelProdutos({ produtos, aberto, setAberto, aClassificar, salvandoCod
                   const naoClass = p.status === 'a_classificar'
                   const sugereFora = naoClass && ehDespojo(p.desc_produto)
                   return (
-                    <tr key={p.cod_produto} style={{ borderTop: `0.5px solid ${LINE}`, background: naoClass ? '#FBF7EC' : '#fff' }}>
+                    <tr key={p.cod_produto} style={{ borderTop: `0.5px solid ${LINE}`, background: naoClass ? BG_CREAM : SURF }}>
                       <td style={{ padding: '7px 10px', color: ESP, maxWidth: 260 }}>
                         <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.desc_produto || p.cod_produto}</div>
-                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>cód. {p.cod_produto}{sugereFora && <span style={{ color: '#8A6A1E', fontWeight: 700 }}> · candidato a “fora” (despojo)</span>}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>cód. {p.cod_produto}{sugereFora && <span style={{ color: GOLD_D, fontWeight: 700 }}> · candidato a “fora” (despojo)</span>}</div>
                       </td>
                       <td style={{ textAlign: 'right', padding: '7px 10px', color: MUT, whiteSpace: 'nowrap' }}>{nf(p.kg, 0)} kg</td>
                       <td style={{ textAlign: 'right', padding: '7px 10px', color: ESP, fontWeight: 700, whiteSpace: 'nowrap' }}>{brl(p.valor_total)}</td>
@@ -692,7 +701,7 @@ function PainelProdutos({ produtos, aberto, setAberto, aClassificar, salvandoCod
                               title={STATUS_LABEL[st]}
                               style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '4px 9px', borderRadius: 999, border: 'none', cursor: salvandoCod === p.cod_produto ? 'default' : 'pointer',
                                 background: p.status === st ? (st === 'entra' ? GREEN : st === 'fora' ? RED : GOLD) : 'transparent',
-                                color: p.status === st ? '#fff' : MUT }}>
+                                color: p.status === st ? SURF : MUT }}>
                               {STATUS_LABEL[st]}
                             </button>
                           ))}
@@ -711,9 +720,9 @@ function PainelProdutos({ produtos, aberto, setAberto, aClassificar, salvandoCod
 }
 function TotalTopo({ chave, rotulo, valor, sub, destaque }: { chave: string; rotulo: string; valor: string; sub: string; destaque?: boolean }) {
   return (
-    <div style={{ background: destaque ? '#FBF7EC' : '#fff', border: `${destaque ? 1 : 0.5}px solid ${destaque ? GOLD : LINE}`, borderRadius: 14, padding: '15px 17px' }}>
+    <div style={{ background: destaque ? BG_CREAM : SURF, border: `${destaque ? 1 : 0.5}px solid ${destaque ? GOLD : LINE}`, borderRadius: 14, padding: '15px 17px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
-        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: destaque ? '#8A6A1E' : MUT, textTransform: 'uppercase', letterSpacing: 0.3 }}>{rotulo}</span>
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: destaque ? GOLD_D : MUT, textTransform: 'uppercase', letterSpacing: 0.3 }}>{rotulo}</span>
         <AjudaCampo chave={chave} rota={ROTA} />
       </div>
       <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, color: ESP, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
@@ -723,7 +732,7 @@ function TotalTopo({ chave, rotulo, valor, sub, destaque }: { chave: string; rot
 }
 function KpiCard({ label, valor, d, chave }: { label: string; valor: string; d: { pct: number; up: boolean } | null; chave?: string }) {
   return (
-    <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '13px 15px' }}>
+    <div style={{ background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '13px 15px' }}>
       <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: ESP, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{label}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</span>
@@ -734,8 +743,8 @@ function KpiCard({ label, valor, d, chave }: { label: string; valor: string; d: 
 }
 function KpiPendente({ label }: { label: string }) {
   return (
-    <div style={{ background: '#FBF3DE', border: `0.5px dashed ${GOLD}`, borderRadius: 12, padding: '13px 15px' }}>
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: '#8A6A1E', textTransform: 'uppercase', letterSpacing: 0.3 }}><Clock size={11} /> aguardando</div>
+    <div style={{ background: BG_GOLD, border: `0.5px dashed ${GOLD}`, borderRadius: 12, padding: '13px 15px' }}>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: GOLD_D, textTransform: 'uppercase', letterSpacing: 0.3 }}><Clock size={11} /> aguardando</div>
       <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP, marginTop: 4 }}>{label}</div>
       <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>LUCRO da origem ATAK inconsistente — sem número falso.</div>
     </div>
@@ -749,14 +758,14 @@ function DescarteCard({ d }: { d: Descarte | undefined }) {
   const topProd = (d?.por_produto ?? [])[0]
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 10, marginBottom: 14 }}>
-      <div style={{ background: aguardando ? '#FBF3DE' : '#fff', border: `${aguardando ? 0.5 : 0.5}px ${aguardando ? 'dashed' : 'solid'} ${aguardando ? GOLD : LINE}`, borderRadius: 14, padding: '15px 17px' }}>
+      <div style={{ background: aguardando ? BG_GOLD : SURF, border: `${aguardando ? 0.5 : 0.5}px ${aguardando ? 'dashed' : 'solid'} ${aguardando ? GOLD : LINE}`, borderRadius: 14, padding: '15px 17px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
-          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: aguardando ? '#8A6A1E' : MUT, textTransform: 'uppercase', letterSpacing: 0.3 }}>Descarte / Perda</span>
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: aguardando ? GOLD_D : MUT, textTransform: 'uppercase', letterSpacing: 0.3 }}>Descarte / Perda</span>
           <AjudaCampo chave="comercial.bi.descarte" rota={ROTA} />
         </div>
         {aguardando ? (
           <>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: '#8A6A1E' }}><Clock size={13} /> Aguardando integração</div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: GOLD_D }}><Clock size={13} /> Aguardando integração</div>
             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 4 }}>A perda por descarte ({(d?.tipos ?? []).join(', ') || 'T131'}) ainda não é enviada pelo sistema de origem. Assim que vier, aparece aqui em kg e R$ por produto, vendedor e linha.</div>
           </>
         ) : (
@@ -776,7 +785,7 @@ function Shell({ children, area, router }: { children: React.ReactNode; area: st
       <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <button onClick={() => router.push(`/dashboard/inteligencia?area=${area}`)} style={{ background: 'transparent', border: 'none', color: MUT, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', padding: 0, marginBottom: 12 }}>← Análise de dados</button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 12, background: '#F3E6C9', color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><TrendingUp size={20} /></span>
+          <span style={{ width: 40, height: 40, borderRadius: 12, background: BG_CHIP, color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><TrendingUp size={20} /></span>
           <div>
             <h1 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 400, color: ESP, margin: 0 }}>Comercial</h1>
             <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Faturamento · volume · clientes · vendedores · cidades · produtos · flex — dados ATAK ao vivo</div>
@@ -787,8 +796,8 @@ function Shell({ children, area, router }: { children: React.ReactNode; area: st
     </div>
   )
 }
-function Card({ children }: { children: React.ReactNode }) { return <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 10 }}>{children}</div> }
-function Vazio({ t, l }: { t: string; l: string }) { return <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 14, padding: '30px 20px', textAlign: 'center' }}><div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP }}>{t}</div><div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, marginTop: 4 }}>{l}</div></div> }
-const pill = (on: boolean): React.CSSProperties => ({ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? '#fff' : MUT })
-const chip = (on: boolean): React.CSSProperties => ({ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', border: `0.5px solid ${on ? GOLD : LINE}`, background: on ? GOLD : '#fff', color: on ? '#fff' : ESP })
-const inpDataSm: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '5px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: '#fff', width: 140, maxWidth: '40vw' }
+function Card({ children }: { children: React.ReactNode }) { return <div style={{ background: SURF, border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 10 }}>{children}</div> }
+function Vazio({ t, l }: { t: string; l: string }) { return <div style={{ background: SURF, border: `1px dashed ${LINE}`, borderRadius: 14, padding: '30px 20px', textAlign: 'center' }}><div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP }}>{t}</div><div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, marginTop: 4 }}>{l}</div></div> }
+const pill = (on: boolean): React.CSSProperties => ({ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? SURF : MUT })
+const chip = (on: boolean): React.CSSProperties => ({ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', border: `0.5px solid ${on ? GOLD : LINE}`, background: on ? GOLD : SURF, color: on ? SURF : ESP })
+const inpDataSm: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '5px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: SURF, width: 140, maxWidth: '40vw' }

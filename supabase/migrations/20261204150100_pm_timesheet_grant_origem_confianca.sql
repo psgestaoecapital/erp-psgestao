@@ -1,0 +1,12 @@
+-- conserto-main · "Horas de hoje" sempre 0 na P&M (Meu dia, barra de horas do topo, painéis).
+--
+-- CAUSA (provada em produção, 02/12): a migration LGPD 20261005180000 trocou o GRANT da tabela por GRANT por
+-- COLUNA em agency_timesheet. As colunas `origem` e `confianca`, criadas depois para a medição de tempo sem
+-- clique, nunca receberam SELECT para `authenticated`. A barra de horas filtra
+-- `.or("confianca.is.null,confianca.neq.baixa")`, e o PostgreSQL exige SELECT na coluna para filtrar por
+-- ela. Toda leitura volta "permission denied for table agency_timesheet" (403) e a tela soma [] = 0 h.
+--
+-- FIX (aditivo, idempotente): SELECT nas duas colunas de metadado da medição. Nenhuma das duas é dado
+-- sensível. As colunas de CUSTO (custo_hora, custo_total) continuam revogadas: a proteção LGPD fica intacta.
+-- A guarda de empresa continua sendo a RLS (policy agency_timesheet_access).
+GRANT SELECT (origem, confianca) ON public.agency_timesheet TO authenticated;

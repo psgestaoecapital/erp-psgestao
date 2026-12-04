@@ -57,6 +57,21 @@ ok(r3.linhas.find((l) => l.nome === 'Ana Souza')?.situacao === 'sobrecarga', 'ac
 const r4 = cargaEquipe({ membros, jobs, tarefas, usuarios, dias: 28, hoje: H })
 ok(r4.diasUteis === 20 && r4.linhas.find((l) => l.nome === 'Bruno Lima')?.comprometido === 30, '4 semanas: 20 dias úteis e a tarefa de prazo 16/10 entra inteira')
 
+// Vaga futura com alocação provisória (bab4e98b): entra como linha de planejamento à parte, sem mexer nos KPIs da equipe
+const vagas = [
+  { id: 'v1', titulo: 'Motion Designer Pleno', status: 'planejada', job_id: 'C', job_titulo: 'Reels mensal' }, // job C: saldo 3, sem dono
+  { id: 'v2', titulo: 'Vaga cancelada', status: 'cancelada', job_id: 'B', job_titulo: 'Fee' }, // terminal: fora
+  { id: 'v3', titulo: 'Sem reserva', status: 'planejada', job_id: null }, // sem alocação: fora
+  { id: 'v4', titulo: 'Preenchida', status: 'preenchida', job_id: 'F', job_titulo: 'x' }, // terminal: fora
+  { id: 'v5', titulo: 'Reserva em job fechado', status: 'aberta', job_id: 'D', job_titulo: 'Concluído' }, // job fechado: 0 h
+]
+const rv = cargaEquipe({ membros, jobs, tarefas, usuarios, propostas, fees, vagas, dias: 7, hoje: H })
+ok(rv.vagas.length === 2 && rv.vagas.map((v) => v.nome).sort().join('|') === 'Motion Designer Pleno|Reserva em job fechado', 'só vaga ativa COM alocação provisória vira linha (cancelada/preenchida/sem job fora)')
+const vMotion = rv.vagas.find((v) => v.nome === 'Motion Designer Pleno')
+ok(vMotion?.comprometido === 3 && vMotion?.capacidade === 40 && vMotion?.provisoria === true && vMotion?.detalhe === 'Reels mensal' && vMotion?.situacao === 'folga', 'vaga: carga = saldo-na-janela do trabalho reservado (3 h) × jornada padrão (8×5=40 h)')
+ok(rv.vagas.find((v) => v.nome === 'Reserva em job fechado')?.comprometido === 0, 'reserva em trabalho fechado/legado não pesa (0 h)')
+ok(rv.capacidade === r.capacidade && rv.comprometido === r.comprometido && rv.livre === r.livre && rv.semDono === r.semDono && rv.linhas.length === r.linhas.length, 'vaga provisória NÃO altera capacidade/comprometido/livre/sem-dono nem as linhas da equipe atual')
+
 // tela: Equipe usa o componente; o componente não lê custo; toda chave de "?" existe numa migration
 const comp = readFileSync('src/components/pm/CargaEquipe.tsx', 'utf8')
 const pagina = readFileSync('src/app/dashboard/pm/equipe/page.tsx', 'utf8')
