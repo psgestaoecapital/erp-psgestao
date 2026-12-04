@@ -349,8 +349,11 @@ GRANT EXECUTE ON FUNCTION public.fn_plano_contas_definir_grupo(uuid, uuid, text)
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 4) Registro da tela em system_screens (entrega só conta se o usuário enxerga a tela).
 -- ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-INSERT INTO public.system_screens (rota, area, titulo, descricao_funcional, modulo, estado_real, rpcs_chamadas)
+-- conserto-main (code-desenvolvedor-3 · #6508): system_screens.id é text SEM default (chave semântica);
+-- a versão original omitia o id e o deploy-migrations abortava (null em "id", SQLSTATE 23502). Preenche o id.
+INSERT INTO public.system_screens (id, rota, area, titulo, descricao_funcional, modulo, estado_real, rpcs_chamadas)
 VALUES (
+  'ge_classificar_pendencias',
   '/dashboard/gestao-empresarial/classificar-pendencias',
   'gestao_empresarial',
   'Classificar pendências',
