@@ -48,6 +48,25 @@ type LinhaFuncao = {
   custo_hora: number | null // custo/hora médio ponderado pelas horas confirmadas (null quando sem permissão de folha)
 }
 type Visao = 'pessoa' | 'funcao' | 'etapa'
+// Visão por ETAPA do fluxo: tempo real de permanência dos jobs em cada situação, medido pela mudança de
+// situação (fn_pm_tempo_etapa_pessoa) — não pelo apontamento, que só tem a etapa genérica "job". Para quem
+// pode ver folha, o custo da etapa = tempo de cada pessoa na etapa × custo/hora real dela (sem custo → "—").
+type TempoEtapaLinha = { pessoa_id: string; status: string; total_horas: number | string }
+type EtapaAgg = { status: string; horas: number; pct: number | null; custo: number | null }
+// Situações do fluxo do job → rótulo em linguagem do usuário (situação desconhecida cai no formatador padrão).
+const ETAPA_ROTULO: Record<string, string> = {
+  aguardando: 'Aguardando',
+  em_producao: 'Em produção',
+  em_aprovacao: 'Em aprovação',
+  concluida: 'Concluída',
+  cancelada: 'Cancelada',
+  pausada: 'Pausada',
+}
+const rotuloEtapa = (s: string) => ETAPA_ROTULO[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Sem situação')
+
+// Tendência: índice de produtividade (entregas/hora) da equipe, semana a semana, nas últimas 8 semanas
+// (segunda a domingo). Mesma RPC (fn_pm_produtividade_pessoa) numa janela por semana — só leitura, só o agregado.
+type Semana = { ini: string; rot: string; horas: number; entregas: number; eph: number | null }
 
 // Presets de período (como no restante do P&M): sem <select> para não exigir "?" de formulário — são botões.
 type Preset = { k: string; rot: string; dias: number | 'mes' }
@@ -74,8 +93,9 @@ const num = (n: number | null | undefined, casas = 0) =>
   n === null || n === undefined ? '—' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: casas })
 
 // f45e761d (tela 134): mapa de alavancas por etapa — onde a hora ainda é manual e qual recurso de IA a reduz.
-// A economia por etapa (horas e R$/mês) depende de apontamento POR ETAPA; hoje o apontamento é por job
-// (agency_timesheet.etapa_tipo só tem 'job'), então a economia fica em estado honesto até existir essa quebra.
+// As HORAS e o CUSTO por etapa são medidos na leitura "Por etapa" (botão de visão) pelo tempo de permanência
+// dos jobs em cada situação (fn_pm_tempo_etapa_pessoa), não pelo apontamento (que só tem a etapa genérica "job").
+// Os cards abaixo são o mapa qualitativo: a hora manual de cada etapa e o recurso de IA que a reduz.
 const ALAVANCAS: { etapa: string; manual: string; ia: string }[] = [
   { etapa: 'Briefing', manual: 'Coletar e organizar o pedido do cliente e o resumo da reunião.', ia: 'Roteiro de briefing e resumo automático da conversa.' },
   { etapa: 'Planejamento', manual: 'Montar o calendário e dividir as tarefas do mês.', ia: 'Sugestão de cronograma e do melhor horário por rede.' },
@@ -92,11 +112,15 @@ export default function Produtividade5xPage() {
   const [preset, setPreset] = useState<Preset>(PRESETS[2]) // 90 dias
   const [visao, setVisao] = useState<Visao>('pessoa')
   const [linhas, setLinhas] = useState<Linha[]>([])
+  const [tempoEtapa, setTempoEtapa] = useState<TempoEtapaLinha[]>([])
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
+  // Tendência das últimas 8 semanas (independe do preset — é sempre "as últimas 8 semanas").
+  const [tendencia, setTendencia] = useState<Semana[]>([])
+  const [tendCarregando, setTendCarregando] = useState(true)
 
   useEffect(() => {
     if (!empresa) { setCarregando(false); return }
@@ -110,12 +134,14 @@ export default function Produtividade5xPage() {
     const baseDesde = bDe.toISOString().slice(0, 10)
     const baseAte = bAte.toISOString().slice(0, 10)
     void (async () => {
-      const [pes, cus, base] = await Promise.all([
+      const [pes, cus, base, eta] = await Promise.all([
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
         supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // linha de base: mesma RPC na janela anterior (só precisamos do agregado entregas/horas).
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: baseDesde, p_ate: baseAte }),
+        // tempo por etapa do fluxo: permanência dos jobs em cada situação (pela mudança de situação), não pelo apontamento.
+        supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: `${desde}T00:00:00Z`, p_ate: `${ate}T23:59:59Z` }),
       ])
       if (!vivo) return
       if (pes.error) {
@@ -131,6 +157,11 @@ export default function Produtividade5xPage() {
         .sort((a, b) => (b.entregas_concluidas - a.entregas_concluidas) || (Number(b.horas_confirmadas) - Number(a.horas_confirmadas)))
       setLinhas(fundidas)
       setPodeVerCusto(temCusto)
+      // fn_pm_tempo_etapa_pessoa devolve { ok, linhas: [{ pessoa_id, status, total_horas, ... }] }.
+      const etapaLinhas = (!eta.error && eta.data && Array.isArray((eta.data as { linhas?: unknown }).linhas)
+        ? (eta.data as { linhas: TempoEtapaLinha[] }).linhas
+        : []) as TempoEtapaLinha[]
+      setTempoEtapa(etapaLinhas)
       if (!base.error) {
         const bp = (base.data ?? []) as Pessoa[]
         const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
@@ -143,6 +174,41 @@ export default function Produtividade5xPage() {
     })()
     return () => { vivo = false }
   }, [empresa, preset])
+
+  // Tendência das últimas 8 semanas (segunda a domingo) do índice entregas/hora da equipe. É sempre "as últimas 8
+  // semanas", por isso depende só da empresa. Uma chamada por semana à MESMA RPC (só leitura, só o agregado).
+  useEffect(() => {
+    if (!empresa) { setTendCarregando(false); return }
+    let vivo = true
+    setTendCarregando(true)
+    const hoje = new Date()
+    const dow = (hoje.getUTCDay() + 6) % 7 // 0 = segunda-feira
+    const segAtual = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - dow))
+    const janelas: { ini: string; fim: string; rot: string }[] = []
+    for (let i = 7; i >= 0; i--) {
+      const ini = new Date(segAtual); ini.setUTCDate(ini.getUTCDate() - i * 7)
+      const fim = new Date(ini); fim.setUTCDate(fim.getUTCDate() + 6)
+      const dd = String(ini.getUTCDate()).padStart(2, '0')
+      const mm = String(ini.getUTCMonth() + 1).padStart(2, '0')
+      janelas.push({ ini: ini.toISOString().slice(0, 10), fim: fim.toISOString().slice(0, 10), rot: `${dd}/${mm}` })
+    }
+    void (async () => {
+      const res = await Promise.all(janelas.map((j) =>
+        supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: j.ini, p_ate: j.fim }),
+      ))
+      if (!vivo) return
+      const sem: Semana[] = janelas.map((j, idx) => {
+        const r = res[idx]
+        const ps = (!r.error ? (r.data ?? []) : []) as Pessoa[]
+        const entregas = ps.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
+        const horas = ps.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
+        return { ini: j.ini, rot: j.rot, horas, entregas, eph: horas > 0 ? entregas / horas : null }
+      })
+      setTendencia(sem)
+      setTendCarregando(false)
+    })()
+    return () => { vivo = false }
+  }, [empresa])
 
   const kpis = useMemo<KpiBloco[]>(() => {
     const entregas = linhas.reduce((s: number, l: Linha) => s + (l.entregas_concluidas || 0), 0)
@@ -208,6 +274,31 @@ export default function Produtividade5xPage() {
       .sort((a, b) => (b.entregas - a.entregas) || (b.horas - a.horas))
   }, [linhas, podeVerCusto])
 
+  // Agregação por ETAPA (situação do fluxo): horas de permanência somadas, % do tempo e custo real da etapa.
+  // Custo = Σ (horas da pessoa na etapa × custo/hora real dela). Usa o custo/hora já carregado por pessoa; quando
+  // nenhuma pessoa da etapa tem custo liberado, o custo da etapa fica "—" (sem inventar número — RD-38).
+  const etapas = useMemo<EtapaAgg[]>(() => {
+    const mapaCusto = new Map(linhas.map((l) => [l.user_id, l.custo_hora]))
+    const agg = new Map<string, { horas: number; custo: number; temCusto: boolean }>()
+    for (const r of tempoEtapa) {
+      const g = agg.get(r.status) ?? { horas: 0, custo: 0, temCusto: false }
+      const h = Number(r.total_horas || 0)
+      g.horas += h
+      const ch = mapaCusto.get(r.pessoa_id)
+      if (podeVerCusto && ch !== null && ch !== undefined) { g.custo += Number(ch) * h; g.temCusto = true }
+      agg.set(r.status, g)
+    }
+    const totalHoras = [...agg.values()].reduce((s, g) => s + g.horas, 0)
+    return [...agg.entries()]
+      .map(([status, g]): EtapaAgg => ({
+        status,
+        horas: g.horas,
+        pct: totalHoras > 0 ? (g.horas / totalHoras) * 100 : null,
+        custo: podeVerCusto && g.temCusto ? g.custo : null,
+      }))
+      .sort((a, b) => b.horas - a.horas)
+  }, [tempoEtapa, linhas, podeVerCusto])
+
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="o Painel 5×" />
 
   return (
@@ -251,16 +342,96 @@ export default function Produtividade5xPage() {
           Cada pessoa vê só os próprios números; o gestor vê todos. O custo da hora aparece apenas para quem tem permissão de ver a folha.
         </p>
 
+        {/* Tendência das últimas 8 semanas do índice de produtividade (entregas/hora). RD-38: as horas de cada
+            semana vêm da MESMA RPC (fn_pm_produtividade_pessoa) numa janela semanal; o índice é entregas ÷ horas
+            da equipe na semana. O período (botões acima) não muda esta leitura — é sempre as últimas 8 semanas. */}
+        <section aria-label="Tendência das últimas 8 semanas"
+          style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              Tendência de 8 semanas
+              <AjudaCampo chave="pm.prod5x.entregas_hora" rota={ROTA} testid="tend-pm.prod5x.entregas_hora" />
+            </h2>
+            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>índice entregas/hora por semana (segunda a domingo)</span>
+          </div>
+          {tendCarregando ? (
+            <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>Carregando…</div>
+          ) : (() => {
+            const maxEph = Math.max(0, ...tendencia.map((s) => s.eph ?? 0))
+            const temIndice = maxEph > 0
+            return (
+              <>
+                <div role="img" aria-label="Índice de produtividade por semana"
+                  style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, tendencia.length)}, 1fr)`, gap: 'var(--ps-space-2, 8px)', alignItems: 'end', minHeight: 128 }}>
+                  {tendencia.map((s) => {
+                    const alt = temIndice && s.eph ? Math.max(4, Math.round((s.eph / maxEph) * 96)) : 3
+                    return (
+                      <div key={s.ini} style={{ display: 'grid', gap: 4, justifyItems: 'center', alignContent: 'end' }}>
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTO, fontVariantNumeric: 'tabular-nums' }}>{s.eph === null ? '—' : num(s.eph, 3)}</span>
+                        <div title={`${s.rot}: ${s.eph === null ? '0' : num(s.eph, 3)} entregas/hora · ${num(s.horas, 1)}h`}
+                          style={{ width: '100%', maxWidth: 34, height: alt, background: 'var(--ps-destaque)', borderRadius: 6 }} />
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontVariantNumeric: 'tabular-nums' }}>{s.rot}</span>
+                        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontVariantNumeric: 'tabular-nums' }}>{num(s.horas, 1)}h</span>
+                      </div>
+                    )
+                  })}
+                </div>
+                <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+                  {temIndice
+                    ? 'Cada coluna é uma semana (segunda a domingo): em cima o índice entregas/hora, embaixo as horas confirmadas da equipe. A meta do CEO é multiplicar esse índice por 5× sobre a linha de base.'
+                    : 'As horas aparecem semana a semana; o índice (entregas/hora) sobe quando as entregas forem marcadas como concluídas no período.'}
+                </p>
+              </>
+            )
+          })()}
+        </section>
+
         {erro ? (
           <ErroAmigavel descricao={erro} />
         ) : visao === 'etapa' ? (
-          // Por etapa: estado honesto. Hoje as horas são apontadas na etapa genérica "job" (sem quebra por etapa de
-          // produção), então ainda não há etapas distintas para comparar peças por hora. A visão preenche sozinha
-          // quando o apontamento passar a registrar a etapa de cada lançamento. Nada de número inventado (RD-38).
-          <EstadoVazio
-            titulo="A produtividade por etapa ainda não pode ser medida"
-            descricao={'Para comparar peças por hora em cada etapa (briefing, criação, revisão, entrega), o apontamento de horas precisa registrar a etapa de produção de cada lançamento. Hoje as horas estão lançadas na etapa genérica do job, sem essa quebra — então não há etapas distintas para comparar. Assim que o apontamento por etapa estiver ativo, cada etapa mostrará peças por hora e a linha de base, como nas visões por pessoa e por função.'}
-          />
+          // Por etapa (situação do fluxo): tempo real de permanência dos jobs em cada etapa, medido pela mudança de
+          // situação (fn_pm_tempo_etapa_pessoa). Sem dado no período → estado honesto (nada inventado — RD-38).
+          !carregando && etapas.length === 0 ? (
+            <EstadoVazio
+              titulo="Ainda não há tempo por etapa para medir"
+              descricao="O tempo por etapa vem da mudança de situação dos trabalhos (aguardando, em produção, em aprovação, concluída) no período escolhido. Quando os trabalhos passarem pelas situações, cada etapa mostra as horas que consumiu, a fatia do tempo e, para quem vê folha, o custo real da etapa."
+            />
+          ) : (
+            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
+                <thead>
+                  <tr>
+                    {([
+                      { rot: 'Etapa' },
+                      { rot: 'Horas na etapa', chave: 'pm.prod5x.etapa_horas', testid: 'etapa-pm.prod5x.etapa_horas' },
+                      { rot: '% do tempo', chave: 'pm.prod5x.etapa_pct', testid: 'etapa-pm.prod5x.etapa_pct' },
+                      ...(podeVerCusto ? [{ rot: 'Custo na etapa', chave: 'pm.prod5x.etapa_custo', testid: 'etapa-pm.prod5x.etapa_custo' }] : []),
+                    ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
+                      <th key={c.rot} style={{
+                        textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
+                        fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap', position: 'sticky', top: 0, background: SUPERF,
+                      }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                          {c.rot}
+                          {c.chave ? <AjudaCampo chave={c.chave} rota={ROTA} testid={c.testid} /> : null}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {etapas.map((e) => (
+                    <tr key={e.status}>
+                      <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, fontWeight: 600 }}>{rotuloEtapa(e.status)}</td>
+                      <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(e.horas, 1)}</td>
+                      <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.pct === null ? '—' : `${num(e.pct, 1)}%`}</td>
+                      {podeVerCusto && <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.custo === null ? '—' : fmtR(Number(e.custo))}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : !carregando && linhas.length === 0 ? (
           <EstadoVazio
             titulo="Ainda não há produtividade para medir"
@@ -381,9 +552,9 @@ export default function Produtividade5xPage() {
             ))}
           </div>
           <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
-            A economia em horas e R$ por etapa aparece aqui quando o apontamento de horas registrar a etapa de cada
-            lançamento. Hoje as horas estão lançadas na etapa genérica do job, sem essa quebra — então o número por etapa
-            ainda não pode ser medido (nada é estimado sem base).
+            As horas e o custo por etapa estão na leitura <strong>Por etapa</strong> (botão de visão acima), medidos pelo
+            tempo de permanência dos trabalhos em cada situação do fluxo. Os cards aqui são o mapa qualitativo: a hora
+            manual de cada etapa e o recurso de IA que a reduz. A economia real depende de quanto dessa hora a IA tira.
           </p>
         </section>
       </div>
