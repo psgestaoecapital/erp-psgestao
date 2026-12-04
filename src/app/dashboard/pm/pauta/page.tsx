@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2 } from "lucide-react";
+import { Filter, Printer, Download, Trash2, RotateCcw, Play, Paperclip, Link2, MessageCircle, Star, X, Undo2, Sparkles, ListChecks, Copy, Users, Plus, AlertTriangle, Maximize2, Minimize2, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
@@ -30,6 +30,10 @@ import {
   agrupar, atalhosVisiveis, contarFiltros, descreverFiltros, limparFiltros, linkVisao, prazoAprovacao, seloEscopo, textoAguardando, textoAtraso, visaoDaUrl,
   AGRUPAMENTOS, PRIORIDADES, POR_PAGINA, SEM_ATENDIMENTO, type Agrupar, type Atalho, type FiltrosPauta, type ItemPauta,
 } from "@/lib/pm/pauta";
+// req 4b99c6da · vocabulário único: a situação exibida (lida) do job sai da fonte canônica da P&M
+// (statusPm/StatusBadgePm), o mesmo vocabulário de Jobs, Briefings, Propostas e Aprovações.
+import { statusPm } from "@/lib/pmStatus";
+import { StatusBadgePm } from "@/components/pm/StatusBadgePm";
 
 type Opcao = { valor: string; rotulo: string };
 type Nome = { id: string; nome: string; cliente_id?: string | null; grupo_id?: string | null };
@@ -235,6 +239,18 @@ export default function PautaPage() {
     } else if (pag === 1) setPrazos({});
   }, [empresa, filtrosAtivos, aba, agrup]);
   useEffect(() => { if (prefCarregada) { setSel(new Set()); void carregar(1); } }, [carregar, prefCarregada]);
+  // F5 (Eng. Chefe 02/12): o filtro guardado da última visita (ex.: aba Publicada + Sem atendimento) podia esconder
+  // TODOS os jobs e a Pauta parecia vazia. Restaura o filtro salvo só quando ele traz resultado; se não trouxer e a
+  // empresa TEM jobs, cai para "Todas" nesta visita (sem apagar a preferência — basta filtrar de novo) e avisa.
+  const quedaPref = useRef(false);
+  useEffect(() => { quedaPref.current = false; }, [empresa]);
+  useEffect(() => {
+    if (!prefCarregada || carregando || quedaPref.current) return;
+    if (!daPreferencia || contagemJob !== "tem" || (lista?.total ?? 0) > 0) return;
+    quedaPref.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- queda derivada: filtro salvo sem resultado volta a "Todas"
+    setFiltros({}); setRascunho({}); setAba("todas"); setDaPreferencia(false); setAviso({ texto: "Seu filtro salvo não tem nenhum job agora — mostrando todos. É só filtrar de novo quando quiser." });
+  }, [prefCarregada, carregando, daPreferencia, contagemJob, lista]);
   // o alerta de contratado é do job aberto: abrir, fechar ou trocar de job limpa o aviso (RD-98, sem estado velho).
   useEffect(() => { setAvisoContratado(null); }, [aberto?.id]);
   // #12648 (detalhe da #7123): Esc fecha o job aberto (antes só o X fechava).
@@ -363,15 +379,15 @@ export default function PautaPage() {
       todos.push(...itens);
       if (itens.length < 500) break;
     }
-    const nomeSit = new Map(situacoes.map((s) => [s.valor, s.rotulo]));
     const cols: Coluna<ItemPauta>[] = [
       { header: "Código", get: (r) => r.codigo }, { header: "Título", get: (r) => r.titulo ?? "", peso: 3 },
       { header: "Cliente", get: (r) => r.cliente ?? "" }, { header: "Responsável", get: (r) => r.responsavel ?? "" },
-      { header: "Situação", get: (r) => nomeSit.get(r.status) ?? r.status }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
+      // req 4b99c6da: a exportação mostra a situação no vocabulário canônico (mesmo rótulo de toda a P&M).
+      { header: "Situação", get: (r) => statusPm(r.status).rotulo }, { header: "Prazo", get: (r) => r.data_prazo, tipo: "data" },
       { header: "Tipo de peça", get: (r) => r.servico ?? "" }, { header: "Escopo", get: (r) => seloEscopo(r) ?? "" },
       ...(lista.pode_ver_margem ? [{ header: "Valor", get: (r: ItemPauta) => r.valor_job, tipo: "moeda" as const }, { header: "Margem", get: (r: ItemPauta) => r.margem, tipo: "moeda" as const }] : []),
     ];
-    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${nomeSit.get(aba) ?? aba}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
+    await exportarExcel({ titulo: "Pauta de Jobs", empresa: selInfo.nome, filtros: `${contarFiltros(filtros)} filtro(s)${aba !== "todas" ? ` · aba ${statusPm(aba).rotulo}` : ""}`, emitidoEmISO: new Date().toISOString() }, cols, todos);
   }
 
   if (!empresa) return <EmpresaNaoResolvida carregando={carregandoEmpresa} temEmpresa={companies.length > 0} tela="a Pauta" />;
@@ -406,6 +422,7 @@ export default function PautaPage() {
           </select>
           <AjudaCampo chave="pm.pauta.visao" />
           <span className="inline-flex items-center"><Link href="/dashboard/producao?novo=job" className="inline-flex items-center gap-1.5 rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-superficie)] hover:opacity-90" data-testid="pauta-novo-job"><Plus size={14} /> Novo job</Link><AjudaCampo chave="pm.pauta.novo_job" /></span>
+          <span className="inline-flex items-center"><Link href="/dashboard/pm/importar-sistema-anterior" className={btn} data-testid="pauta-importar"><Upload size={14} /> Importar pauta</Link><AjudaCampo chave="pm.pauta.importar" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => { setRascunho(filtros); setPainel(true); }} data-testid="pauta-abrir-filtro"><Filter size={14} /> Filtro{nFiltros ? ` (${nFiltros})` : ""}</button><AjudaCampo chave="pm.pauta.abrir_filtro" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => window.print()} data-testid="pauta-imprimir"><Printer size={14} /> Imprimir</button><AjudaCampo chave="pm.pauta.imprimir" /></span>
           <span className="inline-flex items-center"><button className={btn} onClick={() => void exportar()} data-testid="pauta-exportar"><Download size={14} /> Planilha</button><AjudaCampo chave="pm.pauta.exportar" /></span>
@@ -731,7 +748,8 @@ export default function PautaPage() {
                   <span className={aberto.atrasado ? "text-[color:var(--ps-vermelho)]" : ""}>Prazo {aberto.data_prazo?.slice(0, 10).split("-").reverse().join("/") ?? "—"} {textoAtraso(aberto.dias_atraso)}</span>
                   <span>{aberto.responsavel ?? "sem responsável"}</span>
                   <span data-testid="pauta-job-atendimento">Atendimento: {aberto.atendimento ?? "—"}</span>
-                  <span>{situacoes.find((s) => s.valor === aberto.status)?.rotulo ?? aberto.status}</span>
+                  {/* req 4b99c6da: a situação do job no cabeçalho usa o selo canônico da P&M */}
+                  <StatusBadgePm status={aberto.status} testId="pauta-job-situacao" />
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">
@@ -768,6 +786,9 @@ export default function PautaPage() {
             )}
             <JobFluxo key={aberto.id} jobId={aberto.id} motivos={motivos} situacoes={situacoes}
               onSituacao={async (id, status) => {
+                // F10 (Eng. Chefe 02/12): o cabeçalho do modal lê `aberto.status`; sem isto ele seguia
+                // "Não iniciada" depois de "Começar produção" (o banco já estava em_producao). Espelha a nova situação.
+                setAberto((a) => (a && a.id === id ? { ...a, status } : a));
                 if (!userId) return;
                 const a = await lerCronometroAberto(userId);
                 const sug = sugestaoCronometro(status, id, a?.job_id ?? null);
