@@ -40,6 +40,13 @@ type AutoDia = { total: number; linhas: AutoLinha[] }
 // apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
 type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
 type Fechamento = { jobs: FechJob[]; total_sugerida: number }
+// Tempo por etapa (fatia D · requisito dfccf434): o tempo de calendário de cada etapa é medido SOZINHO pela mudança de
+// situação do job (quando entrou e saiu de cada etapa), via fn_pm_tempo_etapa_pessoa (lê agency_job_status_hist).
+// LGPD: a RPC já limita o não-admin a si mesmo (auth.uid()); o gestor vê a equipe. Só leitura.
+const ETAPA_ROTULO: Record<string, string> = { aguardando: 'Aguardando', em_producao: 'Em produção', em_aprovacao: 'Em aprovação', concluida: 'Concluída' }
+const etapaLabel = (s?: string | null) => ETAPA_ROTULO[s ?? ''] ?? (s ?? '—')
+type EtapaTempoRow = { status: string | null; total_horas: number | null; n_jobs: number | null }
+type EtapaAgg = { status: string; horas: number }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -67,6 +74,7 @@ export default function ApontamentoHorasPage() {
   const [ocultarRuido, setOcultarRuido] = useState(true)
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
+  const [tempoEtapa, setTempoEtapa] = useState<EtapaAgg[] | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -113,6 +121,19 @@ export default function ApontamentoHorasPage() {
     const { data: fech } = await supabase.rpc('fn_pm_dia_fechamento', { p_company_id: empresa, p_user_id: null, p_data: null })
     const f = fech as { jobs?: FechJob[]; total_sugerida?: number } | null
     setFechamento(f ? { jobs: (f.jobs ?? []).map((j) => ({ ...j, horas_sugerida: Number(j.horas_sugerida ?? 0), ja_lancado: !!j.ja_lancado })), total_sugerida: Number(f.total_sugerida ?? 0) } : null)
+    // Tempo por etapa (requisito dfccf434): últimos 30 dias, medido sozinho pela mudança de situação do job.
+    // fn_pm_tempo_etapa_pessoa já aplica a guarda de empresa e a regra LGPD (não-admin só a si). Agrupa por etapa,
+    // somando as horas de calendário de cada status — sem ninguém digitar.
+    const deEtapa = new Date(); deEtapa.setDate(deEtapa.getDate() - 30)
+    const { data: te } = await supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: deEtapa.toISOString(), p_ate: new Date().toISOString(), p_user_id: null })
+    const ter = te as { linhas?: EtapaTempoRow[] } | null
+    const aggEtapa = new Map<string, number>()
+    for (const r of (ter?.linhas ?? [])) {
+      const k = r.status ?? '—'
+      aggEtapa.set(k, (aggEtapa.get(k) ?? 0) + Number(r.total_horas ?? 0))
+    }
+    const etapas = Array.from(aggEtapa.entries()).map(([status, horas]) => ({ status, horas })).filter((e) => e.horas > 0).sort((a, b) => b.horas - a.horas)
+    setTempoEtapa(etapas)
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -421,6 +442,34 @@ export default function ApontamentoHorasPage() {
             </div>
           </section>
         )}
+        {/* Tempo por etapa (requisito dfccf434): o calendário de cada etapa é medido sozinho pela mudança de situação do
+            job — sem ninguém digitar. Mostra as horas de calendário por etapa nos últimos 30 dias. */}
+        {!loading && tempoEtapa && tempoEtapa.length > 0 && (() => {
+          const totalEtapa = tempoEtapa.reduce((s, e) => s + e.horas, 0)
+          return (
+          <section data-testid="apont-tempo-etapa" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo por etapa (automático · 30 dias)</span>
+              <AjudaCampo chave="pm.apontamento.tempo_etapa" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>Medido sozinho pela mudança de situação do job — quando entrou e saiu de cada etapa. Você vê o seu; o gestor vê a equipe.</div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {tempoEtapa.map((e) => (
+                <div key={e.status} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                  <span style={{ color: ESTRUT, flexShrink: 0, minWidth: 110 }}>{etapaLabel(e.status)}</span>
+                  <span aria-hidden style={{ flex: 1, height: 8, borderRadius: 999, background: BORDA, overflow: 'hidden' }}>
+                    <span style={{ display: 'block', width: `${totalEtapa > 0 ? Math.min(100, (e.horas / totalEtapa) * 100) : 0}%`, height: '100%', background: DOURADO }} />
+                  </span>
+                  <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    <b>{e.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h</b>
+                    <span style={{ color: TEXTM, marginLeft: 8, width: 42, display: 'inline-block', textAlign: 'right' }}>{totalEtapa > 0 ? ((e.horas / totalEtapa) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '0'}%</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+          )
+        })()}
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
