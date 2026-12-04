@@ -99,6 +99,12 @@ function Inner() {
   const [comissaoValor, setComissaoValor] = useState('')
   const [comissaoBusy, setComissaoBusy] = useState(false)
   const [comissaoErro, setComissaoErro] = useState<string | null>(null)
+  // Revenda · cancelamento de NFS-e NA PRÓPRIA REVENDA (antes só no GE). Reusa /api/fiscal/nfse/cancelar
+  // (mesma rota/serviço do GE) — nada de lógica fiscal nova aqui. Nota a cancelar + justificativa (mín. 15).
+  const [cancelNota, setCancelNota] = useState<NotaServico | null>(null)
+  const [cancelJust, setCancelJust] = useState('')
+  const [cancelBusy, setCancelBusy] = useState(false)
+  const [cancelErro, setCancelErro] = useState<string | null>(null)
   // #bug ambiente NFS-e · o modal usa o ambiente da NFS-e (config.ambiente), via carregarProducaoDisponivel.
   // Sem isto o modal caía no default 'homologacao' (banner "Homologação") enquanto a emissão vai pelo config.ambiente
   // (producao) — banner mentiroso sobre nota REAL. carregarProducaoDisponivel lê o campo da NFS-e, nunca ambiente_nfe.
@@ -184,6 +190,30 @@ function Inner() {
     } catch (e) {
       setErro('Erro ao acompanhar a NFS-e: ' + (e as Error).message)
     } finally { setNfseBusy(null) }
+  }
+  // Revenda · cancelar a NFS-e aqui mesmo (comissão 10.05 e intermediação 10.02), sem ir para o GE. Chama a MESMA
+  // rota que o GE usa (/api/fiscal/nfse/cancelar): valida status autorizada, justificativa (mín. 15), cancela no
+  // Focus e grava atômico (fn_nfse_cancelar). Aqui só coletamos a justificativa e recarregamos.
+  async function cancelarNfseRevenda() {
+    if (!cancelNota) return
+    const just = cancelJust.trim()
+    if (just.length < 15) { setCancelErro('A justificativa precisa de no mínimo 15 caracteres.'); return }
+    setCancelBusy(true); setCancelErro(null)
+    try {
+      const res = await authFetch('/api/fiscal/nfse/cancelar', { method: 'POST', body: JSON.stringify({ notaId: cancelNota.id, justificativa: just }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j?.ok === false) {
+        setCancelErro(res.status === 403 ? 'Você não tem permissão para cancelar notas desta empresa.' : (j?.mensagem ?? j?.message ?? 'Não foi possível cancelar a NFS-e.'))
+        return
+      }
+      const num = cancelNota.numero
+      setCancelNota(null); setCancelJust('')
+      setMsg(`NFS-e${num ? ` nº ${num}` : ''} cancelada.`); void carregar()
+    } catch (e) {
+      setCancelErro(e instanceof Error ? e.message : 'Falha de rede ao cancelar.')
+    } finally {
+      setCancelBusy(false)
+    }
   }
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
@@ -659,6 +689,9 @@ function Inner() {
                       <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
                         {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                       </button>
+                      {st === 'autorizada' && (
+                        <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                      )}
                     </span>
                   </div>
                   {/* #7595 · RD-04: recusa mostra o MOTIVO real da prefeitura (ex.: E0207 CPF do tomador não encontrado),
@@ -707,6 +740,9 @@ function Inner() {
                   <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
                     {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                   </button>
+                  {st === 'autorizada' && (
+                    <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                  )}
                 </span>
               </div>
             )
@@ -810,6 +846,33 @@ function Inner() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setComissaoAberta(false)} disabled={comissaoBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: comissaoBusy ? 'wait' : 'pointer' }}>Cancelar</button>
               <button onClick={() => void emitirComissao()} disabled={comissaoBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: comissaoBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: comissaoBusy ? 'wait' : 'pointer' }}>{comissaoBusy ? 'Emitindo…' : 'Emitir NFS-e de comissão'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {/* Revenda · cancelar NFS-e aqui mesmo (comissão/intermediação), sem ir ao GE. Justificativa (mín. 15) → a MESMA
+          rota do GE (/api/fiscal/nfse/cancelar) cancela no Focus e grava atômico. RD-98 (incluir/editar/EXCLUIR). */}
+      {cancelNota && (
+        <Modal titulo={`Cancelar NFS-e${cancelNota.numero ? ` nº ${cancelNota.numero}` : ''}`} onClose={() => { if (!cancelBusy) setCancelNota(null) }} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div style={{ color: C.espM, lineHeight: 1.5 }}>
+              O cancelamento depende do prazo da prefeitura. Se o prazo já venceu, ela pode recusar — o motivo aparece aqui.
+              Isso é definitivo para esta nota{cancelNota.valor_servicos != null ? <> ({brl(cancelNota.valor_servicos)})</> : null}.
+            </div>
+            <label style={{ display: 'grid', gap: 4 }}>
+              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+                Justificativa (mínimo 15 caracteres)
+                <AjudaCampo chave="revenda.veiculo.nfse_cancelar_justificativa" rota="/dashboard/revenda/veiculo" />
+              </span>
+              <textarea value={cancelJust} onChange={(e) => { setCancelJust(e.target.value); if (cancelErro) setCancelErro(null) }} rows={3}
+                placeholder="Ex.: nota emitida em duplicidade para o mesmo serviço"
+                style={{ ...inp, width: '100%', resize: 'vertical' }} />
+              <span style={{ fontSize: 11, color: cancelJust.trim().length < 15 ? C.red : C.green }}>{cancelJust.trim().length}/15</span>
+            </label>
+            {cancelErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{cancelErro}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setCancelNota(null)} disabled={cancelBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: cancelBusy ? 'wait' : 'pointer' }}>Voltar</button>
+              <button onClick={() => void cancelarNfseRevenda()} disabled={cancelBusy || cancelJust.trim().length < 15} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: (cancelBusy || cancelJust.trim().length < 15) ? C.espL : C.red, color: C.white, fontWeight: 700, cursor: (cancelBusy || cancelJust.trim().length < 15) ? 'not-allowed' : 'pointer' }}>{cancelBusy ? 'Cancelando…' : 'Confirmar cancelamento'}</button>
             </div>
           </div>
         </Modal>
