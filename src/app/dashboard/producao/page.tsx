@@ -10,6 +10,7 @@ import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -956,10 +957,12 @@ function KanbanBoard({
   // coluna extra para esses status; ela NÃO é destino de arraste (fn_pm_job_mover_status
   // só aceita os 5 oficiais), mas o seletor do card deixa mover o job para um estágio válido.
   const ESTAGIO_VS = ESTAGIOS.map((e) => e.v)
-  const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
+  // req 4b99c6da · vocabulário único: a coluna extra (status fora dos 5 estágios do board, ex.: 'aguardando' ou
+  // legado) exibia o status CRU ('aguardando', 'enviada'…). Agora o rótulo sai do statusPm() — a MESMA fonte
+  // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
