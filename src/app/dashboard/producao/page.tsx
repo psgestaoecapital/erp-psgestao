@@ -9,6 +9,7 @@ import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -1521,12 +1522,14 @@ function JobsTabela({
               {filtrados.map((j) => {
                 const cli = clientes.find((c) => c.id === j.cliente_id)
                 const resp = responsaveis.find((u) => u.id === j.responsavel_id)
-                const cfg = estagioCfg(j.status)
                 return (
                   <tr key={j.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td><strong style={{ color: ESPRESSO }}>{j.titulo}</strong></Td>
                     <Td>{cli?.nome_fantasia || cli?.nome || '—'}</Td>
-                    <Td><span style={{ ...etapaChip, background: cfg.bg, color: cfg.fg }}>{cfg.l}</span></Td>
+                    {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
+                        (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
+                        O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
+                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>
