@@ -100,3 +100,8 @@ FROM public.agency_campanhas c
 JOIN public.companies co ON co.id = c.company_id AND co.is_demo = true
 WHERE c.id = 'b0cafe00-0000-4000-a000-000000000c18'::uuid
 ON CONFLICT (id) DO NOTHING;
+
+-- Guarda de segurança (check_fn_guards): a função é SECURITY DEFINER; fecha o acesso direto por anon
+-- e garante o EXECUTE só a authenticated (RLS/guarda interna já confere empresa e admin).
+REVOKE ALL ON FUNCTION public.fn_agency_campanhas_rollup(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_agency_campanhas_rollup(uuid) TO authenticated;
