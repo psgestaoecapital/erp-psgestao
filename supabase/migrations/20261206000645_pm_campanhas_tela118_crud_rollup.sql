@@ -271,12 +271,18 @@ ON CONFLICT (chave) DO UPDATE SET
   exemplo = EXCLUDED.exemplo, erro_comum = EXCLUDED.erro_comum, ordem = EXCLUDED.ordem, status = EXCLUDED.status;
 
 -- 6) Menu (module_catalog) + registro de tela (system_screens) ----------------------------------------
-INSERT INTO public.module_catalog (nome, grupo, subgrupo, icone, rota, ordem, ativo, descricao, vertical_specific, is_shared)
-VALUES ('Campanhas', 'pm', 'pm_comercial', 'Megaphone', '/dashboard/pm/campanhas', 22, true,
-        'Agrupa jobs em campanhas e mostra custo e resultado de cada uma.', ARRAY['pm']::text[], true)
-ON CONFLICT (rota) DO UPDATE SET
-  nome = EXCLUDED.nome, grupo = EXCLUDED.grupo, subgrupo = EXCLUDED.subgrupo,
-  icone = EXCLUDED.icone, ativo = EXCLUDED.ativo, descricao = EXCLUDED.descricao;
+-- conserto-main (gilberto-esteira): module_catalog NÃO tem UNIQUE em rota (só PK em id),
+-- então ON CONFLICT (rota) quebra o deploy (SQLSTATE 42P10). Padrão correto (igual às demais
+-- migrations de menu): id explícito + INSERT ... WHERE NOT EXISTS (id OU rota). Idempotente.
+INSERT INTO public.module_catalog
+  (id, nome, grupo, subgrupo, icone, rota, ordem, ativo, descricao, vertical_specific, is_shared)
+SELECT
+  'pm_campanhas', 'Campanhas', 'pm', 'pm_comercial', 'Megaphone', '/dashboard/pm/campanhas', 22, true,
+  'Agrupa jobs em campanhas e mostra custo e resultado de cada uma.', ARRAY['pm']::text[], true
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.module_catalog
+   WHERE id = 'pm_campanhas' OR rota = '/dashboard/pm/campanhas'
+);
 
 INSERT INTO public.system_screens (id, rota, area, titulo, estado_real, auditada_ok, rpcs_chamadas, views_consumidas)
 VALUES (gen_random_uuid(), '/dashboard/pm/campanhas', 'pm', 'P&M · Campanhas', 'pronto', false,
