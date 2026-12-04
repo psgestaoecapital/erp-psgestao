@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
 
     // Detecta o formato pelo cabeçalho. Recibo = documento empilhado (por bloco).
     if (pareceRecibo(rows)) return await lidarRecibo(rows, via, companyId, confirmar, aplicar, sess)
-    return await lidarEncargos(rows, via, companyId, confirmar, sess.userId)
+    return await lidarEncargos(rows, via, companyId, confirmar, sess)
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
@@ -218,7 +218,8 @@ async function lidarRecibo(rows: unknown[][], via: string, companyId: string, co
 }
 
 // ---- ENCARGOS DA EMPRESA -----------------------------------------------------------
-async function lidarEncargos(rows: unknown[][], via: string, companyId: string, confirmar: boolean, userId: string) {
+async function lidarEncargos(rows: unknown[][], via: string, companyId: string, confirmar: boolean, sess: { userId: string; sb: SupabaseClient }) {
+  const userId = sess.userId
   const parsed = parseFolhaDominio(rows)
   if (!parsed.competencia) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Li o conteúdo, mas não achei a competência (MM/YYYY) no topo da planilha.' }, { status: 422 })
   if (parsed.funcionarios.length === 0) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Achei a competência mas nenhum funcionário reconhecido (col 0 deve ser matrícula).' }, { status: 422 })
@@ -242,35 +243,34 @@ async function lidarEncargos(rows: unknown[][], via: string, companyId: string, 
     raw: f.raw, origem: 'planilha', criado_por: userId,
     custo_estimado: false, // custo REAL: substitui o estimado do Recibo
   }))
-  const { data: inserted, error: e1 } = await supabaseAdmin.from('folha_competencia')
-    .upsert(compRows, { onConflict: 'company_id,matricula,competencia' }).select('id, matricula')
+  const { error: e1 } = await supabaseAdmin.from('folha_competencia')
+    .upsert(compRows, { onConflict: 'company_id,matricula,competencia' })
   if (e1) return NextResponse.json({ ok: false, erro: `falha ao gravar folha: ${e1.message}` }, { status: 502 })
 
-  const idPorMatricula = new Map<number, string>()
-  for (const x of (inserted ?? []) as { id: string; matricula: number }[]) idPorMatricula.set(x.matricula, x.id)
-
   // verbas do Encargos: regrava só as 'planilha' (e as legadas sem origem); as do recibo ficam.
-  await supabaseAdmin.from('folha_verba').delete()
-    .eq('company_id', companyId).eq('competencia', parsed.competencia).or('origem.eq.planilha,origem.is.null')
-  const verbaRows = parsed.funcionarios.flatMap((f) => f.verbas.map((v) => ({
-    folha_competencia_id: idPorMatricula.get(f.matricula), company_id: companyId, matricula: f.matricula,
-    competencia: parsed.competencia, codigo_verba: v.codigo_verba, descricao: v.descricao, valor: v.valor, tipo: v.tipo, origem: 'planilha',
-  })).filter((x) => x.folha_competencia_id))
-  if (verbaRows.length > 0) {
-    const { error: e2 } = await supabaseAdmin.from('folha_verba').insert(verbaRows)
-    if (e2) return NextResponse.json({ ok: false, erro: `folha gravada, mas verbas falharam: ${e2.message}` }, { status: 502 })
-  }
+  // IDEMPOTENTE e SEM DELETE físico (RD-30): o DELETE cru era bloqueado pela trava de delete de folha e,
+  // como o erro não era conferido, o INSERT duplicava no reenvio. A RPC zera as antigas e atualiza/insere por
+  // (matrícula, código de verba), então reenviar o mesmo Encargos mantém a mesma contagem e o mesmo total.
+  const verbasPayload = parsed.funcionarios.flatMap((f) =>
+    f.verbas.map((v) => ({ matricula: f.matricula, codigo_verba: v.codigo_verba, descricao: v.descricao, valor: v.valor, tipo: v.tipo })),
+  )
+  const { data: regrav, error: e2 } = await sess.sb.rpc('fn_rh_folha_encargos_verbas_regravar', {
+    p_company_id: companyId, p_competencia: parsed.competencia, p_verbas: verbasPayload,
+  })
+  if (e2) return NextResponse.json({ ok: false, erro: `folha gravada, mas verbas falharam: ${e2.message}` }, { status: 502 })
+  // conta as verbas VIVAS (valor<>0) que a RPC deixou — não o tamanho do payload — para o log/retorno.
+  const nVerbas = (regrav as { verbas_vivas?: number } | null)?.verbas_vivas ?? verbasPayload.length
 
   try {
     await supabaseAdmin.from('erp_banco_sync_log').insert({
       company_id: companyId, banco_codigo: '000', provider: 'dominio_folha', tipo: 'folha_upload', status: 'ok',
-      qtd: compRows.length, mensagem: `folha ${parsed.competencia}: ${compRows.length} func · total ${parsed.total_geral} · ${verbaRows.length} verbas`,
+      qtd: compRows.length, mensagem: `folha ${parsed.competencia}: ${compRows.length} func · total ${parsed.total_geral} · ${nVerbas} verbas`,
       payload_resumo: { competencia: parsed.competencia, cnpj: parsed.cnpj },
     })
   } catch { /* log nao derruba */ }
 
   return NextResponse.json({
     ok: true, tipo: 'encargos', via, secoes: parsed.secoes, competencia: parsed.competencia,
-    funcionarios: compRows.length, verbas: verbaRows.length, total_geral: parsed.total_geral,
+    funcionarios: compRows.length, verbas: nVerbas, total_geral: parsed.total_geral,
   })
 }
