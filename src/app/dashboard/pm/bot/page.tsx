@@ -45,6 +45,18 @@ type PlanoMes = { clientes: number; jobs_sugeridos: number; mes_seguinte: { de: 
 // Relatório mensal ao cliente (fn_pm_portal_relatorio_mensal, já na main): contratado × entregue do mês corrente,
 // por contrato. O agente resume o progresso para você revisar e gerar o relatório. Leitura pura.
 type RelatorioMes = { clientes: number; entregue: number; contratado: number; pct: number }
+// Resumo da operação que alimenta o Assistente (tela 125 · req 660e89e8): leitura de fn_pm_assistente_contexto
+// (já na main). SECURITY DEFINER com guarda por empresa; a margem só vem para quem pode ver custo
+// (fn_pm_pode_ver_margem). Leitura pura; estado honesto no erro.
+type AssistenteCtx = {
+  ok?: boolean
+  jobs?: { total?: number; abertos?: number; atrasados?: number }
+  horas?: { estimadas?: number; realizadas?: number; timesheet?: number }
+  financeiro?: { visivel?: boolean; receita_prevista?: number; custo_apurado?: number; margem_valor?: number; margem_pct?: number | null }
+}
+const nFmt = (n: number | null | undefined) => (n ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 })
+const brl = (n: number | null | undefined) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const hFmt = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} h`
 type AgenteKey = 'plano' | 'cobranca' | 'relatorio' | 'apontamento'
 const MESES_ABREV = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 // Rótulo de mês sem construir Date (evita o deslize de fuso de "2027-01-01" para dez/2026).
@@ -231,6 +243,21 @@ export default function BotSlackPage() {
     setSinaisLoading(false)
   }, [empresa])
 
+  // Resumo da operação que alimenta o Assistente (tela 125 · req 660e89e8): leitura de fn_pm_assistente_contexto.
+  // Carrega à parte para que um erro aqui não derrube o resto da tela — estado honesto.
+  const [ctx, setCtx] = useState<AssistenteCtx | null>(null)
+  const [ctxLoading, setCtxLoading] = useState(true)
+  const [ctxErro, setCtxErro] = useState(false)
+
+  const carregarContexto = useCallback(async () => {
+    if (!empresa) { setCtx(null); setCtxLoading(false); return }
+    setCtxLoading(true); setCtxErro(false)
+    const r = await supabase.rpc('fn_pm_assistente_contexto', { p_company_id: empresa })
+    if (r.error || !(r.data as AssistenteCtx | null)?.ok) { setCtxErro(true); setCtx(null); setCtxLoading(false); return }
+    setCtx(r.data as AssistenteCtx)
+    setCtxLoading(false)
+  }, [empresa])
+
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return }
     const r = await supabase.rpc('fn_pm_bot_envio_listar', { p_company_id: empresa, p_limite: 20 })
@@ -257,6 +284,7 @@ export default function BotSlackPage() {
   useEffect(() => { void carregarPlano() }, [carregarPlano])
   useEffect(() => { void carregarRelatorio() }, [carregarRelatorio])
   useEffect(() => { void carregarSinais() }, [carregarSinais])
+  useEffect(() => { void carregarContexto() }, [carregarContexto])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
 
   const conectar = async () => {
@@ -352,24 +380,82 @@ export default function BotSlackPage() {
         <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Notificações da agência no seu canal do Slack.</span>
       </div>
 
-      {/* Assistente em linguagem natural (tela 125 · req 660e89e8): reaproveita o Consultor IA, que consulta os
-          dados da PRÓPRIA empresa e explica com números e links. Front-only: só um atalho para a rota real. */}
-      <div style={{ ...card, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-        <span aria-hidden style={{ display: 'inline-flex', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', color: DESTAQUE }}>
-          <Sparkles size={20} strokeWidth={1.75} />
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>Assistente em linguagem natural</div>
-          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
-            Pergunte sobre os jobs, a margem e as horas da sua agência: o Consultor IA consulta os dados desta
-            empresa e responde com números e links para onde conferir.
-          </p>
-          <div style={{ marginTop: 'var(--ps-space-3)' }}>
-            <Link href="/dashboard/consultor-ia" data-testid="bot-abrir-consultor-ia"
-              style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-              Abrir o Consultor IA <ArrowRight size={14} strokeWidth={2} aria-hidden />
-            </Link>
+      {/* Assistente em linguagem natural (tela 125 · req 660e89e8): o Consultor IA consulta os dados da PRÓPRIA
+          empresa e responde com números e links. Aqui mostramos o MESMO recorte que ele enxerga
+          (fn_pm_assistente_contexto, já na main) para você conferir de onde vêm os números antes de perguntar.
+          Leitura pura; a margem só aparece para quem pode ver custo; estado honesto no erro. */}
+      <div style={card}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+          <span aria-hidden style={{ display: 'inline-flex', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)', color: DESTAQUE }}>
+            <Sparkles size={20} strokeWidth={1.75} />
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>Assistente em linguagem natural</div>
+            <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+              Pergunte sobre os jobs, a margem e as horas da sua agência: o Consultor IA consulta os dados desta
+              empresa e responde com números e links para onde conferir.
+            </p>
+            <div style={{ marginTop: 'var(--ps-space-3)' }}>
+              <Link href="/dashboard/consultor-ia" data-testid="bot-abrir-consultor-ia"
+                style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+                Abrir o Consultor IA <ArrowRight size={14} strokeWidth={2} aria-hidden />
+              </Link>
+            </div>
           </div>
+        </div>
+
+        {/* A sua operação agora: o mesmo recorte que o Assistente usa, de fn_pm_assistente_contexto (req 660e89e8) */}
+        <div style={{ marginTop: 'var(--ps-space-4)', borderTop: `1px solid ${BORDA}`, paddingTop: 'var(--ps-space-3)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ ...label, marginBottom: 0 }}>A sua operação agora <AjudaCampo chave="pm.bot.assistente_contexto" rota={ROTA} /></div>
+            <button style={{ ...btnGhost, marginLeft: 'auto', padding: '6px 12px' }} onClick={() => void carregarContexto()} disabled={ctxLoading} data-testid="bot-ctx-atualizar">Atualizar</button>
+          </div>
+          <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs)', margin: '4px 0 0', lineHeight: 1.5 }}>
+            O recorte que o assistente enxerga para responder — confira de onde vêm os números.
+          </p>
+          {ctxLoading ? (
+            <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>Carregando o resumo da operação…</p>
+          ) : ctxErro || !ctx ? (
+            <p style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm)', margin: '12px 0 0' }}>
+              Não foi possível carregar o resumo agora. Toque em <strong>Atualizar</strong> para tentar de novo.
+            </p>
+          ) : (
+            <div style={{ marginTop: 'var(--ps-space-3)', display: 'grid', gap: 12 }} data-testid="bot-ctx-resumo">
+              <div style={ctxLinha}>
+                <span aria-hidden style={ctxIcone}><ListChecks size={18} strokeWidth={1.75} /></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={ctxTitulo}>Jobs <AjudaCampo chave="pm.bot.assistente_jobs" rota={ROTA} /></span>
+                  <span style={ctxDetalhe}>{nFmt(ctx.jobs?.abertos)} em aberto · {nFmt(ctx.jobs?.atrasados)} atrasado(s)</span>
+                </span>
+                <span style={ctxNumero}>{nFmt(ctx.jobs?.total)}</span>
+              </div>
+              <div style={ctxLinha}>
+                <span aria-hidden style={ctxIcone}><Clock size={18} strokeWidth={1.75} /></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={ctxTitulo}>Horas <AjudaCampo chave="pm.bot.assistente_horas" rota={ROTA} /></span>
+                  <span style={ctxDetalhe}>estimadas {hFmt(ctx.horas?.estimadas)} · apontadas {hFmt(ctx.horas?.timesheet)} · realizadas {hFmt(ctx.horas?.realizadas)}</span>
+                </span>
+              </div>
+              {ctx.financeiro?.visivel ? (
+                <div style={ctxLinha}>
+                  <span aria-hidden style={ctxIcone}><Gauge size={18} strokeWidth={1.75} /></span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={ctxTitulo}>Margem <AjudaCampo chave="pm.bot.assistente_margem" rota={ROTA} /></span>
+                    <span style={ctxDetalhe}>receita {brl(ctx.financeiro?.receita_prevista)} · custo {brl(ctx.financeiro?.custo_apurado)}</span>
+                  </span>
+                  <span style={ctxNumero}>{ctx.financeiro?.margem_pct == null ? '—' : `${ctx.financeiro.margem_pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`}</span>
+                </div>
+              ) : (
+                <div style={ctxLinha}>
+                  <span aria-hidden style={ctxIcone}><Lock size={18} strokeWidth={1.75} /></span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={ctxTitulo}>Margem <AjudaCampo chave="pm.bot.assistente_margem" rota={ROTA} /></span>
+                    <span style={ctxDetalhe}>Disponível só para quem tem permissão de ver custo e margem.</span>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -657,5 +743,10 @@ const input: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px
 const btn: CSSProperties = { padding: '12px 18px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-base)', cursor: 'pointer', width: '100%' }
 const btnGhost: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
 const btnDelSolido: CSSProperties = { padding: '10px 16px', borderRadius: 'var(--ps-raio-botao)', border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' }
+const ctxLinha: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 10 }
+const ctxIcone: CSSProperties = { display: 'inline-flex', width: 34, height: 34, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 'var(--ps-raio-campo)', background: 'color-mix(in srgb, var(--ps-destaque) 12%, transparent)', color: DESTAQUE }
+const ctxTitulo: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', color: TEXTO }
+const ctxDetalhe: CSSProperties = { color: TEXTM, fontSize: 'var(--ps-fs-xs)', display: 'block' }
+const ctxNumero: CSSProperties = { fontWeight: 800, fontSize: 'var(--ps-fs-lg)', color: DESTAQUE, flexShrink: 0 }
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
 const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', boxShadow: 'var(--ps-sombra)' }
