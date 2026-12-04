@@ -9,6 +9,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
@@ -258,7 +259,13 @@ export default function AprovacaoPage() {
                           <input type="checkbox" checked={sel.has(j.id)} onChange={() => toggle(j.id)} style={{ width: 16, height: 16, accentColor: 'var(--ps-estrutura)' }} aria-label={`Selecionar ${j.titulo}`} data-testid={`aprovacao-sel-${j.id}`} />
                         </div>
                         <div style={{ flex: 1, minWidth: 160 }}>
-                          <div style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</span>
+                            {/* req 4b99c6da · vocabulário único: o selo de situação sai do StatusBadgePm (mesma fonte
+                                canônica de Jobs, Briefings e Propostas). A fila só traz jobs 'em_aprovacao' (filtro da
+                                consulta), que no vocabulário único aparece como "Aguardando aprovação". */}
+                            <StatusBadgePm status="em_aprovacao" testId={`aprovacao-status-${j.id}`} />
+                          </div>
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
                         </div>
                         <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-conferencia-${j.id}`}>
