@@ -1195,15 +1195,25 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       await supabaseAdmin.from('erp_nfse_emitidas').update({ ibpt_fonte: ibptFonte }).eq('id', registroId)
     }
 
+    // #7595 · tomador PESSOA FÍSICA não retém tributo federal. A DPS (acima, guarda `!comissaoTomadorPF`) não enviou
+    // retenção nenhuma; então o REGISTRO da nota também grava ZERO — antes gravava IRRF 45 "fantasma" no PF, fazendo a
+    // nota divergir da DPS e o "Gerar financeiro" descontar um imposto que não foi retido. Vale só para o registro
+    // (não altera DPS nem NF-e); para tomador PJ segue exatamente como antes.
+    const retencoesRegistro: RetencoesFederaisNfse | null = comissaoTomadorPF
+      ? (retencoesCalculadas
+          ? { ...retencoesCalculadas, valorCp: 0, valorIrrf: 0, valorPisRet: 0, valorCofinsRet: 0, valorCsllRet: 0, totalRetido: 0 }
+          : null)
+      : retencoesCalculadas
+
     // #286 · grava na NOTA as retenções federais que foram na DPS — o "Gerar financeiro" usa exatamente estes valores
     // (nota e título nunca divergem). ISS retido/deduções/desconto seguem no fluxo do financeiro como antes.
-    if (registroId && retencoesCalculadas && retencoesCalculadas.totalRetido > 0) {
+    if (registroId && retencoesRegistro && retencoesRegistro.totalRetido > 0) {
       await supabaseAdmin.from('erp_nfse_emitidas').update({
-        valor_inss_ret: retencoesCalculadas.valorCp,
-        valor_irrf: retencoesCalculadas.valorIrrf,
-        valor_pis_ret: retencoesCalculadas.valorPisRet,
-        valor_cofins_ret: retencoesCalculadas.valorCofinsRet,
-        valor_csll_ret: retencoesCalculadas.valorCsllRet,
+        valor_inss_ret: retencoesRegistro.valorCp,
+        valor_irrf: retencoesRegistro.valorIrrf,
+        valor_pis_ret: retencoesRegistro.valorPisRet,
+        valor_cofins_ret: retencoesRegistro.valorCofinsRet,
+        valor_csll_ret: retencoesRegistro.valorCsllRet,
       }).eq('id', registroId)
     }
 
@@ -1229,8 +1239,8 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     }
 
     // #3862 · total retido e líquido na nota (antes ficavam 0/NULL mesmo com INSS e ISS gravados)
-    if (registroId && resposta.status !== 'rejeitada' && (issRetido > 0 || (retencoesCalculadas?.totalRetido ?? 0) > 0)) {
-      const t = totaisLiquidosNfse(Number(nfseReq.valorServicos), retencoesCalculadas, issRetido)
+    if (registroId && resposta.status !== 'rejeitada' && (issRetido > 0 || (retencoesRegistro?.totalRetido ?? 0) > 0)) {
+      const t = totaisLiquidosNfse(Number(nfseReq.valorServicos), retencoesRegistro, issRetido)
       await supabaseAdmin.from('erp_nfse_emitidas').update({ valor_retencoes: t.valorRetencoes, valor_liquido: t.valorLiquido }).eq('id', registroId)
     }
 
@@ -1268,9 +1278,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       ambiente: svc.ambiente,
       medicaoAviso,
       // #286 · o que foi na nota (a tela usa no "Gerar financeiro", sem redigitar) + grupos não enviados
-      retencoesFederais: retencoesCalculadas ? {
-        inss: retencoesCalculadas.valorCp, irrf: retencoesCalculadas.valorIrrf, pis: retencoesCalculadas.valorPisRet,
-        cofins: retencoesCalculadas.valorCofinsRet, csll: retencoesCalculadas.valorCsllRet, total: retencoesCalculadas.totalRetido,
+      retencoesFederais: retencoesRegistro ? {
+        inss: retencoesRegistro.valorCp, irrf: retencoesRegistro.valorIrrf, pis: retencoesRegistro.valorPisRet,
+        cofins: retencoesRegistro.valorCofinsRet, csll: retencoesRegistro.valorCsllRet, total: retencoesRegistro.totalRetido,
       } : null,
       issRetido: issRetido > 0 ? issRetido : null,
       avisosTributos: avisosTributos.length ? avisosTributos : undefined,
