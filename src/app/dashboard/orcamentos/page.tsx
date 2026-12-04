@@ -19,6 +19,7 @@ import AnexosCard from "@/components/crm/AnexosCard";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { PencilLine } from "lucide-react";
 import { UNIDADES_MEDIDA } from "@/lib/projetos/unidades";
+import { resumoFunil } from "@/lib/hub/propostas";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -86,6 +87,7 @@ type FlutuacaoItem = {
   variacao_valor:number; variacao_pct:number|null; subiu:boolean;
 };
 
+// Sugestões do prazo de pagamento (Eng. Chefe 04/12): o campo é LIVRE ("30/45 dias", "Entrada + 30/60") — a lista só sugere.
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias','120 dias','150 dias','180 dias'];
 const FORMAS = ['PIX','Boleto','Transferência','Cartão Crédito','Cartão Débito','Dinheiro','Cheque','Múltiplas'];
 // frete_tipo é varchar(20) no banco: o VALOR gravado cabe em 20; o texto longo fica só no rótulo da opção.
@@ -214,6 +216,7 @@ export default function OrcamentosPage(){
   const [centrosCusto,setCentrosCusto]=useState<{id:string;nome:string;codigo:string|null}[]>([]);
   
   // Autocomplete
+  const clienteInputRef=useRef<HTMLInputElement>(null); // F1: foco no Cliente ao abrir via deep-link do catálogo
   const [buscaCliente,setBuscaCliente]=useState("");
   const [clientesBusca,setClientesBusca]=useState<any[]>([]);
   const [showBuscaCliente,setShowBuscaCliente]=useState(false);
@@ -462,6 +465,35 @@ export default function OrcamentosPage(){
     void(async()=>{
       const{data}=await supabase.from('erp_clientes').select('id,razao_social,nome_fantasia,cpf_cnpj,email,telefone,company_id').in('company_id',companyIds).eq('id',cid).eq('ativo',true).maybeSingle();
       await abrirNovo(data?{id:data.id,nome_fantasia:data.nome_fantasia,razao_social:data.razao_social,cpf_cnpj:data.cpf_cnpj,email:data.email,telefone:data.telefone}:undefined);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[companyIds.join(',')]);
+
+  // F1 (Eng. Chefe 03/12): deep-link ?novo=1&servico=<id> vindo do ícone "Gerar orçamento com este
+  // serviço" do catálogo do Hub. Antes o catálogo criava um rascunho SEM cliente e caía na tela antiga;
+  // agora abre um NOVO orçamento aqui (nada gravado até salvar), pré-carrega o serviço de engenharia
+  // pelo MESMO motor de preço (selecionarServicoEng → v_projetos_bdi_impacto) e foca o campo Cliente.
+  const deepLinkNovoServicoAberto=useRef(false);
+  useEffect(()=>{
+    if(deepLinkNovoServicoAberto.current || companyIds.length===0) return;
+    const sp=typeof window!=='undefined' ? new URLSearchParams(window.location.search) : null;
+    if(!sp || sp.get('novo')!=='1') return;
+    const servicoId=sp.get('servico');
+    deepLinkNovoServicoAberto.current=true;
+    void(async()=>{
+      await abrirNovo();
+      if(servicoId){
+        const{data:r}=await supabase.from('v_projetos_servicos_catalogo')
+          .select('id,codigo,nome,unidade,custo_unitario_total,company_id')
+          .in('company_id',companyIds).eq('id',servicoId).maybeSingle();
+        if(r){
+          const eng={id:r.id as string,codigo:(r.codigo as string|null)??null,nome:r.nome as string,unidade:(r.unidade as string|null)??null,custo_unitario_total:Number(r.custo_unitario_total)||0};
+          setItens([{...EMPTY_ITEM_SERVICO_ENG,ordem:1}]);
+          setPendingPick({idx:0,r:{tipo:'catalogo',eng,codigo:eng.codigo,nome:eng.nome,preco:eng.custo_unitario_total}});
+        }
+      }
+      // foco no Cliente: a jornada começa por quem recebe o orçamento
+      setTimeout(()=>{try{clienteInputRef.current?.focus();}catch{/* sem foco: ok */}},150);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[companyIds.join(',')]);
@@ -778,6 +810,7 @@ export default function OrcamentosPage(){
     };
 
     let orcId=editing?.id;
+    let hashSalvo:string|null=editing?.hash_publico||null;
     if(editing){
       // #6730 · orçamento feito FORA (só PDF, sem itens): o valor vem do "Salvar valor" do anexo (fn_orcamento_anexar_pdf).
       // O total calculado dos itens seria 0 e apagaria esse valor — então, sem itens, não regrava subtotal/total.
@@ -790,6 +823,8 @@ export default function OrcamentosPage(){
       const{data,error}=await supabase.from("erp_orcamentos").insert(dadosOrc).select().single();
       if(error){setMsg("❌ Não foi possível criar o orçamento: "+motivoErroOrc(error,form));return;}
       orcId=data.id;
+      // O banco gera o hash_publico no INSERT (default): guarda para o painel de envio não tentar gerar outro.
+      hashSalvo=(data as {hash_publico?:string|null}).hash_publico??null;
     }
 
     // Salvar itens.
@@ -880,7 +915,7 @@ export default function OrcamentosPage(){
 
     setMsg(`✅ Orçamento ${form.numero} ${editing?'atualizado':'criado'}!${avisoPdf}`);
     // Finalização (CEO 24/11): oferece imprimir/enviar. Salvar já está feito; enviar é opcional.
-    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:form.hash_publico||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
+    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:hashSalvo||form.hash_publico||null,company_id:String(companyIdOrc),cliente_id:form.cliente_id||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
     setShowForm(false);setEditing(null);setPermEdit(null);loadOrcamentos();
     setTimeout(()=>setMsg(""),3000);
   };
@@ -892,7 +927,8 @@ export default function OrcamentosPage(){
     // Enviar: garante o hash público (link do cliente). enviado_em não existe como coluna —
     // o histórico abaixo já timestampa o envio (RD-44: não escrever em coluna inexistente).
     if(novoStatus==='enviado'&&!o.hash_publico){
-      update.hash_publico=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,"").slice(0,40);
+      // hash_publico é varchar(32) no banco: 40 caracteres derrubava o update ("não foi possível gerar o link").
+      update.hash_publico=crypto.randomUUID().replace(/-/g,"");
     }
     await supabase.from("erp_orcamentos").update(update).eq("id",o.id);
     await supabase.from("erp_orcamento_historico").insert({
@@ -1006,11 +1042,14 @@ export default function OrcamentosPage(){
   // F2.7 · "Total ativos" deixa de contar rascunho: Ativos e Rascunhos separados (achado P2).
   const kpiAtivos=orcamentos.filter(o=>!['recusado','expirado','rascunho','aguardando','em_andamento'].includes(o.status)).length;
   const kpiRascunhos=orcamentos.filter(o=>o.status==='rascunho').length;
-  const kpiBaseConversao=orcamentos.filter(o=>o.status!=='recusado'&&o.status!=='expirado').length;
   const kpiAprovados=orcamentos.filter(o=>o.status==='aprovado').length;
   const kpiPendentes=orcamentos.filter(o=>['enviado','visualizado'].includes(o.status)).length;
   const kpiValorPendente=orcamentos.filter(o=>['enviado','visualizado','rascunho'].includes(o.status)).reduce((s,o)=>s+Number(o.total||0),0);
-  const kpiTaxaConversao=kpiBaseConversao>0?(kpiAprovados/kpiBaseConversao)*100:0;
+  // F2 (CEO 03/12 · Tryo): UMA definição de taxa de conversão em todo o Hub — a mesma de /dashboard/projetos/propostas
+  // (resumoFunil, RD-52: uma fonte, uma regra): aprovadas+viraram pedido ÷ respondidas (aprovadas+recusadas+expiradas).
+  // Antes esta tela usava aprovados ÷ (tudo menos recusado/expirado), divergindo do Hub para os MESMOS orçamentos
+  // (ex.: DEMO Construtora 5 aprovados + 1 enviado = 83,3% aqui × 100% no Hub). null = ninguém respondeu ainda → "—".
+  const kpiTaxaConversao=resumoFunil(orcamentos.map(o=>({status:o.status,total:Number(o.total||0),data_validade:null}))).taxaAprovacao;
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
 
@@ -1062,11 +1101,11 @@ export default function OrcamentosPage(){
           {l:"Rascunhos",v:String(kpiRascunhos),c:TXM,icon:"📝"},
           {l:"Aguardando",v:String(kpiPendentes),c:Y,icon:"⏳"},
           {l:"Aprovados",v:String(kpiAprovados),c:G,icon:"✅"},
-          {l:"Conversão",v:`${kpiTaxaConversao.toFixed(1)}%`,c:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊"},
+          {l:"Taxa de conversão",v:kpiTaxaConversao===null?"—":`${kpiTaxaConversao}%`,c:kpiTaxaConversao===null?TXM:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊",ajuda:"projetos.propostas.taxa_aprovacao"},
           {l:"Valor em Negociação",v:fmtR(kpiValorPendente),c:P,icon:"💰"},
-        ].map((k,i)=>(
+        ].map((k:{l:string;v:string;c:string;icon:string;ajuda?:string},i:number)=>(
           <div key={i} style={{background:BG2,borderRadius:10,padding:"10px 14px",border:`1px solid ${BD}`}}>
-            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>{k.icon} {k.l}</div>
+            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5,display:"flex",alignItems:"center",gap:4}}>{k.icon} {k.l}{k.ajuda&&<AjudaCampo chave={k.ajuda} rota="/dashboard/projetos/propostas" alinhar="fim" />}</div>
             <div style={{fontSize:16,fontWeight:700,color:k.c,marginTop:2}}>{k.v}</div>
           </div>
         ))}
@@ -1133,7 +1172,7 @@ export default function OrcamentosPage(){
           <div style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr",gap:10,marginBottom:12,position:"relative"}}>
             <div style={{position:"relative"}}>
               <div style={{fontSize:10,color:TXD,marginBottom:3}}>Buscar Cliente *</div>
-              <input value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
+              <input ref={clienteInputRef} value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
               {showBuscaCliente&&clientesBusca.length>0&&(
                 <div style={{position:"absolute",top:"100%",left:0,right:0,background:BG2,border:`1px solid ${BD}`,borderRadius:6,marginTop:2,zIndex:10,maxHeight:240,overflowY:"auto",boxShadow:"0 4px 12px rgba(0,0,0,0.1)"}}>
                   {clientesBusca.map(c=>(
@@ -1367,12 +1406,12 @@ export default function OrcamentosPage(){
                     onChange={v=>atualizarItem(idx,'preco_unitario',moedaParaNumero(v)||0)}
                     style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right",background:(it._srv_eng && !podeAlterarPreco)?BG3:'#fff',cursor:(it._srv_eng && !podeAlterarPreco)?'not-allowed':'auto'}}/>
                   {it._srv_eng && (it.preco_custo??0)>0 && (
-                    <div style={{fontSize:8,textAlign:"right",marginTop:1,color:TXD,display:"flex",gap:4,justifyContent:"flex-end",alignItems:"center",flexWrap:"wrap"}}>
+                    <div style={{fontSize:12,textAlign:"right",marginTop:2,color:TXD,display:"flex",gap:6,justifyContent:"flex-end",alignItems:"center",flexWrap:"wrap"}}>{/* F6: custo/BDI/margem sob o preço estavam em 8 px ("números pequenos", auditoria Tryo) → 12 px mín. (RD-106) */}
                       <span>custo {fmtR(it.preco_custo||0)}</span>
                       <span>· BDI {podeAlterarPreco ? (
                         <CampoPercent value={it.bdi_percentual} onChange={n=>alterarBdiItem(idx,n||0)}
                           title="BDI % — recalcula o preço de venda na hora"
-                          style={{width:36,fontSize:8,padding:'0 2px',textAlign:'right',border:`1px solid ${BD}`,borderRadius:3}}/>
+                          style={{width:52,fontSize:12,padding:'1px 4px',textAlign:'right',border:`1px solid ${BD}`,borderRadius:3}}/>
                       ) : <b>{it.bdi_percentual!=null?it.bdi_percentual:'—'}</b>}%</span>
                       <span style={{color:statusMargem(it.margem_percentual).cor,fontWeight:700}}>
                         · mrg {it.margem_percentual!=null?it.margem_percentual+'%':'—'} ({statusMargem(it.margem_percentual).label})
@@ -1474,10 +1513,12 @@ export default function OrcamentosPage(){
           {/* Condições */}
           <div style={{fontSize:11,fontWeight:600,color:G,marginBottom:8}}>📝 Condições Comerciais</div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Cond. Pagamento</div>
-              <select value={form.condicao_pagamento} onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{CONDS.map(c=><option key={c} value={c}>{c}</option>)}
-              </select></div>
+            <div data-ajuda="orcamentos.campo.condicao_pagamento"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Cond. Pagamento<AjudaCampo chave="orcamentos.campo.condicao_pagamento" rota="/dashboard/orcamentos"/></div>
+              {/* Eng. Chefe 04/12: prazo LIVRE com sugestões (antes era lista fechada e "30/45 dias" não cabia).
+                  O valor já gravado aparece como está; limite de 100 letras do banco mantido (maxLength). */}
+              <input list="orc-conds-pagamento" value={form.condicao_pagamento||''} maxLength={100} placeholder="Ex.: 30/45 dias"
+                onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={inp}/>
+              <datalist id="orc-conds-pagamento">{CONDS.map(c=><option key={c} value={c}/>)}</datalist></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Forma Pagamento</div>
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
