@@ -6,17 +6,19 @@
 // RD-95: "?" em todo campo (CampoFormulario ajudaChave / coluna ajudaChave). RD-98: exclusão rastreável.
 // Até a migration #6720 chegar à produção, a lista vem vazia com estado honesto (a RPC ainda não existe).
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Plus, Pencil, Trash2, Megaphone } from 'lucide-react'
+import { Plus, Pencil, Trash2, Megaphone, Download } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { fmtR } from '@/lib/psgc-tokens'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { exportarExcel, type Coluna } from '@/lib/export/relatorioLista'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FormularioLateral, CampoFormulario } from '@/components/comum/FormularioLateral'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, ErroAmigavel, Esqueleto } from '@/components/comum/EstadosTela'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import Modal from '@/components/ui/Modal'
 
 type Pi = {
@@ -95,7 +97,7 @@ const formVazio: FormState = {
 }
 
 export default function MidiaPiPage() {
-  const { companyIds } = useCompanyIds()
+  const { companyIds, selInfo } = useCompanyIds()
   const companyId = companyIds.length === 1 ? companyIds[0] : null
   const key = useMemo(() => companyId ?? '', [companyId])
 
@@ -187,6 +189,33 @@ export default function MidiaPiPage() {
     setExcluir(null); void carregar()
   }
 
+  // Exportação no leiaute CENP-Meios (Normas-Padrão de compra de mídia). MARCADA "a homologar": o arquivo sai com os
+  // campos do PI que a CENP-Meios pede, mas o layout ainda não passou pela homologação do meio — por isso o aviso no
+  // nome da planilha e no "?". É só leitura do que já está na tela (sem recálculo, sem tocar o banco — RD-38).
+  function exportarCenp() {
+    if (!companyId || pis.length === 0) return
+    const cols: Coluna<Pi>[] = [
+      { header: 'PI', get: (p) => p.numero ?? '' },
+      { header: 'Veículo', get: (p) => p.veiculo },
+      { header: 'Praça', get: (p) => p.praca ?? '' },
+      { header: 'Formato', get: (p) => p.formato ?? '' },
+      { header: 'Cliente', get: (p) => p.cliente_nome ?? '' },
+      { header: 'Campanha', get: (p) => p.campanha_nome ?? '' },
+      { header: 'Veiculação início', get: (p) => p.periodo_inicio ?? '', tipo: 'data' },
+      { header: 'Veiculação fim', get: (p) => p.periodo_fim ?? '', tipo: 'data' },
+      { header: 'Valor bruto', get: (p) => Number(p.valor_bruto), tipo: 'moeda', total: true },
+      { header: 'Desconto', get: (p) => Number(p.valor_desconto), tipo: 'moeda', total: true },
+      { header: 'Comissão de agência', get: (p) => Number(p.valor_comissao), tipo: 'moeda', total: true },
+      { header: 'Valor líquido', get: (p) => Number(p.valor_liquido), tipo: 'moeda', total: true },
+      { header: 'Título a pagar (GE)', get: (p) => tituloGe(p) },
+    ]
+    exportarExcel(
+      { titulo: 'Mídia CENP-Meios (a homologar)', empresa: selInfo?.nome ?? 'Empresa', filtros: `${pis.length} PI(s)`, emitidoEmISO: new Date().toISOString() },
+      cols,
+      pis,
+    )
+  }
+
   const colunas: ColunaTabela<Pi>[] = [
     { chave: 'numero', titulo: 'PI', render: (p) => p.numero ?? '—' },
     { chave: 'veiculo', titulo: 'Veículo', ajudaChave: 'pm.midia.pi.veiculo', render: (p) => p.veiculo },
@@ -198,9 +227,17 @@ export default function MidiaPiPage() {
   ]
 
   const acaoPrincipal = (
-    <button type="button" style={botaoPrimario} onClick={abrirNovo} disabled={!companyId}>
-      <Plus size={16} strokeWidth={2} /> Novo PI
-    </button>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <button type="button" style={botaoSecundario} onClick={exportarCenp} disabled={!companyId || pis.length === 0}>
+          <Download size={16} strokeWidth={2} /> Exportar (CENP-Meios)
+        </button>
+        <AjudaCampo chave="pm.midia.pi.exportar_cenp" />
+      </span>
+      <button type="button" style={botaoPrimario} onClick={abrirNovo} disabled={!companyId}>
+        <Plus size={16} strokeWidth={2} /> Novo PI
+      </button>
+    </div>
   )
 
   return (
