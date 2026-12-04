@@ -4,6 +4,8 @@ export type LancamentoForm = {
   valor: string; obra_id: string; pago_colaborador: boolean; litros: string; hodometro: string
   // tipo da despesa em linguagem do usuário (hospedagem, refeição, EPI…), além da conta contábil (categoria) — #viagem-despesas
   tipo_despesa: string
+  // #viagem-rateio: dividir esta despesa entre as obras da viagem (pelos pesos); senão vai para a obra do cupom
+  ratear: boolean
   // abastecimento: completou até travar a bomba — é o ponto da conta de consumo (km/l) da fn_viagem_consumo
   tanque_cheio: boolean
 }
