@@ -59,7 +59,7 @@ const SELECT_NFE_VEIC = 'id,numero,serie,status,natureza_operacao,valor_total,da
 // origem_tipo das notas de ENTRADA/DEVOLUÇÃO do veículo (ligadas por origem_id = veículo). A venda liga por veic_venda.nfe_id.
 const ORIGENS_NFE_VEICULO = ['veic_entrada', 'veic_consignacao_retorno', 'veic_consignacao_entrada']
 // #bug NFS-e · nota de serviço (intermediação) deste veículo — ligada por origem_tipo/origem_id em erp_nfse_emitidas
-type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null }
+type NotaServico = { id: string; numero: string | null; status: string | null; valor_servicos: number | null; data_emissao: string | null; pdf_url: string | null; xml_url: string | null; codigo_verificacao: string | null; motivo_rejeicao?: string | null }
 // Onda 1 · composição real do negócio (fn_veic_venda_composicao). As duas margens, badge de incerteza honesto.
 type UsadoRecebido = { placa: string | null; marca: string | null; modelo: string | null; entrou_no_estoque_por: number | null }
 type Composicao = {
@@ -160,7 +160,7 @@ function Inner() {
     setNfses((nfseRows as NotaServico[]) ?? [])
     // Revenda · NFS-e de COMISSÃO de intermediação (consignação · 10.05) deste veículo (origem própria).
     const { data: comRows } = await supabase.from('erp_nfse_emitidas')
-      .select('id,numero,status,valor_servicos,data_emissao,pdf_url,xml_url,codigo_verificacao')
+      .select('id,numero,status,valor_servicos,data_emissao,pdf_url,xml_url,codigo_verificacao,motivo_rejeicao')
       .eq('origem_tipo', 'veic_comissao_consignacao').eq('origem_id', id)
       .order('data_emissao', { ascending: false })
     setNfsesComissao((comRows as NotaServico[]) ?? [])
@@ -346,9 +346,29 @@ function Inner() {
     try {
       const res = await authFetch('/api/fiscal/nfse/emitir', { method: 'POST', body: JSON.stringify({ companyId: v.company_id, comissaoConsignacaoVeiculoId: id, valorComissao: valor }) })
       const j = await res.json().catch(() => ({}))
-      if (!res.ok || j?.ok === false) { setComissaoErro(j?.mensagem ?? j?.message ?? `Não foi possível emitir a NFS-e de comissão (erro ${res.status}).`); return }
+      // #7595 · o retorno é tratado pelo CONTEÚDO (status da nota), nunca pelo HTTP: a prefeitura aceitar/recusar/processar
+      // é uma resposta NORMAL (HTTP 200) — nada de "erro 200". Transmitir ≠ autorizar.
+      const status = typeof j?.status === 'string' ? j.status.toLowerCase() : null
+      if (status === 'rejeitada') {
+        // Recusa real da prefeitura (ex.: E0207 "CPF do tomador não encontrado"): mostra o motivo e aponta o conserto.
+        // A nota recusada fica listada na ficha; corrigir o cadastro do consignante e reenviar NÃO duplica nota válida.
+        const motivo = j?.motivoRejeicao ?? j?.mensagem ?? j?.message ?? 'a prefeitura não informou o motivo'
+        setComissaoErro(`Recusada pela prefeitura: ${motivo}. Confira documento e endereço do consignante na seção Consignação e reenvie.`)
+        void carregar()
+        return
+      }
+      if (status === 'processando') {
+        // Nota aceita e EM PROCESSAMENTO na prefeitura — ainda não autorizada. Fecha o modal, trava o reenvio (a ficha
+        // já bloqueia enquanto há nota processando/autorizada) e orienta a acompanhar; não é erro.
+        setComissaoAberta(false); setComissaoValor('')
+        setMsg('NFS-e de comissão (10.05) enviada e EM PROCESSAMENTO na prefeitura. Acompanhe o resultado pela ficha (botão "Acompanhar"); não reenvie.')
+        void carregar()
+        return
+      }
+      // Erros de transporte/regra (ex.: já existe nota em aberto · 409, sem configuração fiscal, 500): aí sim é falha.
+      if (!res.ok || j?.ok === false) { setComissaoErro(j?.mensagem ?? j?.message ?? 'Não foi possível emitir a NFS-e de comissão.'); void carregar(); return }
       setComissaoAberta(false); setComissaoValor('')
-      setMsg(`NFS-e de comissão (consignação · 10.05) ${j?.status ?? 'enviada'}${j?.numero ? ` · nº ${j.numero}` : ''}.`); void carregar()
+      setMsg(`NFS-e de comissão (consignação · 10.05) autorizada${j?.numero ? ` · nº ${j.numero}` : ''}.`); void carregar()
     } catch (e) {
       setComissaoErro(e instanceof Error ? e.message : 'Falha ao emitir a NFS-e de comissão')
     } finally {
@@ -623,21 +643,31 @@ function Inner() {
             )}
             {nfsesComissao.map((n) => {
               const st = (n.status ?? '').toLowerCase()
-              const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || st === 'rejeitada' || st.includes('erro')) ? C.red : C.gold
+              const recusada = st === 'rejeitada' || st.includes('erro')
+              const cor = st === 'autorizada' ? C.green : (st === 'cancelada' || recusada) ? C.red : C.gold
               return (
-                <div key={n.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
-                  <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
-                  <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
-                  {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
-                  {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
-                  <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center' }}>
-                    {n.pdf_url
-                      ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
-                      : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
-                    <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
-                      {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
-                    </button>
-                  </span>
+                <div key={n.id} style={{ borderTop: `1px solid ${C.cream}`, paddingTop: 8, marginTop: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5 }}>
+                    <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: C.cream, color: cor, fontWeight: 700 }}>{(n.status ?? '—').toUpperCase()}</span>
+                    <span style={{ fontFamily: 'monospace' }}>NFS-e{n.numero ? ` nº ${n.numero}` : ''}</span>
+                    {n.valor_servicos != null && <span style={{ fontWeight: 700 }}>{brl(n.valor_servicos)}</span>}
+                    {n.data_emissao && <span style={{ color: C.espM }}>{brDate(n.data_emissao)}</span>}
+                    <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 10, alignItems: 'center' }}>
+                      {n.pdf_url
+                        ? <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" style={{ color: C.gold, textDecoration: 'underline' }}>Visualizar nota</a>
+                        : <span style={{ color: C.espL }}>PDF quando autorizada</span>}
+                      <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
+                        {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
+                      </button>
+                    </span>
+                  </div>
+                  {/* #7595 · RD-04: recusa mostra o MOTIVO real da prefeitura (ex.: E0207 CPF do tomador não encontrado),
+                      nunca um erro cru escondido. Corrigir o cadastro do consignante e reemitir não duplica nota válida. */}
+                  {recusada && n.motivo_rejeicao && (
+                    <div style={{ marginTop: 6, fontSize: 12, color: C.red, background: C.redBg, borderRadius: 7, padding: '6px 10px', lineHeight: 1.5 }}>
+                      <b>Motivo da recusa:</b> {n.motivo_rejeicao}. Corrija o documento/endereço do consignante na seção Consignação e emita de novo.
+                    </div>
+                  )}
                 </div>
               )
             })}
