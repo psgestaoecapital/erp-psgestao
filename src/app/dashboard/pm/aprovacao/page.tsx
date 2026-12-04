@@ -12,7 +12,7 @@ import ProofingPeca from '@/components/pm/ProofingPeca'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Image as ImageIcon } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -35,6 +35,16 @@ const conferirJob = (j: Job): ItemConferencia[] => [
   { rotulo: 'Briefing', ok: !!j.briefing_id || !!(j.descricao && j.descricao.trim()) },
   { rotulo: 'Valor', ok: Number(j.valor_job ?? 0) > 0 },
   { rotulo: 'Prazo', ok: !!j.data_prazo },
+]
+// O que a Revisão por IA confere na peça antes de ir ao cliente (tela 131 · req 6ba6fc1f):
+// contra o kit da marca e o briefing, para devolver a lista do que corrigir e cortar rodadas de alteração.
+const CONFERE_IA: { Icone: typeof Palette; rotulo: string; detalhe: string }[] = [
+  { Icone: Palette, rotulo: 'Logo e cores', detalhe: 'usa o logo correto e as cores do kit da marca do cliente' },
+  { Icone: FileText, rotulo: 'Tipografia e texto obrigatório', detalhe: 'fontes do kit e os textos que não podem faltar (CNPJ, aviso legal, @ do perfil)' },
+  { Icone: SpellCheck, rotulo: 'Ortografia', detalhe: 'erros de digitação e concordância no texto da peça' },
+  { Icone: Tag, rotulo: 'Preço e condição', detalhe: 'preço, desconto e condição batem com o que foi aprovado no briefing' },
+  { Icone: ImageIcon, rotulo: 'Uso de imagem', detalhe: 'direito de uso da imagem e enquadramento conforme o briefing' },
+  { Icone: ShieldCheck, rotulo: 'Dados pessoais (LGPD)', detalhe: 'nenhum dado pessoal indevido aparece na peça' },
 ]
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 
@@ -359,14 +369,15 @@ export default function AprovacaoPage() {
             <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>
               Peça: <strong style={{ color: TEXTO }}>{iaJob.titulo}</strong>
             </p>
-            {/* O que a IA confere: deixa claro o valor antes mesmo de conectar (kit da marca + briefing). */}
-            <ul style={{ margin: 'var(--ps-space-3) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }}>
-              <li style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
-                <Palette size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE }} /> Confere a peça contra o <strong>kit da marca</strong> do cliente (cores, tipografia, logo).
-              </li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
-                <FileText size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE }} /> Confere a peça contra o <strong>briefing</strong> do job (mensagem, formato, obrigatórios).
-              </li>
+            {/* O que a IA confere contra o kit da marca e o briefing: deixa claro o valor antes mesmo de conectar. */}
+            <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4, fontWeight: 700, margin: 'var(--ps-space-3) 0 0' }}>O que a IA confere na peça</p>
+            <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }}>
+              {CONFERE_IA.map(({ Icone, rotulo, detalhe }) => (
+                <li key={rotulo} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                  <Icone size={15} strokeWidth={1.75} aria-hidden style={{ color: DESTAQUE, flexShrink: 0, marginTop: 2 }} />
+                  <span><strong>{rotulo}</strong> — {detalhe}.</span>
+                </li>
+              ))}
             </ul>
             {iaConectado ? (
               <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
