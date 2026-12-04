@@ -91,11 +91,13 @@ function Inner() {
   // #6928 (chamado) · com título a receber em aberto, PERGUNTAR (Sim/Não/Voltar) em vez de bloquear.
   const [cancelaTit, setCancelaTit] = useState<{ v: Venda; titulos: Receb[] } | null>(null)
   // #7641 etapa 2 · card de conferência da NF-e (confere/edita antes de emitir; mantém aberto p/ reenviar em rejeição).
-  const [nfeCard, setNfeCard] = useState<{ v: Venda; nota: PreviaNota; infoCpl: string; limite: number; aviso: string | null } | null>(null)
+  const [nfeCard, setNfeCard] = useState<{ v: Venda; modo: 'venda' | 'devolucao'; nota: PreviaNota; infoCpl: string; limite: number; aviso: string | null } | null>(null)
   const [nfeCardBusy, setNfeCardBusy] = useState(false)
   const [nfeCardErro, setNfeCardErro] = useState<string | null>(null)
   // #7641 · status real da NF-e de cada venda (veic_venda.nfe_id → erp_nfe_emitidas).
   const [nfes, setNfes] = useState<Map<string, NfeVenda>>(new Map())
+  // Devolução de venda · vendas que já têm a NF-e de devolução emitida (veic_venda.devolucao_nfe_id) — trava a reemissão.
+  const [devNfe, setDevNfe] = useState<Set<string>>(new Set())
   const [acResumo, setAcResumo] = useState<Map<string, { previsto: number | null; realizado: number | null }>>(new Map())
 
   // #5684 · Emitir NF-e da venda (Caminho A: mesmo emissor do GE, ligada ao título da venda, grava veic_venda.nfe_id).
@@ -110,18 +112,21 @@ function Inner() {
   // #7641 etapa 2 · Emitir NF-e passa a abrir um CARD DE CONFERÊNCIA (monta a nota sem emitir, via
   // apenasPrevia), o operador confere/edita o permitido e só então confirma. Reusa o status real da NF-e,
   // DANFE/XML e o link para NFes emitidas (etapa 1) — não duplica.
-  const abrirCardEmissao = async (v: Venda) => {
+  const abrirCardEmissao = async (v: Venda, modo: 'venda' | 'devolucao' = 'venda') => {
     if (!companyId) return
     setBusy(true); setErro(null); setMsg(null)
     try {
-      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId, vendaVeiculoId: v.id, apenasPrevia: true }) })
+      const corpo = modo === 'devolucao'
+        ? { companyId, devolucaoVendaId: v.id, apenasPrevia: true }
+        : { companyId, vendaVeiculoId: v.id, apenasPrevia: true }
+      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify(corpo) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok || j?.ok === false || !j?.previa?.nota) {
         setErro(`Não foi possível montar a nota para conferência: ${j?.motivoRejeicao ?? j?.mensagem ?? j?.message ?? `erro ${res.status}`}.`)
         return
       }
       setNfeCardErro(null)
-      setNfeCard({ v, nota: j.previa.nota as PreviaNota, infoCpl: j.previa.informacoesComplementares ?? '', limite: j.previa.limite ?? 5000, aviso: j.previa.avisoIbpt ?? null })
+      setNfeCard({ v, modo, nota: j.previa.nota as PreviaNota, infoCpl: j.previa.informacoesComplementares ?? '', limite: j.previa.limite ?? 5000, aviso: j.previa.avisoIbpt ?? null })
     } catch (e) {
       setErro(e instanceof Error ? msgAmigavel(e.message) : 'Falha ao montar a nota para conferência')
     } finally {
@@ -133,7 +138,10 @@ function Inner() {
     const v = nfeCard.v
     setNfeCardBusy(true); setNfeCardErro(null)
     try {
-      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify({ companyId, vendaVeiculoId: v.id, informacoesComplementares: nfeCard.infoCpl }) })
+      const corpo = nfeCard.modo === 'devolucao'
+        ? { companyId, devolucaoVendaId: v.id, informacoesComplementares: nfeCard.infoCpl }
+        : { companyId, vendaVeiculoId: v.id, informacoesComplementares: nfeCard.infoCpl }
+      const res = await authFetch('/api/fiscal/nfe/emitir', { method: 'POST', body: JSON.stringify(corpo) })
       const j = await res.json().catch(() => ({}))
       if (j?.status === 'processando') {
         setNfeCard(null)
@@ -170,6 +178,11 @@ function Inner() {
         link.forEach((l) => { const n = byId.get(l.nfe_id); if (n) nm.set(l.id, n) })
       }
       setNfes(nm)
+      // Devolução de venda · vendas que já emitiram a NF-e de devolução (coluna nova; query separada e TOLERANTE para
+      // não derrubar o status da NF-e da venda no preview enquanto a migration ainda não está em produção — o erro de
+      // coluna inexistente volta em `error`, não é lançado, e devNfe só fica vazio).
+      const { data: dv } = await supabase.from('veic_venda').select('id, devolucao_nfe_id').in('id', vs.map((v) => v.id)).not('devolucao_nfe_id', 'is', null)
+      setDevNfe(new Set(((dv as { id: string }[]) ?? []).map((l) => l.id)))
     }
     // Títulos na GE por venda: recebimento ↔ erp_receber (rastreabilidade ponta a ponta, RD-65).
     const ids = vs.map((v) => v.id)
@@ -486,6 +499,17 @@ function Inner() {
                   {/* Acerto de contas — venda concluída */}
                   {entregue && <button disabled={busy} onClick={() => void abrirAcerto(v)} style={btnGhost}>Acerto de contas</button>}
 
+                  {/* Devolução de venda · NF-e de entrada (revenda recebe o veículo de volta), referenciando a NF-e da
+                      venda. Só quando a venda está devolvida E a nota da venda está autorizada; some após emitida. */}
+                  {v.situacao === 'devolvida' && nfes.get(v.id)?.status === 'autorizada' && (
+                    devNfe.has(v.id)
+                      ? <span style={{ padding: '4px 10px', borderRadius: 8, background: C.greenBg, color: C.green, fontSize: 12, fontWeight: 600 }} data-testid="venda-devolucao-nfe">NF-e de devolução emitida. <a href="/dashboard/fiscal/nfe" style={{ color: C.gold, fontWeight: 700, textDecoration: 'none' }}>Ver em NF-e emitidas</a></span>
+                      : <>
+                          <button disabled={busy || nfes.get(v.id)?.status === 'processando'} onClick={() => void abrirCardEmissao(v, 'devolucao')} style={btnGold} data-testid="emitir-devolucao">Emitir NF-e de devolução</button>
+                          <AjudaCampo chave="revenda.vendas.emitir_devolucao" rota="/dashboard/revenda/vendas" />
+                        </>
+                  )}
+
                   {/* Devolução (entregue) no lugar de Cancelar */}
                   {entregue
                     ? <button disabled={busy} onClick={() => void devolver(v)} style={btnDanger}>Registrar devolução</button>
@@ -589,8 +613,8 @@ function Inner() {
         )
         const secTit: React.CSSProperties = { fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: C.gold, fontWeight: 700, margin: '12px 0 4px' }
         return (
-          <Modal onClose={() => { if (!nfeCardBusy) setNfeCard(null) }} titulo={`Conferir NF-e antes de emitir — ${nfeCard.v.modelo || ''}`}>
-            <div style={{ fontSize: 12.5, color: C.espM, marginBottom: 6 }}>Confira os dados abaixo. Nada foi enviado ainda — a nota só sai ao clicar em <b>Confirmar e emitir</b>.</div>
+          <Modal onClose={() => { if (!nfeCardBusy) setNfeCard(null) }} titulo={`${nfeCard.modo === 'devolucao' ? 'Conferir NF-e de devolução antes de emitir' : 'Conferir NF-e antes de emitir'} — ${nfeCard.v.modelo || ''}`}>
+            <div style={{ fontSize: 12.5, color: C.espM, marginBottom: 6 }}>{nfeCard.modo === 'devolucao' ? <>Nota de <b>entrada</b> de devolução: a revenda recebe o veículo de volta e a nota referencia a NF-e da venda. </> : null}Confira os dados abaixo. Nada foi enviado ainda — a nota só sai ao clicar em <b>Confirmar e emitir</b>.</div>
 
             <div style={secTit}>Operação</div>
             {linha('Natureza', n.naturezaOperacao)}

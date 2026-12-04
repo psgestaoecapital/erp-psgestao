@@ -44,7 +44,7 @@ export function AjudaCampo({ chave, rota, alinhar, testid }: { chave: string; ro
   const [verMais, setVerMais] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [celular, setCelular] = useState(false);
-  const botao = useRef<HTMLButtonElement>(null);
+  const botao = useRef<HTMLSpanElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
 
   const registrar = useCallback((acao: "abriu" | "ver_mais") => {
@@ -125,10 +125,14 @@ export function AjudaCampo({ chave, rota, alinhar, testid }: { chave: string; ro
 
   return (
     <>
-      <button ref={botao} type="button" onClick={abrir} aria-label="Ajuda deste campo" aria-expanded={aberto} data-testid={`ajuda-${tid}`}
-        className="ml-1 inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border border-[#C8941A] align-middle text-[10px] font-semibold leading-none text-[#8A5A00] hover:bg-[#FAEEDA]">
+      {/* <span role="button"> e não <button>: botão é "controle rotulável" e, dentro de um <label>, rouba o clique do
+          campo (ex.: o seletor de arquivo não abria quando o "?" vinha antes do <input type="file">). */}
+      <span ref={botao} role="button" tabIndex={0} onClick={abrir}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") abrir(e as unknown as React.MouseEvent); }}
+        aria-label="Ajuda deste campo" aria-expanded={aberto} data-testid={`ajuda-${tid}`}
+        className="ml-1 inline-flex h-[16px] w-[16px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#C8941A] align-middle text-[10px] font-semibold leading-none text-[#8A5A00] hover:bg-[#FAEEDA]">
         ?
-      </button>
+      </span>
       {aberto && typeof document !== "undefined" && createPortal(
         <>
           {celular && <div className="fixed inset-0 z-[125] bg-black/30" onClick={() => setAberto(false)} />}
