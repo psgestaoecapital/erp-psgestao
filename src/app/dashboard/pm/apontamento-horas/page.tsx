@@ -50,6 +50,9 @@ export default function ApontamentoHorasPage() {
   const [loading, setLoading] = useState(true)
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   const [jobSel, setJobSel] = useState(''); const [membroSel, setMembroSel] = useState('')
+  // tela 12 · "Horas × estimado" do job em tempo real com alerta em 80% (req kpi 4b99c6da · doc V32 · PM-T 6–8).
+  // Realizado = soma VIVA do agency_timesheet do job (reflete o que acabou de ser lançado); estimado = agency_jobs.horas_estimadas.
+  const [jobProg, setJobProg] = useState<{ est: number; real: number } | null>(null)
   const [horasManual, setHorasManual] = useState<number | null>(null); const [desc, setDesc] = useState('')
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -113,6 +116,23 @@ export default function ApontamentoHorasPage() {
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  // tela 12 · carrega o progresso do job selecionado (estimado × realizado VIVO). Re-busca quando muda o job ou quando
+  // a lista de lançamentos muda (após gravar/editar/excluir), para o indicador andar "em tempo real".
+  useEffect(() => {
+    let ativo = true
+    if (!empresa || !jobSel) { setJobProg(null); return }
+    void (async () => {
+      const [jr, tr] = await Promise.all([
+        supabase.from('agency_jobs').select('horas_estimadas').eq('company_id', empresa).eq('id', jobSel).is('excluido_em', null).maybeSingle(),
+        supabase.from('agency_timesheet').select('horas').eq('company_id', empresa).eq('job_id', jobSel).is('excluido_em', null),
+      ])
+      if (!ativo) return
+      const est = Number((jr.data as { horas_estimadas?: number | null } | null)?.horas_estimadas ?? 0)
+      const real = ((tr.data ?? []) as Array<{ horas: number | null }>).reduce((s, r) => s + Number(r.horas ?? 0), 0)
+      setJobProg({ est, real })
+    })()
+    return () => { ativo = false }
+  }, [empresa, jobSel, linhas]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const x = setTimeout(() => setToast(null), 3000); return () => clearTimeout(x) }, [toast])
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
@@ -279,6 +299,45 @@ export default function ApontamentoHorasPage() {
               </select>
             </label>
           </div>
+          {/* tela 12 · Horas × estimado do job em tempo real, com alerta em 80% e aviso de estouro (req kpi 4b99c6da). */}
+          {jobSel && jobProg && (() => {
+            const { est, real } = jobProg
+            if (!(est > 0)) {
+              return (
+                <div data-testid="apont-horas-estimado" style={{ marginTop: 12, fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>Sem horas estimadas para este job — defina a estimativa no job para acompanhar o consumo.</span>
+                  <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                </div>
+              )
+            }
+            const pct = Math.round((real / est) * 100)
+            const estourou = real > est
+            const atencao = pct >= 80 && !estourou
+            const cor = estourou ? RED : atencao ? 'var(--ps-amarelo)' : GREEN
+            const fmtH = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+            return (
+              <div data-testid="apont-horas-estimado" style={{ marginTop: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Horas × estimado do job <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: cor }} data-testid="apont-horas-estimado-valor">
+                    {fmtH(real)} h de {fmtH(est)} h · {pct}%
+                  </span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto) 10%, transparent)', overflow: 'hidden', marginTop: 6 }}>
+                  <div style={{ height: '100%', width: `${Math.min(pct, 100)}%`, background: cor, borderRadius: 999 }} />
+                </div>
+                {(atencao || estourou) && (
+                  <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-sm)', color: cor, fontWeight: 600 }}>
+                    {estourou
+                      ? `Estourou o estimado em ${fmtH(real - est)} h — reveja o escopo ou renegocie as horas.`
+                      : 'Atenção: já passou de 80% das horas estimadas deste job.'}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }} data-testid="apont-atalhos">
             <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>1 toque <AjudaCampo chave="pm.apontamento.atalho" /></span>
             {ATALHOS_HORAS.map((a) => (
