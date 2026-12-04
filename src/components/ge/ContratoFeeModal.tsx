@@ -8,6 +8,7 @@
 // Cabeçalho grava direto em erp_contratos (RLS por empresa, igual ao ContratoForm da GE).
 
 import { useCallback, useEffect, useState } from 'react'
+import { Printer } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import ContratoArquivos from './ContratoArquivos'
 import { SeloContratoSemAnexoBanner } from './SeloContratoSemAnexo'
@@ -16,7 +17,8 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import ParcelasContratoEditor from './ParcelasContratoEditor'
 import { FORMAS_PAGAMENTO, PERIODICIDADES_CONTRATO, TIPOS_REAJUSTE_CONTRATO, gradeContrato } from './contratoOpcoes'
 
-const C = { espresso: '#3D2314', espressoM: '#6B5D4F', cream: '#FAF7F2', border: '#E0D8CC', gold: '#C8941A', white: '#FFFFFF', red: '#A32D2D', redBg: '#FCEBEB', green: '#1E7A46', greenBg: '#EAF6EE', cream2: '#F0ECE3' }
+// RD-106: paleta derivada dos tokens do design system (var(--ps-*)), sem hex cravado.
+const C = { espresso: 'var(--ps-estrutura)', espressoM: 'var(--ps-texto-suave)', cream: 'var(--ps-fundo)', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', white: 'var(--ps-superficie)', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', green: 'var(--ps-verde)', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', cream2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))' }
 const inp: React.CSSProperties = { width: '100%', minHeight: 38, padding: '8px 10px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, color: C.espresso, outline: 'none', boxSizing: 'border-box' }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -229,7 +231,7 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
     setMudando(false)
     if (error) { setErro(error.message); return }
     const r = data as { ok?: boolean; erro?: string; gerador?: { gerados?: number; total?: number } }
-    if (!r?.ok) { setErro(traduz(r?.erro)); return }
+    if (!r?.ok) { setErro((r as { msg?: string })?.msg ?? traduz(r?.erro)); return }
     if (status === 'ativo') {
       if (!gerarReceber) {
         setToast('Contrato ativado sem gerar contas a receber. Use "Gerar agora" no contrato quando quiser lançar as parcelas.')
@@ -245,19 +247,19 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.cream, borderRadius: 12, maxWidth: 760, width: '100%', maxHeight: '94vh', overflowY: 'auto' }}>
         <div style={{ background: C.espresso, color: C.cream, padding: '14px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0, zIndex: 5 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
             Contrato de fee{row?.numero ? ` · nº ${row.numero}` : ''}
-            {row?.status ? <span style={{ marginLeft: 10, fontSize: 11, fontWeight: 600, background: '#5B4636', padding: '2px 8px', borderRadius: 10 }}>{STATUS_LABEL[row.status] ?? row.status}</span> : null}
+            {row?.status ? <span style={{ marginLeft: 10, fontSize: 11, fontWeight: 600, background: 'color-mix(in srgb, var(--ps-estrutura) 78%, var(--ps-superficie))', padding: '2px 8px', borderRadius: 10 }}>{STATUS_LABEL[row.status] ?? row.status}</span> : null}
           </h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {contratoId ? (
               <button type="button" onClick={() => window.open(`/dashboard/contratos/${contratoId}/imprimir`, '_blank')}
                 title="Imprimir / gerar PDF do contrato de fee"
                 style={{ background: 'transparent', color: C.cream, border: `1px solid ${C.cream}`, borderRadius: 8, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                🖨️ Imprimir / PDF
+                <Printer size={13} strokeWidth={1.75} aria-hidden style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Imprimir / PDF
               </button>
             ) : null}
             <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: C.cream, border: 'none', fontSize: 22, cursor: 'pointer', width: 28, height: 28, lineHeight: 1 }}>×</button>
@@ -444,20 +446,20 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
 }
 
 function tabStyle(active: boolean): React.CSSProperties {
-  return { flex: 1, minHeight: 34, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? '#FFFFFF' : 'transparent', color: active ? '#3D2314' : '#6B5D4F', boxShadow: active ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }
+  return { flex: 1, minHeight: 34, border: 'none', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', background: active ? C.white : 'transparent', color: active ? C.espresso : C.espressoM, boxShadow: active ? '0 1px 3px color-mix(in srgb, var(--ps-estrutura) 8%, transparent)' : 'none' }
 }
 function Campo({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{label}</label>
+      <label style={{ display: 'block', fontSize: 11, color: 'var(--ps-texto-suave)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{label}</label>
       {children}
     </div>
   )
 }
 function Secao({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(61,35,20,0.10)' }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: '#3D2314', marginBottom: 10 }}>{titulo}</div>
+    <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--ps-borda)' }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ps-estrutura)', marginBottom: 10 }}>{titulo}</div>
       {children}
     </div>
   )
@@ -465,6 +467,7 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
 function traduz(e?: string): string {
   switch (e) {
     case 'anexo_contrato_obrigatorio': return 'Anexe o contrato assinado antes de ativar.'
+    case 'elaboracao_obrigatoria': return 'Este contrato precisa passar pela elaboração (gere o contrato e envie para aprovação) antes de ativar. Se já foi assinado fora do sistema, anexe o assinado e ative com justificativa (financeiro/master).'
     case 'plano_sem_valor': return 'Monte o plano de parcelas (soma maior que zero) antes de ativar.'
     case 'mensagem_obrigatoria': return 'Escreva a mensagem para pedir informação.'
     case 'status_invalido': return 'Status inválido.'

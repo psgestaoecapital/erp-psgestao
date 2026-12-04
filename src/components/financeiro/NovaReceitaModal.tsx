@@ -1,5 +1,6 @@
 'use client'
 
+import type React from 'react'
 import NovaReceitaForm from './NovaReceitaForm'
 import FichaTituloAbas from './FichaTituloAbas'
 
@@ -7,8 +8,14 @@ interface NovaReceitaModalProps {
   companyId: string
   aberto: boolean
   onFechar: () => void
-  onSucesso?: (receitaId: string) => void
-  initial?: { clienteId?: string; clienteNome?: string; valor?: string; descricao?: string }
+  onSucesso?: (receitaId: string, todosIds?: string[]) => void
+  // #nfse · prefill estendido (igual ao form): a NFS-e também manda nº do documento, categoria, competência,
+  // o quadro bruto/retenções/líquido e o vencimento vazio+obrigatório.
+  initial?: {
+    clienteId?: string; clienteNome?: string; valor?: string; descricao?: string
+    numeroDocumento?: string; categoriaCodigo?: string; dataCompetencia?: string; dataRecebimento?: string
+    cabecalho?: React.ReactNode; vencimentoHint?: string
+  }
   // #71 · editar = a MESMA tela da inclusão, preenchida com o lançamento
   editarId?: string
 }
@@ -54,8 +61,8 @@ export default function NovaReceitaModal({
             companyId={companyId}
             editarId={editarId}
             initial={initial}
-            onSucesso={(id) => {
-              onSucesso?.(id)
+            onSucesso={(id, todos) => {
+              onSucesso?.(id, todos)
               onFechar()
             }}
             onCancelar={onFechar}

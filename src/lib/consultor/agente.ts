@@ -40,9 +40,11 @@ export const FERRAMENTAS = [
     name: 'consultar_dados',
     description:
       'Roda um SELECT de leitura sobre a camada semântica da empresa (schema consultor) e devolve as linhas. Use para ' +
-      'investigar: cruzar títulos, baixas, extrato, conciliação e histórico. Relações: titulos, baixas, boletos, extrato, ' +
-      'conciliacao_vinculos, contas_bancarias, parceiros, categorias, centros_custo, contratos, historico_titulo, ' +
-      'dicionario_view. Só SELECT; a empresa já está fixada pelo servidor. Consulte o dicionario_view se tiver dúvida de coluna.',
+      'investigar: cruzar títulos, baixas, extrato, conciliação, histórico e NOTAS FISCAIS. Relações: titulos, baixas, ' +
+      'boletos, extrato, conciliacao_vinculos, contas_bancarias, parceiros, categorias, centros_custo, contratos, ' +
+      'historico_titulo, notas_emitidas, notas_recebidas, dicionario_view. notas_emitidas traz NF-e (produto, tipo nfe), ' +
+      'NFC-e (consumidor, tipo nfce) e NFS-e (serviço, tipo nfse) que a empresa emitiu; notas_recebidas traz as notas de ' +
+      'fornecedores. Só SELECT; a empresa já está fixada pelo servidor. Use SOMENTE as colunas do dicionário.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -110,8 +112,14 @@ const SYSTEM_BASE = (nome: string, cnpj: string) => [
   '3) O QUE FAZER, com o link da tela quando houver.',
   'Investigue ANTES de responder: quando a pergunta for "por quê", cruze títulos, baixas, extrato, conciliação e histórico.',
   'Use a ferramenta consultar_dados para olhar os dados — quantas vezes precisar. NUNCA invente número: todo valor em R$ que',
-  'você citar tem de vir de uma consulta que você fez. Se os dados não bastarem, diga o que faltou.',
+  'você citar tem de vir de uma consulta que você fez. Use SOMENTE as colunas que aparecem no dicionário; não invente coluna.',
+  'A empresa TEM notas fiscais: consulte notas_emitidas (NF-e/NFC-e/NFS-e emitidas) e notas_recebidas (de fornecedores).',
+  'NUNCA diga que o sistema "não tem módulo de nota fiscal" — se faltar dado, consulte essas relações antes de concluir.',
+  'Para perguntas de faturamento ou de notas, conte só as notas com status = autorizada e some o valor delas; informe à',
+  'parte, em uma linha, quantas foram rejeitadas e quantas canceladas (elas não entram no faturamento). Se os dados não bastarem, diga o que faltou.',
   'Se encontrar um erro do SISTEMA (e não do usuário), diga com clareza que é erro do sistema e que a equipe PS foi avisada.',
+  'Se uma consulta falhar, NÃO mostre SQL, nomes de tabela, schema nem mensagens técnicas ao usuário: tente outro caminho;',
+  'não conseguindo, diga apenas que não consegui consultar isso agora e que a equipe foi avisada.',
   'Não fale de SQL, tabelas ou nomes técnicos com o usuário; use CRIOU/ALTEROU/EXCLUIU. Seja objetivo.',
 ].join(' ')
 
@@ -120,14 +128,23 @@ export type ExecutarTool = (nome: string, input: Record<string, unknown>) => Pro
 // teto de geração por rodada. CEO 26/11: era 1500 — uma resposta "resposta/porquê/o que fazer" com evidências estourava
 // e o stop_reason voltava 'max_tokens' no meio de um tool_use, deixando a resposta vazia. 4000 cobre a redação completa.
 const MAX_TOKENS = 4000
+// folga reservada para a redação final (1 chamada sem ferramentas) dentro do prazo total.
+export const RESERVA_REDACAO_MS = 20_000
 
 export type RespostaApi = { content: AnthropicBlock[]; stop_reason: string; usage?: Record<string, number> }
 
-// mensagem de erro LEGÍVEL ao modelo (CEO 26/11, item 3): timeout do Postgres vira texto acionável, nunca o SQLSTATE cru.
+// mensagem de erro LEGÍVEL ao modelo (CEO 26/11, item 3; FC Pisos 01/12): traduz o erro técnico num texto acionável e
+// SEM jargão — nunca o SQLSTATE/coluna/tabela crus, que o modelo poderia repetir ao usuário. Casos conhecidos viram dica
+// de correção (coluna/relação/função/permissão/1 SELECT); o resto vira uma linha genérica. O usuário nunca vê nome técnico.
 export function erroLegivel(msg: string): string {
   const m = (msg || '').toLowerCase()
   if (/statement timeout|canceling statement|too long|57014|tempo|timeout/.test(m)) return 'a consulta demorou demais; tente de outro jeito (menos linhas, um período menor ou outra ferramenta)'
-  return msg || 'não foi possível concluir esta consulta; tente de outro jeito'
+  if (/does not exist|não existe|42703/.test(m) && /column|coluna/.test(m)) return 'essa coluna não existe; use somente as colunas que estão no dicionário'
+  if (/relação não permitida|relação fora da camada|relation .* does not exist|relação .* não existe|42p01/.test(m)) return 'essa relação não existe na camada; use as relações do dicionário (inclui notas_emitidas e notas_recebidas)'
+  if (/função fora da allowlist|função proibida|função de schema|function .* does not exist|42883/.test(m)) return 'essa função não é permitida aqui; refaça a consulta sem ela'
+  if (/permission denied|permissão negada|must be owner|42501/.test(m)) return 'não consegui ler esse dado agora; tente por outro caminho'
+  if (/apenas select|só select|um único select|exatamente 1 comando|sem ";"/.test(m)) return 'só é possível um SELECT de leitura por consulta; refaça como um único SELECT'
+  return 'não foi possível concluir esta consulta; tente de outro jeito (outra relação ou outra ferramenta)'
 }
 
 export async function rodarAgente(opts: {
@@ -136,6 +153,9 @@ export async function rodarAgente(opts: {
   empresaNome: string
   empresaCnpj: string
   dicionario: string
+  // Contexto EXTRA opcional da vertical (ex.: P&M quando a empresa for agência). Quando ausente,
+  // o prompt é idêntico ao de antes (nenhuma vertical afetada). Não cacheado: muda por empresa/tempo.
+  contextoExtra?: string
   pergunta: string
   historico: Mensagem[]
   executarTool: ExecutarTool
@@ -146,11 +166,17 @@ export async function rodarAgente(opts: {
   chamarApi?: (body: Record<string, unknown>) => Promise<RespostaApi>
 }): Promise<ResultadoAgente> {
   const maxRounds = opts.maxRounds ?? 12
-  const prazoMs = opts.prazoMs ?? 90_000
+  // Prazo TOTAL desta execução (consultas + redação). Prod 01/12: o padrão era 90 s = o maxDuration da rota, o laço só
+  // conferia o prazo no INÍCIO da rodada e a redação final + a trava de número vinham depois → a Vercel matava a função
+  // no meio e a tela ficava sem resposta. Agora as consultas param com RESERVA_REDACAO_MS de folga para redigir.
+  const prazoMs = opts.prazoMs ?? 70_000
   const t0 = Date.now()
+  const restante = () => prazoMs - (Date.now() - t0)
 
   const system: SystemBlock[] = [
     { type: 'text', text: SYSTEM_BASE(opts.empresaNome, opts.empresaCnpj) },
+    // contexto da vertical (quando houver) — vem antes do dicionário e NÃO é cacheado (muda por empresa/tempo).
+    ...(opts.contextoExtra ? [{ type: 'text' as const, text: opts.contextoExtra }] : []),
     // dicionário de dados cacheado (prompt caching) — muda pouco
     { type: 'text', text: 'DICIONÁRIO DE DADOS:\n' + opts.dicionario, cache_control: { type: 'ephemeral' } },
   ]
@@ -168,11 +194,15 @@ export async function rodarAgente(opts: {
     tokens.cacheWrite += u.cache_creation_input_tokens ?? 0
   }
   const chamar = opts.chamarApi ?? (async (body: Record<string, unknown>) => {
+    // nenhuma chamada passa do prazo: aborta no que sobrou (mínimo 8 s, máximo 30 s por chamada).
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), Math.min(30_000, Math.max(8_000, restante())))
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': opts.apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify(body),
-    })
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer))
     if (!res.ok) {
       const txt = await res.text().catch(() => '')
       throw new Error(`messages api ${res.status}: ${txt.slice(0, 300)}`)
@@ -190,7 +220,8 @@ export async function rodarAgente(opts: {
 
   for (let i = 0; i < maxRounds; i++) {
     rounds = i + 1
-    if (Date.now() - t0 > prazoMs) { limiteTempo = true; fim = 'tempo'; encerrou = true; break }
+    // para de consultar quando só sobra a reserva da redação (a chamada final abaixo redige com o que já veio).
+    if (restante() < RESERVA_REDACAO_MS) { limiteTempo = true; fim = 'tempo'; encerrou = true; break }
 
     const resp = await chamar({ model: opts.modelo, max_tokens: MAX_TOKENS, system, tools: FERRAMENTAS, messages })
     acumularTokens(resp.usage)
@@ -226,6 +257,7 @@ export async function rodarAgente(opts: {
     encerrou = true
     break
   }
+  if (limiteTempo) opts.onPasso?.('Tempo de consulta esgotado — redigindo o diagnóstico com o que já foi apurado…')
   if (!encerrou && !limiteTempo) { limiteRodadas = true; fim = 'rodadas' }
 
   // ── item 1: NUNCA terminar vazio ────────────────────────────────────────────────────────────────────────────
@@ -339,15 +371,19 @@ function brl(v: number): string { return 'R$ ' + Number(v || 0).toLocaleString('
 // devolve os valores em `inventados` (a tela mostra o aviso "confira estes valores"). `rodar` é injetável (a rota passa
 // a chamada real à Messages API; o gate de CI passa um mock) — por isso esta função é testável sem rede.
 export async function analisarComTrava(opts: {
-  rodar: (p: { pergunta: string; historico: Mensagem[]; maxRounds?: number }) => Promise<ResultadoAgente>
+  rodar: (p: { pergunta: string; historico: Mensagem[]; maxRounds?: number; prazoMs?: number }) => Promise<ResultadoAgente>
   pergunta: string
   historico: Mensagem[]
   onPasso?: (texto: string) => void
+  // instante-limite (epoch ms) da análise inteira. Sem ele, comportamento antigo (sem teto).
+  deadline?: number
 }): Promise<{
   resposta: string; toolResults: ToolResult[]; custoUsd: number; inventados: string[]
   rounds: number; limiteTempo: boolean; limiteRodadas: boolean; refez: boolean; motivoFim: MotivoFim
 }> {
-  const r = await opts.rodar({ pergunta: opts.pergunta, historico: opts.historico })
+  const sobra = () => (opts.deadline ? opts.deadline - Date.now() : Infinity)
+  const r = await opts.rodar({ pergunta: opts.pergunta, historico: opts.historico,
+    prazoMs: opts.deadline ? Math.max(25_000, sobra()) : undefined })
   let resposta = r.resposta
   let toolResults = r.toolResults
   let custoUsd = r.custoUsd
@@ -355,7 +391,9 @@ export async function analisarComTrava(opts: {
   let inventados = numerosInventados(resposta, toolResults)
   let refez = false
 
-  if (inventados.length > 0) {
+  // A revisão só roda se ainda houver tempo para ela terminar; senão, a resposta sai com o aviso "confira estes valores"
+  // (a tela já mostra numeros_a_conferir) — nunca uma tela vazia por estourar o prazo da função.
+  if (inventados.length > 0 && sobra() >= 40_000) {
     refez = true
     opts.onPasso?.('Conferindo os números citados…')
     const r2 = await opts.rodar({
@@ -364,6 +402,7 @@ export async function analisarComTrava(opts: {
         `Revise sua resposta anterior. Estes valores citados NÃO apareceram em nenhuma consulta: ${inventados.map((n) => brl(Number(n))).join(', ')}. ` +
         `Refaça as consultas necessárias e reescreva a resposta usando SOMENTE valores que vierem dos dados. Se não conseguir confirmar um valor, não o cite.`,
       maxRounds: 6,
+      prazoMs: opts.deadline ? sobra() - 5_000 : undefined,
     })
     if (r2.resposta) { resposta = r2.resposta; motivoFim = r2.motivoFim }
     toolResults = [...toolResults, ...r2.toolResults]

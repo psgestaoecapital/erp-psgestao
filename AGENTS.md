@@ -164,6 +164,9 @@ quebrou em 31/08–01/09/2026 (10 órfãos de SIC-F1/DEMO-F1/NF-e/estoque).
 3. **Nada é marcado como aplicado sem ter rodado de verdade.** Um ledger que mente sobre o
    que foi aplicado é pior que um desalinhado.
 
+**VIEW nova no `public` (Eng. Chefe 03/12, main vermelha 14:51):** o Supabase dá a `anon`/`authenticated` todos os privilégios por padrão; toda
+`CREATE VIEW` no `public` vem com `REVOKE ALL … FROM anon, PUBLIC; REVOKE ALL … FROM authenticated; GRANT SELECT … TO authenticated`.
+
 ## Aceitação que depende de migration → tag `@pos-migration` (CEO 26/09)
 
 Banco de testes (CEO 06/10 17:38): o `montar-banco-testes` copia da produção só os DADOS das tabelas globais da

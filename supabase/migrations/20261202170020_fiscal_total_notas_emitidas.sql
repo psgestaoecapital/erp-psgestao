@@ -124,14 +124,26 @@ REVOKE ALL ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[])
 GRANT EXECUTE ON FUNCTION public.fn_fiscal_total_emitidas(uuid, date, date, text[]) TO authenticated, service_role;
 
 -- ───────── tela no MENU (module_catalog) e em system_screens ─────────
+-- conserto-main 01/12: o subgrupo 'fiscal_relatorios' foi criado em produção fora de migration; o banco de testes
+-- (montado do zero) não o tinha e o INSERT abaixo violava module_catalog_subgrupo_fkey. Seed idempotente — em produção
+-- é no-op (a linha já existe; esta migration já está no ledger e não roda de novo).
+INSERT INTO public.module_subgrupos (id, grupo, label, descricao, ordem, ativo)
+SELECT 'fiscal_relatorios', 'fiscal', 'Relatórios', 'Relatórios fiscais', 30, true
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_subgrupos')
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.module_catalog (id, nome, rota, ativo, grupo, layer, ordem, subgrupo, dependencies)
 SELECT 'fiscal_total_emitidas', 'Total de notas emitidas', '/dashboard/fiscal/total-emitidas', true, 'fiscal', '3_specific', 30, 'fiscal_relatorios', ARRAY['fiscal']::text[]
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='module_catalog')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO public.system_screens (area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
-SELECT 'fiscal', '/dashboard/fiscal/total-emitidas', 'fiscal_total_emitidas', 'Total de notas emitidas',
-       ARRAY['fn_fiscal_total_emitidas']::text[], ARRAY['erp_nfe_emitidas','erp_nfse_emitidas']::text[], 'completo', true, 'media'
+-- conserto-main 01/12 (gilberto-esteira): system_screens.id é text SEM default no banco de testes (montado do zero),
+-- então o INSERT sem id abortava "Montar banco de testes" (null em "id", SQLSTATE 23502). Em produção a migration já
+-- está no ledger e a tela existe com id='dashboard.fiscal.total_emitidas' e estado_real='pronto' (provado no dado, RD-38).
+-- Preenche o id explícito (chave semântica) e alinha estado_real ao que foi aplicado em produção — test bank == produção.
+INSERT INTO public.system_screens (id, area, rota, modulo, titulo, rpcs_chamadas, views_consumidas, estado_real, auditavel_robo, prioridade_monitoramento)
+SELECT 'dashboard.fiscal.total_emitidas', 'fiscal', '/dashboard/fiscal/total-emitidas', 'fiscal_total_emitidas', 'Total de notas emitidas',
+       ARRAY['fn_fiscal_total_emitidas']::text[], ARRAY['erp_nfe_emitidas','erp_nfse_emitidas']::text[], 'pronto', true, 'media'
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='system_screens')
   AND NOT EXISTS (SELECT 1 FROM public.system_screens WHERE rota = '/dashboard/fiscal/total-emitidas');
 

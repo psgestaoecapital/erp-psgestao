@@ -57,7 +57,7 @@ export function CabecalhoBI({
               fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif',
               fontSize: 'var(--ps-fs-xl, 28px)',
               fontWeight: 700,
-              color: 'var(--ps-texto, #2A1E16)',
+              color: 'var(--ps-texto)',
               margin: 0,
               lineHeight: 1.15,
             }}
@@ -70,7 +70,7 @@ export function CabecalhoBI({
           <p
             style={{
               fontSize: 'var(--ps-fs-md, 16px)',
-              color: 'var(--ps-texto-suave, #6B5D50)',
+              color: 'var(--ps-texto-suave)',
               margin: 'var(--ps-space-1, 4px) 0 0',
               lineHeight: 1.5,
             }}
@@ -82,7 +82,7 @@ export function CabecalhoBI({
 
       <div className="flex shrink-0 items-center" style={{ gap: 'var(--ps-space-2, 8px)' }}>
         {carimbo ? (
-          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', whiteSpace: 'nowrap' }}>
             {carregando ? 'Carregando…' : carimbo}
           </span>
         ) : null}
@@ -98,9 +98,9 @@ export function CabecalhoBI({
               padding: '6px 12px',
               minHeight: 34,
               borderRadius: 'var(--ps-raio-campo, 8px)',
-              border: '1px solid var(--ps-borda, #ECE7E1)',
-              background: 'var(--ps-superficie, #FFFFFF)',
-              color: 'var(--ps-texto, #2A1E16)',
+              border: '1px solid var(--ps-borda)',
+              background: 'var(--ps-superficie)',
+              color: 'var(--ps-texto)',
               fontSize: 'var(--ps-fs-sm, 14px)',
               fontWeight: 600,
               cursor: carregando ? 'not-allowed' : 'pointer',

@@ -123,13 +123,17 @@ export function MetasV7({ empresa }: Props) {
 
       {!temMeta && (
         <div style={{ background: '#fff', border: `1px solid ${C.gold}`, borderRadius: 12, padding: 14, fontSize: 14 }}>
-          <b>As metas de {mesExtenso(mes)} ainda não estão cadastradas.</b> Abaixo, a sugestão para a diretoria: mês anterior + 5%. Ajuste e salve; o painel passa a medir realizado × meta. Enquanto não houver meta, a sugestão é só um ponto de partida (não é meta).
-          {lider && (
-            <div style={{ marginTop: 8 }}>
-              <button type="button" onClick={preencherSugestoes} style={{ padding: '10px 14px', minHeight: 44, borderRadius: 10, border: 'none', background: C.gold, color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>
-                Cadastrar metas de {mesExtenso(mes)}
-              </button>
-            </div>
+          {lider ? (
+            <>
+              <b>As metas de {mesExtenso(mes)} ainda não estão cadastradas.</b> Abaixo, a sugestão para a diretoria: mês anterior + 5%. Ajuste e salve; o painel passa a medir realizado × meta. Enquanto não houver meta, a sugestão é só um ponto de partida (não é meta).
+              <div style={{ marginTop: 8 }}>
+                <button type="button" onClick={preencherSugestoes} style={{ padding: '10px 14px', minHeight: 44, borderRadius: 10, border: 'none', background: C.gold, color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 14 }}>
+                  Definir metas de {mesExtenso(mes)}
+                </button>
+              </div>
+            </>
+          ) : (
+            <><b>Sua meta de {mesExtenso(mes)} ainda não foi definida pelo gestor.</b> Mesmo assim, o seu realizado do mês aparece abaixo. Assim que o gestor cadastrar a meta, o painel passa a medir o seu realizado × meta.</>
           )}
         </div>
       )}

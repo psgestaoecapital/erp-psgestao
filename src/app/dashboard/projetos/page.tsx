@@ -18,6 +18,8 @@ interface ResumoEmpresa {
   propostas_pendentes: number;
   valor_orcamento_ativo: number;
   margem_prevista_pct: number | null;
+  // F4 (CEO 03/12 · Tryo): obra com receita mas custo previsto 0 não é "100% de margem" — é custo não informado.
+  margem_sem_custo: boolean;
   pagar_aberto: number;
   receber_aberto: number;
   obras_por_status: Record<string, number>;
@@ -174,7 +176,10 @@ export default function PainelProjetos() {
             obras_ativas: porStatus.em_andamento,
             propostas_pendentes: propostas ?? 0,
             valor_orcamento_ativo: Number(kp.valor_em_andamento ?? 0),
-            margem_prevista_pct: receita > 0 ? ((receita - custo) / receita) * 100 : null,
+            // F4: margem só quando HÁ custo previsto. receita>0 & custo=0 ⇒ "—" + "sem custo previsto"
+            // (antes mostrava 100,0% falso — ex.: Tryo, 31 obras sem custo lançado). Mesma doutrina de propostas.ts.
+            margem_prevista_pct: receita > 0 && custo > 0 ? ((receita - custo) / receita) * 100 : null,
+            margem_sem_custo: receita > 0 && custo <= 0,
             pagar_aberto: Number(fin?.contas_pagar_abertas ?? 0),
             receber_aberto: Number(fin?.contas_receber_abertas ?? 0),
             obras_por_status: porStatus,
@@ -266,6 +271,7 @@ export default function PainelProjetos() {
             chave="projetos.painel.kpi.margem_prevista"
             testid="kpi-margem-prevista"
             valor={!resumo ? "…" : resumo.margem_prevista_pct === null ? "—" : `${fmtPct(resumo.margem_prevista_pct)}`}
+            hint={resumo?.margem_sem_custo ? "sem custo previsto" : undefined}
             href="/dashboard/projetos/obras/resultado?area=hub"
           />
           <KpiPrincipal label="Propostas pendentes" chave="projetos.painel.kpi.propostas_pendentes" valor={resumo ? String(resumo.propostas_pendentes) : "…"} href="/dashboard/projetos/propostas?status=pendente" />
@@ -609,7 +615,7 @@ function PendenciaCard({ icone, label, chave, testid, valor, texto, vazioTexto, 
   );
 }
 
-function KpiPrincipal({ label, valor, chave, testid, href }: { label: string; valor: string; chave: string; testid?: string; href?: string }) {
+function KpiPrincipal({ label, valor, chave, testid, href, hint }: { label: string; valor: string; chave: string; testid?: string; href?: string; hint?: string }) {
   const conteudo = (
     <>
       <div className="mb-2 flex items-center gap-1 text-xs text-[#3D2314]/50">{label}<AjudaCampo chave={chave} /></div>
@@ -620,6 +626,7 @@ function KpiPrincipal({ label, valor, chave, testid, href }: { label: string; va
       >
         {valor}
       </div>
+      {hint && <div className="mt-0.5 text-xs text-[#3D2314]/45">{hint}</div>}
     </>
   );
   const base = "rounded-xl border border-[#3D2314]/12 bg-white p-5 shadow-sm";

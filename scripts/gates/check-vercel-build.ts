@@ -19,7 +19,13 @@ ok(vercel.ignoreCommand === 'bash scripts/vercel-ignore.sh', 'vercel.json: ignor
 
 const gates = ler('.github/workflows/gates.yml')
 ok(/^  push:/m.test(gates) && /branches: \[main\]/.test(gates) && !/^  pull_request:/m.test(gates), 'gates.yml: roda SÓ na main (não em PR — suíte informativa, CEO 22/10; libera runner do Actions)')
-ok(/^  gates:\s*$/m.test(gates) && /run: npm run gates\s*$/m.test(gates), 'gates.yml: job "gates" roda npm run gates')
+// SHARDS: a suíte roda em matriz (job "shards" → npm run gates -- --shard i/N) para não estourar o timeout de 15 min
+// do job serial único; o job agregador "gates" (needs: [shards]) é o check único e estável — verde só quando TODAS as
+// fatias passam. A UNIÃO das fatias = todos os gates (provado em rodar-gates.ts / prova da PR).
+// CEO/Eng. Chefe 02/12 (startup_failure): 4 fatias (5 jobs/push:main) saturavam o pool de runners; reduzido para 2
+// fatias (medido ~3,5 min de gates por fatia, folga sobre o timeout de 15 min) sem voltar ao job único.
+ok(/^  shards:\s*$/m.test(gates) && /run: npm run gates -- --shard /m.test(gates) && /shard: \[1, 2\]/.test(gates), 'gates.yml: job "shards" roda os gates em matriz (npm run gates -- --shard i/2)')
+ok(/^  gates:\s*$/m.test(gates) && /needs: \[shards\]/.test(gates), 'gates.yml: job agregador "gates" exige todas as fatias (needs: [shards]) — check único e estável')
 ok(!/secrets\./.test(gates), 'gates.yml: não depende de segredo (gates são estáticos)')
 
 // COMPILAÇÃO por PR no Actions (CEO 10/11): build-pr.yml roda next build em toda PR (fora draft/docs), sem segredo.
