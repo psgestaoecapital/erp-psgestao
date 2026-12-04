@@ -1,7 +1,7 @@
 -- Chamado #13250 (Tryo Gesso): parcelamento do restante no orçamento único.
 -- Pedido: o restante (100% menos a entrada) é dividido em parcelas de 30 em 30 dias.
 -- Esta migration é a 2ª fatia (a quantidade de parcelas do restante); a 1ª fatia
--- (percentual de entrada 30/40/50) está na migration 20261206013045.
+-- (percentual de entrada 30/40/50) é entregue pela PR #7628 (publicar antes desta).
 -- Aditiva e idempotente: coluna nullable em erp_orcamentos + verba de ajuda RD-95.
 -- Não toca dado de cliente. erp_orcamentos já tem RLS por company_id (coluna nova herda).
 
