@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import {
+  Landmark, PiggyBank, Wallet, ArrowLeftRight, CreditCard, TrendingUp,
+  AlertTriangle, Check, Plug, ArrowLeft, Plus,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import ContasBancariasForm, { type Conta } from './ContasBancariasForm'
 import BancoIntegracaoPanel from './BancoIntegracaoPanel'
@@ -9,13 +14,14 @@ import AjudaCampo from '@/components/ajuda/AjudaCampo'
 
 const ROTA_AJUDA = '/dashboard/cadastros/contas-bancarias'
 
-const TIPOS_LABELS: Record<string, { label: string; icone: string }> = {
-  corrente: { label: 'Conta Corrente', icone: '🏦' },
-  poupanca: { label: 'Poupança', icone: '🐷' },
-  caixinha: { label: 'Caixinha / Cofre', icone: '💰' },
-  permuta: { label: 'Permuta', icone: '🔄' },
-  cartao: { label: 'Cartão de Crédito', icone: '💳' },
-  investimento: { label: 'Investimento', icone: '📈' },
+// RD-106: ícone lucide, nunca emoji.
+const TIPOS_LABELS: Record<string, { label: string; Icone: LucideIcon }> = {
+  corrente: { label: 'Conta Corrente', Icone: Landmark },
+  poupanca: { label: 'Poupança', Icone: PiggyBank },
+  caixinha: { label: 'Caixinha / Cofre', Icone: Wallet },
+  permuta: { label: 'Permuta', Icone: ArrowLeftRight },
+  cartao: { label: 'Cartão de Crédito', Icone: CreditCard },
+  investimento: { label: 'Investimento', Icone: TrendingUp },
 }
 
 function fmt(n: number | null | undefined): string {
@@ -66,20 +72,20 @@ export default function ContasBancariasList({ companyId }: { companyId: string }
     .reduce((s, c) => s + Number(c.saldo_inicial ?? 0), 0)
 
   if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center', color: 'rgba(61,35,20,0.5)' }}>Carregando contas…</div>
+    return <div style={{ padding: 40, textAlign: 'center', color: 'var(--ps-texto-suave, #6B5D50)' }}>Carregando contas…</div>
   }
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+    <div style={{ background: 'var(--ps-fundo, #FFFFFF)', minHeight: '100vh', padding: '32px 28px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, gap: 16, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>
             Cadastros · Gestão Empresarial
           </div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 26, color: '#3D2314', margin: 0, fontWeight: 400 }}>
+          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 'var(--ps-fs-xl, 28px)', color: 'var(--ps-texto, #2A1E16)', margin: 0, fontWeight: 400 }}>
             Contas Bancárias
           </h1>
-          <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4, maxWidth: 560 }}>
+          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)', marginTop: 4, maxWidth: 560 }}>
             Cadastre seus bancos, caixinhas e cartões de crédito. O saldo total alimenta o dashboard.
           </div>
         </div>
@@ -90,32 +96,34 @@ export default function ContasBancariasList({ companyId }: { companyId: string }
               setEditing(null)
               setShowForm(true)
             }}
-            style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 20px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            style={{ background: 'var(--ps-destaque, #C8941A)', color: 'var(--ps-estrutura, #3D2314)', border: 'none', padding: '10px 20px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
-            + Nova conta
+            <Plus size={18} strokeWidth={1.75} aria-hidden /> Nova conta
           </button>
           <AjudaCampo chave="ge.contas_bancarias.nova" rota={ROTA_AJUDA} />
         </span>
       </div>
 
       {contas.length > 0 && (
-        <div style={{ background: '#3D2314', color: '#FAF7F2', borderRadius: 12, padding: '20px 24px', marginBottom: 20 }}>
-          <div style={{ fontSize: 11, opacity: 0.7, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4, display: 'flex', alignItems: 'center' }}>
+        <div style={{ background: 'var(--ps-estrutura, #3D2314)', color: 'var(--ps-superficie, #FFFFFF)', borderRadius: 'var(--ps-raio-cartao, 12px)', padding: '20px 24px', marginBottom: 20 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', opacity: 0.7, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 4, display: 'flex', alignItems: 'center' }}>
             Saldo consolidado (contas com "Soma no saldo")<AjudaCampo chave="ge.contas_bancarias.saldo_consolidado" rota={ROTA_AJUDA} alinhar="fim" />
           </div>
-          <div style={{ fontSize: 28, fontWeight: 600, color: '#C8941A', fontVariantNumeric: 'tabular-nums' }}>
+          <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 600, color: 'var(--ps-destaque, #C8941A)', fontVariantNumeric: 'tabular-nums' }}>
             R$ {fmt(saldoTotal)}
           </div>
-          <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', opacity: 0.7, marginTop: 4 }}>
             {contas.filter((c) => c.soma_no_saldo).length} de {contas.length} conta(s)
           </div>
         </div>
       )}
 
       {contas.length === 0 ? (
-        <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: 60, textAlign: 'center' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }} aria-hidden>🏦</div>
-          <div style={{ fontSize: 14, color: 'rgba(61,35,20,0.65)', marginBottom: 16 }}>
+        <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 60, textAlign: 'center' }}>
+          <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'center' }} aria-hidden>
+            <Landmark size={40} strokeWidth={1.75} color="var(--ps-destaque, #C8941A)" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave, #6B5D50)', marginBottom: 16 }}>
             Você ainda não tem nenhuma conta cadastrada.
             <br />
             Cadastre o primeiro banco para começar a usar o dashboard.
@@ -126,14 +134,14 @@ export default function ContasBancariasList({ companyId }: { companyId: string }
               setEditing(null)
               setShowForm(true)
             }}
-            style={{ background: '#C8941A', color: '#3D2314', border: 'none', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            style={{ background: 'var(--ps-destaque, #C8941A)', color: 'var(--ps-estrutura, #3D2314)', border: 'none', padding: '10px 24px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
-            + Cadastrar primeira conta
+            <Plus size={18} strokeWidth={1.75} aria-hidden /> Cadastrar primeira conta
           </button>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '0 18px 6px', fontSize: 11, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '0 18px 6px', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 0.6, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Dados da conta<AjudaCampo chave="ge.contas_bancarias.dados_conta" rota={ROTA_AJUDA} /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Saldo inicial<AjudaCampo chave="ge.contas_bancarias.col_saldo_inicial" rota={ROTA_AJUDA} /></span>
             <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center' }}>Integração bancária<AjudaCampo chave="ge.contas_bancarias.integracao" rota={ROTA_AJUDA} /></span>
@@ -160,9 +168,9 @@ export default function ContasBancariasList({ companyId }: { companyId: string }
         <button
           type="button"
           onClick={() => router.push('/dashboard/gestao-empresarial')}
-          style={{ background: 'transparent', color: '#C8941A', border: '0.5px solid #C8941A', padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+          style={{ background: 'transparent', color: 'var(--ps-destaque, #C8941A)', border: '0.5px solid var(--ps-destaque, #C8941A)', padding: '10px 24px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
-          ← Voltar ao Dashboard
+          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden /> Voltar ao Dashboard
         </button>
       </div>
 
@@ -196,15 +204,17 @@ export default function ContasBancariasList({ companyId }: { companyId: string }
 
 function CardConta({ conta, pendentes, onEditar, onInativar, onIntegracao }: { conta: Conta; pendentes: number; onEditar: () => void; onInativar: () => void; onIntegracao: () => void }) {
   const tipoInfo = TIPOS_LABELS[conta.tipo_conta ?? 'corrente'] ?? TIPOS_LABELS.corrente
-  const corBarra = conta.cor || '#3D2314'
+  const TipoIcone = tipoInfo.Icone
+  // conta.cor é dado do usuário (cor da conta); fallback por token.
+  const corBarra = conta.cor || 'var(--ps-estrutura, #3D2314)'
 
   return (
     <div
       style={{
-        background: '#FFFFFF',
-        border: '0.5px solid rgba(61,35,20,0.12)',
+        background: 'var(--ps-superficie, #FFFFFF)',
+        border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)',
         borderLeft: `4px solid ${corBarra}`,
-        borderRadius: 8,
+        borderRadius: 'var(--ps-raio-campo, 8px)',
         padding: '14px 18px',
         display: 'flex',
         alignItems: 'center',
@@ -212,45 +222,47 @@ function CardConta({ conta, pendentes, onEditar, onInativar, onIntegracao }: { c
         flexWrap: 'wrap',
       }}
     >
-      <div style={{ fontSize: 22 }} aria-hidden>{tipoInfo.icone}</div>
+      <div aria-hidden style={{ display: 'inline-flex' }}>
+        <TipoIcone size={22} strokeWidth={1.75} color="var(--ps-estrutura, #3D2314)" />
+      </div>
       <div style={{ flex: 1, minWidth: 200 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
           {conta.nome}
           {pendentes > 0 ? (
             <a
               href="/dashboard/financeiro/conciliacao"
               title="Ir para a conciliação"
-              style={{ fontSize: 10, background: '#FBF3E0', color: '#B7791F', padding: '2px 8px', borderRadius: 8, fontWeight: 700, textDecoration: 'none' }}
+              style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-amarelo, #FBBF24) 18%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-texto, #2A1E16)', padding: '2px 8px', borderRadius: 8, fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              ⚠ {pendentes} conciliaç{pendentes === 1 ? 'ão' : 'ões'} pendente{pendentes === 1 ? '' : 's'}
+              <AlertTriangle size={12} strokeWidth={2} color="var(--ps-amarelo, #FBBF24)" aria-hidden /> {pendentes} conciliaç{pendentes === 1 ? 'ão' : 'ões'} pendente{pendentes === 1 ? '' : 's'}
             </a>
           ) : (
-            <span style={{ fontSize: 10, background: '#EAF3DE', color: '#3B6D11', padding: '2px 8px', borderRadius: 8, fontWeight: 700 }}>
-              ✓ Sem pendências
+            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-verde, #34D399) 18%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-texto, #2A1E16)', padding: '2px 8px', borderRadius: 8, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Check size={12} strokeWidth={2.5} color="var(--ps-verde, #34D399)" aria-hidden /> Sem pendências
             </span>
           )}
           {!conta.soma_no_saldo && (
-            <span style={{ fontSize: 10, background: 'rgba(186,117,23,0.15)', color: '#854F0B', padding: '2px 6px', borderRadius: 3, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>
+            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-amarelo, #FBBF24) 15%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-texto, #2A1E16)', padding: '2px 6px', borderRadius: 3, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>
               Não soma
             </span>
           )}
           {conta.incluir_no_resumo === false && (
-            <span title="Não incluída no Resumo" style={{ fontSize: 10, background: 'rgba(163,45,45,0.12)', color: '#A32D2D', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>
-              ⚠ Resumo
+            <span title="Não incluída no Resumo" style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-vermelho, #F87171) 12%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-vermelho, #F87171)', padding: '2px 6px', borderRadius: 3, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <AlertTriangle size={12} strokeWidth={2} aria-hidden /> Resumo
             </span>
           )}
           {conta.incluir_no_fluxo === false && (
-            <span title="Não incluída no Fluxo de Caixa" style={{ fontSize: 10, background: 'rgba(163,45,45,0.12)', color: '#A32D2D', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>
-              ⚠ Fluxo
+            <span title="Não incluída no Fluxo de Caixa" style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-vermelho, #F87171) 12%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-vermelho, #F87171)', padding: '2px 6px', borderRadius: 3, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <AlertTriangle size={12} strokeWidth={2} aria-hidden /> Fluxo
             </span>
           )}
           {conta.incluir_no_orcamento === false && (
-            <span title="Não incluída no Orçamento" style={{ fontSize: 10, background: 'rgba(163,45,45,0.12)', color: '#A32D2D', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>
-              ⚠ Orçamento
+            <span title="Não incluída no Orçamento" style={{ fontSize: 'var(--ps-fs-xs, 12px)', background: 'color-mix(in srgb, var(--ps-vermelho, #F87171) 12%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-vermelho, #F87171)', padding: '2px 6px', borderRadius: 3, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <AlertTriangle size={12} strokeWidth={2} aria-hidden /> Orçamento
             </span>
           )}
         </div>
-        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', marginTop: 2 }}>
           {tipoInfo.label}
           {conta.banco ? ` · ${conta.banco}` : ''}
           {conta.agencia ? ` · Ag. ${conta.agencia}` : ''}
@@ -258,19 +270,19 @@ function CardConta({ conta, pendentes, onEditar, onInativar, onIntegracao }: { c
         </div>
       </div>
       <div style={{ textAlign: 'right', minWidth: 140 }}>
-        <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.5)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Saldo inicial</div>
-        <div style={{ fontSize: 15, fontWeight: 600, color: '#3D2314', fontVariantNumeric: 'tabular-nums' }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Saldo inicial</div>
+        <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600, color: 'var(--ps-texto, #2A1E16)', fontVariantNumeric: 'tabular-nums' }}>
           R$ {fmt(conta.saldo_inicial)}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
-        <button type="button" onClick={onIntegracao} style={{ background: '#C8941A', color: '#3D2314', border: '0.5px solid #C8941A', padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
-          🔌 Integração bancária
+        <button type="button" onClick={onIntegracao} style={{ background: 'var(--ps-destaque, #C8941A)', color: 'var(--ps-estrutura, #3D2314)', border: '0.5px solid var(--ps-destaque, #C8941A)', padding: '6px 12px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <Plug size={14} strokeWidth={1.75} aria-hidden /> Integração bancária
         </button>
-        <button type="button" onClick={onEditar} style={{ background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+        <button type="button" onClick={onEditar} style={{ background: 'transparent', color: 'var(--ps-estrutura, #3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 25%, transparent)', padding: '6px 12px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }}>
           Editar
         </button>
-        <button type="button" onClick={onInativar} style={{ background: 'transparent', color: '#A32D2D', border: '0.5px solid rgba(163,45,45,0.3)', padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+        <button type="button" onClick={onInativar} style={{ background: 'transparent', color: 'var(--ps-vermelho, #F87171)', border: '0.5px solid color-mix(in srgb, var(--ps-vermelho, #F87171) 35%, transparent)', padding: '6px 12px', borderRadius: 'var(--ps-raio-botao, 8px)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }}>
           Inativar
         </button>
       </div>

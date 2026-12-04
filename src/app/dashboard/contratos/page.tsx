@@ -173,12 +173,15 @@ export default function ContratosPage(){
   const loadClientes = useCallback(async ()=>{
     if (!companyIdsKey) { setClientes([]); return; }
     const ids = companyIdsKey.split(',');
-    const { data } = await supabase
+    // erp_clientes não tem coluna "nome": pedir "nome" fazia o select voltar 400 e a busca de cliente
+    // do novo contrato ficava sempre vazia, em silêncio.
+    const { data, error } = await supabase
       .from('erp_clientes')
-      .select('id, company_id, razao_social, nome_fantasia, nome, cpf_cnpj, email')
+      .select('id, company_id, razao_social, nome_fantasia, cpf_cnpj, email')
       .in('company_id', ids)
       .eq('ativo', true)
       .order('razao_social');
+    if (error) { setMsg("Não foi possível carregar os clientes para o contrato: " + error.message); return; }
     if (data) setClientes(data);
   }, [companyIdsKey]);
 
@@ -357,6 +360,7 @@ export default function ContratosPage(){
       // mostra a mensagem como está (o erroAmigavel mapearia 42501 para uma frase genérica e perderia o texto).
       const bruto = typeof error?.message==='string' ? error.message : '';
       const motivo = bruto.includes('Pedido enviado ao financeiro') ? bruto
+        : d?.erro==='elaboracao_obrigatoria' ? (d?.msg||'Este contrato precisa passar pela elaboração (gere o contrato e envie para aprovação) antes de ativar.')
         : d?.erro==='plano_sem_valor' ? 'O contrato não tem parcelas com valor para lançar. Edite o plano e tente de novo.'
         : d?.erro==='anexo_contrato_obrigatorio' ? 'Esta empresa exige o contrato anexado antes de lançar as contas a receber.'
         : (error?erroAmigavel(error,"Não foi possível gerar as contas a receber. Tente de novo."):(d?.erro||"Não foi possível gerar as contas a receber. Tente de novo."));
@@ -513,18 +517,20 @@ export default function ContratosPage(){
   const gerarDoModelo=async(gravar:boolean)=>{
     if(!showGerarModelo||!modeloSelGerar) return;
     setGerandoModelo(true); setErroGerar("");
-    const{data,error}=await supabase.rpc("fn_contrato_modelo_gerar",{
-      p_company_id:showGerarModelo.company_id, p_modelo_id:modeloSelGerar,
-      p_contrato_id:showGerarModelo.id, p_gravar:gravar,
-    });
+    // Prévia (não grava): fn_contrato_modelo_gerar(p_gravar=false). Salvar: fn_contrato_gerar_texto, que grava
+    // texto_legal, registra o evento contrato_gerado (preservando o texto anterior) e NÃO muda status/parcelas/fee.
+    const{data,error}= gravar
+      ? await supabase.rpc("fn_contrato_gerar_texto",{ p_company_id:showGerarModelo.company_id, p_contrato_id:showGerarModelo.id, p_modelo_id:modeloSelGerar })
+      : await supabase.rpc("fn_contrato_modelo_gerar",{ p_company_id:showGerarModelo.company_id, p_modelo_id:modeloSelGerar, p_contrato_id:showGerarModelo.id, p_gravar:false });
     setGerandoModelo(false);
     if(error){ setErroGerar(erroAmigavel(error, "Não foi possível gerar o contrato. Tente de novo.")); return; }
     const r=data as any;
+    if(r?.ok===false){ setErroGerar(r?.msg||r?.erro||"Não foi possível gerar o contrato."); return; }
     setPreviewGerar({texto:r?.texto||"",campos_pendentes:(r?.campos_pendentes||[]) as string[],campos_obrigatorios_vazios:(r?.campos_obrigatorios_vazios||[]) as string[]});
     if(gravar){
       setTextoLegalDetalhe(r?.texto||"");
       setShowGerarModelo(null);
-      setMsg("✅ Texto do contrato gerado a partir do modelo");
+      setMsg(r?.regerado?"Texto do contrato gerado de novo (o anterior ficou no histórico).":"Texto do contrato gerado a partir do modelo.");
     }
   };
 
@@ -1144,9 +1150,12 @@ export default function ContratosPage(){
 
             {/* #5452 — Texto legal gerado a partir de um modelo. Mostra o que já existe e permite (re)gerar. */}
             <div style={{background:BG3,borderRadius:10,padding:12,marginBottom:16,borderLeft:`3px solid ${P}`}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:textoLegalDetalhe?8:0}}>
-                <div style={{fontSize:10,color:TXD,textTransform:"uppercase"}}>Texto do contrato (modelo)</div>
-                <button onClick={()=>abrirGerarModelo(showDetalhe)} style={{padding:"6px 12px",borderRadius:8,background:P+"15",color:P,fontSize:11,fontWeight:600,border:`1px solid ${P}40`,cursor:"pointer"}}>📝 {textoLegalDetalhe?"Gerar de novo":"Gerar a partir de modelo"}</button>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:textoLegalDetalhe?8:0,flexWrap:"wrap"}}>
+                <div style={{fontSize:10,color:TXD,textTransform:"uppercase",display:"flex",alignItems:"center"}}>Texto do contrato (modelo)</div>
+                <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+                  {showDetalhe.status!=='excluido'&&(<><button onClick={()=>abrirGerarModelo(showDetalhe)} style={{padding:"6px 12px",borderRadius:8,background:P+"15",color:P,fontSize:11,fontWeight:600,border:`1px solid ${P}40`,cursor:"pointer"}}>{textoLegalDetalhe?"Gerar de novo":"Gerar contrato (modelo)"}</button><AjudaCampo chave="ge.contrato.gerar_texto" /></>)}
+                  {textoLegalDetalhe&&(<><button onClick={()=>window.open(`/dashboard/contratos/${showDetalhe.id}/imprimir`,"_blank")} style={{padding:"6px 12px",borderRadius:8,background:B+"15",color:B,fontSize:11,fontWeight:600,border:`1px solid ${B}40`,cursor:"pointer"}}>Imprimir / PDF</button><AjudaCampo chave="ge.contrato.imprimir" /></>)}
+                </div>
               </div>
               {textoLegalDetalhe
                 ? <div style={{fontSize:12,color:TX,whiteSpace:"pre-wrap",maxHeight:220,overflowY:"auto",lineHeight:1.5}}>{textoLegalDetalhe}</div>

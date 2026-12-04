@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCcw, PauseCircle, PlayCircle, Send, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { codigoJob, letraRodada, prazoAprovacao, tempoParado, QUEM_AGUARDA } from "@/lib/pm/pauta";
 
@@ -57,7 +58,8 @@ export function JobFluxo({ jobId, motivos, situacoes, onMudou, onSituacao }: {
     const { data, error } = await supabase.rpc(fn, args);
     setOcupado(false);
     const r = data as Resp | null;
-    if (error || !r?.ok) { setMsg({ ok: false, texto: r?.mensagem || error?.message || r?.erro || "Não foi possível." }); return; }
+    // CEO 01/12: nunca a mensagem crua do banco — prefere o texto da nossa RPC, senão erroAmigavel (diz o motivo).
+    if (error || !r?.ok) { setMsg({ ok: false, texto: r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível concluir a ação do fluxo.") }); return; }
     setForm(""); setMotivo(""); setPrazo("");
     setMsg({ ok: true, texto: sucesso(r) });
     await carregar();

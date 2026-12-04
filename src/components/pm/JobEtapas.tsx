@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, PlayCircle, RotateCcw, Clock, ListChecks } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
 type Etapa = {
@@ -59,7 +60,8 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
     const { data, error } = await supabase.rpc("fn_agency_job_etapas_listar", { p_company_id: empresa, p_job_id: jobId });
     const r = data as Resp | null;
     if (error || !r?.ok) {
-      setErro(r?.mensagem || error?.message || r?.erro || "Não foi possível carregar as etapas.");
+      // CEO 01/12: nunca a mensagem crua do banco — prefere o texto da nossa RPC, senão erroAmigavel.
+      setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível carregar as etapas."));
       setEtapas([]);
       return;
     }
@@ -77,7 +79,7 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
     });
     setOcupado(null);
     const r = data as { ok?: boolean; mensagem?: string; erro?: string } | null;
-    if (error || !r?.ok) { setErro(r?.mensagem || error?.message || r?.erro || "Não foi possível mudar a etapa."); return; }
+    if (error || !r?.ok) { setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível mudar a etapa.")); return; }
     setErro(null);
     void carregar();
   }

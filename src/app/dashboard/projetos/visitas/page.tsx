@@ -149,7 +149,7 @@ export default function VisitasPage() {
     if (!empresaUnica) return
     // Usuários via RPC SECURITY DEFINER (users tem RLS: join direto vem vazio p/ não-admin).
     supabase
-      .rpc('fn_usuarios_da_empresa', { p_company_id: empresaUnica })
+      .rpc('fn_pessoas_do_cliente', { p_company_id: empresaUnica })
       .then(({ data }) => {
         setResponsaveis((data ?? []) as { id: string; email: string | null; full_name?: string | null }[])
       })

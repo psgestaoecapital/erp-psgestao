@@ -25,7 +25,10 @@ ok(/data-testid="pauta-filtro-ativo"/.test(pauta) && /data-testid="pauta-mostrar
   'Pauta: faixa do filtro em uso, com origem (última visita) e "Mostrar todos"')
 ok(/data-testid="pauta-filtro-escondendo"/.test(pauta) && /A pauta tem jobs, mas nenhum passa no filtro aplicado/.test(pauta) && /data-testid="pauta-vazia-mostrar-todos"/.test(pauta),
   'Pauta: vazio por filtro explicado, com botão')
-ok(/setTemJob\(eJobs \? null :/.test(pauta) && !/Nenhum job com esse filtro\./.test(pauta), 'Pauta: erro na contagem não vira "pauta vazia"; a linha calada saiu')
+// Conserto-main 02/12 (desenvolvedor_5_g): a contagem virou máquina de estado "contando|falhou|vazio|tem" (CEO 01/12 —
+// todo aviso de erro diz POR QUE). A GARANTIA é a mesma: erro na contagem (eJobs) NÃO cai no estado "vazio"; vira "falhou"
+// e explica o motivo ("falha ao contar"). A linha calada "Nenhum job com esse filtro." continua banida.
+ok(/setContagemJob\(eJobs \? "falhou" :/.test(pauta) && /contagemJob === "falhou"[\s\S]*?falha ao contar/.test(pauta) && !/Nenhum job com esse filtro\./.test(pauta), 'Pauta: erro na contagem não vira "pauta vazia"; vira "falhou" e diz o motivo (CEO 01/12)')
 ok(/function mostrarTodos\(\)[\s\S]*?setAba\("todas"\)[\s\S]*?salvarPreferencia\(\{\}, agrup, "todas"\)/.test(pauta), '"Mostrar todos" limpa filtro e aba e guarda assim')
 
 // (3) empresa não resolvida
