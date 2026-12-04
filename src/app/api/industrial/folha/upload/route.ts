@@ -2,10 +2,14 @@
 // folha_competencia + folha_verba. Aceita DOIS formatos, detectados pelo cabeçalho:
 //   • "Encargos da Empresa" (colunas fixas, 1 linha/pessoa) — origem 'planilha';
 //   • "Recibo de Pagamento"  (empilhado, por bloco)        — origem 'pdf_leitor'.
-// Idempotente por competência + origem: re-upload do MESMO formato regrava só a sua
-// parte; o outro formato é PRESERVADO (merge — não sobrescreve total_geral do Encargos).
-// Ao confirmar o Recibo, também ATUALIZA o cadastro e cria as fichas de custo
-// (fn_rh_folha_aplicar, como o usuário/gestor). Auth: sessão + escopo de empresa.
+// Idempotente por competência: re-upload do MESMO formato regrava só a sua parte; o outro
+// formato é PRESERVADO. O Recibo grava por fn_rh_folha_recibo_gravar (como o usuário/gestor):
+// linha nova nasce com custo ESTIMADO (vencimentos + FGTS + INSS patronal estimado); linha que já
+// tem Encargos fica com o custo real. O Encargos grava o real e desmarca o estimado.
+// Carga do ano (vários arquivos): o cliente manda 1 arquivo por request (limite de corpo da
+// Vercel), do mês mais antigo ao mais novo, com aplicar=false; no fim chama acao=aplicar UMA vez
+// com o mês mais recente (fn_rh_folha_aplicar só aplica competência ≥ folha_aplicada_em).
+// Auth: sessão + escopo de empresa; gravar/aplicar exigem gestor/RH (guarda nas funções).
 // LGPD: salário é sensível → RLS company-scoped; dados bancários nunca são gravados.
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -13,7 +17,7 @@ import * as XLSX from 'xlsx'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { parseFolhaDominio } from '@/lib/folha/dominio'
 import { repararWorkbookDominio } from '@/lib/folha/reparar-xls'
-import { parseRecibosXls, pareceRecibo, type RecibosXls } from '@/lib/folha/recibo-xls'
+import { linhasParaGravar, parseRecibosXls, pareceRecibo, type RecibosXls } from '@/lib/folha/recibo-xls'
 import { conferirRecibo, type ReciboFuncionario } from '@/lib/folha/recibo-pdf'
 
 export const runtime = 'nodejs'
@@ -49,7 +53,19 @@ export async function POST(req: NextRequest) {
     const form = await req.formData()
     const companyId = String(form.get('company_id') || '')
     const confirmar = String(form.get('confirmar') || '') === 'true'
+    const aplicar = String(form.get('aplicar') || 'true') !== 'false'
+    const acao = String(form.get('acao') || '')
     const file = form.get('file')
+    if (companyId && acao === 'aplicar') {
+      // fim do lote: aplica ao cadastro e às fichas UMA vez, com o mês mais recente.
+      const comp = String(form.get('competencia') || '')
+      if (!/^\d{4}-\d{2}-01$/.test(comp)) return NextResponse.json({ ok: false, erro: 'competência inválida (AAAA-MM-01)' }, { status: 400 })
+      const s2 = await sessaoComAcesso(req, companyId)
+      if (!s2) return NextResponse.json({ ok: false, erro: 'nao autenticado ou sem acesso a esta empresa' }, { status: 401 })
+      const { data, error } = await s2.sb.rpc('fn_rh_folha_aplicar', { p_company_id: companyId, p_competencia: comp })
+      if (error) return NextResponse.json({ ok: false, erro: `aplicar ao cadastro falhou: ${error.message}` }, { status: 502 })
+      return NextResponse.json({ ok: true, acao: 'aplicar', competencia: comp, aplicar: data })
+    }
     if (!companyId || !(file instanceof File)) {
       return NextResponse.json({ ok: false, erro: 'company_id e file sao obrigatorios' }, { status: 400 })
     }
@@ -85,15 +101,43 @@ export async function POST(req: NextRequest) {
     }
 
     // Detecta o formato pelo cabeçalho. Recibo = documento empilhado (por bloco).
-    if (pareceRecibo(rows)) return await lidarRecibo(rows, via, companyId, confirmar, sess)
+    if (pareceRecibo(rows)) return await lidarRecibo(rows, via, companyId, confirmar, aplicar, sess)
     return await lidarEncargos(rows, via, companyId, confirmar, sess.userId)
   } catch (e) {
     return NextResponse.json({ ok: false, erro: e instanceof Error ? e.message : String(e) }, { status: 500 })
   }
 }
 
+// O que já existe no banco para a competência (status novo/substitui/mescla da prévia por mês).
+type Existente = {
+  linhas: number; com_encargos: number; com_recibo: number; estimadas: number
+  recibo_secoes: string[]; soma_vencimentos: number; soma_remuneracao_real: number
+}
+async function existenteNoMes(companyId: string, competencia: string): Promise<{ existente: Existente; meses_no_banco: string[] }> {
+  const { data } = await supabaseAdmin.from('folha_competencia')
+    .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
+    .eq('company_id', companyId).eq('competencia', competencia)
+  const rs = (data ?? []) as { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }[]
+  const secoes = new Set<string>()
+  const e: Existente = { linhas: rs.length, com_encargos: 0, com_recibo: 0, estimadas: 0, recibo_secoes: [], soma_vencimentos: 0, soma_remuneracao_real: 0 }
+  for (const r of rs) {
+    const real = !r.custo_estimado && (Number(r.total_geral) !== 0 || Number(r.remuneracao) !== 0)
+    if (real) { e.com_encargos++; e.soma_remuneracao_real += Number(r.remuneracao) || 0 }
+    if (r.custo_estimado) e.estimadas++
+    if (r.total_vencimentos != null || r.recibo_secoes) { e.com_recibo++; e.soma_vencimentos += Number(r.total_vencimentos) || 0 }
+    for (const k of Object.keys(r.recibo_secoes ?? {})) secoes.add(k)
+  }
+  e.recibo_secoes = [...secoes]
+  e.soma_vencimentos = Math.round(e.soma_vencimentos * 100) / 100
+  e.soma_remuneracao_real = Math.round(e.soma_remuneracao_real * 100) / 100
+  // meses já gravados (para o alerta de mês faltando); só a coluna de data, sem dado pessoal.
+  const { data: ms } = await supabaseAdmin.from('folha_competencia').select('competencia').eq('company_id', companyId).limit(20000)
+  const meses_no_banco = [...new Set(((ms ?? []) as { competencia: string }[]).map((x) => x.competencia))].sort()
+  return { existente: e, meses_no_banco }
+}
+
 // ---- RECIBO DE PAGAMENTO -----------------------------------------------------------
-async function lidarRecibo(rows: unknown[][], via: string, companyId: string, confirmar: boolean, sess: { userId: string; sb: SupabaseClient }) {
+async function lidarRecibo(rows: unknown[][], via: string, companyId: string, confirmar: boolean, aplicar: boolean, sess: { userId: string; sb: SupabaseClient }) {
   const r: RecibosXls = parseRecibosXls(rows)
   if (!r.competencia) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Li o recibo, mas não achei a competência (mês/ano) no topo.' }, { status: 422 })
   if (r.recibos.length === 0) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Achei o recibo mas nenhum funcionário reconhecido.' }, { status: 422 })
@@ -103,96 +147,73 @@ async function lidarRecibo(rows: unknown[][], via: string, companyId: string, co
     a.salario_base += num(f.salario_base); a.fgts += num(f.fgts_mes)
     return a
   }, { vencimentos: 0, descontos: 0, liquido: 0, salario_base: 0, fgts: 0 })
-
-  const divergencias = r.recibos.filter((f) => !mascarado(f)).map((f) => ({ f, c: conferirRecibo(f) }))
-    .filter((x) => !x.c.ok).slice(0, 20).map((x) => ({ matricula: x.f.matricula, nome: x.f.nome, falhas: x.c.falhas }))
-  const mascarados = r.recibos.filter(mascarado).map((f) => ({ matricula: f.matricula, nome: f.nome }))
-  const prolabore = r.recibos.filter((f) => (f.cbo || '').replace(/\D/g, '') === '252105').length
-
-  // cruza com o cadastro (compliance_funcionarios) para achar não-casados e ativos sem folha.
-  // matrícula comparada por número (ignora zeros à esquerda: cadastro "01191" = recibo 1191).
-  const nmat = (s: string | null | undefined) => (s || '').replace(/\D/g, '').replace(/^0+/, '')
-  const matriculas = new Set(r.recibos.map((f) => nmat(f.matricula)).filter(Boolean))
-  const nomes = new Set(r.recibos.map((f) => (f.nome || '').trim().toUpperCase()).filter(Boolean))
-  const { data: cadastro } = await supabaseAdmin.from('compliance_funcionarios')
-    .select('matricula, nome_completo, ativo').eq('company_id', companyId)
-  const cad = (cadastro ?? []) as { matricula: string | null; nome_completo: string | null; ativo: boolean | null }[]
-  const matCad = new Set(cad.map((c) => nmat(c.matricula)).filter(Boolean))
-  const nomeCad = new Set(cad.map((c) => (c.nome_completo || '').trim().toUpperCase()).filter(Boolean))
-  const nao_casados = r.recibos
-    .filter((f) => !matCad.has(nmat(f.matricula)) && !nomeCad.has((f.nome || '').trim().toUpperCase()))
-    .map((f) => ({ matricula: f.matricula, nome: f.nome }))
-  const ativos_sem_folha = cad
-    .filter((c) => (c.ativo ?? true) && !matriculas.has(nmat(c.matricula)) && !nomes.has((c.nome_completo || '').trim().toUpperCase()))
-    .map((c) => ({ matricula: c.matricula, nome: c.nome_completo })).slice(0, 200)
+  for (const k of Object.keys(totais) as (keyof typeof totais)[]) totais[k] = Math.round(totais[k] * 100) / 100
 
   if (!confirmar) {
+    const divergencias = r.recibos.filter((f) => !mascarado(f) && Object.keys(f.secoes).length === 1).map((f) => ({ f, c: conferirRecibo(f) }))
+      .filter((x) => !x.c.ok).slice(0, 20).map((x) => ({ matricula: x.f.matricula, nome: x.f.nome, falhas: x.c.falhas }))
+    const mascarados = r.recibos.filter(mascarado).map((f) => ({ matricula: f.matricula, nome: f.nome }))
+    const prolabore = r.recibos.filter((f) => (f.cbo || '').replace(/\D/g, '') === '252105').length
+
+    // cruza com o cadastro (compliance_funcionarios) para achar não-casados e ativos sem folha.
+    // matrícula comparada por número (ignora zeros à esquerda: cadastro "01191" = recibo 1191).
+    const nmat = (s: string | null | undefined) => (s || '').replace(/\D/g, '').replace(/^0+/, '')
+    const matriculas = new Set(r.recibos.map((f) => nmat(f.matricula)).filter(Boolean))
+    const nomes = new Set(r.recibos.map((f) => (f.nome || '').trim().toUpperCase()).filter(Boolean))
+    const { data: cadastro } = await supabaseAdmin.from('compliance_funcionarios')
+      .select('matricula, nome_completo, ativo').eq('company_id', companyId)
+    const cad = (cadastro ?? []) as { matricula: string | null; nome_completo: string | null; ativo: boolean | null }[]
+    const matCad = new Set(cad.map((c) => nmat(c.matricula)).filter(Boolean))
+    const nomeCad = new Set(cad.map((c) => (c.nome_completo || '').trim().toUpperCase()).filter(Boolean))
+    const nao_casados = r.recibos
+      .filter((f) => !matCad.has(nmat(f.matricula)) && !nomeCad.has((f.nome || '').trim().toUpperCase()))
+      .map((f) => ({ matricula: f.matricula, nome: f.nome, prolabore: (f.cbo || '').replace(/\D/g, '') === '252105' }))
+    const ativos_sem_folha = cad
+      .filter((c) => (c.ativo ?? true) && !matriculas.has(nmat(c.matricula)) && !nomes.has((c.nome_completo || '').trim().toUpperCase()))
+      .map((c) => ({ matricula: c.matricula, nome: c.nome_completo })).slice(0, 200)
+    const { existente, meses_no_banco } = await existenteNoMes(companyId, r.competencia)
+
     return NextResponse.json({
       ok: true, preview: true, tipo: 'recibo', via, competencia: r.competencia, cnpj: r.cnpj, empresa: r.empresa,
-      funcionarios: r.recibos.length, brutos: r.brutos, totais, total_geral: totais.vencimentos,
+      secoes: r.secoes, funcionarios: r.recibos.length, brutos: r.brutos, totais, total_geral: totais.vencimentos,
       divergencias, mascarados, prolabore,
       nao_casados: nao_casados.slice(0, 200), nao_casados_total: nao_casados.length,
       ativos_sem_folha, ativos_sem_folha_total: ativos_sem_folha.length,
+      existente, meses_no_banco,
     })
   }
 
-  // Gravação idempotente por competência + origem='pdf_leitor' (merge: não toca o Encargos).
-  const compRows = r.recibos.map((f) => {
-    const m = mascarado(f)
-    return {
-      company_id: companyId, matricula: Number(f.matricula), competencia: r.competencia, nome: f.nome,
-      cbo: f.cbo, cargo: f.cargo, departamento_cod: f.departamento_cod, filial_cod: f.filial_cod,
-      admissao: f.admissao, tipo: f.tipo,
-      salario_base: f.salario_base,
-      total_vencimentos: m ? null : num(f.total_vencimentos),
-      total_descontos: m ? null : num(f.total_descontos),
-      liquido: m ? null : num(f.liquido),
-      base_inss: f.base_inss, base_fgts: f.base_fgts, fgts_mes: f.fgts_mes, base_irrf: f.base_irrf,
-      origem: 'pdf_leitor', criado_por: sess.userId,
-    }
-  }).filter((x) => Number.isFinite(x.matricula) && x.matricula > 0)
-
-  const { data: inserted, error: e1 } = await supabaseAdmin.from('folha_competencia')
-    .upsert(compRows, { onConflict: 'company_id,matricula,competencia' }).select('id, matricula')
+  // Gravação pela RPC (como o usuário/gestor): ON CONFLICT de colunas explícitas, custo estimado só
+  // onde não há Encargos, seções somadas, verbas do recibo regravadas por seção.
+  const linhas = linhasParaGravar(r.recibos)
+  const { data: grav, error: e1 } = await sess.sb.rpc('fn_rh_folha_recibo_gravar', {
+    p_company_id: companyId, p_competencia: r.competencia, p_linhas: linhas,
+  })
   if (e1) return NextResponse.json({ ok: false, erro: `falha ao gravar folha (recibo): ${e1.message}` }, { status: 502 })
+  const gravar = (grav ?? {}) as Record<string, unknown>
+  const nVerbas = linhas.reduce((s, l) => s + l.verbas.length, 0)
 
-  const idPorMatricula = new Map<number, string>()
-  for (const x of (inserted ?? []) as { id: string; matricula: number }[]) idPorMatricula.set(x.matricula, x.id)
-
-  // verbas: regrava só as do recibo (origem pdf_leitor); as do Encargos (planilha) ficam.
-  await supabaseAdmin.from('folha_verba').delete()
-    .eq('company_id', companyId).eq('competencia', r.competencia).eq('origem', 'pdf_leitor')
-  const verbaRows = r.recibos.flatMap((f) => f.verbas.map((v) => {
-    const prov = num(v.vencimento) > 0
-    return {
-      folha_competencia_id: idPorMatricula.get(Number(f.matricula)), company_id: companyId, matricula: Number(f.matricula),
-      competencia: r.competencia, codigo_verba: v.codigo, descricao: v.descricao,
-      valor: prov ? num(v.vencimento) : num(v.desconto), tipo: prov ? 'provento' : 'desconto',
-      referencia: v.referencia || null, referencia_horas: v.referencia_horas, origem: 'pdf_leitor',
-    }
-  })).filter((x) => x.folha_competencia_id)
-  if (verbaRows.length > 0) {
-    const { error: e2 } = await supabaseAdmin.from('folha_verba').insert(verbaRows)
-    if (e2) return NextResponse.json({ ok: false, erro: `folha gravada, mas verbas falharam: ${e2.message}` }, { status: 502 })
+  // aplica ao cadastro e cria as fichas (COMO O USUÁRIO/gestor). No lote, só no fim (acao=aplicar).
+  let resumo: Record<string, unknown> | null = null
+  if (aplicar) {
+    const { data: aplic, error: e3 } = await sess.sb.rpc('fn_rh_folha_aplicar', { p_company_id: companyId, p_competencia: r.competencia })
+    if (e3) return NextResponse.json({ ok: false, erro: `folha gravada; aplicar ao cadastro falhou: ${e3.message}`, gravou: true }, { status: 502 })
+    resumo = (aplic ?? {}) as Record<string, unknown>
   }
-
-  // aplica ao cadastro e cria as fichas (COMO O USUÁRIO/gestor — guarda de RBAC na função).
-  const { data: aplic, error: e3 } = await sess.sb.rpc('fn_rh_folha_aplicar', { p_company_id: companyId, p_competencia: r.competencia })
-  if (e3) return NextResponse.json({ ok: false, erro: `folha gravada; aplicar ao cadastro falhou: ${e3.message}`, gravou: true }, { status: 502 })
-  const resumo = (aplic ?? {}) as Record<string, unknown>
 
   try {
     await supabaseAdmin.from('erp_banco_sync_log').insert({
       company_id: companyId, banco_codigo: '000', provider: 'dominio_recibo', tipo: 'folha_recibo', status: 'ok',
-      qtd: compRows.length,
-      mensagem: `recibo ${r.competencia}: ${compRows.length} func · ${verbaRows.length} verbas · ${resumo.cadastro_atualizados ?? 0} cadastros · ${resumo.fichas_criadas ?? 0} fichas`,
-      payload_resumo: { competencia: r.competencia, cnpj: r.cnpj, totais, aplicar: resumo },
+      qtd: linhas.length,
+      mensagem: `recibo ${r.competencia}: ${linhas.length} func · ${nVerbas} verbas · ${gravar.custo_estimado ?? 0} custo estimado`
+        + (resumo ? ` · ${resumo.cadastro_atualizados ?? 0} cadastros · ${resumo.fichas_criadas ?? 0} fichas` : ' · cadastro no fim do lote'),
+      payload_resumo: { competencia: r.competencia, cnpj: r.cnpj, secoes: r.secoes, totais, gravar, aplicar: resumo },
     })
   } catch { /* log nao derruba */ }
 
   return NextResponse.json({
-    ok: true, tipo: 'recibo', via, competencia: r.competencia, funcionarios: compRows.length,
-    verbas: verbaRows.length, total_geral: totais.vencimentos, totais, aplicar: resumo,
+    ok: true, tipo: 'recibo', via, competencia: r.competencia, secoes: r.secoes, funcionarios: linhas.length,
+    verbas: nVerbas, total_geral: totais.vencimentos, totais, gravar, aplicar: resumo,
   })
 }
 
@@ -203,9 +224,12 @@ async function lidarEncargos(rows: unknown[][], via: string, companyId: string, 
   if (parsed.funcionarios.length === 0) return NextResponse.json({ ok: false, codigo: 'conteudo', erro: 'Achei a competência mas nenhum funcionário reconhecido (col 0 deve ser matrícula).' }, { status: 422 })
 
   if (!confirmar) {
+    const remuneracao_total = Math.round(parsed.funcionarios.reduce((s, f) => s + f.remuneracao, 0) * 100) / 100
+    const { existente, meses_no_banco } = await existenteNoMes(companyId, parsed.competencia)
     return NextResponse.json({
       ok: true, preview: true, tipo: 'encargos', via, competencia: parsed.competencia, cnpj: parsed.cnpj,
-      funcionarios: parsed.funcionarios.length, total_geral: parsed.total_geral, secoes: parsed.secoes,
+      funcionarios: parsed.funcionarios.length, total_geral: parsed.total_geral, remuneracao_total, secoes: parsed.secoes,
+      existente, meses_no_banco,
     })
   }
 
@@ -216,6 +240,7 @@ async function lidarEncargos(rows: unknown[][], via: string, companyId: string, 
     company_id: companyId, matricula: f.matricula, competencia: parsed.competencia,
     nome: f.nome, remuneracao: f.remuneracao, total_geral: f.total_geral, secoes: secoesStr,
     raw: f.raw, origem: 'planilha', criado_por: userId,
+    custo_estimado: false, // custo REAL: substitui o estimado do Recibo
   }))
   const { data: inserted, error: e1 } = await supabaseAdmin.from('folha_competencia')
     .upsert(compRows, { onConflict: 'company_id,matricula,competencia' }).select('id, matricula')

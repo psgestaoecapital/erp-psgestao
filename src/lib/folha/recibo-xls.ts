@@ -92,8 +92,9 @@ export type RecibosXls = {
   competencia: string | null // YYYY-MM-01
   cnpj: string | null
   empresa: string | null
-  recibos: ReciboFuncionario[] // já dedup (2ª via removida)
+  recibos: ReciboMes[]         // já dedup (2ª via removida) e somado entre seções
   brutos: number               // nº de blocos lidos antes do dedup
+  secoes: string[]             // seções encontradas no arquivo (Folha Mensal, 13º Salário…)
 }
 
 function metadados(rows: unknown[][]): { competencia: string | null; cnpj: string | null; empresa: string | null } {
@@ -211,18 +212,128 @@ function lerBloco(rows: unknown[][], i0: number): { recibo: ReciboFuncionario; f
   return { recibo, fim }
 }
 
+// Seção do cálculo (Domínio, linha "CNPJ:" col 34): "Folha Mensal", "13º Salário",
+// "Adiantamento 13º". Normalizada para um rótulo canônico.
+export function normalizarSecao(v: unknown): string | null {
+  const s = norm(v)
+  if (!s) return null
+  if (/adiant/.test(s) && /13/.test(s)) return 'Adiantamento 13º'
+  if (/13/.test(s) || /decimo terceiro/.test(s)) return '13º Salário'
+  if (/folha mensal/.test(s)) return 'Folha Mensal'
+  if (/complementar/.test(s)) return 'Complementar'
+  if (/ferias/.test(s)) return 'Férias'
+  return null
+}
+function secaoDaLinha(r: unknown[]): string | null {
+  if (!Array.isArray(r) || !/^cnpj/.test(norm(cell(r, 2)))) return null
+  return normalizarSecao(cell(r, 34))
+}
+
+export type TotaisSecao = {
+  total_vencimentos: number | null; total_descontos: number | null; liquido: number | null
+  base_inss: number | null; base_fgts: number | null; base_irrf: number | null; fgts_mes: number | null
+  salario_base: number | null
+}
+/** Recibo do mês por funcionário, já SOMADO entre seções (Folha Mensal + 13º + Adiantamento 13º). */
+export type ReciboMes = Omit<ReciboFuncionario, 'verbas'> & {
+  secoes: Record<string, TotaisSecao>       // totais por seção (base do merge no banco)
+  verbas: (ReciboFuncionario['verbas'][number] & { secao: string })[]
+  totais_mascarados?: boolean
+}
+
+const soma = (a: number | null, b: number | null): number | null => (a == null && b == null ? null : (a ?? 0) + (b ?? 0))
+const r2 = (n: number | null): number | null => (n == null ? null : Math.round(n * 100) / 100)
+
+/**
+ * Item 9: dedup por matrícula+SEÇÃO (2ª via) e SOMA no mês entre seções — nunca sobrescreve.
+ * O salário base é o da Folha Mensal (o 13º repete a mesma base); se só houver 13º, usa o dela.
+ */
+export function somarSecoes(porSecao: Map<string, ReciboFuncionario[]>): ReciboMes[] {
+  const out = new Map<string, ReciboMes>()
+  const ordem = ['Folha Mensal', ...[...porSecao.keys()].filter((k) => k !== 'Folha Mensal')]
+  for (const secao of ordem) {
+    const lista = porSecao.get(secao)
+    if (!lista) continue
+    for (const f of dedupVias(lista)) {
+      const masc = (f as { totais_mascarados?: boolean }).totais_mascarados === true
+      const t: TotaisSecao = {
+        total_vencimentos: masc ? null : f.total_vencimentos, total_descontos: masc ? null : f.total_descontos,
+        liquido: masc ? null : f.liquido, base_inss: f.base_inss, base_fgts: f.base_fgts, base_irrf: f.base_irrf,
+        fgts_mes: f.fgts_mes, salario_base: f.salario_base,
+      }
+      const vs = f.verbas.map((v) => ({ ...v, secao }))
+      const ex = out.get(f.matricula)
+      if (!ex) {
+        const novo: ReciboMes = { ...f, secoes: { [secao]: t }, verbas: vs }
+        if (masc) novo.totais_mascarados = true
+        out.set(f.matricula, novo)
+        continue
+      }
+      ex.secoes[secao] = t
+      ex.verbas = [...ex.verbas, ...vs]
+      if (!masc) {
+        ex.total_vencimentos = r2((ex.totais_mascarados ? 0 : ex.total_vencimentos) + f.total_vencimentos)!
+        ex.total_descontos = r2((ex.totais_mascarados ? 0 : ex.total_descontos) + f.total_descontos)!
+        ex.liquido = r2((ex.totais_mascarados ? 0 : ex.liquido) + f.liquido)!
+        delete ex.totais_mascarados
+      }
+      ex.fgts_mes = r2(soma(ex.fgts_mes, f.fgts_mes)); ex.base_inss = r2(soma(ex.base_inss, f.base_inss))
+      ex.base_fgts = r2(soma(ex.base_fgts, f.base_fgts)); ex.base_irrf = r2(soma(ex.base_irrf, f.base_irrf))
+      if (ex.salario_base == null) ex.salario_base = f.salario_base
+      ex.cbo = ex.cbo || f.cbo; ex.cargo = ex.cargo || f.cargo; ex.admissao = ex.admissao || f.admissao
+    }
+  }
+  return [...out.values()]
+}
+
 export function parseRecibosXls(rows: unknown[][]): RecibosXls {
   const { competencia, cnpj, empresa } = metadados(rows)
-  const brutos: ReciboFuncionario[] = []
+  const porSecao = new Map<string, ReciboFuncionario[]>()
+  let secaoAtual = 'Folha Mensal'
+  let brutos = 0
   let i = 0
   const n = rows.length
   while (i < n) {
+    const sec = secaoDaLinha(rows[i])
+    if (sec) secaoAtual = sec
     if (ehCabecalhoPessoa(rows[i])) {
       const b = lerBloco(rows, i)
-      if (b) { brutos.push(b.recibo); i = Math.max(b.fim, i + 1); continue }
+      if (b) {
+        brutos++
+        const l = porSecao.get(secaoAtual) ?? []
+        l.push(b.recibo); porSecao.set(secaoAtual, l)
+        // a seção pode mudar dentro da janela lida pelo bloco (página nova): reavalia as linhas puladas
+        for (let u = i + 1; u < Math.max(b.fim, i + 1) && u < n; u++) { const s2 = secaoDaLinha(rows[u]); if (s2) secaoAtual = s2 }
+        i = Math.max(b.fim, i + 1); continue
+      }
     }
     i++
   }
-  const recibos = dedupVias(brutos)
-  return { competencia, cnpj, empresa, recibos, brutos: brutos.length }
+  const recibos = somarSecoes(porSecao)
+  return { competencia, cnpj, empresa, recibos, brutos, secoes: [...porSecao.keys()] }
+}
+
+/** Linha do recibo no formato de fn_rh_folha_recibo_gravar (sem dado bancário — LGPD). */
+export type LinhaReciboRpc = {
+  matricula: number; nome: string; cbo: string | null; cargo: string | null
+  departamento_cod: string | null; filial_cod: string | null; admissao: string | null; tipo: string | null
+  salario_base: number | null; secoes: Record<string, TotaisSecao>
+  verbas: { codigo: string; descricao: string; valor: number; tipo: 'provento' | 'desconto'; referencia: string | null; referencia_horas: number | null; secao: string }[]
+}
+export function linhasParaGravar(recibos: ReciboMes[]): LinhaReciboRpc[] {
+  return recibos
+    .map((f) => ({
+      matricula: Number(String(f.matricula).replace(/\D/g, '')), nome: f.nome, cbo: f.cbo, cargo: f.cargo,
+      departamento_cod: f.departamento_cod, filial_cod: f.filial_cod, admissao: f.admissao, tipo: f.tipo,
+      salario_base: f.salario_base, secoes: f.secoes,
+      verbas: f.verbas.map((v) => {
+        const prov = (v.vencimento ?? 0) > 0
+        return {
+          codigo: v.codigo, descricao: v.descricao, valor: prov ? v.vencimento : v.desconto,
+          tipo: prov ? 'provento' as const : 'desconto' as const,
+          referencia: v.referencia || null, referencia_horas: v.referencia_horas, secao: v.secao,
+        }
+      }),
+    }))
+    .filter((x) => Number.isFinite(x.matricula) && x.matricula > 0)
 }
