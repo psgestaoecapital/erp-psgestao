@@ -1,0 +1,35 @@
+-- Orçamento (Eng. Chefe 04/12 · FC Pisos e Tryo): prazo de pagamento LIVRE e destinatário EDITÁVEL no envio.
+-- Só texto de ajuda (RD-95, o "?" dos campos novos). Aditiva e idempotente; sem DDL, sem dado de cliente.
+-- RD-52: arquivo + PR; nunca apply_migration.
+INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem) VALUES
+  ('orcamentos.campo.condicao_pagamento', '/dashboard/orcamentos', 'Condições comerciais', 'Condição de pagamento',
+   'Escreva o prazo combinado com o cliente, do seu jeito, ou escolha uma das sugestões da lista (até 100 letras).',
+   'Aparece na proposta, no link do cliente e no PDF, no bloco de condições comerciais.',
+   '30/45 dias · Entrada + 30/60 · 50% no pedido e 50% na entrega.',
+   'Escrever a forma (boleto, PIX) aqui — a forma tem campo próprio ao lado.', 'projetos', 75),
+  ('orcamentos.envio.para_email', '/dashboard/orcamentos', 'Finalização', 'Para (e-mail)',
+   'O e-mail de quem vai receber a proposta. Já vem o do cadastro do cliente; troque se for outra pessoa ou escolha um contato abaixo.',
+   'Abre o seu e-mail com o link da proposta para esse endereço e registra o destinatário no histórico do orçamento.',
+   'compras@construtora.com.br no lugar do e-mail do financeiro.',
+   'Deixar o e-mail antigo do cadastro — confira antes de enviar.', 'projetos', 76),
+  ('orcamentos.envio.para_whatsapp', '/dashboard/orcamentos', 'Finalização', 'Para (WhatsApp)',
+   'O celular de quem vai receber a proposta, com DDD. Já vem o telefone do cliente; troque se for outra pessoa ou escolha um contato abaixo.',
+   'Abre o WhatsApp nessa conversa com o link da proposta e registra o destinatário no histórico do orçamento.',
+   '(11) 98888-7777 — o engenheiro da obra.',
+   'Esquecer o DDD ou usar um telefone fixo sem WhatsApp.', 'projetos', 77),
+  ('orcamentos.envio.contatos', '/dashboard/orcamentos', 'Finalização', 'Contatos do cliente',
+   'Toque num contato para usar o e-mail ou o celular dele no campo "Para".',
+   'Mostra o cadastro do cliente e as pessoas da agenda de contatos desse cliente.',
+   'Ana — Compras; Carlos — Engenharia.',
+   'Achar que precisa redigitar: um toque já preenche.', 'projetos', 78),
+  ('orcamentos.envio.salvar_contato', '/dashboard/orcamentos', 'Finalização', 'Salvar este contato no cliente',
+   'Marque para guardar o destinatário novo na agenda de contatos do cliente. Vem desmarcado.',
+   'Na próxima proposta ele já aparece na lista de contatos para escolher.',
+   'Salvar o e-mail do comprador novo da construtora.',
+   'Marcar para um envio único (ex.: um terceiro) e encher a agenda do cliente.', 'projetos', 79),
+  ('orcamentos.envio.nome_contato', '/dashboard/orcamentos', 'Finalização', 'Nome do contato',
+   'Nome (e, se quiser, o setor) da pessoa que vai ficar salva na agenda do cliente.',
+   'Identifica o contato na lista da próxima vez.',
+   'Ana — Compras.',
+   'Deixar em branco: sem nome o contato não é salvo.', 'projetos', 80)
+ON CONFLICT (chave) DO NOTHING;

@@ -162,6 +162,7 @@ export default function PermutasPage() {
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
       {extratoId && <ExtratoModal id={extratoId} onClose={() => { setExtratoId(null); if (fichaId) setFichaVersao(v => v + 1) }} onMovimento={() => { setMovDe(extratoId); }} onMudou={mudou} />}
       {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+        empresaTopo={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : ''}
         onFechar={() => { setLeitor(false); void carregar() }} onCriou={() => void carregar()} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setFichaId(pid); window.scrollTo({ top: 0 }) }} />}
       {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
       <ManualLateral slug="permutas" aberto={manual} aoFechar={() => setManual(false)} ajudaChave="ge.permutas.manual" />

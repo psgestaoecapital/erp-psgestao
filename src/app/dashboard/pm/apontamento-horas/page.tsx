@@ -40,6 +40,13 @@ type AutoDia = { total: number; linhas: AutoLinha[] }
 // apontamento confirmado (origem='confirmada') em 1 toque. ja_lancado marca o que a pessoa já lançou à mão.
 type FechJob = { job_id: string; numero: string | null; titulo: string | null; horas_sugerida: number; ja_lancado: boolean }
 type Fechamento = { jobs: FechJob[]; total_sugerida: number }
+// Tempo por etapa (fatia D · requisito dfccf434): o tempo de calendário de cada etapa é medido SOZINHO pela mudança de
+// situação do job (quando entrou e saiu de cada etapa), via fn_pm_tempo_etapa_pessoa (lê agency_job_status_hist).
+// LGPD: a RPC já limita o não-admin a si mesmo (auth.uid()); o gestor vê a equipe. Só leitura.
+const ETAPA_ROTULO: Record<string, string> = { aguardando: 'Aguardando', em_producao: 'Em produção', em_aprovacao: 'Em aprovação', concluida: 'Concluída' }
+const etapaLabel = (s?: string | null) => ETAPA_ROTULO[s ?? ''] ?? (s ?? '—')
+type EtapaTempoRow = { status: string | null; total_horas: number | null; n_jobs: number | null }
+type EtapaAgg = { status: string; horas: number }
 
 export default function ApontamentoHorasPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -50,6 +57,9 @@ export default function ApontamentoHorasPage() {
   const [loading, setLoading] = useState(true)
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   const [jobSel, setJobSel] = useState(''); const [membroSel, setMembroSel] = useState('')
+  // tela 12 · "Horas × estimado" do job em tempo real com alerta em 80% (req kpi 4b99c6da · doc V32 · PM-T 6–8).
+  // Realizado = soma VIVA do agency_timesheet do job (reflete o que acabou de ser lançado); estimado = agency_jobs.horas_estimadas.
+  const [jobProg, setJobProg] = useState<{ est: number; real: number } | null>(null)
   const [horasManual, setHorasManual] = useState<number | null>(null); const [desc, setDesc] = useState('')
   const [rodando, setRodando] = useState<number | null>(null); const [tick, setTick] = useState(0)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -64,6 +74,7 @@ export default function ApontamentoHorasPage() {
   const [ocultarRuido, setOcultarRuido] = useState(true)
   const [autoDia, setAutoDia] = useState<AutoDia | null>(null)
   const [fechamento, setFechamento] = useState<Fechamento | null>(null)
+  const [tempoEtapa, setTempoEtapa] = useState<EtapaAgg[] | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -110,9 +121,39 @@ export default function ApontamentoHorasPage() {
     const { data: fech } = await supabase.rpc('fn_pm_dia_fechamento', { p_company_id: empresa, p_user_id: null, p_data: null })
     const f = fech as { jobs?: FechJob[]; total_sugerida?: number } | null
     setFechamento(f ? { jobs: (f.jobs ?? []).map((j) => ({ ...j, horas_sugerida: Number(j.horas_sugerida ?? 0), ja_lancado: !!j.ja_lancado })), total_sugerida: Number(f.total_sugerida ?? 0) } : null)
+    // Tempo por etapa (requisito dfccf434): últimos 30 dias, medido sozinho pela mudança de situação do job.
+    // fn_pm_tempo_etapa_pessoa já aplica a guarda de empresa e a regra LGPD (não-admin só a si). Agrupa por etapa,
+    // somando as horas de calendário de cada status — sem ninguém digitar.
+    const deEtapa = new Date(); deEtapa.setDate(deEtapa.getDate() - 30)
+    const { data: te } = await supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: deEtapa.toISOString(), p_ate: new Date().toISOString(), p_user_id: null })
+    const ter = te as { linhas?: EtapaTempoRow[] } | null
+    const aggEtapa = new Map<string, number>()
+    for (const r of (ter?.linhas ?? [])) {
+      const k = r.status ?? '—'
+      aggEtapa.set(k, (aggEtapa.get(k) ?? 0) + Number(r.total_horas ?? 0))
+    }
+    const etapas = Array.from(aggEtapa.entries()).map(([status, horas]) => ({ status, horas })).filter((e) => e.horas > 0).sort((a, b) => b.horas - a.horas)
+    setTempoEtapa(etapas)
     setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  // tela 12 · carrega o progresso do job selecionado (estimado × realizado VIVO). Re-busca quando muda o job ou quando
+  // a lista de lançamentos muda (após gravar/editar/excluir), para o indicador andar "em tempo real".
+  useEffect(() => {
+    let ativo = true
+    if (!empresa || !jobSel) { setJobProg(null); return }
+    void (async () => {
+      const [jr, tr] = await Promise.all([
+        supabase.from('agency_jobs').select('horas_estimadas').eq('company_id', empresa).eq('id', jobSel).is('excluido_em', null).maybeSingle(),
+        supabase.from('agency_timesheet').select('horas').eq('company_id', empresa).eq('job_id', jobSel).is('excluido_em', null),
+      ])
+      if (!ativo) return
+      const est = Number((jr.data as { horas_estimadas?: number | null } | null)?.horas_estimadas ?? 0)
+      const real = ((tr.data ?? []) as Array<{ horas: number | null }>).reduce((s, r) => s + Number(r.horas ?? 0), 0)
+      setJobProg({ est, real })
+    })()
+    return () => { ativo = false }
+  }, [empresa, jobSel, linhas]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const x = setTimeout(() => setToast(null), 3000); return () => clearTimeout(x) }, [toast])
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
@@ -279,6 +320,45 @@ export default function ApontamentoHorasPage() {
               </select>
             </label>
           </div>
+          {/* tela 12 · Horas × estimado do job em tempo real, com alerta em 80% e aviso de estouro (req kpi 4b99c6da). */}
+          {jobSel && jobProg && (() => {
+            const { est, real } = jobProg
+            if (!(est > 0)) {
+              return (
+                <div data-testid="apont-horas-estimado" style={{ marginTop: 12, fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>Sem horas estimadas para este job — defina a estimativa no job para acompanhar o consumo.</span>
+                  <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                </div>
+              )
+            }
+            const pct = Math.round((real / est) * 100)
+            const estourou = real > est
+            const atencao = pct >= 80 && !estourou
+            const cor = estourou ? RED : atencao ? 'var(--ps-amarelo)' : GREEN
+            const fmtH = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+            return (
+              <div data-testid="apont-horas-estimado" style={{ marginTop: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Horas × estimado do job <AjudaCampo chave="pm.apontamento.horas_estimado" />
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: cor }} data-testid="apont-horas-estimado-valor">
+                    {fmtH(real)} h de {fmtH(est)} h · {pct}%
+                  </span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto) 10%, transparent)', overflow: 'hidden', marginTop: 6 }}>
+                  <div style={{ height: '100%', width: `${Math.min(pct, 100)}%`, background: cor, borderRadius: 999 }} />
+                </div>
+                {(atencao || estourou) && (
+                  <div style={{ marginTop: 6, fontSize: 'var(--ps-fs-sm)', color: cor, fontWeight: 600 }}>
+                    {estourou
+                      ? `Estourou o estimado em ${fmtH(real - est)} h — reveja o escopo ou renegocie as horas.`
+                      : 'Atenção: já passou de 80% das horas estimadas deste job.'}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }} data-testid="apont-atalhos">
             <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>1 toque <AjudaCampo chave="pm.apontamento.atalho" /></span>
             {ATALHOS_HORAS.map((a) => (
@@ -362,6 +442,34 @@ export default function ApontamentoHorasPage() {
             </div>
           </section>
         )}
+        {/* Tempo por etapa (requisito dfccf434): o calendário de cada etapa é medido sozinho pela mudança de situação do
+            job — sem ninguém digitar. Mostra as horas de calendário por etapa nos últimos 30 dias. */}
+        {!loading && tempoEtapa && tempoEtapa.length > 0 && (() => {
+          const totalEtapa = tempoEtapa.reduce((s, e) => s + e.horas, 0)
+          return (
+          <section data-testid="apont-tempo-etapa" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>Tempo por etapa (automático · 30 dias)</span>
+              <AjudaCampo chave="pm.apontamento.tempo_etapa" />
+            </div>
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 8 }}>Medido sozinho pela mudança de situação do job — quando entrou e saiu de cada etapa. Você vê o seu; o gestor vê a equipe.</div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {tempoEtapa.map((e) => (
+                <div key={e.status} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--ps-fs-sm)' }}>
+                  <span style={{ color: ESTRUT, flexShrink: 0, minWidth: 110 }}>{etapaLabel(e.status)}</span>
+                  <span aria-hidden style={{ flex: 1, height: 8, borderRadius: 999, background: BORDA, overflow: 'hidden' }}>
+                    <span style={{ display: 'block', width: `${totalEtapa > 0 ? Math.min(100, (e.horas / totalEtapa) * 100) : 0}%`, height: '100%', background: DOURADO }} />
+                  </span>
+                  <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    <b>{e.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h</b>
+                    <span style={{ color: TEXTM, marginLeft: 8, width: 42, display: 'inline-block', textAlign: 'right' }}>{totalEtapa > 0 ? ((e.horas / totalEtapa) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '0'}%</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+          )
+        })()}
         {!loading && linhasVis.length > 0 && (
           <section data-testid="apont-por-job" style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>

@@ -86,9 +86,12 @@ export default function ImportarSigaPage() {
   // front: monta o arquivo no navegador com a mesma lib de leitura (xlsx), sem rede. Não grava nada.
   function baixarModelo() {
     const cabecalho = CAMPOS.map((c) => c.rotulo);
+    // Uma coluna de exemplo por rótulo de CAMPOS, na MESMA ordem (9 colunas:
+    // Número do job · Título · Cliente · Responsável · Situação · Prazo · Data de criação · Peça / tipo · Briefing / descrição).
+    // As linhas de exemplo têm exatamente cabecalho.length valores, para não sair desalinhado da planilha padrão.
     const exemplos = [
-      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "12.345.678/0001-90", "Ana", "Post de Rede Social", "Não iniciada", "15/05/2026", "02/05/2026", "Peça para o feed, formato quadrado."],
-      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "", "Bruno", "Vídeo", "Em produção", "20/05/2026", "03/05/2026", ""],
+      ["113541A", "Campanha Dia das Mães (05/05) — arte 01", "VivaMais Natural", "Ana", "Não iniciada", "15/05/2026", "02/05/2026", "Post de Rede Social", "Peça para o feed, formato quadrado."],
+      ["113542", "Vídeo institucional", "Cliente Exemplo LTDA", "Bruno", "Em produção", "20/05/2026", "03/05/2026", "Vídeo", ""],
     ];
     const wsPauta = XLSX.utils.aoa_to_sheet([cabecalho, ...exemplos]);
     wsPauta["!cols"] = cabecalho.map((h) => ({ wch: Math.max(14, h.length + 2) }));
@@ -230,7 +233,7 @@ export default function ImportarSigaPage() {
     if (!empresa || !sel) return;
     setOcupado(true); setErro(null);
     const payload = sel.entra.map((l) => ({ numero: l.numero, rodada: l.rodada, titulo: l.titulo, cliente: l.cliente, responsavel: l.responsavel,
-      situacao: l.situacao, prazo: l.prazo, criacao: l.criacao, peca: l.peca, briefing: l.briefing }));
+      situacao: l.situacao, prazo: l.prazo, criacao: l.criacao, peca: l.peca, briefing: l.briefing, fornecedor: l.fornecedor, terceiros: l.terceiros }));
     const { data, error } = await supabase.rpc("fn_pm_importar_jobs_siga", { p_company_id: empresa, p_linhas: payload, p_gravar: gravar });
     setOcupado(false);
     const r = data as Conferencia | null;
@@ -282,7 +285,10 @@ export default function ImportarSigaPage() {
         <Link href="/dashboard/pm/pauta" className="inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)] hover:underline"><ArrowLeft size={13} /> Pauta</Link>
 
         <section className={card}>
-          <label className="block">
+          {/* Não envolver o bloco todo num <label>: o clique na área de envio era repassado ao 1º controle rotulável de
+              dentro, o botão "Baixar planilha padrão", e baixava a planilha em vez de abrir o seletor (CEO 03/12). Só a
+              área tracejada é <label>, ligada ao <input type="file">. */}
+          <div className="block">
             <div className="mb-1 flex items-center justify-between gap-2">
               <span className="flex items-center text-[length:var(--ps-fs-xs)] font-semibold">1 · Planilha do sistema anterior<AjudaCampo chave="pm.importacao.arquivo" /></span>
               <span className="inline-flex items-center">
@@ -293,12 +299,12 @@ export default function ImportarSigaPage() {
                 <AjudaCampo chave="pm.importacao.arquivo" />
               </span>
             </div>
-            <span className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-4 text-[length:var(--ps-fs-sm)]" style={{ borderColor: AMBAR, background: BG_AMBAR }}>
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-4 py-4 text-[length:var(--ps-fs-sm)]" style={{ borderColor: AMBAR, background: BG_AMBAR }} data-testid="siga-area-arquivo" data-ajuda="pm.importacao.arquivo">
               <Upload size={16} /> {arquivo ? `${arquivo} · ${linhas.length} linha(s)` : "Escolher arquivo (.xlsx, .xls ou .csv)"}
               <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ler(f); }} data-testid="siga-arquivo" />
-            </span>
+            </label>
             <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Não tem exportação do sistema anterior? Baixe a planilha padrão, preencha e envie aqui mesmo.</p>
-          </label>
+          </div>
         </section>
 
         {!!cab.length && (
@@ -462,10 +468,10 @@ export default function ImportarSigaPage() {
             )}
             <div className="mt-3 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
               <table className="w-full text-[length:var(--ps-fs-xs)]">
-                <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th></tr></thead>
+                <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th><th className="px-2">Fornecedor</th><th className="px-2">Terceiros</th></tr></thead>
                 <tbody>
                   {sel.entra.slice(0, 12).map((l) => (
-                    <tr key={l.numero} className="border-t border-[color:var(--ps-borda)]"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td></tr>
+                    <tr key={l.numero} className="border-t border-[color:var(--ps-borda)]"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td><td className="px-2 text-[color:var(--ps-texto-suave)]">{l.fornecedor ?? "—"}</td><td className="px-2 text-[color:var(--ps-texto-suave)]">{l.terceiros ?? "—"}</td></tr>
                   ))}
                 </tbody>
               </table>
