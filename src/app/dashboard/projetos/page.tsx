@@ -108,7 +108,7 @@ export default function PainelProjetos() {
         // de hoje (inclusive) até +7 dias; ignora cancelados e títulos de robô/teste, como a própria Agenda.
         const hojeData = new Date().toISOString().slice(0, 10);
         const mais7Data = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const [{ data: v }, { data: k, error: ek }, { count: propostas, error: ep }, { data: obras, error: eo }, { data: opps, error: eop }, { count: orcParados, error: eorc }, { count: revPend, error: erev }, { count: compromissos, error: eag }, { count: compromissosAtrasados, error: eag2 }, { count: obrasAtrasadas, error: eobr }, { data: obrasAvanco }] = await Promise.all([
+        const [{ data: v }, { data: k, error: ek }, { count: propostas, error: ep }, { data: obras, error: eo }, { data: opps, error: eop }, { count: orcParados, error: eorc }, { count: revPend, error: erev }, { count: compromissos, error: eag }, { count: compromissosAtrasados, error: eag2 }, { count: obrasAtrasadas, error: eobr }, { data: obrasAvanco }, { data: userRes }, { data: medPend }] = await Promise.all([
           supabase.from("v_projetos_resumo_empresa").select("contas_pagar_abertas,contas_receber_abertas").eq("company_id", companyId).maybeSingle(),
           supabase.rpc("fn_obras_kpis", { p_company_ids: [companyId] }),
           supabase.from("erp_orcamentos").select("id", { count: "exact", head: true }).eq("company_id", companyId).in("status", ["rascunho", "enviado"]).is("deleted_at", null),
@@ -129,6 +129,13 @@ export default function PainelProjetos() {
           // (RLS por company). A v_obra_resultado traz o financeiro, não o físico — por isso o fetch à parte,
           // casado por obra_id. Avanço físico × margem (financeiro) na mesma linha mostra "andou × rendeu".
           supabase.from("projetos_obras").select("id,pct_conclusao").eq("company_id", companyId).eq("status", "em_andamento").is("deleted_at", null),
+          // "Aprovações pendentes" (reauditoria Hub 03/12): o card contava só revisões de escopo (projetos_obra_revisao)
+          // e mostrava 0 enquanto Projetos › Aprovações listava medições aguardando decisão. Unificamos o número somando
+          // as medições pendentes SUAS (mesma fonte e mesmo filtro da tela de Aprovações: fn_obra_medicao_etapa_minhas_
+          // pendentes + responsavel_user_id = você), para o painel bater com a tela (RD-38/RD-97). Bloco de apoio: erro
+          // aqui vira 0, não derruba o painel (fica fora do throw de indicadores).
+          supabase.auth.getUser(),
+          supabase.rpc("fn_obra_medicao_etapa_minhas_pendentes"),
         ]);
         if (ek || ep || eo || eop) throw new Error("indicadores");
         const kp = (k as { em_andamento?: number; concluidas?: number; pausada?: number; cancelada?: number; valor_em_andamento?: number } | null) ?? {};
@@ -171,6 +178,11 @@ export default function PainelProjetos() {
           else if (o.etapa === "perdido") perdidas++;
           else { abertas++; valorAberto += Number(o.valor_estimado ?? 0); }
         }
+        // Medições aguardando a SUA decisão (mesmo filtro da tela Projetos › Aprovações): a RPC devolve todas as
+        // pendentes da empresa; contamos só as com responsavel_user_id = você. Soma às revisões de escopo no card.
+        const meuId = (userRes as { user?: { id?: string | null } } | null)?.user?.id ?? null;
+        const medResp = medPend as { ok?: boolean; pendentes?: { responsavel_user_id?: string | null }[] } | null;
+        const medicoesPend = meuId ? ((medResp?.pendentes ?? []).filter((p) => p.responsavel_user_id === meuId).length) : 0;
         if (!cancel) {
           setResumo({
             obras_ativas: porStatus.em_andamento,
@@ -187,7 +199,7 @@ export default function PainelProjetos() {
             funil_valor_aberto: valorAberto,
             funil_ganhas: ganhas,
             funil_perdidas: perdidas,
-            aprovacoes_pendentes: erev ? 0 : Number(revPend ?? 0),
+            aprovacoes_pendentes: (erev ? 0 : Number(revPend ?? 0)) + medicoesPend,
             orcamentos_parados: eorc ? 0 : Number(orcParados ?? 0),
             compromissos_7d: eag ? 0 : Number(compromissos ?? 0),
             compromissos_atrasados: eag2 ? 0 : Number(compromissosAtrasados ?? 0),
@@ -332,9 +344,9 @@ export default function PainelProjetos() {
             chave="projetos.painel.pendencias.aprovacoes"
             testid="pendencia-aprovacoes"
             valor={resumo ? resumo.aprovacoes_pendentes : null}
-            texto={(n) => n === 1 ? "revisão de escopo aguardando sua aprovação" : "revisões de escopo aguardando sua aprovação"}
-            vazioTexto="Nenhuma revisão de escopo aguardando decisão."
-            href="/dashboard/projetos/obras"
+            texto={(n) => n === 1 ? "aprovação aguardando sua decisão (escopo ou medição)" : "aprovações aguardando sua decisão (escopo e medições)"}
+            vazioTexto="Nenhuma aprovação aguardando sua decisão."
+            href="/dashboard/projetos/aprovacoes"
           />
           <PendenciaCard
             icone={<Clock size={18} className="text-[#C8941A]" />}
