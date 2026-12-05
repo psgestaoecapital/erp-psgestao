@@ -170,6 +170,10 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const visiveis = soCriticas ? tarefas.filter((t) => cpm.criticas.has(t.id)) : tarefas
   const temBase = tarefas.some((t) => t.fim_base)
   const atrasadas = tarefas.filter((t) => t.fim_base && t.fim > t.fim_base).length
+  // §317 (blueprint essencial): "data de status" = o último avanço lançado; vencida (> 14 dias) gera aviso.
+  // avancos vem ordenado por data (order('data')), então o último elemento é a data mais recente.
+  const ultimoAvanco = avancos.length ? avancos[avancos.length - 1].data : null
+  const diasSemAvanco = ultimoAvanco ? Math.floor((ms(hoje()) - ms(ultimoAvanco)) / DIA) : 0
 
   function editar(t: Tarefa) {
     const p = predDe(t.id)
@@ -360,6 +364,26 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <Mini label="Fora da linha de base" valor={temBase ? String(atrasadas) : '—'} cor={atrasadas > 0 ? VERM : ESP} ajuda="projetos.cronograma.ind_fora_base" />
                   <Mini label="Caminho crítico" valor={`${cpm.criticas.size} de ${tarefas.length}`} cor={VERM} ajuda="projetos.cronograma.ind_caminho_critico" />
                 </div>
+
+                {/* §317 (blueprint essencial): linha de base obrigatória — sem ela não dá para medir atraso.
+                    Aviso aparece quando há tarefas mas nenhuma linha de base fixada, com a ação para fixá-la. */}
+                {!temBase && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 220, flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Sem linha de base: não dá para medir atraso <AjudaCampo chave="projetos.cronograma.linha_base" rota={ROTA_AJUDA} /></div>
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>Fixe o cronograma atual como linha de base para o sistema comparar o planejado com o realizado e apontar o quanto cada tarefa escorregou. Os indicadores &quot;Planejado hoje&quot;, &quot;Desvio&quot; e &quot;Fora da linha de base&quot; dependem dela.</div>
+                    </div>
+                    <button onClick={() => void fixarBase()} disabled={salvando} style={btn(true)}>Fixar linha de base</button>
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial): data de status vencida gera aviso — o avanço parou de ser atualizado. */}
+                {ultimoAvanco && diasSemAvanco > 14 && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Avanço desatualizado há {diasSemAvanco} dias <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>O último avanço lançado é de {fmt(ultimoAvanco)}. Atualize o % das tarefas pelo diário, pela medição ou à mão para os indicadores e a curva S refletirem a situação real da obra.</div>
+                  </div>
+                )}
 
                 {reprog.length > 0 && (
                   <div style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
