@@ -58,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; cliente_id: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -98,7 +98,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, cliente_id, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -262,6 +262,14 @@ export default function ContratosPage() {
     return { fees, itens }
   }, [contratos, queima])
 
+  // Divergência #3 (auditoria CEO 04/12): contrato ATIVO na Gestão Empresarial que ainda não virou fee aqui sumia
+  // da tela (a lista mostra só fees/agency_contratos). Contrato ativo e faturando não pode sumir — aparece num aviso
+  // read-only com a ação de vincular. Reusa geContratos (erp_contratos) já carregado, sem RPC nova.
+  const orfaosGe = useMemo(() => {
+    const comFee = new Set(contratos.map((c) => c.erp_contrato_id).filter(Boolean))
+    return geContratos.filter((g) => g.status === 'ativo' && !comFee.has(g.id))
+  }, [geContratos, contratos])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
@@ -301,6 +309,31 @@ export default function ContratosPage() {
               </div>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
                 {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Divergência #3 (CEO 04/12): contrato ATIVO na GE sem fee vinculado aqui — não pode sumir. Aviso read-only
+            com a ação de vincular (abre a aba de fee na Gestão Empresarial). Cor do token âmbar sobre a superfície
+            (RD-106, sem hex). Avisa, não bloqueia. */}
+        {!loading && orfaosGe.length > 0 && (
+          <div data-testid="ge-sem-fee-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-amarelo) 12%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={AMBER} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {orfaosGe.length === 1 ? '1 contrato ativo na Gestão Empresarial ainda sem fee aqui' : `${orfaosGe.length} contratos ativos na Gestão Empresarial ainda sem fee aqui`}
+                <AjudaCampo chave="pm.contratos.ge_sem_fee" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {orfaosGe.map((g) => (
+                  <div key={g.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, color: ESPRESSO }}>{g.numero ?? 'contrato'}</span>
+                    <span>{g.cliente_nome ?? '—'}{g.valor_atual != null ? ` · ${brl(Number(g.valor_atual))}/mês` : ''}</span>
+                    {!g.cliente_id && <span style={{ fontWeight: 700, color: AMBER }}>sem cliente vinculado</span>}
+                    <a href="/dashboard/contratos?tab=fee" style={{ fontWeight: 700, color: DOURADO, textDecoration: 'none' }}>Vincular →</a>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
