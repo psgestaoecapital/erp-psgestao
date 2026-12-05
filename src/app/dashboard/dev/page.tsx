@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { authFetch } from '@/lib/authFetch';
 import PainelCodes from '@/components/dev/PainelCodes';
 import FluxoVivo from '@/components/dev/FluxoVivo';
-import { Activity, FileText, Bot, Wrench, Network } from 'lucide-react';
+import CentralAoVivo from '@/components/dev/tv/CentralAoVivo';
+import { Activity, FileText, Bot, Wrench, Network, Tv } from 'lucide-react';
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo';
 
 // Identidade PS (RD visual): Espresso #3D2314 (estrutura/texto) · Off-white #FAF7F2 (fundos) · Dourado #C8941A (destaques).
@@ -18,19 +19,27 @@ const PROD_URL="https://erp-psgestao.vercel.app";
 export default function DevPage() {
   // Duas telas irmãs (Leitura · Desenvolvimento) para os quatro usuários. As "Ferramentas do dev"
   // (SQL/deploy/segurança) são utilitário técnico — ficam FORA do seletor, atrás de porta ?dev=ferramentas.
-  const [view, setView] = useState<'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
+  const [view, setView] = useState<'aovivo'|'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
     if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('dev')==='ferramentas') return 'ferramentas';
     // Aba "Codes" (CEO 07/10): rota própria /dashboard/dev/codes (system_screens) abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/codes\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='codes')) return 'codes';
     // Aba "Fluxo ao vivo" (CEO 29/10): rota própria /dashboard/dev/fluxo abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/fluxo\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='fluxo')) return 'fluxo';
-    return 'leitura';
+    // Modo TV (CEO 05/12): a Central abre no painel "Ao vivo" (equipe PS). ?aba=leitura abre a leitura antiga.
+    if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('aba')==='leitura') return 'leitura';
+    return 'aovivo';
   });
   // Aba Codes só aparece no seletor para a equipe PS (mesma regra da RLS: fn_dev_painel_pode_ver).
   const [podeCodes,setPodeCodes]=useState(false);
   useEffect(()=>{
     let vivo=true;
-    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{ if(vivo) setPodeCodes(!error && data===true); });
+    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{
+      if(!vivo) return;
+      const pode=!error && data===true;
+      setPodeCodes(pode);
+      // quem não é da equipe PS não tem o painel ao vivo: cai na leitura, como antes
+      if(!pode) setView(v=>v==='aovivo'?'leitura':v);
+    });
     return()=>{vivo=false;};
   },[]);
   const [tab, setTab] = useState('ambientes');
@@ -94,6 +103,7 @@ export default function DevPage() {
       {/* Seletor das duas telas irmãs (Central de Desenvolvimento) + Ferramentas do dev */}
       <div style={{ display:'flex', gap:8, background:C.card, borderBottom:`1px solid ${BD}`, padding:'8px 12px', flexWrap:'wrap' }}>
         {([
+          ...(podeCodes || view==='aovivo' ? [{id:'aovivo' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Tv size={14} strokeWidth={1.5}/>Ao vivo</span>}] : []),
           {id:'leitura',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Activity size={14} strokeWidth={1.5}/>Leitura e diagnóstico</span>},
           {id:'desenvolvimento',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><FileText size={14} strokeWidth={1.5}/>Desenvolvimento</span>},
           ...(podeCodes || view==='codes' ? [{id:'codes' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Bot size={14} strokeWidth={1.5}/>Codes</span>}] : []),
@@ -108,6 +118,7 @@ export default function DevPage() {
         ))}
       </div>
 
+      {view==='aovivo' && <div style={{ padding:16 }}><CentralAoVivo/></div>}
       {view==='leitura' && <div style={{ padding:16 }}><LeituraDiagnostico/></div>}
       {view==='desenvolvimento' && <div style={{ padding:16 }}><DesenvolvimentoDoc isAdmin={isAdmin}/></div>}
       {view==='codes' && <div style={{ padding:16 }}><PainelCodes/></div>}
