@@ -58,7 +58,7 @@ export function Mostrador({ titulo, ajuda, valor, unidade, fracao, tom, rodape, 
           strokeDasharray={`${COMPRIMENTO * f} ${COMPRIMENTO}`}
           style={{ transition: 'stroke-dasharray 600ms ease' }}
         />
-        <text x={CX} y={CY - 14} textAnchor="middle" style={{ fill: COR.texto, fontSize: 38, fontWeight: 800, fontFamily: 'var(--ps-font-title)' }}>
+        <text x={CX} y={CY - 14} textAnchor="middle" style={{ fill: COR.texto, fontSize: 38, fontWeight: 800, fontFamily: 'var(--ps-font-title), system-ui, sans-serif' }}>
           {valor}
         </text>
         {unidade ? (

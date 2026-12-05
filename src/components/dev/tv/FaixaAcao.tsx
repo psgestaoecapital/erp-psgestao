@@ -38,7 +38,7 @@ function Bloco({ icone, titulo, qtd, children }: { icone: React.ReactNode; titul
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', fontWeight: 700, color: COR.texto, fontSize: 'var(--ps-fs-sm)', marginTop: 'var(--ps-space-2)' }}>
         <span style={{ color: COR.destaque, display: 'inline-flex' }}>{icone}</span>
         {titulo}
-        <span style={{ marginLeft: 'auto', fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-lg)' }}>{qtd}</span>
+        <span style={{ marginLeft: 'auto', fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg)' }}>{qtd}</span>
       </div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{children}</ul>
     </div>
@@ -84,7 +84,7 @@ export function FaixaAcao({ acao }: { acao: Acao }) {
       <div className="tv-acao-grade" style={{ display: 'grid', gap: 'var(--ps-space-5)' }}>
         {voce ? (
           <div data-testid="tv-espera-voce" style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: COR.estrutura }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: COR.estrutura }}>
               <Hand size={20} strokeWidth={1.75} /> Espera você
             </div>
             <Bloco icone={<GitMerge size={16} strokeWidth={1.75} />} titulo="MERGE AUTORIZADO pronto para colar" qtd={acao.merge_autorizado.length}>
@@ -125,7 +125,7 @@ export function FaixaAcao({ acao }: { acao: Acao }) {
         ) : null}
         {socios ? (
           <div data-testid="tv-espera-socios" style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: COR.estrutura }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-lg)', fontWeight: 800, color: COR.estrutura }}>
               <Users size={20} strokeWidth={1.75} /> Espera os sócios
             </div>
             <div style={{ fontSize: 'var(--ps-fs-xs)', color: COR.suave }}>

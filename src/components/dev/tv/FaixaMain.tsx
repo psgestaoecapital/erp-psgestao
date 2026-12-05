@@ -141,7 +141,7 @@ export function FaixaMain({ dados, janela, onJanela, agora }: Props) {
         >
           <span style={{ width: 44, height: 44, borderRadius: 999, background: corMain(atual?.verde), flex: '0 0 auto' }} aria-hidden />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: COR.texto, lineHeight: 1.1 }}>{rotuloMain(atual?.verde)}</div>
+            <div style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: COR.texto, lineHeight: 1.1 }}>{rotuloMain(atual?.verde)}</div>
             <div style={{ fontSize: 'var(--ps-fs-sm)', color: COR.suave }}>há {duracaoMin(desdeMin)}</div>
             <div style={{ fontSize: 'var(--ps-fs-sm)', color: COR.texto, marginTop: 2 }}>
               <b>{numero(dados.main.min_vermelho)}</b> min vermelhos no período

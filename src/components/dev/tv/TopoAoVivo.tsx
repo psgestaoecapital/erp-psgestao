@@ -49,7 +49,7 @@ export function TopoAoVivo({ agora, ultima, limiares, atualizadoEm, erroAtualiza
         }}
       >
         <div>
-          <div data-testid="tv-relogio" style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'clamp(40px, 5vw, 72px)', fontWeight: 800, color: COR.estrutura, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+          <div data-testid="tv-relogio" style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'clamp(40px, 5vw, 72px)', fontWeight: 800, color: COR.estrutura, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
             {relogio(agora)}
           </div>
           <div style={{ fontSize: 'var(--ps-fs-base)', color: COR.suave, marginTop: 'var(--ps-space-2)', textTransform: 'capitalize' }}>{dataLonga(agora)}</div>
@@ -103,7 +103,7 @@ export function TopoAoVivo({ agora, ultima, limiares, atualizadoEm, erroAtualiza
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-1)' }}>
           <span style={{ width: 16, height: 16, borderRadius: 999, background: corTom(tom), alignSelf: 'center', flex: '0 0 auto' }} aria-hidden />
-          <span style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'clamp(36px, 4vw, 60px)', fontWeight: 800, color: COR.texto, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'clamp(36px, 4vw, 60px)', fontWeight: 800, color: COR.texto, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
             {seg == null ? '—' : cronometro(seg)}
           </span>
         </div>
