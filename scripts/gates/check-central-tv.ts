@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import {
   ATUALIZA_MS, JANELA_PUB_PADRAO, LIMIARES_PADRAO, META_ESSENCIAIS, empilhar, lerLimiares, mostradoresPiscando, rotuloEixo,
-  textoMergeAutorizado, textoPrazo, tomAbertas, tomCronometro, tomEstado, type EventoFeed, type Publicacoes,
+  TV_3_COLUNAS_PX, alertasTv, textoMergeAutorizado, textoPrazo, tomAbertas, tomCronometro, tomEstado, type EventoFeed, type Publicacoes, type Prazo, type Topo,
 } from '../../src/lib/dev/centralTv'
 
 let falhas = 0
@@ -45,7 +45,7 @@ ok(/STABLE/.test(mig), 'função STABLE')
 const tv = readdirSync('src/components/dev/tv').filter((f) => f.endsWith('.tsx')).map((f) => readFileSync(`src/components/dev/tv/${f}`, 'utf8')).join('\n')
 const chaves = [...new Set([...tv.matchAll(/(?:chave|ajuda|ajudaChave)="(dev\.tv\.[a-z_.]+)"/g)].map((m) => m[1]))]
 const semeadas = (() => { try { return readdirSync('supabase/migrations').filter((f) => /dev_central_tv/.test(f)).map((f) => readFileSync(`supabase/migrations/${f}`, 'utf8')).join('\n') } catch { return mig } })()
-ok(chaves.length >= 15, `${chaves.length} chaves de ajuda dev.tv.* na tela`)
+ok(chaves.length >= 17, `${chaves.length} chaves de ajuda dev.tv.* na tela`)
 for (const c of chaves) ok(semeadas.includes(`'${c}'`), `chave ${c} semeada em erp_ajuda_campo`)
 
 // (5) tokens, nunca hex (RD-106)
@@ -70,5 +70,26 @@ ok(corpos2.every((c) => !/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|PERF
 ok(/REVOKE ALL ON FUNCTION public\.fn_dev_tv_publicacoes\(text\) FROM PUBLIC, anon;/.test(mig2) && /REVOKE ALL ON FUNCTION public\.fn_dev_tv_graficos\(\) FROM PUBLIC, anon;/.test(mig2), 'REVOKE de PUBLIC/anon nas duas')
 ok((mig2.match(/STABLE/g) ?? []).length >= 2 && (mig2.match(/SECURITY DEFINER/g) ?? []).length >= 2, 'STABLE e SECURITY DEFINER nas duas')
 ok(/from 'recharts'/.test(tv), 'gráficos com a biblioteca do repo (recharts)')
+
+// (7) PR-3 · modo TV e limpeza
+const topoVerde = { main: { atual: { verde: true, desde: null, spec_falha: null } }, feed: [] } as unknown as Topo
+const topoVerm = { main: { atual: { verde: false, desde: new Date(agora - 72 * 60000).toISOString(), spec_falha: 'e2e/x.spec.ts:1' } },
+  feed: [ev(10, true, 'chamados'), ev(10, false, 'chamados')].map((e, i) => ({ ...e, tipo: i === 0 ? 'chamado_novo' : 'chamado_respondido', titulo: `Chamado #${i}` })) } as unknown as Topo
+const prazo = (dias: number, prioridade: string): Prazo => ({ titulo: 'lei', prioridade, data: '2026-12-10', dias })
+ok(alertasTv(topoVerde, [prazo(30, 'critica'), prazo(3, 'alta')], agora).length === 0, 'sem alerta quando main verde, sem chamado urgente e lei crítica longe (alta não pulsa)')
+const al = alertasTv(topoVerm, [prazo(-3, 'critica'), prazo(9, 'critica')], agora)
+ok(al.map((a) => a.tipo).join(',') === 'main,chamado,lei', 'pulsa: main vermelha, chamado urgente e lei crítica')
+ok(al[0].titulo.includes('1 h 12') && al[0].detalhe === 'e2e/x.spec.ts:1', 'main vermelha diz há quanto tempo e o teste que falhou')
+ok(al[1].titulo.startsWith('1 chamado urgente') && al[2].titulo.startsWith('2 leis críticas') && (al[2].detalhe ?? '').startsWith('faltam 9 dias'), 'conta só chamado novo crítico; lei mostra a próxima que vence')
+ok(TV_3_COLUNAS_PX === 1600 && central.includes('@media (min-width: 1600px)') && /\.tv-colunas \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1\.35fr\) minmax\(0, 1fr\)/.test(central), '3 colunas a partir de 1600 px')
+ok(/\.tv-colunas \{ display: flex; flex-direction: column/.test(central), 'empilhado abaixo de 1600 px (celular)')
+const area = readFileSync('src/components/dev/tv/AreaTecnica.tsx', 'utf8')
+ok(/<details/.test(area) && !/<details[^>]*\bopen\b/.test(area) && /\{aberta && \(/.test(area), 'área técnica recolhida e só carrega depois de aberta')
+for (const b of ['SaudeEsteira', 'ProximasPublicacoes', 'InfraMapa', 'GraficosHistoricoCodes']) ok(area.includes(`<${b}`), `área técnica reaproveita ${b}`)
+ok(central.includes('<AreaTecnica />') && central.includes('<AlertasTv alertas={alertas} />'), 'alertas e área técnica montados no painel')
+const fluxo = readFileSync('src/components/dev/FluxoVivo.tsx', 'utf8')
+ok(!/Constru[ií]do|Auditado|gold buttons/.test(pagina.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\/.*$/gm, '')), 'saíram "Construído (estimado)" e "Auditado (gold buttons)" da Central')
+ok(!/Notas das telas|fn_codes_qualidade_vertical/.test(fluxo), 'saiu o cartão de Notas PDCA do Fluxo ao vivo')
+ok(!/Publicadas: <b>|merges_24h\} publicadas/.test(fluxo), 'sem contagem repetida de publicadas fora do painel Ao vivo')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }

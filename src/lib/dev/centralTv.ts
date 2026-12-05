@@ -254,3 +254,40 @@ export function textoPrazo(dias: number): string {
   return dias === 1 ? 'falta 1 dia' : `faltam ${dias} dias`
 }
 export const tomEssencial = (pct: number | null): Tom => (pct == null ? 'neutro' : pct >= META_ESSENCIAIS ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho')
+
+// ── PR-3 · modo TV: pulso visual (main vermelha, chamado urgente, lei crítica) ──────────────────────────────────
+/** lei crítica pulsa quando vence em até isto (dias) ou venceu há no máximo 7 dias (o banco já corta em −7) */
+export const LEI_CRITICA_DIAS = 15
+/** largura a partir da qual o painel vira 3 colunas (TV) */
+export const TV_3_COLUNAS_PX = 1600
+
+export type AlertaTv = { tipo: 'main' | 'chamado' | 'lei'; titulo: string; detalhe: string | null }
+
+/** Só alerta com dado real: main vermelha agora; chamado de prioridade crítica aberto nas últimas 24 h (feed);
+ *  norma crítica do radar com prazo em até 15 dias (ou vencida há ≤ 7). Sem dado → sem alerta. */
+export function alertasTv(topo: Topo | null, prazos: Prazo[] | null | undefined, agora: number): AlertaTv[] {
+  const out: AlertaTv[] = []
+  const atual = topo?.main.atual
+  if (atual?.verde === false) {
+    const min = atual.desde ? Math.max(0, Math.round((agora - new Date(atual.desde).getTime()) / 60000)) : null
+    out.push({ tipo: 'main', titulo: min == null ? 'Main vermelha' : `Main vermelha há ${duracaoMin(min)}`, detalhe: atual.spec_falha })
+  }
+  const urgentes = (topo?.feed ?? []).filter((e) => e.tipo === 'chamado_novo' && e.critico)
+  if (urgentes.length) {
+    out.push({
+      tipo: 'chamado',
+      titulo: urgentes.length === 1 ? '1 chamado urgente aberto em 24 h' : `${urgentes.length} chamados urgentes abertos em 24 h`,
+      detalhe: urgentes.map((e) => e.titulo).slice(0, 3).join(' · '),
+    })
+  }
+  const leis = (prazos ?? []).filter((p) => p.prioridade === 'critica' && p.dias <= LEI_CRITICA_DIAS)
+  if (leis.length) {
+    const prox = leis.find((p) => p.dias >= 0) ?? leis[leis.length - 1]
+    out.push({
+      tipo: 'lei',
+      titulo: leis.length === 1 ? '1 lei crítica com prazo em até 15 dias' : `${leis.length} leis críticas com prazo em até 15 dias`,
+      detalhe: `${textoPrazo(prox.dias)}: ${prox.titulo}`,
+    })
+  }
+  return out
+}
