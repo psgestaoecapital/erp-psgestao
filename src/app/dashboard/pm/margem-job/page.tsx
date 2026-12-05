@@ -63,6 +63,31 @@ const ROTA_PAGAR = '/dashboard/financeiro/pagar'
 const MESES_BR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 // 'YYYY-MM-DD' → 'nov/2026' sem passar por Date (evita deslocamento de fuso no limite do mês)
 const mesBR = (iso: string) => { const [y, m] = (iso || '').split('-'); const i = Number(m) - 1; return i >= 0 && i < 12 ? `${MESES_BR[i]}/${y}` : (iso || '') }
+// 'YYYY-MM-DD' → 'DD/MM/AAAA' sem passar por Date (evita deslocamento de fuso no limite do dia)
+const diaBR = (iso: string | null) => { const [y, m, d] = (iso || '').split('-'); return y && m && d ? `${d}/${m}/${y}` : '—' }
+
+// Tela 108 · Projeção pelo ritmo (fn_pm_projecao_ritmo, #7294): pelo ritmo de horas apontadas,
+// quando cada job em andamento deve terminar vs. o prazo. Só leitura.
+type ProjSituacao = 'no_prazo' | 'risco' | 'vai_estourar' | 'sem_ritmo'
+type ProjJob = {
+  job_id: string; titulo: string; status: string; responsavel: string | null
+  data_inicio: string | null; data_prazo: string | null; data_prevista: string | null
+  dias_vs_prazo: number | null; horas_estimadas: number; estimativa_fonte: string
+  horas_realizadas: number; horas_restantes: number; ritmo_dia: number | null
+  progresso_pct: number | null; margem_pct: number | null; situacao: ProjSituacao; rota: string
+}
+type ProjResumo = {
+  ok: boolean; gerado_em: string
+  resumo: { total: number; vai_estourar: number; risco: number; no_prazo: number; sem_ritmo: number; por_tempo_padrao: number }
+  jobs: ProjJob[]
+}
+// rótulo + tom de cada situação (tokens, sem hex cravado)
+const PROJ_SIT: Record<ProjSituacao, { l: string; tom: string }> = {
+  vai_estourar: { l: 'Vai estourar', tom: 'var(--ps-vermelho)' },
+  risco: { l: 'Em risco', tom: 'var(--ps-amarelo)' },
+  no_prazo: { l: 'No prazo', tom: 'var(--ps-verde)' },
+  sem_ritmo: { l: 'Sem ritmo ainda', tom: 'var(--ps-texto-suave)' },
+}
 
 const DIMENSOES: { v: DimensaoMargem; l: string }[] = [
   { v: 'job', l: 'Job' }, { v: 'cliente', l: 'Cliente' }, { v: 'servico', l: 'Serviço' }, { v: 'fee', l: 'Fee' },
@@ -139,6 +164,21 @@ export default function MargemJobPage() {
 
   useEffect(() => { void carregar() }, [carregar])
 
+  // Tela 108 · Projeção pelo ritmo: carrega à parte (bloco só leitura, independente da margem)
+  const [proj, setProj] = useState<ProjResumo | null>(null)
+  useEffect(() => {
+    if (!empresa) { setProj(null); return }
+    let vivo = true
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_pm_projecao_ritmo', { p_company_id: empresa })
+      if (!vivo) return
+      const d = data as ProjResumo | null
+      setProj(error || !d || d.ok === false ? null : d)
+    })()
+    return () => { vivo = false }
+  }, [empresa])
+  const projJobs = useMemo(() => (proj?.jobs ?? []).slice(0, 15), [proj])
+
   const nomeCli = (id: string | null) => { const c = clientes.find((x) => x.id === id); return c ? (c.nome_fantasia ?? c.nome) : '—' }
   // MARGEM COMPLETA: além das horas (ts = fn_pm_job_custos), soma os TERCEIROS por job (evento + vinculados, de
   // fn_pm_job_margem.jobs). Injeta o terceiro como um apontamento de custo (horas 0, tem_custo=true) para a regra pura
@@ -205,6 +245,18 @@ export default function MargemJobPage() {
     if (!simAtual) return
     setSimValor(brl(simAtual.valor ?? 0)); setSimCusto(brl(simAtual.custo ?? 0)); setSimMeta('50')
   }, [simAtual])
+  // F13 (auditoria P&M 02/12): no simulador, o custo pré-preenchido do job (ex.: R$ 7.080 num carrossel de R$ 151)
+  // parecia um erro. Ele é o CUSTO MEDIDO: horas apontadas × custo/hora (+ terceiros), da MESMA fonte que a coluna
+  // Custo (fn_pm_job_custos). Esta composição explica a origem na tela — sem mexer no cálculo.
+  const simComposicao = useMemo(() => {
+    if (!simAtual) return null
+    const ap = ts.find((x) => x.job_id === simAtual.j.id)
+    const cf = custoPorJob[simAtual.j.id]
+    const horas = ap?.horas ?? 0
+    const custoHoras = ap?.custo_total ?? 0
+    const terceiros = cf ? (cf.terceiros_evento + cf.terceiros_vinculados) : 0
+    return { horas, custoHoras, terceiros }
+  }, [simAtual, ts, custoPorJob])
 
   // grava o custo/hora inline pelo MESMO caminho da tela Equipe (RLS por empresa; direito de UPDATE da coluna é de quem
   // vê salário). A leitura do valor continua só pela função protegida — aqui só gravamos o que o usuário digitou.
@@ -438,6 +490,12 @@ export default function MargemJobPage() {
               <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Custo (contratação)<AjudaCampo chave="pm.margem.col_custo" /></span>
               <CampoMoeda testId="margem-sim-custo" value={simCusto} onChange={setSimCusto} placeholder="R$ 0,00"
                 style={{ minHeight: 40, border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', width: '100%' }} />
+              {simComposicao && (simComposicao.horas > 0 || simComposicao.terceiros > 0) && (
+                <span data-testid="margem-sim-custo-origem" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  Custo medido do job: {simComposicao.horas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}h apontadas ({brl(simComposicao.custoHoras)})
+                  {simComposicao.terceiros > 0 ? ` + terceiros ${brl(simComposicao.terceiros)}` : ''}.
+                </span>
+              )}
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>Meta de margem (%)<AjudaCampo chave="pm.margem.sim_meta" /></span>
@@ -475,6 +533,60 @@ export default function MargemJobPage() {
           </div>
         </section>
       )}
+
+      {/* Tela 108 · Projeção pelo ritmo: quando cada job em andamento deve terminar, pelo ritmo de horas, vs. o prazo */}
+      <section data-testid="margem-projecao" style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '14px 16px', marginBottom: 'var(--ps-space-3)' }}>
+        <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, marginBottom: 2 }}>
+          Projeção pelo ritmo<AjudaCampo chave="pm.margem.proj_tela" />
+        </div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginBottom: 10 }}>
+          Pelo ritmo de horas apontadas, quando cada job em andamento deve terminar — antes de aceitar mais trabalho.
+        </div>
+        {!proj || proj.resumo.total === 0 ? (
+          <EstadoVazio titulo="Nada a projetar ainda" descricao="Projeta os jobs em andamento que têm prazo e estimativa de horas (informada ou aprendida do serviço). Quando houver, a previsão de término aparece aqui." />
+        ) : (<>
+          <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginBottom: 10 }} data-testid="margem-proj-resumo">
+            {([['vai_estourar', proj.resumo.vai_estourar], ['risco', proj.resumo.risco], ['no_prazo', proj.resumo.no_prazo], ['sem_ritmo', proj.resumo.sem_ritmo]] as [ProjSituacao, number][])
+              .filter(([, n]) => n > 0)
+              .map(([s, n]) => (
+                <span key={s} className="inline-flex items-center" style={{ border: `1px solid ${PROJ_SIT[s].tom}`, color: PROJ_SIT[s].tom, borderRadius: 999, padding: '3px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }}>
+                  {n} {PROJ_SIT[s].l}
+                </span>
+              ))}
+          </div>
+          <div style={{ overflowX: 'auto', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 620 }}>
+              <thead style={{ background: 'var(--ps-fundo)' }}><tr>
+                <Th chave="pm.margem.col_job">Job</Th>
+                <Th chave="pm.margem.proj_prazo">Prazo</Th>
+                <Th chave="pm.margem.proj_prevista">Previsão</Th>
+                <Th chave="pm.margem.proj_progresso">Progresso</Th>
+                <Th chave="pm.margem.proj_ritmo">Ritmo</Th>
+                <Th chave="pm.margem.proj_situacao">Situação</Th>
+              </tr></thead>
+              <tbody>
+                {projJobs.map((p) => {
+                  const sit = PROJ_SIT[p.situacao]
+                  const atraso = p.dias_vs_prazo != null && p.dias_vs_prazo > 0
+                  return (
+                    <tr key={p.job_id} style={{ borderTop: '1px solid var(--ps-borda)' }} data-testid={`margem-proj-${p.job_id}`}>
+                      <Td><b>{p.titulo}</b>{p.responsavel && <span style={{ color: TEXTM }}> · {p.responsavel}</span>}</Td>
+                      <Td style={{ color: TEXTM }}>{diaBR(p.data_prazo)}</Td>
+                      <Td style={{ fontWeight: 600, color: atraso ? VERMELHO : 'var(--ps-texto)' }}>{p.data_prevista ? diaBR(p.data_prevista) : '—'}</Td>
+                      <Td style={{ color: TEXTM }}>{p.progresso_pct != null ? `${p.progresso_pct}%` : '—'}<span style={{ fontSize: 'var(--ps-fs-xs)' }}> · {p.horas_realizadas}/{p.horas_estimadas}h</span></Td>
+                      <Td style={{ color: TEXTM }}>{p.ritmo_dia != null && p.ritmo_dia > 0 ? `${p.ritmo_dia}h/dia` : '—'}</Td>
+                      <Td><span style={{ fontWeight: 700, color: sit.tom }}>● {sit.l}</span>{p.dias_vs_prazo != null && p.dias_vs_prazo !== 0 && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}> ({atraso ? `+${p.dias_vs_prazo}` : p.dias_vs_prazo}d)</span>}</Td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {proj.resumo.total > projJobs.length && (
+            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 8 }}>Mostrando os {projJobs.length} jobs mais críticos de {proj.resumo.total}. Abra o Painel de Jobs para ver todos.</div>
+          )}
+        </>)}
+      </section>
 
       <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-3)' }} data-testid="margem-ver-por">
         <span className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Ver margem por<AjudaCampo chave="pm.margem.ver_por" /></span>

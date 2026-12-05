@@ -98,6 +98,42 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # ITEM 1 (CEO 02/12 — @pos<=8min no caso comum): escopo por ÁREA do LOTE. O @pos roda 188 specs @pos-migration
+      # (~20-40 min, workers:1) e serializa toda a fila de críticas. Aqui a decisão PURA decidirEscopoPos (reusa a mesma
+      # decidirEscopo do preview + une SEMPRE os specs CRÍTICOS, QUARENTENA_CRITICOS) roda só as jornadas da área tocada
+      # pelo LOTE publicado desde o último @pos. FALLBACK OBRIGATÓRIO à suíte COMPLETA: migration que toca objeto
+      # existente (CREATE OR REPLACE/ALTER/DML/função|view nova), núcleo/compartilhado ou qualquer dúvida → roda tudo.
+      # Nunca "pula": o pior caso é rodar os 188. Rede de segurança inalterada: a aceitacao-main roda a suíte COMPLETA
+      # de hora em hora, e migration CRÍTICA cai no fallback (full). continue-on-error: qualquer erro aqui → suíte completa.
+      - name: Escopo do @pos (área do lote + críticos; núcleo/dúvida → tudo)
+        id: escopo
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -uo pipefail
+          : > /tmp/lote-arquivos.txt
+          # BASE = último commit já julgado pelo @pos (erp_dev_main_teste.head_sha, lido ANTES deste run gravar o novo).
+          base=$(curl -fsS "$SUPABASE_URL/rest/v1/erp_dev_main_teste?id=eq.1&select=head_sha" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" 2>/dev/null \
+            | jq -r '.[0].head_sha // empty' 2>/dev/null || true)
+          # BASE tem de ser ancestral de COMMIT e diferente dele; senão roda tudo (lista vazia → decidirEscopoPos = full).
+          if [ -n "$base" ] && [ "$base" != "$COMMIT" ] && git merge-base --is-ancestor "$base" "$COMMIT" 2>/dev/null; then
+            git diff --name-only "$base" "$COMMIT" > /tmp/lote-arquivos.txt 2>/dev/null || : > /tmp/lote-arquivos.txt
+            echo "lote $base..$COMMIT: $(wc -l < /tmp/lote-arquivos.txt) arquivo(s)"
+          else
+            echo "sem BASE confiável (base='${base:-?}') — roda a suíte completa"
+          fi
+          d=$(ARQUIVOS_FILE=/tmp/lote-arquivos.txt ESCOPO_MODO=pos npx tsx scripts/merge/escopo-aceitacao.ts 2>/dev/null \
+            || echo '{"full":true,"specs":[],"motivo":"erro no escopo — roda tudo"}')
+          echo "escopo: $(printf '%s' "$d" | jq -rc '{full,motivo,n:(.specs|length)}')"
+          if [ "$(printf '%s' "$d" | jq -r '.full')" = "false" ]; then
+            echo "ACEITACAO_ALVO=$(printf '%s' "$d" | jq -r '.specs | join(" ")')" >> "$GITHUB_ENV"
+          else
+            echo "ACEITACAO_ALVO=e2e/jornadas/aceitacao" >> "$GITHUB_ENV"
+          fi
+          echo "ESCOPO_MOTIVO=$(printf '%s' "$d" | jq -r '.motivo')" >> "$GITHUB_ENV"
       - name: Aceitação @pos-migration contra produção
         id: suite
         timeout-minutes: 30
@@ -108,10 +144,12 @@ jobs:
           PLAYWRIGHT_USER_EMAIL: ${{ secrets.PLAYWRIGHT_USER_EMAIL }}
           PLAYWRIGHT_USER_PASSWORD: ${{ secrets.PLAYWRIGHT_USER_PASSWORD }}
           TRAVA_DEMO_ESPERA_MIN: '10'
-        # sem teste @pos-migration no repo → nada a julgar (verde). Guarda a saída para extrair o spec que falhou.
+        # Alvo = escopo do passo anterior (ACEITACAO_ALVO; default = diretório inteiro quando full/erro). --grep
+        # @pos-migration e --pass-with-no-tests: sem teste @pos-migration no alvo → nada a julgar (verde). Guarda a saída.
         run: |
           set -o pipefail
-          npx playwright test e2e/jornadas/aceitacao --project=celular --pass-with-no-tests --grep @pos-migration 2>&1 | tee /tmp/pw-pos.log
+          echo "escopo do @pos: ${ESCOPO_MOTIVO:-suíte completa}"
+          npx playwright test ${ACEITACAO_ALVO:-e2e/jornadas/aceitacao} --project=celular --pass-with-no-tests --grep @pos-migration 2>&1 | tee /tmp/pw-pos.log
       # CEO 07/10: libera a trava da demo SEMPRE (cancelamento/timeout não rodam o global-teardown; a lease ficava até
       # 25 min e a aceitação seguinte esperava sem rodar teste).
       - name: Soltar a trava da demo (sempre)
