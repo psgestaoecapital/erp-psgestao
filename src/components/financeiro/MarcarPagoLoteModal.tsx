@@ -83,13 +83,13 @@ export default function MarcarPagoLoteModal({
   if (!open) return null
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFFFFF', borderRadius: 12, padding: 24, maxWidth: 480, width: '100%' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--ps-overlay, rgba(0,0,0,0.5))', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 12, padding: 24, maxWidth: 480, width: '100%' }}>
         <div style={{ marginBottom: 18 }}>
-          <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, color: '#3D2314', margin: 0 }}>
+          <h2 style={{ fontFamily: 'var(--ps-font-title, Fraunces), Georgia, serif', fontSize: 20, fontWeight: 400, color: 'var(--ps-texto, #3D2314)', margin: 0 }}>
             {tipo === 'pagar' ? 'Marcar como pagas' : 'Marcar como recebidas'} ({ids.length})
           </h2>
-          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--ps-texto-suave, rgba(61,35,20,0.65))', marginTop: 4 }}>
             Total: <strong>R$ {fmtBRL(valorTotal)}</strong> · pagamento integral em cada item
           </div>
         </div>
@@ -113,7 +113,7 @@ export default function MarcarPagoLoteModal({
           </Field>
 
           {erro && (
-            <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
+            <div style={{ background: 'var(--ps-vermelho-suave, #FCEBEB)', color: 'var(--ps-vermelho, #A32D2D)', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>
               {erro}
             </div>
           )}
@@ -133,23 +133,23 @@ export default function MarcarPagoLoteModal({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label style={{ display: 'block' }}>
-      <span style={{ fontSize: 10, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, display: 'block', marginBottom: 4 }}>{label}</span>
+      <span style={{ fontSize: 10, color: 'var(--ps-texto-suave, rgba(61,35,20,0.55))', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, display: 'block', marginBottom: 4 }}>{label}</span>
       {children}
     </label>
   )
 }
 
 const inputStyle: React.CSSProperties = {
-  width: '100%', background: '#FFFFFF',
-  border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 6,
-  padding: '8px 10px', fontSize: 13, color: '#3D2314',
+  width: '100%', background: 'var(--ps-superficie, #FFFFFF)',
+  border: '0.5px solid var(--ps-borda, rgba(61,35,20,0.2))', borderRadius: 6,
+  padding: '8px 10px', fontSize: 13, color: 'var(--ps-texto, #3D2314)',
   fontFamily: 'inherit', boxSizing: 'border-box',
 }
 
 function primaryBtn(loading: boolean): React.CSSProperties {
-  return { background: loading ? 'rgba(200,148,26,0.5)' : '#C8941A', color: '#3D2314', border: 'none', padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: loading ? 'wait' : 'pointer' }
+  return { background: loading ? 'var(--ps-destaque-suave, rgba(200,148,26,0.5))' : 'var(--ps-destaque, #C8941A)', color: 'var(--ps-texto, #3D2314)', border: 'none', padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: loading ? 'wait' : 'pointer' }
 }
 
 function secondaryBtn(disabled: boolean): React.CSSProperties {
-  return { background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.2)', padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer' }
+  return { background: 'transparent', color: 'var(--ps-texto, #3D2314)', border: '0.5px solid var(--ps-borda, rgba(61,35,20,0.2))', padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer' }
 }

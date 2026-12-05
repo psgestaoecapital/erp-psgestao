@@ -9,6 +9,8 @@ import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -217,26 +219,29 @@ function ProducaoPageInner() {
       // determinístico: ordena a lista do usuário não-admin (o banco não garante ordem)
       d.sort((a, b) => (a.nome_fantasia ?? a.razao_social ?? '').localeCompare(b.nome_fantasia ?? b.razao_social ?? ''))
     }
-    setCompanies(d)
     const s = empresaParam || (typeof window !== 'undefined' ? localStorage.getItem('ps_empresa_sel') : '') || ''
-    const m = s ? d.find((c) => c.id === s) : null
-    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM dado de agência
-    // nesta tela, em vez de cair no primeiro da lista (conta com muitas empresas abria o
-    // Workspace zerado numa empresa sem jobs, apesar de haver jobs reais noutra). RD-98 pilar 1.
-    let padrao = d[0]?.id ?? ''
-    if (!m && d.length > 1) {
+    // Seletor só com as empresas que USAM P&M (têm job ou cliente de agência). Numa conta com
+    // muitas empresas (o admin vê todas), a lista trazia todas e o gestor caía numa empresa sem
+    // P&M, com o Workspace zerado. A fonte é a fn_pm_empresas_com_agencia (SECURITY DEFINER, uma
+    // consulta por empresa, sem teto de linhas). Mantém sempre a empresa já escolhida
+    // (param/localStorage). Se NENHUMA usa P&M ainda, não esvazia o seletor — estado honesto
+    // (RD-98 pilar 1): mantém a lista como está.
+    let comJobs = new Set<string>()
+    if (d.length > 1) {
       const ids = d.map((c) => c.id)
-      const { data: jrows } = await supabase.from('agency_jobs').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-      const comJobs = new Set((jrows ?? []).map((r: { company_id: string }) => r.company_id))
-      const comData = d.find((c) => comJobs.has(c.id))
-      if (comData) {
-        padrao = comData.id
-      } else {
-        const { data: crows } = await supabase.from('agency_clientes').select('company_id').is('excluido_em', null).in('company_id', ids).limit(2000)
-        const comCli = new Set((crows ?? []).map((r: { company_id: string }) => r.company_id))
-        padrao = d.find((c) => comCli.has(c.id))?.id ?? padrao
-      }
+      const { data: ag } = await supabase.rpc('fn_pm_empresas_com_agencia', { p_company_ids: ids })
+      const rows = (ag ?? []) as Array<{ company_id: string; tem_job: boolean }>
+      const comData = new Set(rows.map((r) => r.company_id))
+      comJobs = new Set(rows.filter((r) => r.tem_job).map((r) => r.company_id))
+      const filtrada = d.filter((c) => comData.has(c.id) || c.id === s)
+      if (filtrada.length > 0) d = filtrada
     }
+    setCompanies(d)
+    const m = s ? d.find((c) => c.id === s) : null
+    // Sem escolha explícita (param/localStorage): preferir a empresa que TEM job (Workspace cheio),
+    // depois qualquer uma da lista (que já só tem empresa com P&M).
+    let padrao = d[0]?.id ?? ''
+    if (!m && d.length > 1) padrao = d.find((c) => comJobs.has(c.id))?.id ?? padrao
     setSel(m ? m.id : padrao)
     setLoading(false)
   }
@@ -614,6 +619,7 @@ function ProducaoPageInner() {
       {/* ─── TAB: MAPA ─── */}
       {tab === 'mapa' && (
         <MapaView
+          companyId={sel}
           jobs={jobs}
           clientes={clientes}
           onEditar={abrirEdicaoJob}
@@ -951,10 +957,12 @@ function KanbanBoard({
   // coluna extra para esses status; ela NÃO é destino de arraste (fn_pm_job_mover_status
   // só aceita os 5 oficiais), mas o seletor do card deixa mover o job para um estágio válido.
   const ESTAGIO_VS = ESTAGIOS.map((e) => e.v)
-  const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
+  // req 4b99c6da · vocabulário único: a coluna extra (status fora dos 5 estágios do board, ex.: 'aguardando' ou
+  // legado) exibia o status CRU ('aguardando', 'enviada'…). Agora o rótulo sai do statusPm() — a MESMA fonte
+  // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1350,64 +1358,102 @@ function TimelineView({
 // coluna de local, então todo job cai no estado vazio honesto (RD-38/RD-98: sem mapa falso) e
 // a lista de jobs — na mesma base das outras abas — segue à mão, agrupada por cliente.
 function MapaView({
-  jobs, clientes, onEditar, onAdd,
+  companyId, jobs, clientes, onEditar, onAdd,
 }: {
+  companyId: string | null
   jobs: Job[]; clientes: Cliente[]
   onEditar: (job: Job) => void
   onAdd: () => void
 }) {
+  // Mapa de verdade (tela 10 · req 4c4fbbab): posiciona cada job pela cidade/UF do CADASTRO ÚNICO do cliente
+  // (public.erp_clientes), lida por fn_pm_jobs_mapa (uma chamada, só leitura; o P&M não copia endereço). Jobs cujo
+  // cliente ainda não tem cidade/UF caem no grupo "Sem local" com o próximo passo (cadastrar o endereço do cliente).
+  const [local, setLocal] = useState<Record<string, { cidade: string | null; uf: string | null }>>({})
+  const [carregando, setCarregando] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    if (!companyId) { setLocal({}); return }
+    setCarregando(true)
+    void supabase.rpc('fn_pm_jobs_mapa', { p_company_id: companyId }).then(({ data }) => {
+      if (!vivo) return
+      const rows = (data ?? []) as { job_id: string; cidade: string | null; uf: string | null }[]
+      setLocal(Object.fromEntries(rows.map((r) => [r.job_id, { cidade: r.cidade, uf: r.uf }])))
+      setCarregando(false)
+    })
+    return () => { vivo = false }
+  }, [companyId])
+
   const cliNome = (id: string) => {
     const c = clientes.find((x) => x.id === id)
     return c?.nome_fantasia || c?.nome || 'Sem cliente'
   }
+  const SEM_LOCAL = 'Sem local'
+  const localKey = (j: Job): string => {
+    const l = local[j.id]
+    if (!l || (!l.cidade && !l.uf)) return SEM_LOCAL
+    if (l.cidade && l.uf) return `${l.cidade} · ${l.uf}`
+    return (l.cidade || l.uf) as string
+  }
   const ativos = jobs.filter((j) => j.status !== 'cancelado')
-  // Agrupa por cliente, ordena cliente por nome e jobs pelo mais recente.
+  // Agrupa por LOCAL (cidade · UF); dentro do grupo ordena os jobs pelo cliente. "Sem local" por último.
   const grupos = Array.from(
     ativos.reduce((m, j) => {
-      const k = cliNome(j.cliente_id)
+      const k = localKey(j)
       ;(m.get(k) ?? m.set(k, []).get(k)!).push(j)
       return m
     }, new Map<string, Job[]>()),
-  ).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+  ).sort((a, b) => {
+    if (a[0] === SEM_LOCAL) return 1
+    if (b[0] === SEM_LOCAL) return -1
+    return a[0].localeCompare(b[0], 'pt-BR')
+  })
+  const comLocal = ativos.filter((j) => localKey(j) !== SEM_LOCAL).length
 
   return (
     <div>
       <div style={calToolbar}>
         <span style={{ display: 'inline-flex', alignItems: 'center', color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', gap: 4 }}>
-          Jobs por endereço.<AjudaCampo chave="pm.jobs.abas" />
+          Jobs por cidade/UF do cliente.<AjudaCampo chave="pm.jobs.abas" />
         </span>
         <button onClick={onAdd} style={btnPrimary}>+ Novo job</button>
       </div>
 
-      {/* Estado vazio honesto: ainda não há onde cadastrar o endereço do job (RD-38). */}
+      {/* Estado honesto (RD-38/RD-98): a cidade/UF vem do cadastro único do cliente; sem ela, o job fica em "Sem local". */}
       <div style={{ ...hintBox, marginBottom: 12 }}>
-        O mapa posiciona cada job pelo endereço. Nenhum job tem endereço cadastrado ainda — o campo de local
-        entra numa próxima etapa. Enquanto isso, a lista abaixo mostra os mesmos jobs por cliente.
+        O mapa agrupa cada job pela <b>cidade/UF do cliente</b> (cadastro único — a P&M não duplica endereço).
+        {comLocal === 0
+          ? ' Nenhum cliente com job ativo tem cidade/UF cadastrada ainda: abra o cliente e preencha o endereço para posicioná-lo.'
+          : ' Jobs cujo cliente ainda não tem cidade/UF aparecem em “Sem local” — preencha o endereço do cliente para posicioná-los.'}
       </div>
 
-      {ativos.length === 0 ? (
+      {carregando ? (
+        <EmptyBox titulo="Carregando locais…" sub="Buscando a cidade/UF dos clientes." />
+      ) : ativos.length === 0 ? (
         <EmptyBox titulo="Nenhum job para mostrar" sub="Crie o primeiro job para ele aparecer aqui." />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {grupos.map(([cli, lista]) => (
-            <div key={cli}>
-              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>
-                {cli} ({lista.length})
+          {grupos.map(([loc, lista]) => (
+            <div key={loc}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: loc === SEM_LOCAL ? TEXTM : ESPRESSO, marginBottom: 6 }}>
+                {loc === SEM_LOCAL ? 'Sem local (cliente sem cidade/UF)' : loc} ({lista.length})
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {lista.map((j) => {
-                  const cfg = estagioCfg(j.status)
-                  return (
-                    <button
-                      key={j.id}
-                      onClick={() => onEditar(j)}
-                      style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
-                      title={`${j.titulo} — abrir`}
-                    >
-                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
-                    </button>
-                  )
-                })}
+                {lista
+                  .slice()
+                  .sort((a, b) => cliNome(a.cliente_id).localeCompare(cliNome(b.cliente_id), 'pt-BR'))
+                  .map((j) => {
+                    const cfg = estagioCfg(j.status)
+                    return (
+                      <button
+                        key={j.id}
+                        onClick={() => onEditar(j)}
+                        style={{ ...calChip, maxWidth: 260, background: cfg.bg, color: cfg.fg, border: '1px solid transparent' }}
+                        title={`${j.titulo} — ${cliNome(j.cliente_id)} — abrir`}
+                      >
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{j.titulo}</span>
+                      </button>
+                    )
+                  })}
               </div>
             </div>
           ))}
@@ -1434,7 +1480,9 @@ function JobsTabela({
   const filtrados = jobs.filter((j) => {
     if (fCli && j.cliente_id !== fCli) return false
     if (fResp && j.responsavel_id !== fResp) return false
-    if (fEst && j.status !== fEst) return false
+    // req 4b99c6da · vocabulário único: filtra pela SITUAÇÃO canônica (a mesma do selo StatusBadgePm), não pelo status
+    // cru — assim um job 'aguardando' é achado em "Aguardando aprovação", o mesmo nome que a lista mostra.
+    if (fEst && statusCanonicoPm(j.status) !== fEst) return false
     if (termo) {
       const c = cliById(j.cliente_id)
       const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
@@ -1444,6 +1492,11 @@ function JobsTabela({
   })
   const filtrando = !!(termo || fCli || fResp || fEst)
   const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
+  // req 4b99c6da · vocabulário único: as opções do filtro de situação saem das situações canônicas PRESENTES nos jobs
+  // (statusPm), na ordem da jornada — o mesmo vocabulário do selo, sem status cru nem nome divergente.
+  const situacoes = Array.from(new Set(jobs.map((j) => statusCanonicoPm(j.status))))
+    .map((c) => statusPm(c))
+    .sort((a, b) => a.ordem - b.ordem)
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1457,8 +1510,8 @@ function JobsTabela({
             opts={[['', 'Todos os clientes'], ...clientes.map((c) => [c.id, c.nome_fantasia || c.nome] as [string, string])]} />
           <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
             opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
-          <Select label="Estágio" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
-            opts={[['', 'Todos os estágios'], ...ESTAGIOS.map((e) => [e.v, e.l] as [string, string])]} />
+          <Select label="Situação" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
+            opts={[['', 'Todas as situações'], ...situacoes.map((s) => [s.canonico, s.rotulo] as [string, string])]} />
         </FiltroBarra>
       )}
       {jobs.length === 0 ? (
@@ -1470,7 +1523,7 @@ function JobsTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Job</Th><Th>Cliente</Th><Th>Estágio</Th>
+                <Th>Job</Th><Th>Cliente</Th><Th>Situação</Th>
                 <Th align="right">Valor</Th><Th align="right">% Com.</Th>
                 <Th>Resp.</Th><Th>Prazo</Th><Th align="center">Ações</Th>
               </tr>
@@ -1479,12 +1532,14 @@ function JobsTabela({
               {filtrados.map((j) => {
                 const cli = clientes.find((c) => c.id === j.cliente_id)
                 const resp = responsaveis.find((u) => u.id === j.responsavel_id)
-                const cfg = estagioCfg(j.status)
                 return (
                   <tr key={j.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td><strong style={{ color: ESPRESSO }}>{j.titulo}</strong></Td>
                     <Td>{cli?.nome_fantasia || cli?.nome || '—'}</Td>
-                    <Td><span style={{ ...etapaChip, background: cfg.bg, color: cfg.fg }}>{cfg.l}</span></Td>
+                    {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
+                        (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
+                        O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
+                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>

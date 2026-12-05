@@ -3,14 +3,15 @@
 // Folha de pagamento — importar planilha do Domínio (.xls/.xlsx) e extrair
 // custo/verbas por competência. LGPD: dado sensível (salário) — escopo por
 // empresa (RLS) + tela operacional de RH. O BI final expõe só agregado por setor.
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AbasRH, useAbaRH, type AbaRH } from '@/components/rh/AbasRH'
 import { EncargosTab } from './EncargosTab'
-import { Upload, Lock, Check, CheckCircle2 } from 'lucide-react'
+import { CargaAno } from './CargaAno'
+import { Lock, CheckCircle2 } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/folha'
 // Abas da Folha (CEO 25/11, RH em 5 itens) — a aba vive no ?aba= da URL; "?" por aba (RD-95).
@@ -20,16 +21,14 @@ const ABAS_FOLHA: AbaRH[] = [
 ]
 
 const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
-const LINE = 'var(--ps-borda)', CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
 const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREEN_BG = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
 
-type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; secoes: string | null }
+type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; salario_base: number | null; secoes: string | null; custo_estimado: boolean | null }
 type VerbaRow = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null }
-type Preview = { competencia: string; cnpj: string | null; funcionarios: number; total_geral: number; secoes?: string[]; via?: string }
-
 function FolhaInner() {
   const { selInfo, sel } = useCompanyIds()
   const empresaUnica = selInfo.tipo === 'empresa' && sel ? sel : null
@@ -37,12 +36,8 @@ function FolhaInner() {
   const [rows, setRows] = useState<CompRow[]>([])
   const [compSel, setCompSel] = useState<string | null>(null)
   const [verbas, setVerbas] = useState<VerbaRow[]>([])
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const [fileSel, setFileSel] = useState<File | null>(null)
-  const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const [podeVer, setPodeVer] = useState<boolean | null>(null)
   const [confirmExcluir, setConfirmExcluir] = useState(false)
   const [excluindo, setExcluindo] = useState(false)
@@ -51,7 +46,7 @@ function FolhaInner() {
   const carregar = useCallback(async () => {
     if (!empresaUnica) return
     const { data } = await supabase.from('folha_competencia')
-      .select('matricula, nome, competencia, total_geral, remuneracao, secoes')
+      .select('matricula, nome, competencia, total_geral, remuneracao, salario_base, secoes, custo_estimado')
       .eq('company_id', empresaUnica).order('competencia', { ascending: false })
     setRows((data ?? []) as CompRow[])
   }, [empresaUnica])
@@ -66,8 +61,8 @@ function FolhaInner() {
   }, [empresaUnica])
 
   const competencias = useMemo(() => {
-    const m = new Map<string, { n: number; total: number; secoes: string | null }>()
-    for (const r of rows) { const e = m.get(r.competencia) ?? { n: 0, total: 0, secoes: r.secoes }; e.n++; e.total += Number(r.total_geral) || 0; if (r.secoes) e.secoes = r.secoes; m.set(r.competencia, e) }
+    const m = new Map<string, { n: number; total: number; secoes: string | null; estimados: number }>()
+    for (const r of rows) { const e = m.get(r.competencia) ?? { n: 0, total: 0, secoes: r.secoes, estimados: 0 }; e.n++; e.total += Number(r.total_geral) || 0; if (r.secoes) e.secoes = r.secoes; if (r.custo_estimado) e.estimados++; m.set(r.competencia, e) }
     return [...m.entries()].map(([competencia, v]) => ({ competencia, ...v })).sort((a, b) => b.competencia.localeCompare(a.competencia))
   }, [rows])
 
@@ -88,6 +83,8 @@ function FolhaInner() {
 
   const compRowsSel = useMemo(() => rows.filter((r) => r.competencia === compSel), [rows, compSel])
   const totalSel = compRowsSel.reduce((s, r) => s + (Number(r.total_geral) || 0), 0)
+  const salarioBaseSel = compRowsSel.reduce((s, r) => s + (Number(r.salario_base) || 0), 0)
+  const remuneracaoSel = compRowsSel.reduce((s, r) => s + (Number(r.remuneracao) || 0), 0)
 
   async function excluirCompetencia() {
     if (!empresaUnica || !compSel) return
@@ -100,26 +97,6 @@ function FolhaInner() {
       setConfirmExcluir(false); setCompSel(null)
       await carregar()
     } catch (e) { setErro((e as Error).message) } finally { setExcluindo(false) }
-  }
-
-  async function enviar(confirmar: boolean) {
-    if (!empresaUnica || !fileSel) { setErro('Selecione o arquivo da folha.'); return }
-    setBusy(true); setErro(null); setOk(null)
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) { setErro('Sessão expirada.'); return }
-      const fd = new FormData()
-      fd.append('company_id', empresaUnica); fd.append('file', fileSel); fd.append('confirmar', confirmar ? 'true' : 'false')
-      const r = await fetch('/api/industrial/folha/upload', { method: 'POST', credentials: 'include', headers: { authorization: `Bearer ${session.access_token}` }, body: fd })
-      const j = await r.json()
-      if (!r.ok || !j.ok) { setErro(j.erro || `HTTP ${r.status}`); return }
-      if (j.preview) { setPreview({ competencia: j.competencia, cnpj: j.cnpj, funcionarios: j.funcionarios, total_geral: j.total_geral, secoes: j.secoes, via: j.via }) }
-      else {
-        setOk(`IMPORTOU folha ${fmtComp(j.competencia)} · ${j.funcionarios} funcionários · ${brl(j.total_geral)} · ${j.verbas} verbas.`)
-        setPreview(null); setFileSel(null); if (fileRef.current) fileRef.current.value = ''
-        await carregar(); setCompSel(j.competencia)
-      }
-    } catch (e) { setErro((e as Error).message) } finally { setBusy(false) }
   }
 
   if (!empresaUnica) {
@@ -140,32 +117,15 @@ function FolhaInner() {
       {erro && <div style={aviso(RED, RED_BG)}>{erro}</div>}
       {ok && <div style={{ ...aviso(GREEN, GREEN_BG), display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} aria-hidden /> {ok}</div>}
 
-      {/* Upload */}
-      <section style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}><Upload size={15} aria-hidden /> Subir folha de pagamento</div>
-        <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Planilha "Encargos da Empresa" — .xls ou .xlsx. Uma competência por arquivo (re-upload regrava).</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <AjudaCampo chave="industrial.folha.upload" rota={ROTA} />
-          <input ref={fileRef} type="file" accept=".xls,.xlsx" onChange={(e) => { setFileSel(e.target.files?.[0] ?? null); setPreview(null) }} style={{ fontSize: 12 }} />
-          <button onClick={() => enviar(false)} disabled={busy || !fileSel} style={{ ...btnOutline, opacity: busy || !fileSel ? 0.5 : 1 }}>{busy ? 'Lendo…' : 'Pré-visualizar'}</button>
-        </div>
-        {preview && (
-          <div style={{ marginTop: 12, background: CREAM, borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 13, color: ESP }}>
-              Competência <b>{fmtComp(preview.competencia)}</b> · <b>{preview.funcionarios}</b> funcionários · total <b>{brl(preview.total_geral)}</b>{preview.cnpj ? ` · CNPJ ${preview.cnpj}` : ''}
-              {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
-              {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', background: 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
-            </div>
-            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{busy ? 'Importando…' : (<><Check size={15} aria-hidden /> Confirmar importação</>)}</button>
-          </div>
-        )}
-      </section>
+      {/* Upload — um ou vários arquivos (carga do ano) */}
+      <CargaAno companyId={empresaUnica} onGravado={async (comp) => { await carregar(); if (comp) setCompSel(comp) }} />
 
       {/* Competências importadas */}
       <section style={card}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: ESP }}>Competências importadas</span>
           <AjudaCampo chave="industrial.folha.competencias" rota={ROTA} />
+          {competencias.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
         </div>
         {competencias.length === 0 ? (
           <div style={{ fontSize: 12, color: MUT }}>Nenhuma folha importada ainda.</div>
@@ -176,6 +136,7 @@ function FolhaInner() {
                 style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : 'var(--ps-superficie)' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtComp(c.competencia)}</div>
                 <div style={{ fontSize: 11, color: MUT }}>{c.n} func · {brl(c.total)}</div>
+                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n ? ` (${c.estimados})` : ''}</div>}
                 {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
               </button>
             ))}
@@ -213,6 +174,8 @@ function FolhaInner() {
           <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
             <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Σ Salário base" v={brl(salarioBaseSel)} ajuda="industrial.folha.custo.remuneracao" />
+            <Kpi t="Σ Remuneração" v={brl(remuneracaoSel || totalSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
             <Kpi t="Custo médio/func" v={brl(compRowsSel.length ? totalSel / compRowsSel.length : 0)} ajuda="industrial.folha.custo_medio" />
           </div>
@@ -281,5 +244,3 @@ function Td({ children, style }: { children?: React.ReactNode; style?: React.CSS
 const thAjuda: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
 const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const aviso = (fg: string, bg: string): React.CSSProperties => ({ background: bg, color: fg, padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 })
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOutline: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 13, fontWeight: 600, cursor: 'pointer' }

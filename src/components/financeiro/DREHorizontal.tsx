@@ -19,13 +19,15 @@ import { fmtMoedaDre, valorComSinalDre, ehNegativoDre, COR_VALOR_NEGATIVO } from
 const ROTA_DRE = '/dashboard/financeiro/dre-consolidado'
 const fmtData = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—')
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
+// RD-106: tokens do design system PS com fallback byte-idêntico ao hex anterior
+// (mesmas chaves já usadas no núcleo financeiro, ex.: ListagemPagarReceberView #7039).
+const ESP = 'var(--ps-estrutura,#3D2314)'
+const BG = 'var(--ps-fundo,#FAF7F2)'
+const GOLD = 'var(--ps-destaque,#C8941A)'
 const LINE = '#E7DECF'
 const MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534'
-const RED = '#A32D2D'
+const GREEN = 'var(--ps-verde,#166534)'
+const RED = 'var(--ps-vermelho,#A32D2D)'
 const CREAM = '#F2EBDF'
 
 const MESES_LBL = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']

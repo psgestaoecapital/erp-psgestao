@@ -58,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; cliente_id: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -66,8 +66,14 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Lembrete de faturar (tela 113 · req 79d9b0b6): por fee recorrente ativo, se a competência atual ainda NÃO tem
+// cobrança válida (não estornada), lido de fn_pm_fee_lembrete_faturar (uma chamada). Só leitura; não lança cobrança.
+type LembreteFaturarFee = { precisa_faturar: boolean; fee_mensal: number | null; ult_comp_faturada: string | null; competencia_atual: string | null }
 // Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
 type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
+// Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
+// fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
+type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -80,7 +86,9 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [lembrete, setLembrete] = useState<Record<string, LembreteFaturarFee>>({})
   const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
+  const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
 
@@ -90,7 +98,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, cliente_id, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -98,7 +106,9 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarLembrete()
     void carregarQueima()
+    void carregarRollover()
   }
 
   // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
@@ -109,6 +119,16 @@ export default function ContratosPage() {
     const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
     if (error || !r?.ok || !r.fees) { setQueima({}); return }
     setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
+  }
+
+  // Rollover do mês por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarRollover() {
+    if (!empresa) { setRollover({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_rollover', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (RolloverFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setRollover({}); return }
+    setRollover(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -125,6 +145,16 @@ export default function ContratosPage() {
     for (const r of (pl.data ?? []) as { id: string; fee_id: string }[]) if (e[r.fee_id]) e[r.fee_id].planId = r.id
     for (const r of (jb.data ?? []) as { contrato_id: string }[]) if (e[r.contrato_id]) e[r.contrato_id].jobsMes++
     setEsteira(e)
+  }
+
+  // Lembrete de faturar por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela). Só leitura — não lança cobrança.
+  async function carregarLembrete() {
+    if (!empresa) { setLembrete({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_lembrete_faturar', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (LembreteFaturarFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setLembrete({}); return }
+    setLembrete(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   async function planejarMes(c: Contrato) {
@@ -232,6 +262,14 @@ export default function ContratosPage() {
     return { fees, itens }
   }, [contratos, queima])
 
+  // Divergência #3 (auditoria CEO 04/12): contrato ATIVO na Gestão Empresarial que ainda não virou fee aqui sumia
+  // da tela (a lista mostra só fees/agency_contratos). Contrato ativo e faturando não pode sumir — aparece num aviso
+  // read-only com a ação de vincular. Reusa geContratos (erp_contratos) já carregado, sem RPC nova.
+  const orfaosGe = useMemo(() => {
+    const comFee = new Set(contratos.map((c) => c.erp_contrato_id).filter(Boolean))
+    return geContratos.filter((g) => g.status === 'ativo' && !comFee.has(g.id))
+  }, [geContratos, contratos])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
@@ -271,6 +309,31 @@ export default function ContratosPage() {
               </div>
               <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
                 {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Divergência #3 (CEO 04/12): contrato ATIVO na GE sem fee vinculado aqui — não pode sumir. Aviso read-only
+            com a ação de vincular (abre a aba de fee na Gestão Empresarial). Cor do token âmbar sobre a superfície
+            (RD-106, sem hex). Avisa, não bloqueia. */}
+        {!loading && orfaosGe.length > 0 && (
+          <div data-testid="ge-sem-fee-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-amarelo) 12%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={AMBER} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {orfaosGe.length === 1 ? '1 contrato ativo na Gestão Empresarial ainda sem fee aqui' : `${orfaosGe.length} contratos ativos na Gestão Empresarial ainda sem fee aqui`}
+                <AjudaCampo chave="pm.contratos.ge_sem_fee" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {orfaosGe.map((g) => (
+                  <div key={g.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, color: ESPRESSO }}>{g.numero ?? 'contrato'}</span>
+                    <span>{g.cliente_nome ?? '—'}{g.valor_atual != null ? ` · ${brl(Number(g.valor_atual))}/mês` : ''}</span>
+                    {!g.cliente_id && <span style={{ fontWeight: 700, color: AMBER }}>sem cliente vinculado</span>}
+                    <a href="/dashboard/contratos?tab=fee" style={{ fontWeight: 700, color: DOURADO, textDecoration: 'none' }}>Vincular →</a>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -366,6 +429,7 @@ export default function ContratosPage() {
                         ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
                         : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
                       const q = queima[c.contrato_id]
+                      const rv = rollover[c.contrato_id]
                       return (
                         <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
@@ -386,6 +450,22 @@ export default function ContratosPage() {
                             <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {(() => {
+                          // Lembrete de faturar (tela 113 · req 79d9b0b6): avisa quando o fee recorrente ativo ainda NÃO
+                          // tem a cobrança da competência atual (ou a última foi estornada). Só leitura — não lança nada;
+                          // o lançamento segue pela via da GE. Cor pelo semáforo (token âmbar), sem hex. Só aparece quando falta.
+                          const lf = lembrete[c.contrato_id]
+                          if (!lf || !lf.precisa_faturar) return null
+                          const compAtual = lf.competencia_atual ? rotuloMes(lf.competencia_atual.slice(0, 7)) : ''
+                          const ult = lf.ult_comp_faturada ? rotuloMes(lf.ult_comp_faturada.slice(0, 7)) : null
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-lembrete-faturar">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Falta faturar<AjudaCampo chave="pm.fees.lembrete_faturar" /></span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: AMBER, background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 999, padding: '3px 10px' }}><AlertTriangle size={13} aria-hidden style={{ flexShrink: 0 }} />{compAtual ? `cobrança de ${compAtual} não lançada` : 'cobrança do mês não lançada'}</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{ult ? `última faturada: ${ult}` : 'nunca faturado'}{lf.fee_mensal ? ` · ${brl(lf.fee_mensal)}/mês` : ''}</span>
+                            </div>
+                          )
+                        })()}
                         {q && q.n_itens_limite > 0 && (() => {
                           // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
                           const pct = q.pct ?? 0
@@ -402,6 +482,15 @@ export default function ContratosPage() {
                             </div>
                           )
                         })()}
+                        {rv && rv.tem_rollover && rv.saldo_rollover > 0 && (
+                          // Selo read-only do SALDO QUE ROLOU do período anterior (tela 113 · req 79d9b0b6). Cor pelo
+                          // token de destaque (RD-106, sem hex). Só leitura — informa o saldo não usado que soma ao mês.
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-rollover">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Saldo que rolou<AjudaCampo chave="pm.fees.rollover_saldo" /></span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, background: 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '3px 10px', fontVariantNumeric: 'tabular-nums' }}>+{rv.saldo_rollover} {rv.saldo_rollover === 1 ? 'item' : 'itens'}</span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>do período anterior: {rv.usado_ant} de {rv.contratado_ant} usados</span>
+                          </div>
+                        )}
                         </>
                       )
                     })()}

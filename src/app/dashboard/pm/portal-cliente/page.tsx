@@ -8,13 +8,16 @@
 // Leitura pura: nenhuma ação altera dado (a aprovação de job continua em /dashboard/pm/aprovacao). RLS por empresa.
 // RD-106: casco PaginaPremium + FaixaKpi + TabelaPremium + EstadosTela; só tokens --ps-*; ícones lucide; sem migration.
 import { useEffect, useMemo, useState } from 'react'
-import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange } from 'lucide-react'
+import Link from 'next/link'
+import { LayoutDashboard, ExternalLink, Hourglass, Clock, ChevronLeft, ChevronRight, CalendarRange, MessageCircle, Users, Maximize2, X, AlertTriangle, Download, Link2, CalendarClock, Copy } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi, type KpiBloco } from '@/components/comum/FaixaKpi'
 import { TabelaPremium, type ColunaTabela } from '@/components/comum/TabelaPremium'
 import { EstadoVazio, Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
+import AjudaCampo from '@/components/ajuda/AjudaCampo'
+import { erroAmigavel } from '@/lib/erroAmigavel'
 
 type Job = {
   id: string
@@ -75,6 +78,18 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
 }
 
+// Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
+// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
+// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
+type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
+function anomaliaLinha(l: RelLinha): Anomalia | null {
+  // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
+  if (l.contratado <= 0) return null
+  if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
+  if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  return null
+}
+
 export default function PortalClientePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -83,9 +98,34 @@ export default function PortalClientePage() {
   const [pecasPorJob, setPecasPorJob] = useState<Record<string, PecaMin[]>>({})
   const [feeSaldo, setFeeSaldo] = useState<FeeSaldo | null>(null)
   const [rel, setRel] = useState<RelMensal | null>(null)
-  const [mesRef, setMesRef] = useState<Date>(() => primeiroDiaDoMes(new Date()))
+  // Canal WhatsApp (tela 119 · req 33831b9d): estado honesto do canal de pedidos do cliente. null = ainda não lido.
+  const [waConta, setWaConta] = useState<string | null>(null)
+  const [waConectado, setWaConectado] = useState(false)
+  // Entrada colada (RD-42, sem credencial do cliente): colar o pedido do WhatsApp e criar um rascunho de job.
+  const [cliOpcoes, setCliOpcoes] = useState<Cli[]>([])
+  const [waCliente, setWaCliente] = useState('')
+  const [waTexto, setWaTexto] = useState('')
+  const [waBusy, setWaBusy] = useState(false)
+  const [waMsg, setWaMsg] = useState<{ tipo: 'ok' | 'erro' | 'aviso'; texto: string } | null>(null)
+  const [mesRef, setMesRef] = useState<Date>(() => {
+    // Link que se atualiza (tela 122 · req 8f8f0389): ao reabrir pelo link copiado, o relatório volta no mesmo mês
+    // e relê os números atuais do banco (leitura pura). O mês vai no parâmetro ?mes=AAAA-MM-01.
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('mes')
+      if (p && /^\d{4}-\d{2}-\d{2}$/.test(p)) {
+        const d = new Date(`${p}T00:00:00`)
+        if (!Number.isNaN(d.getTime())) return primeiroDiaDoMes(d)
+      }
+    }
+    return primeiroDiaDoMes(new Date())
+  })
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
+  // Modo apresentação (tela 122 · req consolidado): mostra o consolidado dos clientes em tela cheia, limpo, para reunião.
+  const [apresentacao, setApresentacao] = useState(false)
+  // Ações do relatório mensal (tela 122 · req 8f8f0389): baixar em PDF, link que se atualiza e agendar envio.
+  const [agendarAberto, setAgendarAberto] = useState(false)
+  const [relToast, setRelToast] = useState<string | null>(null)
 
   const mesAtual = primeiroDiaDoMes(new Date())
   const ehMesCorrente = mesRef.getTime() >= mesAtual.getTime()
@@ -120,7 +160,7 @@ export default function PortalClientePage() {
 
       // Peças entregues (aprovadas) pela RPC já existente da Biblioteca — leitura, RLS por empresa.
       const pmap: Record<string, PecaMin[]> = {}
-      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_cliente_id: null })
+      const { data: pd } = await supabase.rpc('fn_agency_biblioteca_pecas_listar', { p_company_id: empresa, p_cliente_id: null })
       const pecas = (pd && (pd as { pecas?: PecaMin[] }).pecas) || []
       for (const p of pecas as PecaMin[]) {
         if (!p.job_id) continue
@@ -141,14 +181,64 @@ export default function PortalClientePage() {
         }), { contratado: 0, criados: 0, itensLimite: 0, estouro: 0 })
       }
 
+      // Canal WhatsApp do cliente (leitura pura; se a RPC não responder, o cartão só mostra o estado "não conectado").
+      let waOn = false; let waRef: string | null = null
+      try {
+        const wi = await supabase.rpc('fn_agency_integracao_listar', { p_company_id: empresa })
+        const conex = (wi.data ?? []) as { provedor: string; status: string; conta_ref: string | null }[]
+        const wa = conex.find((c) => c.provedor === 'whatsapp' && c.status !== 'pausado')
+        if (wa) { waOn = true; waRef = wa.conta_ref ?? null }
+      } catch { /* mantém o estado honesto "não conectado" */ }
+
       setJobs(jobsData); setClientes(clientesData); setPecasPorJob(pmap); setFeeSaldo(saldo); setRel(relData)
+      setWaConectado(waOn); setWaConta(waRef)
     } catch {
       setErro(true); setJobs([]); setClientes([]); setPecasPorJob({}); setFeeSaldo(null); setRel(null)
+      setWaConectado(false); setWaConta(null)
     } finally {
       setCarregando(false)
     }
   }
   useEffect(() => { void carregar() }, [empresa, mesRef]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Clientes da empresa para a "entrada colada" do WhatsApp (só depende da empresa; leitura pura, RLS por empresa).
+  useEffect(() => {
+    if (!empresa) { setCliOpcoes([]); return }
+    void supabase.from('agency_clientes').select('id, nome, nome_fantasia')
+      .eq('company_id', empresa).order('nome').limit(500)
+      .then(({ data }) => setCliOpcoes((data ?? []) as Cli[]))
+  }, [empresa])
+
+  // Cria um rascunho de job a partir do pedido colado do WhatsApp. O sistema confere o saldo do fee (prévia do
+  // contratado) e avisa se o pedido passa do escopo. Escrita só via insert com RLS por empresa (nunca dado de cliente real).
+  async function criarRascunho() {
+    if (!empresa) return
+    const texto = waTexto.trim()
+    if (!waCliente) { setWaMsg({ tipo: 'erro', texto: 'Escolha o cliente do pedido antes de criar o rascunho.' }); return }
+    if (!texto) { setWaMsg({ tipo: 'erro', texto: 'Cole o texto do pedido recebido pelo WhatsApp.' }); return }
+    setWaBusy(true); setWaMsg(null)
+    try {
+      // "A IA confere o saldo do fee": prévia do contratado do cliente no período antes de abrir o job.
+      let avisoSaldo = ''
+      const prev = await supabase.rpc('fn_pm_job_previa_contratado', { p_company_id: empresa, p_cliente_id: waCliente, p_tipo: 'social', p_servico_id: null })
+      const pr = prev.data as { estouraria?: boolean; mensagem?: string } | null
+      if (pr?.estouraria) avisoSaldo = ' ' + (pr.mensagem ?? 'Atenção: este pedido passa do contratado do fee no período.')
+
+      const titulo = (texto.split('\n')[0] || 'Pedido pelo WhatsApp').slice(0, 120)
+      const { error } = await supabase.from('agency_jobs').insert({
+        company_id: empresa, cliente_id: waCliente, titulo,
+        descricao: texto, tipo: 'social', status: 'nao_iniciada', prioridade: 'normal',
+      })
+      if (error) { setWaMsg({ tipo: 'erro', texto: erroAmigavel(error, 'Não foi possível criar o rascunho de job.') }); return }
+      setWaTexto(''); setWaCliente('')
+      setWaMsg({ tipo: avisoSaldo ? 'aviso' : 'ok', texto: 'Rascunho de job criado a partir do pedido.' + avisoSaldo })
+      void carregar()
+    } catch (e) {
+      setWaMsg({ tipo: 'erro', texto: erroAmigavel(e, 'Não foi possível criar o rascunho de job.') })
+    } finally {
+      setWaBusy(false)
+    }
+  }
 
   const nomeCli = (id: string | null) => {
     if (!id) return 'Sem cliente vinculado'
@@ -179,6 +269,33 @@ export default function PortalClientePage() {
     }
     return itens
   }, [jobs, feeSaldo])
+
+  // Consolidado (roll-up) de vários clientes (tela 122): uma linha por cliente com o total de produções e a quebra por
+  // situação, somando os jobs visíveis já carregados. Leitura pura; ordenado pelo volume para a visão do gestor.
+  type ConsolidadoLinha = { clienteId: string; nome: string; total: number; aprov: number; prod: number; entregue: number }
+  const consolidado = useMemo<ConsolidadoLinha[]>(() => {
+    const porCliente = new Map<string, ConsolidadoLinha>()
+    for (const j of jobs) {
+      const id = j.cliente_id ?? '__sem__'
+      const linha = porCliente.get(id) ?? { clienteId: id, nome: nomeCli(j.cliente_id), total: 0, aprov: 0, prod: 0, entregue: 0 }
+      linha.total += 1
+      if (j.status === 'em_aprovacao') linha.aprov += 1
+      else if (j.status === 'em_producao') linha.prod += 1
+      else if (ENTREGUE.includes(j.status)) linha.entregue += 1
+      porCliente.set(id, linha)
+    }
+    return Array.from(porCliente.values()).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'))
+  }, [jobs, clientes]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const totalConsol = useMemo(() => consolidado.reduce((a, l) => a + l.total, 0), [consolidado])
+
+  const colunasConsol: ColunaTabela<ConsolidadoLinha>[] = [
+    { chave: 'cliente', titulo: 'Cliente', render: (l) => <span style={{ fontWeight: 600, color: 'var(--ps-estrutura)' }}>{l.nome}</span> },
+    { chave: 'total', titulo: 'Produções', alinhar: 'centro', render: (l) => String(l.total) },
+    { chave: 'aprov', titulo: 'Aguardando aprovação', alinhar: 'centro', render: (l) => (l.aprov > 0 ? String(l.aprov) : '—') },
+    { chave: 'prod', titulo: 'Em produção', alinhar: 'centro', render: (l) => (l.prod > 0 ? String(l.prod) : '—') },
+    { chave: 'entregue', titulo: 'Entregues', alinhar: 'centro', render: (l) => (l.entregue > 0 ? String(l.entregue) : '—') },
+  ]
 
   const colunas: ColunaTabela<Job>[] = [
     { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
@@ -226,10 +343,12 @@ export default function PortalClientePage() {
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
+    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
   }, [rel])
 
@@ -238,6 +357,21 @@ export default function PortalClientePage() {
     { chave: 'contratado', titulo: 'Contratado', alinhar: 'centro', render: (l) => (l.contratado > 0 ? String(l.contratado) : '—') },
     { chave: 'entregue', titulo: 'Entregue', alinhar: 'centro', render: (l) => String(l.entregue) },
     { chave: 'pct', titulo: 'Cumprimento', alinhar: 'centro', render: (l) => (l.pct == null ? '—' : `${l.pct}%`) },
+    {
+      chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
+      render: (l) => {
+        const a = anomaliaLinha(l)
+        if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
+        const fundo = a.tipo === 'sem_entrega'
+          ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
+          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+        return (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
+            <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
+          </span>
+        )
+      },
+    },
     {
       chave: 'situacao', titulo: 'Situação',
       render: (l) => {
@@ -251,14 +385,51 @@ export default function PortalClientePage() {
     },
   ]
 
+  // Baixar em PDF: usa a impressão do navegador (Salvar como PDF). Sem serviço externo nem custo fixo (RD-42).
+  function baixarPdf() {
+    if (typeof window !== 'undefined') window.print()
+  }
+  // Link que se atualiza: copia o endereço deste relatório no mês escolhido. Ao abrir, relê os números atuais do banco.
+  async function copiarLinkVivo() {
+    try {
+      const url = `${window.location.origin}${window.location.pathname}?mes=${mesIso(mesRef)}`
+      await navigator.clipboard.writeText(url)
+      setRelToast('Link copiado. Ao abrir, o relatório mostra sempre os números atualizados deste mês.')
+    } catch {
+      setRelToast('Não foi possível copiar o link. Copie da barra de endereço do navegador.')
+    }
+  }
+
+  const btnAcaoRel: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px',
+    borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)',
+    color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer',
+  }
+
   const btnMes: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32,
     borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)',
     color: 'var(--ps-estrutura)', cursor: 'pointer',
   }
 
+  // Tabela do consolidado reusada na seção da página e no modo apresentação.
+  const tabelaConsol = (
+    <TabelaPremium<ConsolidadoLinha>
+      colunas={colunasConsol}
+      linhas={consolidado}
+      chaveLinha={(l) => l.clienteId}
+      vazio={
+        <EstadoVazio
+          titulo="Nenhuma produção para consolidar"
+          descricao="Quando houver jobs em andamento ou entregues, o consolidado mostra uma linha por cliente com a quebra por situação."
+          icone={<Users size={28} strokeWidth={1.75} />}
+        />
+      }
+    />
+  )
+
   return (
-    <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções (só leitura)">
+    <PaginaPremium titulo="Portal do cliente" subtitulo="P&M · o cliente acompanha as produções; registre aqui os pedidos recebidos pelo WhatsApp">
       {!empresa ? (
         <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para ver as produções do cliente." icone={<LayoutDashboard size={28} strokeWidth={1.75} />} />
       ) : erro ? (
@@ -285,12 +456,54 @@ export default function PortalClientePage() {
             )}
           </div>
 
+          {/* Consolidado de vários clientes + modo apresentação (tela 122) — roll-up por cliente, leitura pura */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-4, 16px)' }}>
+              <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                <Users size={18} strokeWidth={1.75} aria-hidden /> Consolidado dos clientes
+                <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-texto-suave)' }}>
+                  {consolidado.length} cliente{consolidado.length === 1 ? '' : 's'} · {totalConsol} produç{totalConsol === 1 ? 'ão' : 'ões'}
+                </span>
+                <AjudaCampo chave="pm.portal.consolidado" rota="/dashboard/pm/portal-cliente" />
+              </h2>
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button type="button" onClick={() => setApresentacao(true)} disabled={carregando || !consolidado.length}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: (carregando || !consolidado.length) ? 'not-allowed' : 'pointer', opacity: (carregando || !consolidado.length) ? 0.5 : 1 }}>
+                  <Maximize2 size={15} aria-hidden /> Modo apresentação
+                </button>
+                <AjudaCampo chave="pm.portal.modo_apresentacao" rota="/dashboard/pm/portal-cliente" />
+              </span>
+            </div>
+            {carregando ? <Esqueleto linhas={4} /> : tabelaConsol}
+          </section>
+
           {/* Relatório mensal (contratado × entregue) — fatia 3 da tela 119 */}
           <section style={{ marginTop: 'var(--ps-space-6, 32px)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-4, 16px)' }}>
               <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
                 <CalendarRange size={18} strokeWidth={1.75} aria-hidden /> Relatório mensal
               </h2>
+              {/* Ações do relatório (tela 122 · req 8f8f0389): baixar PDF, link que se atualiza e agendar envio */}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={baixarPdf} disabled={carregando}>
+                    <Download size={15} strokeWidth={2} aria-hidden /> Baixar em PDF
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_pdf" rota="/dashboard/pm/portal-cliente" />
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => void copiarLinkVivo()}>
+                    <Link2 size={15} strokeWidth={2} aria-hidden /> Link que se atualiza
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_link_vivo" rota="/dashboard/pm/portal-cliente" />
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => setAgendarAberto(true)}>
+                    <CalendarClock size={15} strokeWidth={2} aria-hidden /> Agendar envio
+                  </button>
+                  <AjudaCampo chave="pm.portal.relatorio_agendar" rota="/dashboard/pm/portal-cliente" />
+                </span>
+              </div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
                 <button type="button" style={btnMes} aria-label="Mês anterior"
                         onClick={() => setMesRef((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>
@@ -325,11 +538,118 @@ export default function PortalClientePage() {
                 />
               )}
             </div>
+            {relToast && (
+              <p role="status" style={{ margin: 'var(--ps-space-3, 12px) 0 0', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-verde)' }}>
+                {relToast}
+              </p>
+            )}
+          </section>
+
+          {/* Pedidos pelo WhatsApp (tela 119 · req 33831b9d) — entrada colada + estado honesto do canal (RD-42) */}
+          <section style={{ marginTop: 'var(--ps-space-6, 32px)', padding: 'var(--ps-space-5, 24px)', borderRadius: 'var(--ps-raio-3, 12px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)' }}>
+            <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: '0 0 var(--ps-space-2, 8px)', fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+              <MessageCircle size={18} strokeWidth={1.75} aria-hidden /> Pedidos pelo WhatsApp
+            </h2>
+            {/* Estado honesto do canal (RD-42): sem credencial do cliente, a entrada é colada; conectado, fica a informação. */}
+            <p style={{ margin: '0 0 var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)' }}>
+              {waConectado
+                ? <>WhatsApp do cliente conectado{waConta ? <> (<strong style={{ color: 'var(--ps-texto)' }}>{waConta}</strong>)</> : null}. Cole abaixo um pedido recebido para abrir o rascunho de job.</>
+                : <>A entrada automática ainda não está ligada. Cole o pedido recebido pelo WhatsApp aqui para criar o rascunho de job — ou <Link href="/dashboard/pm/integracoes" style={{ color: 'var(--ps-destaque)', fontWeight: 600, textDecoration: 'none' }}>conecte o WhatsApp do cliente</Link> nas Integrações.</>}
+            </p>
+
+            <div style={{ display: 'grid', gap: 'var(--ps-space-3, 12px)', maxWidth: 560 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Cliente do pedido<AjudaCampo chave="pm.portal.whatsapp_cliente" rota="/dashboard/pm/portal-cliente" /></span>
+                <select value={waCliente} onChange={(e) => setWaCliente(e.target.value)} disabled={waBusy}
+                        style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                  <option value="">Selecione o cliente…</option>
+                  {cliOpcoes.map((c) => <option key={c.id} value={c.id}>{c.nome_fantasia ?? c.nome}</option>)}
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: 'var(--ps-estrutura)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Pedido recebido (colar)<AjudaCampo chave="pm.portal.whatsapp_texto" rota="/dashboard/pm/portal-cliente" /></span>
+                <textarea value={waTexto} onChange={(e) => setWaTexto(e.target.value)} disabled={waBusy} rows={4}
+                          placeholder="Cole aqui o texto do pedido que o cliente mandou pelo WhatsApp…"
+                          style={{ padding: '8px 10px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-fundo)', color: 'var(--ps-texto)', fontSize: 'var(--ps-fs-sm, 14px)', fontFamily: 'inherit', resize: 'vertical' }} />
+              </label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button type="button" onClick={() => void criarRascunho()} disabled={waBusy}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: waBusy ? 'wait' : 'pointer', opacity: waBusy ? 0.6 : 1 }}>
+                  <MessageCircle size={15} aria-hidden /> {waBusy ? 'Criando…' : 'Criar rascunho de job'}
+                </button>
+                <AjudaCampo chave="pm.portal.whatsapp_criar" rota="/dashboard/pm/portal-cliente" />
+              </div>
+              {waMsg && (
+                <p role="status" style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600,
+                     color: waMsg.tipo === 'erro' ? 'var(--ps-vermelho)' : waMsg.tipo === 'aviso' ? 'var(--ps-destaque)' : 'var(--ps-verde)' }}>
+                  {waMsg.texto}
+                </p>
+              )}
+            </div>
           </section>
 
           <p style={{ marginTop: 'var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Clock size={13} aria-hidden /> Em breve nesta tela: acesso do próprio cliente por link.
           </p>
+
+          {/* Modo apresentação (tela 122): tela cheia, limpa, para mostrar o consolidado numa reunião */}
+          {apresentacao && (
+            <div role="dialog" aria-modal="true" aria-label="Consolidado dos clientes — modo apresentação"
+                 style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'var(--ps-fundo)', display: 'flex', flexDirection: 'column', padding: 'var(--ps-space-6, 32px)', overflow: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-5, 24px)' }}>
+                <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 10, margin: 0, fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                  <Users size={24} strokeWidth={1.75} aria-hidden /> Consolidado dos clientes
+                  <span style={{ fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 600, color: 'var(--ps-texto-suave)' }}>
+                    {consolidado.length} cliente{consolidado.length === 1 ? '' : 's'} · {totalConsol} produç{totalConsol === 1 ? 'ão' : 'ões'}
+                  </span>
+                </h2>
+                <button type="button" onClick={() => setApresentacao(false)} autoFocus
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}>
+                  <X size={15} aria-hidden /> Sair da apresentação
+                </button>
+              </div>
+              <div style={{ flex: 1 }}>{tabelaConsol}</div>
+            </div>
+          )}
+
+          {/* Agendar envio (tela 122 · req 8f8f0389): estado honesto (RD-42). O envio automático recorrente depende de
+              configuração do cliente/canal; enquanto não está ligado, a tela oferece o caminho manual que já funciona:
+              baixar em PDF agora e copiar o link que se atualiza para mandar ao cliente. Sem cron novo. */}
+          {agendarAberto && (
+            <div role="dialog" aria-modal="true" aria-label="Agendar envio do relatório"
+                 style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)' }}
+                 onClick={() => setAgendarAberto(false)}>
+              <div onClick={(e) => e.stopPropagation()}
+                   style={{ width: '100%', maxWidth: 460, background: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-3, 12px)', border: '1px solid var(--ps-borda)', padding: 'var(--ps-space-5, 24px)', display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-4, 16px)' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)' }}>
+                  <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 'var(--ps-fs-lg, 18px)', fontWeight: 700, color: 'var(--ps-estrutura)' }}>
+                    <CalendarClock size={18} strokeWidth={1.75} aria-hidden /> Agendar envio
+                  </h2>
+                  <button type="button" onClick={() => setAgendarAberto(false)} autoFocus aria-label="Fechar"
+                          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 'var(--ps-raio-2, 8px)', border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-estrutura)', cursor: 'pointer' }}>
+                    <X size={15} aria-hidden />
+                  </button>
+                </div>
+                <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)', lineHeight: 1.5 }}>
+                  O envio automático todo mês depende de ligar o e-mail ou o WhatsApp do cliente nas Integrações. Enquanto
+                  isso não está configurado, use agora o caminho manual: baixe o relatório em PDF ou copie o link que se
+                  atualiza e mande ao cliente.
+                </p>
+                <div style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
+                  <button type="button" style={btnAcaoRel} onClick={() => { baixarPdf(); setAgendarAberto(false) }}>
+                    <Download size={15} strokeWidth={2} aria-hidden /> Baixar em PDF
+                  </button>
+                  <button type="button" style={btnAcaoRel} onClick={() => { void copiarLinkVivo(); setAgendarAberto(false) }}>
+                    <Copy size={15} strokeWidth={2} aria-hidden /> Copiar link que se atualiza
+                  </button>
+                  <Link href="/dashboard/pm/integracoes"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 'var(--ps-raio-2, 8px)', border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', fontWeight: 600, fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: 'none' }}>
+                    <ExternalLink size={15} strokeWidth={2} aria-hidden /> Conectar canal
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </PaginaPremium>
