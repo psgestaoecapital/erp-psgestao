@@ -26,6 +26,7 @@ import {
 type Planejamento = {
   id: string; company_id: string; cliente_id: string; mes: string; campanha: string | null; titulo: string;
   status: StatusPlanejamento; responsavel_id: string | null; observacoes: string | null; created_at: string;
+  fee_id: string | null;
 };
 type Job = { id: string; numero: string | null; data_prazo: string | null; status: string | null };
 type Contagem = { posts: number; aprovados: number; emAprovacao: number };
@@ -424,6 +425,7 @@ export default function PlanejamentoPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                       {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_18%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]"><Megaphone size={11} /> {p.campanha}</span>}
+                      {p.fee_id && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-estrutura)_14%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-estrutura)_70%,var(--ps-texto))]" data-testid="planejamento-chip-fee" title="Mês nascido de um fee recorrente do cliente"><Briefcase size={11} /> Do fee</span>}
                       <span>{c.posts} post(s)</span><span>·</span><span>{c.emAprovacao} em aprovação</span><span>·</span><span>{c.aprovados} job(s)</span>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
