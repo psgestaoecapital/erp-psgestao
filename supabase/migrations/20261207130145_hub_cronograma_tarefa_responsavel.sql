@@ -45,3 +45,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END $function$;
+
+-- Guarda obrigatória (check-fn-guards): função SECURITY DEFINER não fica aberta a quem não está logado.
+REVOKE ALL ON FUNCTION public.fn_obra_tarefa_salvar(uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_obra_tarefa_salvar(uuid, jsonb) TO authenticated, service_role;
