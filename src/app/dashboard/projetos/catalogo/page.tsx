@@ -82,6 +82,16 @@ function origemDoServico(s: Servico): OrigemInfo {
   }
 }
 
+// F2 (auditoria Tryo 03/12): a produtividade (RUP) move o CPU da mão de obra — custo_MO/un depende de quanto a
+// equipe produz por dia. Quando ela está em branco (null) OU no VALOR PADRÃO de 8/dia (o número que a importação/
+// semente deixa quando ninguém informou a produtividade real), o CPU sai de uma premissa não confirmada. Esses
+// serviços ganham o selo amarelo "a confirmar" e sobem numa fila no topo do catálogo, para o usuário confirmar a
+// produtividade real (equipe × produção por pessoa) antes de confiar no preço.
+function premissaAConfirmar(s: { produtividade_unidade_dia: number | null }): boolean {
+  const p = s.produtividade_unidade_dia;
+  return p === null || p === undefined || Number(p) === 8;
+}
+
 // Preço/BDI de UMA fonte só (fn_projetos_catalogo_precos → mesma função do detalhe da composição).
 interface PrecoServico {
   servico_id: string;
@@ -146,6 +156,8 @@ export default function CatalogoServicosPage() {
   const [filtroOrigem, setFiltroOrigem] = useState<"todos" | "manual" | "fork" | "demo">("todos");
   const [filtroStatus, setFiltroStatus] = useState<"ativo" | "inativo" | "todos">("ativo");
   const [apenasComBom, setApenasComBom] = useState(false);
+  // F2: filtro "só os serviços com premissa de produtividade a confirmar" (fila do topo do catálogo).
+  const [apenasPremissa, setApenasPremissa] = useState(false);
   // Colunas de valor (Custo, BDI, Preço venda, Estoque) visíveis sem rolagem: por padrão recolhemos as
   // secundárias (Un, Produtividade, Origem) no computador; o toggle expande para ver todas (auditoria PDCA 01/11).
   const [colsDetalhe, setColsDetalhe] = useState(false);
@@ -246,6 +258,7 @@ export default function CatalogoServicosPage() {
       }
       if (filtroCat && s.categoria !== filtroCat) return false;
       if (apenasComBom && (s.qtd_itens_bom ?? 0) === 0) return false;
+      if (apenasPremissa && !premissaAConfirmar(s)) return false;
       if (busca) {
         const q = busca.toLowerCase();
         const hay = `${s.nome} ${s.codigo || ""}`.toLowerCase();
@@ -253,7 +266,13 @@ export default function CatalogoServicosPage() {
       }
       return true;
     });
-  }, [servicos, busca, filtroCat, filtroOrigem, filtroStatus, apenasComBom]);
+  }, [servicos, busca, filtroCat, filtroOrigem, filtroStatus, apenasComBom, apenasPremissa]);
+
+  // Fila "serviços com premissa a confirmar": conta só os ATIVOS (os que entram no preço de verdade).
+  const qtdPremissaConfirmar = useMemo(
+    () => servicos.filter((s) => s.ativo !== false && premissaAConfirmar(s)).length,
+    [servicos],
+  );
 
   // Abre o modal de criação (NÃO grava nada — correção do HB0 item 5). Sugere um código, que o usuário pode trocar.
   function abrirNovo() {
@@ -482,9 +501,12 @@ export default function CatalogoServicosPage() {
                   Material sem preço
                 </span>
               )}
-            {s.produtividade_unidade_dia === null && (
-              <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800">
-                Sem produtividade
+            {premissaAConfirmar(s) && (
+              <span
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                title="Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+              >
+                Produtividade a confirmar
               </span>
             )}
           </div>
@@ -521,16 +543,23 @@ export default function CatalogoServicosPage() {
       hiddenOnMobile: true,
       secondary: true,
       render: (s) =>
-        s.produtividade_unidade_dia !== null && s.produtividade_unidade_dia !== undefined ? (
+        // F2: produtividade em branco ou no valor padrão (8/dia) = premissa a confirmar (selo amarelo).
+        // A conta do custo da mão de obra depende dela, então o selo pede a confirmação antes de confiar no preço.
+        premissaAConfirmar(s) ? (
+          <span
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+            title="Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+          >
+            {s.produtividade_unidade_dia != null
+              ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia · a confirmar`
+              : "a confirmar"}
+          </span>
+        ) : (
           <span
             className="text-[#3D2314]/70"
             title="RUP (coeficiente de produtividade): quanto a equipe produz por dia nesta unidade"
           >
             {s.produtividade_unidade_dia} {s.unidade || "un"}/dia
-          </span>
-        ) : (
-          <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800">
-            Sem RUP
           </span>
         ),
     },
@@ -782,6 +811,25 @@ export default function CatalogoServicosPage() {
       {aba === "meu" && (
       <>
       {erro && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</div>}
+      {/* F2: fila no topo do catálogo com os serviços cuja produtividade (RUP) está em branco ou no valor padrão (8/dia).
+          O CPU da mão de obra depende dela; enquanto não for confirmada, o preço sai de uma premissa não confirmada. */}
+      {!semServicos && qtdPremissaConfirmar > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>
+            <b>{qtdPremissaConfirmar} serviço{qtdPremissaConfirmar !== 1 ? "s" : ""} com premissa de produtividade a confirmar.</b>{" "}
+            A produtividade está em branco ou no valor padrão (8/dia); o custo da mão de obra depende dela. Confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável.
+          </span>
+          <button
+            type="button"
+            onClick={() => setApenasPremissa((v) => !v)}
+            aria-pressed={apenasPremissa}
+            title="Mostra só os serviços com a produtividade a confirmar, para você revisar um a um."
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            {apenasPremissa ? "Mostrar todos" : "Revisar estes"}
+          </button>
+        </div>
+      )}
       {semCustoFixo && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <span><b>Seus preços estão sem custo fixo.</b> Preencha o custo fixo por m² (ou o custo fixo mensal e a meta de produção) para o preço cobrir a estrutura.</span>
