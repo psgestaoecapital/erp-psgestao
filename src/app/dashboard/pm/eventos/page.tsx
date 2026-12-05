@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
@@ -19,25 +20,35 @@ const ROTA = '/dashboard/pm/eventos'
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
 const ESPRESSO = 'var(--ps-estrutura)'; const OFFWHITE = 'var(--ps-fundo)'; const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'
+const SUPERF = 'var(--ps-superficie)' // RD-106: superfície branca pelo token (de-hex)
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBR = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—')
 
+// Cores dos selos de status (semáforo RD-106): color-mix dos tokens do padrão (--ps-amarelo/destaque/verde/vermelho)
+// sobre a superfície — nunca hex solto; a personalização do usuário recolore sozinha. Texto do selo fica no --ps-texto.
+const CHIP_PLANEJADO = 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+const CHIP_ANDAMENTO = 'color-mix(in srgb, var(--ps-destaque) 20%, var(--ps-superficie))'
+const CHIP_OK = 'color-mix(in srgb, var(--ps-verde) 22%, var(--ps-superficie))'
+const CHIP_RUIM = 'color-mix(in srgb, var(--ps-vermelho) 20%, var(--ps-superficie))'
+const CHIP_NEUTRO = 'color-mix(in srgb, var(--ps-texto-suave) 16%, var(--ps-superficie))'
 const STATUS: { v: string; l: string; cor: string }[] = [
-  { v: 'planejado', l: 'Planejado', cor: '#FFF3D6' }, { v: 'confirmado', l: 'Confirmado', cor: '#FCE9C2' },
-  { v: 'realizado', l: 'Realizado', cor: '#DCEFD7' }, { v: 'cancelado', l: 'Cancelado', cor: '#F4D6D6' },
+  { v: 'planejado', l: 'Planejado', cor: CHIP_PLANEJADO }, { v: 'confirmado', l: 'Confirmado', cor: CHIP_ANDAMENTO },
+  { v: 'realizado', l: 'Realizado', cor: CHIP_OK }, { v: 'cancelado', l: 'Cancelado', cor: CHIP_RUIM },
 ]
 const stCfg = (v: string) => STATUS.find((s) => s.v === v) ?? { v, l: v, cor: OFFWHITE }
 const ITEM_STATUS: { v: string; l: string; cor: string }[] = [
-  { v: 'a_contratar', l: 'A contratar', cor: '#FFF3D6' }, { v: 'contratado', l: 'Contratado', cor: '#FCE9C2' },
-  { v: 'entregue', l: 'Entregue', cor: '#DCEFD7' }, { v: 'cancelado', l: 'Cancelado', cor: '#F4D6D6' },
+  { v: 'a_contratar', l: 'A contratar', cor: CHIP_PLANEJADO }, { v: 'contratado', l: 'Contratado', cor: CHIP_ANDAMENTO },
+  { v: 'entregue', l: 'Entregue', cor: CHIP_OK }, { v: 'cancelado', l: 'Cancelado', cor: CHIP_RUIM },
 ]
 const itCfg = (v: string) => ITEM_STATUS.find((s) => s.v === v) ?? { v, l: v, cor: OFFWHITE }
 
-type Evento = { id: string; cliente_id: string | null; nome: string; tipo: string | null; data_inicio: string | null; data_fim: string | null; local: string | null; status: string; orcamento_previsto: number | null; responsavel_id: string | null; observacoes: string | null }
+type Evento = { id: string; cliente_id: string | null; contrato_id: string | null; job_id: string | null; nome: string; tipo: string | null; data_inicio: string | null; data_fim: string | null; local: string | null; status: string; orcamento_previsto: number | null; responsavel_id: string | null; observacoes: string | null }
 type Cli = { id: string; nome: string }
 type Pessoa = { id: string; nome: string }
-type FormState = { id: string | null; nome: string; cliente_id: string; tipo: string; data_inicio: string; data_fim: string; local: string; status: string; orcamento_previsto: string; responsavel_id: string; observacoes: string }
-const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', tipo: '', data_inicio: '', data_fim: '', local: '', status: 'planejado', orcamento_previsto: '', responsavel_id: '', observacoes: '' }
+type Contrato = { id: string; nome: string }
+type Job = { id: string; nome: string }
+type FormState = { id: string | null; nome: string; cliente_id: string; contrato_id: string; job_id: string; tipo: string; data_inicio: string; data_fim: string; local: string; status: string; orcamento_previsto: string; responsavel_id: string; observacoes: string }
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', contrato_id: '', job_id: '', tipo: '', data_inicio: '', data_fim: '', local: '', status: 'planejado', orcamento_previsto: '', responsavel_id: '', observacoes: '' }
 
 type Item = { id: string; descricao: string; categoria: string | null; fornecedor: string | null; quantidade: number; valor_unitario: number; valor_total: number; status: string; observacao: string | null; ordem: number }
 type ItemForm = { id: string | null; descricao: string; categoria: string; fornecedor: string; quantidade: string; valor_unitario: string; status: string; observacao: string }
@@ -50,8 +61,8 @@ type Resultado = { previsto: number; realizado: number; saldo: number; pct: numb
 type CustoVinc = { vinculo_id: string; lancamento_id: string; descricao: string; fornecedor: string; valor: number; valor_pago: number; status: string; data_vencimento: string | null; data_pagamento: string | null }
 type CustoDisp = { lancamento_id: string; descricao: string; fornecedor: string; valor: number; status: string; data_vencimento: string | null }
 const PAGAR_ST: Record<string, { l: string; cor: string }> = {
-  pago: { l: 'Pago', cor: '#DCEFD7' }, aberto: { l: 'Em aberto', cor: '#FFF3D6' }, vencido: { l: 'Vencido', cor: '#F4D6D6' },
-  parcial: { l: 'Parcial', cor: '#FCE9C2' }, incluido_remessa: { l: 'Em remessa', cor: '#E3E8F0' },
+  pago: { l: 'Pago', cor: CHIP_OK }, aberto: { l: 'Em aberto', cor: CHIP_PLANEJADO }, vencido: { l: 'Vencido', cor: CHIP_RUIM },
+  parcial: { l: 'Parcial', cor: CHIP_ANDAMENTO }, incluido_remessa: { l: 'Em remessa', cor: CHIP_NEUTRO },
 }
 const pgCfg = (v: string) => PAGAR_ST[v] ?? { l: v, cor: OFFWHITE }
 
@@ -59,8 +70,12 @@ export default function EventosPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [eventos, setEventos] = useState<Evento[]>([]); const [clientes, setClientes] = useState<Cli[]>([]); const [pessoas, setPessoas] = useState<Pessoa[]>([])
+  const [contratos, setContratos] = useState<Contrato[]>([]); const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
+  // RD-106: nada de window.prompt/confirm — o motivo de exclusão/desvinculação é pedido num modal do kit.
+  const [motivoModal, setMotivoModal] = useState<{ titulo: string; aviso?: string; rotuloAcao: string; onConfirm: (motivo: string) => void } | null>(null)
+  const [motivoTexto, setMotivoTexto] = useState('')
   const [fCliente, setFCliente] = useState(''); const [fStatus, setFStatus] = useState(''); const [fDe, setFDe] = useState(''); const [fAte, setFAte] = useState('')
   // painel de detalhe (itens + checklist) do evento selecionado
   const [detalhe, setDetalhe] = useState<Evento | null>(null)
@@ -76,15 +91,19 @@ export default function EventosPage() {
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [e, c, u, r] = await Promise.all([
+    const [e, c, u, r, ct, jb] = await Promise.all([
       supabase.from('agency_eventos').select('*').eq('company_id', empresa).is('excluido_em', null).order('data_inicio', { ascending: false, nullsFirst: false }),
       supabase.from('erp_clientes').select('id, nome_fantasia, razao_social').eq('company_id', empresa).eq('ativo', true),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa }),
       supabase.rpc('fn_pm_eventos_resultado', { p_company_id: empresa }),
+      supabase.from('agency_contratos').select('id, tipo, status, data_inicio').eq('company_id', empresa).order('data_inicio', { ascending: false, nullsFirst: false }),
+      supabase.from('agency_jobs').select('id, numero, titulo, status').eq('company_id', empresa).is('excluido_em', null).order('numero', { ascending: false, nullsFirst: false }),
     ])
     setEventos((e.data ?? []) as Evento[])
     setClientes(((c.data ?? []) as { id: string; nome_fantasia: string | null; razao_social: string | null }[]).map((x) => ({ id: x.id, nome: x.nome_fantasia || x.razao_social || 'cliente' })))
     setPessoas(((u.data ?? []) as { id: string; full_name: string | null; email: string }[]).map((x) => ({ id: x.id, nome: x.full_name ?? x.email })))
+    setContratos(((ct.data ?? []) as { id: string; tipo: string | null; status: string | null; data_inicio: string | null }[]).map((x) => ({ id: x.id, nome: `${x.tipo || 'Contrato'}${x.data_inicio ? ` · início ${x.data_inicio}` : ''}${x.status ? ` (${x.status})` : ''}` })))
+    setJobs(((jb.data ?? []) as { id: string; numero: number | null; titulo: string | null; status: string | null }[]).map((x) => ({ id: x.id, nome: `${x.numero != null ? `#${x.numero} · ` : ''}${x.titulo || 'Job'}${x.status ? ` (${x.status})` : ''}` })))
     const mapa: Record<string, Resultado> = {}
     ;((r.data ?? []) as { evento_id: string; previsto: number; realizado: number; saldo: number; pct: number | null }[]).forEach((x) => {
       mapa[x.evento_id] = { previsto: Number(x.previsto), realizado: Number(x.realizado), saldo: Number(x.saldo), pct: x.pct == null ? null : Number(x.pct) }
@@ -112,14 +131,14 @@ export default function EventosPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(e: Evento) {
-    setForm({ id: e.id, nome: e.nome, cliente_id: e.cliente_id ?? '', tipo: e.tipo ?? '', data_inicio: e.data_inicio ?? '', data_fim: e.data_fim ?? '', local: e.local ?? '', status: e.status, orcamento_previsto: numeroParaMoeda(e.orcamento_previsto), responsavel_id: e.responsavel_id ?? '', observacoes: e.observacoes ?? '' })
+    setForm({ id: e.id, nome: e.nome, cliente_id: e.cliente_id ?? '', contrato_id: e.contrato_id ?? '', job_id: e.job_id ?? '', tipo: e.tipo ?? '', data_inicio: e.data_inicio ?? '', data_fim: e.data_fim ?? '', local: e.local ?? '', status: e.status, orcamento_previsto: numeroParaMoeda(e.orcamento_previsto), responsavel_id: e.responsavel_id ?? '', observacoes: e.observacoes ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
     if (!form.nome.trim()) { setToast('Informe o nome do evento.'); return }
     setBusy(true)
     const dados = {
-      nome: form.nome.trim(), cliente_id: form.cliente_id || null, tipo: form.tipo || null,
+      nome: form.nome.trim(), cliente_id: form.cliente_id || null, contrato_id: form.contrato_id || null, job_id: form.job_id || null, tipo: form.tipo || null,
       data_inicio: form.data_inicio || null, data_fim: form.data_fim || null, local: form.local || null,
       status: form.status, orcamento_previsto: moedaParaNumero(form.orcamento_previsto),
       responsavel_id: form.responsavel_id || null, observacoes: form.observacoes || null,
@@ -130,15 +149,22 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível salvar o evento. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível salvar o evento. Tente de novo.')); return }
     setForm(null); setToast(form.id ? 'Evento atualizado.' : 'Evento criado.'); void carregar()
   }
-  async function excluir(e: Evento) {
-    const motivo = prompt(`Excluir o evento "${e.nome}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+  function excluir(e: Evento) {
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir o evento "${e.nome}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir evento',
+      onConfirm: (motivo) => void excluirConfirmado(e, motivo),
+    })
+  }
+  async function excluirConfirmado(e: Evento, motivo: string) {
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_excluir', { p_id: e.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir o evento. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir o evento. Tente de novo.')); return }
-    setToast('Evento excluído (registrado na auditoria).'); void carregar()
+    setMotivoModal(null); setToast('Evento excluído (registrado na auditoria).'); void carregar()
   }
 
   // ---- Painel de detalhe (itens + checklist)
@@ -181,16 +207,24 @@ export default function EventosPage() {
     setToast('Custo vinculado ao evento.'); setVincularOpen(false)
     await carregarDetalhe(detalhe.id); void carregar()
   }
-  async function desvincularCusto(c: CustoVinc) {
+  function desvincularCusto(c: CustoVinc) {
     if (!detalhe) return
-    const motivo = prompt(`Desvincular "${c.descricao}" deste evento? (o lançamento continua intacto no financeiro)\nInforme o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Desvincular "${c.descricao}" deste evento?`,
+      aviso: 'O lançamento continua intacto no financeiro. O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Desvincular custo',
+      onConfirm: (motivo) => void desvincularConfirmado(c, motivo),
+    })
+  }
+  async function desvincularConfirmado(c: CustoVinc, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_pagar_desvincular', { p_id: c.vinculo_id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível desvincular o custo. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível desvincular o custo. Tente de novo.')); return }
-    setToast('Custo desvinculado (registrado na auditoria).')
+    setMotivoModal(null); setToast('Custo desvinculado (registrado na auditoria).')
     await carregarDetalhe(detalhe.id); void carregar()
   }
   async function salvarItem() {
@@ -208,16 +242,24 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível salvar o item. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível salvar o item. Tente de novo.')); return }
     setItemForm(null); setToast(itemForm.id ? 'Item atualizado.' : 'Item adicionado.'); await carregarDetalhe(detalhe.id)
   }
-  async function excluirItem(it: Item) {
+  function excluirItem(it: Item) {
     if (!detalhe) return
-    const motivo = prompt(`Excluir o item "${it.descricao}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir o item "${it.descricao}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir item',
+      onConfirm: (motivo) => void excluirItemConfirmado(it, motivo),
+    })
+  }
+  async function excluirItemConfirmado(it: Item, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_item_excluir', { p_id: it.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir o item. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir o item. Tente de novo.')); return }
-    setToast('Item excluído (registrado na auditoria).'); await carregarDetalhe(detalhe.id)
+    setMotivoModal(null); setToast('Item excluído (registrado na auditoria).'); await carregarDetalhe(detalhe.id)
   }
   async function salvarChk() {
     if (!detalhe || !chkForm) return
@@ -239,16 +281,24 @@ export default function EventosPage() {
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível atualizar a tarefa. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível atualizar a tarefa. Tente de novo.')); return }
     await carregarDetalhe(detalhe.id)
   }
-  async function excluirChk(c: Chk) {
+  function excluirChk(c: Chk) {
     if (!detalhe) return
-    const motivo = prompt(`Excluir a tarefa "${c.descricao}"? Informe o motivo (fica na auditoria):`)
-    if (motivo === null) return
+    setMotivoTexto('')
+    setMotivoModal({
+      titulo: `Excluir a tarefa "${c.descricao}"?`,
+      aviso: 'O motivo fica registrado na auditoria.',
+      rotuloAcao: 'Excluir tarefa',
+      onConfirm: (motivo) => void excluirChkConfirmado(c, motivo),
+    })
+  }
+  async function excluirChkConfirmado(c: Chk, motivo: string) {
+    if (!detalhe) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_pm_evento_checklist_excluir', { p_id: c.id, p_motivo: motivo || null })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || !j?.ok) { setToast(error ? erroAmigavel(error, 'Não foi possível excluir a tarefa. Tente de novo.') : codigoAmigavel(j?.erro, 'Não foi possível excluir a tarefa. Tente de novo.')); return }
-    setToast('Tarefa excluída (registrada na auditoria).'); await carregarDetalhe(detalhe.id)
+    setMotivoModal(null); setToast('Tarefa excluída (registrada na auditoria).'); await carregarDetalhe(detalhe.id)
   }
 
   const itensTotal = useMemo(() => itens.reduce((s, i) => s + Number(i.valor_total ?? 0), 0), [itens])
@@ -262,16 +312,15 @@ export default function EventosPage() {
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎬 P&amp;M · Produção</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Eventos &amp; Produções<AjudaCampo chave="pm.eventos.tela" rota={ROTA} /></h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist.</p>
-          </div>
+    <>
+      <PaginaPremium
+        titulo="Eventos & Produções"
+        subtitulo="A agenda das produções da agência: datas, local, cliente, status, orçamento, itens e checklist."
+        ajudaChave="pm.eventos.tela"
+        acaoPrincipal={
           <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={abrirNovo} style={btnPri} data-testid="evento-novo">+ Novo evento</button><AjudaCampo chave="pm.eventos.acao_novo" rota={ROTA} /></span>
-        </header>
+        }
+      >
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 12 }}>
           <Kpi l="Eventos" v={String(kpis.total)} chave="pm.eventos.kpi_total" />
@@ -281,7 +330,7 @@ export default function EventosPage() {
           <Kpi l="Saldo" v={brl(kpiSaldo)} cor={kpiSaldo < 0 ? RED : GREEN} chave="pm.eventos.kpi_saldo" />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: 10 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 12, padding: 10 }}>
           <Filtro label="Cliente" chave="pm.eventos.filtro_cliente">
             <select value={fCliente} onChange={(e) => setFCliente(e.target.value)} style={inp} data-testid="evento-filtro-cliente">
               <option value="">Todos</option>{clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -297,17 +346,17 @@ export default function EventosPage() {
         </div>
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-          : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
+          : filtrados.length === 0 ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: SUPERF, border: `1px dashed ${BORDA}`, borderRadius: 12 }}>Nenhum evento no filtro. Use “+ Novo evento” para cadastrar.</div>
           : (
-            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: '#fff' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 820 }}>
+            <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 12, background: SUPERF }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', minWidth: 820 }}>
                 <thead style={{ background: OFFWHITE }}><tr><Th chave="pm.eventos.campo_nome">Evento</Th><Th chave="pm.eventos.campo_cliente">Cliente</Th><Th chave="pm.eventos.campo_data_inicio">Início</Th><Th chave="pm.eventos.campo_orcamento">Previsto</Th><Th chave="pm.eventos.col_realizado">Realizado</Th><Th chave="pm.eventos.col_saldo">Saldo / %</Th><Th chave="pm.eventos.campo_status">Status</Th><Th chave="pm.eventos.col_acoes">Ações</Th></tr></thead>
                 <tbody>
                   {filtrados.map((e) => {
                     const cfg = stCfg(e.status)
                     return (
                       <tr key={e.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`evento-${e.id}`}>
-                        <Td><b>{e.nome}</b>{e.tipo && <span style={{ color: TEXTM, fontSize: 12 }}> · {e.tipo}</span>}</Td>
+                        <Td><b>{e.nome}</b>{e.tipo && <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}> · {e.tipo}</span>}</Td>
                         <Td>{nomeCli(e.cliente_id)}</Td>
                         <Td>{dataBR(e.data_inicio)}{e.data_fim && e.data_fim !== e.data_inicio ? `–${dataBR(e.data_fim)}` : ''}</Td>
                         <Td>{brl(Number(e.orcamento_previsto ?? 0))}</Td>
@@ -315,7 +364,7 @@ export default function EventosPage() {
                         <Td>{resultados[e.id] && resultados[e.id].realizado > 0
                           ? <span style={{ color: resultados[e.id].saldo < 0 ? RED : GREEN, fontWeight: 600 }}>{brl(resultados[e.id].saldo)}{resultados[e.id].pct != null ? ` · ${resultados[e.id].pct}%` : ''}</span>
                           : <span style={{ color: TEXTM }}>—</span>}</Td>
-                        <Td><span style={{ fontSize: 11, fontWeight: 700, background: cfg.cor, padding: '2px 8px', borderRadius: 999 }}>{cfg.l}</span></Td>
+                        <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: cfg.cor, padding: '2px 8px', borderRadius: 999 }}>{cfg.l}</span></Td>
                         <Td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => void abrirDetalhe(e)} style={btnGhost} data-testid={`evento-detalhe-${e.id}`}>Itens e checklist</button><AjudaCampo chave="pm.eventos.acao_detalhe" rota={ROTA} /></span>
@@ -330,13 +379,13 @@ export default function EventosPage() {
               </table>
             </div>
           )}
-      </div>
+      </PaginaPremium>
 
       {/* ---- Modal: novo/editar evento ---- */}
       {form && (
         <div role="dialog" aria-modal="true" style={modalWrap} onClick={() => !busy && setForm(null)}>
           <div style={modalBox} onClick={(ev) => ev.stopPropagation()} data-testid="evento-form">
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 12px' }}>{form.id ? 'Editar evento' : 'Novo evento'}</h2>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '0 0 12px' }}>{form.id ? 'Editar evento' : 'Novo evento'}</h2>
             <Campo label="Nome" chave="pm.eventos.campo_nome"><input value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} style={inp} data-testid="evento-f-nome" /></Campo>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Campo label="Cliente" chave="pm.eventos.campo_cliente" flex>
@@ -345,6 +394,18 @@ export default function EventosPage() {
                 </select>
               </Campo>
               <Campo label="Tipo" chave="pm.eventos.campo_tipo" flex><input value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} placeholder="gravação, ativação…" style={inp} data-testid="evento-f-tipo" /></Campo>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <Campo label="Contrato" chave="pm.eventos.campo_contrato" flex>
+                <select value={form.contrato_id} onChange={(e) => setForm({ ...form, contrato_id: e.target.value })} style={inp} data-testid="evento-f-contrato">
+                  <option value="">— sem contrato —</option>{contratos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                </select>
+              </Campo>
+              <Campo label="Job" chave="pm.eventos.campo_job" flex>
+                <select value={form.job_id} onChange={(e) => setForm({ ...form, job_id: e.target.value })} style={inp} data-testid="evento-f-job">
+                  <option value="">— sem job —</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
+                </select>
+              </Campo>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Campo label="Início" chave="pm.eventos.campo_data_inicio" flex><input type="date" value={form.data_inicio} onChange={(e) => setForm({ ...form, data_inicio: e.target.value })} style={inp} data-testid="evento-f-inicio" /></Campo>
@@ -379,9 +440,9 @@ export default function EventosPage() {
           <div style={{ ...modalBox, maxWidth: 720 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-detalhe">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: DOURADO, fontWeight: 700 }}>Evento</div>
-                <h2 style={{ fontSize: 18, fontWeight: 700, margin: '2px 0 0' }}>{detalhe.nome}</h2>
-                <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>{nomeCli(detalhe.cliente_id)} · {dataBR(detalhe.data_inicio)} · {stCfg(detalhe.status).l}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.6, color: DOURADO, fontWeight: 700 }}>Evento</div>
+                <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '2px 0 0' }}>{detalhe.nome}</h2>
+                <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{nomeCli(detalhe.cliente_id)} · {dataBR(detalhe.data_inicio)} · {stCfg(detalhe.status).l}</div>
               </div>
               <button onClick={() => setDetalhe(null)} style={btnGhost} aria-label="Fechar">Fechar</button>
             </div>
@@ -389,7 +450,7 @@ export default function EventosPage() {
             {/* Previsto × Realizado (financeiro da GE) */}
             <section style={{ marginTop: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Custos realizados (financeiro)<AjudaCampo chave="pm.eventos.custos_titulo" rota={ROTA} /></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Custos realizados (financeiro)<AjudaCampo chave="pm.eventos.custos_titulo" rota={ROTA} /></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => void abrirVincular()} style={btnGhost} data-testid="evento-custo-vincular">+ Vincular custo</button><AjudaCampo chave="pm.eventos.custos_vincular" rota={ROTA} /></span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px,1fr))', gap: 8, margin: '10px 0' }}>
@@ -398,12 +459,12 @@ export default function EventosPage() {
                 <MiniKpi l="Saldo" v={brl(detSaldo)} cor={detSaldo < 0 ? RED : GREEN} />
                 <MiniKpi l="% do previsto" v={detPct != null ? `${detPct}%` : '—'} cor={detPct != null && detPct > 100 ? RED : ESPRESSO} />
               </div>
-              {custos.length > 0 && custosPago > 0 && <div style={{ fontSize: 11.5, color: TEXTM, margin: '-2px 0 8px' }}>Pago {brl(custosPago)} · A pagar {brl(custosRealizado - custosPago)}</div>}
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : custos.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }} data-testid="evento-custos-vazio">Nenhum custo lançado ainda. Os custos vêm do financeiro da empresa (Contas a pagar): use “+ Vincular custo” para ligar um lançamento já existente a este evento e acompanhar o realizado.</div>
+              {custos.length > 0 && custosPago > 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '-2px 0 8px' }}>Pago {brl(custosPago)} · A pagar {brl(custosRealizado - custosPago)}</div>}
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : custos.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }} data-testid="evento-custos-vazio">Nenhum custo lançado ainda. Os custos vêm do financeiro da empresa (Contas a pagar): use “+ Vincular custo” para ligar um lançamento já existente a este evento e acompanhar o realizado.</div>
                 : (
                   <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 520 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)', minWidth: 520 }}>
                       <thead style={{ background: OFFWHITE }}><tr>
                         <Th>Custo</Th><Th>Fornecedor</Th><Th>Vencimento</Th><Th>Valor</Th><Th>Situação</Th><Th chave="pm.eventos.custos_desvincular">Ações</Th>
                       </tr></thead>
@@ -414,7 +475,7 @@ export default function EventosPage() {
                             <Td style={{ color: TEXTM }}>{c.fornecedor}</Td>
                             <Td>{dataBR(c.data_vencimento)}</Td>
                             <Td><b>{brl(c.valor)}</b></Td>
-                            <Td><span style={{ fontSize: 10.5, fontWeight: 700, background: pgCfg(c.status).cor, padding: '2px 7px', borderRadius: 999 }}>{pgCfg(c.status).l}</span></Td>
+                            <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: pgCfg(c.status).cor, padding: '2px 7px', borderRadius: 999 }}>{pgCfg(c.status).l}</span></Td>
                             <Td><button disabled={busy} onClick={() => void desvincularCusto(c)} style={btnDel} data-testid={`evento-custo-desvincular-${c.vinculo_id}`}>Desvincular</button></Td>
                           </tr>
                         ))}
@@ -427,19 +488,19 @@ export default function EventosPage() {
             {/* Itens e fornecedores */}
             <section style={{ marginTop: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Itens e fornecedores<AjudaCampo chave="pm.eventos.item_novo" rota={ROTA} /></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Itens e fornecedores<AjudaCampo chave="pm.eventos.item_novo" rota={ROTA} /></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => setItemForm({ ...ITEM_VAZIO })} style={btnGhost} data-testid="evento-item-novo">+ Adicionar item</button></span>
               </div>
-              <div style={{ fontSize: 12, color: TEXTM, margin: '4px 0 8px', display: 'inline-flex', alignItems: 'center' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '4px 0 8px', display: 'inline-flex', alignItems: 'center' }}>
                 Itens somam <b style={{ color: ESPRESSO, margin: '0 4px' }}>{brl(itensTotal)}</b>
                 {detalhe.orcamento_previsto != null && Number(detalhe.orcamento_previsto) > 0 && <> de {brl(Number(detalhe.orcamento_previsto))} previstos</>}
                 <AjudaCampo chave="pm.eventos.item_total" rota={ROTA} />
               </div>
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : itens.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }}>Nenhum item ainda. Use “+ Adicionar item” para montar o orçamento do evento.</div>
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : itens.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14 }}>Nenhum item ainda. Use “+ Adicionar item” para montar o orçamento do evento.</div>
                 : (
                   <div style={{ overflowX: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 560 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs, 12px)', minWidth: 560 }}>
                       <thead style={{ background: OFFWHITE }}><tr>
                         <Th chave="pm.eventos.item_descricao">Item</Th><Th chave="pm.eventos.item_fornecedor">Fornecedor</Th>
                         <Th chave="pm.eventos.item_quantidade">Qtd.</Th><Th chave="pm.eventos.item_valor_unitario">Valor unit.</Th>
@@ -453,7 +514,7 @@ export default function EventosPage() {
                             <Td>{Number(it.quantidade).toLocaleString('pt-BR')}</Td>
                             <Td>{brl(it.valor_unitario)}</Td>
                             <Td><b>{brl(it.valor_total)}</b></Td>
-                            <Td><span style={{ fontSize: 10.5, fontWeight: 700, background: itCfg(it.status).cor, padding: '2px 7px', borderRadius: 999 }}>{itCfg(it.status).l}</span></Td>
+                            <Td><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, background: itCfg(it.status).cor, padding: '2px 7px', borderRadius: 999 }}>{itCfg(it.status).l}</span></Td>
                             <Td>
                               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                 <button disabled={busy} onClick={() => setItemForm({ id: it.id, descricao: it.descricao, categoria: it.categoria ?? '', fornecedor: it.fornecedor ?? '', quantidade: String(it.quantidade), valor_unitario: numeroParaMoeda(it.valor_unitario), status: it.status, observacao: it.observacao ?? '' })} style={btnGhost} data-testid={`evento-item-editar-${it.id}`}>Editar</button>
@@ -494,22 +555,22 @@ export default function EventosPage() {
             {/* Checklist */}
             <section style={{ marginTop: 18 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Checklist de preparação<AjudaCampo chave="pm.eventos.chk_novo" rota={ROTA} /><span style={{ fontSize: 12, color: TEXTM, marginLeft: 6 }}>({chkFeitos}/{checklist.length})</span></h3>
+                <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: 0, display: 'inline-flex', alignItems: 'center' }}>Checklist de preparação<AjudaCampo chave="pm.eventos.chk_novo" rota={ROTA} /><span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginLeft: 6 }}>({chkFeitos}/{checklist.length})</span></h3>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}><button disabled={busy} onClick={() => setChkForm({ ...CHK_VAZIO })} style={btnGhost} data-testid="evento-chk-novo">+ Adicionar tarefa</button></span>
               </div>
-              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 13, padding: 12 }}>Carregando…</div>
-                : checklist.length === 0 ? <div style={{ fontSize: 13, color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14, marginTop: 6 }}>Nenhuma tarefa no checklist. Use “+ Adicionar tarefa” para montar a preparação.</div>
+              {carregandoDet ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 12 }}>Carregando…</div>
+                : checklist.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, background: OFFWHITE, border: `1px dashed ${BORDA}`, borderRadius: 10, padding: 14, marginTop: 6 }}>Nenhuma tarefa no checklist. Use “+ Adicionar tarefa” para montar a preparação.</div>
                 : (
                   <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, marginTop: 6, overflow: 'hidden' }}>
                     {checklist.map((c) => (
-                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}`, background: c.concluido ? '#F6FAF4' : '#fff' }} data-testid={`evento-chk-${c.id}`}>
+                      <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}`, background: c.concluido ? 'color-mix(in srgb, var(--ps-verde) 8%, var(--ps-superficie))' : SUPERF }} data-testid={`evento-chk-${c.id}`}>
                         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                           <input type="checkbox" checked={c.concluido} disabled={busy} onChange={() => void toggleChk(c)} aria-label={`Concluir ${c.descricao}`} data-testid={`evento-chk-toggle-${c.id}`} style={{ width: 18, height: 18, accentColor: GREEN, cursor: 'pointer' }} />
                           <AjudaCampo chave="pm.eventos.chk_concluido" rota={ROTA} />
                         </label>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13, textDecoration: c.concluido ? 'line-through' : 'none', color: c.concluido ? TEXTM : ESPRESSO }}>{c.descricao}</div>
-                          {c.prazo && <div style={{ fontSize: 11, color: TEXTM }}>Prazo: {dataBR(c.prazo)}</div>}
+                          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', textDecoration: c.concluido ? 'line-through' : 'none', color: c.concluido ? TEXTM : ESPRESSO }}>{c.descricao}</div>
+                          {c.prazo && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Prazo: {dataBR(c.prazo)}</div>}
                         </div>
                         <button disabled={busy} onClick={() => setChkForm({ id: c.id, descricao: c.descricao, prazo: c.prazo ?? '' })} style={btnGhost} data-testid={`evento-chk-editar-${c.id}`}>Editar</button>
                         <button disabled={busy} onClick={() => void excluirChk(c)} style={btnDel} data-testid={`evento-chk-excluir-${c.id}`}>Excluir</button>
@@ -540,25 +601,25 @@ export default function EventosPage() {
           <div style={{ ...modalBox, maxWidth: 620 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-vincular">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Vincular custo ao evento</h2>
-                <p style={{ fontSize: 12.5, color: TEXTM, margin: '4px 0 0' }}>Lançamentos de Contas a pagar da empresa ainda não vinculados a nenhum evento. Escolha um para somar ao realizado de “{detalhe.nome}”.</p>
+                <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0 }}>Vincular custo ao evento</h2>
+                <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '4px 0 0' }}>Lançamentos de Contas a pagar da empresa ainda não vinculados a nenhum evento. Escolha um para somar ao realizado de “{detalhe.nome}”.</p>
               </div>
               <button onClick={() => setVincularOpen(false)} style={btnGhost} aria-label="Fechar">Fechar</button>
             </div>
             <label style={{ display: 'block', marginTop: 12 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>Buscar custo<AjudaCampo chave="pm.eventos.custos_busca" rota={ROTA} /></span>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>Buscar custo<AjudaCampo chave="pm.eventos.custos_busca" rota={ROTA} /></span>
               <input value={buscaCusto} onChange={(e) => void buscarDisponiveis(e.target.value)} placeholder="Buscar por descrição ou fornecedor…" style={inp} data-testid="evento-vincular-busca" />
             </label>
             <div style={{ marginTop: 10, maxHeight: '50vh', overflowY: 'auto', border: `1px solid ${BORDA}`, borderRadius: 10 }}>
-              {carregandoDisp ? <div style={{ color: TEXTM, fontSize: 13, padding: 16, textAlign: 'center' }}>Carregando…</div>
-                : disponiveis.length === 0 ? <div style={{ color: TEXTM, fontSize: 13, padding: 16, textAlign: 'center' }} data-testid="evento-vincular-vazio">Nenhum custo disponível. Lance a despesa em Contas a pagar da empresa (financeiro da GE) e volte para vinculá-la aqui.</div>
+              {carregandoDisp ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 16, textAlign: 'center' }}>Carregando…</div>
+                : disponiveis.length === 0 ? <div style={{ color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)', padding: 16, textAlign: 'center' }} data-testid="evento-vincular-vazio">Nenhum custo disponível. Lance a despesa em Contas a pagar da empresa (financeiro da GE) e volte para vinculá-la aqui.</div>
                 : disponiveis.map((d) => (
                   <div key={d.lancamento_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: `1px solid ${BORDA}` }} data-testid={`evento-disp-${d.lancamento_id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600 }}>{d.descricao}</div>
-                      <div style={{ fontSize: 11.5, color: TEXTM }}>{d.fornecedor} · vence {dataBR(d.data_vencimento)} · <span style={{ fontWeight: 700 }}>{pgCfg(d.status).l}</span></div>
+                      <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600 }}>{d.descricao}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{d.fornecedor} · vence {dataBR(d.data_vencimento)} · <span style={{ fontWeight: 700 }}>{pgCfg(d.status).l}</span></div>
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{brl(d.valor)}</div>
+                    <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>{brl(d.valor)}</div>
                     <button disabled={busy} onClick={() => void vincularCusto(d.lancamento_id)} style={btnPri} data-testid={`evento-disp-vincular-${d.lancamento_id}`}>Vincular</button>
                   </div>
                 ))}
@@ -567,42 +628,59 @@ export default function EventosPage() {
         </div>
       )}
 
+      {motivoModal && (
+        <div role="dialog" aria-modal="true" aria-label={motivoModal.titulo} style={modalWrap} onClick={() => !busy && setMotivoModal(null)}>
+          <div style={{ ...modalBox, maxWidth: 460 }} onClick={(ev) => ev.stopPropagation()} data-testid="evento-motivo">
+            <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0, color: ESPRESSO }}>{motivoModal.titulo}</h2>
+            {motivoModal.aviso && <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{motivoModal.aviso}</p>}
+            <label style={{ display: 'block', marginTop: 12 }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM }}>Motivo (opcional)<AjudaCampo chave="pm.eventos.motivo" rota={ROTA} /></span>
+              <textarea value={motivoTexto} onChange={(e) => setMotivoTexto(e.target.value)} rows={3} style={{ ...inp, resize: 'vertical' }} placeholder="Ex.: cancelado pelo cliente" data-testid="evento-motivo-texto" autoFocus />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button disabled={busy} onClick={() => setMotivoModal(null)} style={btnGhost} data-testid="evento-motivo-cancelar">Cancelar</button>
+              <button disabled={busy} onClick={() => motivoModal.onConfirm(motivoTexto.trim())} style={btnDel} data-testid="evento-motivo-confirmar">{motivoModal.rotuloAcao}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </>
   )
 }
 
 function MiniKpi({ l, v, cor, testid }: { l: string; v: string; cor?: string; testid?: string }) {
   return <div style={{ background: OFFWHITE, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px' }} data-testid={testid}>
-    <div style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>{l}</div>
-    <div style={{ fontSize: 16, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 1 }}>{v}</div>
+    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>{l}</div>
+    <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 1 }}>{v}</div>
   </div>
 }
 
 function Campo({ label, chave, children, flex }: { label: string; chave: string; children: React.ReactNode; flex?: boolean }) {
   return <label style={{ display: 'block', marginBottom: 10, flex: flex ? '1 1 150px' : undefined }}>
-    <span style={{ fontSize: 12, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
+    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
     {children}
   </label>
 }
 function Filtro({ label, chave, children }: { label: string; chave: string; children: React.ReactNode }) {
   return <label style={{ display: 'block', flex: '1 1 140px' }}>
-    <span style={{ fontSize: 11, fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
+    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, display: 'inline-flex', alignItems: 'center' }}>{label}<AjudaCampo chave={chave} rota={ROTA} /></span>
     {children}
   </label>
 }
 function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
+  return <div style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
+    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700 }}>{l}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</div>
+    <div style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
   </div>
 }
-function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
+function Th({ children, chave }: { children?: React.ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: ESPRESSO, ...style }}>{children}</td> }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
-const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: '#fff', borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 36 }
-const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '9px 10px', fontSize: 14, marginTop: 4, boxSizing: 'border-box', minHeight: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 70 }
-const modalBox: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }
+const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: SUPERF, borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const btnDel: CSSProperties = { border: `1px solid ${RED}`, color: RED, background: SUPERF, borderRadius: 8, padding: '5px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 36 }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '9px 10px', fontSize: 'var(--ps-fs-sm, 14px)', marginTop: 4, boxSizing: 'border-box', minHeight: 40 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: SUPERF, padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 70 }
+const modalBox: CSSProperties = { background: SUPERF, borderRadius: 16, padding: 20, width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }

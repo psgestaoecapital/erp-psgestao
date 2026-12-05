@@ -24,6 +24,9 @@ ok(comp.includes("BUCKET_COMPROVANTE = 'viagens-comprovantes'") && comp.includes
 ok(comp.includes('upsert: false') && comp.includes('createSignedUrl(path, 300)') && !/getPublicUrl/.test(comp), 'não sobrescreve; abre por link assinado de 5 min')
 ok(comp.includes('chave="projetos.viagem.lanc_comprovante"') && comp.includes('chave="projetos.viagem.ver_comprovante"'), 'tela: "?" nos dois campos')
 const page = readFileSync('src/app/dashboard/projetos/viagens/page.tsx', 'utf8')
-ok(page.includes("p_dados: { ...lf, anexo_path: anexo }") && page.includes(',anexo_path\').eq(\'viagem_id\''), 'lançamento grava e lê o anexo_path')
+// o lançamento grava o anexo_path pelo p_dados da fn_viagem_lancamento_salvar e lê de volta no select do lançamento
+// (filtrado por viagem_id). Robusto à ordem/aos demais campos do p_dados e da projeção (tipo_despesa, rateio, etc.).
+ok(/fn_viagem_lancamento_salvar'[\s\S]{0,200}?anexo_path:\s*anexo\b/.test(page)
+  && /from\('erp_viagem_lancamento'\)\.select\('[^']*anexo_path[^']*'\)\.eq\('viagem_id'/.test(page), 'lançamento grava e lê o anexo_path')
 ok(page.includes('<CampoComprovante') && page.includes('<VerComprovante path={l.anexo_path} />'), 'campo no formulário e link na lista')
 if (falhas) process.exit(1)

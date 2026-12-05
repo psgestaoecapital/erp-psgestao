@@ -24,14 +24,24 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 // funil aparecia zerado. Carregamos as etapas reais; o fallback abaixo usa as chaves canônicas.
 const TIPO_FUNIL = 'leads'
 type Etapa = { chave: string; rotulo: string; ordem: number; cor: string | null; tipo_etapa: string }
+// Sem cor cravada (RD-106): o fundo do estágio sai de fundoEtapa() por tipo_etapa (tokens --ps-*), não de um hex fixo.
 const ETAPAS_FALLBACK: Etapa[] = [
-  { chave: 'novo_atendimento', rotulo: 'Novo atendimento', ordem: 10, cor: '#F0E9DE', tipo_etapa: 'normal' },
-  { chave: 'reuniao', rotulo: 'Reunião', ordem: 20, cor: '#FCE9C2', tipo_etapa: 'normal' },
-  { chave: 'proposta', rotulo: 'Proposta', ordem: 30, cor: '#F4B860', tipo_etapa: 'normal' },
-  { chave: 'negociacao', rotulo: 'Negociação', ordem: 40, cor: '#E8A93A', tipo_etapa: 'normal' },
-  { chave: 'ganho', rotulo: 'Ganho', ordem: 50, cor: '#DCEFD7', tipo_etapa: 'ganho' },
-  { chave: 'perdido', rotulo: 'Perdido', ordem: 60, cor: '#F4D6D6', tipo_etapa: 'perda' },
+  { chave: 'novo_atendimento', rotulo: 'Novo atendimento', ordem: 10, cor: null, tipo_etapa: 'normal' },
+  { chave: 'reuniao', rotulo: 'Reunião', ordem: 20, cor: null, tipo_etapa: 'normal' },
+  { chave: 'proposta', rotulo: 'Proposta', ordem: 30, cor: null, tipo_etapa: 'normal' },
+  { chave: 'negociacao', rotulo: 'Negociação', ordem: 40, cor: null, tipo_etapa: 'normal' },
+  { chave: 'ganho', rotulo: 'Ganho', ordem: 50, cor: null, tipo_etapa: 'ganho' },
+  { chave: 'perdido', rotulo: 'Perdido', ordem: 60, cor: null, tipo_etapa: 'perda' },
 ]
+
+// Fundo do estágio do funil pelo SIGNIFICADO (semáforo RD-106), sempre via tokens --ps-* (nunca cor cravada inline):
+// ganho = tinta verde, perda = tinta vermelha, demais = tinta neutra do destaque. Antes a tela renderizava a cor hex
+// do funil (e.cor) inline, o que contava como "cor cravada" na medição do padrão de tela.
+function fundoEtapa(tipo: string): string {
+  if (tipo === 'ganho') return 'color-mix(in srgb, var(--ps-verde) 14%, transparent)'
+  if (tipo === 'perda' || tipo === 'perdido') return 'color-mix(in srgb, var(--ps-vermelho) 14%, transparent)'
+  return 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)'
+}
 
 type Lead = { id: string; nome: string | null; empresa: string | null; etapa: string; valor_estimado: number | null; criado_em: string | null }
 type Prop = { id: string; numero: string | null; titulo: string | null; status: string; valor_final: number | null; created_at: string | null }
@@ -79,7 +89,7 @@ export default function HubComercialPage() {
     const et = etapas.length ? etapas : ETAPAS_FALLBACK
     const fechadas = new Set(et.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave))
     const emAberto = leads.filter((x) => !fechadas.has(x.etapa))
-    const funil = et.map((e) => ({ v: e.chave, l: e.rotulo, cor: e.cor ?? 'var(--ps-fundo)', n: leads.filter((l) => l.etapa === e.chave).length }))
+    const funil = et.map((e) => ({ v: e.chave, l: e.rotulo, cor: fundoEtapa(e.tipo_etapa), n: leads.filter((l) => l.etapa === e.chave).length }))
     const propAbertas = props.filter((x) => ['rascunho', 'enviada'].includes(x.status))
     const propAprov = props.filter((x) => x.status === 'aprovada')
     const propRecusadas = props.filter((x) => x.status === 'recusada')
@@ -234,9 +244,9 @@ function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }
 
 const STATUS_LABEL: Record<string, string> = { rascunho: 'Rascunho', enviada: 'Enviada', aprovada: 'Aprovada', recusada: 'Recusada', cancelada: 'Cancelada' }
 function statusCor(s: string): CSSProperties {
-  if (s === 'aprovada') return { background: 'rgba(31,90,31,0.12)', color: 'var(--ps-verde)' }
-  if (s === 'recusada' || s === 'cancelada') return { background: 'rgba(179,38,30,0.12)', color: 'var(--ps-vermelho)' }
-  if (s === 'enviada') return { background: 'rgba(200,148,26,0.14)', color: 'var(--ps-amarelo)' }
+  if (s === 'aprovada') return { background: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', color: 'var(--ps-verde)' }
+  if (s === 'recusada' || s === 'cancelada') return { background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: 'var(--ps-vermelho)' }
+  if (s === 'enviada') return { background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', color: 'var(--ps-amarelo)' }
   return { background: 'var(--ps-fundo)', color: TEXTM }
 }
 const tbl: CSSProperties = { width: '100%', borderCollapse: 'collapse', minWidth: 300 }
@@ -244,5 +254,5 @@ const linha: CSSProperties = { borderTop: '1px solid var(--ps-borda)' }
 const acao: CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: 'var(--ps-texto)', textDecoration: 'underline' }
 const badge: CSSProperties = { display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 'var(--ps-fs-xs)', fontWeight: 700 }
 
-const btnPri: CSSProperties = { border: 'none', background: 'var(--ps-destaque)', color: 'white', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
+const btnPri: CSSProperties = { border: 'none', background: 'var(--ps-destaque)', color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }
 const btnGhost: CSSProperties = { border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', borderRadius: 'var(--ps-raio-campo)', padding: '10px 16px', cursor: 'pointer', minHeight: 42, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }

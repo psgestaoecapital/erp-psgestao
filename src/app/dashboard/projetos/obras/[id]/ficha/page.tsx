@@ -92,6 +92,7 @@ export default function FichaObraPage({ params }: { params: Promise<{ id: string
   const [cidade, setCidade] = useState('')
   const [uf, setUf] = useState('')
   const [cep, setCep] = useState('')
+  const [orcamentoId, setOrcamentoId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [busyId, setBusyId] = useState(false)
@@ -143,6 +144,9 @@ export default function FichaObraPage({ params }: { params: Promise<{ id: string
     setPavimentos(j.pavimentos != null ? String(j.pavimentos) : '')
     setBlocos(j.blocos != null ? String(j.blocos) : '')
     setUnidades(j.unidades != null ? String(j.unidades) : '')
+    // Orçamento da obra → deep-link do botão "Gerar quantitativo" (escopo por empresa via RLS; só leitura).
+    const { data: od } = await supabase.from('projetos_obras').select('orcamento_id').eq('id', id).maybeSingle()
+    setOrcamentoId((od as { orcamento_id: string | null } | null)?.orcamento_id ?? null)
     // Andamento vem de leitor próprio (collision-free; fn_obra_ficha_ler não é tocado por esta fatia)
     const { data: andData } = await supabase.rpc('fn_obra_ficha_andamento_ler', { p_obra_id: id })
     const a = andData as { ok?: boolean; status?: string | null; data_inicio?: string | null; data_prevista_fim?: string | null; data_conclusao?: string | null; pct_conclusao?: number | null } | null
@@ -303,6 +307,10 @@ export default function FichaObraPage({ params }: { params: Promise<{ id: string
         {(numero || nome || cliente) && (
           <div style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>{[numero && `${numero}${nome ? ` — ${nome}` : ''}`, cliente].filter(Boolean).join(' · ')}</div>
         )}
+        <Link href={`/dashboard/projetos/quantitativo?obra=${id}${orcamentoId ? `&orcamento=${orcamentoId}` : ''}`} data-testid="ficha-quantitativo-link"
+          style={{ display: 'inline-block', marginBottom: 14, padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: ESP, color: '#fff', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+          Gerar quantitativo
+        </Link>
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: MUT }}>Carregando…</div>
           : (

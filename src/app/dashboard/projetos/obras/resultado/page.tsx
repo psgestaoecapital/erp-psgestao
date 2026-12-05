@@ -51,7 +51,10 @@ const receita = (l: Linha) => (n(l.receita_servico) + n(l.receita_material)) || 
 const custo = (l: Linha) => n(l.custo_material) + n(l.custo_viagens) + n(l.custo_mao_obra) + n(l.custo_rateio) + n(l.custo_contas_pagar)
 // Sem receita não há margem: mostrar -custo como prejuízo seria alarme falso (falta lançar a medição, não estouro de custo).
 const semMedicao = (l: Linha) => receita(l) <= 0
-const margem = (l: Linha) => (semMedicao(l) ? 0 : receita(l) - custo(l))
+// Receita lançada mas NENHUM custo realizado: margem indisponível. Não é "margem saudável +100%" —
+// só falta lançar o custo. Fica fora da margem (per-obra e consolidado), P0 FC Pisos item 1 (RD-38).
+const semCusto = (l: Linha) => receita(l) > 0 && custo(l) <= 0
+const margem = (l: Linha) => (semMedicao(l) || semCusto(l) ? 0 : receita(l) - custo(l))
 // Saldo do custo (ONDA 2 Hub): orçado − realizado. Positivo = dentro do orçamento; negativo = estouro.
 // Sem custo previsto não há saldo (mostra "—"): seria alarme falso de estouro.
 const temOrcamentoCusto = (l: Linha) => n(l.custo_previsto) > 0
@@ -66,19 +69,23 @@ const margemPct = (rec: number, marg: number) => (rec > 0 ? (marg / rec) * 100 :
 const AMBAR = '#B45309'
 const situacaoObra = (l: Linha): { rot: string; cor: string } => {
   if (semMedicao(l)) return { rot: 'Sem medição', cor: MUT }
+  if (semCusto(l)) return { rot: 'Sem custo lançado', cor: MUT }
   const p = margemPct(receita(l), margem(l))
   if (p == null || p < 0) return { rot: 'Margem negativa', cor: VERM }
   return p < 10 ? { rot: 'Margem baixa', cor: AMBAR } : { rot: 'Margem saudável', cor: VERDE }
 }
 // Mesmo critério de situacaoObra, mas como chave estável para contar/filtrar (alerta de desvio de margem).
-const bucketMargem = (l: Linha): 'saudavel' | 'baixa' | 'negativa' | 'sem' => {
+const bucketMargem = (l: Linha): 'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo' => {
   if (semMedicao(l)) return 'sem'
+  if (semCusto(l)) return 'sem_custo'
   const p = margemPct(receita(l), margem(l))
   if (p == null || p < 0) return 'negativa'
   return p < 10 ? 'baixa' : 'saudavel'
 }
 const POR_PAGINA = 20
 const cockpit = (obraId: string) => `/dashboard/projetos/obras/${obraId}/cockpit`
+const medicoes = (obraId: string) => `/dashboard/projetos/obras/${obraId}/medicoes`
+const custos = (obraId: string) => `/dashboard/projetos/obras/${obraId}/custos`
 
 export default function ResultadoObrasPage() {
   const { companyIds } = useCompanyIds()
@@ -87,7 +94,7 @@ export default function ResultadoObrasPage() {
   const [erro, setErro] = useState('')
   const [busca, setBusca] = useState('')
   const [status, setStatus] = useState('')
-  const [sitFiltro, setSitFiltro] = useState<'' | 'saudavel' | 'baixa' | 'negativa' | 'sem'>('')
+  const [sitFiltro, setSitFiltro] = useState<'' | 'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo'>('')
   const [pagina, setPagina] = useState(0)
   // Drilldown por item de escopo: quais obras estão abertas e o escopo já carregado (lazy, só ao expandir).
   const [aberta, setAberta] = useState<Set<string>>(new Set())
@@ -166,7 +173,7 @@ export default function ResultadoObrasPage() {
   }), { receita: 0, custo: 0, margem: 0, prevista: 0, custoPrev: 0 }), [filtradas])
   // Contagem por situação de margem (alerta de desvio): quantas obras saudáveis / baixa / negativa / sem medição.
   const contagem = useMemo(() => filtradas.reduce((a, l) => { a[bucketMargem(l)] += 1; return a },
-    { saudavel: 0, baixa: 0, negativa: 0, sem: 0 } as Record<'saudavel' | 'baixa' | 'negativa' | 'sem', number>), [filtradas])
+    { saudavel: 0, baixa: 0, negativa: 0, sem: 0, sem_custo: 0 } as Record<'saudavel' | 'baixa' | 'negativa' | 'sem' | 'sem_custo', number>), [filtradas])
   const avancoReceita = resumo.prevista > 0 ? Math.min(100, (resumo.receita / resumo.prevista) * 100) : null
   const avancoCusto = resumo.custoPrev > 0 ? (resumo.custo / resumo.custoPrev) * 100 : null
 
@@ -220,6 +227,7 @@ export default function ResultadoObrasPage() {
                 { k: 'baixa', rot: 'Margem baixa', cor: AMBAR, nn: contagem.baixa },
                 { k: 'negativa', rot: 'Margem negativa', cor: VERM, nn: contagem.negativa },
                 { k: 'sem', rot: 'Sem medição', cor: MUT, nn: contagem.sem },
+                { k: 'sem_custo', rot: 'Sem custo lançado', cor: MUT, nn: contagem.sem_custo },
               ] as const).map(c => {
                 const ativo = sitFiltro === c.k
                 return (
@@ -303,8 +311,12 @@ export default function ResultadoObrasPage() {
                       <td style={td}>{fmtR(n(l.custo_mao_obra))}</td><td style={td}>{fmtR(n(l.custo_rateio))}</td>
                       <td style={td}>{fmtR(n(l.custo_contas_pagar))}</td>
                       <td data-testid="resultado-situacao" style={{ ...td, color: situacaoObra(l).cor, fontWeight: 600 }}>{situacaoObra(l).rot}</td>
-                      {semMedicao(l)
-                        ? <td colSpan={2} data-testid="resultado-sem-medicao" style={{ ...td, color: MUT, fontSize: 12 }}>Sem medição ainda — margem indisponível</td>
+                      {semMedicao(l) || semCusto(l)
+                        ? <td colSpan={2} data-testid={semMedicao(l) ? 'resultado-sem-medicao' : 'resultado-sem-custo'} style={{ ...td, color: MUT, fontSize: 12 }}>
+                            {semMedicao(l)
+                              ? <>Nenhuma medição lançada — <Link href={medicoes(l.obra_id)} data-testid="resultado-lancar-medicao" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir as medições desta obra">lance a 1ª medição</Link></>
+                              : <>Sem custo lançado — <Link href={custos(l.obra_id)} data-testid="resultado-lancar-custo" style={{ color: GOLD, textDecoration: 'none', fontWeight: 600 }} title="Abrir os custos desta obra">lance o custo</Link></>}
+                          </td>
                         : <><td style={{ ...td, color: cor(margem(l)), fontWeight: 600 }}>{fmtR(margem(l))}</td>
                           <td style={{ ...td, color: cor(margem(l)) }}>{fmtPct(margemPct(receita(l), margem(l)))}</td></>}
                       <td style={td}>{fmtR(n(l.receita_prevista))}<Barra pct={pctPrevisto(l)} /></td><td style={td}>{fmtR(n(l.custo_previsto))}</td>
