@@ -12,6 +12,7 @@
 // Auth: sessão + escopo de empresa; gravar/aplicar exigem gestor/RH (guarda nas funções).
 // LGPD: salário é sensível → RLS company-scoped; dados bancários nunca são gravados.
 import { NextRequest, NextResponse } from 'next/server'
+import { gunzipSync } from 'node:zlib'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import * as XLSX from 'xlsx'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
@@ -76,7 +77,21 @@ export async function POST(req: NextRequest) {
     // ERRADO — XLSX.read confia, pula pro offset errado e devolve a planilha VAZIA SEM
     // lançar exceção. repararWorkbookDominio conserta o ponteiro (JS puro). Fluxo: lê
     // normal → se vier vazio, REPARA e relê → só então erra. Mensagens DISTINTAS por código.
-    const buf = new Uint8Array(await file.arrayBuffer())
+    // LIMITE DA VERCEL: o corpo da função é limitado (~4,5 MB) e o Recibo real passa disso.
+    // O navegador comprime o arquivo com gzip (ver CargaAno) e marca encoding='gzip'; aqui
+    // inflamos antes de ler. O .xls do Domínio é OLE não comprimido e encolhe ~90%. Arquivo
+    // sem a marca segue direto (compatível com clientes antigos).
+    let buf = new Uint8Array(await file.arrayBuffer())
+    if (String(form.get('encoding') || '').toLowerCase() === 'gzip') {
+      try {
+        buf = new Uint8Array(gunzipSync(buf))
+      } catch (e) {
+        return NextResponse.json({
+          ok: false, codigo: 'abertura',
+          erro: `Não consegui descompactar o arquivo enviado. Tente de novo; se persistir, salve em .xlsx menor. Detalhe: ${(e as Error).message}`,
+        }, { status: 422 })
+      }
+    }
     let rows: unknown[][] = []
     let via: 'normal' | 'reparado' = 'normal'
     try {
