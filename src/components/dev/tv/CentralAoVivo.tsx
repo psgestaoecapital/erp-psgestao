@@ -7,13 +7,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { ErroAmigavel, Esqueleto } from '@/components/comum/EstadosTela'
 import {
-  ATUALIZA_MS, COR, duracaoMin, lerLimiares, mostradoresPiscando, numero, type Janela, type Limiares, type Topo,
+  ATUALIZA_MS, COR, JANELA_PUB_PADRAO, duracaoMin, lerLimiares, mostradoresPiscando, numero,
+  type Graficos, type Janela, type JanelaPub, type Limiares, type Publicacoes, type Topo,
 } from '@/lib/dev/centralTv'
 import { TopoAoVivo } from './TopoAoVivo'
 import { FaixaMain } from './FaixaMain'
 import { FaixaAcao } from './FaixaAcao'
 import { FeedAgora } from './FeedAgora'
 import { Mostrador } from './Mostrador'
+import { GraficoPublicacoes } from './GraficoPublicacoes'
+import { LinhasTrinta } from './LinhasTrinta'
+import { PizzasTv } from './PizzasTv'
+import { AneisVerticais } from './AneisVerticais'
+import { BarrasCodes } from './BarrasCodes'
+import { PrazosLegais } from './PrazosLegais'
 
 export const ESTILO_TV = `
 @keyframes tvPulso { 0%,100% { box-shadow: 0 0 0 0 transparent } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ps-vermelho) 35%, transparent) } }
@@ -29,11 +36,23 @@ export const ESTILO_TV = `
 .tv-acao-grade { grid-template-columns: 1fr }
 .tv-mostradores { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .tv-feed-lista { max-height: 520px }
+.tv-linhas-grade { grid-template-columns: 1fr }
+.tv-pizzas { grid-template-columns: 1fr }
+.tv-aneis-grade { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.tv-base-grade { grid-template-columns: 1fr }
+@media (min-width: 600px) { .tv-aneis-grade { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
 @media (min-width: 900px) {
+  .tv-linhas-grade { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .tv-base-grade { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) }
   .tv-topo { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) }
   .tv-main-grade { grid-template-columns: minmax(0, 1fr) 320px }
   .tv-acao-grade { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .tv-mostradores { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+}
+@media (min-width: 1100px) {
+  .tv-aneis-grade { grid-template-columns: repeat(7, minmax(0, 1fr)) }
+  .tv-linhas-grade { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .tv-pizzas { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 }
 @media (prefers-reduced-motion: reduce) { .tv-pulso, .tv-pulso-leve, .tv-ponto, .tv-zerou { animation: none } }
 `
@@ -84,6 +103,75 @@ export function useTopoTv() {
   }, [carregar])
 
   return { janela, setJanela, dados, erro, negado, atualizadoEm, falhouUltima, recarregar: carregar }
+}
+
+/** chama uma RPC de leitura agora e a cada 30 s (só com a aba visível); `dep` muda → recarrega na hora */
+function useRpcAoVivo<T>(fn: string, args: Record<string, unknown> | undefined, dep: string) {
+  const [dados, setDados] = useState<T | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  const argsRef = useRef(args)
+  useEffect(() => {
+    argsRef.current = args
+  }, [args])
+  const carregar = useCallback(async () => {
+    setCarregando(true)
+    const { data, error } = await supabase.rpc(fn, argsRef.current)
+    setCarregando(false)
+    if (error) {
+      setErro(error.message)
+      return
+    }
+    setErro(null)
+    setDados(data as T)
+  }, [fn])
+  useEffect(() => {
+    const t = setTimeout(() => void carregar(), 0)
+    return () => clearTimeout(t)
+  }, [carregar, dep])
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void carregar()
+    }, ATUALIZA_MS)
+    return () => clearInterval(t)
+  }, [carregar])
+  return { dados, erro, carregando, recarregar: carregar }
+}
+
+export function useGraficosTv() {
+  return useRpcAoVivo<Graficos>('fn_dev_tv_graficos', undefined, '')
+}
+
+export function usePublicacoesTv() {
+  const [janela, setJanela] = useState<JanelaPub>(JANELA_PUB_PADRAO)
+  const args = useMemo(() => ({ p_janela: janela }), [janela])
+  return { janela, setJanela, ...useRpcAoVivo<Publicacoes>('fn_dev_tv_publicacoes', args, janela) }
+}
+
+export function GraficosTv() {
+  const g = useGraficosTv()
+  const pub = usePublicacoesTv()
+  const nomes = useMemo(() => Object.fromEntries((g.dados?.codes ?? []).map((c) => [c.agente, c.nome])), [g.dados])
+  if (!g.dados) {
+    return g.erro ? (
+      <ErroAmigavel titulo="Os gráficos não carregaram" descricao="Tento de novo sozinho a cada 30 segundos." aoTentar={() => void g.recarregar()} />
+    ) : (
+      <Esqueleto linhas={4} altura={120} />
+    )
+  }
+  const d = g.dados
+  return (
+    <div data-testid="tv-graficos" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-4)' }}>
+      <GraficoPublicacoes dados={pub.dados} janela={pub.janela} onJanela={pub.setJanela} nomes={nomes} carregando={pub.carregando} />
+      <AneisVerticais aneis={d.aneis} />
+      <LinhasTrinta g={d} />
+      <PizzasTv g={d} />
+      <div className="tv-base-grade" style={{ display: 'grid', gap: 'var(--ps-space-4)', alignItems: 'start' }}>
+        <BarrasCodes codes={d.codes} limite={d.limite_prs} />
+        <PrazosLegais prazos={d.prazos} />
+      </div>
+    </div>
+  )
 }
 
 export function useAgora(ms = 1000) {
@@ -181,6 +269,7 @@ export default function CentralAoVivo() {
       <FaixaAcao acao={d.acao} />
       <MostradoresTv dados={d} agora={agora} />
       <FeedAgora feed={d.feed} />
+      <GraficosTv />
     </div>
   )
 }

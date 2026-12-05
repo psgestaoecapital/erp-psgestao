@@ -176,3 +176,81 @@ export function mostradoresPiscando(feed: EventoFeed[], agora: number, janelaMin
   }
   return s
 }
+
+// ── PR-2 · gráficos (fn_dev_tv_publicacoes / fn_dev_tv_graficos, migration 20261207114045) ──────────────────────
+export type JanelaPub = '24h' | '7d' | '30d' | '90d'
+export const JANELAS_PUB: { id: JanelaPub; rotulo: string }[] = [
+  { id: '24h', rotulo: '24 h' },
+  { id: '7d', rotulo: '7 d' },
+  { id: '30d', rotulo: '30 d' },
+  { id: '90d', rotulo: '90 d' },
+]
+/** padrão dos gráficos (exigência do CEO): 30 dias */
+export const JANELA_PUB_PADRAO: JanelaPub = '30d'
+/** Codes com série própria no empilhado; o resto soma em "outros" */
+export const MAX_CODES_EMPILHADOS = 7
+/** meta de essenciais atendidos por vertical */
+export const META_ESSENCIAIS = 95
+
+export type PontoPub = { rotulo: string; abertas: number; publicadas: number; por_code: Record<string, number> }
+export type Publicacoes = {
+  ok: boolean; gerado_em: string; janela: JanelaPub; por_hora: boolean; codes: string[]
+  serie: PontoPub[]; total_publicadas: number; total_abertas: number
+}
+export type Fatia = { nome: string; n: number; esperando_ps?: number }
+export type Anel = {
+  chave: string; nome: string; pct: number | null; atendidos: number | null; total: number | null
+  clientes: number | null; doc_versao: number | null; doc_status: string | null
+}
+export type EstadoCode = 'rodando' | 'parado' | 'voltou' | 'sem registro'
+export type BarraCode = {
+  agente: string; nome: string; papel: string | null; pausado: boolean; abertas: number; publicadas_hoje: number
+  ultima_exec: string | null; encerrada_em: string | null; estado: EstadoCode; fazendo: string | null
+}
+export type Prazo = { titulo: string; prioridade: string; data: string; dias: number }
+type Serie = (number | null)[]
+export type Graficos = {
+  ok: boolean; gerado_em: string; dias: string[]
+  linhas: {
+    prontas_esperando: Serie; min_vermelho: Serie; ciclo_h: Serie; decisao_revisor_h: Serie
+    decisao_socios_h: Serie; decisao_nucleo_h: Serie; retrabalho_pct: Serie; essenciais_pct: Record<string, Serie>
+  }
+  pizzas: { publicado_por_vertical: Fatia[]; chamados_por_carteira: Fatia[]; situacao_prs: Fatia[] }
+  aneis: Anel[]; codes: BarraCode[]; limite_prs: number; prazos: Prazo[]
+}
+
+export const NOME_VERTICAL: Record<string, string> = {
+  revenda_veiculos: 'Revenda', pm: 'P&M', gestao_empresarial: 'Gestão Empresarial', hub_projetos: 'Hub', ehs: 'PS EHS', industria: 'Indústria',
+}
+
+/** Codes do empilhado: os MAX primeiros por volume; o resto vira "outros" (o banco já manda em ordem decrescente) */
+export function empilhar(p: Publicacoes, nomes: Record<string, string> = {}, max = MAX_CODES_EMPILHADOS) {
+  const topo = p.codes.slice(0, max)
+  const resto = p.codes.slice(max)
+  const series = [...topo.map((c) => ({ chave: c, nome: nomes[c] ?? c })), ...(resto.length ? [{ chave: '__outros', nome: 'outros' }] : [])]
+  const linhas = p.serie.map((s) => {
+    const o: Record<string, number | string> = { rotulo: s.rotulo, abertas: s.abertas, publicadas: s.publicadas }
+    for (const c of topo) o[c] = s.por_code[c] ?? 0
+    if (resto.length) o.__outros = resto.reduce((a, c) => a + (s.por_code[c] ?? 0), 0)
+    return o
+  })
+  return { series, linhas }
+}
+
+/** rótulo do eixo: 'YYYY-MM-DDTHH' → '14h'; 'YYYY-MM-DD' → '05/12' */
+export function rotuloEixo(r: string): string {
+  if (r.includes('T')) return `${r.slice(11, 13)}h`
+  return `${r.slice(8, 10)}/${r.slice(5, 7)}`
+}
+
+/** tom da barra do Code contra o limite de PRs abertas */
+export const tomAbertas = (n: number, limite: number): Tom => (n > limite ? 'vermelho' : n >= limite * 0.8 ? 'amarelo' : 'verde')
+export const tomEstado = (e: EstadoCode, pausado: boolean): Tom =>
+  pausado ? 'neutro' : e === 'rodando' ? 'verde' : e === 'voltou' ? 'amarelo' : e === 'parado' ? 'vermelho' : 'neutro'
+export const tomPrazo = (dias: number): Tom => (dias < 0 ? 'vermelho' : dias <= 15 ? 'vermelho' : dias <= 45 ? 'amarelo' : 'verde')
+export function textoPrazo(dias: number): string {
+  if (dias < 0) return `venceu há ${-dias} d`
+  if (dias === 0) return 'vence hoje'
+  return dias === 1 ? 'falta 1 dia' : `faltam ${dias} dias`
+}
+export const tomEssencial = (pct: number | null): Tom => (pct == null ? 'neutro' : pct >= META_ESSENCIAIS ? 'verde' : pct >= 60 ? 'amarelo' : 'vermelho')
