@@ -60,6 +60,9 @@ export default function QuantitativoPage() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // Deep-link do botão "Gerar quantitativo" do orçamento da obra (?obra=…&orcamento=…): pré-seleciona o orçamento.
+  const [orcPref, setOrcPref] = useState('')
+  useEffect(() => { try { const p = new URLSearchParams(window.location.search).get('orcamento'); if (p) setOrcPref(p) } catch { /* sem query */ } }, [])
 
   // Lista de orçamentos da empresa (origem do quantitativo)
   const carregarOrcamentos = useCallback(async () => {
@@ -77,6 +80,8 @@ export default function QuantitativoPage() {
     setLoading(false)
   }, [empresa])
   useEffect(() => { void carregarOrcamentos() }, [carregarOrcamentos])
+  // Quando chega pelo deep-link e o orçamento existe na empresa, ele vence o padrão (1º da lista).
+  useEffect(() => { if (orcPref && orcamentos.some((o) => o.id === orcPref)) setOrcSel(orcPref) }, [orcPref, orcamentos])
 
   // Versão vigente do quantitativo do orçamento escolhido + suas linhas
   const carregarQuant = useCallback(async (orcId: string) => {
