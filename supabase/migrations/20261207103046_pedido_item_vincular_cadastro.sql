@@ -22,6 +22,18 @@ BEGIN
   IF (p_produto_id IS NULL) = (p_servico_id IS NULL) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'Informe o produto OU o serviço do cadastro (um dos dois, não ambos).');
   END IF;
+  -- ISOLAMENTO MULTI-TENANT (revisor #7254, item 1): o cadastro referenciado tem de ser DA MESMA empresa do item.
+  -- fn__guarda_empresa só confere a empresa do item (a do chamador); sem FK/trigger de consistência de empresa em
+  -- erp_pedidos_itens, um usuário da empresa A poderia ligar o item avulso dela a um produto/serviço da empresa B e
+  -- a emissão (service_role, sem RLS) traria NCM/descrição/preço do catálogo alheio para a nota. Recusa aditiva.
+  IF p_produto_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM erp_produtos WHERE id = p_produto_id AND company_id = v_item.company_id) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Produto não encontrado nesta empresa.');
+  END IF;
+  IF p_servico_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM erp_servicos WHERE id = p_servico_id AND company_id = v_item.company_id) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Serviço não encontrado nesta empresa.');
+  END IF;
   -- pedido com DF-e autorizado é imutável (Req. VIII do PAF): o item não pode mais mudar.
   SELECT EXISTS (
      SELECT 1 FROM erp_nfe_emitidas  WHERE pedido_id = v_item.pedido_id AND status = 'autorizada'
