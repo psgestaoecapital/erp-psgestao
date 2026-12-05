@@ -23,8 +23,8 @@ import { useAreasVisiveis } from '@/hooks/useAreasVisiveis'
 import { useUsuario } from '@/lib/AuthProvider'
 import { ehEquipePS } from '@/lib/menu/equipe-ps'
 import { ramoConfig, RAMOS, type Ramo } from '@/lib/oficina/ramo'
+import { lerAreaDaAba, lerUltimaAreaEscolhida, resolverAreaAtiva } from '@/lib/menu/area-ativa'
 
-const AREA_STORAGE_KEY = 'ps_area_sel'
 const EMPRESA_STORAGE_KEY = 'ps_empresa_sel'
 const AREA_GE = 'gestao_empresarial'
 
@@ -94,11 +94,6 @@ function resolveCompanyId(): string | null {
   if (!sel || sel === 'consolidado') return null
   if (sel.startsWith('group_')) return null
   return sel
-}
-
-function lerAreaPersistida(): string | null {
-  if (typeof window === 'undefined') return null
-  try { return localStorage.getItem(AREA_STORAGE_KEY) } catch { return null }
 }
 
 function statusFromRpc(s: string | null): SidebarStatus {
@@ -245,7 +240,9 @@ export function useSidebarModulos(): State {
   // supabase.auth.getUser() (eram 4 chamadas por montagem, todas disputando a trava de sessão do mobile).
   const { userId } = useUsuario()
   const [companyId, setCompanyId] = useState<string | null>(null)
+  // area desta aba (sessionStorage) e a ultima escolha salva (localStorage, memoria p/ aba nova)
   const [areaPersistida, setAreaPersistida] = useState<string | null>(null)
+  const [ultimaEscolha, setUltimaEscolha] = useState<string | null>(null)
   const [rpcRows, setRpcRows] = useState<RpcRow[] | null>(null)
   const [rpcErro, setRpcErro] = useState<string | null>(null)
   const [rpcLoading, setRpcLoading] = useState(false)
@@ -263,7 +260,8 @@ export function useSidebarModulos(): State {
       setCompanyId((p) => (p === v ? p : v))
     }
     aplicar(resolveCompanyId())
-    setAreaPersistida(lerAreaPersistida())
+    setAreaPersistida(lerAreaDaAba())
+    setUltimaEscolha(lerUltimaAreaEscolhida())
 
     // Auto-select user_companies se localStorage nao deu (usa o userId da sessão única)
     ;(async () => {
@@ -280,7 +278,9 @@ export function useSidebarModulos(): State {
     const interval = setInterval(() => {
       const atual = resolveCompanyId()
       if (atual) aplicar(atual) // so promove com valor valido — preserva auto-select
-      const areaAtual = lerAreaPersistida()
+      // POR ABA: le o sessionStorage (isolado por aba), nao o localStorage. Assim a troca de
+      // modulo numa aba nao propaga para as outras no ciclo seguinte (era a causa-raiz do bug).
+      const areaAtual = lerAreaDaAba()
       setAreaPersistida((prev) => (prev === areaAtual ? prev : areaAtual))
     }, 800)
     return () => { alive = false; clearInterval(interval) }
@@ -382,8 +382,17 @@ export function useSidebarModulos(): State {
   )
   const primeiraPermitida = areas[0]?.area_slug ?? null
 
-  // Cascata bruta
-  const cascadeBrute = queryArea ?? areaPersistida ?? areaSlugDoPath ?? AREA_GE
+  // Cascata bruta (URL manda): ?area= > rota > escolha desta aba (sessionStorage) >
+  // ultima escolha salva (localStorage, memoria p/ aba nova) > GE. A rota vem ACIMA da
+  // escolha persistida para que abrir/F5/abrir-em-nova-aba numa tela de um modulo abra
+  // naquele modulo, sem depender do que outra aba escolheu.
+  const cascadeBrute = resolverAreaAtiva({
+    queryArea,
+    areaDoPath: areaSlugDoPath,
+    areaDaAba: areaPersistida,
+    ultimaEscolha,
+    fallback: AREA_GE,
+  }) ?? AREA_GE
 
   // Se a area do cascade NAO esta nas permitidas do usuario (caso CLIENT
   // com user_areas_allowed.restricted=true), forca para a 1a permitida.
