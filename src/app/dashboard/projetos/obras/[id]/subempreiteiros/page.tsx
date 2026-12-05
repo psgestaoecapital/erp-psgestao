@@ -601,6 +601,10 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                           const caucaoAcum = lista
                             .filter((m) => m.status === 'aprovada')
                             .reduce((s, m) => s + (Number(m.valor_retencao) || 0), 0)
+                          // Impostos retidos nas medições aprovadas (INSS + ISS) — recolhidos, não devolvidos.
+                          const impostosAcum = lista
+                            .filter((m) => m.status === 'aprovada')
+                            .reduce((s, m) => s + (Number(m.valor_inss) || 0) + (Number(m.valor_iss) || 0), 0)
                           return (
                             <div style={{ marginTop: 10 }} data-testid={`sub-execucao-${c.id}`}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: MUT, flexWrap: 'wrap' }}>
@@ -625,6 +629,14 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                                     Retenção acumulada (caução) <strong style={{ color: ESP }}>{brl(caucaoAcum)}</strong>
                                   </span>
                                   <AjudaCampo chave="projetos.subempreiteiro.caucao_acumulada" rota={ROTA} />
+                                </div>
+                              )}
+                              {impostosAcum > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: MUT, flexWrap: 'wrap', marginTop: 4 }} data-testid={`sub-impostos-${c.id}`}>
+                                  <span>
+                                    Impostos retidos (INSS + ISS) <strong style={{ color: ESP }}>{brl(impostosAcum)}</strong>
+                                  </span>
+                                  <AjudaCampo chave="projetos.subempreiteiro.impostos_acumulados" rota={ROTA} />
                                 </div>
                               )}
                             </div>
