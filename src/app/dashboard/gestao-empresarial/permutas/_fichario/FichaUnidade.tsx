@@ -12,6 +12,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { DecidirItem, type Acao, type ItemDecisao } from './DecidirItem'
+import { PendenciasPermuta } from '../_leitor/PendenciasPermuta'
 import {
   ROTA, T, botao, brl, composicaoContrato, dataBr, mesAno, num3, partesImovelDinheiro, rotuloDecisao, selo, textoErro, tom, un6,
   type Ficha, type FichaAba, type FichaLinha,
@@ -118,7 +119,15 @@ export function FichaUnidade({ permutaId, aoVoltar, aoLancamentos, recarregar, a
 
       <Cabecalho ficha={ficha} aoAbrirIndices={aoAbrirIndices} />
 
-      {aviso && <div role="status" data-nao-imprimir style={{ ...selo(T.verde), fontSize: T.fsSm, padding: `${T.s2} ${T.s3}`, borderRadius: T.raioCartao, marginBottom: T.s4, display: 'flex' }}><CircleCheck size={16} aria-hidden />{aviso}</div>}
+      {/* Salvar com dados faltando (CEO/Eng. Chefe 05/12): selo "Incompleta · faltam X" + completar aqui mesmo */}
+      {u.company_id && (
+        <div data-nao-imprimir>
+          <PendenciasPermuta permutaId={permutaId} companyId={u.company_id} recarregar={recarregar}
+            aoMudou={() => { aoMudou(); void carregar() }} />
+        </div>
+      )}
+
+      {aviso &&<div role="status" data-nao-imprimir style={{ ...selo(T.verde), fontSize: T.fsSm, padding: `${T.s2} ${T.s3}`, borderRadius: T.raioCartao, marginBottom: T.s4, display: 'flex' }}><CircleCheck size={16} aria-hidden />{aviso}</div>}
 
       {indexado && pontos.length > 1 && <GraficoSaldo pontos={pontos} indice={u.indice ?? ''} />}
 

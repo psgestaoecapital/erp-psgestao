@@ -6,7 +6,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
-  numeroBR, dataISO, mesISO, recorrencia, rotuloRecorrencia, partesRecorrencia, codigoRecorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio,
+  numeroBR, dataISO, mesISO, recorrencia, rotuloRecorrencia, partesRecorrencia, codigoRecorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio, pendencias, erros,
   diffAditivo, custoUsd, VERSAO_LEITURA, type PayloadAplicar,
 } from '../../src/lib/permutas/leituraContrato'
 import { LEITURA_DEMO, SHA256_CONTRATO_DEMO } from '../../src/lib/permutas/leituraDemo'
@@ -68,9 +68,9 @@ p = base(); p.parcelas[9].valor_dinheiro = 57960   // diferença de R$ 2.040 ent
 const ps2 = validarPayload(p)
 ok(tem(ps2, 'soma_parcelas_dinheiro') && ps2.find((x) => x.codigo === 'soma_parcelas_dinheiro')!.porque.includes('2.040,00'), 'parcelas ≠ parte em dinheiro (dif. R$ 2.040,00) → bloqueia e mostra a diferença')
 p = base(); p.parcelas[3].vencimento = null
-ok(tem(validarPayload(p), 'parcela_sem_vencimento'), 'parcela sem vencimento → bloqueia')
+{ const pv = validarPayload(p); ok(tem(pv, 'parcela_sem_vencimento') && pv.find((x) => x.codigo === 'parcela_sem_vencimento')!.severidade === 'pendencia' && !temBloqueio(pv), 'parcela sem vencimento → PENDÊNCIA (não trava): fica aguardando data') }
 p = base(); p.permuta.valor_total = null
-ok(tem(validarPayload(p), 'valor_total_ausente'), 'sem valor total → bloqueia')
+{ const pt = validarPayload(p); ok(tem(pt, 'valor_total_ausente') && pt.find((x) => x.codigo === 'valor_total_ausente')!.severidade === 'pendencia' && !temBloqueio(pt), 'sem valor total → PENDÊNCIA (não trava)') }
 p = base(); p.permuta.prazo_execucao_inicio = '2028-01-01'
 ok(tem(validarPayload(p), 'datas_execucao'), 'início da execução depois do fim → bloqueia')
 p = base(); p.permuta.valor_total_em_indice = 1000; p.permuta.indice_base_valor = 900   // 1000 × 900 = 900.000 ≠ 1.000.000
@@ -82,6 +82,20 @@ ok(tem(validarPayload(p), 'pct_por_nota'), '% permuta + % dinheiro por nota ≠ 
 p = base(); p.parcelas.reverse()
 ok(tem(validarPayload(p), 'parcelas_fora_de_ordem') && !temBloqueio(validarPayload(p).filter((x) => x.codigo === 'parcelas_fora_de_ordem')), 'parcelas fora de ordem → só atenção')
 ok(validarPayload(base()).concat(validarPayload(p)).every((x) => x.porque.length > 10 && x.o_que_fazer.length > 10), 'todo problema traz POR QUÊ + O QUE FAZER')
+
+// ── FALTA de dado = pendência (não trava); ERRO = bloqueio (CEO/Eng. Chefe 05/12, "salvar com dados faltando") ──
+p = base()
+p.permuta.numero_contrato = null; p.permuta.prazo_execucao_inicio = null; p.permuta.prazo_execucao_fim = null; p.permuta.entrega_imovel_prevista = null
+p.parcelas[2].vencimento = null
+p.unidades = [{ edificio: null, endereco: null, unidade: 'Sala 1', vagas: null, area_privativa_m2: null, valor: null, valor_em_indice: null, entrega_prevista: null }]
+const pf = validarPayload(p)
+ok(!temBloqueio(pf), 'faltas NÃO travam: nenhum bloqueio sem número, datas de execução/entrega, vencimento e valor do imóvel')
+ok(['numero_contrato', 'prazo_execucao_inicio', 'prazo_execucao_fim', 'entrega_imovel_prevista', 'parcela_sem_vencimento', 'unidade_sem_valor'].every((c) => tem(pendencias(pf), c)), 'faltas viram pendências com os códigos certos')
+ok(pendencias(pf).every((x) => !!x.campo && x.severidade === 'pendencia'), 'cada pendência aponta o campo a preencher (campo preenchido)')
+ok(pendencias(pf).every((x) => !temBloqueio([x])) && pf.filter((x) => x.severidade === 'bloqueio').length === 0, 'pendência nunca é bloqueio')
+// ERRO continua travando, mesmo junto de faltas: soma que não fecha
+p = base(); p.permuta.numero_contrato = null; p.permuta.valor_permuta = 410000
+{ const pm = validarPayload(p); ok(temBloqueio(pm) && erros(pm).some((x) => x.codigo === 'soma_partes') && tem(pendencias(pm), 'numero_contrato'), 'ERRO (soma ≠ total) trava mesmo com falta de número junto') }
 
 // ── diff do aditivo ──
 const adit = normalizarLeitura({ ...LEITURA_DEMO,
