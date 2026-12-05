@@ -376,11 +376,13 @@ export default function AprovacaoPage() {
                               coexistem — selos distintos (data-testid aprovacao-prazo vs aprovacao-prazo-alerta). */}
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · entrega ${fmtData(j.data_prazo)}` : ''}</span>
+                            {/* req fatia d · situação falada do prazo de aprovação (atrasado/vence hoje/amanhã), cor de token */}
                             {j.aprovacao_prazo && (() => { const s = situacaoPrazo(j.aprovacao_prazo); return (
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: s.cor, fontWeight: s.forte ? 700 : 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
                                 · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
                               </span>
                             ) })()}
+                            {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
                             {prazoAlerta(j.data_prazo) && (
                               <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>
                                 <CalendarClock size={13} strokeWidth={2} aria-hidden /> {prazoAlerta(j.data_prazo) === 'vencido' ? 'Prazo vencido' : 'Vence hoje'}
