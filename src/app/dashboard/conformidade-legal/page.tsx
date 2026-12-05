@@ -92,6 +92,7 @@ const ABERTO = new Set(['divulgada', 'em_analise', 'em_desenvolvimento', 'em_rev
 export default function ConformidadeLegalPage() {
   const [pode, setPode] = useState<boolean | null>(null)
   const [normas, setNormas] = useState<Norma[]>([])
+  const [etapasAgg, setEtapasAgg] = useState<Record<string, { impl?: string; aud?: string }>>({})
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
   const [fVert, setFVert] = useState('')
@@ -116,6 +117,19 @@ export default function ConformidadeLegalPage() {
         .order('prazo_erp', { ascending: true, nullsFirst: false })
       if (error) throw error
       setNormas((data as Norma[]) || [])
+      // RD-107 (b): data da última implantação e da última auditoria por norma —
+      // para marcar em vermelho "implantada sem auditoria há > 3 dias".
+      const { data: evs } = await supabase
+        .from('erp_conformidade_legal_evento')
+        .select('conformidade_id,etapa,ocorrido_em')
+        .in('etapa', ['implantacao', 'auditoria', 'reauditoria'])
+      const agg: Record<string, { impl?: string; aud?: string }> = {}
+      ;((evs as Pick<Evento, 'conformidade_id' | 'etapa' | 'ocorrido_em'>[]) || []).forEach((e) => {
+        const a = (agg[e.conformidade_id] ||= {})
+        if (e.etapa === 'implantacao') { if (!a.impl || e.ocorrido_em > a.impl) a.impl = e.ocorrido_em }
+        else if (!a.aud || e.ocorrido_em > a.aud) a.aud = e.ocorrido_em
+      })
+      setEtapasAgg(agg)
     } catch (e) {
       setErro(erroAmigavel(e, 'Não foi possível carregar as normas. Tente de novo.'))
     } finally {
@@ -170,8 +184,16 @@ export default function ConformidadeLegalPage() {
     const vencidas = normas.filter((n) => n.prazo_erp && n.prazo_erp < h && ABERTO.has(n.situacao)).length
     const semAud = normas.filter((n) => n.situacao === 'implantada').length
     const cumpridas = normas.filter((n) => n.situacao === 'cumprida').length
-    return { total, criticas, vencidas, semAud, cumpridas }
-  }, [normas])
+    const limite = new Date(Date.now() - 3 * 86400000).toISOString()
+    const semAudVencida = normas.filter((n) => {
+      if (n.situacao !== 'implantada') return false
+      const a = etapasAgg[n.id]
+      if (!a?.impl) return false
+      if (a.impl >= limite) return false // implantada há 3 dias ou menos
+      return !a.aud || a.aud < a.impl // sem auditoria posterior à implantação
+    }).length
+    return { total, criticas, vencidas, semAud, cumpridas, semAudVencida }
+  }, [normas, etapasAgg])
 
   const colunas: ColunaTabela<Norma>[] = [
     {
@@ -217,7 +239,9 @@ export default function ConformidadeLegalPage() {
               { rotulo: 'Total de normas', valor: kpis.total, ajudaChave: 'conformidade.kpi.total' },
               { rotulo: 'Críticas abertas', valor: kpis.criticas, apoio: 'crítica sem conclusão', ajudaChave: 'conformidade.kpi.criticas' },
               { rotulo: 'Vencidas', valor: kpis.vencidas, apoio: 'prazo ERP passou', ajudaChave: 'conformidade.kpi.vencidas' },
-              { rotulo: 'Implantadas s/ auditoria', valor: kpis.semAud, apoio: 'aguardam prova', ajudaChave: 'conformidade.kpi.implantada_sem_auditoria' },
+              { rotulo: 'Implantadas s/ auditoria', ajudaChave: 'conformidade.kpi.implantada_sem_auditoria',
+                valor: <span style={{ color: kpis.semAudVencida > 0 ? RED : 'inherit' }}>{kpis.semAud}</span>,
+                apoio: kpis.semAudVencida > 0 ? `${kpis.semAudVencida} há mais de 3 dias` : 'aguardam prova' },
               { rotulo: 'Cumpridas', valor: kpis.cumpridas, apoio: 'com prova gravada', ajudaChave: 'conformidade.kpi.cumpridas' },
             ]}
           />
