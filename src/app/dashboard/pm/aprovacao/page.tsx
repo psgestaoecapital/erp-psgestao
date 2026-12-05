@@ -13,7 +13,7 @@ import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Lock, BadgeCheck, Image as ImageIcon, History } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Lock, BadgeCheck, CalendarClock, Image as ImageIcon, History } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -50,6 +50,15 @@ const CONFERE_IA: { Icone: typeof Palette; rotulo: string; detalhe: string }[] =
   { Icone: ShieldCheck, rotulo: 'Dados pessoais (LGPD)', detalhe: 'nenhum dado pessoal indevido aparece na peça' },
 ]
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
+// req 2100bc4f · lembrete AUTOMÁTICO no vencimento do prazo (RD-42: aviso NO SISTEMA, sem custo de envio e sem cron).
+// Calcula só do data_prazo já carregado se o job está com prazo VENCIDO ou VENCE HOJE, para o gestor priorizar a
+// cobrança da aprovação — não dispara nada. Comparação por data local (YYYY-MM-DD), estável sem fuso.
+const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const prazoAlerta = (data_prazo: string | null): 'vencido' | 'hoje' | null => {
+  if (!data_prazo) return null
+  const hoje = hojeISO(); const p = data_prazo.slice(0, 10)
+  return p < hoje ? 'vencido' : p === hoje ? 'hoje' : null
+}
 
 export default function AprovacaoPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -264,6 +273,9 @@ export default function AprovacaoPage() {
   const todosVisiveisSel = visiveis.length > 0 && visiveis.every((j) => sel.has(j.id))
   const toggleTodos = () => setSel((s) => { const n = new Set(s); if (todosVisiveisSel) visiveis.forEach((j) => n.delete(j.id)); else visiveis.forEach((j) => n.add(j.id)); return n })
   const nLote = jobs.filter((j) => sel.has(j.id)).length
+  // req 2100bc4f · lembrete no vencimento: quantos jobs estão com prazo vencido / vencem hoje (aviso no sistema).
+  const nVencidos = jobs.filter((j) => prazoAlerta(j.data_prazo) === 'vencido').length
+  const nHoje = jobs.filter((j) => prazoAlerta(j.data_prazo) === 'hoje').length
 
   return (
     <PaginaPremium
@@ -275,6 +287,20 @@ export default function AprovacaoPage() {
         : jobs.length === 0 ? <EstadoVazio titulo="Nada aguardando aprovação" descricao="Quando um job for enviado para aprovação, ele aparece aqui para você aprovar (publica) ou reprovar (volta pra produção)." />
         : (
           <>
+            {/* req 2100bc4f · lembrete AUTOMÁTICO no vencimento do prazo (RD-42): aviso no sistema, sem envio e sem cron.
+                Só aparece quando há job com prazo vencido ou que vence hoje, para o gestor cobrar a aprovação a tempo. */}
+            {(nVencidos > 0 || nHoje > 0) && (
+              <div data-testid="aprovacao-prazo-aviso" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'var(--ps-fundo)', border: `1px solid ${nVencidos > 0 ? VERMELHO : AMARELO}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', marginBottom: 'var(--ps-space-3)' }}>
+                <CalendarClock size={16} strokeWidth={2} aria-hidden style={{ color: nVencidos > 0 ? VERMELHO : AMARELO, flexShrink: 0 }} />
+                <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>
+                  {nVencidos > 0 && `${nVencidos} job(s) com prazo de aprovação vencido`}
+                  {nVencidos > 0 && nHoje > 0 && ' · '}
+                  {nHoje > 0 && `${nHoje} vence(m) hoje`}
+                  . Cobre a aprovação do cliente a tempo.
+                </span>
+                <AjudaCampo chave="pm.aprovacao.prazo" rota={ROTA} />
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
@@ -321,7 +347,15 @@ export default function AprovacaoPage() {
                                 consulta), que no vocabulário único aparece como "Aguardando aprovação". */}
                             <StatusBadgePm status="em_aprovacao" testId={`aprovacao-status-${j.id}`} />
                           </div>
-                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</span>
+                            {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
+                            {prazoAlerta(j.data_prazo) && (
+                              <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>
+                                <CalendarClock size={13} strokeWidth={2} aria-hidden /> {prazoAlerta(j.data_prazo) === 'vencido' ? 'Prazo vencido' : 'Vence hoje'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-conferencia-${j.id}`}>
                           <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>

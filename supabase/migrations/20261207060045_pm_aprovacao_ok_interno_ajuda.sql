@@ -15,5 +15,14 @@ VALUES
    'É a etapa interna antes do link do cliente: enquanto o OK interno não for dado, o botão "Link do cliente" fica travado, para ninguém mandar ao cliente uma peça que ainda não passou pela sua revisão.',
    'Ex.: você confere texto, cores e preço; estando tudo certo, clica "OK interno" e só então gera o link do cliente.',
    'Gerar o link antes de revisar: por isso o link só libera depois do OK interno; se achar um erro depois, desfaça o OK, corrija e aprove de novo.',
-   'pm', 6, 'publicado')
+   'pm', 6, 'publicado'),
+  ('pm.aprovacao.prazo',
+   '/dashboard/pm/aprovacao',
+   'Aprovação · Lista',
+   'Aviso de prazo da aprovação',
+   'Você não preenche nada aqui: é um aviso que o sistema mostra sozinho quando um job está com o prazo de aprovação vencido ou vencendo hoje.',
+   'Lembra você de cobrar a aprovação do cliente a tempo, sem precisar de e-mail ou mensagem automática (o aviso é só no sistema, sem custo de envio). O prazo vem da data de prazo do próprio job.',
+   'Ex.: 2 jobs com prazo vencido e 1 que vence hoje — o aviso aparece no topo e um selo marca cada job na lista.',
+   'Achar que o cliente foi avisado: este aviso é só para você no sistema; para falar com o cliente use "Link do cliente" ou "Lembrar cliente".',
+   'pm', 7, 'publicado')
 ON CONFLICT (chave) DO NOTHING;
