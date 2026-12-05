@@ -66,6 +66,12 @@ export default function QuantitativoPage() {
   // Visão do MESMO quantitativo vigente: interno (com custos/conta aberta) × cliente (só materiais, sem valores).
   const [visao, setVisao] = useState<'interno' | 'cliente'>('interno')
   const ehCliente = visao === 'cliente'
+  // Preseleção vinda do link do orçamento da obra (?orcamento=...): lida no cliente (sem Suspense) e aplicada
+  // quando o orçamento existir na lista da empresa.
+  const [orcParam, setOrcParam] = useState('')
+  useEffect(() => {
+    try { setOrcParam(new URLSearchParams(window.location.search).get('orcamento') || '') } catch { /* sem window */ }
+  }, [])
 
   // Lista de orçamentos da empresa (origem do quantitativo)
   const carregarOrcamentos = useCallback(async () => {
@@ -106,6 +112,8 @@ export default function QuantitativoPage() {
     setItens((its ?? []) as Item[])
   }, [empresa])
   useEffect(() => { void carregarQuant(orcSel) }, [orcSel, carregarQuant])
+  // aplica a preseleção do link assim que a lista de orçamentos carregar (se o id vier na URL e for da empresa)
+  useEffect(() => { if (orcParam && orcamentos.some((o) => o.id === orcParam)) setOrcSel(orcParam) }, [orcParam, orcamentos])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3800); return () => clearTimeout(t) }, [toast])
 
   const gerar = async () => {
