@@ -153,5 +153,12 @@ ok(rota.includes('custoReal: custo') && rota.includes('custo: custoAcum'), 'rota
 const prompt = readFileSync('src/lib/permutas/promptLeituraContrato.ts', 'utf8')
 ok(prompt.includes('series_parcelas') && prompt.includes('MÁXIMO 25 palavras') && prompt.includes('PARTE 2 DE 2'), 'prompt: saída compacta (séries), citação curta e as duas partes')
 
+// ── revisão Eng. Chefe 05/12: parcela "aguardando data" (sem vencimento) NÃO vira título no financeiro ──
+const migPerm = readFileSync('supabase/migrations/20261207120000_permuta_leitor_salvar_incompleta.sql', 'utf8')
+const fnSinc = migPerm.slice(migPerm.indexOf('FUNCTION public.fn_permuta_vinculo_sincronizar'), migPerm.indexOf('FUNCTION public.fn_permuta_vinculo_decidir'))
+ok(/'parcela'[\s\S]*?AND p\.vencimento IS NOT NULL/.test(fnSinc), 'migration: sincronizar NÃO cria vínculo de parcela sem vencimento (AND p.vencimento IS NOT NULL)')
+const fnDec = migPerm.slice(migPerm.indexOf('FUNCTION public.fn_permuta_vinculo_decidir'), migPerm.indexOf('FUNCTION public.fn_permuta_cronograma_listar'))
+ok(fnDec.includes('pc.vencimento IS NULL') && fnDec.includes("'parcela_sem_vencimento'"), 'migration: decidir devolve parcela_sem_vencimento quando a parcela está aguardando data')
+
 console.log(falhas ? `\n${falhas} falha(s) — leitor de contrato de permuta` : '\nleitor de contrato de permuta: tudo ok')
 process.exit(falhas ? 1 : 0)
