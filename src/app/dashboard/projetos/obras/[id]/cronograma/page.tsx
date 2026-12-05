@@ -170,6 +170,15 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const visiveis = soCriticas ? tarefas.filter((t) => cpm.criticas.has(t.id)) : tarefas
   const temBase = tarefas.some((t) => t.fim_base)
   const atrasadas = tarefas.filter((t) => t.fim_base && t.fim > t.fim_base).length
+  // §317 req 170666ce: impacto do atraso no TÉRMINO da obra — término previsto (fim da última
+  // tarefa) × término da linha de base, em dias. Positivo = obra termina depois do planejado.
+  const impactoTermino = useMemo(() => {
+    const comBase = tarefas.filter((t) => t.fim_base)
+    if (comBase.length === 0) return null
+    const fimPrev = tarefas.reduce((a, t) => (a > t.fim ? a : t.fim), tarefas[0].fim)
+    const fimBase = comBase.reduce((a, t) => (a > (t.fim_base as string) ? a : (t.fim_base as string)), comBase[0].fim_base as string)
+    return Math.round((ms(fimPrev) - ms(fimBase)) / DIA)
+  }, [tarefas])
 
   function editar(t: Tarefa) {
     const p = predDe(t.id)
@@ -358,6 +367,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <Mini label="Planejado hoje" valor={curva ? `${curva.planejadoHoje.toFixed(0)}%` : '—'} ajuda="projetos.cronograma.ind_planejado" />
                   <Mini label="Desvio" valor={curva ? `${curva.desvio > 0 ? '+' : ''}${curva.desvio.toFixed(0)} p.p.` : '—'} cor={curva && curva.desvio < -0.5 ? VERM : VERDE} ajuda="projetos.cronograma.ind_desvio" />
                   <Mini label="Fora da linha de base" valor={temBase ? String(atrasadas) : '—'} cor={atrasadas > 0 ? VERM : ESP} ajuda="projetos.cronograma.ind_fora_base" />
+                  <Mini label="Impacto no término" valor={impactoTermino == null ? '—' : impactoTermino > 0 ? `+${impactoTermino} d` : impactoTermino < 0 ? `${impactoTermino} d` : 'no prazo'} cor={impactoTermino != null && impactoTermino > 0 ? VERM : VERDE} ajuda="projetos.cronograma.ind_impacto_termino" />
                   <Mini label="Caminho crítico" valor={`${cpm.criticas.size} de ${tarefas.length}`} cor={VERM} ajuda="projetos.cronograma.ind_caminho_critico" />
                 </div>
 
