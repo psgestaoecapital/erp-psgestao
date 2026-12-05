@@ -131,6 +131,16 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     return tarefas.reduce((s, t) => s + ((Number(t.custo_previsto) || 0) * Number(t.percentual)) / 100, 0) / peso * 100
   }, [tarefas])
   const curva = useMemo(() => curvaS(tarefas, hoje()), [tarefas])
+  // §317 req 6dd0842c: os TRÊS avanços lado a lado — previsto (linha de base), executado por prazo
+  // (duração) e executado ponderado por custo — e a diferença entre eles, que hoje fica diluída
+  // entre os indicadores do topo. No modelo real: 24% por prazo × 33% por custo × 44% previsto.
+  const tresAvancos = useMemo(() => {
+    const previsto = curva ? curva.planejadoHoje : null
+    const porPrazo = tarefas.length ? avancoGeral : null
+    const porCusto = avancoPorCusto
+    const spread = porPrazo != null && porCusto != null ? Math.abs(porCusto - porPrazo) : null
+    return { previsto, porPrazo, porCusto, spread }
+  }, [curva, tarefas, avancoGeral, avancoPorCusto])
   const realizada = useMemo(() => (curva ? curvaRealizada(tarefas, avancos, curva.pontos, hoje()) : []), [tarefas, avancos, curva])
   const ff = useMemo(() => fisicoFinanceiro(tarefas, hoje()), [tarefas])
   const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -374,6 +384,33 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <Mini label="Impacto no término" valor={impactoTermino == null ? '—' : impactoTermino > 0 ? `+${impactoTermino} d` : impactoTermino < 0 ? `${impactoTermino} d` : 'no prazo'} cor={impactoTermino != null && impactoTermino > 0 ? VERM : VERDE} ajuda="projetos.cronograma.ind_impacto_termino" />
                   <Mini label="Caminho crítico" valor={`${cpm.criticas.size} de ${tarefas.length}`} cor={VERM} ajuda="projetos.cronograma.ind_caminho_critico" />
                 </div>
+
+                {/* §317 req 6dd0842c: os três avanços lado a lado + a diferença entre eles. */}
+                {tresAvancos.porPrazo != null && (
+                  <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP, marginBottom: 8 }}>Três avanços da obra <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+                      {([
+                        { label: 'Previsto até hoje', v: tresAvancos.previsto, ajuda: 'projetos.cronograma.ind_planejado', nota: 'Pela linha de base.' },
+                        { label: 'Executado por prazo', v: tresAvancos.porPrazo, ajuda: 'projetos.cronograma.ind_avanco', nota: 'Ponderado pela duração das tarefas.' },
+                        { label: 'Executado por custo', v: tresAvancos.porCusto, ajuda: 'projetos.cronograma.ind_avanco_custo', nota: 'Ponderado pelo custo previsto.' },
+                      ] as const).map((c) => (
+                        <div key={c.label} style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+                          <div style={{ fontSize: 18, fontWeight: 700, color: ESP }}>{c.v == null ? '—' : `${c.v.toFixed(0)}%`}</div>
+                          <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 }}>{c.label} <AjudaCampo chave={c.ajuda} rota={ROTA_AJUDA} /></div>
+                          <div style={{ fontSize: 11, color: MUT, marginTop: 4 }}>{c.nota}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {tresAvancos.spread != null && tresAvancos.spread >= 1 && tresAvancos.porCusto != null && tresAvancos.porPrazo != null && (
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 8 }}>
+                        {tresAvancos.porCusto > tresAvancos.porPrazo
+                          ? `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de maior custo do que o avanço por prazo indica.`
+                          : `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de menor custo: o avanço por prazo está à frente do avanço por custo.`}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* §317 (blueprint essencial): linha de base obrigatória — sem ela não dá para medir atraso.
                     Aviso aparece quando há tarefas mas nenhuma linha de base fixada, com a ação para fixá-la. */}
