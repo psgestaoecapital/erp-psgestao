@@ -4,12 +4,18 @@
 -- Esta migration faz o gerador preencher essas colunas, de forma ADITIVA, a partir do cadastro do próprio
 -- produto (erp_produtos.unidade_compra / fator_conversao), sem mudar NENHUMA linha de custo/quantidade já
 -- existente. A "via de estoque" da tela (próxima fatia) passa a ter dado para mostrar "quanto comprar" na
--- unidade de compra do produto. fator_conversao = unidades base por unidade de compra (1 CX = N UN), logo
--- quantidade_compra = quantidade_bruta / fator_conversao. Mão de obra e insumo sem produto ficam NULL.
+-- unidade de compra do produto. fator_conversao = unidades base por unidade de compra (1 CX = N UN).
+-- quantidade_compra = ceil(quantidade_bruta / fator_conversao) (embalagem inteira; ver nota abaixo). Mão de obra e insumo sem produto ficam NULL.
 --
--- Mudança pontual vs. a definição viva (pg_get_functiondef em 2026-12-05): apenas (a) 3 colunas novas na lista
--- do INSERT, (b) 3 expressões novas no SELECT e (c) um LEFT JOIN erp_produtos por produto_id. Todo o resto é
+-- Mudança pontual vs. a definição viva (pg_get_functiondef em 2026-12-05): apenas (a) 4 colunas novas na lista
+-- do INSERT (incl. quantidade_sobra), (b) 4 expressões novas no SELECT e (c) um LEFT JOIN erp_produtos por produto_id. Todo o resto é
 -- idêntico. Função SECURITY DEFINER com search_path public (lê erp_produtos pela guarda da própria empresa).
+
+-- COMPRA EM EMBALAGEM INTEIRA (ajuste do Eng. Chefe, revisao 2026-12-05): no estoque compra-se a embalagem
+-- fechada, entao quantidade_compra = ceil(quantidade_bruta / fator_conversao) (nº de embalagens, inteiro) e a
+-- SOBRA (unidades base) = quantidade_compra * fator_conversao - quantidade_bruta (>= 0). Coluna aditiva.
+ALTER TABLE public.projetos_quantitativo_item
+  ADD COLUMN IF NOT EXISTS quantidade_sobra numeric;
 
 CREATE OR REPLACE FUNCTION public.fn_quantitativo_gerar(p_company_id uuid, p_orcamento_id uuid DEFAULT NULL::uuid, p_obra_id uuid DEFAULT NULL::uuid, p_tipo text DEFAULT 'orcamento'::text)
  RETURNS jsonb
@@ -100,7 +106,7 @@ BEGIN
   --    fator_conversao = unidades base por unidade de compra; quantidade_compra = quantidade_bruta / fator.
   INSERT INTO projetos_quantitativo_item
     (quantitativo_id, company_id, grupo, insumo_id, produto_id, mao_obra_id, descricao, unidade,
-     unidade_compra, fator_conversao, quantidade_compra,
+     unidade_compra, fator_conversao, quantidade_compra, quantidade_sobra,
      quantidade_bruta, custo_unitario, custo_total, memoria_calculo, ordem)
   SELECT
     v_quant_id, p_company_id,
@@ -109,8 +115,15 @@ BEGIN
     c.descricao, c.unidade,
     ep.unidade_compra,
     ep.fator_conversao,
-    CASE WHEN c.tipo = 'insumo' AND ep.fator_conversao IS NOT NULL AND ep.fator_conversao > 0
-         THEN round(c.qtd_bruta / ep.fator_conversao, 4) END,
+    -- embalagem inteira: só quando o produto TEM unidade de compra cadastrada (senão não há embalagem a
+    -- comprar e a via de estoque fica NULL — evita "sobra" falsa em item sem embalagem).
+    -- nº de embalagens = teto(bruta / fator); sobra (unidades base) = embalagens * fator - bruta (>= 0).
+    CASE WHEN c.tipo = 'insumo' AND ep.unidade_compra IS NOT NULL
+           AND ep.fator_conversao IS NOT NULL AND ep.fator_conversao > 0
+         THEN ceil(c.qtd_bruta / ep.fator_conversao) END,
+    CASE WHEN c.tipo = 'insumo' AND ep.unidade_compra IS NOT NULL
+           AND ep.fator_conversao IS NOT NULL AND ep.fator_conversao > 0
+         THEN round(ceil(c.qtd_bruta / ep.fator_conversao) * ep.fator_conversao - c.qtd_bruta, 4) END,
     c.qtd_bruta, c.custo_unit, round(c.qtd_bruta * c.custo_unit, 2),
     c.descricao || ': ' || to_char(c.qtd_bruta, 'FM999999990.000') || ' ' || COALESCE(c.unidade, 'un')
       || ' × R$ ' || to_char(c.custo_unit, 'FM999999990.00')
