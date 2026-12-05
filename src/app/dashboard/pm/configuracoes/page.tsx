@@ -5,7 +5,7 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Workflow, List, FileText, Banknote, Timer, X } from 'lucide-react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -19,7 +19,7 @@ const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps
 const VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 const brl = (n: number) => `R$ ${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 
-type Aba = 'alertas' | 'funil' | 'listas' | 'proposta' | 'comissao' | 'medicao'
+type Aba = 'alertas' | 'funil' | 'listas' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
 // RD-106: ícones do kit (lucide, traço fino) no lugar dos emoji das abas.
 const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'alertas', label: 'Alertas e prazos', icone: <Gauge size={15} strokeWidth={1.75} aria-hidden /> },
@@ -28,6 +28,7 @@ const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'proposta', label: 'Proposta', icone: <FileText size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'comissao', label: 'Comissões', icone: <Banknote size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'medicao', label: 'Medição por etapa', icone: <Timer size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'roteamento', label: 'Roteamento', icone: <Route size={15} strokeWidth={1.75} aria-hidden /> },
 ]
 
 export default function PMConfiguracoesPage() {
@@ -55,6 +56,7 @@ export default function PMConfiguracoesPage() {
       {aba === 'proposta' && <AbaProposta empresa={empresa} />}
       {aba === 'comissao' && <AbaComissao empresa={empresa} />}
       {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
+      {aba === 'roteamento' && <AbaRoteamento empresa={empresa} />}
     </PaginaPremium>
   )
 }
@@ -468,6 +470,87 @@ function AbaMedicao({ empresa }: { empresa: string | null }) {
               style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${e.medir ? VERDE : LINE}`, background: e.medir ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: e.medir ? VERDE : MUT }}>
               {e.medir ? 'conta' : 'não conta'}
             </button>
+          </div>
+        ))}
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
+// ── Roteamento (tela 9 · req 8c772726): por tipo de serviço, qual atendimento fica com o briefing novo ──
+// A regra (fn_pm_roteamento_servico/_salvar) já preenche o Atendimento do briefing automaticamente. Os tipos
+// são os mesmos do intake do briefing; o responsável é da própria agência (fn_pm_equipe_atendimento).
+const TIPOS_SERVICO_ROT: { v: string; l: string }[] = [
+  { v: 'social_media', l: 'Social media' },
+  { v: 'design', l: 'Design / peça gráfica' },
+  { v: 'video', l: 'Vídeo' },
+  { v: 'trafego', l: 'Tráfego / anúncios' },
+  { v: 'campanha', l: 'Campanha' },
+  { v: 'site', l: 'Site / landing page' },
+  { v: 'outro', l: 'Outro' },
+]
+function AbaRoteamento({ empresa }: { empresa: string | null }) {
+  const [equipe, setEquipe] = useState<Array<{ id: string; nome: string }>>([])
+  const [regras, setRegras] = useState<Record<string, string>>({}) // tipo_servico → responsavel_id
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setEquipe([]); setRegras({}); setCarregou(true); return }
+    const [eq, rt] = await Promise.all([
+      supabase.rpc('fn_pm_equipe_atendimento', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_roteamento_servico', { p_company_id: empresa }),
+    ])
+    setEquipe(((eq.data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
+    const mapa: Record<string, string> = {}
+    for (const r of (rt.data ?? []) as { tipo_servico: string; responsavel_id: string }[]) mapa[r.tipo_servico] = r.responsavel_id
+    setRegras(mapa); setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(tipo: string, responsavelId: string | null) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_pm_roteamento_servico_salvar', {
+      p_company_id: empresa, p_tipo_servico: tipo, p_responsavel_id: responsavelId,
+    })
+    setBusy(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || (j && j.ok === false)) { setMsg(error ? erroAmigavel(error) : codigoAmigavel(j?.erro, 'Não foi possível salvar o roteamento.')); return }
+    setRegras((m) => { const n = { ...m }; if (responsavelId) n[tipo] = responsavelId; else delete n[tipo]; return n })
+  }
+
+  if (carregou && equipe.length === 0) {
+    return (
+      <Card>
+        <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Roteamento automático do briefing</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 14 }}>
+          Para rotear os briefings é preciso ter alguém na equipe da agência. Cadastre a equipe primeiro e volte aqui para ligar cada tipo de serviço a um responsável.
+        </div>
+        <a href="/dashboard/pm/equipe" style={{ ...btnPrim(false), display: 'inline-block', textDecoration: 'none' }}>Cadastrar a equipe</a>
+      </Card>
+    )
+  }
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Roteamento automático do briefing</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 14 }}>Por tipo de serviço, escolha quem recebe o briefing. O briefing novo já nasce com esse Atendimento preenchido — a equipe ainda pode trocar na mão.</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 8 }}>
+          <span style={lblS}>Tipo de serviço<AjudaCampo chave="pm.config.roteamento_servico" /></span>
+          <span style={lblS}>Responsável automático<AjudaCampo chave="pm.config.roteamento_responsavel" /></span>
+        </div>
+        {TIPOS_SERVICO_ROT.map((t) => (
+          <div key={t.v} data-ajuda="pm.config.roteamento_responsavel" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 600 }}>{t.l}</div>
+            <select value={regras[t.v] ?? ''} disabled={busy} onChange={(e) => void salvar(t.v, e.target.value || null)} style={inp} aria-label={`Responsável por ${t.l}`}>
+              <option value="">—</option>
+              {equipe.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+            </select>
           </div>
         ))}
       </div>
