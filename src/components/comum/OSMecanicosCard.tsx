@@ -32,7 +32,9 @@ export default function OSMecanicosCard({ osId, companyId }: { osId: string; com
     const v = n.trim()
     if (!v) return
     setBusy(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_os_mecanico_adicionar', { p_os_id: osId, p_nome: v })
+    // 1º mecânico = responsável; os demais = auxiliar (papel válido para a constraint; a função deduplica por nome)
+    const papel = lista.some((m) => m.papel === 'responsavel') ? 'auxiliar' : 'responsavel'
+    const { data, error } = await supabase.rpc('fn_os_mecanico_adicionar', { p_os_id: osId, p_nome: v, p_papel: papel })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || !r?.ok) { setErro(error?.message ?? r?.erro ?? 'Não foi possível incluir o mecânico.'); return }
