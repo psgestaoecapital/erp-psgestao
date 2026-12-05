@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { falhas++; console.error('✗', m) } }
 
-const ARQ = 'supabase/migrations/20261207170145_blueprint_cobertura_registrar.sql'
+const ARQ = 'supabase/migrations/20261207190045_blueprint_cobertura_registrar.sql'
 const mig = readFileSync(ARQ, 'utf8')
 const sql = mig.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 
