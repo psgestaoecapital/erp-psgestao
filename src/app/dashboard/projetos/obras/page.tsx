@@ -80,6 +80,8 @@ export default function ObrasPage() {
   const [receita, setReceita] = useState<Record<string, Receita> | null>(null)
   // obras sem CNO/código municipal ou sem endereço: a NFS-e de construção não sai (E0370). Falha aqui não derruba o board.
   const [fiscalPend, setFiscalPend] = useState<Set<string>>(new Set())
+  const [semOrcamento, setSemOrcamento] = useState<Set<string>>(new Set())
+  const [obraLigar, setObraLigar] = useState<Obra | null>(null)
 
   const carregar = useCallback(async () => {
     if (!companyIds?.length) { setLoading(false); return }
@@ -100,9 +102,14 @@ export default function ObrasPage() {
       const { data: cr, error: ecr } = await supabase.from('v_obra_resultado_alocado').select('obra_id,custo_material,custo_viagens,custo_mao_obra,custo_rateio,margem_alocada,receita_servico,receita_material').in('company_id', companyIds)
       const voMap = Object.fromEntries(((cr ?? []) as { obra_id: string; custo_material: number; custo_viagens: number; custo_mao_obra: number; custo_rateio: number; margem_alocada: number; receita_servico: number; receita_material: number }[])
         .map((x) => [x.obra_id, { custo: Number(x.custo_material || 0) + Number(x.custo_viagens || 0) + Number(x.custo_mao_obra || 0) + Number(x.custo_rateio || 0), margem_realizada: Number(x.margem_alocada || 0), receita_reconhecida: Number(x.receita_servico || 0) + Number(x.receita_material || 0) }]))
-      const { data: fp } = await supabase.from('projetos_obras').select('id,cno,codigo_obra_municipal,endereco').in('company_id', companyIds)
-      setFiscalPend(new Set(((fp ?? []) as { id: string; cno: string | null; codigo_obra_municipal: string | null; endereco: string | null }[])
+      const { data: fp } = await supabase.from('projetos_obras').select('id,cno,codigo_obra_municipal,endereco,orcamento_id,status').in('company_id', companyIds).is('deleted_at', null)
+      const fpRows = (fp ?? []) as { id: string; cno: string | null; codigo_obra_municipal: string | null; endereco: string | null; orcamento_id: string | null; status: string }[]
+      setFiscalPend(new Set(fpRows
         .filter((x) => !((x.cno ?? '').trim() || (x.codigo_obra_municipal ?? '').trim()) || !(x.endereco ?? '').trim()).map((x) => x.id)))
+      // HUB (CEO 04/12 · item 2): obra em andamento/pausada SEM orçamento ligado não tem de onde puxar o valor_previsto
+      // (fica R$ 0 e sem margem). Marca essas obras para oferecer "Ligar a orçamento" no card (fn_obra_ligar_orcamento
+      // puxa o escopo e o valor). Só leitura aqui; a ligação é por ação do usuário.
+      setSemOrcamento(new Set(fpRows.filter((x) => !x.orcamento_id && (x.status === 'em_andamento' || x.status === 'pausada')).map((x) => x.id)))
       // une faturamento (NFS-e) + custo/resultado (banco) por obra; se ambas as fontes falharem, mostra "não carregou"
       const rcMap = Object.fromEntries(((rc as Receita[]) ?? []).map((x) => [x.obra_id, x]))
       const ids = new Set<string>([...Object.keys(rcMap), ...Object.keys(voMap)])
@@ -232,13 +239,13 @@ export default function ObrasPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 14, alignItems: 'start' }}>
               {aba === 'principais' ? (
                 <>
-                  <Coluna titulo="Em andamento" cor={GOLD} obras={grupos.em_andamento} receita={receita} fiscalPend={fiscalPend} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
-                  <Coluna titulo="Concluídas" cor={VERDE} obras={grupos.concluida} receita={receita} fiscalPend={fiscalPend} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
+                  <Coluna titulo="Em andamento" cor={GOLD} obras={grupos.em_andamento} receita={receita} fiscalPend={fiscalPend} semOrcamento={semOrcamento} onLigar={setObraLigar} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
+                  <Coluna titulo="Concluídas" cor={VERDE} obras={grupos.concluida} receita={receita} fiscalPend={fiscalPend} semOrcamento={semOrcamento} onLigar={setObraLigar} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
                 </>
               ) : (
                 <>
-                  <Coluna titulo="Pausadas" cor={AMBAR} obras={grupos.pausada} receita={receita} fiscalPend={fiscalPend} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
-                  <Coluna titulo="Canceladas" cor={VERM} obras={grupos.cancelada} receita={receita} fiscalPend={fiscalPend} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
+                  <Coluna titulo="Pausadas" cor={AMBAR} obras={grupos.pausada} receita={receita} fiscalPend={fiscalPend} semOrcamento={semOrcamento} onLigar={setObraLigar} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
+                  <Coluna titulo="Canceladas" cor={VERM} obras={grupos.cancelada} receita={receita} fiscalPend={fiscalPend} semOrcamento={semOrcamento} onLigar={setObraLigar} onStatus={mudarStatus} busy={busy} onAbrir={setObraAberta} onFiscal={setObraFiscal} onEditar={setObraEditar} onExcluir={setObraExcluir} />
                 </>
               )}
             </div>
@@ -249,11 +256,12 @@ export default function ObrasPage() {
       {obraEditar && <EditarObraModal obra={obraEditar} onClose={() => setObraEditar(null)} onSaved={() => { setMsg(`Obra ${obraEditar.numero} atualizada.`); void carregar() }} />}
       {obraExcluir && <ExcluirObraModal obra={obraExcluir} onClose={() => setObraExcluir(null)} onDone={() => { setMsg(`Obra ${obraExcluir.numero} excluída (registro guardado na auditoria).`); void carregar() }} />}
       {obraFiscal && <FiscalObraModal obra={obraFiscal} onClose={() => setObraFiscal(null)} onSaved={() => void carregar()} />}
+      {obraLigar && <LigarOrcamentoModal obra={obraLigar} onClose={() => setObraLigar(null)} onLigado={(numero) => { setMsg(`Obra ${obraLigar.numero} ligada à proposta ${numero} — valor e escopo puxados.`); void carregar() }} />}
     </div>
   )
 }
 
-function Coluna({ titulo, cor, obras, receita, fiscalPend, onStatus, busy, onAbrir, onFiscal, onEditar, onExcluir }: { titulo: string; cor: string; obras: Obra[]; receita: Record<string, Receita> | null; fiscalPend: Set<string>; onStatus: (o: Obra, s: string) => void; busy: string; onAbrir: (o: Obra) => void; onFiscal: (o: Obra) => void; onEditar: (o: Obra) => void; onExcluir: (o: Obra) => void }) {
+function Coluna({ titulo, cor, obras, receita, fiscalPend, semOrcamento, onLigar, onStatus, busy, onAbrir, onFiscal, onEditar, onExcluir }: { titulo: string; cor: string; obras: Obra[]; receita: Record<string, Receita> | null; fiscalPend: Set<string>; semOrcamento: Set<string>; onLigar: (o: Obra) => void; onStatus: (o: Obra, s: string) => void; busy: string; onAbrir: (o: Obra) => void; onFiscal: (o: Obra) => void; onEditar: (o: Obra) => void; onExcluir: (o: Obra) => void }) {
   return (
     <div>
       <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: cor, fontWeight: 700, marginBottom: 8 }}>{titulo} · {obras.length}</div>
@@ -265,13 +273,13 @@ function Coluna({ titulo, cor, obras, receita, fiscalPend, onStatus, busy, onAbr
               : <>Nenhuma obra {titulo.toLowerCase()} por enquanto.</>}
           </div>
         ) :
-          obras.map((o) => <ObraCard key={o.id} o={o} fiscalPend={fiscalPend.has(o.id)} receita={receita ? (receita[o.id] ?? null) : undefined} onStatus={onStatus} busy={busy === o.id} onAbrir={onAbrir} onFiscal={onFiscal} onEditar={onEditar} onExcluir={onExcluir} />)}
+          obras.map((o) => <ObraCard key={o.id} o={o} fiscalPend={fiscalPend.has(o.id)} semOrcamento={semOrcamento.has(o.id)} onLigar={onLigar} receita={receita ? (receita[o.id] ?? null) : undefined} onStatus={onStatus} busy={busy === o.id} onAbrir={onAbrir} onFiscal={onFiscal} onEditar={onEditar} onExcluir={onExcluir} />)}
       </div>
     </div>
   )
 }
 
-function ObraCard({ o, fiscalPend, receita, onStatus, busy, onAbrir, onFiscal, onEditar, onExcluir }: { o: Obra; fiscalPend: boolean; receita: Receita | null | undefined; onStatus: (o: Obra, s: string) => void; busy: boolean; onAbrir: (o: Obra) => void; onFiscal: (o: Obra) => void; onEditar: (o: Obra) => void; onExcluir: (o: Obra) => void }) {
+function ObraCard({ o, fiscalPend, semOrcamento, onLigar, receita, onStatus, busy, onAbrir, onFiscal, onEditar, onExcluir }: { o: Obra; fiscalPend: boolean; semOrcamento: boolean; onLigar: (o: Obra) => void; receita: Receita | null | undefined; onStatus: (o: Obra, s: string) => void; busy: boolean; onAbrir: (o: Obra) => void; onFiscal: (o: Obra) => void; onEditar: (o: Obra) => void; onExcluir: (o: Obra) => void }) {
   const st = ST[o.status] ?? { label: o.status, cor: MUT }
   const local = [o.cidade, o.uf].filter(Boolean).join('/')
   // §310/§314 "bloco de obras": obra atrasada = ainda em andamento (ou pausada) com a data prevista
@@ -323,6 +331,14 @@ function ObraCard({ o, fiscalPend, receita, onStatus, busy, onAbrir, onFiscal, o
         <button onClick={() => onFiscal(o)} data-testid="obra-fiscal-pendente" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 11.5, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
           <AlertTriangle size={13} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ flex: 1 }}>Falta CNO/código municipal ou endereço — a NFS-e de construção não sai. Toque para completar.</span>
           <AjudaCampo chave="projetos.obras.fiscal_pendente" />
+        </button>
+      )}
+
+      {/* HUB (CEO 04/12 · item 2): obra sem orçamento ligado não tem de onde puxar o valor previsto. Oferece a ligação. */}
+      {semOrcamento && (
+        <button onClick={() => onLigar(o)} data-testid="obra-ligar-orcamento" style={{ marginTop: 8, display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', textAlign: 'left', fontSize: 11.5, color: AMBAR, background: '#FEF6E7', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', cursor: 'pointer', lineHeight: 1.35 }}>
+          <AlertTriangle size={13} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span style={{ flex: 1 }}>Sem orçamento ligado — o valor previsto fica R$ 0. Toque para ligar a uma proposta e puxar valor e escopo.</span>
+          <AjudaCampo chave="projetos.obras.ligar_orcamento" />
         </button>
       )}
 
@@ -746,6 +762,77 @@ function ExcluirObraModal({ obra, onClose, onDone }: { obra: Obra; onClose: () =
         <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
           <button onClick={onClose} style={{ flex: 1, padding: '10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, cursor: 'pointer' }}>Voltar</button>
           <button onClick={() => void excluir()} disabled={busy || !motivo.trim()} data-testid="excluir-confirmar" style={{ flex: 1, padding: '10px', borderRadius: 8, border: 'none', background: VERM, color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: (busy || !motivo.trim()) ? 0.5 : 1 }}>{busy ? 'Excluindo…' : 'Excluir obra'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+// HUB (CEO 04/12 · item 2): ligar a obra a uma proposta (orçamento aprovado/convertido) para puxar valor e escopo.
+// Reusa a RPC guardada fn_obra_ligar_orcamento (valida empresa e pede confirmação quando o cliente difere).
+type OrcLigavel = { id: string; numero: string; cliente_nome: string | null; total: number; status: string; cliente_id: string | null }
+function LigarOrcamentoModal({ obra, onClose, onLigado }: { obra: Obra; onClose: () => void; onLigado: (numero: string) => void }) {
+  const [orcs, setOrcs] = useState<OrcLigavel[]>([])
+  const [sel, setSel] = useState('')
+  const [carregando, setCarregando] = useState(true)
+  const [ligando, setLigando] = useState(false)
+  const [erro, setErro] = useState('')
+  const [conf, setConf] = useState<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      setCarregando(true); setErro('')
+      const { data: ob, error: eo } = await supabase.from('projetos_obras').select('company_id,cliente_id').eq('id', obra.id).maybeSingle()
+      if (!vivo) return
+      if (eo || !ob) { setErro(erroAmigavel(eo, 'Não deu para carregar a obra.')); setCarregando(false); return }
+      const o = ob as { company_id: string; cliente_id: string | null }
+      const { data, error } = await supabase.from('erp_orcamentos')
+        .select('id,numero,cliente_nome,total,status,cliente_id')
+        .eq('company_id', o.company_id).in('status', ['aprovado', 'convertido']).is('deleted_at', null)
+        .order('data_emissao', { ascending: false }).limit(100)
+      if (!vivo) return
+      if (error) { setErro(erroAmigavel(error, 'Não deu para carregar as propostas.')); setCarregando(false); return }
+      // as do MESMO cliente da obra vêm primeiro (sem esconder as demais)
+      const rows = ((data ?? []) as OrcLigavel[]).sort((a, b) => Number(b.cliente_id === o.cliente_id) - Number(a.cliente_id === o.cliente_id))
+      setOrcs(rows); setCarregando(false)
+    })()
+    return () => { vivo = false }
+  }, [obra.id])
+  async function ligar(confirmar: boolean) {
+    if (!sel || ligando) return
+    setLigando(true); setErro('')
+    const { data, error } = await supabase.rpc('fn_obra_ligar_orcamento', { p_obra_id: obra.id, p_orcamento_id: sel, p_confirmar: confirmar })
+    setLigando(false)
+    if (error) { setErro(erroAmigavel(error, 'Não deu para ligar a proposta a esta obra.')); return }
+    const res = data as { ok?: boolean; requer_confirmacao?: boolean; mensagem?: string | null } | null
+    if (res?.requer_confirmacao) { setConf(res.mensagem ?? 'Confirmar a ligação?'); return }
+    onLigado(orcs.find((x) => x.id === sel)?.numero ?? ''); onClose()
+  }
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 12px', overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 14, width: '100%', maxWidth: 520, padding: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Ligar a obra {obra.numero} a uma proposta</div>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', cursor: 'pointer', color: MUT }}><X size={18} aria-hidden /></button>
+        </div>
+        <div style={{ fontSize: 12.5, color: MUT, marginTop: 6, lineHeight: 1.5 }}>Escolha a proposta (orçamento aprovado ou convertido em pedido) que deu origem a esta obra. O valor previsto e o escopo serão puxados da proposta.</div>
+        {carregando ? (
+          <div style={{ padding: 20, textAlign: 'center', color: MUT, fontSize: 12.5 }}>Carregando propostas…</div>
+        ) : orcs.length === 0 ? (
+          <div style={{ marginTop: 12, fontSize: 12.5, color: MUT, lineHeight: 1.5, border: `0.5px dashed ${LINE}`, borderRadius: 10, padding: 14 }}>Nenhuma proposta aprovada ou convertida nesta empresa para ligar. Aprove um orçamento em <Link href="/dashboard/projetos/propostas" style={{ color: ESP, fontWeight: 600 }}>Propostas</Link>.</div>
+        ) : (
+          <label style={{ display: 'block', marginTop: 12 }}>
+            <span style={{ fontSize: 10.5, color: MUT, fontWeight: 600 }}>Proposta <AjudaCampo chave="projetos.obras.ligar_orcamento" /></span>
+            <select data-testid="ligar-orc-select" value={sel} onChange={(e) => setSel(e.target.value)} style={{ border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, color: ESP, background: '#fff', width: '100%', boxSizing: 'border-box', marginTop: 3 }}>
+              <option value="">— escolha a proposta —</option>
+              {orcs.map((x) => <option key={x.id} value={x.id}>{x.numero} · {x.cliente_nome || 'sem cliente'} · {fmtR(Number(x.total || 0))}{x.status === 'convertido' ? ' (virou pedido)' : ''}</option>)}
+            </select>
+          </label>
+        )}
+        {conf && <div style={{ background: '#FEF6E7', color: AMBAR, borderRadius: 8, padding: '8px 10px', fontSize: 12, marginTop: 10, lineHeight: 1.4 }}>{conf}</div>}
+        {erro && <div style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: '8px 10px', fontSize: 12, marginTop: 10 }}>{erro}</div>}
+        <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+          <button onClick={onClose} style={{ flex: 1, padding: '10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, cursor: 'pointer' }}>Voltar</button>
+          <button onClick={() => void ligar(conf != null)} disabled={ligando || !sel} data-testid="ligar-orc-confirmar" style={{ flex: 1, padding: '10px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: (ligando || !sel) ? 0.5 : 1 }}>{ligando ? 'Ligando…' : conf ? 'Confirmar ligação' : 'Ligar e puxar valor'}</button>
         </div>
       </div>
     </div>
