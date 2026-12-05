@@ -71,6 +71,18 @@ const INTAKE_CAMPOS: Record<string, IntakeCampo[]> = {
     { campo: 'duracao', rotulo: 'Duração', chave: 'pm.briefing.intake_duracao', placeholder: '15s, 30s, 1min…' },
     { campo: 'orientacao', rotulo: 'Orientação', chave: 'pm.briefing.intake_orientacao', opcoes: ['Vertical', 'Horizontal', 'Quadrado'] },
   ],
+  trafego: [
+    { campo: 'objetivo_ads', rotulo: 'Objetivo', chave: 'pm.briefing.intake_objetivo_ads', opcoes: ['Alcance', 'Engajamento', 'Conversão', 'Leads'] },
+    { campo: 'plataformas_ads', rotulo: 'Plataformas', chave: 'pm.briefing.intake_plataformas_ads', placeholder: 'Meta, Google, TikTok…' },
+  ],
+  campanha: [
+    { campo: 'periodo_campanha', rotulo: 'Período', chave: 'pm.briefing.intake_periodo_campanha', placeholder: 'ex.: 01/12 a 24/12' },
+    { campo: 'canais_campanha', rotulo: 'Canais', chave: 'pm.briefing.intake_canais_campanha', placeholder: 'social, e-mail, loja…' },
+  ],
+  site: [
+    { campo: 'paginas_site', rotulo: 'Número de páginas', chave: 'pm.briefing.intake_paginas_site', placeholder: 'ex.: 1 (landing), 5…' },
+    { campo: 'dominio_site', rotulo: 'Domínio', chave: 'pm.briefing.intake_dominio_site', placeholder: 'cliente.com.br' },
+  ],
 }
 function especificacoesTexto(tipo: string, intake: Record<string, string>): string {
   const campos = INTAKE_CAMPOS[tipo]
