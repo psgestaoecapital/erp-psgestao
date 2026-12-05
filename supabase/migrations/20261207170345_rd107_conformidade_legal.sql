@@ -265,6 +265,10 @@ exception when others then
 end;
 $$;
 
+-- função de gatilho: não é rota pública; ninguém a chama por RPC.
+revoke all on function public.fn_conformidade_gatilho_entrega() from public, anon;
+grant execute on function public.fn_conformidade_gatilho_entrega() to authenticated, service_role;
+
 drop trigger if exists trg_conformidade_entrega on public.erp_dev_entrega;
 create trigger trg_conformidade_entrega
   after insert on public.erp_dev_entrega
@@ -313,6 +317,10 @@ select
   c.id as radar_contexto_id
 from public.erp_contexto_projeto c
 where 'radar_legislativo' = any(c.tags)
+  -- só NORMA de verdade (RD-107 "só dado real"): linha do radar "[RADAR] ..." com link oficial.
+  -- Notas de trabalho com a tag (descoberta/pendência/próximo passo, sem link) NÃO viram norma.
+  and c.titulo ilike '[RADAR]%'
+  and nullif(c.refs->>'fonte_url','') is not null
   and c.prioridade in ('critica','alta','media')
   and not ('regra_inegociavel' = any(c.tags))
   and not exists (select 1 from public.erp_conformidade_legal x where x.radar_contexto_id = c.id);
