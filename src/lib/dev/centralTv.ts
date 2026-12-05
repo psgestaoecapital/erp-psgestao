@@ -59,8 +59,10 @@ export function tomCronometro(minutos: number | null, l: Limiares = LIMIARES_PAD
 const TZ = 'America/Sao_Paulo'
 export const relogio = (d: Date) =>
   d.toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-export const dataLonga = (d: Date) =>
-  d.toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
+export const dataLonga = (d: Date) => {
+  const s = d.toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
 export const horaMin = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }) : '—'
 export const diaHora = (iso: string | null | undefined) =>

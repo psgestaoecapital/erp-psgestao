@@ -115,10 +115,10 @@ export function FaixaMain({ dados, janela, onJanela, agora }: Props) {
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', color: COR.suave }}>
             <span>{fmt(dados.janela_ini)}</span>
-            <span>
-              {numero(dados.main.publicacoes.length)} publicações · {numero(quedas)} quedas · {numero(dados.main.vermelhos.length)} rodadas vermelhas
-            </span>
             <span>agora</span>
+          </div>
+          <div data-testid="tv-faixa-resumo" style={{ fontSize: 'var(--ps-fs-sm)', color: COR.texto, marginTop: 'var(--ps-space-1)', textAlign: 'center' }}>
+            <b>{numero(dados.main.publicacoes.length)}</b> publicações · <b>{numero(quedas)}</b> quedas · <b>{numero(dados.main.vermelhos.length)}</b> rodadas vermelhas
           </div>
           {sel ? (
             <div data-testid="tv-spec-selecionada" style={{ marginTop: 'var(--ps-space-2)', fontSize: 'var(--ps-fs-sm)', color: COR.texto, borderLeft: `3px solid ${COR.vermelho}`, paddingLeft: 'var(--ps-space-2)' }}>

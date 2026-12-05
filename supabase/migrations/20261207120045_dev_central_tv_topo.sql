@@ -19,7 +19,8 @@
 --   erp_agente_mensagem ........ pedidos de OK de sócio/CEO abertos (mesmo critério de fn_pr_bandeja_listar.nucleo)
 --   erp_documento_vertical ..... documento mestre vigente em rascunho (= para aprovar)
 --   v_chamado_code_responsavel . chamados abertos por carteira (mesma base de fn_infra_chamados_por_code)
---   sugestoes / sugestao_mensagem  chamado novo / respondido (feed)
+--   sugestoes / sugestao_mensagem  chamado novo / respondido (feed; sem chamado interno e sem empresa DEMO — os chamados
+--                                que a aceitação cria na DEMO não poluem o feed)
 --   erp_code_execucao_log ...... Code parou (> 2 h sem execução) / voltou; robô travou
 
 CREATE OR REPLACE FUNCTION public.fn_dev_tv_topo(p_janela text DEFAULT '24h')
@@ -155,13 +156,15 @@ BEGIN
     UNION ALL
     SELECT 'chamado_novo', s.created_at, 'Chamado #' || s.numero || ' aberto', left(s.titulo, 110),
            s.prioridade = 'critica', 'chamados'
-    FROM sugestoes s WHERE s.created_at > v_agora - interval '24 hours' AND NOT coalesce(s.interno, false)
+    FROM sugestoes s LEFT JOIN companies co ON co.id = s.company_id
+    WHERE s.created_at > v_agora - interval '24 hours' AND NOT coalesce(s.interno, false) AND NOT coalesce(co.is_demo, false)
     UNION ALL
     SELECT 'chamado_respondido', x.criado_em, 'Chamado #' || x.numero || ' respondido pela PS', left(x.titulo, 110), false, 'chamados'
     FROM (SELECT DISTINCT ON (m.sugestao_id) m.criado_em, s.numero, s.titulo FROM sugestao_mensagem m
           JOIN sugestoes s ON s.id = m.sugestao_id
+          LEFT JOIN companies co ON co.id = s.company_id
           WHERE m.criado_em > v_agora - interval '24 hours' AND m.papel = 'ps' AND NOT coalesce(m.nota_interna, false)
-            AND NOT coalesce(s.interno, false)
+            AND NOT coalesce(s.interno, false) AND NOT coalesce(co.is_demo, false)
           ORDER BY m.sugestao_id, m.criado_em DESC) x
     UNION ALL
     SELECT 'radar', c.criado_em, 'Radar legislativo · ' || c.prioridade, left(regexp_replace(c.titulo, '^\[RADAR\]\s*', ''), 130),

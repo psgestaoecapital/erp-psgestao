@@ -47,7 +47,7 @@ export function Mostrador({ titulo, ajuda, valor, unidade, fracao, tom, rodape, 
         <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: COR.suave, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{titulo}</span>
         <AjudaCampo chave={ajuda} rota="/dashboard/dev" alinhar="fim" />
       </div>
-      <svg viewBox="0 0 200 112" role="img" aria-label={`${titulo}: ${valor}${unidade ? ' ' + unidade : ''}`} style={{ width: '100%', maxWidth: 260 }}>
+      <svg viewBox="0 0 200 124" role="img" aria-label={`${titulo}: ${valor}${unidade ? ' ' + unidade : ''}`} style={{ width: '100%', maxWidth: 260 }}>
         <path d={arco} fill="none" stroke={COR.borda} strokeWidth={16} strokeLinecap="round" />
         <path
           d={arco}
@@ -58,11 +58,11 @@ export function Mostrador({ titulo, ajuda, valor, unidade, fracao, tom, rodape, 
           strokeDasharray={`${COMPRIMENTO * f} ${COMPRIMENTO}`}
           style={{ transition: 'stroke-dasharray 600ms ease' }}
         />
-        <text x={CX} y={CY - 14} textAnchor="middle" style={{ fill: COR.texto, fontSize: 38, fontWeight: 800, fontFamily: 'var(--ps-font-title), system-ui, sans-serif' }}>
+        <text x={CX} y={CY - 6} textAnchor="middle" style={{ fill: COR.texto, fontSize: 38, fontWeight: 800, fontFamily: 'var(--ps-font-title), system-ui, sans-serif' }}>
           {valor}
         </text>
         {unidade ? (
-          <text x={CX} y={CY + 8} textAnchor="middle" style={{ fill: COR.suave, fontSize: 13, fontWeight: 600 }}>
+          <text x={CX} y={CY + 22} textAnchor="middle" style={{ fill: COR.suave, fontSize: 13, fontWeight: 600 }}>
             {unidade}
           </text>
         ) : null}

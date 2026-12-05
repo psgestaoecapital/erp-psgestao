@@ -52,7 +52,7 @@ export function TopoAoVivo({ agora, ultima, limiares, atualizadoEm, erroAtualiza
           <div data-testid="tv-relogio" style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'clamp(40px, 5vw, 72px)', fontWeight: 800, color: COR.estrutura, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
             {relogio(agora)}
           </div>
-          <div style={{ fontSize: 'var(--ps-fs-base)', color: COR.suave, marginTop: 'var(--ps-space-2)', textTransform: 'capitalize' }}>{dataLonga(agora)}</div>
+          <div style={{ fontSize: 'var(--ps-fs-base)', color: COR.suave, marginTop: 'var(--ps-space-2)' }}>{dataLonga(agora)}</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--ps-space-2)' }}>
           <span
