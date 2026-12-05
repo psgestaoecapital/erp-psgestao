@@ -1,6 +1,6 @@
 'use client'
 // Central de Desenvolvimento em MODO TV (CEO 05/12) — aba "Ao vivo" de /dashboard/dev: o painel que fica aberto o dia
-// todo numa tela. SÓ dado real do banco (fn_dev_tv_topo, migration 20261207120045), nada estimado.
+// todo numa tela. SÓ dado real do banco (fn_dev_tv_topo, migration 20261207113045), nada estimado.
 // Atualiza sozinho a cada 30 s sem recarregar a página; o relógio e o cronômetro andam a cada segundo.
 // Acesso: equipe PS (fn_dev_painel_pode_ver) — a própria função recusa quem não é.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -46,7 +46,9 @@ export function useTopoTv() {
   const [atualizadoEm, setAtualizadoEm] = useState<Date | null>(null)
   const [falhouUltima, setFalhouUltima] = useState(false)
   const janelaRef = useRef(janela)
-  janelaRef.current = janela
+  useEffect(() => {
+    janelaRef.current = janela
+  }, [janela])
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc('fn_dev_tv_topo', { p_janela: janelaRef.current })
@@ -63,7 +65,8 @@ export function useTopoTv() {
   }, [])
 
   useEffect(() => {
-    void carregar()
+    const t = setTimeout(() => void carregar(), 0)
+    return () => clearTimeout(t)
   }, [carregar, janela])
 
   useEffect(() => {
@@ -151,10 +154,8 @@ export function MostradoresTv({ dados, agora }: { dados: Topo; agora: Date }) {
 export default function CentralAoVivo() {
   const agora = useAgora()
   const tv = useTopoTv()
-  const [limiares, setLimiares] = useState<Limiares>(() => lerLimiares(null))
-  useEffect(() => {
-    setLimiares(lerLimiares(window.location.search))
-  }, [])
+  // limiares do cronômetro por parâmetro na URL (?verde=15&amarelo=45)
+  const [limiares] = useState<Limiares>(() => lerLimiares(typeof window === 'undefined' ? null : window.location.search))
 
   if (tv.negado) {
     return (

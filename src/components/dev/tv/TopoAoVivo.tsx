@@ -1,10 +1,9 @@
 'use client'
 // Central ao vivo (modo TV) — cabeçalho: relógio com segundos, data, selo "ao vivo" e o cronômetro
 // "última PR publicada" (verde ≤ 15 min · amarelo 15–45 · vermelho > 45; limiares por parâmetro). Zera com destaque
-// quando entra publicação nova (o número da PR muda).
-import { useEffect, useRef, useState } from 'react'
+// quando entra publicação nova.
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { COR, corTom, cronometro, dataLonga, relogio, tomCronometro, type Limiares, type Topo } from '@/lib/dev/centralTv'
+import { COR, DESTAQUE_S, corTom, cronometro, dataLonga, relogio, tomCronometro, type Limiares, type Topo } from '@/lib/dev/centralTv'
 
 type Props = {
   agora: Date
@@ -15,21 +14,11 @@ type Props = {
 }
 
 export function TopoAoVivo({ agora, ultima, limiares, atualizadoEm, erroAtualizar }: Props) {
-  const [destaque, setDestaque] = useState(false)
-  const anterior = useRef<number | null>(null)
-  useEffect(() => {
-    const pr = ultima?.pr ?? null
-    if (anterior.current != null && pr != null && pr !== anterior.current) {
-      setDestaque(true)
-      const t = setTimeout(() => setDestaque(false), 8000)
-      anterior.current = pr
-      return () => clearTimeout(t)
-    }
-    anterior.current = pr
-  }, [ultima?.pr])
-
   const seg = ultima ? (agora.getTime() - new Date(ultima.em).getTime()) / 1000 : null
   const tom = tomCronometro(seg == null ? null : seg / 60, limiares)
+  // "zera com destaque": publicação com menos de DESTAQUE_S segundos pisca (a carga é a cada 30 s, então toda
+  // publicação nova chega dentro desta janela) — derivado do dado, sem estado
+  const destaque = seg != null && seg >= 0 && seg < DESTAQUE_S
   const desdeAtualizar = atualizadoEm ? Math.max(0, Math.round((agora.getTime() - atualizadoEm.getTime()) / 1000)) : null
 
   return (

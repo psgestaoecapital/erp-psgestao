@@ -1,5 +1,5 @@
 // Central de Desenvolvimento em MODO TV (CEO 05/12) — regras puras do painel de parede (sem React, sem rede).
-// Os dados vêm de fn_dev_tv_topo (migration 20261207120045). Aqui só formatação, limiares e cores por TOKEN
+// Os dados vêm de fn_dev_tv_topo (migration 20261207113045). Aqui só formatação, limiares e cores por TOKEN
 // (var(--ps-*) publicadas pelo ThemeApplier a partir de fn_ui_padrao_vigente) — nunca hex solto.
 
 export type Janela = '24h' | '7d' | '30d'
@@ -13,6 +13,8 @@ export const JANELAS: { id: Janela; rotulo: string }[] = [
 export const ATUALIZA_MS = 30_000
 /** Code sem execução por mais que isto = parado (mesma regra do feed no banco) */
 export const PARADO_H = 2
+/** publicação mais nova que isto zera o cronômetro com destaque (> 30 s da carga automática) */
+export const DESTAQUE_S = 75
 /** evento crítico mais novo que isto faz o mostrador ligado piscar */
 export const PISCA_MIN = 30
 

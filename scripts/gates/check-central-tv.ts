@@ -33,7 +33,7 @@ ok(/setInterval\([\s\S]{0,200}ATUALIZA_MS/.test(central) && !/location\.reload/.
 ok(!/\.(insert|update|upsert|delete)\(/.test(central), 'a aba não grava nada')
 
 // (3) função de leitura
-const mig = readFileSync('supabase/migrations/20261207120045_dev_central_tv_topo.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261207113045_dev_central_tv_topo.sql', 'utf8')
 const corpo = mig.split('$$')[1] ?? ''
 ok(/IF NOT public\.fn_dev_painel_pode_ver\(\) THEN\s+RAISE EXCEPTION/.test(corpo), 'fn_dev_tv_topo guardada por fn_dev_painel_pode_ver')
 ok(/SECURITY DEFINER/.test(mig) && /REVOKE ALL ON FUNCTION public\.fn_dev_tv_topo\(text\) FROM PUBLIC, anon;/.test(mig), 'SECURITY DEFINER com REVOKE de PUBLIC/anon')
