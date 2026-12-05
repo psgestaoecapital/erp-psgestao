@@ -31,24 +31,28 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 
 // Selo de status: fg = token, fundo = tinta suave rgba (nunca hex solto).
 const STATUS: Record<string, { l: string; fg: string; bg: string }> = {
-  prevista: { l: 'Prevista', fg: TEXTM, bg: 'rgba(107,93,80,0.12)' },
-  a_pagar: { l: 'A pagar', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  paga: { l: 'Paga', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  prevista: { l: 'Prevista', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' },
+  a_pagar: { l: 'A pagar', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  paga: { l: 'Paga', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  cancelada: { l: 'Cancelada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
-const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'rgba(107,93,80,0.12)' }
+const stCfg = (v: string) => STATUS[v] ?? { l: v, fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 12%, transparent)' }
 const compL = (d: string | null) => { if (!d) return '—'; const [y, m] = d.slice(0, 7).split('-'); return `${m}/${y}` }
 // competência <input type=month> usa 'YYYY-MM'; o banco guarda uma date (1º dia do mês)
 const toMonth = (d: string | null) => (d ? d.slice(0, 7) : '')
 const fromMonth = (m: string) => (m ? `${m}-01` : null)
 
-type Comissao = { id: string; job_id: string | null; vendedor_id: string | null; base_valor: number | null; percentual: number | null; valor_comissao: number | null; competencia: string | null; status: string; lancamento_id: string | null }
+type Comissao = { id: string; job_id: string | null; vendedor_id: string | null; base_valor: number | null; percentual: number | null; valor_comissao: number | null; competencia: string | null; status: string; lancamento_id: string | null; papel: string | null; tipo: string | null; base_tipo: string | null }
 type JobOpt = { id: string; titulo: string }
 type Pessoa = { id: string; nome: string }
-type FormState = { id: string | null; vendedor_id: string; job_id: string; base_valor: string; percentual: string; competencia: string }
+type FormState = { id: string | null; vendedor_id: string; job_id: string; base_valor: string; percentual: string; competencia: string; papel: string; tipo: string; base_tipo: string }
 type Confirmacao = { titulo: string; corpo: string; rotulo: string; destrutiva?: boolean; onConfirm: () => void | Promise<void> }
 
-const FORM_VAZIO: FormState = { id: null, vendedor_id: '', job_id: '', base_valor: '', percentual: '', competencia: '' }
+// Classificação da comissão (req 14fdb9ae/37ecb681): por papel, recorrente × única, base contrato ou fee.
+const TIPO_L: Record<string, string> = { recorrente: 'Recorrente', unica: 'Única' }
+const BASE_L: Record<string, string> = { contrato: 'Contrato', fee: 'Fee' }
+
+const FORM_VAZIO: FormState = { id: null, vendedor_id: '', job_id: '', base_valor: '', percentual: '', competencia: '', papel: '', tipo: '', base_tipo: '' }
 
 export default function ComissaoPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -139,7 +143,7 @@ export default function ComissaoPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO, competencia: toMonth(new Date().toISOString()) }) }
   function abrirEditar(c: Comissao) {
-    setForm({ id: c.id, vendedor_id: c.vendedor_id ?? '', job_id: c.job_id ?? '', base_valor: numeroParaMoeda(c.base_valor), percentual: String(c.percentual ?? ''), competencia: toMonth(c.competencia) })
+    setForm({ id: c.id, vendedor_id: c.vendedor_id ?? '', job_id: c.job_id ?? '', base_valor: numeroParaMoeda(c.base_valor), percentual: String(c.percentual ?? ''), competencia: toMonth(c.competencia), papel: c.papel ?? '', tipo: c.tipo ?? '', base_tipo: c.base_tipo ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
@@ -151,6 +155,7 @@ export default function ComissaoPage() {
     const args = {
       p_vendedor_id: form.vendedor_id, p_base_valor: base, p_percentual: pct,
       p_competencia: fromMonth(form.competencia), p_job_id: form.job_id || null,
+      p_papel: form.papel.trim() || null, p_tipo: form.tipo || null, p_base_tipo: form.base_tipo || null,
     }
     const { data, error } = form.id
       ? await supabase.rpc('fn_agency_comissao_editar', { p_id: form.id, ...args })
@@ -210,7 +215,14 @@ export default function ComissaoPage() {
                     <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`comissao-${c.id}`}>
                       <Td>{compL(c.competencia)}</Td>
                       <Td>{jobTit(c.job_id)}</Td>
-                      <Td>{vendNome(c.vendedor_id)}</Td>
+                      <Td>
+                        {vendNome(c.vendedor_id)}
+                        {(c.papel || c.tipo || c.base_tipo) && (
+                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+                            {[c.papel, c.tipo ? TIPO_L[c.tipo] ?? c.tipo : null, c.base_tipo ? `base ${BASE_L[c.base_tipo] ?? c.base_tipo}` : null].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </Td>
                       <Td>{brl(Number(c.base_valor ?? 0))}</Td>
                       <Td>{Number(c.percentual ?? 0)}%</Td>
                       <Td style={{ fontWeight: 700 }}>{brl(Number(c.valor_comissao ?? 0))}</Td>
@@ -251,6 +263,25 @@ export default function ComissaoPage() {
                 {jobs.map((j) => <option key={j.id} value={j.id}>{j.titulo}</option>)}
               </select>
             </Campo>
+            <Campo label="Papel (opcional)" ajuda="pm.comissao.campo_papel">
+              <input type="text" value={form.papel} onChange={(e) => setForm({ ...form, papel: e.target.value })} placeholder="Ex.: novos negócios, atendimento…" style={inp} data-testid="comissao-f-papel" maxLength={60} />
+            </Campo>
+            <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+              <Campo label="Tipo" ajuda="pm.comissao.campo_tipo" flex>
+                <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} style={inp} data-testid="comissao-f-tipo">
+                  <option value="">— Não classificado —</option>
+                  <option value="unica">Única (paga uma vez)</option>
+                  <option value="recorrente">Recorrente (repete)</option>
+                </select>
+              </Campo>
+              <Campo label="Base de cálculo" ajuda="pm.comissao.campo_base_tipo" flex>
+                <select value={form.base_tipo} onChange={(e) => setForm({ ...form, base_tipo: e.target.value })} style={inp} data-testid="comissao-f-base-tipo">
+                  <option value="">— Não informada —</option>
+                  <option value="contrato">Contrato</option>
+                  <option value="fee">Fee</option>
+                </select>
+              </Campo>
+            </div>
             <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <Campo label="Base (R$)" ajuda="pm.comissao.campo_base" flex>
                 <CampoMoeda value={form.base_valor} onChange={(v) => setForm({ ...form, base_valor: v })} placeholder="R$ 0,00" style={inp} testId="comissao-f-base" />
@@ -316,12 +347,12 @@ function Campo({ label, ajuda, children, flex }: { label: string; ajuda: string;
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{children}{chave && <AjudaCampo chave={chave} rota={ROTA} />}</th> }
 function Td({ children, style }: { children?: ReactNode; style?: CSSProperties }) { return <td style={{ padding: '8px 12px', color: TEXTO, ...style }}>{children}</td> }
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
-const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnGhost: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
 const btnDel: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, background: SUPERF, borderRadius: 'var(--ps-raio-botao)', padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 600, minHeight: 36 }
-const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'white', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnDelSolido: CSSProperties = { ...botaoBase, border: 'none', background: VERMELHO, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
-const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
-const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 460, maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESTRUT, color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm)', zIndex: 80 }
+const modalWrap: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4)', zIndex: 70 }
+const modalBox: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)', width: '100%', maxWidth: 'var(--ps-formulario-max)', maxHeight: '90vh', overflowY: 'auto', boxShadow: 'var(--ps-sombra)' }

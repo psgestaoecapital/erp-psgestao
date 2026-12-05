@@ -45,7 +45,7 @@ export default function HubRotaGuard({ children }: { children: React.ReactNode }
 
   if (estado === 'checando') {
     return (
-      <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#FAF7F2' }}>
+      <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'var(--ps-fundo, #FFFFFF)' }}>
         <div style={{ textAlign: 'center' }} aria-live="polite" aria-busy="true">
           <div
             style={{ width: 28, height: 28, margin: '0 auto 12px', borderRadius: '50%', border: '3px solid rgba(200,148,26,0.25)', borderTopColor: '#C8941A', animation: 'hubguard-spin 0.8s linear infinite' }}
@@ -59,7 +59,7 @@ export default function HubRotaGuard({ children }: { children: React.ReactNode }
 
   if (estado === 'bloqueado') {
     return (
-      <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: '#FAF7F2' }}>
+      <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'var(--ps-fundo, #FFFFFF)' }}>
         <div style={{ textAlign: 'center', maxWidth: 460 }}>
           <p style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, color: '#3D2314', margin: '0 0 8px' }}>
             Esta tela não faz parte do Hub para o tipo da sua empresa

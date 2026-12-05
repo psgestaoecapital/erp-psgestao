@@ -30,9 +30,9 @@ const mesAtual = () => {
 const nfmt = (v: number | null) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }))
 
 const SELO: Record<Linha['status'], { txt: string; bg: string; fg: string }> = {
-  ok: { txt: 'No prazo', bg: 'rgba(31,90,31,0.12)', fg: VERDE },
-  atencao: { txt: 'No limite', bg: 'rgba(200,148,26,0.14)', fg: AMBAR },
-  estourado: { txt: 'Ultrapassou', bg: 'rgba(179,38,30,0.12)', fg: VERMELHO },
+  ok: { txt: 'No prazo', bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)', fg: VERDE },
+  atencao: { txt: 'No limite', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', fg: AMBAR },
+  estourado: { txt: 'Ultrapassou', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', fg: VERMELHO },
 }
 
 export default function ContratadoRealizadoPage() {
@@ -47,7 +47,7 @@ export default function ContratadoRealizadoPage() {
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_contratado_realizado', { p_mes: `${mes}-01`, p_cliente_id: null })
+    const { data, error } = await supabase.rpc('fn_pm_contratado_realizado', { p_company_id: empresa, p_mes: `${mes}-01`, p_cliente_id: null })
     if (error) { setErro('Não foi possível carregar o acompanhamento agora.'); setLinhas([]); setLoading(false); return }
     setLinhas((data ?? []) as Linha[])
     setLoading(false)
@@ -118,7 +118,7 @@ export default function ContratadoRealizadoPage() {
           titulo="Nenhum item contratado neste mês"
           descricao="Cadastre os itens do contrato de cada cliente para acompanhar aqui o contratado × realizado."
           acao={(
-            <Link href="/dashboard/pm/contratos" style={{ padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'white', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
+            <Link href="/dashboard/pm/contratos" style={{ padding: '10px 20px', borderRadius: 'var(--ps-raio-botao)', background: 'var(--ps-destaque)', color: 'var(--ps-superficie)', fontWeight: 600, fontSize: 'var(--ps-fs-sm)', textDecoration: 'none' }}>
               Cadastrar itens do contrato em P&amp;M › Contratos
             </Link>
           )}

@@ -281,7 +281,7 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
     ? `${fmtD(biFonte.periodo_inicio)} – ${fmtD(biFonte.periodo_fim ?? biFonte.data_ate ?? null)}`
     : 'período do fechamento'
   // D1 · rótulo de período das zonas de ANÁLISE (seguem o filtro) e do FECHAMENTO (janela do provedor).
-  const badgeFiltro = `📅 ${fmtD(dataIni)} → ${fmtD(dataFim)} · filtro`
+  const badgeFiltro = `${fmtD(dataIni)} → ${fmtD(dataFim)} · filtro`
   const pctExtras = totais && totais.horas_trabalhadas > 0 ? (totais.horas_extras / totais.horas_trabalhadas) * 100 : 0
   const pctExtrasPrev = biPrev?.totais && biPrev.totais.horas_trabalhadas > 0 ? (biPrev.totais.horas_extras / biPrev.totais.horas_trabalhadas) * 100 : null
 
@@ -378,8 +378,8 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
       <section style={{ background: ESP, borderRadius: 14, padding: '18px 20px', color: BG }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.5, color: GOLD, fontWeight: 700 }}>🎛️ Sala de Comando · Gente</div>
-            <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 24, fontWeight: 400, margin: '3px 0 0', color: '#FFF' }}>Indicadores de pessoas</h2>
+            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.5, color: GOLD, fontWeight: 700 }}>Sala de Comando · Gente</div>
+            <h2 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 24, fontWeight: 400, margin: '3px 0 0', color: '#FFF' }}>Indicadores de pessoas</h2>
             <div style={{ fontSize: 12, color: 'rgba(250,247,242,0.7)', marginTop: 3 }}>
               {fmtD(dataIni)} → {fmtD(dataFim)} · {setoresPermitidos ? `escopo: ${setoresPermitidos.length} setor(es)` : 'todos os setores'} · 🔒 agregado (LGPD, sem nomes)
             </div>
@@ -414,8 +414,8 @@ export default function PainelGente({ companyId, dataIni, dataFim, setoresPermit
             <option value="">Todos os setores ({departamentos.length})</option>
             {departamentos.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
-          {depto && <button onClick={() => setDepto('')} style={{ ...inp, cursor: 'pointer', background: CREAM, fontWeight: 600 }}>✕ limpar</button>}
-          <button onClick={exportarCSV} disabled={semDados} style={{ ...inp, cursor: semDados ? 'not-allowed' : 'pointer', background: semDados ? '#7a6a5c' : GOLD, color: '#fff', fontWeight: 700, opacity: semDados ? 0.5 : 1 }}>⬇ Exportar CSV</button>
+          {depto && <button onClick={() => setDepto('')} style={{ ...inp, cursor: 'pointer', background: CREAM, fontWeight: 600 }}>limpar</button>}
+          <button onClick={exportarCSV} disabled={semDados} style={{ ...inp, cursor: semDados ? 'not-allowed' : 'pointer', background: semDados ? '#7a6a5c' : GOLD, color: '#fff', fontWeight: 700, opacity: semDados ? 0.5 : 1 }}>Exportar CSV</button>
         </div>
       </section>
 

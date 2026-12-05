@@ -31,13 +31,45 @@ const compLabel = (c: string) => { const [y, m] = c.split('-'); return new Date(
 type Contrato = { id: string; cliente_id: string | null; fee_mensal: number | null; dia_vencimento: number | null }
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
 type Lanc = { id: string; contrato_id: string; cliente_id: string | null; competencia: string; valor: number; status: string; observacao: string | null; lancado_em: string | null; enviado_em: string | null; pago_em: string | null; estornado_em: string | null; motivo_estorno: string | null }
+// Cobrança POR ETAPA (tela 16, req 9eaa98cd): a entrega/etapa do job gera o título a RECEBER na GE por evento.
+// Backend aditivo (agency_cobranca_etapa + fn_agency_cobranca_etapa_gerar/listar/estornar). A P&M não grava
+// financeiro direto: emite o evento e a GE cria o título (fronteira financeira CEO/Eng. Chefe).
+// Queima do fee no período (PM-D, tela 124): leitura da fonte única fn_pm_fee_queima (mesmo motor do
+// Portal do cliente). Por contrato recorrente: contratado × entregues no período, % e situação da cota.
+// É o sinal do EXCEDENTE a cobrar além da mensalidade — a tela só mostra, não lança nada aqui.
+type QueimaFee = { fee_id: string; contratado: number; criados: number; n_estouro: number; pct: number | null; situacao: string }
+type JobOpt = { id: string; numero: string | null; titulo: string | null }
+type EtapaOpt = { id: string; job_id: string; nome: string | null }
+type EtapaCob = { id: string; job_id: string; job_etapa_id: string; descricao: string | null; valor: number; vencimento: string; status: string; ge_estado: string; etapa_nome: string | null; job_numero: string | null; job_titulo: string | null; cliente_nome: string | null; motivo_estorno: string | null }
+// Estado da emissão na GE (informativo, por tokens — nunca hex solto)
+const GE_ESTADO: Record<string, { rot: string; fg: string }> = {
+  emitido: { rot: 'Título na GE', fg: VERDE },
+  sem_modulo_ge: { rot: 'GE não ativada', fg: AMARELO },
+  pendente: { rot: '—', fg: TEXTM },
+}
+// Mensagens de POR QUE a emissão não salvou (regra do CEO 01/12 + RD-95 'f'): nunca erro cru do banco.
+const MSG_ETAPA: Record<string, string> = {
+  valor_invalido: 'O valor da etapa precisa ser maior que zero.',
+  vencimento_obrigatorio: 'Informe o vencimento da cobrança.',
+  etapa_invalida: 'Etapa não encontrada para esta empresa.',
+  job_invalido: 'Job não encontrado para esta empresa.',
+  cliente_sem_vinculo_ge: 'O cliente do job não está vinculado à Gestão Empresarial — vincule o cliente em P&M · Contratos para a GE emitir o título.',
+}
 
 // Selo de etapa por semáforo FIXO (fg = token; fundo = tinta suave rgba). Lançada = dourado (marca), demais = semáforo.
 const ST: Record<string, { rot: string; fg: string; bg: string }> = {
-  lancada: { rot: 'Lançada', fg: DESTAQUE, bg: 'rgba(200,148,26,0.14)' },
-  enviada: { rot: 'Enviada', fg: AMARELO, bg: 'rgba(200,148,26,0.12)' },
-  paga: { rot: 'Paga', fg: VERDE, bg: 'rgba(31,90,31,0.12)' },
-  estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'rgba(179,38,30,0.12)' },
+  lancada: { rot: 'Lançada', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  enviada: { rot: 'Enviada', fg: AMARELO, bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
+  paga: { rot: 'Paga', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
+}
+
+// Situação da cota do fee no período (fn_pm_fee_queima). Excedente = destaque da marca (é o que vira cobrança extra).
+const SIT_QUEIMA: Record<string, { rot: string; fg: string; bg: string }> = {
+  estouro: { rot: 'Excedente a cobrar', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  completo: { rot: 'Cota cheia', fg: AMARELO, bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
+  em_curso: { rot: 'Em curso', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  sem_limite: { rot: 'Sem limite', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
 }
 
 export default function CobrancaPage() {
@@ -49,8 +81,16 @@ export default function CobrancaPage() {
   // MRR canônico (Z1 "um só MRR", CEO 28/11): a MESMA fonte única do BI e de Fees (fn_pm_mrr_canonico) —
   // contratos ativos+recorrentes, com o valor do contrato da GE quando houver (antes esta tela somava só fee_mensal).
   const [mrrCanonico, setMrrCanonico] = useState(0)
+  // Queima do fee no período (fn_pm_fee_queima). Lista vazia quando a RPC ainda não existe (deploy pendente).
+  const [queima, setQueima] = useState<QueimaFee[]>([])
   // Estorno por modal (RD-106: sem window.prompt). Guarda o lançamento alvo e o motivo digitado.
   const [estornoAlvo, setEstornoAlvo] = useState<Lanc | null>(null); const [motivoEstorno, setMotivoEstorno] = useState('')
+  // Cobrança por etapa (tela 16): picker job → etapa, valor, vencimento, descrição; lista e estorno próprios.
+  const [jobs, setJobs] = useState<JobOpt[]>([]); const [etapas, setEtapas] = useState<EtapaOpt[]>([]); const [etapaCobs, setEtapaCobs] = useState<EtapaCob[]>([])
+  const [etapaJob, setEtapaJob] = useState(''); const [etapaSel, setEtapaSel] = useState('')
+  const [etapaValor, setEtapaValor] = useState(''); const [etapaVenc, setEtapaVenc] = useState(''); const [etapaDesc, setEtapaDesc] = useState('')
+  const [etapaErro, setEtapaErro] = useState<string | null>(null)
+  const [estornoEtapa, setEstornoEtapa] = useState<EtapaCob | null>(null); const [motivoEtapa, setMotivoEtapa] = useState('')
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -59,10 +99,11 @@ export default function CobrancaPage() {
     // empresa" estourava o limite padrão de 1000 linhas do PostgREST em empresas com muitos clientes (p.ex. 1370),
     // e os contratos/lançamentos cujo cliente ficava fora da página resolviam o nome como "—". Buscando só os ids
     // usados, o nome real sempre aparece (e o conjunto é pequeno). RD-45: RLS por empresa segue valendo.
-    const [c, lc, mr] = await Promise.all([
+    const [c, lc, mr, qf] = await Promise.all([
       supabase.from('agency_contratos').select('id, cliente_id, fee_mensal, dia_vencimento').eq('company_id', empresa).eq('tipo', 'recorrente').eq('status', 'ativo'),
       supabase.rpc('fn_agency_cobranca_listar', { p_company_id: empresa }),
       supabase.rpc('fn_pm_mrr_canonico', { p_company_ids: [empresa] }),
+      supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa }),
     ])
     const contratosData = (c.data ?? []) as Contrato[]
     // Fonte única quando a RPC existe; se ainda não (deploy da migration pendente), cai no somatório local de
@@ -78,6 +119,18 @@ export default function CobrancaPage() {
       clientesData = (cl ?? []) as Cli[]
     }
     setContratos(contratosData); setClientes(clientesData); setLancs(lancsData)
+    const qr = (qf.data ?? {}) as { ok?: boolean; fees?: QueimaFee[] }
+    setQueima(!qf.error && qr.ok ? (qr.fees ?? []) : [])
+    // Cobrança por etapa: jobs + etapas da empresa para o seletor, e a lista já emitida. A RPC listar só existe
+    // após o deploy da migration (agency_cobranca_etapa); enquanto não entra, cai em lista vazia, sem erro na tela.
+    const [jb, et, ec] = await Promise.all([
+      supabase.from('agency_jobs').select('id, numero, titulo').eq('company_id', empresa).is('excluido_em', null).order('numero'),
+      supabase.from('agency_job_etapa').select('id, job_id, nome').eq('company_id', empresa).order('ordem'),
+      supabase.rpc('fn_agency_cobranca_etapa_listar', { p_company_id: empresa }),
+    ])
+    setJobs((jb.data ?? []) as JobOpt[]); setEtapas((et.data ?? []) as EtapaOpt[])
+    const ecr = (ec.data ?? {}) as { ok?: boolean; itens?: EtapaCob[] }
+    setEtapaCobs(!ec.error && ecr.ok ? (ecr.itens ?? []) : [])
     setLoading(false)
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
@@ -113,6 +166,34 @@ export default function CobrancaPage() {
     setEstornoAlvo(null); setMotivoEstorno('')
     await chamar('fn_agency_cobranca_estornar', { p_id: alvo.id, p_motivo: motivo || null }, 'Cobrança estornada.', `es-${alvo.id}`)
   }
+
+  // Emitir a cobrança da etapa: valida na tela (diz POR QUE), chama a RPC e a GE cria o título a receber.
+  const emitirEtapa = async () => {
+    setEtapaErro(null)
+    if (!etapaSel) { setEtapaErro('Selecione a etapa do job que quer cobrar.'); return }
+    const v = Number((etapaValor || '').replace(/\./g, '').replace(',', '.'))
+    if (!(v > 0)) { setEtapaErro('Informe um valor maior que zero.'); return }
+    if (!etapaVenc) { setEtapaErro('Informe o vencimento da cobrança.'); return }
+    setBusy('etapa-gerar')
+    const { data, error } = await supabase.rpc('fn_agency_cobranca_etapa_gerar', { p_company_id: empresa, p_job_etapa_id: etapaSel, p_valor: v, p_vencimento: etapaVenc, p_descricao: etapaDesc.trim() || null })
+    setBusy(null)
+    const r = (data ?? {}) as { ok?: boolean; erro?: string; ge?: string }
+    if (error || !r.ok) { setEtapaErro(r.erro ? (MSG_ETAPA[r.erro] ?? codigoAmigavel(r.erro, 'Não foi possível emitir a cobrança da etapa.')) : erroAmigavel(error, 'Não foi possível emitir a cobrança da etapa.')); return }
+    setToast(r.ge === 'emitido' ? 'Cobrança emitida — título a receber criado na Gestão Empresarial.'
+      : r.ge === 'sem_modulo_ge' ? 'Cobrança registrada na P&M. Ative a Gestão Empresarial para gerar o título.'
+      : 'Cobrança da etapa emitida.')
+    setEtapaSel(''); setEtapaValor(''); setEtapaVenc(''); setEtapaDesc('')
+    await carregar()
+  }
+  const confirmarEstornoEtapa = async () => {
+    if (!estornoEtapa) return
+    const alvo = estornoEtapa; const motivo = motivoEtapa.trim()
+    setEstornoEtapa(null); setMotivoEtapa('')
+    await chamar('fn_agency_cobranca_etapa_estornar', { p_id: alvo.id, p_motivo: motivo || null }, 'Cobrança da etapa estornada.', `ese-${alvo.id}`)
+  }
+  const jobsComEtapa = useMemo(() => jobs.filter((j) => etapas.some((e) => e.job_id === j.id)), [jobs, etapas])
+  const etapasDoJob = useMemo(() => etapas.filter((e) => e.job_id === etapaJob), [etapas, etapaJob])
+  const jobLabel = (j: JobOpt) => `${j.numero ? `${j.numero} · ` : ''}${j.titulo ?? 'Job'}`
 
   const mrr = mrrCanonico // fonte única canônica (fn_pm_mrr_canonico), igual ao BI e a Fees
   const recebidoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && l.status === 'paga').reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
@@ -192,6 +273,44 @@ export default function CobrancaPage() {
         )}
 
       <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Queima do fee no período<AjudaCampo chave="pm.cobranca.queima_tela" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Por contrato recorrente, o que já foi <b>entregue no período</b> contra o <b>contratado</b>. Entregas acima da cota aparecem como <b>excedente a cobrar</b> além da mensalidade.
+        </p>
+        {queima.length === 0
+          ? <EstadoVazio titulo="Sem fee recorrente com cota no período" descricao="Contratos recorrentes com itens de cota (ex.: nº de peças/mês) mostram aqui o quanto já foi entregue e se há excedente a cobrar." />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+              {queima.map((q) => {
+                const ct = contratos.find((x) => x.id === q.fee_id)
+                const nc = nomeCli(ct?.cliente_id ?? null)
+                const sit = SIT_QUEIMA[q.situacao] ?? SIT_QUEIMA.em_curso
+                return (
+                  <div key={q.fee_id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                    <div style={{ flex: 1, minWidth: 150, fontWeight: 600, color: nc.vinculado ? TEXTO : TEXTM, fontStyle: nc.vinculado ? undefined : 'italic' }}
+                      title={nc.vinculado ? undefined : 'Contrato sem cliente vinculado'}>{nc.texto}</div>
+                    <div style={{ minWidth: 86, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }}>{q.contratado}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>contratado<AjudaCampo chave="pm.cobranca.queima_contratado" rota={ROTA} /></span>
+                    </div>
+                    <div style={{ minWidth: 86, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700, color: q.situacao === 'estouro' ? DESTAQUE : TEXTO }}>{q.criados}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>entregues<AjudaCampo chave="pm.cobranca.queima_entregues" rota={ROTA} /></span>
+                    </div>
+                    <div style={{ minWidth: 72, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }}>{q.pct == null ? '—' : `${q.pct}%`}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>queima<AjudaCampo chave="pm.cobranca.queima_pct" rota={ROTA} /></span>
+                    </div>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 150 }}>
+                      <span style={chipStyle(sit)}>{sit.rot}{q.situacao === 'estouro' && q.n_estouro > 0 ? ` · ${q.n_estouro} item(ns) acima` : ''}</span>
+                      <AjudaCampo chave="pm.cobranca.queima_situacao" rota={ROTA} />
+                    </span>
+                  </div>
+                )
+              })}
+            </div>}
+      </section>
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
         <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 8px', display: 'flex', alignItems: 'center' }}>Histórico de cobranças<AjudaCampo chave="pm.cobranca.historico" rota={ROTA} /></h2>
         {lancs.length === 0 ? <EstadoVazio titulo="Nenhuma cobrança lançada ainda" descricao="Ao lançar a primeira cobrança do mês, o histórico aparece aqui com status, competência e trilha de auditoria." />
           : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
@@ -210,6 +329,74 @@ export default function CobrancaPage() {
                 )
               })}
             </div>}
+      </section>
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Cobrança por etapa<AjudaCampo chave="pm.cobranca.etapa_lista" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Cobre a entrega/etapa de um job. A P&M emite o evento e a <b>Gestão Empresarial cria o título a receber</b> do cliente — a P&M não lança financeiro direto.
+        </p>
+        <div style={{ ...card, display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--ps-space-3, 12px)' }}>
+            <label style={labelStyle}>
+              <span style={labelTxt}>Job<AjudaCampo chave="pm.cobranca.etapa_job" rota={ROTA} /></span>
+              <select value={etapaJob} onChange={(e) => { setEtapaJob(e.target.value); setEtapaSel('') }} style={campo}>
+                <option value="">Selecione o job…</option>
+                {jobsComEtapa.map((j) => <option key={j.id} value={j.id}>{jobLabel(j)}</option>)}
+              </select>
+            </label>
+            <label style={labelStyle}>
+              <span style={labelTxt}>Etapa / entrega<AjudaCampo chave="pm.cobranca.etapa_etapa" rota={ROTA} /></span>
+              <select value={etapaSel} onChange={(e) => setEtapaSel(e.target.value)} disabled={!etapaJob} style={campo}>
+                <option value="">{etapaJob ? 'Selecione a etapa…' : 'Escolha o job primeiro'}</option>
+                {etapasDoJob.map((e) => <option key={e.id} value={e.id}>{e.nome ?? 'Etapa'}</option>)}
+              </select>
+            </label>
+            <label style={labelStyle}>
+              <span style={labelTxt}>Valor da etapa<AjudaCampo chave="pm.cobranca.etapa_valor" rota={ROTA} /></span>
+              <input value={etapaValor} onChange={(e) => setEtapaValor(e.target.value)} inputMode="decimal" placeholder="Ex.: 3.000,00" style={campo} />
+            </label>
+            <label style={labelStyle}>
+              <span style={labelTxt}>Vencimento<AjudaCampo chave="pm.cobranca.etapa_vencimento" rota={ROTA} /></span>
+              <input type="date" value={etapaVenc} onChange={(e) => setEtapaVenc(e.target.value)} style={campo} />
+            </label>
+            <label style={{ ...labelStyle, gridColumn: '1 / -1' }}>
+              <span style={labelTxt}>Descrição<AjudaCampo chave="pm.cobranca.etapa_descricao" rota={ROTA} /></span>
+              <input value={etapaDesc} onChange={(e) => setEtapaDesc(e.target.value)} placeholder="Opcional — ex.: Entrega 1, identidade visual" style={campo} />
+            </label>
+          </div>
+          {etapaErro && <div role="alert" style={{ color: VERMELHO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{etapaErro}</div>}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <button onClick={() => void emitirEtapa()} disabled={busy === 'etapa-gerar'} style={btn(DESTAQUE)}>{busy === 'etapa-gerar' ? 'Emitindo…' : 'Emitir cobrança da etapa'}</button>
+            <AjudaCampo chave="pm.cobranca.etapa_acao_gerar" rota={ROTA} />
+          </div>
+        </div>
+
+        <div style={{ marginTop: 'var(--ps-space-4, 16px)' }}>
+          {etapaCobs.length === 0
+            ? <EstadoVazio titulo="Nenhuma cobrança por etapa ainda" descricao="Ao emitir a cobrança de uma etapa, ela aparece aqui com o job, a etapa, o valor, o vencimento e se o título chegou à Gestão Empresarial." />
+            : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+                {etapaCobs.map((ec) => { const s = ST[ec.status]; const ge = GE_ESTADO[ec.ge_estado] ?? GE_ESTADO.pendente
+                  return (
+                    <div key={ec.id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                      <div style={{ flex: 1, minWidth: 180 }}>
+                        <div style={{ fontWeight: 700, color: TEXTO }}>{ec.job_numero ? `${ec.job_numero} · ` : ''}{ec.etapa_nome ?? 'Etapa'}</div>
+                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{ec.cliente_nome ?? 'Sem cliente vinculado'}{ec.descricao ? ` · ${ec.descricao}` : ''}</div>
+                      </div>
+                      <div style={{ minWidth: 90, textAlign: 'right', fontWeight: 700, color: ec.status === 'estornada' ? TEXTM : TEXTO, textDecoration: ec.status === 'estornada' ? 'line-through' : 'none' }}>{brl(Number(ec.valor))}</div>
+                      <div style={{ minWidth: 90, color: TEXTM }}>vence {ec.vencimento ? new Date(ec.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}</div>
+                      <span style={{ minWidth: 90 }}><span style={chipStyle(s ?? null)}>{s?.rot ?? ec.status}</span></span>
+                      <span title="Situação do título na Gestão Empresarial" style={{ minWidth: 100, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ge.fg }}>{ge.rot}</span>
+                      {ec.status !== 'estornada' && <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                        <button onClick={() => { setEstornoEtapa(ec); setMotivoEtapa('') }} disabled={busy === `ese-${ec.id}`} style={btnGhost(VERMELHO)}>Estornar</button>
+                        <AjudaCampo chave="pm.cobranca.etapa_acao_estornar" rota={ROTA} />
+                      </span>}
+                      {ec.status === 'estornada' && ec.motivo_estorno && <div style={{ color: VERMELHO, fontSize: 'var(--ps-fs-xs, 12px)', flexBasis: '100%' }}>Motivo do estorno: {ec.motivo_estorno}</div>}
+                    </div>
+                  )
+                })}
+              </div>}
+        </div>
       </section>
 
       <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'flex-start' }}>
@@ -244,16 +431,40 @@ export default function CobrancaPage() {
           </div>
         </div>
       )}
+      {estornoEtapa && (
+        <div role="dialog" aria-modal="true" aria-label="Estornar cobrança da etapa" style={overlay} onClick={() => setEstornoEtapa(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, color: TEXTO }}>Estornar cobrança da etapa</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '8px 0 0' }}>
+              O estorno fica registrado no histórico com o motivo (livro imutável, RD-98). Se o título já foi emitido na Gestão Empresarial, cancele-o também na própria GE.
+            </p>
+            <label style={{ display: 'block', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <span style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: TEXTO }}>Motivo do estorno<AjudaCampo chave="pm.cobranca.etapa_acao_estornar" rota={ROTA} /></span>
+              <textarea value={motivoEtapa} onChange={(e) => setMotivoEtapa(e.target.value)} rows={3} autoFocus
+                placeholder="Ex.: valor divergente, etapa não entregue…"
+                style={{ width: '100%', marginTop: 6, padding: '8px 10px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, background: SUPERF, resize: 'vertical' }} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <button onClick={() => setEstornoEtapa(null)} style={btnGhost(TEXTM)}>Cancelar</button>
+              <button onClick={() => void confirmarEstornoEtapa()} style={btn(VERMELHO)}>Confirmar estorno</button>
+            </div>
+          </div>
+        </div>
+      )}
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
   )
 }
 
+const labelStyle: CSSProperties = { display: 'block' }
+const labelTxt: CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: TEXTO, marginBottom: 6 }
+const campo: CSSProperties = { width: '100%', padding: '8px 10px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo, 8px)', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO, background: SUPERF }
+
 const card: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: '14px 16px' }
 // Selo de status em pílula — fg = token de semáforo/marca, fundo = tinta suave rgba (nunca hex solto).
-const chipStyle = (s: { fg: string; bg: string } | null): CSSProperties => ({ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s ? s.fg : TEXTM, background: s ? s.bg : 'rgba(107,93,80,0.10)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
-function btn(cor: string, texto = 'white'): CSSProperties { return { background: cor, color: texto, border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
+const chipStyle = (s: { fg: string; bg: string } | null): CSSProperties => ({ display: 'inline-block', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s ? s.fg : TEXTM, background: s ? s.bg : 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' })
+function btn(cor: string, texto = 'var(--ps-contraste, var(--ps-fundo))'): CSSProperties { return { background: cor, color: texto, border: 'none', borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
 function btnGhost(cor: string): CSSProperties { return { background: SUPERF, color: cor, border: `1px solid ${cor}`, borderRadius: 'var(--ps-raio-botao, 8px)', padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' } }
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(42,30,22,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70 }
-const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 'var(--ps-space-5, 24px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)', boxShadow: 'var(--ps-sombra, 0 10px 30px rgba(42,30,22,0.18))' }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'white', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 80 }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--ps-space-4, 16px)', zIndex: 70 }
+const modal: CSSProperties = { background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao, 12px)', padding: 'var(--ps-space-5, 24px)', width: '100%', maxWidth: 'var(--ps-formulario-max, 720px)', boxShadow: 'var(--ps-sombra)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: 'var(--ps-estrutura)', color: 'var(--ps-contraste, var(--ps-fundo))', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 80 }
