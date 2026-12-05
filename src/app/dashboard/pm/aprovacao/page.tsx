@@ -25,9 +25,11 @@ const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
 const AMARELO = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Data "YYYY-MM-DD" → DD/MM/YYYY sem escorregar de dia por fuso (ancora meia-noite local).
+const fmtData = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR') : '')
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
@@ -113,7 +115,7 @@ export default function AprovacaoPage() {
     // sempre aparece. RD-45: a RLS por empresa segue valendo nas duas consultas.
     const j = await supabase.from('agency_jobs')
       // RD-98 p4: não lista job com exclusão rastreável (excluido_em) — só os efetivamente em aprovação.
-      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, briefing_id, descricao')
+      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, aprovacao_prazo, briefing_id, descricao')
       .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null).order('data_prazo')
     const jobsData = (j.data ?? []) as Job[]
     const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
@@ -173,10 +175,12 @@ export default function AprovacaoPage() {
   async function obterLink(j: Job): Promise<string | null> {
     if (links[j.id]) return links[j.id]
     const { data, error } = await supabase.rpc('fn_pm_job_gerar_link_aprovacao', { p_job_id: j.id })
-    const r = data as { ok?: boolean; token?: string; erro?: string } | null
+    const r = data as { ok?: boolean; token?: string; prazo?: string | null; erro?: string } | null
     if (error || !r?.ok || !r.token) return null
     const url = `${window.location.origin}/p/aprovacao/${r.token}`
     setLinks((m) => ({ ...m, [j.id]: url }))
+    // Prazo de aprovação definido no envio (fatia a): mostra na hora, sem recarregar a fila.
+    if (r.prazo) setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, aprovacao_prazo: r.prazo ?? x.aprovacao_prazo } : x)))
     return url
   }
   async function gerarLink(j: Job) {
@@ -348,7 +352,13 @@ export default function AprovacaoPage() {
                             <StatusBadgePm status="em_aprovacao" testId={`aprovacao-status-${j.id}`} />
                           </div>
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</span>
+                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · entrega ${fmtData(j.data_prazo)}` : ''}</span>
+                            {/* req fatia a · prazo de aprovação gravado no envio do link ao cliente */}
+                            {j.aprovacao_prazo && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: TEXTO, fontWeight: 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
+                                · aprovar até {fmtData(j.aprovacao_prazo)}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
+                              </span>
+                            )}
                             {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
                             {prazoAlerta(j.data_prazo) && (
                               <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>
