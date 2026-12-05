@@ -164,15 +164,26 @@ export default function QuantitativoPage() {
       ajudaChave="projetos.quantitativo.tela"
       subtitulo="Materiais e mão de obra consolidados a partir do orçamento"
       acaoPrincipal={
-        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-          <button type="button" disabled={busy || !orcSel} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-gerar">
-            {busy ? 'Gerando…' : 'Gerar quantitativo'}
-          </button>
-          <AjudaCampo chave="projetos.quantitativo.acao_gerar" rota={ROTA} />
+        <span className="no-print" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button type="button" disabled={busy || !orcSel} onClick={() => { void gerar() }} style={btnPri} data-testid="quantitativo-gerar">
+              {busy ? 'Gerando…' : 'Gerar quantitativo'}
+            </button>
+            <AjudaCampo chave="projetos.quantitativo.acao_gerar" rota={ROTA} />
+          </span>
+          {/* Imprimir / PDF (A4): imprime a visão vigente na tela (interno ou cliente) usando a impressão limpa do
+              dashboard (globals.css @media print → esconde menu/cabeçalho, @page A4). A Via do cliente já esconde
+              custo/margem na tela, então a impressão dela sai sem valores (uma fonte, as vias). */}
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button type="button" disabled={!quant} onClick={() => window.print()} style={btnSec} data-testid="quantitativo-imprimir">
+              Imprimir / PDF
+            </button>
+            <AjudaCampo chave="projetos.quantitativo.acao_imprimir" rota={ROTA} />
+          </span>
         </span>
       }
     >
-      <div style={{ marginBottom: 'var(--ps-space-4, 16px)', maxWidth: 520 }}>
+      <div className="no-print" style={{ marginBottom: 'var(--ps-space-4, 16px)', maxWidth: 520 }}>
         <label style={{ display: 'block' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: TEXTO }}>
             Orçamento de origem
@@ -191,7 +202,7 @@ export default function QuantitativoPage() {
         </label>
       </div>
 
-      <div style={{ marginBottom: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div className="no-print" style={{ marginBottom: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: TEXTO }}>
           Visão
           <AjudaCampo chave="projetos.quantitativo.visao" rota={ROTA} />
@@ -247,13 +258,14 @@ export default function QuantitativoPage() {
         />
       )}
 
-      {toast ? <div style={toastStyle} role="status">{toast}</div> : null}
+      {toast ? <div className="no-print" style={toastStyle} role="status">{toast}</div> : null}
     </PaginaPremium>
   )
 }
 
 const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 700 }
 const btnPri: CSSProperties = { ...botaoBase, border: 'none', background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
+const btnSec: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, background: SUPERF, color: TEXTO, borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', minHeight: 42 }
 const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4, boxSizing: 'border-box', minHeight: 40, color: TEXTO, background: SUPERF }
 const segBase: CSSProperties = { border: 'none', cursor: 'pointer', padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, minHeight: 38 }
 const segAtivo: CSSProperties = { ...segBase, background: DESTAQUE, color: 'var(--ps-contraste, var(--ps-fundo))' }
