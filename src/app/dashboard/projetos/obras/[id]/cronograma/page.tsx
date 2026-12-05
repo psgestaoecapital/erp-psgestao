@@ -131,6 +131,16 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     return tarefas.reduce((s, t) => s + ((Number(t.custo_previsto) || 0) * Number(t.percentual)) / 100, 0) / peso * 100
   }, [tarefas])
   const curva = useMemo(() => curvaS(tarefas, hoje()), [tarefas])
+  // §317 req 6dd0842c: os TRÊS avanços lado a lado — previsto (linha de base), executado por prazo
+  // (duração) e executado ponderado por custo — e a diferença entre eles, que hoje fica diluída
+  // entre os indicadores do topo. No modelo real: 24% por prazo × 33% por custo × 44% previsto.
+  const tresAvancos = useMemo(() => {
+    const previsto = curva ? curva.planejadoHoje : null
+    const porPrazo = tarefas.length ? avancoGeral : null
+    const porCusto = avancoPorCusto
+    const spread = porPrazo != null && porCusto != null ? Math.abs(porCusto - porPrazo) : null
+    return { previsto, porPrazo, porCusto, spread }
+  }, [curva, tarefas, avancoGeral, avancoPorCusto])
   const realizada = useMemo(() => (curva ? curvaRealizada(tarefas, avancos, curva.pontos, hoje()) : []), [tarefas, avancos, curva])
   const ff = useMemo(() => fisicoFinanceiro(tarefas, hoje()), [tarefas])
   const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -170,6 +180,10 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const visiveis = soCriticas ? tarefas.filter((t) => cpm.criticas.has(t.id)) : tarefas
   const temBase = tarefas.some((t) => t.fim_base)
   const atrasadas = tarefas.filter((t) => t.fim_base && t.fim > t.fim_base).length
+  // §317 (blueprint essencial): "data de status" = o último avanço lançado; vencida (> 14 dias) gera aviso.
+  // avancos vem ordenado por data (order('data')), então o último elemento é a data mais recente.
+  const ultimoAvanco = avancos.length ? avancos[avancos.length - 1].data : null
+  const diasSemAvanco = ultimoAvanco ? Math.floor((ms(hoje()) - ms(ultimoAvanco)) / DIA) : 0
 
   function editar(t: Tarefa) {
     const p = predDe(t.id)
@@ -360,6 +374,53 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <Mini label="Fora da linha de base" valor={temBase ? String(atrasadas) : '—'} cor={atrasadas > 0 ? VERM : ESP} ajuda="projetos.cronograma.ind_fora_base" />
                   <Mini label="Caminho crítico" valor={`${cpm.criticas.size} de ${tarefas.length}`} cor={VERM} ajuda="projetos.cronograma.ind_caminho_critico" />
                 </div>
+
+                {/* §317 req 6dd0842c: os três avanços lado a lado + a diferença entre eles. */}
+                {tresAvancos.porPrazo != null && (
+                  <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP, marginBottom: 8 }}>Três avanços da obra <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+                      {([
+                        { label: 'Previsto até hoje', v: tresAvancos.previsto, ajuda: 'projetos.cronograma.ind_planejado', nota: 'Pela linha de base.' },
+                        { label: 'Executado por prazo', v: tresAvancos.porPrazo, ajuda: 'projetos.cronograma.ind_avanco', nota: 'Ponderado pela duração das tarefas.' },
+                        { label: 'Executado por custo', v: tresAvancos.porCusto, ajuda: 'projetos.cronograma.ind_avanco_custo', nota: 'Ponderado pelo custo previsto.' },
+                      ] as const).map((c) => (
+                        <div key={c.label} style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+                          <div style={{ fontSize: 18, fontWeight: 700, color: ESP }}>{c.v == null ? '—' : `${c.v.toFixed(0)}%`}</div>
+                          <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 }}>{c.label} <AjudaCampo chave={c.ajuda} rota={ROTA_AJUDA} /></div>
+                          <div style={{ fontSize: 11, color: MUT, marginTop: 4 }}>{c.nota}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {tresAvancos.spread != null && tresAvancos.spread >= 1 && tresAvancos.porCusto != null && tresAvancos.porPrazo != null && (
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 8 }}>
+                        {tresAvancos.porCusto > tresAvancos.porPrazo
+                          ? `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de maior custo do que o avanço por prazo indica.`
+                          : `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de menor custo: o avanço por prazo está à frente do avanço por custo.`}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial): linha de base obrigatória — sem ela não dá para medir atraso.
+                    Aviso aparece quando há tarefas mas nenhuma linha de base fixada, com a ação para fixá-la. */}
+                {!temBase && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 220, flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Sem linha de base: não dá para medir atraso <AjudaCampo chave="projetos.cronograma.linha_base" rota={ROTA_AJUDA} /></div>
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>Fixe o cronograma atual como linha de base para o sistema comparar o planejado com o realizado e apontar o quanto cada tarefa escorregou. Os indicadores &quot;Planejado hoje&quot;, &quot;Desvio&quot; e &quot;Fora da linha de base&quot; dependem dela.</div>
+                    </div>
+                    <button onClick={() => void fixarBase()} disabled={salvando} style={btn(true)}>Fixar linha de base</button>
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial): data de status vencida gera aviso — o avanço parou de ser atualizado. */}
+                {ultimoAvanco && diasSemAvanco > 14 && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Avanço desatualizado há {diasSemAvanco} dias <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>O último avanço lançado é de {fmt(ultimoAvanco)}. Atualize o % das tarefas pelo diário, pela medição ou à mão para os indicadores e a curva S refletirem a situação real da obra.</div>
+                  </div>
+                )}
 
                 {reprog.length > 0 && (
                   <div style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
