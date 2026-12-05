@@ -626,6 +626,615 @@ revoke all on function public.fn_permuta_aplicar_leitura(uuid, jsonb) from publi
 grant execute on function public.fn_permuta_aplicar_leitura(uuid, jsonb) to authenticated;
 
 -- ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+-- 7b) Financeiro: parcela SEM vencimento NAO vira titulo (nem previsto) — fica "aguardando data" (Eng. Chefe 05/12).
+--     CREATE OR REPLACE das funcoes VIVAS de producao (pg_get_functiondef), mudando SO o necessario; conteudo
+--     validado (as 4 compilam, rollback) antes de gravar. REVOKE anon/PUBLIC + GRANT authenticated,service_role iguais aos de hoje.
+-- ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+CREATE OR REPLACE FUNCTION public.fn_permuta_vinculo_sincronizar(p_company_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_n int := 0; v_k int;
+BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);
+  IF NOT public.fn__permuta_pode_financeiro(p_company_id) THEN
+    RETURN public.fn__permuta_erro('sem_permissao_financeiro',
+      'Só quem tem acesso ao financeiro desta empresa decide o que vai para o financeiro.',
+      'Peça ao responsável da empresa para liberar a área Financeiro no seu acesso (Acessos › Funções).');
+  END IF;
+  INSERT INTO public.hub_permuta_vinculo_fin (company_id, permuta_id, item_tipo, item_id, valor)
+  SELECT h.company_id, h.id, 'chaves', h.id, NULL FROM public.hub_permuta h
+   WHERE h.company_id = p_company_id AND h.deleted_at IS NULL
+  ON CONFLICT (item_tipo, item_id) DO NOTHING;
+  GET DIAGNOSTICS v_k = ROW_COUNT; v_n := v_n + v_k;
+  INSERT INTO public.hub_permuta_vinculo_fin (company_id, permuta_id, item_tipo, item_id, valor)
+  SELECT m.company_id, m.permuta_id, 'movimento', m.id, m.valor FROM public.hub_permuta_movimento m
+    JOIN public.hub_permuta h ON h.id = m.permuta_id AND h.deleted_at IS NULL
+   WHERE m.company_id = p_company_id AND m.deleted_at IS NULL
+  ON CONFLICT (item_tipo, item_id) DO NOTHING;
+  GET DIAGNOSTICS v_k = ROW_COUNT; v_n := v_n + v_k;
+  INSERT INTO public.hub_permuta_vinculo_fin (company_id, permuta_id, item_tipo, item_id, valor)
+  SELECT p.company_id, p.permuta_id, 'parcela', p.id, p.valor FROM public.hub_permuta_parcela p
+    JOIN public.hub_permuta h ON h.id = p.permuta_id AND h.deleted_at IS NULL
+   WHERE p.company_id = p_company_id AND p.deleted_at IS NULL
+     AND p.vencimento IS NOT NULL   -- parcela aguardando data NAO entra na fila do financeiro (Eng. Chefe 05/12)
+  ON CONFLICT (item_tipo, item_id) DO NOTHING;
+  GET DIAGNOSTICS v_k = ROW_COUNT; v_n := v_n + v_k;
+  INSERT INTO public.hub_permuta_vinculo_fin (company_id, permuta_id, item_tipo, item_id, valor)
+  SELECT a.company_id, a.permuta_id, 'aditivo', a.id, a.valor FROM public.hub_permuta_aditivo a
+    JOIN public.hub_permuta h ON h.id = a.permuta_id AND h.deleted_at IS NULL
+   WHERE a.company_id = p_company_id AND a.deleted_at IS NULL
+  ON CONFLICT (item_tipo, item_id) DO NOTHING;
+  GET DIAGNOSTICS v_k = ROW_COUNT; v_n := v_n + v_k;
+  INSERT INTO public.hub_permuta_vinculo_fin (company_id, permuta_id, item_tipo, item_id, valor)
+  SELECT r.company_id, r.permuta_id, 'reajuste', r.id, r.valor_reajuste FROM public.hub_permuta_reajuste r
+    JOIN public.hub_permuta h ON h.id = r.permuta_id AND h.deleted_at IS NULL
+   WHERE r.company_id = p_company_id
+  ON CONFLICT (item_tipo, item_id) DO NOTHING;
+  GET DIAGNOSTICS v_k = ROW_COUNT; v_n := v_n + v_k;
+  RETURN jsonb_build_object('ok', true, 'novos_pendentes', v_n);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_permuta_vinculo_decidir(p_id uuid, p_decisao text, p_motivo text DEFAULT NULL::text, p_titulo_tipo text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v   public.hub_permuta_vinculo_fin%ROWTYPE;
+  h   public.hub_permuta%ROWTYPE;
+  m   public.hub_permuta_movimento%ROWTYPE;
+  pc  public.hub_permuta_parcela%ROWTYPE;
+  ad  public.hub_permuta_aditivo%ROWTYPE;
+  rj  public.hub_permuta_reajuste%ROWTYPE;
+  v_motivo text := NULLIF(btrim(COALESCE(p_motivo,'')), '');
+  v_lado text; v_unid text; v_desc text; v_ref text; v_venc date; v_valor numeric; v_status text;
+  v_titulo uuid; v_tab text; v_rec record; v_n int; v_res jsonb; v_email text;
+  v_pago numeric; v_novo_pago numeric; v_hist jsonb;
+BEGIN
+  SELECT * INTO v FROM public.hub_permuta_vinculo_fin WHERE id = p_id FOR UPDATE;
+  IF v.id IS NULL THEN
+    RETURN public.fn__permuta_erro('vinculo_nao_encontrado', 'Este item não está mais na lista do financeiro.',
+      'Atualize a tela; se o item foi excluído da permuta, ele saiu da fila.');
+  END IF;
+  PERFORM public.fn__guarda_empresa(v.company_id);
+  IF NOT public.fn__permuta_pode_financeiro(v.company_id) THEN
+    RETURN public.fn__permuta_erro('sem_permissao_financeiro',
+      'Só quem tem acesso ao financeiro desta empresa decide o que vai para o financeiro.',
+      'Peça ao responsável da empresa para liberar a área Financeiro no seu acesso (Acessos › Funções).');
+  END IF;
+  IF p_decisao NOT IN ('pendente','vinculado','nao_vincular') THEN
+    RETURN public.fn__permuta_erro('decisao_invalida', 'A decisão precisa ser: enviar ao financeiro, não vincular ou desfazer.',
+      'Use um dos botões do item.');
+  END IF;
+  IF p_titulo_tipo IS NOT NULL AND p_titulo_tipo NOT IN ('receber','pagar') THEN
+    RETURN public.fn__permuta_erro('lado_invalido', 'O título só pode ser a receber ou a pagar.', 'Escolha "a receber" ou "a pagar".');
+  END IF;
+  SELECT * INTO h FROM public.hub_permuta WHERE id = v.permuta_id;
+  IF h.id IS NULL OR h.deleted_at IS NOT NULL THEN
+    RETURN public.fn__permuta_erro('permuta_excluida', 'A permuta deste item foi excluída.', 'Nada a decidir: o item saiu da fila.');
+  END IF;
+  v_unid  := public.fn__permuta_unidade_rotulo(h.id);
+  v_email := public.fn_user_email_atual();
+
+  -- mesma decisão de novo = nada muda (idempotente)
+  IF p_decisao = v.decisao THEN
+    RETURN jsonb_build_object('ok', true, 'id', v.id, 'decisao', v.decisao, 'titulo_tipo', v.titulo_tipo,
+      'titulo_id', v.titulo_id, 'idempotente', true);
+  END IF;
+
+  -- ── NÃO VINCULAR ────────────────────────────────────────────────────────────────────────────────────────────────────
+  IF p_decisao = 'nao_vincular' THEN
+    IF v.decisao = 'vinculado' THEN
+      RETURN public.fn__permuta_erro('desfaca_antes', 'Este item já gerou um lançamento no financeiro.',
+        'Primeiro clique em "Desfazer" (estorna o lançamento) e depois marque "Não vincular".');
+    END IF;
+    IF v_motivo IS NULL THEN
+      RETURN public.fn__permuta_erro('motivo_obrigatorio', 'Para não levar um item ao financeiro é preciso dizer o motivo.',
+        'Escreva o motivo (ex.: "já lançado à mão no financeiro", "histórico anterior ao sistema").');
+    END IF;
+    UPDATE public.hub_permuta_vinculo_fin SET decisao = 'nao_vincular', motivo = v_motivo, titulo_tipo = NULL,
+      titulo_id = NULL, decidido_por = auth.uid(), decidido_em = now(),
+      historico = historico || jsonb_build_array(jsonb_build_object('em', now(), 'por', auth.uid(), 'email', v_email,
+        'de', v.decisao, 'para', 'nao_vincular', 'motivo', v_motivo))
+     WHERE id = v.id;
+    RETURN jsonb_build_object('ok', true, 'id', v.id, 'decisao', 'nao_vincular');
+  END IF;
+
+  -- ── DESFAZER (volta a pendente) ─────────────────────────────────────────────────────────────────────────────────────
+  IF p_decisao = 'pendente' THEN
+    IF v_motivo IS NULL THEN
+      RETURN public.fn__permuta_erro('motivo_obrigatorio', 'Desfazer uma decisão do financeiro exige o motivo (fica no histórico).',
+        'Escreva por que está desfazendo (ex.: "valor errado na nota").');
+    END IF;
+    IF v.decisao = 'vinculado' THEN
+      IF v.titulo_tipo = 'baixa_por_permuta' THEN
+        -- estorna SÓ a parte baixada por permuta; o título continua existindo (RD-30)
+        SELECT * INTO v_rec FROM public.erp_receber WHERE id = v.titulo_id FOR UPDATE;
+        IF v_rec.id IS NULL OR v_rec.deleted_at IS NOT NULL OR v_rec.status = 'cancelado' THEN
+          RETURN public.fn__permuta_erro('titulo_indisponivel', 'A nota a receber desta baixa foi excluída ou cancelada no financeiro.',
+            'Restaure a nota em Receitas a Receber ou fale com o financeiro antes de desfazer.');
+        END IF;
+        v_pago := COALESCE(v_rec.valor_pago, 0);
+        IF v_pago + 0.005 < COALESCE(v.valor, 0) THEN
+          RETURN public.fn__permuta_erro('baixa_ja_estornada', 'A nota já não tem o valor baixado por permuta (alguém estornou no financeiro).',
+            'Confira a nota em Receitas a Receber; se estiver certa, marque "Não vincular" com o motivo.');
+        END IF;
+        v_novo_pago := round(v_pago - COALESCE(v.valor, 0), 2);
+        UPDATE public.erp_receber SET
+          valor_pago     = v_novo_pago,
+          status         = CASE WHEN v_novo_pago <= 0 THEN 'aberto' ELSE 'parcial' END,
+          data_pagamento = CASE WHEN v_novo_pago <= 0 THEN NULL ELSE data_pagamento END,
+          origem_baixa   = CASE WHEN v_novo_pago <= 0 THEN NULL ELSE origem_baixa END,
+          observacoes    = COALESCE(observacoes, '') || format(' [ESTORNO DA BAIXA POR PERMUTA %s: R$%s · %s · motivo: %s]',
+                             to_char(current_date, 'DD/MM'), trim(to_char(v.valor, 'FM999999990.00')), v_unid, v_motivo),
+          updated_at     = now()
+         WHERE id = v_rec.id;
+        INSERT INTO public.erp_lancamento_log (lancamento_id, user_email, acao, campos_alterados, tabela_origem)
+        VALUES (v_rec.id, v_email, 'ESTORNOU_BAIXA_PERMUTA',
+          jsonb_build_object('motivo', v_motivo, 'valor_estornado', v.valor, 'vinculo_id', v.id, 'permuta_id', v.permuta_id), 'erp_receber');
+      ELSE
+        v_tab := CASE WHEN v.titulo_tipo = 'pagar' THEN 'erp_pagar' ELSE 'erp_receber' END;
+        IF v_tab = 'erp_pagar' THEN
+          SELECT id, status, valor_pago, deleted_at INTO v_rec FROM public.erp_pagar WHERE id = v.titulo_id FOR UPDATE;
+        ELSE
+          SELECT id, status, valor_pago, deleted_at INTO v_rec FROM public.erp_receber WHERE id = v.titulo_id FOR UPDATE;
+        END IF;
+        IF v_rec.id IS NOT NULL AND v_rec.deleted_at IS NULL AND v_rec.status::text <> 'cancelado' THEN
+          IF COALESCE(v_rec.valor_pago, 0) > 0 OR v_rec.status::text IN ('pago','parcial') THEN
+            RETURN public.fn__permuta_erro('titulo_com_baixa', 'O título deste item já tem recebimento/pagamento lançado no financeiro.',
+              'Estorne a baixa em ' || CASE WHEN v_tab = 'erp_pagar' THEN 'Despesas a Pagar' ELSE 'Receitas a Receber' END
+              || ' e depois clique em "Desfazer" aqui.');
+          END IF;
+          -- estorno = cancela o título (nunca apaga) e libera a referência para um novo envio
+          IF v_tab = 'erp_pagar' THEN
+            UPDATE public.erp_pagar SET status = 'cancelado',
+              observacoes = COALESCE(observacoes || E'\n', '') || format('Estornado pela Permuta (%s) em %s: %s', v_unid, to_char(current_date,'DD/MM/YYYY'), v_motivo),
+              ref_externa_id = CASE WHEN ref_externa_id IS NOT NULL THEN ref_externa_id || ':estornado:' || extract(epoch FROM clock_timestamp())::bigint END,
+              updated_at = now()
+             WHERE id = v_rec.id;
+          ELSE
+            UPDATE public.erp_receber SET status = 'cancelado',
+              observacoes = COALESCE(observacoes || E'\n', '') || format('Estornado pela Permuta (%s) em %s: %s', v_unid, to_char(current_date,'DD/MM/YYYY'), v_motivo),
+              ref_externa_id = CASE WHEN ref_externa_id IS NOT NULL THEN ref_externa_id || ':estornado:' || extract(epoch FROM clock_timestamp())::bigint END,
+              updated_at = now()
+             WHERE id = v_rec.id;
+          END IF;
+          INSERT INTO public.erp_lancamento_log (lancamento_id, user_email, acao, campos_alterados, tabela_origem)
+          VALUES (v_rec.id, v_email, 'ESTORNOU_TITULO_PERMUTA',
+            jsonb_build_object('motivo', v_motivo, 'vinculo_id', v.id, 'permuta_id', v.permuta_id, 'item_tipo', v.item_tipo), v_tab);
+        END IF;
+      END IF;
+    END IF;
+    UPDATE public.hub_permuta_vinculo_fin SET decisao = 'pendente', motivo = v_motivo, titulo_tipo = NULL, titulo_id = NULL,
+      decidido_por = auth.uid(), decidido_em = now(),
+      historico = historico || jsonb_build_array(jsonb_build_object('em', now(), 'por', auth.uid(), 'email', v_email,
+        'de', v.decisao, 'para', 'pendente', 'motivo', v_motivo, 'titulo_tipo', v.titulo_tipo, 'titulo_id', v.titulo_id,
+        'valor', v.valor))
+     WHERE id = v.id;
+    RETURN jsonb_build_object('ok', true, 'id', v.id, 'decisao', 'pendente', 'estornado', v.decisao = 'vinculado');
+  END IF;
+
+  -- ── VINCULAR ────────────────────────────────────────────────────────────────────────────────────────────────────────
+  -- gerar título na GE: mesma regra da GE (plano da Gestão Empresarial ativo)
+  IF v.item_tipo <> 'movimento' AND NOT EXISTS (SELECT 1 FROM public.tenant_subscriptions
+       WHERE company_id = v.company_id AND plan_id = 'v15_gestao_empresarial_pro' AND status = 'active') THEN
+    RETURN public.fn__permuta_erro('sem_plano_ge', 'Esta empresa não tem o plano da Gestão Empresarial ativo, então não há financeiro para receber o título.',
+      'Ative o plano da Gestão Empresarial para a empresa ou marque "Não vincular" com o motivo.');
+  END IF;
+  v_lado := COALESCE(p_titulo_tipo, CASE WHEN h.lado_chaves = 'a_pagar' THEN 'pagar' ELSE 'receber' END);
+
+  IF v.item_tipo = 'movimento' THEN
+    SELECT * INTO m FROM public.hub_permuta_movimento WHERE id = v.item_id;
+    IF m.id IS NULL OR m.deleted_at IS NOT NULL THEN
+      RETURN public.fn__permuta_erro('item_excluido', 'Este lançamento foi excluído da permuta.', 'Nada a enviar: atualize a tela.');
+    END IF;
+    IF COALESCE(m.valor, 0) <= 0 THEN
+      RETURN public.fn__permuta_erro('valor_zerado', 'O lançamento está com valor zero.', 'Corrija o valor na ficha da unidade antes de enviar.');
+    END IF;
+    -- acha a nota a receber da GE: pela nota escolhida na tela; senão pelo número da nota
+    IF m.ref_tipo = 'nfse_emitida' AND m.ref_id IS NOT NULL THEN
+      SELECT * INTO v_rec FROM public.erp_receber
+       WHERE company_id = v.company_id AND nfse_id = m.ref_id AND deleted_at IS NULL AND status <> 'cancelado'
+       ORDER BY created_at LIMIT 1;
+    ELSIF m.ref_tipo = 'erp_receber' AND m.ref_id IS NOT NULL THEN
+      SELECT * INTO v_rec FROM public.erp_receber
+       WHERE company_id = v.company_id AND id = m.ref_id AND deleted_at IS NULL AND status <> 'cancelado';
+    ELSIF NULLIF(regexp_replace(COALESCE(m.num_nota,''), '\D', '', 'g'), '') IS NOT NULL THEN
+      SELECT count(*) INTO v_n FROM public.erp_receber
+       WHERE company_id = v.company_id AND deleted_at IS NULL AND status <> 'cancelado'
+         AND regexp_replace(COALESCE(numero_nf, numero_documento, ''), '\D', '', 'g') = regexp_replace(m.num_nota, '\D', '', 'g');
+      IF v_n > 1 THEN
+        RETURN public.fn__permuta_erro('nota_ambigua', format('Há %s títulos a receber com o número da nota %s.', v_n, m.num_nota),
+          'Edite o lançamento na ficha e escolha a nota da GE pela busca ("nota da GE"), para o sistema saber qual baixar.');
+      END IF;
+      SELECT * INTO v_rec FROM public.erp_receber
+       WHERE company_id = v.company_id AND deleted_at IS NULL AND status <> 'cancelado'
+         AND regexp_replace(COALESCE(numero_nf, numero_documento, ''), '\D', '', 'g') = regexp_replace(m.num_nota, '\D', '', 'g')
+       LIMIT 1;
+    END IF;
+    IF v_rec.id IS NULL THEN
+      RETURN public.fn__permuta_erro('nota_sem_titulo',
+        format('A nota %s não tem título a receber no financeiro para ser baixada por permuta.', COALESCE(m.num_nota, '(sem número)')),
+        'Lance a nota em Receitas a Receber (ou emita a NFS-e pela GE) e clique de novo; se a nota não passa pelo financeiro, marque "Não vincular" com o motivo.');
+    END IF;
+    v_valor := round(LEAST(m.valor, GREATEST(v_rec.valor - COALESCE(v_rec.valor_pago, 0), 0)), 2);
+    IF v_valor <= 0 THEN
+      RETURN public.fn__permuta_erro('titulo_ja_quitado', 'A nota a receber já está quitada no financeiro.',
+        'Se ela foi quitada por esta permuta à mão, marque "Não vincular" com o motivo "já baixada no financeiro".');
+    END IF;
+    UPDATE public.erp_receber SET
+      valor_pago      = round(COALESCE(valor_pago, 0) + v_valor, 2),
+      status          = CASE WHEN round(COALESCE(valor_pago, 0) + v_valor, 2) >= valor - 0.01 THEN 'pago' ELSE 'parcial' END,
+      data_pagamento  = COALESCE(m.data, current_date),
+      forma_pagamento = 'Permuta',
+      origem_baixa    = COALESCE(origem_baixa, 'permuta'),
+      baixado_por     = COALESCE(baixado_por, auth.uid()),
+      observacoes     = COALESCE(observacoes, '') || format(' [BAIXA POR PERMUTA %s: R$%s · %s · sem entrada em banco · vínculo %s]',
+                          to_char(COALESCE(m.data, current_date), 'DD/MM'), trim(to_char(v_valor, 'FM999999990.00')), v_unid, v.id),
+      updated_at      = now()
+     WHERE id = v_rec.id;
+    INSERT INTO public.erp_lancamento_log (lancamento_id, user_email, acao, campos_alterados, tabela_origem)
+    VALUES (v_rec.id, v_email, 'BAIXA_POR_PERMUTA',
+      jsonb_build_object('valor', v_valor, 'vinculo_id', v.id, 'permuta_id', v.permuta_id, 'movimento_id', m.id,
+                         'conta_bancaria', NULL), 'erp_receber');
+    v_titulo := v_rec.id; v_lado := 'baixa_por_permuta';
+
+  ELSIF v.item_tipo = 'chaves' THEN
+    IF h.lado_chaves IS NULL AND p_titulo_tipo IS NOT NULL THEN
+      UPDATE public.hub_permuta SET lado_chaves = CASE WHEN p_titulo_tipo = 'pagar' THEN 'a_pagar' ELSE 'a_receber' END,
+        atualizado_em = now() WHERE id = h.id;
+    END IF;
+    v_res := public.fn_permuta_chaves_gerar_titulo(h.id);
+    IF COALESCE((v_res->>'ok')::boolean, false) THEN
+      v_titulo := (v_res->>'titulo_id')::uuid; v_valor := (v_res->>'valor')::numeric;
+    ELSIF v_res->>'erro' = 'titulo_ja_gerado' AND v_res->>'titulo_id' IS NOT NULL THEN
+      -- título das chaves já gerado pelo botão antigo: adota (nunca duplica)
+      v_titulo := (v_res->>'titulo_id')::uuid;
+      SELECT valor INTO v_valor FROM public.erp_receber WHERE id = v_titulo;
+      IF v_valor IS NULL THEN SELECT valor INTO v_valor FROM public.erp_pagar WHERE id = v_titulo; END IF;
+    ELSIF v_res->>'erro' = 'lado_nao_definido' THEN
+      RETURN public.fn__permuta_erro('lado_nao_definido', 'O sistema não adivinha se o saldo das chaves é a receber ou a pagar.',
+        'Escolha "a receber" ou "a pagar" no botão do item e envie de novo.');
+    ELSIF v_res->>'erro' = 'sem_indice_vigente' THEN
+      RETURN public.fn__permuta_erro('sem_indice_vigente', 'Não há número-índice vigente para calcular o saldo das chaves.',
+        'Lance o índice do mês em "Índices" e envie de novo.');
+    ELSIF v_res->>'erro' = 'sem_saldo_chaves' THEN
+      RETURN public.fn__permuta_erro('sem_saldo_chaves', 'Não há saldo a liquidar nas chaves desta unidade.',
+        'Se a unidade está quitada, marque "Não vincular" com o motivo "quitada".');
+    ELSIF v_res->>'erro' = 'sem_vencimento_chaves' THEN
+      RETURN public.fn__permuta_erro('sem_vencimento_chaves', 'A data das chaves não foi informada.',
+        'Informe a data prevista das chaves na ficha da unidade e envie de novo.');
+    ELSE
+      RETURN public.fn__permuta_erro(COALESCE(v_res->>'erro', 'falha_chaves'), 'Não foi possível gerar o título das chaves.',
+        'Confira os dados das chaves na ficha da unidade e tente de novo.');
+    END IF;
+    v_lado := CASE WHEN EXISTS (SELECT 1 FROM public.erp_pagar WHERE id = v_titulo) THEN 'pagar' ELSE 'receber' END;
+
+  ELSE
+    -- parcela / aditivo / reajuste → um título novo na GE
+    IF v.item_tipo = 'parcela' THEN
+      SELECT * INTO pc FROM public.hub_permuta_parcela WHERE id = v.item_id;
+      IF pc.id IS NULL OR pc.deleted_at IS NOT NULL THEN
+        RETURN public.fn__permuta_erro('item_excluido', 'Esta parcela foi excluída da permuta.', 'Nada a enviar: atualize a tela.');
+      END IF;
+      IF pc.baixada THEN
+        RETURN public.fn__permuta_erro('parcela_ja_quitada', 'Esta parcela já está quitada na permuta (pagamento anterior ao vínculo).',
+          'Se o recebimento já está no financeiro, marque "Não vincular" com o motivo "já recebida"; senão, desmarque a baixa da parcela na ficha e envie de novo.');
+      END IF;
+      IF pc.vencimento IS NULL THEN
+        RETURN public.fn__permuta_erro('parcela_sem_vencimento',
+          'Esta parcela ainda está aguardando data de vencimento.',
+          'Informe o vencimento na ficha (Completar dados faltando) e envie de novo.');
+      END IF;
+      SELECT * INTO ad FROM public.hub_permuta_aditivo WHERE id = pc.aditivo_id;
+      v_valor := round(pc.valor, 2); v_venc := pc.vencimento; v_status := 'aberto';
+      v_desc := format('Permuta %s · %s', v_unid, concat_ws(' · ', COALESCE(NULLIF(btrim(pc.descricao),''),
+                  'Parcela ' || COALESCE(pc.numero::text, '') || COALESCE('/' || pc.total_parcelas, '')), ad.descricao));
+    ELSIF v.item_tipo = 'aditivo' THEN
+      SELECT * INTO ad FROM public.hub_permuta_aditivo WHERE id = v.item_id;
+      IF ad.id IS NULL OR ad.deleted_at IS NOT NULL THEN
+        RETURN public.fn__permuta_erro('item_excluido', 'Este aditivo foi excluído da permuta.', 'Nada a enviar: atualize a tela.');
+      END IF;
+      IF ad.tipo = 'indexado' THEN
+        RETURN public.fn__permuta_erro('aditivo_indexado', 'Aditivo indexado soma no saldo do contrato em índice e vai ao financeiro junto com o saldo das chaves.',
+          'Envie o item "Saldo das chaves" desta unidade; para este aditivo, marque "Não vincular" com o motivo "entra pelas chaves".');
+      END IF;
+      IF EXISTS (SELECT 1 FROM public.hub_permuta_parcela WHERE aditivo_id = ad.id AND deleted_at IS NULL) THEN
+        RETURN public.fn__permuta_erro('aditivo_com_parcelas', 'Este aditivo tem parcelas: cada parcela vai ao financeiro com o próprio vencimento.',
+          'Envie as parcelas do aditivo uma a uma e marque este item como "Não vincular" com o motivo "vai pelas parcelas".');
+      END IF;
+      v_valor := round(ad.valor - COALESCE((SELECT sum(mm.valor) FROM public.hub_permuta_movimento mm
+                   WHERE mm.aditivo_id = ad.id AND mm.deleted_at IS NULL), 0), 2);
+      IF v_valor <= 0 THEN
+        RETURN public.fn__permuta_erro('aditivo_quitado', 'Este aditivo já está quitado: não há saldo para lançar.',
+          'Marque "Não vincular" com o motivo "aditivo quitado".');
+      END IF;
+      v_venc := GREATEST(COALESCE(ad.data_base, current_date), current_date); v_status := 'aberto';
+      v_desc := format('Permuta %s · %s (saldo)', v_unid, ad.descricao);
+    ELSE
+      SELECT * INTO rj FROM public.hub_permuta_reajuste WHERE id = v.item_id;
+      IF rj.id IS NULL THEN
+        RETURN public.fn__permuta_erro('item_excluido', 'Este reajuste foi excluído da permuta.', 'Nada a enviar: atualize a tela.');
+      END IF;
+      IF COALESCE(rj.valor_reajuste, 0) = 0 THEN
+        RETURN public.fn__permuta_erro('nada_a_lancar', 'O reajuste deste mês é zero.', 'Marque "Não vincular" com o motivo "reajuste zero".');
+      END IF;
+      v_valor := round(abs(rj.valor_reajuste), 2);
+      IF rj.valor_reajuste < 0 THEN v_lado := CASE WHEN v_lado = 'pagar' THEN 'receber' ELSE 'pagar' END; END IF;
+      v_venc := COALESCE(h.data_prevista_chaves, (date_trunc('month', rj.competencia) + interval '1 month - 1 day')::date);
+      v_status := CASE WHEN v_lado = 'receber' THEN 'previsto' ELSE 'aberto' END;
+      v_desc := format('Permuta %s · atualização monetária %s %s', v_unid, COALESCE(h.indice_reajuste, ''), to_char(rj.competencia, 'MM/YYYY'));
+    END IF;
+
+    v_ref := 'vinculo:' || v.id;
+    IF v_lado = 'pagar' THEN
+      INSERT INTO public.erp_pagar (company_id, fornecedor_id, fornecedor_nome, descricao, categoria, valor, data_emissao,
+        data_vencimento, data_competencia, status, observacoes, ref_externa_id, ref_externa_sistema)
+      VALUES (v.company_id, NULL, NULLIF(btrim(h.contratante),''), left(v_desc, 250), 'Permuta', v_valor, current_date,
+        v_venc, date_trunc('month', v_venc)::date, v_status,
+        format('Lançado pela Permuta (%s) com autorização do financeiro · vínculo %s', v_unid, v.id), v_ref, 'permuta_vinculo')
+      RETURNING id INTO v_titulo;
+    ELSE
+      INSERT INTO public.erp_receber (company_id, cliente_id, cliente_nome, descricao, categoria, valor, data_emissao,
+        data_vencimento, data_competencia, status, observacoes, ref_externa_id, ref_externa_sistema)
+      VALUES (v.company_id, NULL, NULLIF(btrim(h.contratante),''), left(v_desc, 250), 'Permuta', v_valor, current_date,
+        v_venc, date_trunc('month', v_venc)::date, v_status,
+        format('Lançado pela Permuta (%s) com autorização do financeiro · vínculo %s', v_unid, v.id), v_ref, 'permuta_vinculo')
+      RETURNING id INTO v_titulo;
+    END IF;
+  END IF;
+
+  UPDATE public.hub_permuta_vinculo_fin SET decisao = 'vinculado', titulo_tipo = v_lado, titulo_id = v_titulo,
+    valor = COALESCE(v_valor, valor), motivo = v_motivo, decidido_por = auth.uid(), decidido_em = now(),
+    historico = historico || jsonb_build_array(jsonb_build_object('em', now(), 'por', auth.uid(), 'email', v_email,
+      'de', v.decisao, 'para', 'vinculado', 'titulo_tipo', v_lado, 'titulo_id', v_titulo, 'valor', v_valor, 'motivo', v_motivo))
+   WHERE id = v.id;
+  RETURN jsonb_build_object('ok', true, 'id', v.id, 'decisao', 'vinculado', 'titulo_tipo', v_lado, 'titulo_id', v_titulo,
+    'valor', v_valor, 'tabela', CASE WHEN v_lado = 'pagar' THEN 'erp_pagar' ELSE 'erp_receber' END);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_permuta_painel(p_company_ids uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_allowed uuid[]; v_out jsonb;
+BEGIN
+  SELECT array_agg(c) INTO v_allowed FROM unnest(COALESCE(p_company_ids, '{}')) c
+   WHERE public.is_admin() OR c IN (SELECT public.get_user_company_ids());
+  IF v_allowed IS NULL OR cardinality(v_allowed) = 0 THEN
+    RETURN public.fn__permuta_erro('sem_acesso_empresa', 'Você não tem acesso às empresas escolhidas.',
+      'Escolha outra empresa no topo da tela ou peça acesso ao responsável.');
+  END IF;
+
+  WITH h AS (
+    SELECT pm.*, coalesce(ce.nome_fantasia, ce.razao_social) emp_nome,
+           public.fn__permuta_unidade_rotulo(pm.id) unidade
+      FROM public.hub_permuta pm JOIN public.companies ce ON ce.id = pm.company_id
+     WHERE pm.company_id = ANY (v_allowed) AND pm.deleted_at IS NULL
+  ), cot AS (   -- cotação de hoje e da data-base do índice do contrato: número, competência e fonte da série
+    SELECT h.id, s.numero_indice num_vig, s.competencia comp_vig, s.fonte fonte_vig, b.numero_indice num_base, b.competencia comp_base
+      FROM h
+      LEFT JOIN LATERAL (SELECT numero_indice, competencia, fonte FROM public.indice_economico_serie
+                          WHERE company_id = h.company_id AND upper(btrim(indice)) = upper(btrim(h.indice_reajuste))
+                            AND competencia <= date_trunc('month', current_date)::date AND deleted_at IS NULL
+                          ORDER BY competencia DESC LIMIT 1) s ON h.indice_reajuste IS NOT NULL
+      LEFT JOIN LATERAL (SELECT numero_indice, competencia FROM public.indice_economico_serie
+                          WHERE company_id = h.company_id AND upper(btrim(indice)) = upper(btrim(h.indice_reajuste))
+                            AND competencia <= date_trunc('month', h.data_base)::date AND deleted_at IS NULL
+                          ORDER BY competencia DESC LIMIT 1) b ON h.indice_reajuste IS NOT NULL AND h.data_base IS NOT NULL
+  ), adi AS (
+    SELECT a.permuta_id,
+           sum(CASE WHEN a.tipo = 'indexado' THEN a.valor / NULLIF(public.fn__permuta_indice_num(a.company_id,
+                 COALESCE(a.indice, hh.indice_reajuste), a.data_base), 0) END) un_idx,
+           sum(CASE WHEN a.tipo = 'indexado' THEN a.valor END) rs_idx,
+           sum(CASE WHEN a.tipo = 'fixo' THEN a.valor END) rs_fixo,
+           count(*) n
+      FROM public.hub_permuta_aditivo a JOIN h hh ON hh.id = a.permuta_id
+     WHERE a.deleted_at IS NULL GROUP BY a.permuta_id
+  ), mov AS (
+    SELECT mv.permuta_id,
+           sum(CASE WHEN ad.tipo = 'fixo' THEN NULL ELSE mv.valor END) pago_principal,
+           sum(CASE WHEN ad.tipo = 'fixo' THEN mv.valor END) pago_fixo,
+           sum(CASE WHEN ad.tipo = 'fixo' OR hh.indice_reajuste IS NULL THEN NULL ELSE
+                 mv.valor / NULLIF(public.fn__permuta_indice_num(mv.company_id, hh.indice_reajuste,
+                   CASE WHEN hh.regra_cotacao = 'mes_anterior' THEN (date_trunc('month', mv.data) - interval '1 month')::date
+                        ELSE mv.data END), 0) END) un_pagas,
+           max(mv.data) ultimo_pgto
+      FROM public.hub_permuta_movimento mv JOIN h hh ON hh.id = mv.permuta_id
+      LEFT JOIN public.hub_permuta_aditivo ad ON ad.id = mv.aditivo_id AND ad.deleted_at IS NULL
+     WHERE mv.deleted_at IS NULL GROUP BY mv.permuta_id
+  ), par AS (
+    SELECT p.permuta_id,
+           count(*) FILTER (WHERE NOT p.baixada AND p.vencimento < current_date) n_vencidas,
+           sum(p.valor) FILTER (WHERE NOT p.baixada AND p.vencimento < current_date) v_vencidas,
+           min(p.vencimento) FILTER (WHERE NOT p.baixada AND p.vencimento < current_date) venc_mais_antiga,
+           count(*) FILTER (WHERE p.aditivo_id IS NULL) n_princ,
+           COALESCE(sum(p.valor) FILTER (WHERE NOT p.baixada AND p.aditivo_id IS NULL), 0) princ_aberto,
+           COALESCE(sum(p.valor) FILTER (WHERE p.baixada AND p.aditivo_id IS NULL), 0) princ_baixado,
+           COALESCE(sum(p.valor) FILTER (WHERE NOT p.baixada AND p.aditivo_id IS NOT NULL), 0) adi_aberto
+      FROM public.hub_permuta_parcela p JOIN h ON h.id = p.permuta_id
+     WHERE p.deleted_at IS NULL GROUP BY p.permuta_id
+  ), vin AS (
+    SELECT v.permuta_id, count(*) FILTER (WHERE v.decisao = 'pendente') n_pend,
+           sum(CASE WHEN v.item_tipo = 'chaves' THEN (SELECT sc.saldo_reais FROM public.fn__permuta_saldo_chaves(v.permuta_id) sc LIMIT 1)
+                    ELSE v.valor END) FILTER (WHERE v.decisao = 'pendente') v_pend
+      FROM public.hub_permuta_vinculo_fin v JOIN h ON h.id = v.permuta_id GROUP BY v.permuta_id
+  ), calc AS (
+    SELECT h.*, cot.num_vig, cot.comp_vig, cot.fonte_vig, cot.num_base, cot.comp_base,
+           COALESCE(adi.n, 0) n_aditivos,
+           CASE WHEN h.indice_reajuste IS NOT NULL AND COALESCE(cot.num_base, 0) > 0
+                THEN round(h.valor_permuta / cot.num_base, 6) END un_principal,
+           COALESCE(adi.un_idx, 0) un_aditivos, COALESCE(adi.rs_idx, 0) rs_aditivos_idx, COALESCE(adi.rs_fixo, 0) rs_fixo,
+           COALESCE(mov.pago_principal, 0) pago_principal, COALESCE(mov.pago_fixo, 0) pago_fixo,
+           COALESCE(mov.un_pagas, 0) un_pagas, mov.ultimo_pgto,
+           COALESCE(par.n_vencidas, 0) n_vencidas, COALESCE(par.v_vencidas, 0) v_vencidas, par.venc_mais_antiga,
+           COALESCE(par.n_princ, 0) n_princ, COALESCE(par.princ_aberto, 0) princ_aberto,
+           COALESCE(par.princ_baixado, 0) princ_baixado, COALESCE(par.adi_aberto, 0) adi_aberto,
+           COALESCE(h.valor_dinheiro, 0) > 0.005 tem_dinheiro,   -- contrato com parte em dinheiro: parcelas do principal = dinheiro
+           COALESCE(vin.n_pend, 0) n_pend, COALESCE(vin.v_pend, 0) v_pend
+      FROM h LEFT JOIN cot ON cot.id = h.id LEFT JOIN adi ON adi.permuta_id = h.id LEFT JOIN mov ON mov.permuta_id = h.id
+      LEFT JOIN par ON par.permuta_id = h.id LEFT JOIN vin ON vin.permuta_id = h.id
+  ), un AS (
+    SELECT c.*,
+           CASE WHEN c.un_principal IS NOT NULL THEN round(c.un_principal + c.un_aditivos, 6) END un_contrato,
+           CASE WHEN c.un_principal IS NOT NULL THEN round(c.un_principal + c.un_aditivos - c.un_pagas, 6) END saldo_un,
+           round(c.rs_fixo - c.pago_fixo, 2) saldo_fixo,
+           -- dinheiro do principal ainda a receber: o contratado menos o baixado (nunca menos que as parcelas em aberto)
+           CASE WHEN c.tem_dinheiro THEN round(GREATEST(c.valor_dinheiro - c.princ_baixado, c.princ_aberto, 0), 2) ELSE 0 END saldo_din_princ,
+           c.indice_reajuste IS NOT NULL AND c.data_base IS NOT NULL
+             AND (c.comp_base IS NULL OR c.comp_base <> date_trunc('month', c.data_base)::date) base_falta
+      FROM calc c
+  ), fin AS (
+    SELECT u.*,
+           CASE WHEN u.saldo_un IS NOT NULL AND COALESCE(u.num_vig, 0) > 0 THEN round(u.saldo_un * u.num_vig, 2)
+                WHEN u.indice_reajuste IS NULL THEN round(u.valor_permuta - u.pago_principal, 2) END saldo_rs,
+           CASE WHEN u.un_contrato IS NOT NULL AND COALESCE(u.num_vig, 0) > 0 THEN round(u.un_contrato * u.num_vig, 2)
+                WHEN u.indice_reajuste IS NULL THEN round(u.valor_permuta, 2) END contrato_hoje_rs,
+           round(u.saldo_din_princ + GREATEST(u.saldo_fixo, 0), 2) saldo_dinheiro
+      FROM un u
+  ), anos AS (   -- a receber por ano, separado em imóvel e dinheiro; a soma dos anos = saldo a receber
+    SELECT x.permuta_id, x.ano, round(sum(x.valor) FILTER (WHERE x.forma = 'imovel'), 2) imovel,
+           round(sum(x.valor) FILTER (WHERE x.forma = 'dinheiro'), 2) dinheiro, round(sum(x.valor), 2) valor
+      FROM (
+      -- parcelas do principal em aberto, pelo vencimento: dinheiro (contrato com parte em dinheiro) ou imóvel
+      SELECT p.permuta_id, COALESCE(extract(year FROM p.vencimento)::int::text, 'sem_data') ano, p.valor,
+             CASE WHEN fin.tem_dinheiro THEN 'dinheiro' ELSE 'imovel' END forma
+        FROM public.hub_permuta_parcela p JOIN fin ON fin.id = p.permuta_id
+       WHERE p.deleted_at IS NULL AND NOT p.baixada AND p.aditivo_id IS NULL
+      UNION ALL   -- parcelas de aditivo em aberto, pelo vencimento: dinheiro
+      SELECT p.permuta_id, COALESCE(extract(year FROM p.vencimento)::int::text, 'sem_data'), p.valor, 'dinheiro'
+        FROM public.hub_permuta_parcela p JOIN fin ON fin.id = p.permuta_id
+       WHERE p.deleted_at IS NULL AND NOT p.baixada AND p.aditivo_id IS NOT NULL
+      UNION ALL   -- imóvel: o saldo (ou o que as parcelas não cobrem) entra no ano das chaves
+      SELECT fin.id, COALESCE(extract(year FROM fin.data_prevista_chaves)::int::text, 'sem_data'),
+             COALESCE(fin.saldo_rs, 0) - CASE WHEN fin.tem_dinheiro THEN 0 ELSE fin.princ_aberto END, 'imovel'
+        FROM fin WHERE COALESCE(fin.saldo_rs, 0) - CASE WHEN fin.tem_dinheiro THEN 0 ELSE fin.princ_aberto END > 0.005
+      UNION ALL   -- dinheiro do principal sem parcela lançada: entra no ano das chaves
+      SELECT fin.id, COALESCE(extract(year FROM fin.data_prevista_chaves)::int::text, 'sem_data'),
+             fin.saldo_din_princ - fin.princ_aberto, 'dinheiro'
+        FROM fin WHERE fin.tem_dinheiro AND fin.saldo_din_princ - fin.princ_aberto > 0.005
+      UNION ALL   -- aditivo fixo em aberto sem parcela lançada: entra no ano das chaves
+      SELECT fin.id, COALESCE(extract(year FROM fin.data_prevista_chaves)::int::text, 'sem_data'),
+             fin.saldo_fixo - fin.adi_aberto, 'dinheiro'
+        FROM fin WHERE fin.saldo_fixo - fin.adi_aberto > 0.005
+    ) x GROUP BY x.permuta_id, x.ano
+  ), cards AS (
+    SELECT f.*, round(COALESCE(f.saldo_rs, 0) + f.saldo_dinheiro, 2) saldo_total,
+           (SELECT jsonb_object_agg(a.ano, a.valor ORDER BY a.ano) FROM anos a WHERE a.permuta_id = f.id) por_ano,
+           (SELECT jsonb_object_agg(a.ano, jsonb_build_object('imovel', COALESCE(a.imovel, 0), 'dinheiro', COALESCE(a.dinheiro, 0)) ORDER BY a.ano)
+              FROM anos a WHERE a.permuta_id = f.id) por_ano_det,
+           (SELECT jsonb_agg(jsonb_build_object('papel', pt.papel, 'nome', pt.nome, 'documento', pt.documento, 'contato', pt.contato)
+                              ORDER BY pt.criado_em)
+              FROM public.hub_permuta_parte pt WHERE pt.permuta_id = f.id AND pt.deleted_at IS NULL) partes
+      FROM fin f
+  )
+  SELECT jsonb_build_object('ok', true, 'hoje', current_date,
+    'kpis', jsonb_build_object(
+      'contratos_ativos',   count(*) FILTER (WHERE saldo_total > 0.005),
+      'contratos',          count(*),
+      'valor_contratado_hoje', round(COALESCE(sum(COALESCE(contrato_hoje_rs, 0) + rs_fixo + CASE WHEN tem_dinheiro THEN valor_dinheiro ELSE 0 END), 0), 2),
+      'recebido',           round(COALESCE(sum(pago_principal + pago_fixo + CASE WHEN tem_dinheiro THEN princ_baixado ELSE 0 END), 0), 2),
+      'saldo_a_receber',    round(COALESCE(sum(saldo_total), 0), 2),
+      'saldo_imovel',       round(COALESCE(sum(COALESCE(saldo_rs, 0)), 0), 2),
+      'saldo_dinheiro',     round(COALESCE(sum(saldo_dinheiro), 0), 2),
+      'aguardando_financeiro', COALESCE(sum(n_pend), 0),
+      'aguardando_financeiro_valor', round(COALESCE(sum(v_pend), 0), 2),
+      'parcelas_vencidas',  COALESCE(sum(n_vencidas), 0),
+      'parcelas_vencidas_valor', round(COALESCE(sum(v_vencidas), 0), 2),
+      'a_receber_por_ano',  COALESCE((SELECT jsonb_object_agg(z.ano, z.valor ORDER BY z.ano) FROM
+                              (SELECT a.ano, round(sum(a.valor), 2) valor FROM anos a GROUP BY a.ano) z), '{}'::jsonb),
+      'a_receber_por_ano_detalhe', COALESCE((SELECT jsonb_object_agg(z.ano, jsonb_build_object('imovel', z.imovel, 'dinheiro', z.dinheiro) ORDER BY z.ano) FROM
+                              (SELECT a.ano, round(COALESCE(sum(a.imovel), 0), 2) imovel, round(COALESCE(sum(a.dinheiro), 0), 2) dinheiro
+                                 FROM anos a GROUP BY a.ano) z), '{}'::jsonb),
+      'indices_faltando',   COALESCE((SELECT jsonb_agg(jsonb_build_object('indice', z.indice, 'competencia', z.comp, 'unidades', z.n) ORDER BY z.indice, z.comp)
+                              FROM (SELECT c2.indice_reajuste indice, date_trunc('month', c2.data_base)::date comp, count(*) n
+                                      FROM cards c2 WHERE c2.base_falta GROUP BY 1, 2) z), '[]'::jsonb)),
+    'unidades', COALESCE(jsonb_agg(jsonb_build_object(
+      'id', id, 'company_id', company_id, 'empresa', emp_nome, 'unidade', unidade, 'ativo_descr', ativo_descr,
+      'edificio', unidade_edificio, 'tipo', unidade_tipo, 'numero', unidade_numero, 'box', unidade_box,
+      'contratante', contratante, 'partes', COALESCE(partes, '[]'::jsonb), 'tipo_contrato', tipo_contrato,
+      'indice', indice_reajuste, 'data_base', data_base, 'regra_cotacao', regra_cotacao,
+      'cotacao_base', num_base, 'cotacao_hoje', num_vig, 'cotacao_competencia', comp_vig, 'cotacao_fonte', fonte_vig,
+      'indice_base_competencia', comp_base, 'indice_base_falta', base_falta,
+      'contrato_unidades', un_contrato, 'contrato_principal_unidades', un_principal,
+      'contrato_base_rs', round(valor_permuta + rs_aditivos_idx, 2), 'contrato_hoje_rs', contrato_hoje_rs,
+      'valor_imovel', round(valor_permuta + rs_aditivos_idx, 2),
+      'valor_dinheiro', CASE WHEN tem_dinheiro THEN round(valor_dinheiro, 2) ELSE 0 END,
+      'valor_contrato_total', round(valor_permuta + rs_aditivos_idx + CASE WHEN tem_dinheiro THEN valor_dinheiro ELSE 0 END, 2),
+      'parcelas_dinheiro', CASE WHEN tem_dinheiro THEN n_princ ELSE 0 END,
+      'dinheiro_recebido', CASE WHEN tem_dinheiro THEN round(princ_baixado, 2) ELSE 0 END,
+      'pago_rs', round(pago_principal, 2), 'pago_unidades', round(un_pagas, 6), 'ultimo_pagamento', ultimo_pgto,
+      'saldo_unidades', saldo_un, 'saldo_rs', saldo_rs,
+      'saldo_imovel', COALESCE(saldo_rs, 0), 'saldo_dinheiro', saldo_dinheiro, 'saldo_total', saldo_total
+      ) || jsonb_build_object(
+      'aditivos', n_aditivos, 'aditivos_fixos_rs', round(rs_fixo, 2), 'aditivos_fixos_pagos', round(pago_fixo, 2),
+      'aditivos_fixos_saldo', saldo_fixo,
+      'pct_pago', CASE WHEN COALESCE(un_contrato, 0) > 0 THEN least(100, round(100 * un_pagas / un_contrato, 1))
+                       WHEN indice_reajuste IS NULL AND valor_permuta > 0 THEN least(100, round(100 * pago_principal / valor_permuta, 1))
+                       ELSE 0 END,
+      'a_receber_por_ano', COALESCE(por_ano, '{}'::jsonb),
+      'a_receber_por_ano_detalhe', COALESCE(por_ano_det, '{}'::jsonb),
+      'parcelas_vencidas', n_vencidas, 'parcelas_vencidas_valor', round(v_vencidas, 2), 'vencida_desde', venc_mais_antiga,
+      'aguardando_financeiro', n_pend, 'aguardando_financeiro_valor', round(v_pend, 2),
+      'data_prevista_chaves', data_prevista_chaves,
+      'dias_para_chaves', CASE WHEN data_prevista_chaves IS NOT NULL THEN data_prevista_chaves - current_date END,
+      'lado_chaves', lado_chaves,
+      'quitado', saldo_total <= 0.005)
+      ORDER BY emp_nome, unidade_edificio NULLS LAST, unidade_numero NULLS LAST, ativo_descr), '[]'::jsonb))
+    INTO v_out
+  FROM cards;
+  RETURN v_out;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.fn_permuta_cronograma_listar(p_permuta_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_company uuid; v_parcelas jsonb; v_tot numeric; v_baixado numeric; v_atraso_v numeric; v_atraso_n integer;
+BEGIN
+  SELECT company_id INTO v_company FROM public.hub_permuta WHERE id = p_permuta_id AND deleted_at IS NULL;
+  IF v_company IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'permuta_nao_encontrada'); END IF;
+  IF NOT (public.is_admin() OR v_company IN (SELECT public.get_user_company_ids())) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'sem_acesso_empresa'); END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', id, 'tipo', tipo, 'numero', numero, 'descricao', descricao,
+           'vencimento', vencimento, 'valor', valor, 'baixada', baixada, 'data_baixa', data_baixa,
+           'baixa_obs', baixa_obs,
+           'em_atraso', (NOT baixada AND vencimento IS NOT NULL AND vencimento < CURRENT_DATE)
+         ) ORDER BY vencimento, numero NULLS LAST, criado_em), '[]'::jsonb),
+         COALESCE(sum(valor),0),
+         COALESCE(sum(valor) FILTER (WHERE baixada),0),
+         COALESCE(sum(valor) FILTER (WHERE NOT baixada AND vencimento < CURRENT_DATE),0),
+         COALESCE(count(*) FILTER (WHERE NOT baixada AND vencimento < CURRENT_DATE),0)
+    INTO v_parcelas, v_tot, v_baixado, v_atraso_v, v_atraso_n
+  FROM public.hub_permuta_parcela
+  WHERE permuta_id = p_permuta_id AND deleted_at IS NULL;
+
+  RETURN jsonb_build_object('ok', true, 'parcelas', v_parcelas,
+    'totais', jsonb_build_object('total', v_tot, 'baixado', v_baixado, 'a_vencer', v_tot - v_baixado,
+      'em_atraso_valor', v_atraso_v, 'em_atraso_qtd', v_atraso_n));
+END $function$;
+
+revoke all on function public.fn_permuta_vinculo_sincronizar(uuid) from public, anon;
+grant execute on function public.fn_permuta_vinculo_sincronizar(uuid) to authenticated, service_role;
+revoke all on function public.fn_permuta_vinculo_decidir(uuid, text, text, text) from public, anon;
+grant execute on function public.fn_permuta_vinculo_decidir(uuid, text, text, text) to authenticated, service_role;
+revoke all on function public.fn_permuta_painel(uuid[]) from public, anon;
+grant execute on function public.fn_permuta_painel(uuid[]) to authenticated, service_role;
+revoke all on function public.fn_permuta_cronograma_listar(uuid) from public, anon;
+grant execute on function public.fn_permuta_cronograma_listar(uuid) to authenticated, service_role;
+
+-- ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 8) RD-95: "?" dos textos novos da prévia/ficha (chave nova = linha nova em erp_ajuda_campo). Idempotente.
 -- ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 insert into public.erp_ajuda_campo (chave, rota, grupo, vertical, ordem, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum) values

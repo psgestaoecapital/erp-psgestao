@@ -3,7 +3,7 @@
 // de demonstração (contrato sintético da DEMO) e as travas da rota (feature própria, modelo por finalidade, sem log de
 // prompt/contrato, erro com POR QUÊ + O QUE FAZER). Casos de calibração reproduzem os PADRÕES vistos em contratos reais
 // (data impossível, soma que não fecha, índice × cotação) com números inventados — nenhum dado de cliente aqui.
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
   numeroBR, dataISO, mesISO, recorrencia, rotuloRecorrencia, partesRecorrencia, codigoRecorrencia, extrairJson, expandirSeries, juntarPartes, lerEventosStream, normalizarLeitura, leituraParaPayload, validarPayload, temBloqueio, pendencias, erros,
@@ -96,6 +96,18 @@ ok(pendencias(pf).every((x) => !temBloqueio([x])) && pf.filter((x) => x.severida
 // ERRO continua travando, mesmo junto de faltas: soma que não fecha
 p = base(); p.permuta.numero_contrato = null; p.permuta.valor_permuta = 410000
 { const pm = validarPayload(p); ok(temBloqueio(pm) && erros(pm).some((x) => x.codigo === 'soma_partes') && tem(pendencias(pm), 'numero_contrato'), 'ERRO (soma ≠ total) trava mesmo com falta de número junto') }
+
+// ── banco: parcela SEM vencimento não vira título (nem previsto) — fica "aguardando data" (Eng. Chefe 05/12) ──
+const migFile = readdirSync('supabase/migrations').find((f) => f.endsWith('_permuta_leitor_salvar_incompleta.sql'))
+ok(!!migFile, 'migration do leitor "salvar com dados faltando" existe')
+const mig = migFile ? readFileSync('supabase/migrations/' + migFile, 'utf8') : ''
+const bloco = (de: string, ate: string) => mig.slice(mig.indexOf(de), mig.indexOf(ate) >= 0 ? mig.indexOf(ate) : undefined)
+const sincSql = bloco('fn_permuta_vinculo_sincronizar', 'fn_permuta_vinculo_decidir')
+ok(/'parcela',[^;]*AND p\.vencimento IS NOT NULL/.test(sincSql), 'banco/sincronizar: parcela SEM vencimento não cria vínculo (não entra na fila do financeiro)')
+const decSql = bloco('fn_permuta_vinculo_decidir', 'fn_permuta_painel')
+ok(/IF pc\.vencimento IS NULL THEN[\s\S]*?fn__permuta_erro\('parcela_sem_vencimento'/.test(decSql), "banco/decidir: parcela sem vencimento → 'parcela_sem_vencimento' (não insere título com data nula)")
+ok(mig.includes("COALESCE(extract(year FROM p.vencimento)::int::text, 'sem_data')"), 'banco/painel: parcela sem data entra em "sem_data" (não vira chave nula do jsonb_object_agg)')
+ok(/'em_atraso', \(NOT baixada AND vencimento IS NOT NULL AND vencimento < CURRENT_DATE\)/.test(mig), 'banco/cronograma: parcela sem data não conta como vencida')
 
 // ── diff do aditivo ──
 const adit = normalizarLeitura({ ...LEITURA_DEMO,
