@@ -99,6 +99,20 @@ function Inner() {
   const [comissaoValor, setComissaoValor] = useState('')
   const [comissaoBusy, setComissaoBusy] = useState(false)
   const [comissaoErro, setComissaoErro] = useState<string | null>(null)
+  // Revenda · cancelamento de NFS-e NA PRÓPRIA REVENDA (antes só no GE). Reusa /api/fiscal/nfse/cancelar
+  // (mesma rota/serviço do GE) — nada de lógica fiscal nova aqui. Nota a cancelar + justificativa (mín. 15).
+  const [cancelNota, setCancelNota] = useState<NotaServico | null>(null)
+  const [cancelJust, setCancelJust] = useState('')
+  const [cancelBusy, setCancelBusy] = useState(false)
+  const [cancelErro, setCancelErro] = useState<string | null>(null)
+  // Revenda · NFS-e de intermediação (10.02): auto-preenchimento do modal.
+  // (2a) tomador = banco parceiro, mas PUXADO DO CADASTRO fiscal do banco (veic_banco_parceiro.cliente_id →
+  //      erp_clientes): CNPJ + razão + endereço + IBGE vêm travados do cadastro, nunca texto livre. O vínculo é
+  //      feito uma vez em Config › Bancos parceiros (busca por nome/CNPJ).
+  // (2b) serviço de intermediação (SRV LC116 10.02 / 100201) pré-selecionado → ISS/retenções/código de tributação
+  //      vêm do cadastro do serviço, igual ao modal da comissão 10.05.
+  const [tomadorBanco, setTomadorBanco] = useState<{ clienteId: string; documento: string | null; nome: string } | null>(null)
+  const [servicoIntermId, setServicoIntermId] = useState<string | undefined>(undefined)
   // #bug ambiente NFS-e · o modal usa o ambiente da NFS-e (config.ambiente), via carregarProducaoDisponivel.
   // Sem isto o modal caía no default 'homologacao' (banner "Homologação") enquanto a emissão vai pelo config.ambiente
   // (producao) — banner mentiroso sobre nota REAL. carregarProducaoDisponivel lê o campo da NFS-e, nunca ambiente_nfe.
@@ -185,6 +199,30 @@ function Inner() {
       setErro('Erro ao acompanhar a NFS-e: ' + (e as Error).message)
     } finally { setNfseBusy(null) }
   }
+  // Revenda · cancelar a NFS-e aqui mesmo (comissão 10.05 e intermediação 10.02), sem ir para o GE. Chama a MESMA
+  // rota que o GE usa (/api/fiscal/nfse/cancelar): valida status autorizada, justificativa (mín. 15), cancela no
+  // Focus e grava atômico (fn_nfse_cancelar). Aqui só coletamos a justificativa e recarregamos.
+  async function cancelarNfseRevenda() {
+    if (!cancelNota) return
+    const just = cancelJust.trim()
+    if (just.length < 15) { setCancelErro('A justificativa precisa de no mínimo 15 caracteres.'); return }
+    setCancelBusy(true); setCancelErro(null)
+    try {
+      const res = await authFetch('/api/fiscal/nfse/cancelar', { method: 'POST', body: JSON.stringify({ notaId: cancelNota.id, justificativa: just }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok || j?.ok === false) {
+        setCancelErro(res.status === 403 ? 'Você não tem permissão para cancelar notas desta empresa.' : (j?.mensagem ?? j?.message ?? 'Não foi possível cancelar a NFS-e.'))
+        return
+      }
+      const num = cancelNota.numero
+      setCancelNota(null); setCancelJust('')
+      setMsg(`NFS-e${num ? ` nº ${num}` : ''} cancelada.`); void carregar()
+    } catch (e) {
+      setCancelErro(e instanceof Error ? e.message : 'Falha de rede ao cancelar.')
+    } finally {
+      setCancelBusy(false)
+    }
+  }
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
   // #bug ambiente NFS-e · resolve o ambiente da NFS-e (config.ambiente) para o modal/banner refletirem a verdade.
@@ -194,6 +232,41 @@ function Inner() {
     void carregarProducaoDisponivel(v.company_id).then((p) => { if (vivo) setNfseProducao(p) })
     return () => { vivo = false }
   }, [v?.company_id])
+
+  // NFS-e de intermediação (10.02) · auto-preenchimento do modal (2a tomador do cadastro · 2b serviço).
+  useEffect(() => {
+    const comp = v?.company_id
+    const banco = (venda?.banco_nome ?? '').trim()
+    if (!comp) { setTomadorBanco(null); setServicoIntermId(undefined); return }
+    let vivo = true
+    void (async () => {
+      // (2b) serviço de intermediação cadastrado (10.02 / 100201): o modal lê dele ISS/retenções/CST/código.
+      const { data: sv } = await supabase.from('erp_servicos')
+        .select('id, codigo_servico_municipio, codigo_lc116')
+        .eq('company_id', comp)
+        .or('codigo_servico_municipio.eq.100201,codigo_lc116.eq.10.02')
+        .order('codigo_servico_municipio', { ascending: true, nullsFirst: false })
+        .limit(1)
+      if (vivo) setServicoIntermId(((sv ?? [])[0] as { id?: string } | undefined)?.id)
+      // (2a) tomador = banco parceiro PUXADO DO CADASTRO fiscal (cliente_id → erp_clientes). Sem banco na venda,
+      // ou banco sem cadastro fiscal vinculado, o modal segue como antes (nome do banco, busca por CNPJ).
+      if (!banco) { if (vivo) setTomadorBanco(null); return }
+      const { data: par } = await supabase.from('veic_banco_parceiro')
+        .select('cliente_id').eq('company_id', comp).eq('nome', banco).limit(1)
+      const clienteId = ((par ?? [])[0] as { cliente_id?: string | null } | undefined)?.cliente_id ?? null
+      if (!clienteId) { if (vivo) setTomadorBanco(null); return }
+      const { data: cli } = await supabase.from('erp_clientes')
+        .select('id, razao_social, nome_fantasia, cpf_cnpj, cnpj_cpf')
+        .eq('company_id', comp).eq('id', clienteId).maybeSingle()
+      const c = cli as { id: string; razao_social?: string | null; nome_fantasia?: string | null; cpf_cnpj?: string | null; cnpj_cpf?: string | null } | null
+      if (vivo) {
+        setTomadorBanco(c
+          ? { clienteId: c.id, documento: (c.cpf_cnpj || c.cnpj_cpf || null), nome: (c.razao_social || c.nome_fantasia || banco) }
+          : null)
+      }
+    })()
+    return () => { vivo = false }
+  }, [v?.company_id, venda?.banco_nome])
 
   // Composição real do negócio: só existe quando há venda. RPC de leitura (fn_veic_venda_composicao).
   // setComp só é chamado dentro do IIFE async (nunca síncrono no corpo do efeito).
@@ -659,6 +732,9 @@ function Inner() {
                       <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
                         {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                       </button>
+                      {st === 'autorizada' && (
+                        <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                      )}
                     </span>
                   </div>
                   {/* #7595 · RD-04: recusa mostra o MOTIVO real da prefeitura (ex.: E0207 CPF do tomador não encontrado),
@@ -707,6 +783,9 @@ function Inner() {
                   <button onClick={() => void acompanharNfse(n.id)} disabled={nfseBusy === n.id} style={{ padding: '4px 10px', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, fontWeight: 600, cursor: nfseBusy === n.id ? 'wait' : 'pointer', fontSize: 12 }}>
                     {nfseBusy === n.id ? 'Acompanhando…' : 'Acompanhar'}
                   </button>
+                  {st === 'autorizada' && (
+                    <button onClick={() => { setCancelErro(null); setCancelJust(''); setCancelNota(n) }} style={{ padding: '4px 10px', border: `1px solid ${C.red}`, borderRadius: 7, background: C.white, color: C.red, fontWeight: 600, cursor: 'pointer', fontSize: 12 }}>Cancelar NFS-e</button>
+                  )}
                 </span>
               </div>
             )
@@ -723,8 +802,12 @@ function Inner() {
           descricaoServico={`${INTERMEDIACAO_DESCRICAO_PADRAO}${[v.marca, v.modelo].filter(Boolean).length ? ` — ${[v.marca, v.modelo].filter(Boolean).join(' ')}` : ''}${v.placa ? ` · ${v.placa}` : ''}`}
           codigoServicoMunicipio={INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL}
           codigoLC116={INTERMEDIACAO_CODIGO_LC116}
+          servicoId={servicoIntermId}
+          preSelecionarServico
           tomadorTipo={venda?.banco_nome ? 'cnpj' : undefined}
-          tomadorNome={venda?.banco_nome ?? undefined}
+          tomadorNome={tomadorBanco?.nome ?? venda?.banco_nome ?? undefined}
+          tomadorDocumento={tomadorBanco?.documento ?? undefined}
+          tomadorClienteId={tomadorBanco?.clienteId ?? undefined}
           valorServicos={venda?.retorno_banco ?? undefined}
           origemTipo="veic_intermediacao"
           origemId={id}
@@ -810,6 +893,33 @@ function Inner() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button onClick={() => setComissaoAberta(false)} disabled={comissaoBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: comissaoBusy ? 'wait' : 'pointer' }}>Cancelar</button>
               <button onClick={() => void emitirComissao()} disabled={comissaoBusy} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: comissaoBusy ? C.espL : C.gold, color: C.white, fontWeight: 700, cursor: comissaoBusy ? 'wait' : 'pointer' }}>{comissaoBusy ? 'Emitindo…' : 'Emitir NFS-e de comissão'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {/* Revenda · cancelar NFS-e aqui mesmo (comissão/intermediação), sem ir ao GE. Justificativa (mín. 15) → a MESMA
+          rota do GE (/api/fiscal/nfse/cancelar) cancela no Focus e grava atômico. RD-98 (incluir/editar/EXCLUIR). */}
+      {cancelNota && (
+        <Modal titulo={`Cancelar NFS-e${cancelNota.numero ? ` nº ${cancelNota.numero}` : ''}`} onClose={() => { if (!cancelBusy) setCancelNota(null) }} fecharFora={false}>
+          <div style={{ fontSize: 13, display: 'grid', gap: 12 }}>
+            <div style={{ color: C.espM, lineHeight: 1.5 }}>
+              O cancelamento depende do prazo da prefeitura. Se o prazo já venceu, ela pode recusar — o motivo aparece aqui.
+              Isso é definitivo para esta nota{cancelNota.valor_servicos != null ? <> ({brl(cancelNota.valor_servicos)})</> : null}.
+            </div>
+            <label style={{ display: 'grid', gap: 4 }}>
+              <span style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+                Justificativa (mínimo 15 caracteres)
+                <AjudaCampo chave="revenda.veiculo.nfse_cancelar_justificativa" rota="/dashboard/revenda/veiculo" />
+              </span>
+              <textarea value={cancelJust} onChange={(e) => { setCancelJust(e.target.value); if (cancelErro) setCancelErro(null) }} rows={3}
+                placeholder="Ex.: nota emitida em duplicidade para o mesmo serviço"
+                style={{ ...inp, width: '100%', resize: 'vertical' }} />
+              <span style={{ fontSize: 11, color: cancelJust.trim().length < 15 ? C.red : C.green }}>{cancelJust.trim().length}/15</span>
+            </label>
+            {cancelErro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5 }}>{cancelErro}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setCancelNota(null)} disabled={cancelBusy} style={{ padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, color: C.esp, fontWeight: 600, cursor: cancelBusy ? 'wait' : 'pointer' }}>Voltar</button>
+              <button onClick={() => void cancelarNfseRevenda()} disabled={cancelBusy || cancelJust.trim().length < 15} style={{ padding: '8px 14px', border: 'none', borderRadius: 8, background: (cancelBusy || cancelJust.trim().length < 15) ? C.espL : C.red, color: C.white, fontWeight: 700, cursor: (cancelBusy || cancelJust.trim().length < 15) ? 'not-allowed' : 'pointer' }}>{cancelBusy ? 'Cancelando…' : 'Confirmar cancelamento'}</button>
             </div>
           </div>
         </Modal>
