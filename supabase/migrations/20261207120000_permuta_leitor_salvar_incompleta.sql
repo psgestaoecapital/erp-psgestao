@@ -68,8 +68,13 @@ $$;
 
 create or replace function public.fn__permuta_situacao_sync(p_permuta_id uuid)
 returns void language plpgsql security definer set search_path to 'public' as $$
-declare v_pend jsonb; v_sit text;
+declare v_pend jsonb; v_sit text; v_company uuid;
 begin
+  -- confere o acesso à empresa do REGISTRO antes de gravar (SECURITY DEFINER). Em gatilho/sistema
+  -- (auth.uid() nulo) e admin o guarda retorna sem erro; usuário logado só mexe na própria empresa.
+  select company_id into v_company from public.hub_permuta where id = p_permuta_id;
+  if v_company is null then return; end if;
+  perform public.fn__guarda_empresa(v_company);
   v_pend := public.fn__permuta_pendencias(p_permuta_id);
   v_sit  := case when jsonb_array_length(v_pend) > 0 then 'incompleta' else 'completa' end;
   update public.hub_permuta
@@ -612,6 +617,13 @@ revoke all on function public.fn_permuta_pendencia_preencher(uuid, jsonb) from p
 revoke all on function public.fn_permuta_parcela_definir_vencimento(uuid, date, numeric) from public, anon;
 grant execute on function public.fn_permuta_pendencia_preencher(uuid, jsonb) to authenticated;
 grant execute on function public.fn_permuta_parcela_definir_vencimento(uuid, date, numeric) to authenticated;
+-- SECURITY DEFINER recriadas nesta migration: REVOKE anon/PUBLIC (RD-52/Supabase). As de gatilho não
+-- recebem GRANT (rodam no contexto do gatilho); a RPC de aplicar leitura continua para authenticated.
+revoke all on function public.fn__permuta_situacao_trg_permuta() from public, anon;
+revoke all on function public.fn__permuta_situacao_trg_item() from public, anon;
+revoke all on function public.fn__permuta_vinculo_nasce() from public, anon;
+revoke all on function public.fn_permuta_aplicar_leitura(uuid, jsonb) from public, anon;
+grant execute on function public.fn_permuta_aplicar_leitura(uuid, jsonb) to authenticated;
 
 -- ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- 8) RD-95: "?" dos textos novos da prévia/ficha (chave nova = linha nova em erp_ajuda_campo). Idempotente.
