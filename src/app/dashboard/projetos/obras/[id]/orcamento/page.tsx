@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { curvaAbc, type ClasseAbc } from '@/lib/hub/curvaAbc'
 
 const ROTA = '/dashboard/projetos/obras/[id]/orcamento'
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', MUT = 'rgba(61,35,20,0.55)', VERM = '#B91C1C'
@@ -430,6 +431,13 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   // Itens visíveis: no filtro do ramo, só os itens cujo código EAP é do ramo da prestadora.
   const itensVis = itens.filter((it) => itemDoRamo(it.eap_codigo))
   const locais = arvore?.modo === 'local' ? (arvore.nos as NoLocal[]) : []
+  // §315 Curva ABC: peso de cada item no custo do orçamento (sobre o orçamento inteiro, não o filtro de ramo).
+  const abc = useMemo(() => curvaAbc(itens.map((it) => ({
+    chave: it.item_id,
+    rotulo: `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'Item'}`,
+    subtotal: it.subtotal ?? ((it.quantidade ?? 0) * ((it.custo_material_unit ?? 0) + (it.custo_mao_obra_unit ?? 0))),
+  }))), [itens])
+  const CLASSE_COR: Record<ClasseAbc, string> = { A: ESP, B: GOLD, C: MUT }
   // Sem nós na EAP: pode ser orçamento REALMENTE vazio (0 itens) OU orçamento COM itens, porém nenhum
   // estruturado pela EAP ainda. São estados diferentes — não dizer "ainda não tem itens" quando há itens.
   const semArvoreEap = arvore != null && arvore.nos.length === 0
@@ -804,6 +812,39 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                   </div>
                 ))}
             </div>
+
+            {/* §315 Curva ABC (Pareto): onde o custo se concentra. Leitura pura dos itens já carregados. */}
+            {abc.linhas.length > 0 && (
+              <div data-testid="orc-curva-abc" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '14px 16px', display: 'grid', gap: 12 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 15, color: ESP, fontWeight: 700 }}>
+                  Curva ABC <AjudaCampo chave="projetos.orcamento_eap.curva_abc" rota={ROTA} />
+                </div>
+                {/* Resumo por classe: quantos itens e quanto pesam */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  {abc.resumo.map((r) => (
+                    <div key={r.classe} data-testid={`orc-abc-resumo-${r.classe}`} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px', background: BG, display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, borderRadius: 999, display: 'grid', placeItems: 'center', background: CLASSE_COR[r.classe], color: '#fff', fontWeight: 800, fontSize: 14 }}>{r.classe}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 15, color: ESP, fontWeight: 700 }}>{brl(r.valor)}<span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> · {pct(r.pct)}</span></div>
+                        <div style={{ fontSize: 11, color: MUT }}>{r.itens} {r.itens === 1 ? 'item' : 'itens'}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {/* Itens ordenados do que mais pesa ao que menos pesa, com a classe e o acumulado */}
+                <div style={{ display: 'grid', gap: 2 }}>
+                  {abc.linhas.map((l) => (
+                    <div key={l.chave} data-testid="orc-abc-linha" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: `1px solid ${LINE}` }}>
+                      <span aria-label={`Classe ${l.classe}`} style={{ flex: '0 0 auto', width: 20, height: 20, borderRadius: 999, display: 'grid', placeItems: 'center', background: CLASSE_COR[l.classe], color: '#fff', fontWeight: 800, fontSize: 11 }}>{l.classe}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: ESP, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.rotulo}</span>
+                      <span style={{ flex: '0 0 auto', fontSize: 13, color: ESP, fontWeight: 600, textAlign: 'right' }}>{brl(l.subtotal)}</span>
+                      <span style={{ flex: '0 0 52px', fontSize: 11, color: MUT, textAlign: 'right' }}>{pct(l.pct)}</span>
+                      <span style={{ flex: '0 0 72px', fontSize: 11, color: MUT, textAlign: 'right' }}>acum. {pct(l.pctAcum)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Itens do orçamento — incluir (acima) / editar / excluir (RD-98 p2). Lista achatada com id. */}
             {itensVis.length > 0 && (
