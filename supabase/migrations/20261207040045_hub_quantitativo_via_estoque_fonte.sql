@@ -204,3 +204,8 @@ BEGIN
   );
 END;
 $function$;
+
+-- Guarda de função (REVOKE anon + grants explícitos) — mantém a autoria por auth.uid e a guarda de empresa
+-- já existentes no corpo (p_company_id validado contra get_user_company_ids). Não abre a função a anônimo.
+REVOKE ALL ON FUNCTION public.fn_quantitativo_gerar(uuid, uuid, uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_quantitativo_gerar(uuid, uuid, uuid, text) TO authenticated, service_role;
