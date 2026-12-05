@@ -131,13 +131,22 @@ O sistema mostra tudo o que encontrou no contrato, organizado em blocos. Leia co
 **Conferência automática (fim da tela)**
 
 - **Tudo confere: as contas fecham e as datas fazem sentido.** Pode confirmar.
-- **Precisa resolver**: o sistema achou uma diferença (ex.: a soma das parcelas não fecha com o valor). Cada item diz **Por quê** e **O que fazer**. Corrija o campo e a mensagem some.
+- **Precisa resolver** (ERRO): o sistema achou uma diferença nas contas (ex.: a soma das parcelas não fecha com o valor, ou o valor em índice × cotação não bate). Cada item diz **Por quê** e **O que fazer**. Corrija o campo e a mensagem some.
 - Se a diferença está no próprio contrato, marque **O próprio contrato está assim: gravar mesmo com a divergência** e escreva **Por que o contrato está assim** (mínimo 10 letras). Fica registrado.
+
+**Salvar com dados faltando**
+
+Nem sempre você tem tudo na hora de conferir (início/fim da execução, entrega do imóvel, número do contrato, o vencimento de alguma parcela, o valor de um imóvel). Isso **não impede de gravar**:
+
+- O sistema mostra uma faixa amarela **"Faltam X informações — você pode salvar e completar depois"** listando o que falta. Isso é **FALTA de dado**, diferente de ERRO (conta que não fecha).
+- Quando só há falta (nenhum erro), o botão vira **Salvar e completar depois**. A permuta é criada com o selo **Incompleta · faltam X**.
+- **Parcela sem vencimento** fica **aguardando data** e **não gera título** (nem previsto). Nada de inventar data para "fechar": assim que você informar o vencimento, o título nasce normalmente.
+- Você completa o que faltava na **ficha da unidade** (Tela 5). Quando tudo estiver preenchido, o selo **Incompleta** some sozinho.
 
 **Botões no rodapé**
 
 - **Voltar ao resumo:** volta à Tela 3 sem perder o que você corrigiu.
-- **Confirmar e criar a permuta:** grava. Aparece **Gravando…** e depois **Permuta criada a partir do contrato**, com o resumo: parcelas, imóveis, partes, obrigações, alertas e quantos itens foram para **Aguardando o financeiro**.
+- **Confirmar e criar a permuta** (ou **Salvar e completar depois**, quando só faltam informações): grava. Aparece **Gravando…** e depois o resumo: parcelas, imóveis, partes, obrigações, alertas e quantos itens foram para **Aguardando o financeiro**.
 - **Abrir a ficha:** abre a unidade criada (Tela 5).
 
 ## Tela 5 · Ficha da unidade (acompanhamento)
@@ -146,6 +155,7 @@ O sistema mostra tudo o que encontrou no contrato, organizado em blocos. Leia co
 
 **Faixa do topo (contrato)**
 
+- Selo **Incompleta · faltam X** e o painel **Completar dados faltando**, quando a permuta foi salva sem alguma informação. Preencha ali mesmo (número, datas, valor) e, nas parcelas que ficaram **aguardando data**, informe o vencimento — o título nasce na hora. Quando não faltar mais nada, o selo some sozinho.
 - Aviso **N vencem em 7 dias**, quando há obrigações vencendo.
 - **Obrigações (número):** lista o que cada lado tem de fazer e quando. Em cada obrigação: **Cumprida** (marca como feita), **Dispensar** (exige escrever a observação do motivo). O selo **Vence em breve** aparece perto da data.
 - **Alertas (número):** os alertas do contrato. Em cada um: **Resolver**, escrevendo **Como foi resolvido**. Depois fica **Resolvido**.
