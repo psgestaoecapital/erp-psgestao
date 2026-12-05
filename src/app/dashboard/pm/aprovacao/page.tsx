@@ -13,7 +13,7 @@ import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Image as ImageIcon } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Image as ImageIcon, History } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -28,6 +28,8 @@ const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', {
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
 type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+// req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
+type Rodada = { acao: string; por: string; texto: string; em: string }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
 // job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
 type ItemConferencia = { rotulo: string; ok: boolean }
@@ -63,6 +65,9 @@ export default function AprovacaoPage() {
   // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
   // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
   const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
+  // req 2100bc4f · tela 123: histórico das RODADAS de aprovação do cliente (várias rodadas de ajuste até aprovar),
+  // lido de fn_pm_job_aprovacao_historico. Por job: undefined (fechado), 'carregando' ou a lista de rodadas.
+  const [hist, setHist] = useState<Record<string, Rodada[] | 'carregando'>>({})
   // Seleção para decidir VÁRIOS jobs de uma vez (RD-99): quem recebe o OK de um lote inteiro do cliente não precisa
   // clicar job a job. A seleção é por id; "selecionar todos" marca só os VISÍVEIS (respeita busca + paginação).
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -167,6 +172,20 @@ export default function AprovacaoPage() {
     try { await navigator.clipboard.writeText(texto); setToast('Lembrete copiado! Cole no WhatsApp ou no e-mail do cliente.') }
     catch { setToast('Não foi possível copiar — selecione o texto do lembrete e copie manualmente.') }
   }
+  // req 2100bc4f · abre/fecha o histórico de rodadas do job (carrega sob demanda, uma vez por abertura)
+  async function verHistorico(j: Job) {
+    if (hist[j.id]) { setHist((m) => { const n = { ...m }; delete n[j.id]; return n }); return } // já aberto → fecha
+    setHist((m) => ({ ...m, [j.id]: 'carregando' }))
+    const { data, error } = await supabase.rpc('fn_pm_job_aprovacao_historico', { p_job_id: j.id })
+    if (error) { setToast('Não foi possível carregar o histórico. Tente de novo.'); setHist((m) => { const n = { ...m }; delete n[j.id]; return n }); return }
+    setHist((m) => ({ ...m, [j.id]: (data ?? []) as Rodada[] }))
+  }
+  // rótulo amigável de cada rodada
+  const rotuloRodada = (acao: string) =>
+    acao === 'job_aprovado_cliente' ? 'Aprovado pelo cliente'
+    : acao === 'job_ajustes_cliente' ? 'Ajustes pedidos pelo cliente'
+    : acao === 'job_link_aprovacao_gerado' ? 'Link enviado ao cliente'
+    : acao
 
   async function decidirLote(aprovar: boolean) {
     const alvo = jobs.filter((j) => sel.has(j.id))
@@ -306,6 +325,10 @@ export default function AprovacaoPage() {
                             <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => void verHistorico(j)} style={btnLembrar} data-testid={`aprovacao-historico-${j.id}`} aria-expanded={!!hist[j.id]}><History size={15} strokeWidth={2} aria-hidden /> Histórico</button>
+                            <AjudaCampo chave="pm.aprovacao.historico" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
                             <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar</button>
                             <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota={ROTA} />
                           </span>
@@ -327,6 +350,23 @@ export default function AprovacaoPage() {
                               <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
                               <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
                             </div>
+                          </div>
+                        )}
+                        {hist[j.id] && (
+                          <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid={`aprovacao-historico-painel-${j.id}`}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Histórico de rodadas</div>
+                            {hist[j.id] === 'carregando'
+                              ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Carregando…</div>
+                              : (hist[j.id] as Rodada[]).length === 0
+                                ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Ainda sem rodadas registradas — gere o link e envie ao cliente.</div>
+                                : (hist[j.id] as Rodada[]).map((r, i) => (
+                                    <div key={i} style={{ display: 'grid', gap: 2, borderLeft: `2px solid ${BORDA}`, paddingLeft: 10 }}>
+                                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>{rotuloRodada(r.acao)}{r.por ? ` · ${r.por}` : ''}</div>
+                                      {r.texto && <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{r.texto}</div>}
+                                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{new Date(r.em).toLocaleString('pt-BR')}</div>
+                                    </div>
+                                  ))}
+                            <div><button onClick={() => void verHistorico(j)} style={btnLimpar}>Fechar</button></div>
                           </div>
                         )}
                       </div>

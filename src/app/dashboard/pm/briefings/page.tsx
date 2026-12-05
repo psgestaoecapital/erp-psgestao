@@ -10,7 +10,7 @@
 // A lista (cards + botões de ação coloridos por status) e o modal seguem na fatia de design (Code: desenvolvedor_4_g).
 // req 4b99c6da (Code: desenvolvedor_5_g): o selo de STATUS passou a sair do vocabulário ÚNICO da P&M
 // (StatusBadgePm → statusPm → fn_pm_status_canonico), no lugar do mapa local — rótulo e cor iguais em toda a P&M.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Plus, ArrowRight, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
@@ -110,6 +110,11 @@ export default function BriefingsPage() {
   const [intake, setIntake] = useState<Record<string, string>>({})
   // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
   const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
+  // req 8c772726 · roteamento automático: por tipo de serviço, qual atendimento fica com o briefing (regra da agência,
+  // fn_pm_roteamento_servico). Ao escolher o tipo num briefing novo, o Atendimento já nasce preenchido.
+  const [roteamento, setRoteamento] = useState<Record<string, { id: string; nome: string }>>({})
+  const [roteado, setRoteado] = useState(false) // mostra o aviso "roteado automaticamente" quando o automático preencheu
+  const autoAtendRef = useRef<string>('')         // último atendimento que o automático pôs (para não sobrescrever a escolha manual)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ texto: string; jobId?: string; aviso?: string } | null>(null)
   // #03/07 · Montar a partir da conversa (IA): a pessoa cola o texto; a IA preenche e lista o que falta perguntar.
@@ -182,6 +187,18 @@ export default function BriefingsPage() {
       setAtendOpts(((data ?? []) as { id: string; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || 'usuário' })))
     })()
   }, [empresa])
+  // req 8c772726 · carrega a regra de roteamento da agência (tipo de serviço → responsável) para o preenchimento automático
+  useEffect(() => {
+    if (!empresa) { setRoteamento({}); return }
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_roteamento_servico', { p_company_id: empresa })
+      const mapa: Record<string, { id: string; nome: string }> = {}
+      for (const r of (data ?? []) as { tipo_servico: string; responsavel_id: string; responsavel_nome: string | null }[]) {
+        mapa[r.tipo_servico] = { id: r.responsavel_id, nome: r.responsavel_nome || 'responsável' }
+      }
+      setRoteamento(mapa)
+    })()
+  }, [empresa])
   // Vindo de P&M › Fees › "Fazer briefing" (?fee=): abre o briefing já ligado ao fee e ao cliente,
   // nascido pré-preenchido com o escopo do fee (Z1 · req e65d58a6; CEO 28/10, V30 §00-F).
   useEffect(() => {
@@ -217,6 +234,20 @@ export default function BriefingsPage() {
       setEditId(null); setEditStatus(null); setNovo(true)
     })()
   }, [empresa])
+
+  // req 8c772726 · escolher o tipo de serviço: num briefing NOVO, roteia o Atendimento pela regra da agência.
+  // Só preenche quando o Atendimento está vazio ou ainda tem o valor que o automático pôs (nunca sobrescreve escolha manual).
+  function escolherTipo(tipo: string) {
+    const alvo = !editId ? roteamento[tipo]?.id : undefined
+    if (alvo && (!form.atendimento_id || form.atendimento_id === autoAtendRef.current)) {
+      autoAtendRef.current = alvo
+      setRoteado(true)
+      setForm({ ...form, tipo_servico: tipo, atendimento_id: alvo })
+    } else {
+      if (form.atendimento_id !== autoAtendRef.current) setRoteado(false)
+      setForm({ ...form, tipo_servico: tipo })
+    }
+  }
 
   async function planejarMes(b: Briefing) {
     if (!b.fee_id) return
@@ -261,7 +292,7 @@ export default function BriefingsPage() {
     })
     setEditId(null); setEditStatus(null); setNovo(true)
   }
-  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO); setIntake({}); setConversaAberta(false); setConversa(''); setFaltando([]) }
+  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO); setIntake({}); setConversaAberta(false); setConversa(''); setFaltando([]); setRoteado(false); autoAtendRef.current = '' }
 
   async function criar() {
     if (!empresa) return
@@ -508,7 +539,7 @@ export default function BriefingsPage() {
                   <input className={inp} value={form.publico_alvo} onChange={(e) => setForm({ ...form, publico_alvo: e.target.value })} data-testid="briefing-publico" /></label>
                 {/* req 8c772726 · tipo de serviço canônico: a escolha revela as perguntas específicas (intake dinâmico). */}
                 <label className="block"><span className={rot}>Tipo de serviço<AjudaCampo chave="pm.briefing.tipo" /></span>
-                  <select className={inp} value={form.tipo_servico} onChange={(e) => setForm({ ...form, tipo_servico: e.target.value })} data-testid="briefing-tipo">
+                  <select className={inp} value={form.tipo_servico} onChange={(e) => escolherTipo(e.target.value)} data-testid="briefing-tipo">
                     <option value="">—</option>
                     {TIPOS_SERVICO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
                     {form.tipo_servico && !TIPOS_SERVICO.some((t) => t.v === form.tipo_servico) && <option value={form.tipo_servico}>{form.tipo_servico}</option>}
@@ -518,10 +549,14 @@ export default function BriefingsPage() {
                 <label className="block"><span className={rot}>Referências<AjudaCampo chave="pm.briefing.referencias" /></span>
                   <input className={inp} value={form.referencias} onChange={(e) => setForm({ ...form, referencias: e.target.value })} placeholder="links, exemplos" data-testid="briefing-referencias" /></label>
                 {/* #12648: atendimento do briefing — ao virar job, vai sugerido para o job */}
-                <label className="block"><span className={rot}>Atendimento<AjudaCampo chave="pm.briefing.atendimento" /></span>
-                  <select className={inp} value={form.atendimento_id} onChange={(e) => setForm({ ...form, atendimento_id: e.target.value })} data-testid="briefing-atendimento">
+                {/* req 8c772726: o "?" explica o roteamento automático pelo tipo de serviço */}
+                <label className="block"><span className={rot}>Atendimento<AjudaCampo chave="pm.briefing.atendimento" /><AjudaCampo chave="pm.briefing.roteamento" /></span>
+                  <select className={inp} value={form.atendimento_id} onChange={(e) => { setRoteado(false); autoAtendRef.current = ''; setForm({ ...form, atendimento_id: e.target.value }) }} data-testid="briefing-atendimento">
                     <option value="">—</option>{atendOpts.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-                  </select></label>
+                  </select>
+                  {roteado && form.atendimento_id && form.atendimento_id === autoAtendRef.current && (
+                    <span className="mt-1 block text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="briefing-roteado">Roteado automaticamente pelo tipo de serviço — você pode trocar.</span>
+                  )}</label>
               </div>
               {/* req 8c772726 · intake dinâmico: perguntas que aparecem conforme o tipo de serviço escolhido (só no briefing novo). */}
               {!editId && INTAKE_CAMPOS[form.tipo_servico] && (
