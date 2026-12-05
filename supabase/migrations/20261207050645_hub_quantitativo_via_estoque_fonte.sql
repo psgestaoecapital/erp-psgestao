@@ -209,3 +209,20 @@ $function$;
 -- já existentes no corpo (p_company_id validado contra get_user_company_ids). Não abre a função a anônimo.
 REVOKE ALL ON FUNCTION public.fn_quantitativo_gerar(uuid, uuid, uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_quantitativo_gerar(uuid, uuid, uuid, text) TO authenticated, service_role;
+
+-- SÓ-DEMO (seed de prova da via de estoque, ajuste do Eng. Chefe 2026-12-05): a DEMO Construtora não tinha
+-- NENHUM produto com embalagem de compra (unidade_compra + fator_conversao > 1), então a via de estoque ficava
+-- sempre NULL e não havia como provar "bruta × embalagens × sobra" na DEMO. Este UPDATE cadastra a embalagem de
+-- UM único produto de BOM da DEMO Construtora ("Banda acústica", base rolo → caixa de 12 rolos), para o gerador
+-- preencher quantidade_compra = ceil(bruta/12) e quantidade_sobra = ceil(bruta/12)*12 − bruta. Guardado
+-- TRIPLAMENTE: pelo id do produto, pelo company_id da DEMO Construtora e por companies.is_demo = true (nunca toca
+-- produto de cliente real). Idempotente (só grava se ainda estiver sem embalagem). Não altera a unidade base nem
+-- nenhuma linha de custo/quantidade existente.
+UPDATE public.erp_produtos p
+   SET unidade_compra  = 'caixa',
+       fator_conversao = 12
+ WHERE p.id = 'ee93e898-d41b-4a50-831e-6ed04cbea649'
+   AND p.company_id = 'b0700000-0000-4000-a000-000000000006'
+   AND EXISTS (SELECT 1 FROM public.companies c
+                WHERE c.id = p.company_id AND c.is_demo = true)
+   AND (p.unidade_compra IS NULL OR p.fator_conversao IS NULL OR p.fator_conversao = 1);
