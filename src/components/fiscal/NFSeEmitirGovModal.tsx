@@ -103,6 +103,9 @@ interface Props {
   // originou (ex.: 'veic_intermediacao' + veiculo_id), para a ficha de origem mostrar a nota com status.
   origemTipo?: string
   origemId?: string
+  // CEO 01/12 · o serviço representativo veio de um item AVULSO do orçamento (sem cadastro fiscal): a tela PEDE o
+  // código de tributação (LC 116) e aponta o "Salvar no catálogo". Não altera a emissão — só o aviso.
+  avulso?: boolean
 }
 
 // RD-95: o modal abre em várias telas (OS, pedido, contas a receber, NFS-e) — os "?" usam uma rota própria de ajuda.
@@ -162,7 +165,7 @@ export default function NFSeEmitirGovModal({
   tomadorDocumento, tomadorTipo, tomadorNome, tomadorEmail, tomadorClienteId,
   descricaoServico, codigoServicoMunicipio, codigoLC116, aliquotaIss, valorServicos,
   servicoId, preSelecionarServico = false, issNoLocalPrestacao = false, obraId, municipioPrestacaoIbge, municipioPrestacaoLabel,
-  permitirObra = false, pedidoId, pedidoNumero, medicao, observacoesIniciais, origemTipo, origemId,
+  permitirObra = false, pedidoId, pedidoNumero, medicao, observacoesIniciais, origemTipo, origemId, avulso = false,
 }: Props) {
   // FIX-NFSE-AMBIENTE-SEM-ESCOLHA-v1 (chamado #16, sugestão do Rodrigo): o ambiente NÃO é escolha na
   // emissão — vem da configuração da empresa. "Pensando como leigo, essa opção de alterar de homologação
@@ -1298,8 +1301,13 @@ export default function NFSeEmitirGovModal({
               {/* #339 · a conferência das retenções aparece SEMPRE que há serviço (1 parcela ou medição) — também
                   quando o cadastro não retém nada, para a pessoa conferir antes de emitir. */}
               {!servicoIdEff && (
-                <div className="rounded-md border border-[#C8941A]/40 bg-[#FAEEDA]/50 px-3 py-2 text-[12px] text-[#3D2314] flex items-start gap-1.5" data-testid="nfse-exige-servico">
-                  <Info size={13} className="mt-0.5 flex-shrink-0" /><span>{MSG_EXIGE_SERVICO_NFSE}</span>
+                <div className="rounded-md border border-[#C8941A]/40 bg-[#FAEEDA]/50 px-3 py-2 text-[12px] text-[#3D2314] flex items-start gap-1.5" data-testid={avulso ? 'nfse-servico-avulso' : 'nfse-exige-servico'}>
+                  <Info size={13} className="mt-0.5 flex-shrink-0" />
+                  {avulso ? (
+                    <span className="flex flex-wrap items-center gap-1">Serviço avulso do orçamento: informe o código de tributação (LC 116) no campo acima, ou cadastre-o pelo botão “Salvar no catálogo” no orçamento — aí a NFS-e já encontra o código. O orçamento e o pedido não são bloqueados.<AjudaCampo chave="fiscal.nfse.emitir.servico_avulso" rota={ROTA_AJUDA_NFSE} /></span>
+                  ) : (
+                    <span>{MSG_EXIGE_SERVICO_NFSE}</span>
+                  )}
                 </div>
               )}
               {/* #339 (reaberto) · retenções AJUSTÁVEIS POR NOTA: começam no cadastro do serviço, o usuário ajusta para o
