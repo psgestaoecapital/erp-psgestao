@@ -46,6 +46,41 @@ const inp = 'w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--p
 const rot = 'mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto)]'
 const resumo = (t: string | null) => (t ?? '').replace(/[*_#>`[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160)
 
+// req 8c772726 (Code: desenvolvedor_5_g) — intake dinâmico (lógica condicional): ao escolher o tipo de serviço,
+// o formulário revela as perguntas específicas daquele tipo. As respostas entram no briefing e seguem para o job.
+const TIPOS_SERVICO: { v: string; l: string }[] = [
+  { v: 'social_media', l: 'Social media' },
+  { v: 'design', l: 'Design / peça gráfica' },
+  { v: 'video', l: 'Vídeo' },
+  { v: 'trafego', l: 'Tráfego / anúncios' },
+  { v: 'campanha', l: 'Campanha' },
+  { v: 'site', l: 'Site / landing page' },
+  { v: 'outro', l: 'Outro' },
+]
+type IntakeCampo = { campo: string; rotulo: string; chave: string; opcoes?: string[]; placeholder?: string }
+const INTAKE_CAMPOS: Record<string, IntakeCampo[]> = {
+  social_media: [
+    { campo: 'redes', rotulo: 'Redes', chave: 'pm.briefing.intake_redes', placeholder: 'Instagram, Facebook, LinkedIn…' },
+    { campo: 'formato_social', rotulo: 'Formato', chave: 'pm.briefing.intake_formato_social', opcoes: ['Feed', 'Stories', 'Reels', 'Carrossel'] },
+  ],
+  design: [
+    { campo: 'formato_peca', rotulo: 'Formato / medidas', chave: 'pm.briefing.intake_formato_peca', placeholder: '1080x1080, A4…' },
+    { campo: 'uso', rotulo: 'Onde será usado', chave: 'pm.briefing.intake_uso', opcoes: ['Digital', 'Impresso', 'Ambos'] },
+  ],
+  video: [
+    { campo: 'duracao', rotulo: 'Duração', chave: 'pm.briefing.intake_duracao', placeholder: '15s, 30s, 1min…' },
+    { campo: 'orientacao', rotulo: 'Orientação', chave: 'pm.briefing.intake_orientacao', opcoes: ['Vertical', 'Horizontal', 'Quadrado'] },
+  ],
+}
+function especificacoesTexto(tipo: string, intake: Record<string, string>): string {
+  const campos = INTAKE_CAMPOS[tipo]
+  if (!campos) return ''
+  const linhas = campos.map((c) => { const v = (intake[c.campo] ?? '').trim(); return v ? `- ${c.rotulo}: ${v}` : '' }).filter(Boolean)
+  if (!linhas.length) return ''
+  const rotuloTipo = TIPOS_SERVICO.find((t) => t.v === tipo)?.l ?? tipo
+  return `Especificações do pedido (${rotuloTipo}):\n${linhas.join('\n')}`
+}
+
 export default function BriefingsPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -59,6 +94,8 @@ export default function BriefingsPage() {
   const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState<Form>(VAZIO)
   const [editStatus, setEditStatus] = useState<string | null>(null)
+  // req 8c772726 · respostas do intake dinâmico (não persistidas em coluna própria nesta fatia: entram no texto do briefing).
+  const [intake, setIntake] = useState<Record<string, string>>({})
   // #12648: equipe para o seletor de Atendimento (atendimento primeiro — fn_pm_equipe_atendimento)
   const [atendOpts, setAtendOpts] = useState<Array<{ id: string; nome: string }>>([])
   const [busy, setBusy] = useState(false)
@@ -212,15 +249,20 @@ export default function BriefingsPage() {
     })
     setEditId(null); setEditStatus(null); setNovo(true)
   }
-  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO); setConversaAberta(false); setConversa(''); setFaltando([]) }
+  function fechar() { setNovo(false); setEditId(null); setEditStatus(null); setForm(VAZIO); setIntake({}); setConversaAberta(false); setConversa(''); setFaltando([]) }
 
   async function criar() {
     if (!empresa) return
     if (!form.titulo.trim()) { setToast({ texto: 'Informe o título do briefing.' }); return }
     setBusy(true)
+    // req 8c772726 · intake dinâmico: num briefing NOVO, as respostas específicas do tipo entram no texto do briefing
+    // (e seguem para o job em "Virar job"). Na edição/lançamento do fee não reanexa (evita duplicar).
+    const espec = !editId ? especificacoesTexto(form.tipo_servico, intake) : ''
+    const descricaoBase = form.descricao.trim()
+    const descricaoFinal = espec ? (descricaoBase ? `${descricaoBase}\n\n${espec}` : espec) : descricaoBase
     const campos = {
       cliente_id: form.cliente_id || null, titulo: form.titulo.trim(),
-      objetivo: form.objetivo.trim() || null, descricao: form.descricao.trim() || null,
+      objetivo: form.objetivo.trim() || null, descricao: descricaoFinal || null,
       publico_alvo: form.publico_alvo.trim() || null, referencias: form.referencias.trim() || null,
       tipo_servico: form.tipo_servico.trim() || null, prazo_desejado: form.prazo_desejado || null,
       atendimento_id: form.atendimento_id || null,  // #12648
@@ -452,8 +494,13 @@ export default function BriefingsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block"><span className={rot}>Público-alvo<AjudaCampo chave="pm.briefing.publico" /></span>
                   <input className={inp} value={form.publico_alvo} onChange={(e) => setForm({ ...form, publico_alvo: e.target.value })} data-testid="briefing-publico" /></label>
+                {/* req 8c772726 · tipo de serviço canônico: a escolha revela as perguntas específicas (intake dinâmico). */}
                 <label className="block"><span className={rot}>Tipo de serviço<AjudaCampo chave="pm.briefing.tipo" /></span>
-                  <input className={inp} value={form.tipo_servico} onChange={(e) => setForm({ ...form, tipo_servico: e.target.value })} placeholder="social, design, vídeo…" data-testid="briefing-tipo" /></label>
+                  <select className={inp} value={form.tipo_servico} onChange={(e) => setForm({ ...form, tipo_servico: e.target.value })} data-testid="briefing-tipo">
+                    <option value="">—</option>
+                    {TIPOS_SERVICO.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
+                    {form.tipo_servico && !TIPOS_SERVICO.some((t) => t.v === form.tipo_servico) && <option value={form.tipo_servico}>{form.tipo_servico}</option>}
+                  </select></label>
                 <label className="block"><span className={rot}>Prazo desejado<AjudaCampo chave="pm.briefing.prazo" /></span>
                   <input type="date" className={inp} value={form.prazo_desejado} onChange={(e) => setForm({ ...form, prazo_desejado: e.target.value })} data-testid="briefing-prazo" /></label>
                 <label className="block"><span className={rot}>Referências<AjudaCampo chave="pm.briefing.referencias" /></span>
@@ -464,6 +511,22 @@ export default function BriefingsPage() {
                     <option value="">—</option>{atendOpts.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
                   </select></label>
               </div>
+              {/* req 8c772726 · intake dinâmico: perguntas que aparecem conforme o tipo de serviço escolhido (só no briefing novo). */}
+              {!editId && INTAKE_CAMPOS[form.tipo_servico] && (
+                <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_30%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_6%,var(--ps-superficie))] p-3" data-testid="briefing-intake">
+                  <div className="mb-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Perguntas específicas — {TIPOS_SERVICO.find((t) => t.v === form.tipo_servico)?.l}</div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {INTAKE_CAMPOS[form.tipo_servico].map((c) => (
+                      <label key={c.campo} className="block"><span className={rot}>{c.rotulo}<AjudaCampo chave={c.chave} /></span>
+                        {c.opcoes
+                          ? <select className={inp} value={intake[c.campo] ?? ''} onChange={(e) => setIntake({ ...intake, [c.campo]: e.target.value })} data-testid={`intake-${c.campo}`}><option value="">—</option>{c.opcoes.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+                          : <input className={inp} value={intake[c.campo] ?? ''} placeholder={c.placeholder} onChange={(e) => setIntake({ ...intake, [c.campo]: e.target.value })} data-testid={`intake-${c.campo}`} />}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">As respostas entram no texto do briefing e seguem para o job em “Virar job”.</p>
+                </div>
+              )}
             </div>
             <aside className="lg:w-80 lg:flex-none">
               <BriefingContexto clienteId={form.cliente_id || null} clienteNome={form.cliente_nome} empresa={empresa} />
