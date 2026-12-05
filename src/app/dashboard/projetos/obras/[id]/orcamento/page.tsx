@@ -456,6 +456,12 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
             style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
             Relatórios
           </Link>
+          {obra?.orcamento_id ? (
+            <Link href={`/dashboard/projetos/quantitativo?orcamento=${obra.orcamento_id}&obra=${id}&area=hub`} data-testid="orc-quantitativo-link"
+              style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
+              Gerar quantitativo
+            </Link>
+          ) : null}
         </div>
         {copiarAberto && (
           <div data-testid="orc-copiar-form" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12, marginTop: 12 }}>

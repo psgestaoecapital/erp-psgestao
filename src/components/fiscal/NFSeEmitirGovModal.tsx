@@ -79,6 +79,10 @@ interface Props {
   valorServicos?: number
   // #32 fase 2 · contexto da trava de emissão. Sem servicoId nada muda (validação pulada).
   servicoId?: string
+  // opt-in (Revenda · intermediação 10.02): ao abrir, pré-seleciona o `servicoId` no <select> de serviço
+  // e traz ISS/código/ISS-no-local do cadastro — sem redigitar. Default off: os demais chamadores (OS/OTC)
+  // seguem como hoje (o <select> abre vazio). Não mexe em valor/descrição (seeds do chamador).
+  preSelecionarServico?: boolean
   issNoLocalPrestacao?: boolean
   obraId?: string
   municipioPrestacaoIbge?: string   // vindo da obra, pré-preenchido e editável
@@ -160,7 +164,7 @@ export default function NFSeEmitirGovModal({
   companyId, aberto, onFechar, onEmitida, producaoDisponivel = false,
   tomadorDocumento, tomadorTipo, tomadorNome, tomadorEmail, tomadorClienteId,
   descricaoServico, codigoServicoMunicipio, codigoLC116, aliquotaIss, valorServicos,
-  servicoId, issNoLocalPrestacao = false, obraId, municipioPrestacaoIbge, municipioPrestacaoLabel,
+  servicoId, preSelecionarServico = false, issNoLocalPrestacao = false, obraId, municipioPrestacaoIbge, municipioPrestacaoLabel,
   permitirObra = false, pedidoId, pedidoNumero, medicao, observacoesIniciais, origemTipo, origemId, avulso = false,
 }: Props) {
   // FIX-NFSE-AMBIENTE-SEM-ESCOLHA-v1 (chamado #16, sugestão do Rodrigo): o ambiente NÃO é escolha na
@@ -479,6 +483,20 @@ export default function NFSeEmitirGovModal({
     })()
     return () => { vivo = false }
   }, [aberto, companyId])
+
+  // opt-in · pré-seleciona o serviço (prop `servicoId`) no <select> assim que a lista carrega, trazendo
+  // ISS/código de tributação/ISS-no-local do cadastro — igual ao que o usuário teria ao escolher à mão.
+  // Só com preSelecionarServico=true (Revenda · intermediação); só enquanto o usuário não escolheu nada
+  // (servicoSelId vazio), para nunca brigar com a escolha manual; NÃO toca valor/descrição (seeds do chamador).
+  useEffect(() => {
+    if (!aberto || !preSelecionarServico || !servicoId || servicoSelId || servicos.length === 0) return
+    const s = servicos.find((x) => x.id === servicoId)
+    if (!s) return
+    setServicoSelId(s.id)
+    if ((s.codigo_servico_municipio ?? '').trim()) setCodigoTrib((s.codigo_servico_municipio as string).trim())
+    if (s.aliquota_iss != null) setAliquota(String(s.aliquota_iss).replace('.', ','))
+    setServicoIssLocal(!!s.iss_no_local_prestacao)
+  }, [aberto, preSelecionarServico, servicoId, servicos, servicoSelId])
 
   // busca de município da execução (só relevante quando iss_no_local)
   useEffect(() => {

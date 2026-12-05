@@ -17,6 +17,7 @@ const GREEN = 'var(--ps-verde)'
 const RED = 'var(--ps-vermelho)'
 
 import { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, hoje, type Tarefa, type TarefaTipo, type TarefaSituacao, type LeadRef } from '@/lib/pm/tarefas'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 export { TIPOS_TAREFA, tipoTarefa, whatsappHref, quando, atrasada, SELECT_TAREFA } from '@/lib/pm/tarefas'
 export type { Tarefa, TarefaTipo, TarefaSituacao, LeadRef } from '@/lib/pm/tarefas'
 
@@ -119,6 +120,7 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
                       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                         <input value={resultado} onChange={(e) => setResultado(e.target.value)} placeholder={concluindo.sit === 'feita' ? 'Resultado (ex.: pediu proposta até sexta)' : 'Motivo (opcional)'}
                           style={{ ...inp, flex: 1 }} data-testid="tarefa-resultado" />
+                        <AjudaCampo chave="pm.tarefas.resultado" />
                         <button disabled={busy} onClick={() => void mudarSituacao()} style={pri} data-testid="tarefa-confirmar">Confirmar</button>
                       </div>
                     )}
@@ -136,12 +138,14 @@ export function TarefasLeadModal({ empresa, lead, tarefas, respMap, uid, onClose
                 style={{ ...mini(tipo === t.v ? DOURADO : TEXTM), background: tipo === t.v ? 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))' : 'var(--ps-superficie)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><IconeTarefa tipo={t.v} size={13} />{t.l}</button>
             ))}
           </div>
-          <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="O que precisa ser feito (ex.: ligar para apresentar a proposta)"
-            style={{ ...inp, width: '100%', marginBottom: 8 }} data-testid="tarefa-titulo" />
+          <label style={{ ...lbl, display: 'block', marginBottom: 8 }}>O que precisa ser feito<AjudaCampo chave="pm.tarefas.titulo" />
+            <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="O que precisa ser feito (ex.: ligar para apresentar a proposta)"
+              style={{ ...inp, width: '100%' }} data-testid="tarefa-titulo" />
+          </label>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
-            <label style={lbl}>Data<input type="date" value={data} onChange={(e) => setData(e.target.value)} style={inp} data-testid="tarefa-data" /></label>
-            <label style={lbl}>Hora<input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={inp} data-testid="tarefa-hora" /></label>
-            <label style={lbl}>Responsável
+            <label style={lbl}>Data<AjudaCampo chave="pm.tarefas.data" /><input type="date" value={data} onChange={(e) => setData(e.target.value)} style={inp} data-testid="tarefa-data" /></label>
+            <label style={lbl}>Hora<AjudaCampo chave="pm.tarefas.hora" /><input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={inp} data-testid="tarefa-hora" /></label>
+            <label style={lbl}>Responsável<AjudaCampo chave="pm.tarefas.responsavel" />
               <select value={resp} onChange={(e) => setResp(e.target.value)} style={inp} data-testid="tarefa-responsavel">
                 {uid && <option value={uid}>Eu{respMap[uid] ? ` (${respMap[uid]})` : ''}</option>}
                 {Object.entries(respMap).filter(([id]) => id !== uid).sort((a, b) => a[1].localeCompare(b[1])).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}

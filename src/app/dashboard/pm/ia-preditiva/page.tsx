@@ -405,7 +405,7 @@ export default function IaPreditivaPage() {
           Quem está com menos trabalho na fila aparece primeiro — a melhor pessoa para pegar o próximo job sem sobrecarregar ninguém. Informe as horas do job novo para ver o prazo que cada um consegue cumprir.
         </p>
 
-        <div className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2, 8px)', marginBottom: 'var(--ps-space-4, 16px)' }}>
+        <div className="flex items-center flex-wrap" data-ajuda="pm.ia_preditiva.sug_horas" style={{ gap: 'var(--ps-space-2, 8px)', marginBottom: 'var(--ps-space-4, 16px)' }}>
           <label htmlFor="sug-horas" className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', fontWeight: 600, gap: 'var(--ps-space-1, 4px)' }}>
             Horas do job novo<AjudaCampo chave="pm.ia_preditiva.sug_horas" />
           </label>
