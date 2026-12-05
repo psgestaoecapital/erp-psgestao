@@ -19,6 +19,8 @@ import AnexosCard from "@/components/crm/AnexosCard";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { PencilLine } from "lucide-react";
 import { UNIDADES_MEDIDA } from "@/lib/projetos/unidades";
+import ProdutoForm, { type Produto as ProdutoCad } from "@/components/cadastros/ProdutoForm";
+import ServicoForm, { type Servico as ServicoCad } from "@/components/cadastros/ServicoForm";
 import { resumoFunil } from "@/lib/hub/propostas";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
@@ -704,6 +706,16 @@ export default function OrcamentosPage(){
     });
   };
   const [arrasto,setArrasto]=useState<{from:number;over:number}|null>(null);
+  // CEO 01/12 · "Salvar no catálogo": abre o cadastro (produto/serviço) preenchido a partir da linha avulsa.
+  const [salvarCat,setSalvarCat]=useState<{idx:number;natureza:'servico'|'produto'}|null>(null);
+  // depois de salvo, a linha deixa de ser avulsa e passa a apontar para o cadastro (nunca cadastra sozinho).
+  const linkarCadastro=(idx:number,natureza:'servico'|'produto',novoId?:string)=>{
+    setSalvarCat(null);
+    if(!novoId){return;}
+    setItens(prev=>prev.map((it,i)=>i===idx?{...it,avulso:false,tipo_item:natureza,_srv_eng:false,
+      ...(natureza==='servico'?{servico_id:novoId,servico_descricao:it.servico_descricao||it.produto_nome}:{produto_id:novoId})}:it));
+    setMsg('✅ Item salvo no catálogo e vinculado à linha do orçamento.');
+  };
   const arrastoRef=useRef<{from:number;over:number}|null>(null);
   const iniciarArrasto=(e:React.PointerEvent,idx:number)=>{
     e.preventDefault();
@@ -1043,6 +1055,10 @@ export default function OrcamentosPage(){
   const kpiAtivos=orcamentos.filter(o=>!['recusado','expirado','rascunho','aguardando','em_andamento'].includes(o.status)).length;
   const kpiRascunhos=orcamentos.filter(o=>o.status==='rascunho').length;
   const kpiAprovados=orcamentos.filter(o=>o.status==='aprovado').length;
+  // HUB (CEO 04/12): ao virar pedido o orçamento sai de 'aprovado' (status 'convertido'), então "Aprovados" zera.
+  // Em FC Pisos os 5 orçamentos aprovados viraram pedido e o card mostrava "Aprovados 0 · Conversão 100%", confuso.
+  // Card próprio "Viraram Pedido" torna o funil honesto sem esconder o que já fechou.
+  const kpiConvertidos=orcamentos.filter(o=>o.status==='convertido'||!!o.pedido_id).length;
   const kpiPendentes=orcamentos.filter(o=>['enviado','visualizado'].includes(o.status)).length;
   const kpiValorPendente=orcamentos.filter(o=>['enviado','visualizado','rascunho'].includes(o.status)).reduce((s,o)=>s+Number(o.total||0),0);
   // F2 (CEO 03/12 · Tryo): UMA definição de taxa de conversão em todo o Hub — a mesma de /dashboard/projetos/propostas
@@ -1050,6 +1066,26 @@ export default function OrcamentosPage(){
   // Antes esta tela usava aprovados ÷ (tudo menos recusado/expirado), divergindo do Hub para os MESMOS orçamentos
   // (ex.: DEMO Construtora 5 aprovados + 1 enviado = 83,3% aqui × 100% no Hub). null = ninguém respondeu ainda → "—".
   const kpiTaxaConversao=resumoFunil(orcamentos.map(o=>({status:o.status,total:Number(o.total||0),data_validade:null}))).taxaAprovacao;
+
+  // HUB (CEO 04/12 · item 4): alerta de possível orçamento duplicado — mesmo cliente e mesmo valor total em
+  // orçamentos de números diferentes (ex.: FC Pisos ORC-2026-0002 e ORC-2026-0003, ambos R$ 98.165,70). Só ALERTA:
+  // não bloqueia nem altera dado — o usuário decide se é duplicidade ou dois trabalhos iguais. Ignora recusado/expirado.
+  const orcDupInfo=useMemo(()=>{
+    const porChave=new Map<string,{id:string;numero:string}[]>();
+    for(const o of orcamentos){
+      if(['recusado','expirado'].includes(o.status))continue;
+      const cents=Math.round(Number(o.total||0)*100);
+      if(!o.cliente_id||cents<=0)continue;
+      const chave=`${o.cliente_id}|${cents}`;
+      const arr=porChave.get(chave)??[];arr.push({id:o.id,numero:o.numero});porChave.set(chave,arr);
+    }
+    const outros=new Map<string,string[]>();
+    for(const grupo of porChave.values()){
+      if(grupo.length<2)continue;
+      for(const g of grupo)outros.set(g.id,grupo.filter(x=>x.id!==g.id).map(x=>x.numero));
+    }
+    return outros;
+  },[orcamentos]);
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
 
@@ -1101,6 +1137,7 @@ export default function OrcamentosPage(){
           {l:"Rascunhos",v:String(kpiRascunhos),c:TXM,icon:"📝"},
           {l:"Aguardando",v:String(kpiPendentes),c:Y,icon:"⏳"},
           {l:"Aprovados",v:String(kpiAprovados),c:G,icon:"✅"},
+          {l:"Viraram Pedido",v:String(kpiConvertidos),c:GO,icon:"🎯"},
           {l:"Taxa de conversão",v:kpiTaxaConversao===null?"—":`${kpiTaxaConversao}%`,c:kpiTaxaConversao===null?TXM:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊",ajuda:"projetos.propostas.taxa_aprovacao"},
           {l:"Valor em Negociação",v:fmtR(kpiValorPendente),c:P,icon:"💰"},
         ].map((k:{l:string;v:string;c:string;icon:string;ajuda?:string},i:number)=>(
@@ -1359,6 +1396,10 @@ export default function OrcamentosPage(){
                         <label data-ajuda="orcamentos.item.avulso_natureza" style={{display:"inline-flex",alignItems:"center",gap:3,cursor:"pointer"}}><input type="radio" name={`avnat-${idx}`} checked={it.tipo_item==='servico'} onChange={()=>alterarNaturezaAvulso(idx,'servico')} style={{accentColor:"var(--ps-info,#0B6BCB)"}}/>Serviço</label>
                         <label data-ajuda="orcamentos.item.avulso_natureza" style={{display:"inline-flex",alignItems:"center",gap:3,cursor:"pointer"}}><input type="radio" name={`avnat-${idx}`} checked={it.tipo_item==='produto'} onChange={()=>alterarNaturezaAvulso(idx,'produto')} style={{accentColor:"var(--ps-info,#0B6BCB)"}}/>Produto</label>
                         <AjudaCampo chave="orcamentos.item.avulso_natureza" rota="/dashboard/orcamentos"/>
+                      </div>
+                      <div style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                        <button type="button" onClick={()=>setSalvarCat({idx, natureza: it.tipo_item==='produto'?'produto':'servico'})} disabled={!(it.produto_nome||'').trim()} data-testid="orc-avulso-salvar-catalogo" title="Cadastrar este item como produto/serviço, já preenchido — depois a linha aponta para o cadastro" style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:9,padding:"2px 7px",borderRadius:5,background:"transparent",color:"var(--ps-info,#0B6BCB)",border:"1px solid var(--ps-info,#0B6BCB)",cursor:(it.produto_nome||'').trim()?"pointer":"not-allowed",opacity:(it.produto_nome||'').trim()?1:0.5,fontWeight:600}}>Salvar no catálogo</button>
+                        <AjudaCampo chave="orcamentos.item.salvar_catalogo" rota="/dashboard/orcamentos"/>
                       </div>
                     </div>
                   ) : it._srv_eng ? (
@@ -1661,6 +1702,12 @@ export default function OrcamentosPage(){
                       <td style={{padding:"8px"}}>
                         <div style={{fontFamily:"monospace",fontWeight:600,color:GO}}>{o.numero}</div>
                         {(o.versao||1)>1&&<div style={{fontSize:9,color:TXD}}>v{o.versao}</div>}
+                        {orcDupInfo.has(o.id)&&(
+                          <div data-testid="orc-possivel-duplicado" title={`Mesmo cliente e mesmo valor que ${orcDupInfo.get(o.id)!.join(", ")} — confira se não é duplicidade`}
+                            style={{display:"inline-flex",alignItems:"center",gap:3,marginTop:3,fontSize:9,padding:"2px 8px",borderRadius:6,background:Y+"18",color:Y,fontWeight:700,whiteSpace:"nowrap"}}>
+                            ⚠ Possível duplicado
+                          </div>
+                        )}
                       </td>
                       <td style={{padding:"8px"}}>
                         <div style={{fontWeight:500,color:TX}}>{o.cliente_nome||"—"}</div>
@@ -1737,6 +1784,25 @@ export default function OrcamentosPage(){
       <div style={{fontSize:9,color:TXD,textAlign:"center",marginTop:20}}>PS Gestão e Capital — Orçamentos v1.0 · Link público · Histórico · IA de preço em breve</div>
 
       {finalizarOrc && <FinalizarOrcamentoModal orc={finalizarOrc} onClose={()=>setFinalizarOrc(null)} />}
+
+      {/* CEO 01/12 · "Salvar no catálogo" da linha avulsa: abre o cadastro preenchido (clonarDe); nunca cria sozinho.
+          Ao salvar, linkarCadastro liga a linha ao id novo e tira o avulso. */}
+      {salvarCat && (() => {
+        const it = itens[salvarCat.idx];
+        const cid = editing?.company_id || clientesBusca.find(c=>c.id===form.cliente_id)?.company_id || companyIdParaCadastro;
+        if(!it || !cid) return null;
+        return salvarCat.natureza==='servico' ? (
+          <ServicoForm companyId={cid} servico={null}
+            clonarDe={{ descricao_resumida: it.produto_nome, valor_unitario: it.preco_unitario, aliquota_iss: it.aliquota_iss ?? null } as unknown as ServicoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(novoId)=>linkarCadastro(salvarCat.idx,'servico',novoId)} />
+        ) : (
+          <ProdutoForm companyId={cid} produto={null}
+            clonarDe={{ nome: it.produto_nome, unidade: it.unidade, preco_venda: it.preco_unitario } as unknown as ProdutoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(_outro,novoId)=>linkarCadastro(salvarCat.idx,'produto',novoId)} />
+        );
+      })()}
     </div>
   );
 }
