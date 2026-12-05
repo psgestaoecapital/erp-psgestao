@@ -114,7 +114,9 @@ export default function PainelProjetos() {
           // Hub sem esse contrato (ex.: FC Pisos) caíam fora da view e o card mostrava "R$ 0,00 — Sem conta a receber"
           // mesmo com títulos em aberto (RD-38: FC Pisos tinha 96 aberto + 7 vencido). A fórmula é a MESMA da view
           // (erp_receber.valor, company_id, status aberto|vencido), então as empresas que já apareciam continuam batendo.
-          supabase.from("erp_receber").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]),
+          // P0 (Eng. Chefe 05/12): SEM .is('deleted_at', null) o card somava títulos APAGADOS — FC Pisos mostrava
+          // R$ 3.149.208,02 (16 vivos R$ 395.190,21 + 87 apagados R$ 2.754.017,81). Título apagado não é saldo em aberto.
+          supabase.from("erp_receber").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]).is("deleted_at", null),
           supabase.rpc("fn_obras_kpis", { p_company_ids: [companyId] }),
           supabase.from("erp_orcamentos").select("id", { count: "exact", head: true }).eq("company_id", companyId).in("status", ["rascunho", "enviado"]).is("deleted_at", null),
           supabase.from("v_obra_resultado").select("obra_id,numero,nome,status,receita_prevista,custo_previsto,receita_servico,receita_material,margem_realizada").eq("company_id", companyId).eq("status", "em_andamento"),
@@ -134,7 +136,8 @@ export default function PainelProjetos() {
           // (RLS por company). A v_obra_resultado traz o financeiro, não o físico — por isso o fetch à parte,
           // casado por obra_id. Avanço físico × margem (financeiro) na mesma linha mostra "andou × rendeu".
           supabase.from("projetos_obras").select("id,pct_conclusao").eq("company_id", companyId).eq("status", "em_andamento").is("deleted_at", null),
-          supabase.from("erp_pagar").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]),
+          // P0 (Eng. Chefe 05/12): mesmo filtro de títulos apagados que o erp_receber acima.
+          supabase.from("erp_pagar").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]).is("deleted_at", null),
           // "Aprovações pendentes" (reauditoria Hub 03/12): o card contava só revisões de escopo (projetos_obra_revisao)
           // e mostrava 0 enquanto Projetos › Aprovações listava medições aguardando decisão. Unificamos o número somando
           // as medições pendentes SUAS (mesma fonte e mesmo filtro da tela de Aprovações: fn_obra_medicao_etapa_minhas_
