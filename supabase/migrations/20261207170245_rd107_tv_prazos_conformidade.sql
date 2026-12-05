@@ -231,3 +231,7 @@ BEGIN
   ) INTO v_out;
   RETURN v_out;
 END $function$;
+
+-- grants: o CREATE OR REPLACE preserva os atuais (authenticated e service_role); REVOKE explícito do anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_dev_tv_graficos() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_dev_tv_graficos() TO authenticated, service_role;
