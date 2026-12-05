@@ -65,6 +65,11 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 END $function$;
 
+-- Reafirma a guarda de acesso da função SECURITY DEFINER (CREATE OR REPLACE preserva os grants,
+-- mas o check-fn-guards exige o REVOKE/GRANT explícito a cada recriação).
+REVOKE ALL ON FUNCTION public.fn_obra_rdo_salvar(uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_obra_rdo_salvar(uuid, jsonb) TO authenticated, service_role;
+
 -- RD-95: "?" dos campos novos do formulário (rota da tela de OS, como os demais campos do RDO)
 INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem)
 VALUES
