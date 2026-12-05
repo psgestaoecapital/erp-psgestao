@@ -15,6 +15,7 @@ import { useAcesso } from '@/hooks/useAcesso'
 import VisaoExecucaoModal from '@/components/oficina/VisaoExecucaoModal'
 import AssinaturaModal from '@/components/oficina/AssinaturaModal'
 import { useOficinaRamo } from '@/lib/oficina/ramo'
+import { useOficinaModelo } from '@/lib/oficina/modelo'   // SPEC4 · no modelo tablet o card abre a OS de execução
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 const C = {
@@ -138,6 +139,9 @@ export default function PatioKanbanPage() {
   const { config: ramo } = useOficinaRamo(companyId)   // RD-41 · card/labels coerentes por ramo
   // RD-41 · Auxiliar (OPERATOR) → abre a Visão de Execução (sem R$/gerencial).
   const { isOperator } = useAcesso(companyId)
+  // SPEC4 · no modelo tablet, tocar no card abre a OS de execução (não o seletor de status).
+  const { modelo: modeloOficina } = useOficinaModelo(companyId)
+  const abrePelaExecucao = isOperator || modeloOficina === 'tablet'
 
   const [oss, setOss] = useState<OS[]>([])
   const [execOs, setExecOs] = useState<OS | null>(null)   // OPERATOR: visão de execução em contexto
@@ -420,7 +424,7 @@ export default function PatioKanbanPage() {
                       <div key={o.id}
                         draggable={!isOperator}
                         onDragStart={() => { if (!isOperator) setDragId(o.id) }}
-                        onClick={() => (isOperator ? setExecOs(o) : setCardAberto(o))}
+                        onClick={() => (abrePelaExecucao ? setExecOs(o) : setCardAberto(o))}
                         style={{ background: C.white, border: `1px solid ${C.border}`, borderLeft: `4px solid ${cor}`, borderRadius: 8, padding: '7px 9px', cursor: 'pointer', opacity: salvandoId === o.id ? 0.5 : 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
                         {/* linha 1: placa (destaque) + tempo na coluna (semáforo/SLA) */}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -543,8 +547,16 @@ export default function PatioKanbanPage() {
               </button>
             </div>
 
+            {/* Imprimir OS — reaproveita a MESMA via da ficha (abre /dashboard/commerce/otc/imprimir/<id>,
+                que usa fn_os_imprimir_dados; sem fotos por padrão, opção de fotos na própria página; a permissão
+                e a mensagem de "não dá para imprimir" são as mesmas da ficha, pela própria rota). */}
+            <button onClick={() => window.open(`/dashboard/commerce/otc/imprimir/${cardAberto.id}`, '_blank', 'noopener,noreferrer')}
+              data-testid="patio-imprimir-os"
+              style={{ width: '100%', marginTop: 10, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.white, color: C.espresso, cursor: 'pointer' }}>
+              Imprimir OS
+            </button>
             <button onClick={() => { router.push(`/dashboard/os?os=${cardAberto.id}`) }}
-              style={{ width: '100%', marginTop: 10, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.espresso, cursor: 'pointer' }}>
+              style={{ width: '100%', marginTop: 8, padding: '12px', fontSize: 13, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.espresso, cursor: 'pointer' }}>
               📋 Abrir a Ordem de Serviço
             </button>
             {/* FIX 2 · remover veículo do pátio (com salvaguarda) */}
@@ -579,6 +591,7 @@ export default function PatioKanbanPage() {
           osResumo={{ numero: execOs.numero, placa: placaDe(execOs), marca: execOs.marca, modelo: execOs.modelo, cliente_nome: execOs.cliente_nome }}
           aberto
           onFechar={() => { setExecOs(null); void carregar() }}
+          onAtualizou={() => void carregar()}
         />
       )}
 
