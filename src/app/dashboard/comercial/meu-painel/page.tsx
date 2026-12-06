@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Smartphone, BarChart3, AlertTriangle, Lightbulb, CheckCircle2 } from 'lucide-react'
 import {
   calcularModelo, estadoPadrao, exclusaoPadrao, gruposProduto, resumo, venAnalise,
   type BaseV5, type DevFiltro, type EstadoV5, type GrupoProduto, type ModeloV5,
@@ -46,6 +47,71 @@ const diaISO = (base: string, n: number) => {
 }
 const dataBR = (isoDia: string) => { const [y, m, d] = isoDia.split('-'); return `${d}/${m}/${y}` }
 
+// ── Faturamento por período (CEO 03/12): agrupa a MESMA série diária do motor pela granularidade
+// escolhida, sem consulta nova. Tudo em UTC, coerente com diaISO/dataBR. Cada bucket carrega o
+// intervalo de calendário (ini/fim) para o tooltip e para a marca "parcial".
+type GranFat = 'dia' | 'semana' | 'mes' | 'tri' | 'sem' | 'ano'
+const GRAN_FAT: { k: GranFat; rot: string; subst: string }[] = [
+  { k: 'dia', rot: 'Dia', subst: 'dia' }, { k: 'semana', rot: 'Semana', subst: 'semana' },
+  { k: 'mes', rot: 'Mês', subst: 'mês' }, { k: 'tri', rot: 'Trimestre', subst: 'trimestre' },
+  { k: 'sem', rot: 'Semestre', subst: 'semestre' }, { k: 'ano', rot: 'Ano', subst: 'ano' },
+]
+const MESES_ABR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const isoUTC = (d: Date) => d.toISOString().slice(0, 10)
+const ultimoDiaMes = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate() // m = 1..12
+// Semana ISO (segunda a domingo) + rótulo "s NN/AA" a partir de um dia ISO.
+const semanaISOfat = (isoDia: string) => {
+  const [y, m, d] = isoDia.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  const dow = (dt.getUTCDay() + 6) % 7 // segunda = 0
+  const mon = new Date(dt); mon.setUTCDate(dt.getUTCDate() - dow)
+  const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6)
+  const thu = new Date(mon); thu.setUTCDate(mon.getUTCDate() + 3) // quinta define o ano ISO
+  const wy = thu.getUTCFullYear()
+  const firstThu = new Date(Date.UTC(wy, 0, 4))
+  const firstMon = new Date(firstThu); firstMon.setUTCDate(firstThu.getUTCDate() - ((firstThu.getUTCDay() + 6) % 7))
+  const week = 1 + Math.round((mon.getTime() - firstMon.getTime()) / (7 * 86400000))
+  return { id: `${wy}-W${pad2(week)}`, ini: isoUTC(mon), fim: isoUTC(sun), rot: `s ${week}/${String(wy).slice(2)}` }
+}
+const periodoFat = (isoDia: string, g: GranFat): { id: string; ini: string; fim: string; rot: string } => {
+  const [y, m] = isoDia.split('-').map(Number)
+  const yy = String(y).slice(2)
+  if (g === 'dia') return { id: isoDia, ini: isoDia, fim: isoDia, rot: dataBR(isoDia).slice(0, 5) }
+  if (g === 'semana') return semanaISOfat(isoDia)
+  if (g === 'mes') return { id: `${y}-${pad2(m)}`, ini: `${y}-${pad2(m)}-01`, fim: `${y}-${pad2(m)}-${pad2(ultimoDiaMes(y, m))}`, rot: `${MESES_ABR[m - 1]}/${yy}` }
+  if (g === 'tri') { const t = Math.floor((m - 1) / 3) + 1; const im = (t - 1) * 3 + 1; const fm = im + 2; return { id: `${y}-T${t}`, ini: `${y}-${pad2(im)}-01`, fim: `${y}-${pad2(fm)}-${pad2(ultimoDiaMes(y, fm))}`, rot: `T${t}/${yy}` } }
+  if (g === 'sem') { const s = m <= 6 ? 1 : 2; return { id: `${y}-S${s}`, ini: s === 1 ? `${y}-01-01` : `${y}-07-01`, fim: s === 1 ? `${y}-06-30` : `${y}-12-31`, rot: `S${s}/${yy}` } }
+  return { id: `${y}`, ini: `${y}-01-01`, fim: `${y}-12-31`, rot: `${y}` } // ano
+}
+const LS_GRAN_FAT = 'com.painel.granFat'
+const GRAN_FAT_SET = new Set<string>(GRAN_FAT.map((g) => g.k))
+const lerGranSalva = (empresa: string | null): GranFat | null => {
+  if (!empresa) return null
+  try { const v = localStorage.getItem(`${LS_GRAN_FAT}.${empresa}`); return v && GRAN_FAT_SET.has(v) ? v as GranFat : null } catch { return null }
+}
+const salvarGran = (empresa: string | null, g: GranFat) => {
+  if (!empresa) return
+  try { localStorage.setItem(`${LS_GRAN_FAT}.${empresa}`, g) } catch { /* localStorage indisponível: segue sem persistir */ }
+}
+const pctFat = (v: number | null) => v == null ? '—' : `${v > 0 ? '+' : ''}${nf({ maximumFractionDigits: 1 }).format(v)}%`
+// Tooltip do gráfico de faturamento por período: intervalo da barra, valor, variação vs. período anterior
+// e a marca "parcial" quando o período ainda não fechou.
+function TooltipFat({ active, payload }: { active?: boolean; payload?: { payload: { rot: string; ini: string; fim: string; val: number; varPct: number | null; parcial: boolean } }[] }) {
+  if (!active || !payload?.length) return null
+  const p = payload[0].payload
+  return (
+    <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: C.esp, boxShadow: '0 2px 8px rgba(61,35,20,0.12)' }}>
+      <div style={{ fontWeight: 600 }}>{p.rot}{p.parcial ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 600, color: C.vermelho }}>parcial</span> : null}</div>
+      <div style={{ color: C.m, marginTop: 1 }}>{dataBR(p.ini) === dataBR(p.fim) ? dataBR(p.ini) : `${dataBR(p.ini)} a ${dataBR(p.fim)}`}</div>
+      <div style={{ marginTop: 3, fontWeight: 600 }}>{brl0(p.val)}</div>
+      {p.varPct != null
+        ? <div style={{ color: p.varPct >= 0 ? C.verde : C.vermelho }}>{pctFat(p.varPct)} vs. período anterior</div>
+        : <div style={{ color: C.d }}>sem período anterior para comparar</div>}
+    </div>
+  )
+}
+
 type PerKey = 'hoje' | 'semana' | '30' | 'mes' | 'ano' | 'custom'
 type AbaKey = 'geral' | 'vendedores' | 'clientes' | 'cidades' | 'produtos' | 'preco' | 'logistica' | 'metas' | 'ranking'
 
@@ -81,6 +147,9 @@ export default function MeuPainelV6() {
   const [semVinculo, setSemVinculo] = useState(false)
   // Filtro de devoluções salvo por empresa no banco (com_devolucao_config): o que conta no indicador considerado.
   const [devCfg, setDevCfg] = useState<DevFiltro>({ produtosFora: [], linhasFora: [] })
+  // Último refresh da MV (lê fn_bi_comercial_atualizado_em) e falha real de carga (mostra "tentar de novo").
+  const [atualizadoEm, setAtualizadoEm] = useState<string | null>(null)
+  const [falhouCarga, setFalhouCarga] = useState(false)
 
   // Chassi: período, abas e seletores. O período recarrega a base (fn_bi_comercial_base com p_de/p_ate);
   // vendedor e linha filtram o motor (estado.ven e estado.lin), então todas as abas recalculam juntas.
@@ -113,18 +182,24 @@ export default function MeuPainelV6() {
 
   const carregar = useCallback(async () => {
     if (!empresa) return
-    setCarregando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_bi_comercial_base', { p_company_id: empresa, p_de: intervalo.de, p_ate: intervalo.ate })
+    setCarregando(true); setErro(null); setFalhouCarga(false)
+    const chamar = () => supabase.rpc('fn_bi_comercial_base', { p_company_id: empresa, p_de: intervalo.de, p_ate: intervalo.ate })
+    const ehSemAcesso = (e: { message?: string; details?: string } | null) => /sem_acesso_comercial|sem_acesso/.test(`${e?.message ?? ''} ${e?.details ?? ''}`)
+    let { data, error } = await chamar()
+    // primeira carga não falha em silêncio: em erro/timeout (que não seja de escopo), tenta 1 vez sozinho
+    if (error && !ehSemAcesso(error)) { const r2 = await chamar(); data = r2.data; error = r2.error }
     setCarregando(false)
     if (error) {
       // Escopo fail-closed: sem vínculo de vendedor → estado próprio, nunca a empresa inteira (ef00dac6).
-      const alvo = `${error.message ?? ''} ${(error as { details?: string }).details ?? ''}`
-      const semAcesso = /sem_acesso_comercial|sem_acesso/.test(alvo)
-      setSemVinculo(semAcesso)
-      setErro(semAcesso ? null : erroAmigavel(error)); setBase(null); return
+      const semAcesso = ehSemAcesso(error)
+      setSemVinculo(semAcesso); setBase(null); setErro(null)
+      setFalhouCarga(!semAcesso)   // falha real → mostra o cartão "tentar de novo"
+      return
     }
-    setSemVinculo(false)
+    setSemVinculo(false); setFalhouCarga(false)
     setBase(data as BaseV5)
+    // horário do último refresh da MV, para "dados atualizados às HH:MM"
+    void supabase.rpc('fn_bi_comercial_atualizado_em', { p_company_id: empresa }).then(({ data: a }) => setAtualizadoEm(typeof a === 'string' ? a : null))
   }, [empresa, intervalo])
   useEffect(() => { void carregar() }, [carregar])
   // Filtro de devoluções salvo no banco (por empresa). Falha silenciosa: sem config, tudo conta (bruta = considerada).
@@ -192,6 +267,43 @@ export default function MeuPainelV6() {
       .map(([d, a]) => { const iso_ = diaISO(base.de, d); return { dia: iso_, rot: dataBR(iso_).slice(0, 5), val: a.val } })
       .sort((a, b) => a.dia.localeCompare(b.dia))
   }, [modelo, base])
+
+  // Granularidade do gráfico "Faturamento por período" (CEO 03/12). Enquanto o usuário não escolhe,
+  // segue o padrão automático pelo tamanho do intervalo; ao escolher, fica guardado por empresa.
+  const [granFat, setGranFat] = useState<GranFat>('dia')
+  const [granTocado, setGranTocado] = useState(false)
+  useEffect(() => {
+    const salva = lerGranSalva(empresa)
+    if (salva) { setGranFat(salva); setGranTocado(true) } else { setGranTocado(false) }
+  }, [empresa])
+  useEffect(() => {
+    if (granTocado || !base) return
+    const dias = Math.round((Date.parse(base.ate) - Date.parse(base.de)) / 86400000) + 1
+    setGranFat(dias <= 45 ? 'dia' : dias <= 183 ? 'semana' : 'mes')
+  }, [base, granTocado])
+  const escolherGran = useCallback((g: GranFat) => { setGranFat(g); setGranTocado(true); salvarGran(empresa, g) }, [empresa])
+
+  // Faturamento por período: agrupa a série diária acima pela granularidade escolhida. Mantém o intervalo
+  // de calendário do bucket (ini/fim) p/ o tooltip, marca "parcial" quando o período não está todo dentro de
+  // [base.de, base.ate] (ex.: mês corrente) e calcula a variação % contra o período imediatamente anterior.
+  const fatSerie = useMemo(() => {
+    if (!serie.length || !base) return [] as { id: string; rot: string; ini: string; fim: string; val: number; parcial: boolean; varPct: number | null }[]
+    const map = new Map<string, { ini: string; fim: string; rot: string; val: number }>()
+    for (const p of serie) {
+      const per = periodoFat(p.dia, granFat)
+      const cur = map.get(per.id)
+      if (cur) cur.val += p.val
+      else map.set(per.id, { ini: per.ini, fim: per.fim, rot: per.rot, val: p.val })
+    }
+    const rows = [...map.values()].sort((a, b) => a.ini.localeCompare(b.ini))
+    return rows.map((row, i) => ({
+      id: `${row.ini}`,
+      rot: row.rot, ini: row.ini, fim: row.fim, val: row.val,
+      parcial: row.ini < base.de || row.fim > base.ate,
+      varPct: i > 0 && rows[i - 1].val ? 100 * (row.val - rows[i - 1].val) / rows[i - 1].val : null,
+    }))
+  }, [serie, granFat, base])
+  const granSubst = GRAN_FAT.find((g) => g.k === granFat)?.subst ?? 'período'
 
   const notas = modelo?.tot.notas.size ?? 0
   const ticketNota = notas ? (modelo?.tot.val ?? 0) / notas : null
@@ -457,7 +569,9 @@ export default function MeuPainelV6() {
                   <AjudaCampo chave="com.painel.datas" rota={ROTA} />
                 </span>
               )}
-              {/* Vendedores — multi-seleção (CEO 13/11): marcar vários, com Marcar/Desmarcar todos. */}
+              {/* Vendedores — multi-seleção (CEO 13/11). Escondido quando o vendedor tem um único código (nada a escolher);
+                  supervisor com equipe continua vendo o seletor com a equipe dele. */}
+              {!(base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1) && (
               <span style={{ ...pill, position: 'relative' }}>
                 Vendedores:
                 {(() => {
@@ -499,6 +613,7 @@ export default function MeuPainelV6() {
                 })()}
                 <AjudaCampo chave="com.painel.equipe" rota={ROTA} />
               </span>
+              )}
               <span style={pill}>
                 Linha:
                 <select aria-label="Linha" value={String(estado?.lin ?? 'todas')} onChange={(e) => setLin(e.target.value === 'todas' ? 'todas' : Number(e.target.value))} style={selCompact} disabled={!base}>
@@ -523,21 +638,29 @@ export default function MeuPainelV6() {
             <span style={pill}>
               <a href="/dashboard/comercial/instalar-app" aria-label="Abrir o painel no celular"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '5px 10px', minHeight: 32, borderRadius: 999, border: `1px solid ${C.bd}`, background: '#fff', color: C.esp, fontSize: 13, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                📱 No celular
+                <Smartphone size={14} aria-hidden /> No celular
               </a>
               <AjudaCampo chave="com.painel.app_celular" rota={ROTA} />
             </span>
-            <div style={{ fontSize: 12, color: C.m, whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 12, color: C.m, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
               {base ? <>De {dataBR(base.de)} a {dataBR(base.ate)}</> : null}
               {carregando ? ' · Carregando…' : null}
               {erro ? <span style={{ color: '#C0392B' }}> · {erro}</span> : null}
+              {atualizadoEm ? <> · dados atualizados às {new Date(atualizadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}<AjudaCampo chave="com.painel.atualizado" rota={ROTA} /></> : null}
             </div>
           </div>
         </div>
 
+        {falhouCarga && (
+          <div role="alert" style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, border: '1px solid #E7C6C1', background: '#FBEEEC', color: '#8A2A1C', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            Não consegui carregar agora — tentar de novo
+            <button type="button" onClick={() => void carregar()} style={{ padding: '4px 12px', borderRadius: 999, border: '1px solid #C0392B', background: '#fff', color: '#C0392B', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>Tentar de novo</button>
+          </div>
+        )}
+
         {/* Abas na mesma barra, logo abaixo, altura menor; rolam de lado no celular. */}
         <nav aria-label="Abas" style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
-          {ABAS.map((a) => (
+          {ABAS.filter((a) => !(a.k === 'vendedores' && base?.modo === 'vendedor' && (base?.ven?.length ?? 0) <= 1)).map((a) => (
             <button key={a.k} type="button" onClick={() => setAba(a.k)} aria-current={aba === a.k ? 'page' : undefined}
               style={{ flex: '0 0 auto', padding: '6px 10px', minHeight: 34, background: 'none', border: 'none', cursor: 'pointer', fontSize: 13,
                 borderBottom: `2px solid ${aba === a.k ? C.gold : 'transparent'}`, color: aba === a.k ? C.esp : C.m, fontWeight: aba === a.k ? 700 : 500, whiteSpace: 'nowrap' }}>
@@ -554,11 +677,14 @@ export default function MeuPainelV6() {
       )}
 
       {aba === 'geral' && (<>
-      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>Como a {nomeEmpresa} está vendendo</h2>
+      <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 8px' }}>{base?.modo === 'vendedor' ? 'Como você está vendendo' : `Como a ${nomeEmpresa} está vendendo`}</h2>
+      {base?.modo === 'vendedor' && (base?.ven?.length ?? 0) === 1 && base?.ven?.[0] && (
+        <div style={{ fontSize: 13, color: C.m, margin: '-4px 0 10px' }}>Vendedor: <strong style={{ color: C.esp }}>{base.ven[0][1] || base.ven[0][0]}</strong>{base.ven[0][0] ? ` (${base.ven[0][0]})` : ''}</div>
+      )}
 
       {modelo && semVendas && (
         <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: '36px 24px', textAlign: 'center', color: C.m }}>
-          <div style={{ fontSize: 40, lineHeight: 1, marginBottom: 10 }} aria-hidden>📊</div>
+          <div style={{ lineHeight: 1, marginBottom: 10, color: C.m }} aria-hidden><BarChart3 size={40} strokeWidth={1.5} /></div>
           <div style={{ fontSize: 16, fontWeight: 700, color: C.esp, marginBottom: 6 }}>Nenhuma venda neste período</div>
           <div style={{ fontSize: 14, lineHeight: 1.5, maxWidth: 460, margin: '0 auto 18px' }}>
             Não encontramos vendas{base ? ` entre ${dataBR(base.de)} e ${dataBR(base.ate)}` : ' no período'}{(estado && estado.ven !== 'todos') || (estado && estado.lin !== 'todas') || nFora ? ', com os filtros atuais' : ''}. Amplie o período ou limpe os filtros para ver o histórico de vendas.
@@ -605,9 +731,9 @@ export default function MeuPainelV6() {
           <div style={{ background: C.esp, color: C.off, borderRadius: 12, padding: 16, marginBottom: 16 }}>
             <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4, color: C.gold2 }}>Diagnóstico do período<AjudaCampo chave="com.painel.visao" rota={ROTA} /></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
-              {([['⚠️ Riscos', diagnostico.riscos], ['💡 Oportunidades', diagnostico.oport], ['✅ Ações', diagnostico.acoes]] as [string, string[]][]).map(([titulo, itens]) => (
+              {([[AlertTriangle, 'Riscos', diagnostico.riscos], [Lightbulb, 'Oportunidades', diagnostico.oport], [CheckCircle2, 'Ações', diagnostico.acoes]] as [typeof AlertTriangle, string, string[]][]).map(([Icone, titulo, itens]) => (
                 <div key={titulo}>
-                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2 }}>{titulo}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6, color: C.gold2, display: 'flex', alignItems: 'center', gap: 4 }}><Icone size={14} aria-hidden />{titulo}</div>
                   {itens.length ? (
                     <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.5 }}>
                       {itens.map((t, i) => <li key={i}>{t}</li>)}
@@ -622,7 +748,7 @@ export default function MeuPainelV6() {
             {/* Do que vive a empresa: donut com alternância faturamento/volume */}
             <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>Do que vive a {nomeEmpresa}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>{base?.modo === 'vendedor' ? 'Do que vivem as suas vendas' : `Do que vive a ${nomeEmpresa}`}<AjudaCampo chave="com.painel.produtos" rota={ROTA} /></div>
                 {vendePorPeso && (
                 <div style={{ display: 'flex', gap: 4 }}>
                   {(['val', 'kg'] as const).map((m) => (
@@ -723,17 +849,31 @@ export default function MeuPainelV6() {
             )}
           </div>
 
-          {/* Faturamento por dia */}
+          {/* Faturamento por período (CEO 03/12): Dia · Semana · Mês · Trimestre · Semestre · Ano */}
           <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 12, padding: 16, marginTop: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: C.m, marginBottom: 8 }}>Faturamento por dia</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: C.m, display: 'flex', alignItems: 'center', gap: 4 }}>
+                Faturamento por {granSubst}<AjudaCampo chave="com.painel.faturamento.periodo" rota={ROTA} />
+              </div>
+              <div role="group" aria-label="Agrupar faturamento por período" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {GRAN_FAT.map((g) => (
+                  <button key={g.k} type="button" onClick={() => escolherGran(g.k)} aria-pressed={granFat === g.k}
+                    style={{ padding: '4px 10px', minHeight: 32, borderRadius: 999, fontSize: 12, cursor: 'pointer', border: `1px solid ${granFat === g.k ? C.gold : C.bd}`, background: granFat === g.k ? C.gold : '#fff', color: granFat === g.k ? '#fff' : C.esp }}>
+                    {g.rot}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div style={{ width: '100%', height: 240 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={serie} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <BarChart data={fatSerie} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid vertical={false} stroke={C.bd} />
                   <XAxis dataKey="rot" tick={{ fontSize: 11, fill: C.m }} interval="preserveStartEnd" />
                   <YAxis tickFormatter={(v: number) => brl0(v)} tick={{ fontSize: 11, fill: C.m }} width={84} />
-                  <Tooltip allowEscapeViewBox={{ x: false, y: false }} formatter={(v, n) => [brl0(Number(v)), n]} labelFormatter={(_, p) => dataBR(String(p?.[0]?.payload?.dia ?? ''))} />
-                  <Bar dataKey="val" fill={C.gold} radius={[4, 4, 0, 0]} />
+                  <Tooltip allowEscapeViewBox={{ x: false, y: false }} content={<TooltipFat />} />
+                  <Bar dataKey="val" radius={[4, 4, 0, 0]}>
+                    {fatSerie.map((b) => <Cell key={b.id} fill={C.gold} fillOpacity={b.parcial ? 0.45 : 1} />)}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>

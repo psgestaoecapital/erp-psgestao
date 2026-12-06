@@ -1,0 +1,66 @@
+-- Indústria · Inteligência · Logística · aba "BI Logística" (PR-C2, blocos A–C) — ajuda "?" (RD-95).
+-- A aba lê SÓ fn_bi_log_veiculo_dia, fn_bi_log_veiculo_dia_qualidade e fn_bi_log_carga_nota (já em produção) e
+-- mostra: faixa de KPIs de custo/consumo, consumo e custo por veículo (frota de entregas destacada) e a
+-- "Qualidade do dado". Cada KPI/indicador novo precisa do "?" obrigatório. Aditiva e idempotente: só insere as
+-- chaves que faltam, sem tocar estrutura nem dado de empresa. vertical/grupo seguem o padrão da rota.
+INSERT INTO public.erp_ajuda_campo
+  (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem)
+SELECT v.chave, '/dashboard/inteligencia/logistica', 'BI Logística', v.rotulo,
+       v.o_que_preencher, v.para_que_serve, v.exemplo, v.erro_comum, 'industrial', v.ordem
+FROM (VALUES
+  ('log.bi.custo_total', 'Custo logístico (combustível)',
+   'Soma do combustível da frota no período, pela nota de abastecimento casada a um veículo pela placa. Ainda NÃO inclui manutenção, pneus, equipe e custos fixos — esses entram quando o motor de custo completo estiver ligado.',
+   'Mostra quanto a empresa gastou movimentando a frota no período escolhido, para acompanhar o peso da logística mês a mês.',
+   'Em out/26 a Frioeste abasteceu R$ 96.595 em combustível casado a veículo.',
+   'Ler como "custo logístico total": por enquanto é só combustível. Manutenção, pneus e equipe aparecem no motor de custo completo.',
+   10),
+  ('log.bi.pct_faturamento', '% do faturamento',
+   'O custo de combustível dividido pelo faturamento das notas entregues no período (das cargas), em porcentagem.',
+   'Dá a proporção do que a logística pesa sobre a receita: quanto menor, mais eficiente a operação de entrega.',
+   'R$ 96.595 de combustível sobre R$ 11,6 mi faturados = 0,83% no período.',
+   'Comparar com o % de um motor completo (com manutenção/equipe): este % é só de combustível e fica menor.',
+   11),
+  ('log.bi.rs_kg', 'R$ por kg',
+   'O custo de combustível dividido pelos quilos entregues no período (soma do kg das notas das cargas).',
+   'Mostra quanto de combustível custa entregar cada quilo — útil para comparar meses e rotas.',
+   'R$ 96.595 ÷ 635.647 kg = R$ 0,15 por kg no período.',
+   'Usar o kg do item (PESO_LIQUIDO) em vez do kg das notas entregues: a tela usa o kg das cargas/notas.',
+   12),
+  ('log.bi.rs_entrega', 'R$ por entrega',
+   'O custo de combustível dividido pelo número de notas entregues no período (cada nota = uma entrega).',
+   'Mostra o custo médio de combustível por entrega feita, para dimensionar o esforço de distribuição.',
+   'R$ 96.595 ÷ 1.976 entregas = R$ 48,88 por entrega no período.',
+   'Contar pedidos em vez de notas: a entrega é a nota efetivamente carregada.',
+   13),
+  ('log.bi.rs_carga', 'R$ por carga',
+   'O custo de combustível dividido pelo número de cargas (viagens) do período.',
+   'Mostra o custo médio de combustível por viagem montada, para avaliar o aproveitamento das cargas.',
+   'R$ 96.595 ÷ 154 cargas = R$ 627 por carga no período.',
+   'Confundir carga (a viagem) com nota (a entrega): uma carga leva várias notas.',
+   14),
+  ('log.bi.rs_km', 'R$ por km',
+   'O custo de combustível dividido pelos quilômetros rodados no período. Depende do km por veículo vindo do rastreador/hodômetro, que ainda não está casado ao combustível.',
+   'Mostrará o custo de combustível por quilômetro rodado — a medida mais direta de eficiência da frota — assim que o km estiver disponível por veículo.',
+   'Quando o km do rastreador estiver casado: R$ de combustível ÷ km do período.',
+   'Esperar o valor hoje: sem o km por veículo a tela mostra "—" e explica na Qualidade do dado.',
+   15),
+  ('log.bi.consumo', 'Consumo por veículo',
+   'Litros abastecidos por veículo no período (barras). A frota de ENTREGAS — placas que aparecem como PLACA1 em carga nos últimos 90 dias, ou marcadas como uso "entrega" — vem destacada.',
+   'Mostra onde o combustível é gasto dentro da frota e separa a frota de entregas do restante (apoio, agregado, boiadeiro).',
+   'Em out/26, 12 placas da frota de entregas somaram 10.438 L dos 14.871 L da frota.',
+   'Ler litros como rendimento (km/L): aqui é volume abastecido. O rendimento km/L chega com o km do rastreador.',
+   16),
+  ('log.bi.custo_veiculo', 'Custo por veículo',
+   'Tabela ordenável por veículo: lançamentos de abastecimento, litros, R$ de combustível e o preço médio por litro (R$/L) no período.',
+   'Permite achar o veículo que mais consome e comparar o preço pago por litro entre eles — um R$/L fora da curva indica posto caro ou abastecimento irregular.',
+   'Ordene por R$/L para ver qual veículo está abastecendo mais caro.',
+   'Comparar R$/L (preço do litro) com km/L (rendimento): são coisas diferentes; o rendimento depende do km.',
+   17),
+  ('log.bi.qualidade', 'Qualidade do dado',
+   'Quanto do combustível no período está casado a um veículo (pela placa na NF) e quanto ficou SEM veículo (NF sem placa), em R$, litros e lançamentos.',
+   'Deixa claro o que entra e o que fica de fora do custo por veículo, para a direção confiar nos números e cobrar a placa na NF onde falta.',
+   'R$ 96.595 casados a veículo; o que estiver sem placa na NF aparece aqui e não entra no custo por veículo.',
+   'Tratar o total de combustível dos títulos como se fosse todo casado a veículo: a parte sem placa fica nesta seção.',
+   18)
+) AS v(chave, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem)
+WHERE NOT EXISTS (SELECT 1 FROM public.erp_ajuda_campo e WHERE e.chave = v.chave);

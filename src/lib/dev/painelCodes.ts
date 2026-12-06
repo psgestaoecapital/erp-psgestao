@@ -11,13 +11,19 @@
 // CEO 27/10 (limpeza dos Codes): o painel mostra só os vivos. Ocultos (não apagados): gilberto-desenv, code-desenvolvedor-3,
 // desenvolvedor_5_g, desenvolvedor_6_g, gilberto-chamados, gilberto-produto, gilberto-automotivo, gilberto-industria,
 // andre-code, stephany-code, eng-chefe-auto. gilberto-revisor fica visível (autoriza PR sensível).
-// CEO 06/11 17:03: o painel mostra os Codes que ESTÃO RODANDO (conferido no banco: sessões e entregas das últimas 24 h).
-// Entram code-desenvolvedor-3 (dev, conta Yahoo), auditor_pdca_1 (Hub) e auditor_pdca_2 (P&M); sai auditor_pdca_g (substituído
-// pelos dois). Pausados (ocultos, não apagados): desenvolvedor_5_g, gilberto-chamados, Revisor Reserva e os antigos acima.
-export const CODES_PRINCIPAIS = ['gilberto-esteira', 'gilberto-revisor', 'dev7claudeps', 'desenvolvedor_4_g', 'code-desenvolvedor-3',
-  'auditor_pdca_1', 'auditor_pdca_2', 'aud8claudeps', 'rodrigo-code', 'jordana-code'] as const
+// CEO 29/11: os três ex-auditores viraram desenvolvedores. O painel mostra os 8 Codes ATIVOS (erp_agente_papel.pausado=false),
+// na ordem Dev 1..6, Revisor, Esteira. Saem os pausados dev7claudeps, rodrigo-code e jordana-code (ocultos, não apagados);
+// entra o desenvolvedor_5_g (Dev 5), que publicava sem aparecer. A fonte da verdade do nome é erp_agente_papel.nome_exibicao.
+export const CODES_PRINCIPAIS = ['desenvolvedor_4_g', 'auditor_pdca_1', 'code-desenvolvedor-3', 'auditor_pdca_2',
+  'desenvolvedor_5_g', 'aud8claudeps', 'gilberto-revisor', 'gilberto-esteira'] as const
 export const CODES_LINHA_FINAL: readonly string[] = []
 export const CODES_PAINEL: readonly string[] = [...CODES_PRINCIPAIS, ...CODES_LINHA_FINAL]
+
+// Nome de exibição dos Codes (CEO 29/11): a aba mostra "Dev 1..6 / Revisor / Esteira" no lugar do identificador técnico.
+// A fonte é o banco (erp_agente_papel.nome_exibicao, pela RPC fn_codes_nomes); sem nome cadastrado, cai no identificador.
+export function nomeCode(code: string, nomes?: Record<string, string> | null): string {
+  return (nomes && nomes[code]) || code
+}
 
 export const LEASE_MIN = 12
 export const STATUS_FILA = ['nova', 'recebida'] as const
@@ -36,7 +42,9 @@ export type Mensagem = {
   resposta: string | null; arquivada?: boolean | null; criado_em: string; atualizado_em: string | null
 }
 export type Lease = { agente: string; sessao_ref: string | null; iniciada_em: string; renovada_em: string }
-export type Rotina = { agente: string; aciona: boolean }
+export type Rotina = { agente: string; aciona: boolean; pausado_ate?: string | null }
+/** Execução do Code em erp_code_execucao_log (RPC fn_codes_execucao_agora): última atividade e execução aberta agora. */
+export type ExecCode = { ultima: Date | null; aberta: boolean }
 
 export type EstadoSessao =
   | { ativa: true; desde: Date; sessaoRef: string | null }
@@ -50,6 +58,24 @@ export function estadoSessao(lease: Lease | undefined, agora: Date): EstadoSessa
   }
   // encerrada pela fn_agente_sessao_encerrar (renovada_em = fim − 1 dia) ou expirada (último sinal = renovada_em)
   return { ativa: false, paradoDesde: ren.getTime() < ini.getTime() ? new Date(ren.getTime() + DIA) : ren }
+}
+
+// Marco mais recente de atividade do Code (CEO/Eng. Chefe 30/11): o fim da última sessão vem do lease, mas o lease some ao
+// encerrar — então entre sessões a verdade é a última execução de erp_code_execucao_log (fn_codes_execucao_resumo). O marco
+// é o MAIOR entre "fim da última sessão do lease" e "última execução registrada". Sessão ativa agora → o próprio "agora".
+export function ultimaAtividade(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): Date | null {
+  const s = estadoSessao(lease, agora)
+  if (s.ativa) return agora
+  const ms = [s.paradoDesde?.getTime(), ultimaExec?.getTime()].filter((x): x is number => typeof x === 'number')
+  return ms.length ? new Date(Math.max(...ms)) : null
+}
+
+// "Sem atividade recente": nenhuma sessão ativa agora E nenhum marco de atividade nas últimas 24 h. O lease some ao encerrar,
+// por isso considera também a última execução de erp_code_execucao_log — senão todo Code entre sessões parece morto.
+export function semAtividadeRecente(lease: Lease | undefined, agora: Date, ultimaExec?: Date | null): boolean {
+  if (estadoSessao(lease, agora).ativa) return false
+  const u = ultimaAtividade(lease, agora, ultimaExec)
+  return !u || agora.getTime() - u.getTime() > DIA
 }
 
 const t = (s: string | null | undefined) => (s ? new Date(s).getTime() : 0)
@@ -128,7 +154,7 @@ export type Faixa = { cor: 'verde' | 'vermelha'; frase: string }
 
 const plural = (n: number, s: string, p: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? s : p}`
 
-export function faixa(p: { entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; agora: Date; codes?: readonly string[] }): Faixa {
+export function faixa(p: { entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; agora: Date; codes?: readonly string[]; rotinas?: Rotina[]; execucoes?: Record<string, ExecCode> | null }): Faixa {
   const codes = p.codes ?? CODES_PAINEL
   const agora = p.agora.getTime()
   const pubs = p.entregas.filter((e) => e.evento === 'publicada' && t(e.ocorrido_em) <= agora + MIN)
@@ -137,7 +163,7 @@ export function faixa(p: { entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[
   const prontas = emTeste(p.entregas, null).filter((x) => x.pronta).length
   const parados = codes
     .map((c) => ({ code: c, sessao: estadoSessao(p.leases.find((l) => l.agente === c), p.agora), fila: fila(p.msgs, c).length,
-      travado: resumoCode({ code: c, entregas: p.entregas, msgs: p.msgs, leases: p.leases, agora: p.agora }).status === 'travado' }))
+      travado: resumoCode({ code: c, entregas: p.entregas, msgs: p.msgs, leases: p.leases, rotinas: p.rotinas, execucoes: p.execucoes, agora: p.agora }).status === 'travado' }))
     .filter((x) => x.travado && x.fila > 0)
     .sort((a, b) => b.fila - a.fila)
 
@@ -159,40 +185,61 @@ export function faixa(p: { entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[
 }
 
 // ── Topo da aba (CEO 08/10): faixa da esteira + resumo por Code ─────────────────────────────────────────────────────
-export const TRAVADO_MIN = 15
-export const SESSAO_RECENTE_MIN = 30
+// CEO 03/12: os Codes rodam de hora em hora — 15 min marcava "Travado" quem só esperava a próxima rodada.
+export const TRAVADO_MIN = 75
+export const SESSAO_RECENTE_MIN = TRAVADO_MIN
 export const FILA_ANTIGA_H = 24
 
-export type Esteira = { cor: 'verde' | 'amarela' | 'vermelha'; ultimaPub: Date | null; prontas: number; mainVerde: boolean | null; filaTestes: number | null; mainDesde: Date | null; specFalha: string | null }
+export type Esteira = { cor: 'verde' | 'amarela' | 'vermelha'; ultimaPub: Date | null; prontas: number; mainVerde: boolean | null; filaTestes: number | null; mainDesde: Date | null; specFalha: string | null
+  /** CEO 03/12: o registro de publicações (erp_dev_entrega) parou, mas a main seguiu recebendo merge → a hora do último registro. */
+  registroParadoDesde: Date | null }
+
+export const REGISTRO_PARADO_MIN = 120
+/** Registro de publicações PARADO (CEO 03/12, painel cego de 02/12 21:22): o último registro em erp_dev_entrega (criado_em)
+ *  tem mais de 2 h E houve merge na main depois dele (o último merge vem da própria fila — erp_esteira_fila_ordem /
+ *  erp_esteira_pr_estado 'mergeada'). Sem dado do último merge, não acusa (não inventa alarme). */
+export function registroParado(ultimoRegistro: Date | null, ultimoMerge: Date | null, agora: Date): Date | null {
+  if (!ultimoRegistro || !ultimoMerge) return null
+  if (agora.getTime() - ultimoRegistro.getTime() <= REGISTRO_PARADO_MIN * MIN) return null
+  return ultimoMerge.getTime() > ultimoRegistro.getTime() ? ultimoRegistro : null
+}
+export function fraseRegistroParado(desde: Date, agora: Date): string {
+  return `Registro de publicações parado desde ${quando(desde, agora)} — os números abaixo estão desatualizados`
+}
 
 /** verde = publicou na última hora e main não vermelha; amarela = sem publicação há > 1 h; vermelha = main vermelha ou teste parado > 90 min.
  *  mainVerde/mainDesde/specFalha/filaTestes vêm de fora (erp_dev_main_teste; null = sem dado ainda). */
-export function esteira(p: { entregas: Entrega[]; agora: Date; mainVerde?: boolean | null; filaTestes?: number | null; testeParadoMin?: number | null; mainDesde?: Date | null; specFalha?: string | null }): Esteira {
+export function esteira(p: { entregas: Entrega[]; agora: Date; mainVerde?: boolean | null; filaTestes?: number | null; testeParadoMin?: number | null; mainDesde?: Date | null; specFalha?: string | null; ultimoRegistro?: Date | null; ultimoMerge?: Date | null }): Esteira {
   const agora = p.agora.getTime()
   const pubs = p.entregas.filter((e) => e.evento === 'publicada' && t(e.ocorrido_em) <= agora + MIN)
   const ult = pubs.reduce((m, e) => Math.max(m, t(e.ocorrido_em)), 0)
   const mainVerde = p.mainVerde ?? null
-  const vermelha = mainVerde === false || (p.testeParadoMin ?? 0) > 90
+  const registroParadoDesde = registroParado(p.ultimoRegistro ?? null, p.ultimoMerge ?? null, p.agora)
+  const vermelha = mainVerde === false || (p.testeParadoMin ?? 0) > 90 || registroParadoDesde !== null
   const cor = vermelha ? 'vermelha' : ult > agora - HORA ? 'verde' : 'amarela'
-  return { cor, ultimaPub: ult ? new Date(ult) : null, prontas: emTeste(p.entregas, null).filter((x) => x.pronta).length, mainVerde, filaTestes: p.filaTestes ?? null, mainDesde: p.mainDesde ?? null, specFalha: p.specFalha ?? null }
+  return { cor, ultimaPub: ult ? new Date(ult) : null, prontas: emTeste(p.entregas, null).filter((x) => x.pronta).length, mainVerde, filaTestes: p.filaTestes ?? null, mainDesde: p.mainDesde ?? null, specFalha: p.specFalha ?? null, registroParadoDesde }
 }
 
-export type StatusCode = 'trabalhando' | 'travado' | 'na_fila' | 'esperando' | 'agendado' | 'dormindo'
+export type StatusCode = 'trabalhando' | 'pausado' | 'travado' | 'na_fila' | 'esperando' | 'agendado' | 'dormindo'
 export type ResumoCode = {
   code: string; status: StatusCode; desde: Date | null; fazendo: string
   ultimaSessaoMin: number | null; naoLidas: number
+  /** "x de 8 trabalhando agora" (CEO 03/12) = execução aberta agora em erp_code_execucao_log (sem o dado: sessão ativa). */
+  trabalhandoAgora: boolean; pausadoAte: Date | null
   fila: number; filaAntiga: number; emTeste: number; entreguesHoje: number; rotinaLigada: boolean | null
 }
 
-export function resumoCode(p: { code: string; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas?: Rotina[]; agora: Date }): ResumoCode {
+export function resumoCode(p: { code: string; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas?: Rotina[]; execucoes?: Record<string, ExecCode> | null; agora: Date }): ResumoCode {
   const { code, agora } = p
   const ag = agora.getTime()
   const sessao = estadoSessao(p.leases.find((l) => l.agente === code), agora)
   const todas = fila(p.msgs, code)
   const filaAntiga = todas.filter((m) => t(m.criado_em) < ag - FILA_ANTIGA_H * HORA).length
-  // CEO 15/10: TRAVADO = tarefa "nova" sem leitura há > 15 min E nenhuma sessão nos últimos 30 min (o acionamento com
-  // HTTP ≠ 200 não chega ao painel — a caixa não expõe a coluna). Nova < 15 min (ou com sessão recente) = NA FILA.
-  const ultSessao = sessao.ativa ? agora : sessao.paradoDesde
+  // CEO 03/12 (ritmo de hora em hora): a "sessão recente" é o MAIOR entre o lease e a última execução de
+  // erp_code_execucao_log — o lease some ao encerrar, a execução fica. TRAVADO = tarefa "nova" mais velha que TRAVADO_MIN
+  // (75 min = cadência de 1 h + 15) E nenhuma execução/sessão nos últimos TRAVADO_MIN. Rodou na última hora → nunca Travado.
+  const exec = p.execucoes ? (p.execucoes[code] ?? { ultima: null, aberta: false }) : null
+  const ultSessao = ultimaAtividade(p.leases.find((l) => l.agente === code), agora, exec?.ultima ?? null)
   const ultimaSessaoMin = ultSessao ? Math.max(0, Math.floor((ag - ultSessao.getTime()) / MIN)) : null
   const sessaoRecente = ultimaSessaoMin !== null && ultimaSessaoMin < SESSAO_RECENTE_MIN
   const novas = todas.filter((m) => m.status === 'nova')
@@ -200,20 +247,44 @@ export function resumoCode(p: { code: string; entregas: Entrega[]; msgs: Mensage
   const naFila = novas.length > 0
   const teste = emTeste(p.entregas, code)
   const andando = emAndamento(p.msgs, code)[0]
-  // Rotina LIGADA (tarefa agendada ativa) sem sessão/fila/teste ≠ "dormindo": o Code roda sozinho a cada hora
-  // (CEO 23/10 — revisor e esteira aparecem "dormindo" mesmo rodando no plantão). "Dormindo" = sem rotina E sem nada.
-  const rotinaLigada = p.rotinas?.find((r) => r.agente === code)?.aciona ?? null
-  const status: StatusCode = sessao.ativa ? 'trabalhando' : travada ? 'travado' : naFila ? 'na_fila' : teste.length > 0 ? 'esperando' : rotinaLigada ? 'agendado' : 'dormindo'
+  const rotina = p.rotinas?.find((r) => r.agente === code)
+  const rotinaLigada = rotina?.aciona ?? null
+  // Pausa (CEO 03/12): erp_agente_rotina.pausado_ate no futuro → "Pausado até <dia hh:mm>", nunca Travado.
+  const pausadoAte = rotina?.pausado_ate && t(rotina.pausado_ate) > ag ? new Date(rotina.pausado_ate) : null
+  const trabalhandoAgora = sessao.ativa || !!exec?.aberta
+  // "Dormindo" só se não houve execução em 24 h (CEO 03/12): aciona=false é de propósito no revisor/esteira, que rodam pela
+  // agenda de 1 h. Sem o dado de execução (RPC ausente), cai na regra antiga da rotina ligada.
+  const ativo24h = ultSessao !== null && ag - ultSessao.getTime() < DIA
+  const semDormir = exec ? ativo24h : (rotinaLigada || ativo24h)
+  const status: StatusCode = trabalhandoAgora ? 'trabalhando' : pausadoAte ? 'pausado' : travada ? 'travado' : naFila ? 'na_fila'
+    : teste.length > 0 ? 'esperando' : semDormir ? 'agendado' : 'dormindo'
   const ultEntrega = entregues(p.entregas, code, agora, 30 * DIA)[0]
   const fazendo = andando?.assunto
     || (teste[0] ? `PR #${teste[0].pr_numero} · ${teste[0].titulo}` : ultEntrega ? `entregou #${ultEntrega.pr_numero} · ${ultEntrega.titulo}` : 'sem atividade recente')
   const hoje = diaSP(agora)
   return {
     code, status, desde: sessao.ativa ? sessao.desde : null, fazendo, ultimaSessaoMin, naoLidas: novas.length,
+    trabalhandoAgora: exec ? exec.aberta : sessao.ativa, pausadoAte,
     fila: todas.length - filaAntiga, filaAntiga, emTeste: teste.length,
     entreguesHoje: p.entregas.filter((e) => e.evento === 'publicada' && e.code === code && diaSP(new Date(e.ocorrido_em)) === hoje).length,
     rotinaLigada,
   }
+}
+
+// ── Próximas publicações na ORDEM REAL da fila (CEO 03/12) ─────────────────────────────────────────────────────────
+// A fila-merge.sh grava a ordem da rodada (FILA_FRENTE, hub, prioridade, FILA_PRIORIDADE, depois a ordem de entrada) em
+// erp_esteira_fila_ordem.ordem. A lista segue essa ordem, não o número da PR. PR fora da ordem gravada (entrou depois da
+// rodada) vai para o fim, pelo número. PR com migration ATRÁS DO @pos (esperando a main) mostra "na vez: N" — N = posição
+// entre as PRs com migration que esperam a main, na ordem da fila.
+export type PrFila = { pr_numero: number; tem_migration: boolean; motivo: string | null }
+export const esperaPos = (e: PrFila) => e.tem_migration && /@pos|aguardando a main|espera a main|atr[áa]s da anterior/i.test(e.motivo ?? '')
+export function ordenarPelaFila<T extends PrFila>(prs: T[], ordem: readonly number[] | null | undefined): { e: T; naVez: number | null }[] {
+  const pos = new Map<number, number>()
+  ;(ordem ?? []).forEach((n, i) => { if (!pos.has(n)) pos.set(n, i) })
+  const idx = (n: number) => pos.get(n) ?? Number.MAX_SAFE_INTEGER
+  const ord = [...prs].sort((a, b) => idx(a.pr_numero) - idx(b.pr_numero) || a.pr_numero - b.pr_numero)
+  let vez = 0
+  return ord.map((e) => ({ e, naVez: esperaPos(e) ? ++vez : null }))
 }
 
 // ── Code-Auditor (CEO 16/10): o cartão do eng-chefe-auto mostra a atividade de auditoria, não fila/teste ─────────────

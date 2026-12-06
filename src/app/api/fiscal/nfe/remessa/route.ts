@@ -3,8 +3,10 @@ import { withAuth } from '@/lib/withAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
+import { aplicarLei12741 } from '@/lib/fiscal/lei12741'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError } from '@/lib/fiscal/errors'
+import { notaEspelhoDeNFeReq } from '@/lib/fiscal/espelhoNota'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
 import { validarNFeAvulsa, ufDestino, soDigitos, type CfopSaida, type FinalidadeNFe } from '@/lib/fiscal/nfeAvulsa'
@@ -23,6 +25,10 @@ interface RemessaBody {
   itens: Array<{
     produtoId: string; quantidade: number; valorUnitarioOverride?: number; cfop?: string
     icmsCst?: string; icmsBase?: number; icmsAliquota?: number; icmsValor?: number
+    // #9929 · IPI/PIS/COFINS por item (opcional; regime normal). Em branco = comportamento atual.
+    ipiCst?: string; ipiAliquota?: number; ipiValor?: number
+    pisCst?: string; pisAliquota?: number; pisValor?: number
+    cofinsCst?: string; cofinsAliquota?: number; cofinsValor?: number
   }>
   ambiente?: 'homologacao' | 'producao'
   // #3861 · NF-e avulsa: finalidade + chave referenciada, ICMS da operação (CSOSN/CST), informações complementares, frete
@@ -191,12 +197,28 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
             valor: it.icmsValor !== undefined ? Number(it.icmsValor) : 0,
           }
         : icmsOverrideOperacao
+      // #9929 · IPI/PIS/COFINS por item (aditivo): só vão ao builder quando o item informa algum campo.
+      const ipiCst = soDigitos(it.ipiCst)
+      const ipiOverride = (!!ipiCst || it.ipiAliquota !== undefined || it.ipiValor !== undefined)
+        ? { cst: ipiCst || undefined, aliquota: it.ipiAliquota !== undefined ? Number(it.ipiAliquota) : undefined, valor: it.ipiValor !== undefined ? Number(it.ipiValor) : undefined }
+        : undefined
+      const pisCst = soDigitos(it.pisCst)
+      const pisOverride = (!!pisCst || it.pisAliquota !== undefined || it.pisValor !== undefined)
+        ? { cst: pisCst || undefined, aliquota: it.pisAliquota !== undefined ? Number(it.pisAliquota) : undefined, valor: it.pisValor !== undefined ? Number(it.pisValor) : undefined }
+        : undefined
+      const cofinsCst = soDigitos(it.cofinsCst)
+      const cofinsOverride = (!!cofinsCst || it.cofinsAliquota !== undefined || it.cofinsValor !== undefined)
+        ? { cst: cofinsCst || undefined, aliquota: it.cofinsAliquota !== undefined ? Number(it.cofinsAliquota) : undefined, valor: it.cofinsValor !== undefined ? Number(it.cofinsValor) : undefined }
+        : undefined
       return {
         produtoId: it.produtoId,
         quantidade: Number(it.quantidade),
         valorUnitarioOverride: it.valorUnitarioOverride !== undefined ? Number(it.valorUnitarioOverride) : undefined,
         cfopOverride: avulsa.itensCfop[i] ?? avulsa.cfop,
         ...(icmsOverride ? { icmsOverride } : {}),
+        ...(ipiOverride ? { ipiOverride } : {}),
+        ...(pisOverride ? { pisOverride } : {}),
+        ...(cofinsOverride ? { cofinsOverride } : {}),
       }
     })
     const chaveRef = soDigitos(body.chaveReferenciada)
@@ -235,42 +257,18 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       },
     })
 
+    // Lei 12.741/2012 (Transparência Fiscal) · chamado #11418 — a NF-e avulsa (remessa) saía SEM o "valor
+    // aproximado dos tributos" porque o bloco só existia na /api/fiscal/nfe/emitir. Reusa o MESMO cálculo
+    // (helper compartilhado): concatena o bloco em nfeReq.observacoes quando consumidor final e lei12741_ativo.
+    // Antes do apenasPrevia para a prévia já mostrar o texto (igual à emissão normal).
+    const { avisoIbpt, fontesIbpt } = await aplicarLei12741(body.companyId, nfeReq)
+
     // #9724 (decisão B) · espelho/prévia: devolve um RESUMO estruturado da nota montada (mesmo formato da
     // /api/fiscal/nfe/emitir) para o operador baixar o PDF "PRÉVIA — SEM VALOR FISCAL". Puramente aditivo —
     // retorna ANTES de validar/emitir: não transmite, não consome numeração/série, não grava nada.
     if (body.apenasPrevia) {
-      const d = nfeReq.destinatario
-      const end = d.endereco
-      const nota = {
-        naturezaOperacao: nfeReq.naturezaOperacao,
-        serie: nfeReq.serie,
-        finalidade: nfeReq.finalidade,
-        consumidorFinal: nfeReq.consumidorFinal ?? null,
-        destinatario: {
-          razaoSocial: d.razaoSocial,
-          documento: d.cnpj || d.cpf || null,
-          tipoDocumento: d.cnpj ? 'CNPJ' : (d.cpf ? 'CPF' : null),
-          email: d.email ?? null,
-          endereco: end ? [end.logradouro, end.numero, end.bairro, end.cidade, end.uf, end.cep].filter(Boolean).join(', ') : null,
-        },
-        itens: nfeReq.itens.map((it) => ({
-          descricao: it.descricao,
-          ncm: it.ncm ?? null,
-          cfop: it.cfop ?? null,
-          cst: it.icms?.cst ?? null,
-          cBenef: it.icms?.cBenef ?? null,
-          chassi: it.veiculo?.chassi ?? null,
-          icmsBase: it.icms?.base ?? null,
-          icmsValor: it.icms?.valor ?? null,
-          ibsCbs: it.ibsCbs ? { base: it.ibsCbs.baseCalculo, cbs: it.ibsCbs.cbsValor, ibs: it.ibsCbs.ibsValorTotal } : null,
-          valorTotal: it.valorTotal,
-        })),
-        totais: {
-          produtos: nfeReq.itens.reduce((acc, i) => acc + i.valorTotal, 0),
-          ibsCbs: nfeReq.ibsCbsTotais ? { base: nfeReq.ibsCbsTotais.baseCalculo, cbs: nfeReq.ibsCbsTotais.cbsValor, ibs: nfeReq.ibsCbsTotais.ibsValor } : null,
-        },
-      }
-      return NextResponse.json({ ok: true, previa: { informacoesComplementares: nfeReq.observacoes ?? '', nota } })
+      const nota = await notaEspelhoDeNFeReq(nfeReq, body.companyId)
+      return NextResponse.json({ ok: true, previa: { informacoesComplementares: nfeReq.observacoes ?? '', avisoIbpt, nota } })
     }
 
     // OS-0179 (RD-71, mesmo caminho da nfe/emitir): toda falha da emissão deixa rastro — tentativa; recusa
@@ -342,6 +340,13 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         .eq('id', registroId as string)
     }
 
+    // IBPT por empresa · grava a(s) fonte(s) dos tributos aproximados usadas na nota (Lei 12.741, mesmo caminho da nfe/emitir).
+    if (!rpcErr && registroId && fontesIbpt.size > 0) {
+      await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ ibpt_fonte: Array.from(fontesIbpt).sort().join('+') })
+        .eq('id', registroId as string)
+    }
+
     // Reenvio: só o VÍNCULO com o pedido/título da nota recusada, gravado à parte (mesmo caminho do pedido_id na
     // nfe/emitir). A avulsa não gera nem altera título — por isso não passa p_erp_receber_id à RPC.
     if (!rpcErr && registroId && (vinculoReenvio?.pedido_id || vinculoReenvio?.erp_receber_id)) {
@@ -375,6 +380,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       ambiente: svc.ambiente,
       cfop: avulsa.cfop,
       avisos: avulsa.avisos,
+      ...(avisoIbpt ? { avisoIbpt } : {}),
     })
   } catch (err) {
     if (isFiscalError(err)) {
