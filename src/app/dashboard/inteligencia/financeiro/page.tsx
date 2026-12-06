@@ -12,7 +12,27 @@ import { Lock, Info } from 'lucide-react'
 import { brlc, fraseResumo, leituras, mesRot, pct, situacaoInadimplencia, situacaoMargem, varp, type PainelFin } from './leitura'
 import DreGerencialIndustria from '@/components/inteligencia/DreGerencialIndustria'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f', verde: '#3f7d4e' }
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado. Semáforo (ok/warn/bad) usa
+// os tokens de status; séries de gráfico (azul/verde) usam --ps-grafico-* distintos.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  gold2: 'color-mix(in srgb, var(--ps-destaque) 70%, var(--ps-superficie))',
+  bd: 'var(--ps-borda)',
+  m: 'var(--ps-texto-suave)',
+  // Semáforo para TEXTO em tom ESCURO (contraste ≥ 4,5:1 no branco E no rosa de alerta). Os tokens de status
+  // são tons claros de preenchimento; como TEXTO precisam de mais estrutura para o texto ficar legível.
+  // Provado (WCAG AA, fundo branco / fundo rosa): ok 5,33 / 4,91 · warn 5,24 / 4,91 · bad 5,59 / 4,97.
+  ok: 'color-mix(in srgb, var(--ps-verde) 48%, var(--ps-estrutura))',
+  warn: 'color-mix(in srgb, var(--ps-amarelo) 42%, var(--ps-estrutura))',
+  bad: 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-estrutura))',
+  // badFill = token claro do vermelho só para PREENCHIMENTO/BORDA (barras, moldura de alerta).
+  badFill: 'var(--ps-vermelho)',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  azul: 'var(--ps-grafico-1)',
+  verde: 'var(--ps-grafico-2)',
+}
 const ROTA = '/dashboard/inteligencia/financeiro'
 const SIT: Record<string, string> = { ok: C.ok, atencao: C.warn, ruim: C.bad }
 
@@ -37,12 +57,12 @@ function intervalo(k: string): { de: string; ate: string } {
   return { de: iso(new Date(h.getFullYear(), 0, 1)), ate }
 }
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }
-const th: CSSProperties = { position: 'sticky', top: 0, background: '#fff', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }
+const th: CSSProperties = { position: 'sticky', top: 0, background: 'var(--ps-superficie)', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
 const td: CSSProperties = { textAlign: 'right', padding: '7px 10px', borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-sm, 14px)', fontVariantNumeric: 'tabular-nums' }
 const tdL: CSSProperties = { ...td, textAlign: 'left', whiteSpace: 'normal', maxWidth: 280 }
 const grade = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
-const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : '#fff', color: on ? '#fff' : C.esp })
+const pill = (on: boolean): CSSProperties => ({ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? C.esp : C.bd}`, background: on ? C.esp : 'var(--ps-superficie)', color: on ? 'var(--ps-superficie)' : C.esp })
 
 function Titulo({ t, nota, ajuda }: { t: string; nota?: ReactNode; ajuda: string }) {
   return (
@@ -192,7 +212,7 @@ export default function BiFinanceiro() {
         </div>
 
         {!empresa && <div style={card}>Escolha uma empresa no topo para ver o painel.</div>}
-        {erro && <div role="alert" style={{ ...card, borderColor: C.bad, color: C.bad }}>{erro}</div>}
+        {erro && <div role="alert" style={{ ...card, borderColor: C.badFill, color: C.bad }}>{erro}</div>}
         {p && !p.ok && <div style={{ ...card, borderLeft: `5px solid ${C.warn}` }}>{p.mensagem}</div>}
         {carregando && !p && <div style={card}>Carregando…</div>}
         {semMov && (
@@ -314,7 +334,7 @@ export default function BiFinanceiro() {
               <div style={grade(300)}>
                 <div style={{ display: 'grid', gap: 6 }}>
                   <div style={{ fontWeight: 600, fontSize: 'var(--ps-fs-xl, 28px)' }}>{brl(ok.impostos.total)} <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>({pct(ok.impostos.pct_despesa, 2)} da despesa)</span></div>
-                  <BarrasH cor={C.bad} fmt={(v) => brl(v)} dados={ok.impostos.por_tipo.map((x) => ({ rot: x.tipo, v: x.valor }))} />
+                  <BarrasH cor={C.badFill} fmt={(v) => brl(v)} dados={ok.impostos.por_tipo.map((x) => ({ rot: x.tipo, v: x.valor }))} />
                   {ok.impostos.credores.length > 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Credores: {ok.impostos.credores.map((x) => `${cap(x.credor)} (${brl(x.valor)})`).join(' · ')}</div>}
                 </div>
                 <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, display: 'grid', gap: 4 }}>

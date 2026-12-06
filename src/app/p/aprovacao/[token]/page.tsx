@@ -65,13 +65,24 @@ export default function AprovacaoJobPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
 
+  // Aceite formal: envia pelo SERVIDOR (route) para registrar quem/quando/IP. O navegador não
+  // conhece o próprio IP; o route lê o IP real do cabeçalho e repassa para a RPC (tela 4).
   const aprovar = async () => {
     if (!consent || enviando) return
     setEnviando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_job_aprovar_publico', { p_token: token, p_nome: nome || null, p_ip: null, p_user_agent: ua })
-    const r = data as { ok?: boolean; erro?: string } | null
+    let r: { ok?: boolean; erro?: string } | null = null
+    try {
+      const resp = await fetch(`/api/pm/aprovacao/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'aprovar', nome: nome || null, user_agent: ua }),
+      })
+      r = await resp.json().catch(() => null)
+    } catch {
+      r = { ok: false, erro: 'Não foi possível registrar a aprovação. Tente novamente.' }
+    }
     setEnviando(false)
-    if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar a aprovação. Tente novamente.'); return }
+    if (!r?.ok) { setErro(r?.erro || 'Não foi possível registrar a aprovação. Tente novamente.'); return }
     setResultado('aprovado')
   }
   const pedirAjustes = async () => {
@@ -81,10 +92,19 @@ export default function AprovacaoJobPage() {
     // em branco e não sabe o que mudar. Nome do campo como o cliente o vê ("O que você gostaria de ajustar?").
     if (!ajustes.trim()) { setErro('Conte o que você gostaria de ajustar no campo "O que você gostaria de ajustar?" antes de enviar — assim a agência sabe o que revisar.'); return }
     setEnviando(true)
-    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes.trim(), p_nome: nome || null, p_ip: null, p_user_agent: ua })
-    const r = data as { ok?: boolean; erro?: string } | null
+    let r: { ok?: boolean; erro?: string } | null = null
+    try {
+      const resp = await fetch(`/api/pm/aprovacao/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'ajustes', texto: ajustes.trim(), nome: nome || null, user_agent: ua }),
+      })
+      r = await resp.json().catch(() => null)
+    } catch {
+      r = { ok: false, erro: 'Não foi possível registrar o seu pedido. Tente novamente.' }
+    }
     setEnviando(false)
-    if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
+    if (!r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
     setResultado('ajustes')
   }
 

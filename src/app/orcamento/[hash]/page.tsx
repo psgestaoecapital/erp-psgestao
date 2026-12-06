@@ -118,9 +118,13 @@ export default function OrcamentoPublicoPage() {
   const jaRespondido = ['aprovado', 'recusado', 'convertido'].includes(orc.status);
   const podeAprovar = !jaRespondido && !expirado;
 
-  const totalDescItens = itens.reduce((s: number, i: any) => s + ((Number(i.quantidade) * Number(i.preco_unitario)) - Number(i.subtotal)), 0);
-  const descGeral = orc.subtotal * (Number(orc.desconto_percentual) || 0) / 100 + (Number(orc.desconto_valor) || 0);
-  const totalDescontos = totalDescItens + descGeral;
+  // Eng. Chefe 04/12: a conta tem de FECHAR na tela do cliente. O subtotal já vem líquido do desconto de cada item
+  // (o item mostra o "-x% desc" na própria linha); aqui entram só os ajustes gerais, um por linha — igual ao PDF:
+  // Subtotal − desconto % − desconto R$ + acréscimo + frete = Total.
+  const subtotalItens = Number(orc.subtotal) || 0;
+  const descPctGeral = Math.round(subtotalItens * (Number(orc.desconto_percentual) || 0)) / 100;
+  const descValorGeral = Number(orc.desconto_valor) || 0;
+  const acrescimoGeral = Number(orc.acrescimo_valor) || 0;
 
   return (
     <div style={{ minHeight: '100vh', background: OFFWHITE, color: MARROM, fontFamily: "-apple-system, system-ui, sans-serif" }}>
@@ -262,16 +266,27 @@ export default function OrcamentoPublicoPage() {
                 {orc.condicao_pagamento && <div><b style={{ color: MARROM }}>Pagamento:</b> {orc.condicao_pagamento}</div>}
                 {orc.forma_pagamento && <div><b style={{ color: MARROM }}>Forma:</b> {orc.forma_pagamento}</div>}
                 {orc.prazo_entrega_dias > 0 && <div><b style={{ color: MARROM }}>Prazo de entrega:</b> {orc.prazo_entrega_dias} dias</div>}
+                {orc.data_validade && <div><b style={{ color: MARROM }}>Validade:</b> {fmtD(orc.data_validade)}</div>}
                 {orc.frete_tipo && <div><b style={{ color: MARROM }}>Frete:</b> {orc.frete_tipo}</div>}
               </div>
             </div>
             <div style={{ borderLeft: `1px solid ${CINZA_BD}`, paddingLeft: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: CINZA_TX, marginBottom: 6 }}>
-                <span>Subtotal</span><span>{fmtR(orc.subtotal)}</span>
+                <span>Subtotal dos itens</span><span>{fmtR(subtotalItens)}</span>
               </div>
-              {totalDescontos > 0 && (
+              {descPctGeral > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: G, marginBottom: 6 }}>
-                  <span>Descontos</span><span>- {fmtR(totalDescontos)}</span>
+                  <span>Desconto ({(Number(orc.desconto_percentual) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)</span><span>- {fmtR(descPctGeral)}</span>
+                </div>
+              )}
+              {descValorGeral > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: G, marginBottom: 6 }}>
+                  <span>Desconto (valor)</span><span>- {fmtR(descValorGeral)}</span>
+                </div>
+              )}
+              {acrescimoGeral > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: CINZA_TX, marginBottom: 6 }}>
+                  <span>Acréscimo</span><span>+ {fmtR(acrescimoGeral)}</span>
                 </div>
               )}
               {Number(orc.frete_valor) > 0 && (

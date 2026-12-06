@@ -42,11 +42,13 @@ const ITEM_STATUS: { v: string; l: string; cor: string }[] = [
 ]
 const itCfg = (v: string) => ITEM_STATUS.find((s) => s.v === v) ?? { v, l: v, cor: OFFWHITE }
 
-type Evento = { id: string; cliente_id: string | null; nome: string; tipo: string | null; data_inicio: string | null; data_fim: string | null; local: string | null; status: string; orcamento_previsto: number | null; responsavel_id: string | null; observacoes: string | null }
+type Evento = { id: string; cliente_id: string | null; contrato_id: string | null; job_id: string | null; nome: string; tipo: string | null; data_inicio: string | null; data_fim: string | null; local: string | null; status: string; orcamento_previsto: number | null; responsavel_id: string | null; observacoes: string | null }
 type Cli = { id: string; nome: string }
 type Pessoa = { id: string; nome: string }
-type FormState = { id: string | null; nome: string; cliente_id: string; tipo: string; data_inicio: string; data_fim: string; local: string; status: string; orcamento_previsto: string; responsavel_id: string; observacoes: string }
-const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', tipo: '', data_inicio: '', data_fim: '', local: '', status: 'planejado', orcamento_previsto: '', responsavel_id: '', observacoes: '' }
+type Contrato = { id: string; nome: string }
+type Job = { id: string; nome: string }
+type FormState = { id: string | null; nome: string; cliente_id: string; contrato_id: string; job_id: string; tipo: string; data_inicio: string; data_fim: string; local: string; status: string; orcamento_previsto: string; responsavel_id: string; observacoes: string }
+const FORM_VAZIO: FormState = { id: null, nome: '', cliente_id: '', contrato_id: '', job_id: '', tipo: '', data_inicio: '', data_fim: '', local: '', status: 'planejado', orcamento_previsto: '', responsavel_id: '', observacoes: '' }
 
 type Item = { id: string; descricao: string; categoria: string | null; fornecedor: string | null; quantidade: number; valor_unitario: number; valor_total: number; status: string; observacao: string | null; ordem: number }
 type ItemForm = { id: string | null; descricao: string; categoria: string; fornecedor: string; quantidade: string; valor_unitario: string; status: string; observacao: string }
@@ -68,6 +70,7 @@ export default function EventosPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [eventos, setEventos] = useState<Evento[]>([]); const [clientes, setClientes] = useState<Cli[]>([]); const [pessoas, setPessoas] = useState<Pessoa[]>([])
+  const [contratos, setContratos] = useState<Contrato[]>([]); const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
   // RD-106: nada de window.prompt/confirm — o motivo de exclusão/desvinculação é pedido num modal do kit.
@@ -88,15 +91,19 @@ export default function EventosPage() {
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [e, c, u, r] = await Promise.all([
+    const [e, c, u, r, ct, jb] = await Promise.all([
       supabase.from('agency_eventos').select('*').eq('company_id', empresa).is('excluido_em', null).order('data_inicio', { ascending: false, nullsFirst: false }),
       supabase.from('erp_clientes').select('id, nome_fantasia, razao_social').eq('company_id', empresa).eq('ativo', true),
       supabase.rpc('fn_usuarios_da_empresa', { p_company_id: empresa }),
       supabase.rpc('fn_pm_eventos_resultado', { p_company_id: empresa }),
+      supabase.from('agency_contratos').select('id, tipo, status, data_inicio').eq('company_id', empresa).order('data_inicio', { ascending: false, nullsFirst: false }),
+      supabase.from('agency_jobs').select('id, numero, titulo, status').eq('company_id', empresa).is('excluido_em', null).order('numero', { ascending: false, nullsFirst: false }),
     ])
     setEventos((e.data ?? []) as Evento[])
     setClientes(((c.data ?? []) as { id: string; nome_fantasia: string | null; razao_social: string | null }[]).map((x) => ({ id: x.id, nome: x.nome_fantasia || x.razao_social || 'cliente' })))
     setPessoas(((u.data ?? []) as { id: string; full_name: string | null; email: string }[]).map((x) => ({ id: x.id, nome: x.full_name ?? x.email })))
+    setContratos(((ct.data ?? []) as { id: string; tipo: string | null; status: string | null; data_inicio: string | null }[]).map((x) => ({ id: x.id, nome: `${x.tipo || 'Contrato'}${x.data_inicio ? ` · início ${x.data_inicio}` : ''}${x.status ? ` (${x.status})` : ''}` })))
+    setJobs(((jb.data ?? []) as { id: string; numero: number | null; titulo: string | null; status: string | null }[]).map((x) => ({ id: x.id, nome: `${x.numero != null ? `#${x.numero} · ` : ''}${x.titulo || 'Job'}${x.status ? ` (${x.status})` : ''}` })))
     const mapa: Record<string, Resultado> = {}
     ;((r.data ?? []) as { evento_id: string; previsto: number; realizado: number; saldo: number; pct: number | null }[]).forEach((x) => {
       mapa[x.evento_id] = { previsto: Number(x.previsto), realizado: Number(x.realizado), saldo: Number(x.saldo), pct: x.pct == null ? null : Number(x.pct) }
@@ -124,14 +131,14 @@ export default function EventosPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(e: Evento) {
-    setForm({ id: e.id, nome: e.nome, cliente_id: e.cliente_id ?? '', tipo: e.tipo ?? '', data_inicio: e.data_inicio ?? '', data_fim: e.data_fim ?? '', local: e.local ?? '', status: e.status, orcamento_previsto: numeroParaMoeda(e.orcamento_previsto), responsavel_id: e.responsavel_id ?? '', observacoes: e.observacoes ?? '' })
+    setForm({ id: e.id, nome: e.nome, cliente_id: e.cliente_id ?? '', contrato_id: e.contrato_id ?? '', job_id: e.job_id ?? '', tipo: e.tipo ?? '', data_inicio: e.data_inicio ?? '', data_fim: e.data_fim ?? '', local: e.local ?? '', status: e.status, orcamento_previsto: numeroParaMoeda(e.orcamento_previsto), responsavel_id: e.responsavel_id ?? '', observacoes: e.observacoes ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
     if (!form.nome.trim()) { setToast('Informe o nome do evento.'); return }
     setBusy(true)
     const dados = {
-      nome: form.nome.trim(), cliente_id: form.cliente_id || null, tipo: form.tipo || null,
+      nome: form.nome.trim(), cliente_id: form.cliente_id || null, contrato_id: form.contrato_id || null, job_id: form.job_id || null, tipo: form.tipo || null,
       data_inicio: form.data_inicio || null, data_fim: form.data_fim || null, local: form.local || null,
       status: form.status, orcamento_previsto: moedaParaNumero(form.orcamento_previsto),
       responsavel_id: form.responsavel_id || null, observacoes: form.observacoes || null,
@@ -389,6 +396,18 @@ export default function EventosPage() {
               <Campo label="Tipo" chave="pm.eventos.campo_tipo" flex><input value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} placeholder="gravação, ativação…" style={inp} data-testid="evento-f-tipo" /></Campo>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <Campo label="Contrato" chave="pm.eventos.campo_contrato" flex>
+                <select value={form.contrato_id} onChange={(e) => setForm({ ...form, contrato_id: e.target.value })} style={inp} data-testid="evento-f-contrato">
+                  <option value="">— sem contrato —</option>{contratos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                </select>
+              </Campo>
+              <Campo label="Job" chave="pm.eventos.campo_job" flex>
+                <select value={form.job_id} onChange={(e) => setForm({ ...form, job_id: e.target.value })} style={inp} data-testid="evento-f-job">
+                  <option value="">— sem job —</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.nome}</option>)}
+                </select>
+              </Campo>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Campo label="Início" chave="pm.eventos.campo_data_inicio" flex><input type="date" value={form.data_inicio} onChange={(e) => setForm({ ...form, data_inicio: e.target.value })} style={inp} data-testid="evento-f-inicio" /></Campo>
               <Campo label="Término" chave="pm.eventos.campo_data_fim" flex><input type="date" value={form.data_fim} onChange={(e) => setForm({ ...form, data_fim: e.target.value })} style={inp} data-testid="evento-f-fim" /></Campo>
             </div>
@@ -615,7 +634,7 @@ export default function EventosPage() {
             <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0, color: ESPRESSO }}>{motivoModal.titulo}</h2>
             {motivoModal.aviso && <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, marginTop: 6 }}>{motivoModal.aviso}</p>}
             <label style={{ display: 'block', marginTop: 12 }}>
-              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM }}>Motivo (opcional)</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM }}>Motivo (opcional)<AjudaCampo chave="pm.eventos.motivo" rota={ROTA} /></span>
               <textarea value={motivoTexto} onChange={(e) => setMotivoTexto(e.target.value)} rows={3} style={{ ...inp, resize: 'vertical' }} placeholder="Ex.: cancelado pelo cliente" data-testid="evento-motivo-texto" autoFocus />
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>

@@ -24,7 +24,7 @@ export function CamposPix({ tipoChave, chave, setTipoChave, setChave, inputStyle
 
   return (
     <div style={{ gridColumn: '1 / -1', background: '#FBF6EC', border: '0.5px solid rgba(200,148,26,0.5)', borderRadius: 10, padding: 12, display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) 2fr', gap: 12 }}>
-      <label style={{ fontSize: 12, fontWeight: 600, color: '#3D2314' }}>
+      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura, #3D2314)' }}>
         Tipo de chave PIX <AjudaCampo chave="financeiro.pix.tipo_chave" rota={ROTA_AJUDA} />
         <select
           value={tipoChave}
@@ -34,15 +34,15 @@ export function CamposPix({ tipoChave, chave, setTipoChave, setChave, inputStyle
           {TIPOS_CHAVE_PIX.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
         </select>
       </label>
-      <label style={{ fontSize: 12, fontWeight: 600, color: '#3D2314' }}>
+      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura, #3D2314)' }}>
         Chave PIX <AjudaCampo chave="financeiro.pix.chave" rota={ROTA_AJUDA} />
         <input
           value={chave}
           onChange={(e) => setChave(tipoChave === 'copia_cola' || tipoChave === 'email' || tipoChave === 'aleatoria' ? e.target.value : mascararChavePix(tipoChave, e.target.value))}
           placeholder={placeholder}
-          style={{ ...inputStyle, marginTop: 4, borderColor: erro ? '#DC2626' : (inputStyle.borderColor as string) }}
+          style={{ ...inputStyle, marginTop: 4, borderColor: erro ? 'var(--ps-vermelho, #DC2626)' : (inputStyle.borderColor as string) }}
         />
-        <small style={{ fontSize: 11, color: erro ? '#DC2626' : 'rgba(61,35,20,0.55)', marginTop: 2, display: 'block' }}>
+        <small style={{ fontSize: 11, color: erro ? 'var(--ps-vermelho, #DC2626)' : 'rgba(61,35,20,0.55)', marginTop: 2, display: 'block' }}>
           {erro ?? 'Vai pra remessa de pagamento ao banco.'}
         </small>
       </label>

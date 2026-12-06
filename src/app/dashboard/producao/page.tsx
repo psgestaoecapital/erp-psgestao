@@ -9,6 +9,8 @@ import { BriefingEditor } from '@/components/pm/BriefingEditor'
 import { BriefingLigado } from '@/components/pm/BriefingLigado'
 import { CopiarJob, JobsParecidos, type ResultadoCopia } from '@/components/pm/CopiarJob'
 import { MarcaDoCliente } from '@/components/pm/MarcaDoCliente'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
+import { statusPm, statusCanonicoPm } from '@/lib/pmStatus'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -955,10 +957,12 @@ function KanbanBoard({
   // coluna extra para esses status; ela NÃO é destino de arraste (fn_pm_job_mover_status
   // só aceita os 5 oficiais), mas o seletor do card deixa mover o job para um estágio válido.
   const ESTAGIO_VS = ESTAGIOS.map((e) => e.v)
-  const EXTRA_LABEL: Record<string, string> = { aguardando: 'Aguardando' }
+  // req 4b99c6da · vocabulário único: a coluna extra (status fora dos 5 estágios do board, ex.: 'aguardando' ou
+  // legado) exibia o status CRU ('aguardando', 'enviada'…). Agora o rótulo sai do statusPm() — a MESMA fonte
+  // canônica usada no selo da lista de Jobs, Briefings e Propostas — para a situação ter um único nome em toda a P&M.
   const extras = Array.from(new Set(jobs.map((j) => j.status)))
     .filter((s) => !!s && s !== 'cancelado' && !ESTAGIO_VS.includes(s))
-  const colunasExtra = extras.map((s) => ({ v: s, l: EXTRA_LABEL[s] ?? s, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
+  const colunasExtra = extras.map((s) => ({ v: s, l: statusPm(s).rotulo, bg: TINTA_EXTRA, fg: ESPRESSO, extra: true }))
   const colunas: { v: string; l: string; bg: string; fg: string; extra?: boolean }[] = [...colunasExtra, ...ESTAGIOS]
   return (
     <div>
@@ -1476,7 +1480,9 @@ function JobsTabela({
   const filtrados = jobs.filter((j) => {
     if (fCli && j.cliente_id !== fCli) return false
     if (fResp && j.responsavel_id !== fResp) return false
-    if (fEst && j.status !== fEst) return false
+    // req 4b99c6da · vocabulário único: filtra pela SITUAÇÃO canônica (a mesma do selo StatusBadgePm), não pelo status
+    // cru — assim um job 'aguardando' é achado em "Aguardando aprovação", o mesmo nome que a lista mostra.
+    if (fEst && statusCanonicoPm(j.status) !== fEst) return false
     if (termo) {
       const c = cliById(j.cliente_id)
       const alvo = `${j.titulo ?? ''} ${j.numero ?? ''} ${c?.nome_fantasia ?? ''} ${c?.nome ?? ''}`.toLowerCase()
@@ -1486,6 +1492,11 @@ function JobsTabela({
   })
   const filtrando = !!(termo || fCli || fResp || fEst)
   const limpar = () => { setQ(''); setFCli(''); setFResp(''); setFEst('') }
+  // req 4b99c6da · vocabulário único: as opções do filtro de situação saem das situações canônicas PRESENTES nos jobs
+  // (statusPm), na ordem da jornada — o mesmo vocabulário do selo, sem status cru nem nome divergente.
+  const situacoes = Array.from(new Set(jobs.map((j) => statusCanonicoPm(j.status))))
+    .map((c) => statusPm(c))
+    .sort((a, b) => a.ordem - b.ordem)
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
@@ -1499,8 +1510,8 @@ function JobsTabela({
             opts={[['', 'Todos os clientes'], ...clientes.map((c) => [c.id, c.nome_fantasia || c.nome] as [string, string])]} />
           <Select label="Responsável" ajuda="pm.jobs.filtro_responsavel" v={fResp} on={setFResp}
             opts={[['', 'Todos os responsáveis'], ...responsaveis.map((u) => [u.id, labelUsuario(u, responsaveis)] as [string, string])]} />
-          <Select label="Estágio" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
-            opts={[['', 'Todos os estágios'], ...ESTAGIOS.map((e) => [e.v, e.l] as [string, string])]} />
+          <Select label="Situação" ajuda="pm.jobs.filtro_estagio" v={fEst} on={setFEst}
+            opts={[['', 'Todas as situações'], ...situacoes.map((s) => [s.canonico, s.rotulo] as [string, string])]} />
         </FiltroBarra>
       )}
       {jobs.length === 0 ? (
@@ -1512,7 +1523,7 @@ function JobsTabela({
           <table style={tableSt}>
             <thead style={{ background: OFFWHITE }}>
               <tr>
-                <Th>Job</Th><Th>Cliente</Th><Th>Estágio</Th>
+                <Th>Job</Th><Th>Cliente</Th><Th>Situação</Th>
                 <Th align="right">Valor</Th><Th align="right">% Com.</Th>
                 <Th>Resp.</Th><Th>Prazo</Th><Th align="center">Ações</Th>
               </tr>
@@ -1521,12 +1532,14 @@ function JobsTabela({
               {filtrados.map((j) => {
                 const cli = clientes.find((c) => c.id === j.cliente_id)
                 const resp = responsaveis.find((u) => u.id === j.responsavel_id)
-                const cfg = estagioCfg(j.status)
                 return (
                   <tr key={j.id} style={{ borderTop: `1px solid ${BORDA}` }}>
                     <Td><strong style={{ color: ESPRESSO }}>{j.titulo}</strong></Td>
                     <Td>{cli?.nome_fantasia || cli?.nome || '—'}</Td>
-                    <Td><span style={{ ...etapaChip, background: cfg.bg, color: cfg.fg }}>{cfg.l}</span></Td>
+                    {/* req 4b99c6da · vocabulário único: o selo de situação do job sai do StatusBadgePm
+                        (rótulo canônico fn_pm_status_canonico + tom→token RD-106), o mesmo de Propostas/Briefings.
+                        O kanban (colunas) segue com os 5 estágios operacionais; aqui é só o rótulo exibido. */}
+                    <Td><StatusBadgePm status={j.status} testId={`jobs-lista-status-${j.id}`} /></Td>
                     <Td align="right">{brl(j.valor_job ?? 0)}</Td>
                     <Td align="right">{j.percentual_comissao != null ? `${j.percentual_comissao}%` : '—'}</Td>
                     <Td>{resp ? labelUsuario(resp, responsaveis) : (j.responsavel_nome ?? '—')}</Td>
