@@ -40,6 +40,10 @@ BEGIN
 END;
 $function$;
 
+-- Reafirma a guarda de acesso da função recriada (SECURITY DEFINER nunca aberta ao anon — check-fn-guards).
+REVOKE ALL ON FUNCTION public.fn_agency_pecas_job_listar(uuid) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_agency_pecas_job_listar(uuid) TO authenticated;
+
 -- 2) Marca/desmarca a peça como "feita com IA". Valida a empresa da peça por fn_agency_assert.
 CREATE OR REPLACE FUNCTION public.fn_agency_peca_final_marcar_ia(
   p_peca_id uuid,
