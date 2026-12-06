@@ -9,10 +9,11 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
+import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import Link from 'next/link'
-import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Image as ImageIcon } from 'lucide-react'
+import { Check, Undo2, Link2, Search, BellRing, Copy, Mail, MessageCircle, MessageSquarePlus, Sparkles, Plug, Palette, FileText, CheckCircle2, AlertTriangle, SpellCheck, Tag, ShieldCheck, Lock, BadgeCheck, CalendarClock, Image as ImageIcon, History } from 'lucide-react'
 
 const ROTA = '/dashboard/pm/aprovacao'
 const TEXTO = 'var(--ps-texto)'
@@ -24,9 +25,29 @@ const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
 const AMARELO = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Data "YYYY-MM-DD" → DD/MM/YYYY sem escorregar de dia por fuso (ancora meia-noite local).
+const fmtData = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR') : '')
+// Dias até o prazo a partir de HOJE (ancora as duas datas à meia-noite local, mesma técnica do fmtData): negativo =
+// atrasado, 0 = hoje. Sem lib de data.
+const diasAtePrazo = (prazo: string) => {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  return Math.round((new Date(`${prazo}T00:00:00`).getTime() - hoje.getTime()) / 86400000)
+}
+// Situação do prazo de aprovação (fatia d · vencimento): transforma a data-limite num rótulo falado + cor de token,
+// para o gestor ver num relance quem venceu/vence e cobrar o cliente a tempo (nada de cron, nada de envio automático).
+const situacaoPrazo = (prazo: string): { rotulo: string; cor: string; forte: boolean } => {
+  const n = diasAtePrazo(prazo)
+  if (n < 0) return { rotulo: `atrasado há ${Math.abs(n)} ${Math.abs(n) === 1 ? 'dia' : 'dias'}`, cor: VERMELHO, forte: true }
+  if (n === 0) return { rotulo: 'vence hoje', cor: VERMELHO, forte: true }
+  if (n === 1) return { rotulo: 'vence amanhã', cor: DESTAQUE, forte: true }
+  if (n <= 3) return { rotulo: `vence em ${n} dias (até ${fmtData(prazo)})`, cor: DESTAQUE, forte: false }
+  return { rotulo: `aprovar até ${fmtData(prazo)}`, cor: TEXTO, forte: false }
+}
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
+// req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
+type Rodada = { acao: string; por: string; texto: string; em: string }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
 // job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
 type ItemConferencia = { rotulo: string; ok: boolean }
@@ -47,6 +68,15 @@ const CONFERE_IA: { Icone: typeof Palette; rotulo: string; detalhe: string }[] =
   { Icone: ShieldCheck, rotulo: 'Dados pessoais (LGPD)', detalhe: 'nenhum dado pessoal indevido aparece na peça' },
 ]
 type Cli = { id: string; nome: string; nome_fantasia: string | null }
+// req 2100bc4f · lembrete AUTOMÁTICO no vencimento do prazo (RD-42: aviso NO SISTEMA, sem custo de envio e sem cron).
+// Calcula só do data_prazo já carregado se o job está com prazo VENCIDO ou VENCE HOJE, para o gestor priorizar a
+// cobrança da aprovação — não dispara nada. Comparação por data local (YYYY-MM-DD), estável sem fuso.
+const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const prazoAlerta = (data_prazo: string | null): 'vencido' | 'hoje' | null => {
+  if (!data_prazo) return null
+  const hoje = hojeISO(); const p = data_prazo.slice(0, 10)
+  return p < hoje ? 'vencido' : p === hoje ? 'hoje' : null
+}
 
 export default function AprovacaoPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -62,6 +92,9 @@ export default function AprovacaoPage() {
   // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
   // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
   const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
+  // req 2100bc4f · tela 123: histórico das RODADAS de aprovação do cliente (várias rodadas de ajuste até aprovar),
+  // lido de fn_pm_job_aprovacao_historico. Por job: undefined (fechado), 'carregando' ou a lista de rodadas.
+  const [hist, setHist] = useState<Record<string, Rodada[] | 'carregando'>>({})
   // Seleção para decidir VÁRIOS jobs de uma vez (RD-99): quem recebe o OK de um lote inteiro do cliente não precisa
   // clicar job a job. A seleção é por id; "selecionar todos" marca só os VISÍVEIS (respeita busca + paginação).
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -82,6 +115,12 @@ export default function AprovacaoPage() {
   const toggleMais = (id: string) => setMaisAberto((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [iaConectado, setIaConectado] = useState(false)
   const [iaConta, setIaConta] = useState<string | null>(null)
+  // req 2100bc4f · tela 123 · fatia 2b (front): OK interno da peça ANTES do link do cliente, lendo a marca de #7766
+  // (agency_jobs.aprovado_interno_em). aprovInterno guarda, por job, se já teve OK interno e quando. recursoInterno
+  // diz se o banco já tem as colunas/RPC (#7766 em produção): se ainda não, a etapa some e o fluxo antigo segue
+  // intacto — nunca trava o link por uma coluna que não existe (sem regressão enquanto a #7766 não entra na main).
+  const [aprovInterno, setAprovInterno] = useState<Record<string, { em: string | null }>>({})
+  const [recursoInterno, setRecursoInterno] = useState(false)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -92,7 +131,7 @@ export default function AprovacaoPage() {
     // sempre aparece. RD-45: a RLS por empresa segue valendo nas duas consultas.
     const j = await supabase.from('agency_jobs')
       // RD-98 p4: não lista job com exclusão rastreável (excluido_em) — só os efetivamente em aprovação.
-      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, briefing_id, descricao')
+      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, aprovacao_prazo, briefing_id, descricao')
       .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null).order('data_prazo')
     const jobsData = (j.data ?? []) as Job[]
     const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
@@ -108,6 +147,18 @@ export default function AprovacaoPage() {
       const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
       setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
     } catch { setIaConectado(false); setIaConta(null) }
+    // OK interno (fatia 2b): lê as marcas de #7766 numa consulta SEPARADA e defensiva. Se as colunas ainda não
+    // existem na main (PR do banco não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila
+    // carrega normalmente (RD-42: sem botão que depende de um recurso que não está no ar).
+    try {
+      const ai = await supabase.from('agency_jobs')
+        .select('id, aprovado_interno_em')
+        .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null)
+      if (ai.error) throw ai.error
+      const mapa: Record<string, { em: string | null }> = {}
+      for (const r of (ai.data ?? []) as Array<{ id: string; aprovado_interno_em: string | null }>) mapa[r.id] = { em: r.aprovado_interno_em }
+      setAprovInterno(mapa); setRecursoInterno(true)
+    } catch { setAprovInterno({}); setRecursoInterno(false) }
     setJobs(jobsData); setClientes(clientesData); setSel(new Set()); setMostrar(PAGINA); setLoading(false)
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,10 +191,12 @@ export default function AprovacaoPage() {
   async function obterLink(j: Job): Promise<string | null> {
     if (links[j.id]) return links[j.id]
     const { data, error } = await supabase.rpc('fn_pm_job_gerar_link_aprovacao', { p_job_id: j.id })
-    const r = data as { ok?: boolean; token?: string; erro?: string } | null
+    const r = data as { ok?: boolean; token?: string; prazo?: string | null; erro?: string } | null
     if (error || !r?.ok || !r.token) return null
     const url = `${window.location.origin}/p/aprovacao/${r.token}`
     setLinks((m) => ({ ...m, [j.id]: url }))
+    // Prazo de aprovação definido no envio (fatia a): mostra na hora, sem recarregar a fila.
+    if (r.prazo) setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, aprovacao_prazo: r.prazo ?? x.aprovacao_prazo } : x)))
     return url
   }
   async function gerarLink(j: Job) {
@@ -151,6 +204,24 @@ export default function AprovacaoPage() {
     if (!url) { setToast('Não foi possível gerar o link. Tente de novo.'); return }
     try { await navigator.clipboard.writeText(url); setToast('Link copiado! Envie ao cliente.') }
     catch { setToast('Link gerado — copie abaixo e envie ao cliente.') }
+  }
+
+  // req 2100bc4f · fatia 2b: dá (ou desfaz) o OK interno da peça via fn_pm_job_aprovar_interno (#7766). É a etapa
+  // interna antes do link do cliente; a trava do "Link do cliente" lê a marca gravada aqui.
+  async function okInterno(j: Job, aprovar: boolean) {
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_pm_job_aprovar_interno', { p_job_id: j.id, p_aprovar: aprovar })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    // CEO 01/12: o aviso diz POR QUE não deu — nunca marcar "aprovado" quando o banco recusou.
+    if (error || !r?.ok) {
+      setToast(error
+        ? erroAmigavel(error, 'Não foi possível registrar o OK interno. Tente de novo.')
+        : codigoAmigavel(r?.erro, 'Não foi possível registrar o OK interno. Tente de novo.'))
+      return
+    }
+    setToast(aprovar ? 'OK interno registrado — agora o link do cliente está liberado.' : 'OK interno desfeito — revise a peça antes de liberar de novo.')
+    void carregar()
   }
 
   // Monta e abre o lembrete pronto do cliente (gera o link se ainda não houver). O texto leva o job e o link de
@@ -166,6 +237,20 @@ export default function AprovacaoPage() {
     try { await navigator.clipboard.writeText(texto); setToast('Lembrete copiado! Cole no WhatsApp ou no e-mail do cliente.') }
     catch { setToast('Não foi possível copiar — selecione o texto do lembrete e copie manualmente.') }
   }
+  // req 2100bc4f · abre/fecha o histórico de rodadas do job (carrega sob demanda, uma vez por abertura)
+  async function verHistorico(j: Job) {
+    if (hist[j.id]) { setHist((m) => { const n = { ...m }; delete n[j.id]; return n }); return } // já aberto → fecha
+    setHist((m) => ({ ...m, [j.id]: 'carregando' }))
+    const { data, error } = await supabase.rpc('fn_pm_job_aprovacao_historico', { p_job_id: j.id })
+    if (error) { setToast('Não foi possível carregar o histórico. Tente de novo.'); setHist((m) => { const n = { ...m }; delete n[j.id]; return n }); return }
+    setHist((m) => ({ ...m, [j.id]: (data ?? []) as Rodada[] }))
+  }
+  // rótulo amigável de cada rodada
+  const rotuloRodada = (acao: string) =>
+    acao === 'job_aprovado_cliente' ? 'Aprovado pelo cliente'
+    : acao === 'job_ajustes_cliente' ? 'Ajustes pedidos pelo cliente'
+    : acao === 'job_link_aprovacao_gerado' ? 'Link enviado ao cliente'
+    : acao
 
   async function decidirLote(aprovar: boolean) {
     const alvo = jobs.filter((j) => sel.has(j.id))
@@ -199,15 +284,22 @@ export default function AprovacaoPage() {
   }
 
   const termo = busca.trim().toLowerCase()
-  const filtrados = termo
+  const filtradosBase = termo
     ? jobs.filter((j) => `${j.titulo ?? ''} ${j.numero ?? ''} ${nomeCli(j.cliente_id)}`.toLowerCase().includes(termo))
     : jobs
+  // Vencimento primeiro (fatia d): quem já tem prazo sobe, ordenado do mais urgente (atrasado/vence antes) ao mais
+  // folgado; jobs sem prazo ficam no fim. Ordenação estável — não reordena entre iguais. Não muda a consulta ao banco.
+  const chavePrazo = (j: Job) => (j.aprovacao_prazo ? diasAtePrazo(j.aprovacao_prazo) : Number.POSITIVE_INFINITY)
+  const filtrados = [...filtradosBase].sort((a, b) => chavePrazo(a) - chavePrazo(b))
   const visiveis = filtrados.slice(0, mostrar)
   const restantes = filtrados.length - visiveis.length
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const todosVisiveisSel = visiveis.length > 0 && visiveis.every((j) => sel.has(j.id))
   const toggleTodos = () => setSel((s) => { const n = new Set(s); if (todosVisiveisSel) visiveis.forEach((j) => n.delete(j.id)); else visiveis.forEach((j) => n.add(j.id)); return n })
   const nLote = jobs.filter((j) => sel.has(j.id)).length
+  // req 2100bc4f · lembrete no vencimento: quantos jobs estão com prazo vencido / vencem hoje (aviso no sistema).
+  const nVencidos = jobs.filter((j) => prazoAlerta(j.data_prazo) === 'vencido').length
+  const nHoje = jobs.filter((j) => prazoAlerta(j.data_prazo) === 'hoje').length
 
   return (
     <PaginaPremium
@@ -219,6 +311,20 @@ export default function AprovacaoPage() {
         : jobs.length === 0 ? <EstadoVazio titulo="Nada aguardando aprovação" descricao="Quando um job for enviado para aprovação, ele aparece aqui para você aprovar (publica) ou reprovar (volta pra produção)." />
         : (
           <>
+            {/* req 2100bc4f · lembrete AUTOMÁTICO no vencimento do prazo (RD-42): aviso no sistema, sem envio e sem cron.
+                Só aparece quando há job com prazo vencido ou que vence hoje, para o gestor cobrar a aprovação a tempo. */}
+            {(nVencidos > 0 || nHoje > 0) && (
+              <div data-testid="aprovacao-prazo-aviso" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'var(--ps-fundo)', border: `1px solid ${nVencidos > 0 ? VERMELHO : AMARELO}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', marginBottom: 'var(--ps-space-3)' }}>
+                <CalendarClock size={16} strokeWidth={2} aria-hidden style={{ color: nVencidos > 0 ? VERMELHO : AMARELO, flexShrink: 0 }} />
+                <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>
+                  {nVencidos > 0 && `${nVencidos} job(s) com prazo de aprovação vencido`}
+                  {nVencidos > 0 && nHoje > 0 && ' · '}
+                  {nHoje > 0 && `${nHoje} vence(m) hoje`}
+                  . Cobre a aprovação do cliente a tempo.
+                </span>
+                <AjudaCampo chave="pm.aprovacao.prazo" rota={ROTA} />
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 220, gap: 6 }}>
                 <span style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
@@ -258,8 +364,31 @@ export default function AprovacaoPage() {
                           <input type="checkbox" checked={sel.has(j.id)} onChange={() => toggle(j.id)} style={{ width: 16, height: 16, accentColor: 'var(--ps-estrutura)' }} aria-label={`Selecionar ${j.titulo}`} data-testid={`aprovacao-sel-${j.id}`} />
                         </div>
                         <div style={{ flex: 1, minWidth: 160 }}>
-                          <div style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</div>
-                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 700, color: TEXTO }}>{j.titulo}</span>
+                            {/* req 4b99c6da · vocabulário único: o selo de situação sai do StatusBadgePm (mesma fonte
+                                canônica de Jobs, Briefings e Propostas). A fila só traz jobs 'em_aprovacao' (filtro da
+                                consulta), que no vocabulário único aparece como "Aguardando aprovação". */}
+                            <StatusBadgePm status="em_aprovacao" testId={`aprovacao-status-${j.id}`} />
+                          </div>
+                          {/* fatia d · vencimento visível: entrega formatada + situação do prazo de aprovação (aprovacao_prazo).
+                              req 2100bc4f (da main): lembrete no vencimento do prazo de ENTREGA (data_prazo). Os dois sinais
+                              coexistem — selos distintos (data-testid aprovacao-prazo vs aprovacao-prazo-alerta). */}
+                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · entrega ${fmtData(j.data_prazo)}` : ''}</span>
+                            {/* req fatia d · situação falada do prazo de aprovação (atrasado/vence hoje/amanhã), cor de token */}
+                            {j.aprovacao_prazo && (() => { const s = situacaoPrazo(j.aprovacao_prazo); return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: s.cor, fontWeight: s.forte ? 700 : 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
+                                · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
+                              </span>
+                            ) })()}
+                            {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
+                            {prazoAlerta(j.data_prazo) && (
+                              <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>
+                                <CalendarClock size={13} strokeWidth={2} aria-hidden /> {prazoAlerta(j.data_prazo) === 'vencido' ? 'Prazo vencido' : 'Vence hoje'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }} data-testid={`aprovacao-conferencia-${j.id}`}>
                           <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>
@@ -273,9 +402,36 @@ export default function AprovacaoPage() {
                             </span>
                           ))}
                         </div>
-                        {/* F12: ações principais sempre à vista (também no celular) */}
+                        {/* req 2100bc4f · fatia 2b: etapa interna antes do cliente. Só aparece quando o banco de #7766
+                            está no ar (recursoInterno); enquanto não está, o fluxo antigo segue sem trava. */}
+                        {recursoInterno && (
+                          aprovInterno[j.id]?.em ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-testid={`aprovacao-ok-interno-feito-${j.id}`}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', color: VERDE, fontWeight: 700 }}>
+                                <BadgeCheck size={15} strokeWidth={2} aria-hidden /> Aprovado internamente
+                              </span>
+                              <button disabled={busy} onClick={() => void okInterno(j, false)} style={btnLimpar} data-testid={`aprovacao-ok-interno-desfazer-${j.id}`}>Desfazer</button>
+                              <AjudaCampo chave="pm.aprovacao.ok_interno" rota={ROTA} />
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center' }}>
+                              <button disabled={busy} onClick={() => void okInterno(j, true)} style={btnOkInterno} data-testid={`aprovacao-ok-interno-${j.id}`}><BadgeCheck size={15} strokeWidth={2} aria-hidden /> OK interno</button>
+                              <AjudaCampo chave="pm.aprovacao.ok_interno" rota={ROTA} />
+                            </div>
+                          )
+                        )}
+                        {/* F12: ações principais sempre à vista (também no celular). Link do cliente só libera depois do
+                            OK interno quando a etapa está ativa (trava da fatia 2b). */}
                         <div style={{ display: 'flex', alignItems: 'center' }}>
-                          <button disabled={busy} onClick={() => gerarLink(j)} style={btnLink} data-testid={`aprovacao-link-${j.id}`}><Link2 size={15} strokeWidth={2} aria-hidden /> Link do cliente</button>
+                          <button
+                            disabled={busy || (recursoInterno && !aprovInterno[j.id]?.em)}
+                            onClick={() => gerarLink(j)}
+                            style={recursoInterno && !aprovInterno[j.id]?.em ? btnLinkTravado : btnLink}
+                            title={recursoInterno && !aprovInterno[j.id]?.em ? 'Dê o OK interno antes de gerar o link do cliente.' : undefined}
+                            data-testid={`aprovacao-link-${j.id}`}
+                          >
+                            {recursoInterno && !aprovInterno[j.id]?.em ? <Lock size={15} strokeWidth={2} aria-hidden /> : <Link2 size={15} strokeWidth={2} aria-hidden />} Link do cliente
+                          </button>
                           <AjudaCampo chave="pm.aprovacao.link_cliente" rota={ROTA} />
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -299,6 +455,10 @@ export default function AprovacaoPage() {
                             <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
+                            <button onClick={() => void verHistorico(j)} style={btnLembrar} data-testid={`aprovacao-historico-${j.id}`} aria-expanded={!!hist[j.id]}><History size={15} strokeWidth={2} aria-hidden /> Histórico</button>
+                            <AjudaCampo chave="pm.aprovacao.historico" rota={ROTA} />
+                          </span>
+                          <span style={{ display: 'flex', alignItems: 'center' }}>
                             <button disabled={busy} onClick={() => decidir(j, false)} style={btnNo}><Undo2 size={15} strokeWidth={2} aria-hidden /> Reprovar</button>
                             <AjudaCampo chave="pm.aprovacao.acao_reprovar" rota={ROTA} />
                           </span>
@@ -320,6 +480,23 @@ export default function AprovacaoPage() {
                               <a href={`mailto:?subject=${encodeURIComponent(`Aprovação do job ${j.titulo}`)}&body=${encodeURIComponent(textoLembrete(j, links[j.id]))}`} style={btnLink} data-testid={`aprovacao-lembrete-email-${j.id}`}><Mail size={15} strokeWidth={2} aria-hidden /> Abrir e-mail</a>
                               <button onClick={() => setLembretes((m) => ({ ...m, [j.id]: false }))} style={btnLimpar}>Fechar</button>
                             </div>
+                          </div>
+                        )}
+                        {hist[j.id] && (
+                          <div style={{ flexBasis: '100%', background: 'var(--ps-fundo)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '10px 12px', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid={`aprovacao-historico-painel-${j.id}`}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, fontWeight: 700 }}>Histórico de rodadas</div>
+                            {hist[j.id] === 'carregando'
+                              ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Carregando…</div>
+                              : (hist[j.id] as Rodada[]).length === 0
+                                ? <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Ainda sem rodadas registradas — gere o link e envie ao cliente.</div>
+                                : (hist[j.id] as Rodada[]).map((r, i) => (
+                                    <div key={i} style={{ display: 'grid', gap: 2, borderLeft: `2px solid ${BORDA}`, paddingLeft: 10 }}>
+                                      <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>{rotuloRodada(r.acao)}{r.por ? ` · ${r.por}` : ''}</div>
+                                      {r.texto && <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{r.texto}</div>}
+                                      <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{new Date(r.em).toLocaleString('pt-BR')}</div>
+                                    </div>
+                                  ))}
+                            <div><button onClick={() => void verHistorico(j)} style={btnLimpar}>Fechar</button></div>
                           </div>
                         )}
                       </div>
@@ -412,6 +589,10 @@ const botaoBase: CSSProperties = { display: 'inline-flex', alignItems: 'center',
 const btnOk: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE }
 const btnNo: CSSProperties = { ...botaoBase, border: `1px solid ${VERMELHO}`, color: VERMELHO, fontWeight: 600 }
 const btnLink: CSSProperties = { ...botaoBase, border: `1px solid ${DESTAQUE}`, color: DESTAQUE }
+// OK interno (fatia 2b): destaque em verde, mas sem preenchimento (não compete com "Aprovar").
+const btnOkInterno: CSSProperties = { ...botaoBase, border: `1px solid ${VERDE}`, color: VERDE }
+// Link do cliente TRAVADO (sem OK interno): visual apagado + cadeado, deixa claro por que não clica.
+const btnLinkTravado: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTM, cursor: 'not-allowed' }
 const btnLembrar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600 }
 const btnLimpar: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTM, fontWeight: 600, fontSize: 'var(--ps-fs-xs)', padding: '8px 12px' }
 const btnMais: CSSProperties = { ...botaoBase, border: `1px solid ${BORDA}`, color: TEXTO, fontWeight: 600, padding: '8px 16px' }

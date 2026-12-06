@@ -13,7 +13,7 @@ import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { BookOpen, FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
-import { PainelUnidades } from './_fichario/PainelUnidades'
+import { PainelUnidades, type SituMapa } from './_fichario/PainelUnidades'
 import { FichaUnidade } from './_fichario/FichaUnidade'
 import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
 import { ImportarFichario } from './_fichario/ImportarFichario'
@@ -54,6 +54,7 @@ export default function PermutasPage() {
 
   const [filtro, setFiltro] = useState<string>('todas') // 'todas' | companyId | 'consolidado'
   const [painel, setPainel] = useState<Painel | null>(null)
+  const [situMap, setSituMap] = useState<SituMapa>({}) // selo "Incompleta · faltam X" por permuta (fn_permuta_situacao_mapa)
   const [cons, setCons] = useState<{ permuta_a_receber: number; saldo: number; intragrupo: number } | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -80,6 +81,9 @@ export default function PermutasPage() {
     const { data, error } = await supabase.rpc('fn_permuta_painel', { p_company_ids: alvo })
     if (error) { setErro(erroAmigavel(error)); setPainel(null) }
     else { const d = data as Painel; setPainel(d); if (!d?.ok) setErro(textoErro(d, 'Não consegui carregar as permutas.')) }
+    // selo de permuta Incompleta (dados faltando) — mapa leve, sem tocar no painel financeiro
+    const { data: dm } = await supabase.rpc('fn_permuta_situacao_mapa', { p_company_ids: alvo })
+    setSituMap((dm as SituMapa) ?? {})
     if (filtro === 'consolidado') {
       const { data: dc } = await supabase.rpc('fn_permuta_consolidado_grupo', { p_company_ids: ids })
       const c = dc as { ok: boolean; consolidado?: { permuta_a_receber: number; saldo: number }; intragrupo_eliminado?: { permutas: number } } | null
@@ -145,6 +149,7 @@ export default function PermutasPage() {
         <FichaUnidade permutaId={fichaId} recarregar={fichaVersao} aoVoltar={() => setFichaId(null)} aoLancamentos={id => setExtratoId(id)} aoMudou={() => void carregar()} aoAbrirIndices={() => setIndices(true)} />
       </>) : <PainelUnidades
         painel={painel}
+        situMap={situMap}
         carregando={carregando}
         erro={erro}
         aoTentar={() => void carregar()}
@@ -162,6 +167,7 @@ export default function PermutasPage() {
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
       {extratoId && <ExtratoModal id={extratoId} onClose={() => { setExtratoId(null); if (fichaId) setFichaVersao(v => v + 1) }} onMovimento={() => { setMovDe(extratoId); }} onMudou={mudou} />}
       {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+        empresaTopo={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : ''}
         onFechar={() => { setLeitor(false); void carregar() }} onCriou={() => void carregar()} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setFichaId(pid); window.scrollTo({ top: 0 }) }} />}
       {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
       <ManualLateral slug="permutas" aberto={manual} aoFechar={() => setManual(false)} ajudaChave="ge.permutas.manual" />
