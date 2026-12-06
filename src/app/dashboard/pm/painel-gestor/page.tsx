@@ -114,7 +114,7 @@ export default function PainelGestorPage() {
               <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>
                 {inativos > 0 ? (
                   <>
-                    {inativos === 1 ? "Há 1 pessoa na equipe, mas inativa" : `Há ${inativos} pessoas na equipe, mas inativas`}. Reative para medir a cobertura e calcular o custo.{" "}
+                    {inativos === 1 ? "Há 1 pessoa na equipe, mas inativa" : `Há ${inativos} pessoas na equipe, mas inativas`}. Reative para medir a cobertura.{" "}
                     <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Reativar a equipe →</Link>
                   </>
                 ) : (
