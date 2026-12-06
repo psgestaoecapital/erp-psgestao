@@ -34,6 +34,14 @@ type Lanc = { id: string; contrato_id: string; cliente_id: string | null; compet
 // Cobrança POR ETAPA (tela 16, req 9eaa98cd): a entrega/etapa do job gera o título a RECEBER na GE por evento.
 // Backend aditivo (agency_cobranca_etapa + fn_agency_cobranca_etapa_gerar/listar/estornar). A P&M não grava
 // financeiro direto: emite o evento e a GE cria o título (fronteira financeira CEO/Eng. Chefe).
+// Queima do fee no período (PM-D, tela 124): leitura da fonte única fn_pm_fee_queima (mesmo motor do
+// Portal do cliente). Por contrato recorrente: contratado × entregues no período, % e situação da cota.
+// É o sinal do EXCEDENTE a cobrar além da mensalidade — a tela só mostra, não lança nada aqui.
+type QueimaFee = { fee_id: string; contratado: number; criados: number; n_estouro: number; pct: number | null; situacao: string }
+// Horas apontadas no mês por contrato recorrente (fn_pm_fee_horas_periodo, PM-D tela 124 req 04dafa47).
+// A fatura do fee passa a enxergar o ESFORÇO real do período (não só as entregas) — sinal do excedente de
+// horas a cobrar. Leitura: só horas e nº de apontamentos, sem custo. Vazia enquanto a RPC não existir (deploy).
+type HorasFee = { fee_id: string; horas: number; n_apontamentos: number }
 type JobOpt = { id: string; numero: string | null; titulo: string | null }
 type EtapaOpt = { id: string; job_id: string; nome: string | null }
 type EtapaCob = { id: string; job_id: string; job_etapa_id: string; descricao: string | null; valor: number; vencimento: string; status: string; ge_estado: string; etapa_nome: string | null; job_numero: string | null; job_titulo: string | null; cliente_nome: string | null; motivo_estorno: string | null }
@@ -60,6 +68,14 @@ const ST: Record<string, { rot: string; fg: string; bg: string }> = {
   estornada: { rot: 'Estornada', fg: VERMELHO, bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)' },
 }
 
+// Situação da cota do fee no período (fn_pm_fee_queima). Excedente = destaque da marca (é o que vira cobrança extra).
+const SIT_QUEIMA: Record<string, { rot: string; fg: string; bg: string }> = {
+  estouro: { rot: 'Excedente a cobrar', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  completo: { rot: 'Cota cheia', fg: AMARELO, bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
+  em_curso: { rot: 'Em curso', fg: VERDE, bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+  sem_limite: { rot: 'Sem limite', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
+}
+
 export default function CobrancaPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -69,6 +85,10 @@ export default function CobrancaPage() {
   // MRR canônico (Z1 "um só MRR", CEO 28/11): a MESMA fonte única do BI e de Fees (fn_pm_mrr_canonico) —
   // contratos ativos+recorrentes, com o valor do contrato da GE quando houver (antes esta tela somava só fee_mensal).
   const [mrrCanonico, setMrrCanonico] = useState(0)
+  // Queima do fee no período (fn_pm_fee_queima). Lista vazia quando a RPC ainda não existe (deploy pendente).
+  const [queima, setQueima] = useState<QueimaFee[]>([])
+  // Horas apontadas no mês por fee (fn_pm_fee_horas_periodo). Mapa fee_id → horas para a linha da queima.
+  const [horasFee, setHorasFee] = useState<Record<string, HorasFee>>({})
   // Estorno por modal (RD-106: sem window.prompt). Guarda o lançamento alvo e o motivo digitado.
   const [estornoAlvo, setEstornoAlvo] = useState<Lanc | null>(null); const [motivoEstorno, setMotivoEstorno] = useState('')
   // Cobrança por etapa (tela 16): picker job → etapa, valor, vencimento, descrição; lista e estorno próprios.
@@ -85,10 +105,12 @@ export default function CobrancaPage() {
     // empresa" estourava o limite padrão de 1000 linhas do PostgREST em empresas com muitos clientes (p.ex. 1370),
     // e os contratos/lançamentos cujo cliente ficava fora da página resolviam o nome como "—". Buscando só os ids
     // usados, o nome real sempre aparece (e o conjunto é pequeno). RD-45: RLS por empresa segue valendo.
-    const [c, lc, mr] = await Promise.all([
+    const [c, lc, mr, qf, hf] = await Promise.all([
       supabase.from('agency_contratos').select('id, cliente_id, fee_mensal, dia_vencimento').eq('company_id', empresa).eq('tipo', 'recorrente').eq('status', 'ativo'),
       supabase.rpc('fn_agency_cobranca_listar', { p_company_id: empresa }),
       supabase.rpc('fn_pm_mrr_canonico', { p_company_ids: [empresa] }),
+      supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_fee_horas_periodo', { p_company_id: empresa }),
     ])
     const contratosData = (c.data ?? []) as Contrato[]
     // Fonte única quando a RPC existe; se ainda não (deploy da migration pendente), cai no somatório local de
@@ -104,6 +126,11 @@ export default function CobrancaPage() {
       clientesData = (cl ?? []) as Cli[]
     }
     setContratos(contratosData); setClientes(clientesData); setLancs(lancsData)
+    const qr = (qf.data ?? {}) as { ok?: boolean; fees?: QueimaFee[] }
+    setQueima(!qf.error && qr.ok ? (qr.fees ?? []) : [])
+    // Horas apontadas no mês por fee → mapa por fee_id (vazio se a RPC ainda não existe, sem erro na tela).
+    const hr = (hf.data ?? {}) as { ok?: boolean; fees?: HorasFee[] }
+    setHorasFee(!hf.error && hr.ok ? Object.fromEntries((hr.fees ?? []).map((h) => [h.fee_id, h])) : {})
     // Cobrança por etapa: jobs + etapas da empresa para o seletor, e a lista já emitida. A RPC listar só existe
     // após o deploy da migration (agency_cobranca_etapa); enquanto não entra, cai em lista vazia, sem erro na tela.
     const [jb, et, ec] = await Promise.all([
@@ -254,6 +281,48 @@ export default function CobrancaPage() {
             })}
           </div>
         )}
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Queima do fee no período<AjudaCampo chave="pm.cobranca.queima_tela" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Por contrato recorrente, o que já foi <b>entregue no período</b> contra o <b>contratado</b> e as <b>horas apontadas no mês</b>. Entregas acima da cota aparecem como <b>excedente a cobrar</b> além da mensalidade.
+        </p>
+        {queima.length === 0
+          ? <EstadoVazio titulo="Sem fee recorrente com cota no período" descricao="Contratos recorrentes com itens de cota (ex.: nº de peças/mês) mostram aqui o quanto já foi entregue e se há excedente a cobrar." />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+              {queima.map((q) => {
+                const ct = contratos.find((x) => x.id === q.fee_id)
+                const nc = nomeCli(ct?.cliente_id ?? null)
+                const sit = SIT_QUEIMA[q.situacao] ?? SIT_QUEIMA.em_curso
+                return (
+                  <div key={q.fee_id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                    <div style={{ flex: 1, minWidth: 150, fontWeight: 600, color: nc.vinculado ? TEXTO : TEXTM, fontStyle: nc.vinculado ? undefined : 'italic' }}
+                      title={nc.vinculado ? undefined : 'Contrato sem cliente vinculado'}>{nc.texto}</div>
+                    <div style={{ minWidth: 86, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }}>{q.contratado}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>contratado<AjudaCampo chave="pm.cobranca.queima_contratado" rota={ROTA} /></span>
+                    </div>
+                    <div style={{ minWidth: 86, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700, color: q.situacao === 'estouro' ? DESTAQUE : TEXTO }}>{q.criados}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>entregues<AjudaCampo chave="pm.cobranca.queima_entregues" rota={ROTA} /></span>
+                    </div>
+                    <div style={{ minWidth: 86, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }}>{(horasFee[q.fee_id]?.horas ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} h</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>horas no mês<AjudaCampo chave="pm.cobranca.queima_horas" rota={ROTA} /></span>
+                    </div>
+                    <div style={{ minWidth: 72, textAlign: 'right' }}>
+                      <div style={{ fontWeight: 700 }}>{q.pct == null ? '—' : `${q.pct}%`}</div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>queima<AjudaCampo chave="pm.cobranca.queima_pct" rota={ROTA} /></span>
+                    </div>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', minWidth: 150 }}>
+                      <span style={chipStyle(sit)}>{sit.rot}{q.situacao === 'estouro' && q.n_estouro > 0 ? ` · ${q.n_estouro} item(ns) acima` : ''}</span>
+                      <AjudaCampo chave="pm.cobranca.queima_situacao" rota={ROTA} />
+                    </span>
+                  </div>
+                )
+              })}
+            </div>}
+      </section>
 
       <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
         <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 8px', display: 'flex', alignItems: 'center' }}>Histórico de cobranças<AjudaCampo chave="pm.cobranca.historico" rota={ROTA} /></h2>

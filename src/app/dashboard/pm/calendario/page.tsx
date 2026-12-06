@@ -27,6 +27,9 @@ type Visao = "semana" | "mes";
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
 const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]";
+// nomes curtos do dia da semana (0=domingo), para a sugestão de melhor horário (req b287bdb1)
+const DOW_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+type JanelaHorario = { dia_semana: number; hora: number; posts: number };
 // RD-106: cores de status do post pelos tokens do padrão de tela (--ps-*), sem hex solto.
 // em_producao = em andamento → âmbar do semáforo (--ps-amarelo), token vigente (a marca PS não tem azul).
 const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[color:var(--ps-amarelo)]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
@@ -48,10 +51,24 @@ export default function CalendarioPage() {
   const [pecas, setPecas] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<Record<string, { numero: string | null; data_prazo: string | null }>>({});
   const [loading, setLoading] = useState(true);
+  // sugestão de melhor horário por rede (req b287bdb1), com base no histórico da agência (fn_pm_melhor_horario)
+  const [melhorHorario, setMelhorHorario] = useState<Record<string, JanelaHorario[]>>({});
+  const [mhTotal, setMhTotal] = useState(0);
+  const [mhAberto, setMhAberto] = useState(false);
 
   // a visão escolhida (semana/mês) fica guardada neste navegador
   useEffect(() => { try { const v = window.localStorage.getItem("pm_cal_visao"); if (v === "mes" || v === "semana") setVisao(v); } catch { /* noop */ } }, []);
   useEffect(() => { try { window.localStorage.setItem("pm_cal_visao", visao); } catch { /* noop */ } }, [visao]);
+
+  // melhor horário por rede: recarrega ao trocar de empresa ou de cliente (respeita o filtro de cliente da tela)
+  useEffect(() => {
+    if (!empresa) { setMelhorHorario({}); setMhTotal(0); return; }
+    void supabase.rpc("fn_pm_melhor_horario", { p_company_id: empresa, p_rede: null, p_cliente_id: cliente || null, p_top: 3 }).then(({ data }) => {
+      const d = data as { ok?: boolean; total_posts?: number; por_rede?: Record<string, JanelaHorario[]> } | null;
+      setMelhorHorario(d?.por_rede ?? {});
+      setMhTotal(d?.total_posts ?? 0);
+    });
+  }, [empresa, cliente]);
 
   const dias = useMemo(() => (visao === "semana" ? diasDaSemana(ref) : gradeDoMes(ref).flat()), [visao, ref]);
   const semanas = useMemo(() => gradeDoMes(ref), [ref]);
@@ -168,6 +185,38 @@ export default function CalendarioPage() {
               <option value="">Todas</option>
               {STATUS_POST.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
             </select></label>
+        </div>
+
+        <div className="mb-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)]">
+          <button type="button" onClick={() => setMhAberto((a) => !a)} className="flex w-full items-center justify-between px-3 py-2 text-left" data-testid="calendario-melhor-horario-toggle" aria-expanded={mhAberto}>
+            <span className="inline-flex items-center text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">Melhores horários por rede<AjudaCampo chave="pm.calendario.melhor_horario" /></span>
+            <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{mhAberto ? "ocultar" : "mostrar"}</span>
+          </button>
+          {mhAberto ? (
+            <div className="border-t border-[color:var(--ps-borda)] px-3 py-3" data-testid="calendario-melhor-horario">
+              {Object.keys(melhorHorario).length === 0 ? (
+                <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Ainda não há histórico de publicações suficiente para sugerir horários. A sugestão aparece conforme você publica — ou quando você conectar as métricas da rede.</div>
+              ) : (
+                <>
+                  <div className="mb-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Com base no seu histórico de {mhTotal} publicação(ões). O horário em destaque é o mais usado em cada rede.</div>
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                    {Object.entries(melhorHorario).map(([rede, janelas]) => (
+                      <div key={rede} className="rounded-xl border border-[color:var(--ps-borda)] p-2">
+                        <div className="mb-1 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{redes[rede] ?? rede}</div>
+                        <div className="flex flex-wrap gap-1">
+                          {janelas.map((j, i) => (
+                            <span key={`${rede}-${i}`} className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[length:var(--ps-fs-xs)] ${i === 0 ? "bg-[color-mix(in_srgb,var(--ps-destaque)_14%,var(--ps-superficie))] font-semibold text-[color:var(--ps-destaque)]" : "bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] text-[color:var(--ps-texto-suave)]"}`}>
+                              {DOW_CURTO[j.dia_semana] ?? "?"} {String(j.hora).padStart(2, "0")}h
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="mb-3 flex items-center justify-between gap-2">
