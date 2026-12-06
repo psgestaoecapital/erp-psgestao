@@ -142,6 +142,31 @@ const BASE_LABEL: Record<ReceitaLinha['base_rateio'], string> = {
   contrato_sem_itens: 'Contrato sem itens',
 }
 
+// Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): CUSTO por serviço, o lado que faltava para a MARGEM por serviço.
+// Lê fn_pm_custo_por_servico (custo real = horas medidas × custo/hora, agrupado pelo serviço do job). Se a RPC ainda
+// não existe na base (tela antes do banco), a seção se esconde sozinha — igual a "horas sem cliente" acima.
+type CustoServLinha = {
+  servico_id: string | null
+  servico: string
+  horas: number
+  custo: number
+  custo_hora_medio: number | null
+  origem_hora: 'medida' | 'manual' | 'mista' | 'indefinida'
+  situacao: 'ok' | 'sem_hora'
+}
+type CustoServico = {
+  ok: boolean
+  erro?: string
+  periodo_ref: string
+  custo_total: number
+  horas_total: number
+  n_servicos: number
+  linhas: CustoServLinha[]
+}
+const ORIGEM_HORA_LABEL: Record<CustoServLinha['origem_hora'], string> = {
+  medida: 'Medida', manual: 'Manual', mista: 'Mista', indefinida: 'Indefinida',
+}
+
 type CampoOrdem = 'margem' | 'receita' | 'custo_direto' | 'margem_pct'
 const CAMPOS_ORDEM: { valor: CampoOrdem; rotulo: string }[] = [
   { valor: 'margem', rotulo: 'Margem (R$)' },
@@ -216,6 +241,8 @@ export default function RentabilidadePage() {
   const [rErro, setRErro] = useState<string | null>(null)
   // Custo de horas sem cliente — mesmo período dos clientes acima. Estado vazio honesto se a RPC ainda não existe.
   const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
+  // Custo por serviço (mesmo mês da Receita por entrega) — fecha a MARGEM por serviço. Some sozinho se a RPC não existe.
+  const [custoServ, setCustoServ] = useState<CustoServico | null>(null)
 
   // Sinal por fee (R3) — estado próprio: a RPC é do mês corrente, independente do período dos clientes acima.
   const [fees, setFees] = useState<FeeLinha[] | null>(null)
@@ -266,6 +293,22 @@ export default function RentabilidadePage() {
   }, [empresa, mes])
 
   useEffect(() => { carregarReceita() }, [carregarReceita])
+
+  // Custo por serviço do mesmo mês da receita. Se a RPC ainda não existe na base (tela antes do banco), esconde a
+  // seção de margem silenciosamente — ela aparece sozinha quando fn_pm_custo_por_servico chega à main.
+  const carregarCustoServico = useCallback(async () => {
+    if (!empresa || !mes) { setCustoServ(null); return }
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_custo_por_servico', {
+        p_company_id: empresa, p_periodo_ref: `${mes}-01`,
+      })
+      if (error) { console.error('custo-servico: RPC fn_pm_custo_por_servico indisponível', error); setCustoServ(null); return }
+      const r = data as CustoServico
+      setCustoServ(r?.ok ? r : null)
+    } catch (e: any) { console.error('custo-servico: erro ao calcular', e); setCustoServ(null) }
+  }, [empresa, mes])
+
+  useEffect(() => { void carregarCustoServico() }, [carregarCustoServico])
 
   // Carrega o custo de horas sem cliente do período. Se a RPC ainda não existe na base (tela antes do banco),
   // esconde a seção silenciosamente (estado vazio honesto) — ela aparece sozinha quando a função chega à main.
@@ -330,6 +373,65 @@ export default function RentabilidadePage() {
     const abaixoMeta = clientes.filter(c => (c.margem_pct ?? 0) < META_MARGEM_PCT).length
     return { receita, margem, margemMediaPct, abaixoMeta }
   }, [clientes])
+
+  // Z2 · requisito 8693f086 ("margem por entrega somada por SERVIÇO"): resumo da receita por serviço no mês.
+  // Agrega as linhas da Receita por entrega pelo nome do serviço — soma a receita e as entregas de TODOS os contratos —
+  // e calcula a receita por entrega média do serviço (receita ÷ entregas; "—" sem entrega medida — RD-38, nunca zero falso).
+  // É o lado receita da margem por serviço (o custo por serviço virá com a medição de horas por serviço, próximo slice).
+  const porServico = useMemo(() => {
+    const linhas = rDados?.linhas ?? []
+    const m = new Map<string, { servico: string; receita: number; entregas: number; contratos: Set<string> }>()
+    for (const l of linhas) {
+      const chave = l.servico || '—'
+      const cur = m.get(chave) ?? { servico: chave, receita: 0, entregas: 0, contratos: new Set<string>() }
+      cur.receita += Number(l.receita_item ?? 0)
+      cur.entregas += Number(l.entregas ?? 0)
+      cur.contratos.add(l.contrato_id)
+      m.set(chave, cur)
+    }
+    return Array.from(m.values())
+      .map((s) => ({ servico: s.servico, receita: s.receita, entregas: s.entregas, contratos: s.contratos.size }))
+      .sort((a, b) => b.receita - a.receita)
+  }, [rDados])
+
+  // Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): MARGEM por serviço = receita por serviço (acima) − custo por
+  // serviço (fn_pm_custo_por_servico). Casa pelo NOME do serviço. Honesto (RD-38): serviço com custo e sem receita no
+  // mês aparece com margem negativa; serviço com receita e SEM hora apontada mostra custo/margem "—" (custo não medido,
+  // nunca zero falso). margem só existe quando o custo foi medido.
+  const margemPorServico = useMemo(() => {
+    if (!custoServ) return null
+    const receitaDe = new Map(porServico.map((s) => [s.servico, s.receita]))
+    const custoDe = new Map(custoServ.linhas.map((l) => [l.servico, l]))
+    const chaves = new Set<string>([...receitaDe.keys(), ...custoDe.keys()])
+    const linhas = Array.from(chaves).map((servico) => {
+      const receita = receitaDe.get(servico) ?? 0
+      const cl = custoDe.get(servico)
+      const temCusto = !!cl && cl.situacao === 'ok'
+      const custo = temCusto ? cl!.custo : null
+      const margem = temCusto ? receita - (custo as number) : null
+      const margemPct = margem != null && receita > 0 ? (margem / receita) * 100 : null
+      return {
+        servico,
+        receita,
+        custo,
+        margem,
+        margemPct,
+        origem_hora: (cl?.origem_hora ?? null) as CustoServLinha['origem_hora'] | null,
+      }
+    })
+    // Ordena por margem (as sem custo medido vão para o fim, pela receita).
+    linhas.sort((a, b) => {
+      if (a.margem == null && b.margem == null) return b.receita - a.receita
+      if (a.margem == null) return 1
+      if (b.margem == null) return -1
+      return b.margem - a.margem
+    })
+    const custoTotal = custoServ.custo_total
+    const receitaTotal = rDados?.receita_total ?? 0
+    const margemTotal = receitaTotal - custoTotal
+    const margemTotalPct = receitaTotal > 0 ? (margemTotal / receitaTotal) * 100 : null
+    return { linhas, receitaTotal, custoTotal, margemTotal, margemTotalPct }
+  }, [custoServ, porServico, rDados])
 
   const ordenados = useMemo(() => {
     const arr = [...clientes]
@@ -607,9 +709,153 @@ export default function RentabilidadePage() {
                 </table>
               </div>
             )}
+
+            {/* Por serviço (Z2 · 8693f086): a mesma receita somada por serviço, com a receita por entrega média. */}
+            {porServico.length > 0 && (
+              <div style={{ marginTop: 'var(--ps-space-5)' }}>
+                <h3 style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)', margin: '0 0 4px' }}>Por serviço</h3>
+                <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 var(--ps-space-3)' }}>
+                  A mesma receita acima somada por serviço (todos os contratos recorrentes do mês), com a receita por entrega
+                  média de cada serviço. Mostra onde o fee se concentra, por tipo de trabalho.
+                </p>
+                <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
+                    <thead>
+                      <tr style={{ background: 'var(--ps-fundo)' }}>
+                        <th style={th()}>Serviço <AjudaCampo chave="pm.receita_entrega.servico" rota={ROTA} /></th>
+                        <th style={th('right')}>Receita do serviço <AjudaCampo chave="pm.receita_entrega.receita_item" rota={ROTA} alinhar="fim" /></th>
+                        <th style={th('right')}>Entregas <AjudaCampo chave="pm.receita_entrega.entregas" rota={ROTA} alinhar="fim" /></th>
+                        <th style={th('right')}>Receita por entrega <AjudaCampo chave="pm.receita_entrega.receita_por_entrega" rota={ROTA} alinhar="fim" /></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {porServico.map((s, i) => (
+                        <tr key={`${s.servico}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                          <td style={td()}>
+                            {s.servico}
+                            {s.contratos > 1 && <span style={{ color: TEXTM }}> · {num(s.contratos)} contratos</span>}
+                          </td>
+                          <td style={td('right')}>{brl(s.receita)}</td>
+                          <td style={td('right')}>{num(s.entregas)}</td>
+                          <td style={td('right')}>
+                            {s.entregas > 0
+                              ? brl(s.receita / s.entregas)
+                              : <span style={{ color: TEXTM }} title="Sem entrega medida no mês (dados insuficientes)">—</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                        <td style={td()}>Total ({porServico.length} serviço(s))</td>
+                        <td style={td('right')}>{brl(rDados.receita_total)}</td>
+                        <td style={td('right')}>{num(rDados.n_entregas)}</td>
+                        <td style={td('right')}>—</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>
+
+      {/* ---------- Margem por serviço (tela 114 · Z2 · rentabilidade REAL: receita − custo por serviço) ---------- */}
+      {margemPorServico && (
+        <section style={{ marginTop: 'var(--ps-space-6)' }}>
+          <div style={{ marginBottom: 'var(--ps-space-3)' }}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-texto)', margin: 0 }}>Margem por serviço</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '4px 0 0' }}>
+              A receita por serviço (do fee repartido acima) menos o custo real das horas medidas no serviço. É a
+              rentabilidade por tipo de trabalho — onde a agência ganha e onde o trabalho sai mais caro que a receita.
+              Serviço com custo e sem receita no mês aparece com margem negativa; serviço com receita e sem hora apontada
+              mostra “—” (custo ainda não medido, nunca zero falso).
+            </p>
+          </div>
+
+          <FaixaKpi
+            itens={[
+              { rotulo: 'Receita no mês', valor: brl(margemPorServico.receitaTotal), ajudaChave: 'pm.margem_servico.receita_total' },
+              { rotulo: 'Custo medido', valor: brl(margemPorServico.custoTotal), ajudaChave: 'pm.margem_servico.custo_total' },
+              {
+                rotulo: 'Margem no mês',
+                valor: <span style={{ color: margemPorServico.margemTotal >= 0 ? VERDE : VERMELHO }}>{brl(margemPorServico.margemTotal)}</span>,
+                ajudaChave: 'pm.margem_servico.margem_total',
+              },
+              {
+                rotulo: 'Margem %',
+                valor: margemPorServico.margemTotalPct != null
+                  ? <span style={{ color: margemPorServico.margemTotalPct >= 0 ? VERDE : VERMELHO }}>{pct(margemPorServico.margemTotalPct)}</span>
+                  : '—',
+                ajudaChave: 'pm.margem_servico.margem_pct',
+              },
+            ]}
+          />
+
+          {margemPorServico.linhas.length === 0 ? (
+            <EstadoVazio
+              titulo="Sem serviços para medir a margem no mês"
+              descricao="A margem por serviço aparece quando há receita de contrato recorrente e/ou horas apontadas por serviço no mês escolhido. Cadastre o contrato e aponte as horas da equipe por job para ver a rentabilidade por tipo de trabalho."
+            />
+          ) : (
+            <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+                <thead>
+                  <tr style={{ background: 'var(--ps-fundo)' }}>
+                    <th style={th()}>Serviço <AjudaCampo chave="pm.margem_servico.servico" rota={ROTA} /></th>
+                    <th style={th('right')}>Receita <AjudaCampo chave="pm.margem_servico.receita" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Custo medido <AjudaCampo chave="pm.margem_servico.custo" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Margem <AjudaCampo chave="pm.margem_servico.margem" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th('right')}>Margem % <AjudaCampo chave="pm.margem_servico.margem_pct" rota={ROTA} alinhar="fim" /></th>
+                    <th style={th()}>Origem da hora <AjudaCampo chave="pm.margem_servico.origem" rota={ROTA} /></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {margemPorServico.linhas.map((l, i) => (
+                    <tr key={`${l.servico}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                      <td style={td()}>{l.servico}</td>
+                      <td style={td('right')}>{l.receita > 0 ? brl(l.receita) : <span style={{ color: TEXTM }}>—</span>}</td>
+                      <td style={td('right')}>
+                        {l.custo != null
+                          ? brl(l.custo)
+                          : <span style={{ color: TEXTM }} title="Sem hora apontada no serviço — custo não medido">—</span>}
+                      </td>
+                      <td style={td('right')}>
+                        {l.margem != null
+                          ? <span style={{ color: l.margem >= 0 ? VERDE : VERMELHO, fontWeight: 600 }}>{brl(l.margem)}</span>
+                          : <span style={{ color: TEXTM }} title="Custo não medido — margem indisponível">—</span>}
+                      </td>
+                      <td style={td('right')}>
+                        {l.margemPct != null
+                          ? <span style={{ color: l.margemPct >= 0 ? VERDE : VERMELHO }}>{pct(l.margemPct)}</span>
+                          : <span style={{ color: TEXTM }}>—</span>}
+                      </td>
+                      <td style={td()}>
+                        {l.origem_hora
+                          ? <span style={{ color: TEXTM }}>{ORIGEM_HORA_LABEL[l.origem_hora]}</span>
+                          : <span style={{ color: TEXTM }}>—</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                    <td style={td()}>Total ({margemPorServico.linhas.length} serviço(s))</td>
+                    <td style={td('right')}>{brl(margemPorServico.receitaTotal)}</td>
+                    <td style={td('right')}>{brl(margemPorServico.custoTotal)}</td>
+                    <td style={td('right')}>
+                      <span style={{ color: margemPorServico.margemTotal >= 0 ? VERDE : VERMELHO }}>{brl(margemPorServico.margemTotal)}</span>
+                    </td>
+                    <td style={td('right')}>{margemPorServico.margemTotalPct != null ? pct(margemPorServico.margemTotalPct) : '—'}</td>
+                    <td style={td()}>—</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ---------- Custo de horas sem cliente (tela 114 · Z2 "custo não vinculado visível") ---------- */}
       {semCliente?.ok && (
