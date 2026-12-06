@@ -597,6 +597,14 @@ Registro: `erp_contexto_projeto` 2965e4a6. Tela: `/dashboard/conformidade-legal`
    "Cumprimento legal": divulgação (órgão, nº, data, link oficial) → análise (o que muda, verticais e módulos afetados, prazo) →
    tarefa (Code, data) → desenvolvimento (PRs) → revisão (MERGE AUTORIZADO, patch-id) → implantação (data em produção) →
    auditoria e reauditorias (provas) → situação. **Nada é apagado; só se acrescenta evento.**
+   **REGRA CONTÍNUA (todos os Codes):** ao abrir uma PR que atende uma norma, registre na hora o evento de trilha —
+   `SELECT fn_conformidade_evento_registrar(<id da norma>, 'desenvolvimento', '<o que a PR faz>', '<seu-identificador>', <nº da PR>);`
+   (e `'implantacao'` quando a PR publicar, se o gatilho de merge não cobrir). Sem o evento `desenvolvimento`+PR a norma fica
+   presa em "divulgada" e o gatilho de implantação nunca dispara — foi assim que 15 normas publicadas ficaram com a trilha
+   desligada (auditoria do Eng. Chefe, 06/12). O par **vigência** (quando a norma passa a valer) × **prazo_erp** (quando o ERP
+   precisa estar pronto para o cliente não errar) é obrigatório e distinto: nunca use a data de vigência como prazo_erp por
+   padrão — leia o texto da norma ("adaptar até", "obrigatoriedade", "prazo") e, na dúvida entre duas datas, mantenha as duas
+   (a faixa de leis críticas e o modo TV usam **prazo_erp**).
 5. **RADAR DIÁRIO:** a varredura diária grava TODO o histórico (inclusive "nada novo") e abre o item na trilha no mesmo dia.
 6. **VALE PARA TODAS AS VERTICAIS** (GE, Hub/construção, P&M, Indústria, Revenda, Oficina, EHS, saúde, agro, RH/folha).
 
