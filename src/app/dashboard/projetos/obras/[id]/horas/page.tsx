@@ -41,6 +41,9 @@ export default function LancarHorasPage({ params }: { params: Promise<{ id: stri
   const [ed, setEd] = useState<Apont | null>(null)
   const [ef, setEf] = useState({ data: hoje(), funcao_id: '', membro_id: '', descricao: '', horas: '', custo_hora: '' })
   const [salvandoEd, setSalvandoEd] = useState(false)
+  // RD-106: confirmação de exclusão sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<Apont | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!companyIds?.length) { setLoading(false); return }
@@ -90,10 +93,14 @@ export default function LancarHorasPage({ params }: { params: Promise<{ id: stri
     carregar()
   }
 
-  const excluir = async (a: Apont) => {
-    if (!window.confirm(`Excluir o lançamento de ${a.horas} h em ${a.data}? Ele sai do custo da obra.`)) return
+  const excluir = async () => {
+    const a = confirmar
+    if (!a) return
+    setExcluindo(true); setErro('')
     const { error } = await supabase.rpc('fn_obra_mao_obra_excluir', { p_id: a.id })
+    setExcluindo(false)
     if (error) { setErro(erroAmigavel(error)); return }
+    setConfirmar(null)
     carregar()
   }
 
@@ -178,7 +185,7 @@ export default function LancarHorasPage({ params }: { params: Promise<{ id: stri
                     <td style={{ padding: 8 }}>
                       <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
                         <button onClick={() => abrirEditar(a)} data-testid="horas-editar" style={{ color: ESP, background: 'none', border: 0, cursor: 'pointer' }}>Editar <AjudaCampo chave="projetos.horas_obra.editar" rota={ROTA} /></button>
-                        <button onClick={() => excluir(a)} data-testid="horas-excluir" style={{ color: VERM, background: 'none', border: 0, cursor: 'pointer' }}>Excluir <AjudaCampo chave="projetos.horas_obra.excluir" rota={ROTA} /></button>
+                        <button onClick={() => setConfirmar(a)} data-testid="horas-excluir" style={{ color: VERM, background: 'none', border: 0, cursor: 'pointer' }}>Excluir <AjudaCampo chave="projetos.horas_obra.excluir" rota={ROTA} /></button>
                       </span>
                     </td>
                   </tr>))}
@@ -213,6 +220,25 @@ export default function LancarHorasPage({ params }: { params: Promise<{ id: stri
               <button type="submit" disabled={salvandoEd} data-testid="horas-editar-salvar" style={{ padding: '9px 16px', background: ESP, color: '#fff', border: 0, borderRadius: 8, fontWeight: 600, cursor: salvandoEd ? 'wait' : 'pointer' }}>{salvandoEd ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
+        </div>)}
+
+      {confirmar && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir lançamento de horas" onClick={() => !excluindo && setConfirmar(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: 16 }}
+          data-testid="horas-excluir-modal">
+          <div onClick={e => e.stopPropagation()}
+            style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o lançamento de {confirmar.horas} h em {confirmar.data}?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              O custo de {brl(Number(confirmar.valor))} sai do Resultado desta obra. A exclusão fica registrada na trilha de auditoria.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmar(null)} disabled={excluindo} style={{ padding: '9px 16px', background: '#fff', color: ESP, border: `1px solid ${LINE}`, borderRadius: 8, cursor: 'pointer' }} data-testid="horas-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} disabled={excluindo} style={{ padding: '9px 16px', background: VERM, color: '#fff', border: 0, borderRadius: 8, fontWeight: 600, cursor: excluindo ? 'wait' : 'pointer' }} data-testid="horas-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir lançamento'}</button>
+            </div>
+          </div>
         </div>)}
     </div>
   )
