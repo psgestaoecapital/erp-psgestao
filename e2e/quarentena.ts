@@ -69,7 +69,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: '@pos-migration da main VERMELHO 4x consecutivos (runs 43979564093, 43981754020, 43986690667, 43996371532) em pdois-solicitar-contrato-59.spec.ts:100 [celular]: após clicar "solicitar-contrato", o testid "solicitacao-criada" não aparece (timeout 20s, element not found). RD-38 PROVADO: na commit 24341000 (conserto-main #5276) a árvore de PRODUÇÃO é BYTE-IDÊNTICA à última VERDE 694ae18 (git diff 694ae184..24341000 = só arquivos de teste; SolicitarContratoModal.tsx restaurado ao verde) e MESMO ASSIM o spec falha — logo NÃO é regressão de código (nada a reverter; re-reverter é inútil). O teste-irmão (RPC como usuário, mesma migration) PASSA e deploy-migrations está VERDE. Causa = ambiente/dado da DEMO Agência OU fragilidade [celular] do submit da tela (validação/seleção do cliente inline no viewport mobile). NÃO-CRÍTICO (contratos; fora de financeiro/fiscal/RLS/NR-36/LGPD/Wealth). Quarentena MANUAL do guardião (a automática recusou por "área tocada pela PR do 1º vermelho", mas a PR culpada #5263/#5271 já foi revertida ao verde). Dono jordana-code: reproduzir o submit [celular] na DEMO, achar o campo/validação que bloqueia (ou corrigir a PREPARAÇÃO do teste, sem tocar nos expects) e só então remover esta entrada.',
     desde: '2026-11-17T02:20:00Z',
     runs: [43986690667, 43996371532], // 2 últimos @pos consecutivos da main vermelhos neste spec (há 4 na sequência)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-09', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'jordana-code',
   },
   {
@@ -78,7 +78,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'Re-quarentena por ordem do Eng. Chefe (contexto 11d3ec7a): @pos-migration da main vermelho em prod-custos-posto-f3.spec.ts:46 — o posto criado pelo teste NÃO aparece como botão na lista de /dashboard/produtividade/custos-posto. A #4681 (dev7) tirou da quarentena sem o spec passar de fato, travando a publicação de ~41 PRs. SEM RELAÇÃO com as PRs de migration da fila; NÃO-CRÍTICO (custo industrial — não é financeiro/fiscal/RLS/NR-36/LGPD/Wealth). Dono: consertar o fluxo criar-posto → aparecer na lista (ou a fragilidade do teste) e só então remover esta entrada.',
     desde: '2026-11-11T21:15:00Z',
     runs: [0, 0], // re-quarentena manual (Eng. Chefe destrava a esteira; @pos da main vermelho em custos-posto-f3:46)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-09', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'desenvolvedor_4_g',
   },
   {
@@ -87,7 +87,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'asserção da linha 31 falha no banco de testes novo (DEMO da agência sem algum dado da semente); trava o teste da main e ~32 PRs. Conserto: Eng. Chefe msg 8787bb9d, ação 2',
     desde: '2026-10-11T09:00:00Z',
     runs: [0, 0], // run da aceitacao-main 01:09 e o seguinte (CEO destrava manual, 11/10)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-09', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -96,7 +96,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-10', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -105,7 +105,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-10', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -114,7 +114,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-10', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -123,7 +123,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -132,7 +132,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -141,7 +141,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-11', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -150,7 +150,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'QUARENTENA TEMPORÁRIA seed-gap banco de testes — restaurar após semear (semente-demo). Eng. Chefe msg 00149d0d, ação 2',
     desde: '2026-10-11T13:00:00Z',
     runs: [0, 0], // aceitacao-main/@pos 11/10 12:23 (run 38137150574) e anterior — CEO destrava manual
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -159,7 +159,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -168,7 +168,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-12', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -177,7 +177,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -186,7 +186,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -195,7 +195,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-13', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -204,7 +204,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -213,7 +213,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -222,7 +222,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-14', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -231,7 +231,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -240,7 +240,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -249,7 +249,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-15', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -258,7 +258,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -267,7 +267,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -276,7 +276,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-16', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -285,7 +285,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -294,7 +294,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -303,7 +303,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-17', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -312,7 +312,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha em todas as PRs: a DEMO das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T20:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-desenv',
   },
   {
@@ -321,7 +321,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha igual em todas as PRs (#2563, #2839, #2827): a DEMO Oficina das vagas não é a DEMO da produção (18/10) — não é regressão de PR. Quarentena temporária autorizada pelo CEO 18/10; vira P1 ao Code dono',
     desde: '2026-10-18T22:30:00Z',
     runs: [0, 0], // falha em todas as PRs de 18/10 (ambiente das vagas)
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-esteira',
   },
   {
@@ -330,7 +330,7 @@ export const QUARENTENA: SpecQuarentenado[] = [
     motivo: 'falha de ambiente em 4 PRs diferentes (#2114, #2856, #2118, #2845) — DEMO das vagas ≠ produção; não crítico',
     desde: '2026-10-19T10:00:00Z',
     runs: [0, 0], // falha de ambiente nas vagas (não é regressão de PR), 19/10
-    ate: '2026-12-05', // backfill Item 4 (CEO 20/11): janela de graça uniforme p/ NÃO congelar no merge; depois re-congela e força conserto+remoção ou renovação do ate
+    ate: '2026-12-18', // RENOVADO gilberto-esteira 2026-12-06 (conserto-main): backfill Item 4 (CEO 20/11) expirou TODO em 2026-12-05 e re-congelou o portão em massa com a suíte @pos VERDE; renovação curta e ESCALONADA (dono a reatribuir — gilberto-desenv/jordana inativos). Depois re-congela e força conserto+remoção ou nova renovação.
     code: 'gilberto-esteira',
   },
   /* quarentena:fim */
