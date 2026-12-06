@@ -11,12 +11,16 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { FileUp, LineChart, Plus, Wallet } from 'lucide-react'
+import { BookOpen, FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-react'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
-import { PainelUnidades } from './_fichario/PainelUnidades'
+import { PainelUnidades, type SituMapa } from './_fichario/PainelUnidades'
 import { FichaUnidade } from './_fichario/FichaUnidade'
 import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
 import { ImportarFichario } from './_fichario/ImportarFichario'
+import { LeitorContrato } from './_leitor/LeitorContrato'
+import { ManualLateral } from '@/components/manual/ManualLateral'
+import { FichaContrato, SeloObrigacoes } from './_leitor/FichaContrato'
+import { listarObrigacoes } from './_leitor/api'
 import { T, botao, brl as brlPainel, textoErro, type Painel, type Unidade } from './_fichario/comum'
 
 const ROTA = '/dashboard/gestao-empresarial/permutas'
@@ -50,6 +54,7 @@ export default function PermutasPage() {
 
   const [filtro, setFiltro] = useState<string>('todas') // 'todas' | companyId | 'consolidado'
   const [painel, setPainel] = useState<Painel | null>(null)
+  const [situMap, setSituMap] = useState<SituMapa>({}) // selo "Incompleta · faltam X" por permuta (fn_permuta_situacao_mapa)
   const [cons, setCons] = useState<{ permuta_a_receber: number; saldo: number; intragrupo: number } | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -62,7 +67,10 @@ export default function PermutasPage() {
   const [fichaId, setFichaId] = useState<string | null>(null)       // Permutas 2.0 (fatia 3b): ficha da unidade
   const [fichaVersao, setFichaVersao] = useState(0)
   const [fila, setFila] = useState(false)                             // Permutas 2.0 (fatia 3c): fila do financeiro
+  const [manual, setManual] = useState(false)                         // CEO 03/12: Manual de Permutas (painel lateral)
   const [importar, setImportar] = useState(false)                     // Permutas 2.0 (fatia 3d): importar fichário
+  const [leitor, setLeitor] = useState(false)                         // leitor de contrato com IA
+  const [obrig, setObrig] = useState<{ atrasadas: number; vencendo: number }>({ atrasadas: 0, vencendo: 0 }) // obrigações do contrato que pedem atenção
 
   // Permutas 2.0 (fatia 3a): uma leitura só — KPIs do grupo + cartão por unidade (fn_permuta_painel)
   const carregar = useCallback(async () => {
@@ -73,11 +81,16 @@ export default function PermutasPage() {
     const { data, error } = await supabase.rpc('fn_permuta_painel', { p_company_ids: alvo })
     if (error) { setErro(erroAmigavel(error)); setPainel(null) }
     else { const d = data as Painel; setPainel(d); if (!d?.ok) setErro(textoErro(d, 'Não consegui carregar as permutas.')) }
+    // selo de permuta Incompleta (dados faltando) — mapa leve, sem tocar no painel financeiro
+    const { data: dm } = await supabase.rpc('fn_permuta_situacao_mapa', { p_company_ids: alvo })
+    setSituMap((dm as SituMapa) ?? {})
     if (filtro === 'consolidado') {
       const { data: dc } = await supabase.rpc('fn_permuta_consolidado_grupo', { p_company_ids: ids })
       const c = dc as { ok: boolean; consolidado?: { permuta_a_receber: number; saldo: number }; intragrupo_eliminado?: { permutas: number } } | null
       setCons(c?.ok ? { permuta_a_receber: c.consolidado?.permuta_a_receber ?? 0, saldo: c.consolidado?.saldo ?? 0, intragrupo: c.intragrupo_eliminado?.permutas ?? 0 } : null)
     } else setCons(null)
+    const ob = await listarObrigacoes(alvo)
+    setObrig(Object.values(ob.porPermuta).reduce((a, x) => ({ atrasadas: a.atrasadas + x.atrasadas, vencendo: a.vencendo + x.vencendo }), { atrasadas: 0, vencendo: 0 }))
     setCarregando(false)
   }, [idsKey, filtro])
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -91,11 +104,16 @@ export default function PermutasPage() {
       titulo="Permutas"
       subtitulo="O fichário de cada unidade: contrato, pagamentos, saldo corrigido pelo índice e o que já foi ao financeiro."
       ajudaChave="hub.permutas.como"
-      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center' }}>
+      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center', gap: T.s2 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <button type="button" onClick={() => setManual(true)} style={botao('secundario')} title="Manual de Permutas: passo a passo de todas as telas" aria-label="Manual de Permutas: passo a passo de todas as telas" data-testid="permutas-manual"><BookOpen size={16} aria-hidden />Manual</button>
+          <AjudaCampo chave="ge.permutas.manual" rota={ROTA} />
+        </span>
         <button type="button" onClick={() => setCadastro(true)} style={botao('principal')} data-testid="permutas-incluir"><Plus size={16} aria-hidden />Incluir permuta</button>
         <AjudaCampo chave="hub.permutas.incluir" rota={ROTA} />
       </span>}
       acoesSecundarias={[
+        { rotulo: 'Ler contrato com IA', onClick: () => { setFichaId(null); setFila(false); setImportar(false); setLeitor(true) }, icone: <FileText size={16} aria-hidden /> },
         { rotulo: 'Aguardando o financeiro', onClick: () => { setFichaId(null); setFila(true) }, icone: <Wallet size={16} aria-hidden /> },
         { rotulo: 'Importar fichário', onClick: () => { setFichaId(null); setFila(false); setImportar(true) }, icone: <FileUp size={16} aria-hidden /> },
         { rotulo: 'Índices', onClick: () => setIndices(true), icone: <LineChart size={16} aria-hidden /> },
@@ -118,16 +136,20 @@ export default function PermutasPage() {
         </div>
       )}
 
+      {(obrig.atrasadas > 0 || obrig.vencendo > 0) && <div style={{ marginBottom: T.s4 }}><SeloObrigacoes s={obrig} /></div>}
+
       {importar ? (
         <ImportarFichario empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
           aoVoltar={() => setImportar(false)} aoImportou={() => void carregar()} />
       ) : fila ? (
         <FilaFinanceiro empresas={filtro === 'todas' || filtro === 'consolidado' ? empresasGrupo : empresasGrupo.filter(e => e.id === filtro)}
           aoVoltar={() => setFila(false)} aoAbrirUnidade={id => { setFila(false); setFichaId(id); window.scrollTo({ top: 0 }) }} aoMudou={() => void carregar()} />
-      ) : fichaId ? (
-        <FichaUnidade permutaId={fichaId} recarregar={fichaVersao} aoVoltar={() => setFichaId(null)} aoLancamentos={id => setExtratoId(id)} aoMudou={() => void carregar()} />
-      ) : <PainelUnidades
+      ) : fichaId ? (<>
+        <FichaContrato permutaId={fichaId} onMudou={mudou} />
+        <FichaUnidade permutaId={fichaId} recarregar={fichaVersao} aoVoltar={() => setFichaId(null)} aoLancamentos={id => setExtratoId(id)} aoMudou={() => void carregar()} aoAbrirIndices={() => setIndices(true)} />
+      </>) : <PainelUnidades
         painel={painel}
+        situMap={situMap}
         carregando={carregando}
         erro={erro}
         aoTentar={() => void carregar()}
@@ -136,14 +158,19 @@ export default function PermutasPage() {
         aoExcluir={u => setExcluir({ id: u.id, ativo_descr: u.unidade })}
         aoIncluir={() => setCadastro(true)}
         aoAbrirFila={() => setFila(true)}
+        aoAbrirIndices={() => setIndices(true)}
       />}
 
-      {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => setIndices(false)} />}
+      {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => { setIndices(false); mudou() }} />}
       {cadastro && <CadastroModal empresas={empresasGrupo} onClose={() => setCadastro(false)} onSalvo={() => { setCadastro(false); void carregar() }} />}
       {editarId && <CadastroModal permutaId={editarId} empresas={empresasGrupo} onClose={() => setEditarId(null)} onSalvo={() => { setEditarId(null); void carregar() }} />}
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
       {extratoId && <ExtratoModal id={extratoId} onClose={() => { setExtratoId(null); if (fichaId) setFichaVersao(v => v + 1) }} onMovimento={() => { setMovDe(extratoId); }} onMudou={mudou} />}
+      {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+        empresaTopo={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : ''}
+        onFechar={() => { setLeitor(false); void carregar() }} onCriou={() => void carregar()} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setFichaId(pid); window.scrollTo({ top: 0 }) }} />}
       {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
+      <ManualLateral slug="permutas" aberto={manual} aoFechar={() => setManual(false)} ajudaChave="ge.permutas.manual" />
     </PaginaPremium>
   )
 }

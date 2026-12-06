@@ -71,14 +71,36 @@ const MAPA: Record<string, Traducao> = {
     amigavel: 'Um item tem NCM inválido ou inexistente.',
     acao: 'Corrija o NCM no cadastro do produto antes de emitir.',
   },
+  // ── Reforma Tributária · totais de IBS/CBS não batem com a soma dos itens (NT 2026.005,
+  // produção SEFAZ 14/12/2026). A F2 do builder confere item→total exatamente para não cair aqui.
+  '1275': {
+    amigavel: 'O total de IBS da nota não confere com a soma do IBS dos itens.',
+    acao: 'A soma do IBS informado em cada item tem de ser igual ao total — reconfira os valores por item.',
+  },
+  '1276': {
+    amigavel: 'O total de CBS da nota não confere com a soma da CBS dos itens.',
+    acao: 'A soma da CBS informada em cada item tem de ser igual ao total — reconfira os valores por item.',
+  },
+  '1277': {
+    amigavel: 'O total de IBS do Simples Nacional não confere com a soma dos itens.',
+    acao: 'Reconfira o IBS do Simples (gTribSN) de cada item — a soma tem de bater com o total.',
+  },
+  '1284': {
+    amigavel: 'O total da CBS do Simples Nacional não confere com a soma dos itens.',
+    acao: 'Reconfira a CBS do Simples (gTribSN) de cada item — a soma tem de bater com o total.',
+  },
 }
 
-// Extrai um código de rejeição de 3 dígitos do texto cru da SEFAZ.
-// Formatos comuns: "Rejeicao: 539 - ...", "539 - Duplicidade...", "cStat 204".
+// Extrai um código de rejeição do texto cru da SEFAZ (cStat de 3 OU 4 dígitos — 4 dígitos cobre as
+// rejeições de IBS/CBS da Reforma, ex.: 1275/1276/1277/1284). Formatos comuns:
+// "Rejeicao: 539 - ...", "539 - Duplicidade...", "cStat 204", "1277 - Total do IBS SN...".
+// Quando o texto tem mais de um número, PREFERE um código conhecido (evita que um número de 4
+// dígitos que não é cStat — ano, valor — preempte um código real); senão, devolve o primeiro.
 export function extrairCodigoRejeicao(raw?: string | null): string | undefined {
   if (!raw) return undefined
-  const m = raw.match(/\b([1-9]\d{2})\b/)
-  return m?.[1]
+  const tokens = raw.match(/\b[1-9]\d{2,3}\b/g)
+  if (!tokens || tokens.length === 0) return undefined
+  return tokens.find((t) => t in MAPA) ?? tokens[0]
 }
 
 // Mensagem amigável a partir do texto cru da SEFAZ.
