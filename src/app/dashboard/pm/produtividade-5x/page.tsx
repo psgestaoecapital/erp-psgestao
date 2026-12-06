@@ -116,6 +116,8 @@ export default function Produtividade5xPage() {
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
+  // tela 134 parte 2: peças finais do período com IA × sem IA (null = ainda sem leitura).
+  const [iaResumo, setIaResumo] = useState<{ com_ia: number; sem_ia: number; total: number } | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   // Tendência das últimas 8 semanas (independe do preset — é sempre "as últimas 8 semanas").
@@ -134,7 +136,7 @@ export default function Produtividade5xPage() {
     const baseDesde = bDe.toISOString().slice(0, 10)
     const baseAte = bAte.toISOString().slice(0, 10)
     void (async () => {
-      const [pes, cus, base, eta] = await Promise.all([
+      const [pes, cus, base, eta, ia] = await Promise.all([
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
         // custo é gated no backend (fn__pode_ver_folha): sem permissão volta vazio ou erro — toleramos e escondemos a coluna.
         supabase.rpc('fn_pm_produtividade_pessoa_custo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
@@ -142,6 +144,8 @@ export default function Produtividade5xPage() {
         supabase.rpc('fn_pm_produtividade_pessoa', { p_company_id: empresa, p_desde: baseDesde, p_ate: baseAte }),
         // tempo por etapa do fluxo: permanência dos jobs em cada situação (pela mudança de situação), não pelo apontamento.
         supabase.rpc('fn_pm_tempo_etapa_pessoa', { p_company_id: empresa, p_de: `${desde}T00:00:00Z`, p_ate: `${ate}T23:59:59Z` }),
+        // tela 134 parte 2: peças finais do período, com IA × sem IA
+        supabase.rpc('fn_pm_pecas_ia_resumo', { p_company_id: empresa, p_desde: desde, p_ate: ate }),
       ])
       if (!vivo) return
       if (pes.error) {
@@ -162,6 +166,8 @@ export default function Produtividade5xPage() {
         ? (eta.data as { linhas: TempoEtapaLinha[] }).linhas
         : []) as TempoEtapaLinha[]
       setTempoEtapa(etapaLinhas)
+      const iaR = (!ia.error ? (ia.data as { com_ia?: number; sem_ia?: number; total?: number } | null) : null)
+      setIaResumo(iaR ? { com_ia: iaR.com_ia ?? 0, sem_ia: iaR.sem_ia ?? 0, total: iaR.total ?? 0 } : null)
       if (!base.error) {
         const bp = (base.data ?? []) as Pessoa[]
         const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
@@ -243,8 +249,18 @@ export default function Produtividade5xPage() {
       apoio: 'vs. 4 semanas anteriores · meta 5×',
       ajudaChave: 'pm.prod5x.linha_base',
     })
+    // tela 134 parte 2: peças finais do período com IA × sem IA
+    if (iaResumo && iaResumo.total > 0) {
+      const pctIa = (iaResumo.com_ia / iaResumo.total) * 100
+      base.push({
+        rotulo: 'Peças com IA',
+        valor: `${num(iaResumo.com_ia)} de ${num(iaResumo.total)}`,
+        apoio: `${num(pctIa, 0)}% com IA · ${num(iaResumo.sem_ia)} sem IA`,
+        ajudaChave: 'pm.prod5x.pecas_ia',
+      })
+    }
     return base
-  }, [linhas, podeVerCusto, baseAgg])
+  }, [linhas, podeVerCusto, baseAgg, iaResumo])
 
   // Agregação por FUNÇÃO (cargo) a partir da MESMA base — sem redigitar nem nova RPC.
   const linhasFuncao = useMemo<LinhaFuncao[]>(() => {
