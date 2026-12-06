@@ -70,6 +70,9 @@ export default function OrcamentoItensPage() {
   const [servRef, setServRef] = useState("");
   const [regime, setRegime] = useState("normal");
   const [sug, setSug] = useState<Sug | null>(null);
+  // RD-106: confirmações sempre no modal do padrão PS, nunca window.confirm do navegador.
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; descricao: string; confirmarLabel: string; acao: () => Promise<void> } | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
   useEffect(() => {
     setServRef(""); setSug(null);
     if (!orcId) { setContrato({ tabela_id: null, servicos: [] }); return; }
@@ -113,7 +116,6 @@ export default function OrcamentoItensPage() {
     setForm(null); await carregar(orcId); await revisarCustos(orcId);
   }
   async function excluir(it: Item) {
-    if (!window.confirm(`Excluir o item "${it.produto_nome}"?`)) return;
     const { data, error } = await supabase.rpc("fn_orcamento_item_excluir", { p_item_id: it.id });
     const r = data as { ok: boolean; erro?: string } | null;
     if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível excluir o item. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível excluir o item. Tente de novo.") }); return; }
@@ -130,7 +132,6 @@ export default function OrcamentoItensPage() {
   // Promover item manual (sem produto vinculado) a produto do catálogo: cria o produto e vincula.
   // Toda a regra (guarda de empresa, código único, só item manual com nome) vive em fn_orcamento_item_promover_produto.
   async function promover(it: Item) {
-    if (!window.confirm(`Cadastrar "${it.produto_nome}" no catálogo de produtos? Ele vira um produto com código próprio e passa a ser um item de catálogo deste orçamento.`)) return;
     const { data, error } = await supabase.rpc("fn_orcamento_item_promover_produto", { p_item_id: it.id });
     const r = data as { ok: boolean; erro?: string; codigo?: string } | null;
     if (error || !r?.ok) { setMsg({ tipo: "erro", texto: error ? erroAmigavel(error, "Não foi possível cadastrar o item no catálogo. Tente de novo.") : codigoAmigavel(r?.erro, "Não foi possível cadastrar o item no catálogo. Tente de novo.") }); return; }
@@ -226,9 +227,9 @@ export default function OrcamentoItensPage() {
                     onClick={() => setForm({ id: it.id, produto_nome: it.produto_nome, tipo_item: it.tipo_item, unidade: it.unidade, quantidade: String(it.quantidade),
                       preco_unitario: String(it.preco_unitario), desconto_percentual: String(it.desconto_percentual ?? 0), desconto_valor: String(it.desconto_valor ?? 0), observacoes: it.observacoes ?? "" })}>Editar <AjudaCampo chave="hub.orcamento_itens.acao_editar" rota={ROTA} /></button>
                   {!it.produto_id && (
-                    <button type="button" disabled={!lista.editavel} data-testid="item-promover" className="rounded-lg border border-[#3D2314] px-3 py-1 text-[14px] text-[#3D2314] disabled:opacity-40" onClick={() => void promover(it)}>Cadastrar no catálogo <AjudaCampo chave="hub.orcamento_itens.acao_promover" rota={ROTA} /></button>
+                    <button type="button" disabled={!lista.editavel} data-testid="item-promover" className="rounded-lg border border-[#3D2314] px-3 py-1 text-[14px] text-[#3D2314] disabled:opacity-40" onClick={() => setConfirmacao({ titulo: `Cadastrar "${it.produto_nome}" no catálogo?`, descricao: "Ele vira um produto com código próprio e passa a ser um item de catálogo deste orçamento.", confirmarLabel: "Cadastrar no catálogo", acao: () => promover(it) })}>Cadastrar no catálogo <AjudaCampo chave="hub.orcamento_itens.acao_promover" rota={ROTA} /></button>
                   )}
-                  <button type="button" disabled={!lista.editavel} data-testid="item-excluir" className="rounded-lg border border-[#E8E2D6] px-3 py-1 text-[14px] text-[#c0392b] disabled:opacity-40" onClick={() => void excluir(it)}>Excluir <AjudaCampo chave="hub.orcamento_itens.acao_excluir" rota={ROTA} /></button>
+                  <button type="button" disabled={!lista.editavel} data-testid="item-excluir" className="rounded-lg border border-[#E8E2D6] px-3 py-1 text-[14px] text-[#c0392b] disabled:opacity-40" onClick={() => setConfirmacao({ titulo: `Excluir o item "${it.produto_nome}"?`, descricao: "O item sai do orçamento e o total é recalculado. Dá para incluir de novo depois.", confirmarLabel: "Excluir item", acao: () => excluir(it) })}>Excluir <AjudaCampo chave="hub.orcamento_itens.acao_excluir" rota={ROTA} /></button>
                 </div>
               </li>
             ))}
@@ -281,6 +282,27 @@ export default function OrcamentoItensPage() {
             <button type="button" onClick={() => setForm(null)} className="rounded-lg border border-[#E8E2D6] px-4 py-2 text-[15px]">Cancelar</button>
           </div>
         </section>
+      )}
+
+      {confirmacao && (
+        <div role="dialog" aria-modal="true" data-testid="orc-confirmacao-modal"
+          onClick={() => { if (!confirmando) setConfirmacao(null); }}
+          className="fixed inset-0 z-[300] flex items-center justify-center p-4"
+          style={{ background: "rgba(61,35,20,0.45)" }}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[440px] rounded-2xl border border-[#E8E2D6] bg-white p-5"
+            style={{ boxShadow: "0 20px 60px rgba(61,35,20,0.28)" }}>
+            <div className="text-[17px] font-semibold text-[#2A1A10]">{confirmacao.titulo}</div>
+            <p className="mt-2 text-[14px] leading-relaxed text-[#7A6A5E]">{confirmacao.descricao}</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" disabled={confirmando} data-testid="orc-confirmacao-voltar"
+                onClick={() => setConfirmacao(null)}
+                className="rounded-lg border border-[#E8E2D6] px-4 py-2 text-[14px] text-[#7A6A5E] disabled:opacity-40">Voltar</button>
+              <button type="button" disabled={confirmando} data-testid="orc-confirmacao-confirmar"
+                onClick={async () => { setConfirmando(true); try { await confirmacao.acao(); } finally { setConfirmando(false); setConfirmacao(null); } }}
+                className="rounded-lg bg-[#3D2314] px-4 py-2 text-[14px] text-white disabled:opacity-40">{confirmando ? "Aguarde…" : confirmacao.confirmarLabel}</button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );
