@@ -258,7 +258,16 @@ export default function FiscalPage() {
         <Toggle l="Emite NF-e de entrada na compra de PF" v={!!f.nfe_entrada_pf} onC={(x) => set('nfe_entrada_pf', x)} />
         <Toggle l="veicProd obrigatório para usado" v={!!f.veicprod_obrigatorio_usado} onC={(x) => set('veicprod_obrigatorio_usado', x)} />
         <Sel l="Base de valor da troca" v={f.troca_valor_base as string} onC={(x) => set('troca_valor_base', x)} opts={[['','—'],['avaliado','Valor avaliado'],['dado','Valor dado']]} />
-        <Toggle l="RENAVE se aplica" v={!!f.renave_aplica} onC={(x) => set('renave_aplica', x)} />
+        <div style={{ gridColumn: '1 / -1', background: C.amberBg, border: `1px solid ${C.amber}`, borderRadius: 8, padding: '10px 12px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: C.amber, marginBottom: 3 }}>RENAVE — obrigatório por lei</div>
+          <div style={{ fontSize: 11.5, color: C.espM, lineHeight: 1.5 }}>
+            O RENAVE (Registro Nacional de Veículos em Estoque) é o único meio eletrônico para escriturar
+            a entrada e a saída de veículo, novo ou usado, na revenda. É obrigatório para toda a operação —
+            não é uma opção que a loja liga ou desliga. A entrada e a saída são registradas por veículo, e a
+            venda só é concluída com a saída do RENAVE lançada. Base legal: Resolução CONTRAN nº 1.026/2026
+            (DOU 01/07/2026) e cronograma da Circular SENATRAN nº 2/2026.
+          </div>
+        </div>
         <Campo l="Consignação — documentos exigidos" v={f.consignacao_documentos as string} onC={(x) => set('consignacao_documentos', x)} full />
       </Bloco>
 
