@@ -41,7 +41,9 @@ ok(!!arq, 'migration do "?" existe')
 const mig = arq ? readFileSync(`supabase/migrations/${arq}`, 'utf8') : ''
 ok(tela.includes("from '@/lib/hub/reprogramar'") && tela.includes('reprogramar(tarefas, deps)'), 'a tela usa a lib de reprogramação')
 ok(tela.includes('"projetos.cronograma.reprogramar"') && mig.includes("'projetos.cronograma.reprogramar'"), '"?" do quadro na tela e semeado na migration')
-ok(/aplicarReprogramacao[\s\S]*window\.confirm[\s\S]*rpc\('fn_obra_tarefa_salvar'/.test(tela), 'grava com confirmação e só pela função com guarda')
+// RD-106 (#7937): a confirmação é o modal do padrão PS (setConfirmacao), NUNCA window.confirm. A intenção do gate
+// permanece: só grava após confirmação e exclusivamente pela função com guarda fn_obra_tarefa_salvar.
+ok(/aplicarReprogramacao[\s\S]*setConfirmacao[\s\S]*rpc\('fn_obra_tarefa_salvar'/.test(tela), 'grava com confirmação e só pela função com guarda')
 ok(tela.indexOf('>Reprogramar pelas dependências') < tela.indexOf('>Tarefas no tempo (Gantt)'), 'quadro aparece antes do Gantt')
 ok(!/DELETE FROM|UPDATE public|DROP /i.test(mig), 'migration só aditiva')
 
