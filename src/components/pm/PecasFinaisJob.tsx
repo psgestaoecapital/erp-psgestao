@@ -29,6 +29,7 @@ type Peca = {
   arquivo_nome: string;
   aprovado_por: string;
   aprovado_em: string | null;
+  feita_com_ia: boolean;
 };
 type Resp = { ok?: boolean; pecas?: Peca[]; erro?: string };
 // resultado da conferência por imagem, por peça
@@ -61,6 +62,18 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega as peças quando o job abre
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // tela 134 (req 06426fda): marca/desmarca a peça como "feita com IA" (RPC guardada valida a empresa no banco).
+  const marcarIA = useCallback(async (peca: Peca) => {
+    const novo = !peca.feita_com_ia;
+    setPecas((ps) => (ps ?? []).map((p) => (p.id === peca.id ? { ...p, feita_com_ia: novo } : p))); // reflete na hora
+    const { data, error } = await supabase.rpc("fn_agency_peca_final_marcar_ia", { p_peca_id: peca.id, p_feita_com_ia: novo });
+    const r = data as { ok?: boolean } | null;
+    if (error || !r?.ok) {
+      setPecas((ps) => (ps ?? []).map((p) => (p.id === peca.id ? { ...p, feita_com_ia: !novo } : p))); // desfaz se o banco recusar
+      setErro(erroAmigavel(error, "Não foi possível salvar a marcação de IA desta peça. Tente de novo."));
+    }
+  }, []);
 
   const conferirImagem = useCallback(async (peca: Peca) => {
     if (!clienteId || !companyId || !peca.link_nuvem) return;
@@ -121,6 +134,23 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                 {p.descricao && <span className="text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{p.descricao}</span>}
                 <span className="text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]">
                   {p.aprovado_por ? `aprovou ${p.aprovado_por} · ` : ""}{dataBR(p.aprovado_em)}
+                </span>
+                {/* tela 134 (req 06426fda): marcar se a peça foi feita com IA */}
+                <span className="inline-flex items-center" data-ajuda="pm.pauta.peca_feita_ia">
+                  <button
+                    type="button"
+                    onClick={() => void marcarIA(p)}
+                    aria-pressed={p.feita_com_ia}
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
+                      p.feita_com_ia
+                        ? "border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_55%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_14%,transparent)] text-[#8A6A12]"
+                        : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]"
+                    }`}
+                    data-testid={`peca-final-ia-${p.id}`}
+                  >
+                    <Sparkles size={11} /> {p.feita_com_ia ? "Feita com IA" : "Sem IA"}
+                  </button>
+                  <AjudaCampo chave="pm.pauta.peca_feita_ia" />
                 </span>
                 <span className="ml-auto inline-flex items-center gap-2">
                   {podeConferir && ehImagem(p.link_nuvem) && (
