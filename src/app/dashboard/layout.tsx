@@ -6,6 +6,7 @@ import RecoveryGuard from '@/components/layout/RecoveryGuard'
 import ConsentGuard from '@/components/layout/ConsentGuard'
 import DashboardMain from '@/components/layout/DashboardMain'
 import RouteAccessGuard from '@/components/layout/RouteAccessGuard'
+import SyncEmpresaUrl from '@/components/layout/SyncEmpresaUrl'
 import { SelectedCompanyProvider } from '@/contexts/SelectedCompanyContext'
 import { AuthProvider } from '@/lib/AuthProvider'
 import AjudaWidget from '@/components/ajuda/AjudaWidget'
@@ -20,12 +21,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <SelectedCompanyProvider>
       {/* Tema por usuário (CEO 10/10): aplica a cor de destaque + claro/escuro da preferência do usuário */}
       <ThemeApplier />
+      {/* Deep-link ?company=<id> troca a empresa ativa para a empresa do link (CEO 25/11). */}
+      <Suspense fallback={null}><SyncEmpresaUrl /></Suspense>
       <Suspense fallback={null}><AreaRedirectGuard /></Suspense>
       <Suspense fallback={null}><RecoveryGuard /></Suspense>
       {/* GATE LGPD (P0): restaura a chamada que sumiu no #126. Redireciona pra ROTA /aceite
           quem está pendente na versão vigente — nunca modal no root (evita a causa do #126). */}
       <Suspense fallback={null}><ConsentGuard /></Suspense>
-      <div className="min-h-screen bg-[#FAF7F2]">
+      {/* RD-106 · PP1 causa2 (fundo único): o casco do dashboard lê o token --ps-fundo (branco por padrão)
+          em vez do bege cravado #FAF7F2, para a tela ser uma superfície só — sem borda/topo bege em volta
+          do cartão branco do PaginaPremium. Fallback #FFFFFF garante o fundo antes do ThemeApplier publicar. */}
+      <div className="min-h-screen" style={{ background: 'var(--ps-fundo, #FFFFFF)' }}>
         <Sidebar />
         <div className="md:ml-[220px] min-h-screen flex flex-col">
           <TopNav />

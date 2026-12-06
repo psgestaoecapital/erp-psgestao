@@ -123,6 +123,28 @@ export interface ServicoIbsCbs { rt_cst?: string | null; rt_classificacao_tribut
 
 const txt = (v: string | null | undefined) => { const t = String(v ?? '').trim(); return t || null }
 
+// Troian (RD-38, 30/11): a DPS Nacional recusou com "gIBSCBS/cClassTrib ... Expected is CST" — a classificação
+// tributária (cClassTrib) foi enviada SEM o CST. No gIBSCBS o CST vem ANTES da classificação e é obrigatório quando
+// a classificação existe. REGRA ÚNICA (vale para TODO caminho de emissão): a classificação NUNCA vai sem o CST.
+//  - CST cadastrado (serviço/empresa) → usa o par como está;
+//  - CST faltando e classificação '000001' (tributação integral) → deriva CST '000' — o MESMO par já autorizado por
+//    PS Gestão (48 notas) e Pdois (22 notas), mesmo regime (Simples Nacional, opção 3) e mesma classificação;
+//  - CST faltando e classificação DIFERENTE de '000001' → NÃO adivinha: devolve sem classificação (o grupo não vai
+//    pela metade; quem chama avisa o usuário para cadastrar o CST). Nunca envia classificação sem CST.
+// Classificação ausente não é tocada (o CST, se houver, segue como veio — comportamento anterior).
+export const CST_IBS_CBS_TRIB_INTEGRAL = '000'
+export const CLASSIF_IBS_CBS_TRIB_INTEGRAL = '000001'
+export function resolverCstClassifIbsCbs(
+  cst: string | null | undefined, classif: string | null | undefined,
+): { cst: string | null; classif: string | null } {
+  const c = txt(cst)
+  const k = txt(classif)
+  if (!k) return { cst: c, classif: null }                                   // sem classificação: nada a emparelhar
+  if (c) return { cst: c, classif: k }                                        // par completo (cadastrado)
+  if (k === CLASSIF_IBS_CBS_TRIB_INTEGRAL) return { cst: CST_IBS_CBS_TRIB_INTEGRAL, classif: k }  // deriva o par integral
+  return { cst: null, classif: null }                                         // não dá para derivar → classificação não vai
+}
+
 // #1944 (OK do CEO 07/10 16:55 · "IBS/CBS só quando cadastrado") — UMA regra, usada pela rota e pela prova do #286
 // (gabarito NF 418). O grupo IBS/CBS vai SOMENTE COMPLETO: CST e cClassTrib (do serviço; na falta, da Configuração
 // Fiscal da empresa) e cIndOp (só existe no cadastro do serviço). Faltou qualquer um → NENHUMA chave da Reforma vai

@@ -18,7 +18,7 @@ type Obter = { ok: boolean; erro?: string; linhas?: Linha[]; config?: Cfg[] };
 const CAMPO_KEYS = [
   "creditos_pct", "icms_pct", "pis_cofins_pct", "margem_material_pct",
   "custo_folha_hora", "tempo_m2_min", "imposto_mo_pct", "margem_mo_pct",
-  "comissao_pct", "meta_producao_m2", "custo_fixo_m2", "custo_fixo_mensal", "realizado_producao_m2",
+  "comissao_pct", "meta_producao_m2", "custo_fixo_m2", "custo_fixo_mensal", "despesas_financeiras_mensais", "realizado_producao_m2",
 ] as const;
 
 // RD-95: cada premissa tem o "?" (a = chave em erp_ajuda_campo)
@@ -43,7 +43,8 @@ const GRUPOS: { grupo: string; campos: { k: string; l: string; suf: string; a: s
   ] },
   { grupo: "Custo fixo", campos: [
     { k: "custo_fixo_m2", l: "Custo Fixo (R$/m²) — digitado", suf: "R$/m²", a: "projetos.precificacao.custo_fixo_m2" },
-    { k: "custo_fixo_mensal", l: "Custo Fixo Mensal (futuro rateio)", suf: "R$", a: "projetos.precificacao.custo_fixo_mensal" },
+    { k: "custo_fixo_mensal", l: "Custo fixo mensal — dividido pela meta de produção", suf: "R$", a: "projetos.precificacao.custo_fixo_mensal" },
+    { k: "despesas_financeiras_mensais", l: "Despesas financeiras mensais", suf: "R$", a: "projetos.precificacao.despesas_financeiras_mensais" },
     { k: "realizado_producao_m2", l: "Produção realizada", suf: "m²/mês", a: "projetos.precificacao.realizado_producao_m2" },
   ] },
 ];
@@ -95,13 +96,30 @@ export default function PrecificacaoConfigPanel({ companyId }: { companyId: stri
   const setCampo = (k: string, v: string) => setForm((p) => ({ ...p, [k]: v.replace(/[^\d.,-]/g, "") }));
   const numOrNull = (s: string): number | null => parseNumBR(s); // parseNumBR: aceita vírgula decimal e ponto de milhar (pt-BR)
 
-  // Custo fixo por m² EM USO: manual = digitado (custo_fixo_m2) · rateio = mensal ÷ produção (S0.2).
+  // Custo fixo por m² EM USO — mesma conta do motor (helper fn_precificacao_custo_fixo_calc no banco):
+  //   rateio = (mensal + financeiras) ÷ produção · manual+R$/m² = digitado · manual = (mensal + financeiras) ÷ meta
   const origem = (cfgAtual?.custo_fixo_origem as string) ?? "manual";
   const cfMensal = numOrNull(form.custo_fixo_mensal ?? "");
-  const producao = base === "realizado" ? numOrNull(form.realizado_producao_m2 ?? "") : numOrNull(form.meta_producao_m2 ?? "");
-  const cfRateio = cfMensal != null && producao ? cfMensal / producao : null;
+  const despFin = numOrNull(form.despesas_financeiras_mensais ?? "");
+  const numeradorCf = (cfMensal ?? 0) + (despFin ?? 0);
+  const meta = numOrNull(form.meta_producao_m2 ?? "");
+  const realizado = numOrNull(form.realizado_producao_m2 ?? "");
+  const divisorRateio = base === "realizado" ? realizado : meta;
   const cfManual = numOrNull(form.custo_fixo_m2 ?? "");
-  const custoEmUso = origem === "rateio" ? cfRateio : cfManual;
+  let metodoEmUso: "rateio" | "digitado" | "mensal_div_meta";
+  let divisorEmUso: number | null;
+  let custoEmUso: number | null;
+  if (origem === "rateio") {
+    metodoEmUso = "rateio"; divisorEmUso = divisorRateio;
+    custoEmUso = divisorRateio ? numeradorCf / divisorRateio : null;
+  } else if (cfManual != null) {
+    metodoEmUso = "digitado"; divisorEmUso = null; custoEmUso = cfManual;
+  } else {
+    metodoEmUso = "mensal_div_meta"; divisorEmUso = meta;
+    custoEmUso = meta ? numeradorCf / meta : null;
+  }
+  const fmtBRL = (n: number | null) => (n != null ? n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—");
+  const fmtNum = (n: number | null) => (n != null ? n.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "—");
 
   async function salvar() {
     setSalvando(true); setErro(null);
@@ -211,20 +229,18 @@ export default function PrecificacaoConfigPanel({ companyId }: { companyId: stri
         {/* Custo fixo por m² EM USO (manual = digitado acima · rateio = mensal ÷ produção) */}
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#3D2314]/60">Custo fixo por m² em uso</h3>
-          <div className="max-w-sm rounded-lg border border-dashed border-[#3D2314]/20 bg-[#FAF7F2] px-3 py-2">
+          <div className="max-w-md rounded-lg border border-dashed border-[#3D2314]/20 bg-[#FAF7F2] px-3 py-2">
             <span className="mb-0.5 flex items-center gap-2 text-[11px] uppercase tracking-wider text-[#3D2314]/55">
               Custo Fixo (R$/m²)
-              <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${origem === "rateio" ? "bg-emerald-100 text-emerald-700" : "bg-[#3D2314]/10 text-[#3D2314]/60"}`}>
-                {origem === "rateio" ? "rateio" : "manual"}
+              <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold ${metodoEmUso === "digitado" ? "bg-[#3D2314]/10 text-[#3D2314]/60" : "bg-emerald-100 text-emerald-700"}`}>
+                {metodoEmUso === "digitado" ? "R$/m² digitado" : metodoEmUso === "rateio" ? `mensal ÷ ${base === "realizado" ? "realizado" : "meta"}` : "mensal ÷ meta"}
               </span>
             </span>
-            <span className="font-mono text-sm text-[#3D2314]">
-              {custoEmUso != null ? custoEmUso.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}
-            </span>
-            <span className="mt-0.5 block text-[10px] text-[#3D2314]/45">
-              {origem === "rateio"
-                ? `= mensal ÷ produção (${base === "realizado" ? "realizado" : "meta"}).`
-                : "Digite o custo fixo por m² desta linha (acima). Quando o financeiro estiver integrado, passa a ser calculado pelo rateio."}
+            <span className="block font-mono text-base font-semibold text-[#3D2314]">{fmtBRL(custoEmUso)}</span>
+            <span className="mt-0.5 block text-[11px] text-[#3D2314]/55">
+              {metodoEmUso === "digitado"
+                ? "Valor digitado em Custo Fixo (R$/m²) acima."
+                : `R$ ${fmtNum(numeradorCf)} ÷ ${fmtNum(divisorEmUso)} m² = ${fmtBRL(custoEmUso)}/m²${despFin ? " (inclui despesas financeiras)" : ""}`}
             </span>
           </div>
         </div>
