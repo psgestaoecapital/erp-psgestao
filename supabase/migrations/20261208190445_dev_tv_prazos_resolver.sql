@@ -236,3 +236,8 @@ BEGIN
   ) INTO v_out;
   RETURN v_out;
 END $function$;
+
+-- Guarda de funções (check-fn-guards): SECURITY DEFINER sem acesso anônimo.
+-- Espelha o estado vivo (authenticated/service_role); idempotente, sem mudança de comportamento.
+REVOKE ALL ON FUNCTION public.fn_dev_tv_graficos() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_dev_tv_graficos() TO authenticated, service_role;
