@@ -39,7 +39,8 @@ ok(route.indexOf('textoInformacoesComplementares(nfeReq.observacoes, body.inform
 ok(/if \(!body\.apenasPrevia\) await registrarFalhaEmissaoNFe/.test(route), 'rota: prévia não registra tentativa de emissão')
 const card = readFileSync('src/components/comum/NFeCard.tsx', 'utf8')
 ok(/apenasPrevia: true/.test(card) && /payload\.informacoesComplementares = textoInfCpl/.test(card), 'card do pedido: carrega a prévia e envia o texto editado')
-ok((card.match(/\{secaoInfCpl\}/g) ?? []).length === 2 && (card.match(/disabled=\{emitindo \|\| excedeInfCpl\}/g) ?? []).length === 2, 'card do pedido: texto antes de Emitir/Reemitir e botão travado acima do limite')
+// o botão pode ter guardas extras (ex.: avulsoSemFiscal) além do limite; o essencial é que excedeInfCpl trava os 2 botões
+ok((card.match(/\{secaoInfCpl\}/g) ?? []).length === 2 && (card.match(/disabled=\{emitindo \|\| excedeInfCpl(\}| \|\|)/g) ?? []).length === 2, 'card do pedido: texto antes de Emitir/Reemitir e botão travado acima do limite')
 
 // Item 5: NF-e de peças da OS — Observações para o cliente da OS (nunca as internas), mesma prévia editável.
 // A leitura da OS ganhou km (#PR B); o ramo passou a entrar sempre (precisa ler km mesmo com observacoesOrigem do pedido)
