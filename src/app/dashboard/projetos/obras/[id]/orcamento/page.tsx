@@ -73,6 +73,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   // Itens individuais do orçamento (para editar/excluir). A árvore só devolve nós agregados por EAP.
   const [itens, setItens] = useState<ItemEap[]>([])
   const [excluindoId, setExcluindoId] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador)
+  const [confirmarExcluir, setConfirmarExcluir] = useState<ItemEap | null>(null)
   // Criar o orçamento da própria obra quando ela ainda não tem um (fluxo rápido deixa orcamento_id NULL).
   const [criandoOrc, setCriandoOrc] = useState(false)
   // Total cheio do orçamento e nº de itens vivos — para avisar quando a EAP é só uma fatia do orçamento.
@@ -307,17 +309,18 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
 
   // Exclui o item por fn_projetos_orcamento_item_eap_excluir (#5814): apaga o complemento EAP
   // (sai da árvore) e marca o item compartilhado como excluído (recalcula o total). Com confirmação.
-  const excluirItem = async (it: ItemEap) => {
-    if (!obra?.orcamento_id) return
-    const rot = `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'item'}`
-    if (!window.confirm(`Excluir "${rot}" do orçamento? Esta ação remove o item (com rastro) e recalcula o total.`)) return
+  const confirmarExclusaoItem = async () => {
+    const it = confirmarExcluir
+    if (!it || !obra?.orcamento_id || excluindoId) return
     setExcluindoId(it.item_id); setErro(null)
     const { data, error } = await supabase.rpc('fn_projetos_orcamento_item_eap_excluir', { p_item_id: it.item_id, p_orcamento_id: obra.orcamento_id })
     setExcluindoId(null)
     const res = data as { ok?: boolean } | null
     if (error || (res && res.ok === false)) { setErro(erroAmigavel(error, 'Não foi possível excluir o item.')); return }
+    setConfirmarExcluir(null)
     await carregar()
   }
+  const rotuloItem = (it: ItemEap) => `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'item'}`
 
   // Cria e vincula um orçamento vazio para a obra que ainda não tem um (fluxo rápido de obra deixa orcamento_id NULL).
   // Idempotente no banco (fn_projetos_orcamento_garantir): se já houver, devolve o mesmo. Recarrega já com "+ Item"/Importar.
@@ -956,7 +959,7 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button data-testid={`orc-item-editar-${it.item_id}`} onClick={() => abrirEdicao(it)} disabled={excluindo}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Editar</button>
-                        <button data-testid={`orc-item-excluir-${it.item_id}`} onClick={() => void excluirItem(it)} disabled={excluindo}
+                        <button data-testid={`orc-item-excluir-${it.item_id}`} onClick={() => setConfirmarExcluir(it)} disabled={excluindo}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${VERM}`, background: '#fff', color: VERM, fontSize: 12, fontWeight: 700, cursor: excluindo ? 'default' : 'pointer' }}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
                         <button data-testid={`orc-item-memorial-${it.item_id}`} onClick={() => (memOpen ? setMemAberto(null) : abrirMemorial(it))}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${temMem ? GOLD : LINE}`, background: temMem ? '#FBF3E0' : '#fff', color: temMem ? GOLD : ESP, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{temMem ? '✓ Memorial' : 'Memorial'}</button>
@@ -991,6 +994,36 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
           </div>
         )}
       </div>
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => { if (!excluindoId) setConfirmarExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="orc-item-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir &ldquo;{rotuloItem(confirmarExcluir)}&rdquo; do orçamento?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              O item sai da árvore da EAP e o <b style={{ color: ESP }}>total é recalculado</b>. A exclusão fica com rastro (quem e quando). <b style={{ color: ESP }}>Não dá para desfazer.</b>
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindoId}
+                style={{ padding: '9px 16px', minHeight: 40, borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 14, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer' }}
+                data-testid="orc-item-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusaoItem()} disabled={!!excluindoId}
+                style={{ padding: '9px 18px', minHeight: 40, borderRadius: 10, border: 'none', background: VERM, color: '#fff', fontSize: 14, fontWeight: 700, cursor: excluindoId ? 'default' : 'pointer' }}
+                data-testid="orc-item-excluir-confirmar">{excluindoId ? 'Excluindo…' : 'Excluir item'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
