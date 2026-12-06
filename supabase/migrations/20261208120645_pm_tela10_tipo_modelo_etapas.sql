@@ -57,6 +57,10 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'tipos', v);
 END $function$;
 
+-- Reafirma a guarda da função recriada (SECURITY DEFINER nunca aberta ao anon — check-fn-guards).
+REVOKE ALL ON FUNCTION public.fn_agency_job_tipo_listar(uuid, boolean) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_agency_job_tipo_listar(uuid, boolean) TO authenticated;
+
 -- 3) Gravação: aceita servico_id no payload (valida que o serviço é da própria empresa).
 --    A chave 'servico_id' é opcional: só mexe no vínculo quando ela vem no payload (null limpa o vínculo).
 CREATE OR REPLACE FUNCTION public.fn_agency_job_tipo_salvar(p_company_id uuid, p_payload jsonb)
@@ -130,6 +134,10 @@ BEGIN
                        'servico_nome', (SELECT s.nome FROM public.agency_servico s
                                          WHERE s.id = r.servico_id AND s.company_id = p_company_id)));
 END $function$;
+
+-- Reafirma a guarda da função recriada (SECURITY DEFINER nunca aberta ao anon — check-fn-guards).
+REVOKE ALL ON FUNCTION public.fn_agency_job_tipo_salvar(uuid, jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_agency_job_tipo_salvar(uuid, jsonb) TO authenticated;
 
 -- 4) Ajuda ("?") do novo campo "Modelo de etapas" (RD-95) — idempotente por chave.
 INSERT INTO public.erp_ajuda_campo
