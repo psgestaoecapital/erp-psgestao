@@ -19,6 +19,7 @@ import { parseNumBR } from '@/lib/num'
 import { curvaS, curvaRealizada, type AvancoHist, type PontoRealizado } from '@/lib/hub/curvaS'
 import { fisicoFinanceiro } from '@/lib/hub/fisicoFinanceiro'
 import { curvaFisicoFinanceiroMensal } from '@/lib/hub/curvaFisicoFinanceiroMensal'
+import { linhaBalanco, type StatusLB } from '@/lib/hub/linhaBalanco'
 import { caminhoCritico } from '@/lib/hub/caminhoCritico'
 import { lookahead, type Situacao } from '@/lib/hub/lookahead'
 import { histogramaObra, type ApontamentoHist, type RdoHist } from '@/lib/hub/histogramaObra'
@@ -48,6 +49,14 @@ const mesLabel = (m: string) => {
   const [a, mm] = m.split('-')
   return new Date(Number(a), Number(mm) - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace('.', '')
 }
+// "2026-10" → "out/26" (coluna estreita da linha de balanço)
+const mesCurto = (m: string) => {
+  const [a, mm] = m.split('-')
+  const mes = new Date(Number(a), Number(mm) - 1, 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
+  return `${mes}/${a.slice(2)}`
+}
+// Cores da linha de balanço por situação do serviço — reaproveita a paleta da tela (sem hex novo).
+const COR_BALANCO: Record<StatusLB, string> = { nao_iniciada: LINE, em_andamento: GOLD, concluida: VERDE }
 
 export default function CronogramaObraPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -152,6 +161,8 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   // §317 (blueprint essencial 433de1c1): curva física-financeira MENSAL — custo previsto de cada tarefa
   // distribuído por dia no seu período e somado por mês; alimenta o fluxo de caixa previsto (tela 318).
   const curvaMensal = useMemo(() => curvaFisicoFinanceiroMensal(tarefas), [tarefas])
+  // §317 (blueprint essencial 4ad088a0): linha de balanço — serviços × meses, barra colorida no período.
+  const balanco = useMemo(() => linhaBalanco(tarefas), [tarefas])
   const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const cpm = useMemo(() => caminhoCritico(tarefas, deps), [tarefas, deps])
   const reprog = useMemo(() => reprogramar(tarefas, deps), [tarefas, deps])
@@ -593,6 +604,60 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                         </tr>
                       </tbody>
                     </table>
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial 4ad088a0): Linha de balanço — serviços × meses, barra colorida no período. */}
+                {balanco.linhas.length > 0 && (
+                  <div data-testid="cronograma-linha-balanco" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Linha de balanço <AjudaCampo chave="projetos.cronograma.linha_balanco" rota={ROTA_AJUDA} /></div>
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: MUT }}>
+                        {([['nao_iniciada', 'Não iniciado'], ['em_andamento', 'Em andamento'], ['concluida', 'Concluído']] as [StatusLB, string][]).map(([s, rot]) => (
+                          <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span aria-hidden style={{ width: 14, height: 10, borderRadius: 3, background: COR_BALANCO[s], border: s === 'nao_iniciada' ? `1px solid ${MUT}` : 'none' }} />
+                            {rot}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <div style={{ minWidth: 'max-content' }}>
+                        {/* cabeçalho: rótulo do serviço + um mês por coluna */}
+                        <div style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'end', gap: 2, marginBottom: 4 }}>
+                          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>Serviço</div>
+                          {balanco.meses.map((m) => (
+                            <div key={m} title={mesLabel(m)} style={{ fontSize: 9.5, color: MUT, textAlign: 'center', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{mesCurto(m)}</div>
+                          ))}
+                        </div>
+                        {balanco.linhas.map((l) => (
+                          <div key={l.id} data-testid="cronograma-balanco-linha" style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'center', gap: 2, padding: '3px 0', borderTop: `0.5px solid ${LINE}` }}>
+                            <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ fontSize: 12, color: ESP, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${l.nome} · ${l.pct}%`}>{l.nome}</span>
+                              {cpm.criticas.has(l.id) && <span style={{ flex: '0 0 auto', fontSize: 8.5, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crít.</span>}
+                            </div>
+                            {l.meses.map((dentro, i) => (
+                              <div key={i} style={{ height: 14, display: 'flex' }}>
+                                {dentro && (
+                                  <span
+                                    aria-hidden
+                                    style={{
+                                      flex: 1,
+                                      background: COR_BALANCO[l.status],
+                                      border: l.status === 'nao_iniciada' ? `1px solid ${MUT}` : 'none',
+                                      borderTopLeftRadius: i === l.de ? 4 : 0,
+                                      borderBottomLeftRadius: i === l.de ? 4 : 0,
+                                      borderTopRightRadius: i === l.ate ? 4 : 0,
+                                      borderBottomRightRadius: i === l.ate ? 4 : 0,
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
 
