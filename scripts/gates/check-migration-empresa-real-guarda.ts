@@ -36,15 +36,37 @@ const CATALOGO_DEMO = new Set([
   'dede0005-0000-4000-a000-000000001203',
 ])
 
+// Namespace de empresa DEMO (b0700000-…): só estas entram como company_id numa guarda DEMO.
+const DEMO_COMPANY = /^b0700000-/
+
 export function faltaGuarda(sql: string): string[] {
   const semComentario = sql.replace(/--[^\n]*/g, '')
   if (!/\b(INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b/i.test(semComentario)) return []
+
+  // Variáveis declaradas como empresa DEMO (b0700000-…): servem de âncora para a guarda DEMO abaixo.
+  const demoVars: string[] = []
+  for (const m of semComentario.matchAll(/\b(v_\w+)\s+constant\s+uuid\s*:=\s*'([0-9a-f-]{36})'/gi)) {
+    if (DEMO_COMPANY.test(m[2])) demoVars.push(m[1])
+  }
+
   const falta: string[] = []
   for (const m of semComentario.matchAll(/\b(v_\w+)\s+constant\s+uuid\s*:=\s*'([0-9a-f-]{36})'/gi)) {
     const [, v, id] = m
     if (DEMO.test(id) || SISTEMA.has(id.toLowerCase()) || CATALOGO_DEMO.has(id.toLowerCase())) continue
+    // Guarda clássica: FROM companies WHERE id = v_x (empresa real que pula quando não existe).
     const guarda = new RegExp(`FROM\\s+(public\\.)?companies\\s+WHERE\\s+id\\s*=\\s*${v}\\b`, 'i')
-    if (!guarda.test(semComentario)) falta.push(`${v} = ${id}`)
+    if (guarda.test(semComentario)) continue
+    // Guarda DEMO: o uuid é um id (de catálogo/serviço/linha) preso a uma empresa DEMO — a existência
+    // dele é conferida com `id = v_x … company_id = v_demo` (ou a ordem inversa), onde v_demo é uma
+    // empresa DEMO (b0700000-…). Como a escrita só ocorre amarrada à empresa DEMO, não há dado de
+    // empresa real nem risco de FK quebrada no `db push` das vagas de teste (a empresa DEMO existe em todas).
+    const guardaDemo = demoVars.some((d) => {
+      const direta = new RegExp(`\\bid\\s*=\\s*${v}\\b[\\s\\S]{0,120}\\bcompany_id\\s*=\\s*${d}\\b`, 'i')
+      const inversa = new RegExp(`\\bcompany_id\\s*=\\s*${d}\\b[\\s\\S]{0,120}\\bid\\s*=\\s*${v}\\b`, 'i')
+      return direta.test(semComentario) || inversa.test(semComentario)
+    })
+    if (guardaDemo) continue
+    falta.push(`${v} = ${id}`)
   }
   return falta
 }
@@ -60,6 +82,10 @@ ok(faltaGuarda(com).length === 0, 'com a guarda "FROM companies WHERE id = v_fc"
 ok(faltaGuarda(sem.replace('b202b50f-37cb-462e-accf-126869de49f0', 'b0700000-0000-4000-a000-000000000006')).length === 0, 'empresa DEMO não exige guarda')
 ok(faltaGuarda("DO $m$ DECLARE v_fc constant uuid := 'b202b50f-37cb-462e-accf-126869de49f0'; BEGIN PERFORM 1; END $m$;").length === 0, 'sem escrita não exige guarda')
 ok(faltaGuarda("DO $m$ DECLARE v_robo constant uuid := '74cf7dfa-4af5-4ef5-bd58-6a2166ea4cfa'; BEGIN INSERT INTO compliance_responsaveis (company_id, user_id) VALUES (v_x, v_robo); END $m$;").length === 0, 'UUID de usuário de sistema (robô) não exige guarda de empresa')
+// Guarda DEMO: id (serviço/catálogo) preso a uma empresa DEMO (b0700000-…), existência conferida por id = v_x … company_id = v_demo.
+ok(faltaGuarda("DO $m$ DECLARE v_company constant uuid := 'b0700000-0000-4000-a000-000000000002'; v_servico constant uuid := '55af32b9-7b65-4ff6-ab2f-410d348a8d98'; BEGIN IF NOT EXISTS (SELECT 1 FROM agency_servico s WHERE s.id = v_servico AND s.company_id = v_company) THEN RETURN; END IF; INSERT INTO agency_jobs (company_id, servico_id) VALUES (v_company, v_servico); END $m$;").length === 0, 'id de serviço preso a empresa DEMO (id = v_x … company_id = v_demo) não exige guarda de companies')
+// Mas empresa real continua reprovando mesmo com uma empresa DEMO declarada ao lado.
+ok(faltaGuarda("DO $m$ DECLARE v_company constant uuid := 'b0700000-0000-4000-a000-000000000002'; v_fc constant uuid := 'b202b50f-37cb-462e-accf-126869de49f0'; BEGIN INSERT INTO org_unidade (company_id) VALUES (v_fc); END $m$;").length === 1, 'empresa real sem guarda ainda reprova mesmo com empresa DEMO declarada ao lado')
 
 // ── migrations ──
 const arquivos = readdirSync(DIR).filter((f) => f.endsWith('.sql') && f.slice(0, 14) >= DESDE).sort()
