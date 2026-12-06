@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, PlayCircle, RotateCcw, Clock, ListChecks } from "lucide-react";
+import { CheckCircle2, PlayCircle, RotateCcw, Clock, ListChecks, Workflow } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
@@ -25,6 +25,8 @@ type Etapa = {
   concluida_em: string | null;
 };
 type Resp = { ok?: boolean; etapas?: Etapa[]; erro?: string; mensagem?: string };
+// Modelo de processo reutilizável = serviço que tem etapas-modelo (req 3fb74697, fatia 3b).
+type Modelo = { id: string; nome: string; qtd_etapas: number };
 
 const cartao = "rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-gradient-to-b from-white to-[#FAF7F2] p-3";
 const btn =
@@ -55,6 +57,9 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
   const [etapas, setEtapas] = useState<Etapa[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [modeloSel, setModeloSel] = useState("");
+  const [aplicando, setAplicando] = useState(false);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("fn_agency_job_etapas_listar", { p_company_id: empresa, p_job_id: jobId });
@@ -71,6 +76,31 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega as etapas quando o job abre
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // Modelos de processo disponíveis (serviços com etapas-modelo) — para aplicar a um job sem etapas.
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const { data } = await supabase.rpc("fn_agency_processo_modelos_listar", { p_company_id: empresa });
+      const r = data as { ok?: boolean; modelos?: Modelo[] } | null;
+      if (vivo && r?.ok) setModelos(r.modelos ?? []);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
+
+  async function aplicarModelo() {
+    if (!modeloSel) return;
+    setAplicando(true);
+    const { data, error } = await supabase.rpc("fn_agency_job_etapas_aplicar_modelo", {
+      p_company_id: empresa, p_job_id: jobId, p_servico_id: modeloSel,
+    });
+    setAplicando(false);
+    const r = data as { ok?: boolean; mensagem?: string; erro?: string } | null;
+    if (error || !r?.ok) { setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível aplicar o modelo de processo.")); return; }
+    setErro(null);
+    setModeloSel("");
+    void carregar();
+  }
 
   async function mudar(etapaId: string, situacao: Etapa["situacao"]) {
     setOcupado(etapaId);
@@ -96,13 +126,44 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
       {erro && <p className="mb-2 text-[12px] text-[#791F1F]">{erro}</p>}
 
       {etapas.length === 0 ? (
-        <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_65%,transparent)]">
-          Este serviço ainda não tem etapas-modelo. Defina as etapas do serviço no{" "}
-          <Link href="/dashboard/pm/servicos" className="font-medium text-[#8A6A12] underline-offset-2 hover:underline">
-            Catálogo de Serviços
-          </Link>{" "}
-          — depois todo job desse serviço nasce com elas e mede o tempo sozinho.
-        </p>
+        <div className="flex flex-col gap-2">
+          <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_65%,transparent)]">
+            Este job ainda não tem etapas. Você pode aplicar um modelo de processo (as etapas de um serviço já
+            cadastrado) ou definir as etapas do serviço no{" "}
+            <Link href="/dashboard/pm/servicos" className="font-medium text-[#8A6A12] underline-offset-2 hover:underline">
+              Catálogo de Serviços
+            </Link>{" "}
+            — depois todo job desse serviço nasce com elas e mede o tempo sozinho.
+          </p>
+          {modelos.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="job-etapas-aplicar-modelo">
+              <label className="inline-flex items-center gap-1 text-[12px] text-[color:var(--ps-estrutura,#3D2314)]">
+                <Workflow size={14} /> Aplicar modelo de processo
+                <AjudaCampo chave="pm.pauta.job_etapas_modelo" />
+                <select
+                  className={`${btn} ml-1`}
+                  value={modeloSel}
+                  onChange={(ev) => setModeloSel(ev.target.value)}
+                  aria-label="Modelo de processo"
+                >
+                  <option value="">Escolha um modelo…</option>
+                  {modelos.map((m) => (
+                    <option key={m.id} value={m.id}>{m.nome} ({m.qtd_etapas} {m.qtd_etapas === 1 ? "etapa" : "etapas"})</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={btn}
+                disabled={!modeloSel || aplicando}
+                onClick={() => void aplicarModelo()}
+                data-testid="job-etapas-aplicar-btn"
+              >
+                <CheckCircle2 size={13} /> Aplicar
+              </button>
+              <AjudaCampo chave="pm.pauta.job_etapas_aplicar" />
+            </div>
+          )}
+        </div>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {etapas.map((e) => {
