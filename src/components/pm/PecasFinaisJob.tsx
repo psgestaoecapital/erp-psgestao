@@ -143,7 +143,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                     aria-pressed={p.feita_com_ia}
                     className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
                       p.feita_com_ia
-                        ? "border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_55%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_14%,transparent)] text-[#8A6A12]"
+                        ? "border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_55%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_14%,transparent)] text-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_90%,#000)]"
                         : "border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]"
                     }`}
                     data-testid={`peca-final-ia-${p.id}`}
@@ -159,7 +159,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                         type="button"
                         onClick={() => void conferirImagem(p)}
                         disabled={c?.carregando}
-                        className="inline-flex items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] px-1.5 py-0.5 text-[11.5px] font-medium text-[#8A6A12] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_40%,transparent)] px-1.5 py-0.5 text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_90%,#000)] disabled:opacity-50"
                         data-testid={`peca-final-conferir-${p.id}`}
                       >
                         <Sparkles size={12} /> {c?.carregando ? "Conferindo…" : "Conferir imagem"}
@@ -172,7 +172,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                       href={p.link_nuvem}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[#8A6A12] underline-offset-2 hover:underline"
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_90%,#000)] underline-offset-2 hover:underline"
                       data-testid={`peca-final-link-${p.id}`}
                     >
                       <ExternalLink size={12} /> {p.arquivo_nome || "Abrir peça"}
