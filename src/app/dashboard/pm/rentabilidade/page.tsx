@@ -331,6 +331,26 @@ export default function RentabilidadePage() {
     return { receita, margem, margemMediaPct, abaixoMeta }
   }, [clientes])
 
+  // Z2 · requisito 8693f086 ("margem por entrega somada por SERVIÇO"): resumo da receita por serviço no mês.
+  // Agrega as linhas da Receita por entrega pelo nome do serviço — soma a receita e as entregas de TODOS os contratos —
+  // e calcula a receita por entrega média do serviço (receita ÷ entregas; "—" sem entrega medida — RD-38, nunca zero falso).
+  // É o lado receita da margem por serviço (o custo por serviço virá com a medição de horas por serviço, próximo slice).
+  const porServico = useMemo(() => {
+    const linhas = rDados?.linhas ?? []
+    const m = new Map<string, { servico: string; receita: number; entregas: number; contratos: Set<string> }>()
+    for (const l of linhas) {
+      const chave = l.servico || '—'
+      const cur = m.get(chave) ?? { servico: chave, receita: 0, entregas: 0, contratos: new Set<string>() }
+      cur.receita += Number(l.receita_item ?? 0)
+      cur.entregas += Number(l.entregas ?? 0)
+      cur.contratos.add(l.contrato_id)
+      m.set(chave, cur)
+    }
+    return Array.from(m.values())
+      .map((s) => ({ servico: s.servico, receita: s.receita, entregas: s.entregas, contratos: s.contratos.size }))
+      .sort((a, b) => b.receita - a.receita)
+  }, [rDados])
+
   const ordenados = useMemo(() => {
     const arr = [...clientes]
     arr.sort((a, b) => {
@@ -605,6 +625,54 @@ export default function RentabilidadePage() {
                     </tr>
                   </tfoot>
                 </table>
+              </div>
+            )}
+
+            {/* Por serviço (Z2 · 8693f086): a mesma receita somada por serviço, com a receita por entrega média. */}
+            {porServico.length > 0 && (
+              <div style={{ marginTop: 'var(--ps-space-5)' }}>
+                <h3 style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)', margin: '0 0 4px' }}>Por serviço</h3>
+                <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '0 0 var(--ps-space-3)' }}>
+                  A mesma receita acima somada por serviço (todos os contratos recorrentes do mês), com a receita por entrega
+                  média de cada serviço. Mostra onde o fee se concentra, por tipo de trabalho.
+                </p>
+                <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
+                    <thead>
+                      <tr style={{ background: 'var(--ps-fundo)' }}>
+                        <th style={th()}>Serviço <AjudaCampo chave="pm.receita_entrega.servico" rota={ROTA} /></th>
+                        <th style={th('right')}>Receita do serviço <AjudaCampo chave="pm.receita_entrega.receita_item" rota={ROTA} alinhar="fim" /></th>
+                        <th style={th('right')}>Entregas <AjudaCampo chave="pm.receita_entrega.entregas" rota={ROTA} alinhar="fim" /></th>
+                        <th style={th('right')}>Receita por entrega <AjudaCampo chave="pm.receita_entrega.receita_por_entrega" rota={ROTA} alinhar="fim" /></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {porServico.map((s, i) => (
+                        <tr key={`${s.servico}-${i}`} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                          <td style={td()}>
+                            {s.servico}
+                            {s.contratos > 1 && <span style={{ color: TEXTM }}> · {num(s.contratos)} contratos</span>}
+                          </td>
+                          <td style={td('right')}>{brl(s.receita)}</td>
+                          <td style={td('right')}>{num(s.entregas)}</td>
+                          <td style={td('right')}>
+                            {s.entregas > 0
+                              ? brl(s.receita / s.entregas)
+                              : <span style={{ color: TEXTM }} title="Sem entrega medida no mês (dados insuficientes)">—</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                        <td style={td()}>Total ({porServico.length} serviço(s))</td>
+                        <td style={td('right')}>{brl(rDados.receita_total)}</td>
+                        <td style={td('right')}>{num(rDados.n_entregas)}</td>
+                        <td style={td('right')}>—</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
               </div>
             )}
           </>
