@@ -64,6 +64,22 @@ const ETAPA_ROTULO: Record<string, string> = {
 }
 const rotuloEtapa = (s: string) => ETAPA_ROTULO[s] ?? (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : 'Sem situação')
 
+// tela 134 · req 06426fda: ganho de IA POR ETAPA do fluxo do job. Cada peça final é creditada à etapa cujo
+// tempo cronometrado contém o momento em que a peça saiu; a duração da etapa é dividida entre as peças dela,
+// dando as horas/peça de cada lado (com IA × sem IA). O backend (fn_pm_pecas_ia_resumo.por_etapa) faz a conta;
+// a tela só compara os dois lados e mostra o ganho SÓ onde os dois têm base (RD-38/RD-107 — nada inventado).
+type EtapaIA = {
+  etapa: string
+  com_ia: number
+  sem_ia: number
+  nao_marcada: number
+  marcadas: number
+  horas_com: number
+  horas_sem: number
+  horas_peca_com: number | null
+  horas_peca_sem: number | null
+}
+
 // Tendência: índice de produtividade (entregas/hora) da equipe, semana a semana, nas últimas 8 semanas
 // (segunda a domingo). Mesma RPC (fn_pm_produtividade_pessoa) numa janela por semana — só leitura, só o agregado.
 type Semana = { ini: string; rot: string; horas: number; entregas: number; eph: number | null }
@@ -118,6 +134,8 @@ export default function Produtividade5xPage() {
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
   // tela 134 parte 2: peças finais do período com IA × sem IA × não marcada (null = ainda sem leitura).
   const [iaResumo, setIaResumo] = useState<{ com_ia: number; sem_ia: number; nao_marcada: number; total: number } | null>(null)
+  // tela 134 · 06426fda: ganho de IA por etapa (mesma RPC, campo por_etapa — sem chamada extra).
+  const [etapasIa, setEtapasIa] = useState<EtapaIA[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   // Tendência das últimas 8 semanas (independe do preset — é sempre "as últimas 8 semanas").
@@ -166,8 +184,9 @@ export default function Produtividade5xPage() {
         ? (eta.data as { linhas: TempoEtapaLinha[] }).linhas
         : []) as TempoEtapaLinha[]
       setTempoEtapa(etapaLinhas)
-      const iaR = (!ia.error ? (ia.data as { com_ia?: number; sem_ia?: number; nao_marcada?: number; total?: number } | null) : null)
+      const iaR = (!ia.error ? (ia.data as { com_ia?: number; sem_ia?: number; nao_marcada?: number; total?: number; por_etapa?: EtapaIA[] } | null) : null)
       setIaResumo(iaR ? { com_ia: iaR.com_ia ?? 0, sem_ia: iaR.sem_ia ?? 0, nao_marcada: iaR.nao_marcada ?? 0, total: iaR.total ?? 0 } : null)
+      setEtapasIa(Array.isArray(iaR?.por_etapa) ? (iaR!.por_etapa as EtapaIA[]) : [])
       if (!base.error) {
         const bp = (base.data ?? []) as Pessoa[]
         const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
@@ -362,6 +381,72 @@ export default function Produtividade5xPage() {
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: 0 }}>
           Cada pessoa vê só os próprios números; o gestor vê todos. O custo da hora aparece apenas para quem tem permissão de ver a folha.
         </p>
+
+        {/* tela 134 · req 06426fda — Ganho de IA por etapa: peças com IA × sem IA e horas/peça de cada lado, por
+            etapa do fluxo do job. O ganho (quantas vezes a IA reduz as horas/peça) aparece SÓ onde os dois lados têm
+            base de horas cronometradas (RD-38/RD-107 — nada inventado). Só leitura, do campo por_etapa da mesma RPC. */}
+        {etapasIa.length > 0 && (
+          <section aria-label="Ganho de IA por etapa"
+            style={{ border: `1px solid ${BORDA}`, borderRadius: 14, background: SUPERF, padding: 'var(--ps-space-3, 12px)', display: 'grid', gap: 'var(--ps-space-3, 12px)' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 'var(--ps-fs-md, 16px)', color: TEXTO, fontWeight: 700 }}>Ganho de IA por etapa</h2>
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+                Em cada etapa do fluxo do job: quantas peças com IA, quantas sem IA e as horas por peça de cada lado. O
+                ganho (quantas vezes a IA reduz as horas por peça) aparece só onde os dois lados têm base de horas.
+              </p>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTO }}>
+                <thead>
+                  <tr>
+                    {([
+                      { rot: 'Etapa' },
+                      { rot: 'Com IA', chave: 'pm.prod5x.etapa_ia_com', testid: 'etapaia-pm.prod5x.etapa_ia_com' },
+                      { rot: 'Sem IA', chave: 'pm.prod5x.etapa_ia_sem', testid: 'etapaia-pm.prod5x.etapa_ia_sem' },
+                      { rot: 'h/peça com IA', chave: 'pm.prod5x.etapa_ia_hpeca', testid: 'etapaia-com-pm.prod5x.etapa_ia_hpeca' },
+                      { rot: 'h/peça sem IA', chave: 'pm.prod5x.etapa_ia_hpeca', testid: 'etapaia-sem-pm.prod5x.etapa_ia_hpeca' },
+                      { rot: 'Ganho', chave: 'pm.prod5x.etapa_ia_ganho', testid: 'etapaia-pm.prod5x.etapa_ia_ganho' },
+                    ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
+                      <th key={c.testid ?? c.rot} style={{
+                        textAlign: i === 0 ? 'left' : 'right', padding: '10px 12px', color: TEXTM, fontWeight: 600,
+                        fontSize: 'var(--ps-fs-xs, 12px)', borderBottom: `1px solid ${BORDA}`, whiteSpace: 'nowrap',
+                      }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, justifyContent: i === 0 ? 'flex-start' : 'flex-end' }}>
+                          {c.rot}
+                          {c.chave ? <AjudaCampo chave={c.chave} rota={ROTA} testid={c.testid} /> : null}
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {etapasIa.map((e) => {
+                    const ganho = e.horas_peca_com !== null && e.horas_peca_sem !== null && e.horas_peca_com > 0
+                      ? e.horas_peca_sem / e.horas_peca_com : null
+                    return (
+                      <tr key={e.etapa}>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, fontWeight: 600 }}>
+                          {e.etapa}
+                          {e.nao_marcada > 0 && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 400 }}> · {num(e.nao_marcada)} sem marca</span>}
+                        </td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(e.com_ia)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(e.sem_ia)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.horas_peca_com === null ? '—' : num(e.horas_peca_com, 2)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{e.horas_peca_sem === null ? '—' : num(e.horas_peca_sem, 2)}</td>
+                        <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{ganho === null ? 'sem base' : `${num(ganho, 1)}×`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p style={{ margin: 0, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+              As horas por peça vêm do tempo cronometrado de cada etapa (início → conclusão) dividido pelas peças feitas
+              nela. Onde a etapa não é cronometrada, aparece só a contagem (sem horas). Marque cada peça como “feita com
+              IA” ou “sem IA” na Pauta para o ganho aparecer.
+            </p>
+          </section>
+        )}
 
         {/* Tendência das últimas 8 semanas do índice de produtividade (entregas/hora). RD-38: as horas de cada
             semana vêm da MESMA RPC (fn_pm_produtividade_pessoa) numa janela semanal; o índice é entregas ÷ horas
