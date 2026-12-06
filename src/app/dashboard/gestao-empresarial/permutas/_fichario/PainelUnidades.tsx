@@ -6,9 +6,14 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio, Esqueleto, ErroAmigavel } from '@/components/comum/EstadosTela'
 import { ROTA, T, brl, botao, dataBr, mesAno, num3, composicaoContrato, partesImovelDinheiro, selo, tom, un6, type IndiceFaltando, type Painel, type Unidade } from './comum'
+import { SeloIncompleta } from '../_leitor/PendenciasPermuta'
+import type { Pendencia } from '../_leitor/api'
+
+export type SituMapa = Record<string, { situacao: string; pendencias: Pendencia[] }>
 
 type Props = {
   painel: Painel | null
+  situMap?: SituMapa
   carregando: boolean
   erro: string | null
   aoTentar: () => void
@@ -20,7 +25,7 @@ type Props = {
   aoAbrirIndices?: () => void
 }
 
-export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, aoEditar, aoExcluir, aoIncluir, aoAbrirFila, aoAbrirIndices }: Props) {
+export function PainelUnidades({ painel, situMap, carregando, erro, aoTentar, aoAbrir, aoEditar, aoExcluir, aoIncluir, aoAbrirFila, aoAbrirIndices }: Props) {
   const k = painel?.kpis
   const unidades = painel?.unidades ?? []
   const anos = Object.entries(k?.a_receber_por_ano ?? {})
@@ -83,7 +88,7 @@ export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, ao
         />
       ) : (
         <div style={{ display: 'grid', gap: T.s4, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))' }}>
-          {unidades.map(u => <CartaoUnidade key={u.id} u={u} aoAbrir={aoAbrir} aoEditar={aoEditar} aoExcluir={aoExcluir} />)}
+          {unidades.map(u => <CartaoUnidade key={u.id} u={u} pendencias={situMap?.[u.id]?.pendencias} aoAbrir={aoAbrir} aoEditar={aoEditar} aoExcluir={aoExcluir} />)}
         </div>
       )}
     </div>
@@ -92,7 +97,7 @@ export function PainelUnidades({ painel, carregando, erro, aoTentar, aoAbrir, ao
 
 const linkBotao = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.destaque, fontWeight: 600, fontSize: T.fsSm, textDecoration: 'underline' } as const
 
-function CartaoUnidade({ u, aoAbrir, aoEditar, aoExcluir }: { u: Unidade; aoAbrir: (u: Unidade) => void; aoEditar: (u: Unidade) => void; aoExcluir: (u: Unidade) => void }) {
+function CartaoUnidade({ u, pendencias, aoAbrir, aoEditar, aoExcluir }: { u: Unidade; pendencias?: Pendencia[]; aoAbrir: (u: Unidade) => void; aoEditar: (u: Unidade) => void; aoExcluir: (u: Unidade) => void }) {
   const situacao = u.quitado ? { t: 'Quitada', c: T.verde } : u.parcelas_vencidas > 0 ? { t: 'Parcela vencida', c: T.vermelho } : { t: 'Em dia', c: T.suave }
   const pct = Math.max(0, Math.min(100, Number(u.pct_pago) || 0))
   const indexado = u.indice != null && u.contrato_unidades != null
@@ -116,7 +121,10 @@ function CartaoUnidade({ u, aoAbrir, aoEditar, aoExcluir }: { u: Unidade; aoAbri
               {u.empresa}{proprietarios.length ? ` · ${proprietarios.map(p => p.nome).join(', ')}` : u.contratante ? ` · ${u.contratante}` : ''}
             </div>
           </div>
-          <span style={selo(situacao.c)}>{situacao.t}</span>
+          <span style={{ display: 'inline-flex', gap: T.s1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <SeloIncompleta pendencias={pendencias} />
+            <span style={selo(situacao.c)}>{situacao.t}</span>
+          </span>
         </div>
 
         <div>

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
 
 const C = {
   esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', white: '#FFFFFF', cream: '#F0ECE3',
@@ -27,9 +28,12 @@ type Banco = {
   retorno_pct: number | null
   prazo_dias: number | null
   ativo: boolean
+  // NFS-e de intermediação (10.02): cadastro fiscal do banco (erp_clientes) usado como TOMADOR da nota.
+  // Travado pelo cadastro (CNPJ/razão/endereço/IBGE) — a ficha do veículo puxa daqui, nunca texto livre.
+  cliente_id: string | null
 }
-type Form = { nome: string; retorno_pct: string; prazo_dias: string; ativo: boolean }
-const VAZIO: Form = { nome: '', retorno_pct: '', prazo_dias: '', ativo: true }
+type Form = { nome: string; retorno_pct: string; prazo_dias: string; ativo: boolean; cliente_id: string | null; cliente_nome: string }
+const VAZIO: Form = { nome: '', retorno_pct: '', prazo_dias: '', ativo: true, cliente_id: null, cliente_nome: '' }
 
 // Chamado #5660: aceitar vírgula como separador decimal (e ponto de milhar) no % de
 // retorno. Reusa a fonte única parseNumBR (src/lib/num.ts): "2,5"→2.5, "1.234,56"→1234.56.
@@ -49,13 +53,23 @@ export function BancosParceiros({ companyId }: { companyId: string | null }) {
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  // busca do cadastro fiscal do banco (erp_clientes) por nome/CNPJ — binda o tomador da NFS-e ao cadastro
+  const [cliBusca, setCliBusca] = useState('')
+  const [cliLista, setCliLista] = useState<ErpCliente[]>([])
+  const [cliAberto, setCliAberto] = useState(false)
+
+  useEffect(() => {
+    if (!cliAberto || !companyId || cliBusca.trim().length < 2) { setCliLista([]); return }
+    const t = setTimeout(() => { void buscarClientesErp(companyId, cliBusca).then(setCliLista) }, 220)
+    return () => clearTimeout(t)
+  }, [cliBusca, cliAberto, companyId])
 
   const carregar = useCallback(async () => {
     if (!companyId) { setLista([]); setCarregando(false); return }
     setCarregando(true)
     const { data, error } = await supabase
       .from('veic_banco_parceiro')
-      .select('id, nome, retorno_pct, prazo_dias, ativo')
+      .select('id, nome, retorno_pct, prazo_dias, ativo, cliente_id')
       .eq('company_id', companyId)
       .order('ativo', { ascending: false })
       .order('nome', { ascending: true })
@@ -66,17 +80,25 @@ export function BancosParceiros({ companyId }: { companyId: string | null }) {
 
   useEffect(() => { void carregar() }, [carregar])
 
-  function limpar() { setForm(VAZIO); setEditId(null); setErro(null) }
+  function limpar() { setForm(VAZIO); setEditId(null); setErro(null); setCliBusca(''); setCliAberto(false) }
 
-  function editar(b: Banco) {
+  async function editar(b: Banco) {
     setEditId(b.id)
     setForm({
       nome: b.nome ?? '',
       retorno_pct: b.retorno_pct == null ? '' : String(b.retorno_pct).replace('.', ','),
       prazo_dias: b.prazo_dias == null ? '' : String(b.prazo_dias),
       ativo: b.ativo,
+      cliente_id: b.cliente_id ?? null,
+      cliente_nome: '',
     })
     setErro(null); setMsg(null)
+    // resolve o nome do cadastro fiscal vinculado (para mostrar no campo de busca)
+    if (b.cliente_id && companyId) {
+      const { data } = await supabase.from('erp_clientes').select('razao_social, nome_fantasia').eq('id', b.cliente_id).eq('company_id', companyId).maybeSingle()
+      const c = data as { razao_social?: string | null; nome_fantasia?: string | null } | null
+      if (c) setForm((s) => (s.cliente_id === b.cliente_id ? { ...s, cliente_nome: nomeErp({ razao_social: c.razao_social ?? null, nome_fantasia: c.nome_fantasia ?? null }) } : s))
+    }
   }
 
   async function salvar() {
@@ -92,7 +114,7 @@ export function BancosParceiros({ companyId }: { companyId: string | null }) {
       setErro('O prazo deve ser um número inteiro de dias (ex.: 30). Nada foi gravado.'); return
     }
     setBusy(true); setErro(null); setMsg(null)
-    const payload = { nome, retorno_pct: retorno, prazo_dias: prazo, ativo: form.ativo }
+    const payload = { nome, retorno_pct: retorno, prazo_dias: prazo, ativo: form.ativo, cliente_id: form.cliente_id }
     let dbErr
     if (editId) {
       const { error } = await supabase.from('veic_banco_parceiro').update(payload).eq('id', editId).eq('company_id', companyId)
@@ -162,12 +184,15 @@ export function BancosParceiros({ companyId }: { companyId: string | null }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: C.esp }}>{b.nome}{!b.ativo && <span style={{ fontSize: 10.5, color: C.espL, fontWeight: 400 }}> · inativo</span>}</div>
                 <div style={{ fontSize: 11.5, color: C.espM }}>Retorno {pct(b.retorno_pct)} · prazo {b.prazo_dias == null ? '—' : `${b.prazo_dias} dia(s)`}</div>
+                <div style={{ fontSize: 11, color: b.cliente_id ? C.green : C.espL, marginTop: 2 }}>
+                  {b.cliente_id ? '✓ cadastro fiscal p/ NFS-e vinculado' : '• sem cadastro fiscal — a NFS-e usa só o nome (defina para puxar CNPJ/endereço)'}
+                </div>
               </div>
               <button onClick={() => void alternarAtivo(b)} disabled={busy} title={b.ativo ? 'inativar' : 'ativar'}
                 style={{ border: `1px solid ${C.border}`, background: C.white, color: b.ativo ? C.espM : C.green, borderRadius: 6, padding: '4px 9px', cursor: busy ? 'wait' : 'pointer', fontSize: 11.5 }}>
                 {b.ativo ? 'Inativar' : 'Ativar'}
               </button>
-              <button onClick={() => editar(b)} disabled={busy} title="editar"
+              <button onClick={() => void editar(b)} disabled={busy} title="editar"
                 style={{ border: `1px solid ${C.border}`, background: C.white, color: C.esp, borderRadius: 6, padding: '4px 9px', cursor: busy ? 'wait' : 'pointer', fontSize: 11.5 }}>
                 Editar
               </button>
@@ -195,6 +220,37 @@ export function BancosParceiros({ companyId }: { companyId: string | null }) {
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>Prazo (dias)<AjudaCampo chave="revenda.config.banco_parceiro.prazo_dias" rota={ROTA} /></span>
             <input value={form.prazo_dias} onChange={(e) => setForm((s) => ({ ...s, prazo_dias: e.target.value }))} inputMode="numeric" placeholder="Ex.: 30" style={inp} />
           </label>
+        </div>
+        <div data-ajuda="revenda.config.banco_parceiro.cliente_fiscal" style={{ marginTop: 10, position: 'relative' }}>
+          <span style={{ ...lbl, display: 'inline-flex', alignItems: 'center', gap: 3 }}>Cadastro fiscal do banco (tomador da NFS-e)<AjudaCampo chave="revenda.config.banco_parceiro.cliente_fiscal" rota={ROTA} /></span>
+          {form.cliente_id && !cliAberto ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, border: `1px solid ${C.border}`, borderRadius: 8, padding: '8px 10px', background: C.white }}>
+              <button type="button" onClick={() => { setCliAberto(true); setCliBusca('') }} style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent', color: C.esp, fontSize: 13, cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {form.cliente_nome || 'Cadastro vinculado'}
+              </button>
+              <button type="button" aria-label="desvincular cadastro fiscal" onClick={() => setForm((s) => ({ ...s, cliente_id: null, cliente_nome: '' }))} style={{ border: `1px solid ${C.border}`, background: C.white, color: C.red, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>✕</button>
+            </div>
+          ) : (
+            <>
+              <input value={cliBusca} onFocus={() => setCliAberto(true)} onChange={(e) => { setCliBusca(e.target.value); setCliAberto(true) }} placeholder="Buscar o banco pelo nome ou CNPJ no cadastro de clientes…" style={inp} />
+              {cliAberto && (
+                <div style={{ position: 'absolute', left: 0, right: 0, zIndex: 30, marginTop: 4, maxHeight: 260, overflowY: 'auto', background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, boxShadow: '0 8px 24px rgba(61,35,20,0.12)' }}>
+                  {cliLista.map((c) => (
+                    <button key={c.id} type="button" onClick={() => { setForm((s) => ({ ...s, cliente_id: c.id, cliente_nome: nomeErp(c) })); setCliAberto(false); setCliBusca('') }}
+                      style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: `1px solid ${C.cream}`, background: C.white, cursor: 'pointer', fontSize: 12.5, color: C.esp }}>
+                      <span style={{ fontWeight: 600 }}>{nomeErp(c)}</span>
+                      <span style={{ display: 'block', fontSize: 11, color: C.espL }}>{[c.razao_social && c.razao_social !== c.nome_fantasia ? c.razao_social : null, c.cpf_cnpj || c.cnpj_cpf, c.cidade].filter(Boolean).join(' · ') || 'sem CNPJ/cidade no cadastro'}</span>
+                    </button>
+                  ))}
+                  {cliLista.length === 0 && <div style={{ padding: '8px 10px', fontSize: 12, color: C.espL }}>{cliBusca.trim().length < 2 ? 'Digite ao menos 2 letras para buscar…' : 'Nenhum cadastro com esse nome/CNPJ. Cadastre o banco em Cadastros › Clientes.'}</div>}
+                  <button type="button" onClick={() => { setCliAberto(false); setCliBusca('') }} style={{ position: 'sticky', bottom: 0, display: 'block', width: '100%', textAlign: 'left', padding: '6px 10px', border: 'none', borderTop: `1px solid ${C.border}`, background: C.cream, cursor: 'pointer', fontSize: 11.5, color: C.espM }}>fechar</button>
+                </div>
+              )}
+            </>
+          )}
+          <div style={{ fontSize: 11, color: C.espL, marginTop: 4, lineHeight: 1.4 }}>
+            Opcional. Define o CNPJ, a razão social e o endereço (com município/IBGE) que a <b>NFS-e de intermediação</b> usa como tomador — travados do cadastro, sem redigitar. Sem vínculo, a nota sai só com o nome do banco.
+          </div>
         </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: C.esp, cursor: 'pointer', margin: '10px 0 2px' }}>
           <input type="checkbox" checked={form.ativo} onChange={(e) => setForm((s) => ({ ...s, ativo: e.target.checked }))} style={{ width: 16, height: 16 }} />

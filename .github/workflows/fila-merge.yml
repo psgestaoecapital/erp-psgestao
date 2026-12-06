@@ -34,10 +34,13 @@ on:
     branches: [main]
   workflow_dispatch:
   # Rede de segurança (CEO 10/10): a fila é event-driven e fica QUIETA entre eventos (ninguém clicando → backlog parado).
-  # Um tick periódico a cada 15 min varre o backlog e drena sozinho. Mantém TODOS os gatilhos de evento acima; no tick
-  # por schedule não há github.event.pull_request — o job varre a lista de PRs, não uma PR específica, então roda igual.
+  # Um tick periódico (a cada 5 min desde CEO 05/12 P0 cadência; era 15) varre o backlog e drena sozinho. Mantém TODOS
+  # os gatilhos de evento acima; no tick por schedule não há github.event.pull_request — o job varre a lista de PRs,
+  # não uma PR específica, então roda igual. CEO 05/12: os gatilhos pull_request_target estão em startup_failure
+  # repo-wide (rajada de eventos por-PR excede o limite de criação de runs do GitHub), então o schedule é o dreno
+  # SAUDÁVEL — tick mais frequente recupera a cadência (meta ~1 publicação/4 min). A concurrency já impede rodada dupla.
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read

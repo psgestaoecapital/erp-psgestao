@@ -596,6 +596,15 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                           if (contratado <= 0 && medidoAprovado <= 0) return null
                           const pct = contratado > 0 ? Math.min(100, Math.round((medidoAprovado / contratado) * 100)) : 0
                           const saldo = contratado - medidoAprovado
+                          // Caução = retenção técnica retida nas medições aprovadas (devolvida ao término do contrato).
+                          // Só-leitura, somada do valor_retencao que a RPC já calcula por medição.
+                          const caucaoAcum = lista
+                            .filter((m) => m.status === 'aprovada')
+                            .reduce((s, m) => s + (Number(m.valor_retencao) || 0), 0)
+                          // Impostos retidos nas medições aprovadas (INSS + ISS) — recolhidos, não devolvidos.
+                          const impostosAcum = lista
+                            .filter((m) => m.status === 'aprovada')
+                            .reduce((s, m) => s + (Number(m.valor_inss) || 0) + (Number(m.valor_iss) || 0), 0)
                           return (
                             <div style={{ marginTop: 10 }} data-testid={`sub-execucao-${c.id}`}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: MUT, flexWrap: 'wrap' }}>
@@ -612,6 +621,22 @@ export default function SubempreiteirosObraPage({ params }: { params: Promise<{ 
                               {contratado > 0 && (
                                 <div style={{ height: 6, borderRadius: 999, background: LINE, marginTop: 6, overflow: 'hidden' }}>
                                   <div style={{ height: '100%', width: `${pct}%`, background: GOLD, borderRadius: 999 }} />
+                                </div>
+                              )}
+                              {caucaoAcum > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: MUT, flexWrap: 'wrap', marginTop: 6 }} data-testid={`sub-caucao-${c.id}`}>
+                                  <span>
+                                    Retenção acumulada (caução) <strong style={{ color: ESP }}>{brl(caucaoAcum)}</strong>
+                                  </span>
+                                  <AjudaCampo chave="projetos.subempreiteiro.caucao_acumulada" rota={ROTA} />
+                                </div>
+                              )}
+                              {impostosAcum > 0 && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: MUT, flexWrap: 'wrap', marginTop: 4 }} data-testid={`sub-impostos-${c.id}`}>
+                                  <span>
+                                    Impostos retidos (INSS + ISS) <strong style={{ color: ESP }}>{brl(impostosAcum)}</strong>
+                                  </span>
+                                  <AjudaCampo chave="projetos.subempreiteiro.impostos_acumulados" rota={ROTA} />
                                 </div>
                               )}
                             </div>
