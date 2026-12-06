@@ -85,17 +85,25 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-// ISO 8601 com offset -03:00 fixo (gov.br espera horario local Brasilia)
+// ISO 8601 com offset -03:00 fixo (gov.br espera horario local Brasilia).
+// E0008 (CEO 30/11): dhEmi da NFS-e Nacional recuado 60 s — a Sefin Nacional recusa dhEmi igual/posterior ao
+// processamento (relogio dela ~1 s atras). A competencia (dataAtual) NAO muda. Se o recuo cruzar a meia-noite
+// de Brasilia, fixa 00:00:00 do MESMO dia (o da competencia), para nao gerar E0015.
 function isoBrasilia(): string {
   const now = new Date()
-  const sp = new Date(now.getTime() - 3 * 60 * 60 * 1000)
+  const hojeBR = dataAtual()                                     // AAAA-MM-DD do dia em Brasilia (competencia)
+  const sp = new Date(now.getTime() - 3 * 60 * 60 * 1000 - 60 * 1000)  // Brasilia, recuado 60 s
   const y = sp.getUTCFullYear()
   const m = String(sp.getUTCMonth() + 1).padStart(2, "0")
   const d = String(sp.getUTCDate()).padStart(2, "0")
+  const diaRecuado = `${y}-${m}-${d}`
+  if (diaRecuado !== hojeBR) {
+    return `${hojeBR}T00:00:00-03:00`                            // cruzou a meia-noite: inicio do dia de hoje
+  }
   const hh = String(sp.getUTCHours()).padStart(2, "0")
   const mm = String(sp.getUTCMinutes()).padStart(2, "0")
   const ss = String(sp.getUTCSeconds()).padStart(2, "0")
-  return `${y}-${m}-${d}T${hh}:${mm}:${ss}-03:00`
+  return `${diaRecuado}T${hh}:${mm}:${ss}-03:00`
 }
 
 // #1944 · competência = dia de BRASÍLIA (o split do ISO em UTC virava o dia seguinte depois das 21h).
@@ -231,6 +239,19 @@ Deno.serve(async (req: Request) => {
       return respond(400, { ok: false, erro: "gov_nfse_municipio_codigo invalido (7 digitos)" })
     }
 
+    // #9726 · a IM do prestador na DPS e POR MUNICIPIO: Guaruja do Sul (4206603) rejeita E0120 quando a IM e
+    // informada (sem informacoes complementares no CNC NFS-e do municipio emissor), enquanto outros municipios
+    // rejeitam E0116 quando a IM NAO vai. erp_gov_nfse_municipios.informa_im (default TRUE = manda a IM = hoje).
+    // Resiliente a ordem de deploy: se a coluna ainda nao existir (erro na select), mantem o comportamento atual.
+    const { data: munEmi, error: munEmiErr } = await sb
+      .from("erp_gov_nfse_municipios")
+      .select("informa_im")
+      .eq("codigo_ibge", muniIbge)
+      .maybeSingle()
+    const informaImPrestador = munEmiErr
+      ? true
+      : ((munEmi as { informa_im?: boolean } | null)?.informa_im ?? true)
+
     const { data: emp } = await sb
       .from("companies")
       .select("cnpj, razao_social, inscricao_municipal")
@@ -356,8 +377,9 @@ Deno.serve(async (req: Request) => {
       focusPayload.regime_tributario_simples_nacional = Number(regApSN)
     }
 
-    // inscricao_municipal_prestador · so se cadastrada (ausencia evita rejeicao)
-    if (emp.inscricao_municipal && String(emp.inscricao_municipal).trim()) {
+    // inscricao_municipal_prestador · so se cadastrada E se o municipio emissor informa IM (#9726 · por municipio:
+    // ausencia evita E0120 onde a IM nao deve ir; presenca evita E0116 onde ela e exigida).
+    if (informaImPrestador && emp.inscricao_municipal && String(emp.inscricao_municipal).trim()) {
       focusPayload.inscricao_municipal_prestador = String(emp.inscricao_municipal).trim()
     }
 

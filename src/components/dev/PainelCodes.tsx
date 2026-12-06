@@ -12,6 +12,7 @@ import AvancoVertical from './AvancoVertical'
 import SaudeEsteira from './SaudeEsteira'
 import DiagnosticoEsteira from './DiagnosticoEsteira'
 import BarrasQualidadeVertical from './BarrasQualidadeVertical'
+import ProgressoValidadoVertical from './ProgressoValidadoVertical'
 import ProximasPublicacoes from './ProximasPublicacoes'
 import CronogramaHub from './CronogramaHub'
 import SaudeCodes from './SaudeCodes'
@@ -22,8 +23,8 @@ import { ConectarClaude, EsperandoOkCeo } from '@/components/dev/CanalPs'
 import {
   AUDITOR_CODE, AUDITOR_LEGENDA, AUDITOR_NOME, estadoAuditor, lerAuditor, type AuditorResumo,
   CODES_LINHA_FINAL, CODES_PRINCIPAIS, CODES_PAINEL, diaMes, diaSP, duracao, emAndamento, emTeste, entregues, estadoSessao, faixa,
-  esteira, fila, hora, intervaloDia, quando, resumoCode, ultimaResposta, type StatusCode,
-  type Entrega, type Lease, type Mensagem, type Rotina,
+  esteira, fila, fraseRegistroParado, hora, intervaloDia, nomeCode, quando, resumoCode, semAtividadeRecente, ultimaAtividade, ultimaResposta, type StatusCode,
+  type Entrega, type ExecCode, type Lease, type Mensagem, type Rotina,
 } from '@/lib/dev/painelCodes'
 
 // Identidade PS: Espresso (estrutura/texto) · Off-white (fundo) · Dourado (destaque). Verde/vermelho SÓ no semáforo.
@@ -35,7 +36,8 @@ const COLS_MSG = 'id,para,assunto,status,pr_numero,resposta,arquivada,criado_em,
 const FILA_VISIVEL = 6
 
 type MainTeste = { verde: boolean | null; desde: string | null; spec_falha: string | null; run_url: string | null }
-type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null }
+type ExecResumo = { ultima: string; sessoes24h: number; abertaDesde: string | null }
+type Dados = { auditor: AuditorResumo | null; entregas: Entrega[]; msgs: Mensagem[]; leases: Lease[]; rotinas: Rotina[]; linhaTempo: Entrega[]; mainTeste: MainTeste | null; filaTestes: number | null; nomes: Record<string, string>; execucoes: Record<string, ExecResumo>; execOk: boolean; ultimoRegistro: Date | null; ultimoMerge: Date | null }
 
 export default function PainelCodes() {
   const [pode, setPode] = useState<boolean | null>(null)
@@ -59,24 +61,48 @@ export default function PainelCodes() {
   const carregar = useCallback(async () => {
     const desde = new Date(Date.now() - 14 * 864e5).toISOString()
     const { de, ate } = intervaloDia(diaRef.current)
-    const [ent, abertas, resp, leases, rotinas, linha, mt, estat, aud] = await Promise.all([
+    const [ent, abertas, resp, leases, rotinasR, linha, mt, estat, aud, nomesR, execR, regR, mergeR, pubR] = await Promise.all([
       supabase.from('erp_dev_entrega').select(COLS_ENTREGA).gte('ocorrido_em', desde).order('ocorrido_em', { ascending: false }).limit(3000),
       supabase.from('erp_agente_mensagem').select(COLS_MSG).in('para', CODES_PAINEL as string[]).not('arquivada', 'is', true)
         .in('status', ['nova', 'recebida', 'em_andamento']).order('criado_em', { ascending: true }).limit(5000),
       supabase.from('erp_agente_mensagem').select(COLS_MSG).in('para', CODES_PAINEL as string[]).in('status', ['concluida', 'recusada'])
         .not('resposta', 'is', null).order('atualizado_em', { ascending: false }).limit(300),
       supabase.from('erp_agente_sessao_lease').select('agente,sessao_ref,iniciada_em,renovada_em'),
-      supabase.from('erp_agente_rotina').select('agente,aciona'),
+      supabase.from('erp_agente_rotina').select('agente,aciona,pausado_ate'),
       supabase.from('erp_dev_entrega').select(COLS_ENTREGA).eq('evento', 'publicada').gte('ocorrido_em', de).lt('ocorrido_em', ate)
         .order('ocorrido_em', { ascending: false }).limit(500),
       supabase.from('erp_dev_main_teste').select('verde,desde,spec_falha,run_url').eq('id', 1).maybeSingle(),
       supabase.from('erp_dev_esteira_status').select('chave,verde,quantidade'),
       supabase.rpc('fn_dev_auditor_resumo'),
+      supabase.rpc('fn_codes_nomes'),
+      supabase.rpc('fn_codes_execucao_agora'),
+      // CEO 03/12: hora do ÚLTIMO REGISTRO (criado_em) e do último merge que a própria fila viu — registro parado = painel cego.
+      supabase.from('erp_dev_entrega').select('criado_em').order('criado_em', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('erp_esteira_fila_ordem').select('ultimo_merge_em').eq('id', 1).maybeSingle(),
+      supabase.from('erp_esteira_pr_estado').select('atualizado_em').eq('estado', 'mergeada').order('atualizado_em', { ascending: false }).limit(1).maybeSingle(),
     ])
+    // Antes da migration de 03/12 a coluna pausado_ate e a RPC fn_codes_execucao_agora não existem: cai no que já havia.
+    const rotinas = rotinasR.error ? await supabase.from('erp_agente_rotina').select('agente,aciona') : rotinasR
+    const exec = execR.error ? await supabase.rpc('fn_codes_execucao_resumo') : execR
     // erp_dev_main_teste pode não existir em ambientes sem a migration: o erro dela não derruba a aba.
     const falha = [ent, abertas, resp, leases, rotinas, linha].find((r) => r.error)?.error
     if (falha) { setErro(falha.message); return }
     setErro(null)
+    // Nome de exibição (CEO 29/11): a RPC pode não existir antes da migration — o erro dela só desliga o apelido.
+    const nomes: Record<string, string> = {}
+    if (!nomesR.error) for (const r of (nomesR.data ?? []) as { agente: string; nome_exibicao: string | null }[]) {
+      if (r.agente && r.nome_exibicao) nomes[r.agente] = r.nome_exibicao
+    }
+    // Atividade entre sessões (CEO/Eng. Chefe 30/11): erp_code_execucao_log via RPC — a tabela não é legível por authenticated,
+    // então sem a RPC os cartões caem no lease e "sem atividade 24 h" fica falso. Erro da RPC só desliga o enriquecimento.
+    const execucoes: Record<string, ExecResumo> = {}
+    if (!exec.error) for (const r of (exec.data ?? []) as { agente: string; ultima_execucao: string | null; sessoes_24h: number | null; aberta_desde?: string | null }[]) {
+      const ultima = r.ultima_execucao ?? r.aberta_desde ?? null
+      if (r.agente && ultima) execucoes[r.agente] = { ultima, sessoes24h: r.sessoes_24h ?? 0, abertaDesde: r.aberta_desde ?? null }
+    }
+    const dt = (x: unknown) => (typeof x === 'string' && x ? new Date(x) : null)
+    const merges = [dt((mergeR.data as { ultimo_merge_em?: string } | null)?.ultimo_merge_em), dt((pubR.data as { atualizado_em?: string } | null)?.atualizado_em)]
+      .filter((d): d is Date => !!d)
     setDados({
       auditor: aud.error ? null : lerAuditor(aud.data),
       entregas: (ent.data ?? []) as Entrega[],
@@ -86,6 +112,11 @@ export default function PainelCodes() {
       linhaTempo: (linha.data ?? []) as Entrega[],
       mainTeste: (mt.error ? null : (mt.data as MainTeste | null)),
       filaTestes: (estat.data ?? []).find((x: { chave: string }) => x.chave === 'fila')?.quantidade ?? null,
+      nomes,
+      execucoes,
+      execOk: !execR.error,
+      ultimoRegistro: regR.error ? null : dt((regR.data as { criado_em?: string } | null)?.criado_em),
+      ultimoMerge: merges.length ? new Date(Math.max(...merges.map((d) => d.getTime()))) : null,
     })
     const n = new Date()
     setAtualizado(n); setAgora(n)
@@ -115,17 +146,25 @@ export default function PainelCodes() {
 
   const trocarDia = (d: string) => { diaRef.current = d; setDia(d); void carregar() }
 
-  const f = useMemo(() => (dados ? faixa({ entregas: dados.entregas, msgs: dados.msgs, leases: dados.leases, agora }) : null), [dados, agora])
+  // Execução por Code (erp_code_execucao_log): só com a RPC nova (aberta_desde); sem ela, null = regra antiga.
+  const execCodes = useMemo<Record<string, ExecCode> | null>(() => {
+    if (!dados?.execOk) return null
+    const out: Record<string, ExecCode> = {}
+    for (const [k, v] of Object.entries(dados.execucoes)) out[k] = { ultima: new Date(v.ultima), aberta: !!v.abertaDesde }
+    return out
+  }, [dados])
+  const f = useMemo(() => (dados ? faixa({ entregas: dados.entregas, msgs: dados.msgs, leases: dados.leases, rotinas: dados.rotinas, execucoes: execCodes, agora }) : null), [dados, execCodes, agora])
   const est = useMemo(() => (dados ? esteira({
     entregas: dados.entregas, agora,
     mainVerde: dados.mainTeste?.verde ?? null,
     mainDesde: dados.mainTeste?.desde ? new Date(dados.mainTeste.desde) : null,
     specFalha: dados.mainTeste?.spec_falha ?? null,
     filaTestes: dados.filaTestes,
+    ultimoRegistro: dados.ultimoRegistro, ultimoMerge: dados.ultimoMerge,
   }) : null), [dados, agora])
   const resumos = useMemo(
-    () => (dados ? CODES_PRINCIPAIS.map((code) => resumoCode({ code, entregas: dados.entregas, msgs: dados.msgs, leases: dados.leases, rotinas: dados.rotinas, agora })) : []),
-    [dados, agora],
+    () => (dados ? CODES_PRINCIPAIS.map((code) => resumoCode({ code, entregas: dados.entregas, msgs: dados.msgs, leases: dados.leases, rotinas: dados.rotinas, execucoes: execCodes, agora })) : []),
+    [dados, execCodes, agora],
   )
 
   if (pode === null) return <div style={{ color: TXM, fontSize: 13, padding: 16 }}>Conferindo acesso…</div>
@@ -160,17 +199,21 @@ export default function PainelCodes() {
 
       {/* UMA TELA DE MONITOR (CEO 24/10): faixa da esteira enxuta; linha 1 = fila viva · publicações do dia · qualidade por vertical;
           linha 2 (logo abaixo) = resumo por Code · produzidas × publicadas por hora · saúde da esteira. Empilha no celular. */}
-      {est && f && <BlocoSeguro nome="Faixa da esteira"><FaixaEsteira e={est} alerta={f.cor === 'vermelha' ? f.frase : null} agora={agora} /></BlocoSeguro>}
+      {est && f && <BlocoSeguro nome="Faixa da esteira"><FaixaEsteira e={est} alerta={est.registroParadoDesde ? fraseRegistroParado(est.registroParadoDesde, agora) : f.cor === 'vermelha' ? f.frase : null} agora={agora} /></BlocoSeguro>}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start" data-testid="codes-topo-3col">
         <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Próximas publicações"><ProximasPublicacoes /></BlocoSeguro></div>
-        {dados && <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Publicações do dia"><LinhaDoTempo itens={dados.linhaTempo} dia={dia} setDia={trocarDia} agora={agora} /></BlocoSeguro></div>}
+        {dados && <div style={{ minWidth: 0, maxHeight: 'min(46vh, 400px)', overflowY: 'auto' }}><BlocoSeguro nome="Publicações do dia"><LinhaDoTempo itens={dados.linhaTempo} nomes={dados.nomes} dia={dia} setDia={trocarDia} agora={agora} /></BlocoSeguro></div>}
         <div style={{ minWidth: 0 }}><BlocoSeguro nome="Qualidade por vertical"><BarrasQualidadeVertical altura={230} /></BlocoSeguro></div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start mt-3" data-testid="codes-linha-2">
-        <div style={{ minWidth: 0 }}>{resumos.length > 0 && <BlocoSeguro nome="Resumo por Code"><ResumoPorCode itens={resumos} agora={agora} /></BlocoSeguro>}</div>
+        <div style={{ minWidth: 0 }}>{resumos.length > 0 && dados && <BlocoSeguro nome="Resumo por Code"><ResumoPorCode itens={resumos} nomes={dados.nomes} agora={agora} /></BlocoSeguro>}</div>
         <div style={{ minWidth: 0 }}>{dados && <BlocoSeguro nome="Produzidas × publicadas por hora"><ProducaoCompacta entregas={dados.entregas} agora={agora} /></BlocoSeguro>}</div>
         <div style={{ minWidth: 0 }}><BlocoSeguro nome="Saúde da esteira"><SaudeEsteira compacto /></BlocoSeguro></div>
       </div>
+
+      {/* Pronto e validado por vertical ao longo dos dias (CEO 22/11) — LOGO ABAIXO do gráfico de colunas de qualidade,
+          NÃO o substitui: a linha mostra só o que o auditor validou; o de colunas segue sendo a foto do construído. */}
+      <div style={{ marginTop: 12 }}><BlocoSeguro nome="Pronto e validado por vertical"><ProgressoValidadoVertical /></BlocoSeguro></div>
 
       {/* Detalhe e diagnóstico (abaixo da primeira tela) */}
       <div style={{ marginTop: 12 }}><BlocoSeguro nome="Gráficos"><GraficosCodes semProducao /></BlocoSeguro></div>
@@ -189,14 +232,14 @@ export default function PainelCodes() {
       {dados && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {CODES_PRINCIPAIS.map((c) => <BlocoSeguro key={c} nome={c}><CartaoCode code={c} dados={dados} agora={agora} /></BlocoSeguro>)}
+            {CODES_PRINCIPAIS.map((c) => <BlocoSeguro key={c} nome={nomeCode(c, dados.nomes)}><CartaoCode code={c} dados={dados} agora={agora} /></BlocoSeguro>)}
           </div>
           {CODES_LINHA_FINAL.length > 0 && <>
           <div style={{ fontSize: 12, color: TXM, fontWeight: 600, margin: '16px 0 8px', textTransform: 'uppercase', letterSpacing: 0.5 }}>Outros Codes</div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {CODES_LINHA_FINAL.map((c) => c === AUDITOR_CODE
               ? <BlocoSeguro key={c} nome={AUDITOR_NOME}><CartaoAuditor dados={dados} agora={agora} /></BlocoSeguro>
-              : <BlocoSeguro key={c} nome={c}><CartaoCode code={c} dados={dados} agora={agora} compacto /></BlocoSeguro>)}
+              : <BlocoSeguro key={c} nome={nomeCode(c, dados.nomes)}><CartaoCode code={c} dados={dados} agora={agora} compacto /></BlocoSeguro>)}
           </div>
           </>}
           <BlocoSeguro nome="Conectar Claude"><ConectarClaude /></BlocoSeguro>
@@ -211,11 +254,12 @@ const COR_ESTEIRA = {
 } as const
 const COR_STATUS: Record<StatusCode, { bg: string; fg: string; ico: string; nome: string; ajuda: string }> = {
   trabalhando: { bg: VERDE_BG, fg: VERDE, ico: '●', nome: 'Trabalhando', ajuda: 'Tem sessão ativa (renovada há menos de 12 min).' },
-  travado: { bg: VERM_BG, fg: VERM, ico: '■', nome: 'Travado', ajuda: 'Tem tarefa NOVA sem leitura há mais de 15 min e nenhuma sessão nos últimos 30 min (ou o acionamento está falhando).' },
-  na_fila: { bg: '#FEF3C7', fg: '#92400E', ico: '◔', nome: 'Na fila', ajuda: 'Tem tarefa NOVA esperando há menos de 15 min (ou há sessão recente que vai lê-la).' },
+  pausado: { bg: OFF, fg: TXM, ico: '‖', nome: 'Pausado', ajuda: 'Pausado de propósito até a data mostrada (erp_agente_rotina.pausado_ate). Nunca conta como Travado.' },
+  travado: { bg: VERM_BG, fg: VERM, ico: '■', nome: 'Travado', ajuda: 'Tem tarefa NOVA sem leitura há mais de 75 min e nenhuma execução nem sessão nos últimos 75 min (os Codes rodam de hora em hora).' },
+  na_fila: { bg: '#FEF3C7', fg: '#92400E', ico: '◔', nome: 'Na fila', ajuda: 'Tem tarefa NOVA esperando; o Code rodou na última hora e lê na próxima rodada.' },
   esperando: { bg: '#FEF3C7', fg: '#92400E', ico: '◐', nome: 'Esperando', ajuda: 'Sem sessão, mas tem PR em teste ou aguardando autorização.' },
-  agendado: { bg: '#E0ECFF', fg: '#1E40AF', ico: '◇', nome: 'Agendado', ajuda: 'Tarefa agendada LIGADA: roda sozinho a cada hora (plantão) e acorda ao receber mensagem. Sem sessão ativa neste instante — não é "dormindo".' },
-  dormindo: { bg: OFF, fg: TXM, ico: '○', nome: 'Dormindo', ajuda: 'Sem sessão e sem rotina agendada: só acorda ao receber mensagem.' },
+  agendado: { bg: '#E0ECFF', fg: '#1E40AF', ico: '◇', nome: 'Agendado', ajuda: 'Rodou nas últimas 24 h (erp_code_execucao_log) e roda sozinho a cada hora. Sem execução aberta neste instante — não é "dormindo".' },
+  dormindo: { bg: OFF, fg: TXM, ico: '○', nome: 'Dormindo', ajuda: 'Nenhuma execução nem sessão nas últimas 24 h.' },
 }
 
 function FaixaEsteira({ e, alerta, agora }: { e: ReturnType<typeof esteira>; alerta: string | null; agora: Date }) {
@@ -238,12 +282,12 @@ function FaixaEsteira({ e, alerta, agora }: { e: ReturnType<typeof esteira>; ale
   )
 }
 
-function ResumoPorCode({ itens, agora }: { itens: ReturnType<typeof resumoCode>[]; agora: Date }) {
+function ResumoPorCode({ itens, nomes, agora }: { itens: ReturnType<typeof resumoCode>[]; nomes: Record<string, string>; agora: Date }) {
   return (
     <section data-testid="codes-resumo" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 12, padding: 12 }}>
       <header style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
         <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>Resumo por Code</h3>
-        <span style={{ fontSize: 11, color: TXM }}>{itens.filter((r) => r.status === 'trabalhando').length} de {itens.length} trabalhando agora</span>
+        <span style={{ fontSize: 11, color: TXM }}>{itens.filter((r) => r.trabalhandoAgora).length} de {itens.length} trabalhando agora</span>
         <details style={{ fontSize: 11, color: TXM, marginLeft: 'auto' }}>
           <summary style={{ cursor: 'pointer' }} aria-label="O que significam os status">?</summary>
           <div style={{ position: 'absolute', zIndex: 5, background: BRANCO, border: `1px solid ${BD}`, borderRadius: 8, padding: 8, maxWidth: 320 }}>
@@ -259,12 +303,12 @@ function ResumoPorCode({ itens, agora }: { itens: ReturnType<typeof resumoCode>[
           const sessao = r.status === 'agendado' && r.ultimaSessaoMin === null ? 'roda sozinho a cada hora'
             : `última sessão ${r.status === 'trabalhando' ? 'agora' : r.ultimaSessaoMin === null ? '—' : `há ${duracao(r.ultimaSessaoMin * 60_000)}`}`
           return (
-            <a key={r.code} href={`#card-code-${r.code}`} data-testid={`resumo-${r.code}`} data-status={r.status} title={`${r.fazendo} · ${sessao} · não lidas ${r.naoLidas}`}
+            <a key={r.code} href={`#card-code-${r.code}`} data-testid={`resumo-${r.code}`} data-status={r.status} title={`${nomeCode(r.code, nomes)} (${r.code}) · ${r.fazendo} · ${sessao} · não lidas ${r.naoLidas}`}
               onClick={(ev) => { ev.preventDefault(); document.querySelector(`[data-testid="card-code-${r.code}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
               style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.25fr) auto minmax(0,1fr)', alignItems: 'center', gap: 8, textDecoration: 'none', color: ESP, border: `1px solid ${BD}`, borderRadius: 8, padding: '5px 8px', background: OFF }}>
-              <span style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.code}</span>
+              <span style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nomeCode(r.code, nomes)}</span>
               <span data-testid={`resumo-status-${r.code}`} style={{ fontSize: 10.5, fontWeight: 700, background: s.bg, color: s.fg, border: `1px solid ${s.fg}`, borderRadius: 999, padding: '0 7px', whiteSpace: 'nowrap' }}>
-                {s.ico} {s.nome}{r.desde ? ` ${hora(r.desde)}` : ''}
+                {s.ico} {s.nome}{r.status === 'pausado' && r.pausadoAte ? ` até ${quando(r.pausadoAte, agora)}` : r.desde ? ` ${hora(r.desde)}` : ''}
               </span>
               <span style={{ fontSize: 11, color: TXM, textAlign: 'right', whiteSpace: 'nowrap' }}>
                 fila {r.fila}{r.filaAntiga > 0 ? `+${r.filaAntiga}` : ''} · teste {r.emTeste} · hoje {r.entreguesHoje}
@@ -297,13 +341,20 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
   const entregue = entregues(dados.entregas, code, agora)
   const teste = emTeste(dados.entregas, code)
   const filaCode = fila(dados.msgs, code)
-  const rotina = dados.rotinas.find((r) => r.agente === code)
+  const lease = dados.leases.find((l) => l.agente === code)
+  const exec = dados.execucoes[code]
+  const execUltima = exec ? new Date(exec.ultima) : null
+  const inativo = semAtividadeRecente(lease, agora, execUltima)
+  const ultimaAtiv = ultimaAtividade(lease, agora, execUltima)
 
   return (
     <div data-testid={`card-code-${code}`} style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontWeight: 700, fontSize: 15 }}>{code}</span>
-        {rotina && !rotina.aciona && <span style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px' }}>rotina desligada</span>}
+        <span style={{ minWidth: 0, overflow: 'hidden' }}>
+          <span style={{ fontWeight: 700, fontSize: 15 }}>{nomeCode(code, dados.nomes)}</span>
+          {nomeCode(code, dados.nomes) !== code && <span style={{ fontSize: 11, color: TXM, marginLeft: 6 }}>{code}</span>}
+        </span>
+        {inativo && <span title="Sem sessão ativa agora e nenhuma execução registrada nas últimas 24 h (erp_code_execucao_log). Não depende do gatilho automático (que fica desligado na economia de crédito mesmo em Code que roda por sessão)." style={{ fontSize: 10, color: TXM, border: `1px solid ${BD}`, borderRadius: 999, padding: '2px 8px', flexShrink: 0 }}>sem atividade 24 h</span>}
       </div>
 
       {/* (1) TRABALHANDO AGORA */}
@@ -322,7 +373,9 @@ function CartaoCode({ code, dados, agora, compacto }: { code: string; dados: Dad
           </div>
         ) : (
           <div style={{ fontSize: 13, marginTop: 4 }}>
-            {sessao.paradoDesde ? `parado desde ${quando(sessao.paradoDesde, agora)}` : 'parado (sem sessão registrada)'}
+            {ultimaAtiv
+              ? `última sessão ${quando(ultimaAtiv, agora)}${exec && exec.sessoes24h > 0 ? ` · ${exec.sessoes24h} ${exec.sessoes24h === 1 ? 'sessão' : 'sessões'} em 24 h` : ''}`
+              : 'parado (sem sessão registrada)'}
             {andando.length > 0 && <div style={{ fontSize: 11, color: TXM, marginTop: 2 }}>{andando.length} marcada(s) em andamento sem sessão ativa</div>}
           </div>
         )}
@@ -430,7 +483,7 @@ function CartaoAuditor({ dados, agora }: { dados: Dados; agora: Date }) {
 
 const LINHA_CELULAR = 8
 
-function LinhaDoTempo({ itens, dia, setDia, agora }: { itens: Entrega[]; dia: string; setDia: (d: string) => void; agora: Date }) {
+function LinhaDoTempo({ itens, nomes, dia, setDia, agora }: { itens: Entrega[]; nomes: Record<string, string>; dia: string; setDia: (d: string) => void; agora: Date }) {
   const [todas, setTodas] = useState(false)
   return (
     <div data-testid="codes-linha-tempo" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
@@ -445,7 +498,7 @@ function LinhaDoTempo({ itens, dia, setDia, agora }: { itens: Entrega[]; dia: st
             <li key={e.id} data-testid={`linha-tempo-${e.pr_numero}`} className={!todas && i >= LINHA_CELULAR ? 'hidden md:flex' : 'flex'} style={{ position: 'relative', padding: '4px 0 4px 12px', fontSize: 13, gap: 6, flexWrap: 'wrap' }}>
               <span style={{ position: 'absolute', left: -5, top: 10, width: 8, height: 8, borderRadius: 8, background: DOU }} />
               <span style={{ color: TXM, minWidth: 40 }}>{hora(e.ocorrido_em)}</span>
-              <span style={{ fontWeight: 600 }}>{e.code}</span>
+              <span style={{ fontWeight: 600 }} title={e.code}>{nomeCode(e.code, nomes)}</span>
               <LinkPr n={e.pr_numero} url={e.url} />
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.titulo}</span>
             </li>

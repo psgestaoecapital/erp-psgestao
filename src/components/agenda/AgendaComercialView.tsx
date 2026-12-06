@@ -5,6 +5,7 @@
 // fn_agendamento_criar / fn_agendamento_mudar_status. Vincula lead (agency_leads) em dados.lead_id.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Play, Link2, CalendarDays, X, Trash2 } from 'lucide-react' // RD-106/RD-96: glifo/emoji não é ícone — ▶/🔗/🗓️/✕/🗑️ viram ícones lucide
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -12,7 +13,19 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', TEXTM = '#6b5444', GREEN = '#1F5A1F', RED = '#7A1F1F'
+// RD-106: neutros da marca pelos tokens do kit (mesma matiz do ui_padrao_tela). SUP = superfície branca.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-superficie)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', TEXTM = 'var(--ps-texto-suave)'
+const SUP = 'var(--ps-superficie)'
+// RD-106: status e tintas derivam SÓ dos tokens da marca (semáforo verde/vermelho + destaque dourado).
+// Verde/vermelho escurecidos com a estrutura p/ ler como texto; tintas claras p/ fundo de chip.
+// "Em atendimento" usa a estrutura (a marca PS não tem token azul — RD-106).
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 60%, var(--ps-estrutura))'
+const RED = 'color-mix(in srgb, var(--ps-vermelho) 55%, var(--ps-estrutura))'
+const GOLD_DK = 'color-mix(in srgb, var(--ps-destaque) 68%, var(--ps-estrutura))'
+const GOLD_TINT = 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))'
+const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 24%, var(--ps-superficie))'
+const RED_TINT = 'color-mix(in srgb, var(--ps-vermelho) 15%, var(--ps-superficie))'
+const MUTE = 'color-mix(in srgb, var(--ps-texto-suave) 8%, var(--ps-superficie))'
 // A ajuda "?" é sempre carregada da rota onde as chaves pm.agenda.* estão publicadas (RD-95),
 // independentemente de onde o componente é montado (P&M ou Hub).
 const AJUDA_ROTA = '/dashboard/pm/agenda'
@@ -22,11 +35,11 @@ const segDaSemana = (d: Date) => addDias(d, -((d.getDay() + 6) % 7))
 const fmtDiaLabel = (s: string) => { const [y, m, dd] = s.split('-'); return `${dd}/${m}/${y}` }
 const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
-const STATUS_COR: Record<string, string> = { agendado: GOLD, confirmado: GREEN, em_atendimento: '#2F5AA8', concluido: '#166534', cancelado: RED, nao_compareceu: '#8A5A00' }
+const STATUS_COR: Record<string, string> = { agendado: GOLD, confirmado: GREEN, em_atendimento: ESP, concluido: GREEN, cancelado: RED, nao_compareceu: GOLD_DK }
 // Rótulo legível do status (RD-96): o cartão mostra um chip com o nome, não só a cor da borda.
 const STATUS_LABEL: Record<string, string> = { agendado: 'Agendado', confirmado: 'Confirmado', em_atendimento: 'Em atendimento', concluido: 'Concluído', cancelado: 'Cancelado', nao_compareceu: 'Não compareceu' }
 // fundo claro do chip derivado da cor do status (legível no design PS premium)
-const STATUS_BG: Record<string, string> = { agendado: '#FBF0D8', confirmado: '#DCEFD7', em_atendimento: '#E1E9F6', concluido: '#D7EBDC', cancelado: '#F7DCDC', nao_compareceu: '#F3E6CC' }
+const STATUS_BG: Record<string, string> = { agendado: GOLD_TINT, confirmado: GREEN_TINT, em_atendimento: MUTE, concluido: GREEN_TINT, cancelado: RED_TINT, nao_compareceu: GOLD_TINT }
 
 type Ag = {
   id: string; titulo: string; data: string; hora_inicio: string | null; hora_fim: string | null
@@ -42,7 +55,10 @@ type Vis = 'dia' | 'semana' | 'mes'
 // Projetos (/dashboard/projetos/agenda, logo abaixo de Oportunidades) e no P&M. O `eyebrow`
 // troca só o rótulo de contexto; o conteúdo da ajuda "?" vem sempre das chaves pm.agenda.*
 // já publicadas (AJUDA_ROTA), então o "?" funciona igual nos dois pontos de montagem.
-export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { eyebrow?: string } = {}) {
+// origens: quais origem_modulo a agenda LÊ (P&M mostra ['comercial','pm'] para ver juntos o fluxo lead→tarefa
+// (sempre 'comercial') e as reuniões criadas aqui ('pm'); o Hub mantém só ['comercial']). origemCriar: a origem
+// gravada ao criar uma reunião nesta montagem (P&M grava 'pm'; o default 'comercial' preserva o Hub e o fluxo de lead).
+export function AgendaComercialView({ eyebrow = 'P&M · Comercial', origens = ['comercial'], origemCriar = 'comercial' }: { eyebrow?: string; origens?: string[]; origemCriar?: string } = {}) {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
 
@@ -76,13 +92,16 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     return { de: iso(ini), ate: iso(fim) }
   }, [vis, ref])
 
+  // Chave primitiva estável das origens de leitura: evita refetch em laço quando o pai passa um array literal
+  // (nova identidade a cada render) e satisfaz o exhaustive-deps (só a string entra nas deps do carregar).
+  const origensKey = origens.join(',')
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true); setErro(null)
     if (quem === 'minha' && !uid) return
     let q = supabase.from('erp_agendamento')
       .select('id, titulo, data, hora_inicio, hora_fim, status, cliente_nome, responsavel_id, responsavel_nome, observacao, local, link_reuniao, dados')
-      .eq('company_id', empresa).eq('origem_modulo', 'comercial')
+      .eq('company_id', empresa).in('origem_modulo', origensKey.split(','))
       // defeito (Pdois · 01/10): evento excluído (soft delete) continuava aparecendo na agenda
       .is('excluido_em', null)
       // PDCA aud8 12/11 (critério f / RD-98 p1): a empresa DEMO acumula milhares de
@@ -101,7 +120,7 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     setLoading(false)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível carregar a agenda. Tente de novo.')); return }
     setAgs((data as Ag[]) ?? [])
-  }, [empresa, range.de, range.ate, quem, uid])
+  }, [empresa, range.de, range.ate, quem, uid, origensKey])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => {
@@ -147,27 +166,28 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
     : `${MESES[ref.getMonth()]} ${ref.getFullYear()}`
   const passo = (n: number) => setRef((d) => vis === 'mes' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : addDias(d, (vis === 'dia' ? 1 : 7) * n))
 
-  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: BG, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: 'var(--ps-fundo)', minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
-      <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+    // RD-106: fundo único (token) e largura de página do token — substitui o fundo bege e o 1100 px próprios.
+    <div style={{ background: 'var(--ps-fundo)', minHeight: '100vh', padding: '24px clamp(14px,4vw,40px)', color: ESP }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{eyebrow}</div>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Agenda</h1>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>{eyebrow}</div>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Agenda</h1>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {(['minha', 'equipe'] as const).map((k) => (
-              <button key={k} onClick={() => setQuem(k)} data-testid={`agenda-${k}`} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1px solid ${quem === k ? ESP : LINE}`, background: quem === k ? ESP : '#fff', color: quem === k ? '#fff' : TEXTM }}>{k === 'minha' ? 'Minha agenda' : 'Equipe'}</button>
+              <button key={k} onClick={() => setQuem(k)} data-testid={`agenda-${k}`} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${quem === k ? ESP : LINE}`, background: quem === k ? ESP : SUP, color: quem === k ? SUP : TEXTM }}>{k === 'minha' ? 'Minha agenda' : 'Equipe'}</button>
             ))}
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.filtro_quem" />
             <span style={{ width: 8 }} />
             {(['dia', 'semana', 'mes'] as Vis[]).map((v) => (
-              <button key={v} onClick={() => setVis(v)} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: `1px solid ${vis === v ? GOLD : LINE}`, background: vis === v ? '#FBF3DE' : '#fff', color: vis === v ? '#8A5A0B' : TEXTM }}>{v === 'mes' ? 'mês' : v}</button>
+              <button key={v} onClick={() => setVis(v)} style={{ padding: '6px 12px', borderRadius: 999, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer', border: `1px solid ${vis === v ? GOLD : LINE}`, background: vis === v ? GOLD_TINT : SUP, color: vis === v ? GOLD_DK : TEXTM }}>{v === 'mes' ? 'mês' : v}</button>
             ))}
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.filtro_periodo" />
-            <button onClick={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>+ Novo</button>
+            <button onClick={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))} style={{ background: GOLD, color: SUP, border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo</button>
             <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.novo_evento" alinhar="fim" />
           </div>
         </header>
@@ -176,11 +196,21 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
           <button onClick={() => passo(-1)} style={navBtn}>←</button>
           <button onClick={() => setRef(new Date())} style={{ ...navBtn, width: 'auto', padding: '0 12px' }}>hoje</button>
           <button onClick={() => passo(1)} style={navBtn}>→</button>
-          <span style={{ fontWeight: 700, fontSize: 14 }}>{tituloPeriodo}</span>
+          <span style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>{tituloPeriodo}</span>
         </div>
 
-        {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
-        {loading ? <div style={{ padding: 30, textAlign: 'center', color: TEXTM }}>Carregando…</div> : (
+        {erro && <div style={{ background: RED_TINT, color: RED, padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 10 }}>{erro}</div>}
+        {loading ? <div style={{ padding: 30, textAlign: 'center', color: TEXTM }}>Carregando…</div> : ags.length === 0 ? (
+          // PDCA aud8 27/11 (critério d / RD-98 p1): sem compromissos no período, a semana abria como uma
+          // parede de "+ agendar" — parecia tela morta, sem dizer o porquê. Estado vazio orientativo: explica
+          // (na aba "Minha agenda", quem não é responsável de nada vê isto, enquanto a Equipe pode ter eventos)
+          // e dá os botões para agir (Novo evento e, na "Minha", pular para a agenda da Equipe).
+          <AgendaVazia
+            vis={vis} quem={quem}
+            onNovo={() => abrirNovo(iso(vis === 'mes' ? new Date() : ref))}
+            onVerEquipe={() => setQuem('equipe')}
+          />
+        ) : (
           <>
             {/* DIA */}
             {vis === 'dia' && <DiaCol data={iso(ref)} ags={porDia.get(iso(ref)) ?? []} onNovo={abrirNovo} onEditar={abrirEditar} onStatus={mudarStatus} destaque />}
@@ -190,7 +220,7 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(150px,1fr))', gap: 10, overflowX: 'auto' }}>
                 {Array.from({ length: 7 }, (_, i) => iso(addDias(segDaSemana(ref), i))).map((d, i) => (
                   <div key={d}>
-                    <div style={{ fontSize: 11, color: TEXTM, fontWeight: 700, marginBottom: 4 }}>{DIAS[i]} · {d.slice(8)}/{d.slice(5, 7)}</div>
+                    <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700, marginBottom: 4 }}>{DIAS[i]} · {d.slice(8)}/{d.slice(5, 7)}</div>
                     <DiaCol data={d} ags={porDia.get(d) ?? []} onNovo={abrirNovo} onEditar={abrirEditar} onStatus={mudarStatus} />
                   </div>
                 ))}
@@ -204,14 +234,43 @@ export function AgendaComercialView({ eyebrow = '🗓️ P&M · Comercial' }: { 
       </div>
 
       {modal && empresa && (
-        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros}
+        <EventoModal empresa={empresa} uid={uid} nomeUsuario={nomeUsuario} dataInicial={modal.data} ag={modal.ag} leads={leads} membros={membros} origemCriar={origemCriar}
           onClose={() => setModal(null)} onSaved={() => { setModal(null); void carregar() }} />
       )}
     </div>
   )
 }
 
-const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 14, fontWeight: 700 }
+const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 8, border: `1px solid ${LINE}`, background: SUP, color: ESP, cursor: 'pointer', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }
+
+// Estado vazio orientativo da Agenda (PDCA aud8 27/11, critério d): em vez de uma grade de "+ agendar" muda,
+// diz o que fazer e dá os botões. Na aba "Minha agenda" sugere ver a Equipe (os eventos podem estar sob outro
+// responsável). Funciona no celular (390px): cartão único, botões empilhados com flex-wrap.
+function AgendaVazia({ vis, quem, onNovo, onVerEquipe }: {
+  vis: Vis; quem: 'minha' | 'equipe'; onNovo: () => void; onVerEquipe: () => void
+}) {
+  const periodo = vis === 'dia' ? 'neste dia' : vis === 'semana' ? 'nesta semana' : 'neste mês'
+  const minha = quem === 'minha'
+  return (
+    <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 14, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+      <CalendarDays size={34} strokeWidth={1.5} aria-hidden style={{ color: GOLD }} />
+      <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESP }}>
+        {minha ? `Você não tem compromissos ${periodo}` : `Nenhum compromisso agendado ${periodo}`}
+      </div>
+      <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, maxWidth: 440, lineHeight: 1.5 }}>
+        {minha
+          ? 'A aba “Minha agenda” mostra só os compromissos em que você é o responsável. Pode haver eventos da equipe neste período — ou comece agendando um novo.'
+          : 'Agende o primeiro compromisso deste período, ou use ← → acima para navegar até outra data.'}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+        <button onClick={onNovo} style={{ background: GOLD, color: SUP, border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>+ Novo evento</button>
+        {minha && (
+          <button onClick={onVerEquipe} style={{ background: SUP, color: ESP, border: `1px solid ${ESP}`, borderRadius: 8, padding: '9px 18px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>Ver agenda da equipe</button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // agrupa os eventos do dia por horário de início (um cabeçalho por "slot"), para a semana não virar uma parede de
 // cartões quase iguais (auditoria RD-96 31/10). "Sem horário" vai por último.
@@ -228,20 +287,20 @@ function DiaCol({ data, ags, onNovo, onEditar, onStatus, destaque }: {
 }) {
   const slots = agruparPorHora(ags)
   return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 10, minHeight: destaque ? 200 : 96, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 12, padding: 10, minHeight: destaque ? 200 : 96, display: 'flex', flexDirection: 'column', gap: 12 }}>
       {ags.length === 0 ? (
-        <button onClick={() => onNovo(data)} style={{ width: '100%', background: 'transparent', border: `1px dashed ${LINE}`, borderRadius: 10, padding: destaque ? 24 : 12, color: TEXTM, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>+ agendar</button>
+        <button onClick={() => onNovo(data)} style={{ width: '100%', background: 'transparent', border: `1px dashed ${LINE}`, borderRadius: 10, padding: destaque ? 24 : 12, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }}>+ agendar</button>
       ) : (
         <>
           {slots.map((slot) => (
             <div key={slot.hora} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#8A5A0B', letterSpacing: 0.4, textTransform: 'uppercase' }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, color: GOLD_DK, letterSpacing: 0.4, textTransform: 'uppercase' }}>
                 {slot.hora}{slot.items.length > 1 && <span style={{ color: TEXTM, fontWeight: 600, textTransform: 'none' }}> · {slot.items.length} eventos</span>}
               </div>
               {slot.items.map((a) => <EventoCard key={a.id} a={a} onEditar={onEditar} onStatus={onStatus} />)}
             </div>
           ))}
-          <button onClick={() => onNovo(data)} style={{ background: 'transparent', border: `1px dashed ${LINE}`, color: '#8A5A0B', fontSize: 12, fontWeight: 700, cursor: 'pointer', textAlign: 'center', borderRadius: 10, padding: '8px 10px', minHeight: 40 }}>+ agendar</button>
+          <button onClick={() => onNovo(data)} style={{ background: 'transparent', border: `1px dashed ${LINE}`, color: GOLD_DK, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer', textAlign: 'center', borderRadius: 10, padding: '8px 10px', minHeight: 40 }}>+ agendar</button>
         </>
       )}
     </div>
@@ -252,33 +311,33 @@ function EventoCard({ a, onEditar, onStatus }: { a: Ag; onEditar: (a: Ag) => voi
   const cor = STATUS_COR[a.status] ?? GOLD
   const cancel = a.status === 'cancelado'
   return (
-    <div style={{ border: `1px solid ${LINE}`, borderLeft: `4px solid ${cor}`, borderRadius: 10, padding: '10px 12px', background: cancel ? '#FBF1F1' : '#fff', display: 'flex', flexDirection: 'column', gap: 7, boxShadow: '0 1px 2px rgba(61,35,20,0.04)' }}>
+    <div style={{ border: `1px solid ${LINE}`, borderLeft: `4px solid ${cor}`, borderRadius: 10, padding: '10px 12px', background: cancel ? RED_TINT : SUP, display: 'flex', flexDirection: 'column', gap: 7, boxShadow: 'var(--ps-sombra)' }}>
       <button onClick={() => onEditar(a)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%', display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP, lineHeight: 1.25, textDecoration: cancel ? 'line-through' : 'none' }}>{a.titulo}</span>
-          <span style={{ fontSize: 9.5, fontWeight: 800, padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: 0.3, background: STATUS_BG[a.status] ?? '#F0E9DE', color: cor }}>{STATUS_LABEL[a.status] ?? a.status}</span>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESP, lineHeight: 1.25, textDecoration: cancel ? 'line-through' : 'none' }}>{a.titulo}</span>
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 800, padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap', textTransform: 'uppercase', letterSpacing: 0.3, background: STATUS_BG[a.status] ?? GOLD_TINT, color: cor }}>{STATUS_LABEL[a.status] ?? a.status}</span>
         </div>
         {(a.hora_inicio || a.hora_fim || a.local) && (
-          <div style={{ fontSize: 11.5, color: TEXTM }}>{a.hora_inicio ? a.hora_inicio.slice(0, 5) : ''}{a.hora_fim ? `–${a.hora_fim.slice(0, 5)}` : ''}{a.local ? `${a.hora_inicio || a.hora_fim ? ' · ' : ''}${a.local}` : ''}</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{a.hora_inicio ? a.hora_inicio.slice(0, 5) : ''}{a.hora_fim ? `–${a.hora_fim.slice(0, 5)}` : ''}{a.local ? `${a.hora_inicio || a.hora_fim ? ' · ' : ''}${a.local}` : ''}</div>
         )}
-        <div style={{ fontSize: 12, color: TEXTM }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
           {a.cliente_nome ? <b style={{ color: ESP, fontWeight: 600 }}>{a.cliente_nome}</b> : <span style={{ fontStyle: 'italic' }}>Sem cliente</span>}
           {a.responsavel_nome ? <> · {a.responsavel_nome}</> : null}
         </div>
       </button>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {a.dados?.lead_id && <Link href="/dashboard/pm/leads" style={tagLink}>lead ↗</Link>}
-        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: '#fff', background: '#2F5AA8', borderColor: '#2F5AA8' }}>▶ entrar</a>}
+        {a.link_reuniao && <a href={a.link_reuniao} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ ...tagLink, color: SUP, background: GOLD, borderColor: GOLD }}><Play size={11} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />entrar</a>}
         {a.status !== 'confirmado' && a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'confirmado')} style={miniBtn(GREEN)}>confirmar</button>}
-        {a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'concluido')} style={miniBtn('#166534')}>concluir</button>}
+        {a.status !== 'concluido' && a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'concluido')} style={miniBtn(GREEN)}>concluir</button>}
         {a.status !== 'cancelado' && <button onClick={() => onStatus(a, 'cancelado')} style={miniBtn(RED)}>cancelar</button>}
         <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.cartao_status" />
       </div>
     </div>
   )
 }
-const miniBtn = (cor: string): React.CSSProperties => ({ fontSize: 11, fontWeight: 700, color: cor, background: 'transparent', border: `1px solid ${cor}`, borderRadius: 7, padding: '3px 9px', cursor: 'pointer', minHeight: 30 })
-const tagLink: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, color: '#2F5AA8', textDecoration: 'none', borderRadius: 7, padding: '3px 8px', border: `1px solid ${LINE}` }
+const miniBtn = (cor: string): React.CSSProperties => ({ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: cor, background: 'transparent', border: `1px solid ${cor}`, borderRadius: 7, padding: '3px 9px', cursor: 'pointer', minHeight: 30 })
+const tagLink: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GOLD, textDecoration: 'none', borderRadius: 7, padding: '3px 8px', border: `1px solid ${LINE}` }
 
 function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]>; onDia: (d: string) => void }) {
   const ini = new Date(ref_.getFullYear(), ref_.getMonth(), 1)
@@ -286,21 +345,21 @@ function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]
   const dias = Array.from({ length: 42 }, (_, i) => addDias(start, i))
   return (
     <div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 4, fontSize: 10.5, color: TEXTM, fontWeight: 700, marginBottom: 4 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700, marginBottom: 4 }}>
         {DIAS.map((d) => <div key={d} style={{ textAlign: 'center' }}>{d}</div>)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 4 }}>
         {dias.map((d) => {
           const k = iso(d); const evs = porDia.get(k) ?? []; const noMes = d.getMonth() === ref_.getMonth()
           return (
-            <button key={k} onClick={() => onDia(k)} style={{ textAlign: 'left', minHeight: 72, background: noMes ? '#fff' : '#F6F2EA', border: `1px solid ${LINE}`, borderRadius: 8, padding: 6, cursor: 'pointer', opacity: noMes ? 1 : 0.6 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: ESP }}>{d.getDate()}</div>
+            <button key={k} onClick={() => onDia(k)} style={{ textAlign: 'left', minHeight: 72, background: noMes ? SUP : MUTE, border: `1px solid ${LINE}`, borderRadius: 8, padding: 6, cursor: 'pointer', opacity: noMes ? 1 : 0.6 }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESP }}>{d.getDate()}</div>
               {evs.slice(0, 2).map((a) => (
-                <div key={a.id} style={{ fontSize: 9.5, color: TEXTM, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div key={a.id} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   <span style={{ color: STATUS_COR[a.status] ?? GOLD }}>●</span> {a.hora_inicio ? a.hora_inicio.slice(0, 5) + ' ' : ''}{a.titulo}
                 </div>
               ))}
-              {evs.length > 2 && <div style={{ fontSize: 9.5, color: GOLD, fontWeight: 700 }}>+{evs.length - 2}</div>}
+              {evs.length > 2 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: GOLD, fontWeight: 700 }}>+{evs.length - 2}</div>}
             </button>
           )
         })}
@@ -309,8 +368,8 @@ function MesGrid({ ref_, porDia, onDia }: { ref_: Date; porDia: Map<string, Ag[]
   )
 }
 
-function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, onClose, onSaved }: {
-  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; onClose: () => void; onSaved: () => void
+function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membros, origemCriar, onClose, onSaved }: {
+  empresa: string; uid: string | null; nomeUsuario: string | null; dataInicial: string; ag: Ag | null; leads: LeadOpt[]; membros: MembroOpt[]; origemCriar: string; onClose: () => void; onSaved: () => void
 }) {
   const [titulo, setTitulo] = useState(ag?.titulo ?? '')
   const [data, setData] = useState(ag?.data ?? dataInicial)
@@ -357,7 +416,7 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
       onSaved(); return
     }
     const { error } = await supabase.rpc('fn_agendamento_criar', {
-      p_company_id: empresa, p_origem: 'comercial', p_titulo: titulo.trim(),
+      p_company_id: empresa, p_origem: origemCriar, p_titulo: titulo.trim(),
       p_cliente_id: lead?.erp_cliente_id ?? null, p_cliente_nome: lead ? (lead.empresa || lead.nome) : null,
       p_responsavel_id: responsavelId || uid, p_responsavel_nome: respNome ?? nomeUsuario,
       p_data: data, p_hora_inicio: hIni || null, p_hora_fim: hFim || null,
@@ -391,27 +450,27 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 14px', zIndex: 60, overflowY: 'auto' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 14px', zIndex: 60, overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 460 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', background: ESP, borderRadius: '12px 12px 0 0' }}>
-          <div style={{ color: GOLD, fontWeight: 700, fontSize: 15 }}>{ag ? 'Evento' : 'Novo evento'}</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', fontSize: 18 }}>✕</button>
+          <div style={{ color: GOLD, fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)' }}>{ag ? 'Evento' : 'Novo evento'}</div>
+          <button onClick={onClose} aria-label="Fechar" style={{ background: 'none', border: 'none', color: BG, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: 0 }}><X size={18} strokeWidth={2} aria-hidden /></button>
         </div>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           {ag && (
-            <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12, color: TEXTM }}>
+            <div style={{ background: SUP, border: `1px solid ${LINE}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
                 {ag.cliente_nome ? <><b>{ag.cliente_nome}</b> · </> : null}{ag.hora_inicio?.slice(0, 5) ?? ''}{ag.hora_fim ? `–${ag.hora_fim.slice(0, 5)}` : ''}{ag.local ? ` · ${ag.local}` : ''}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {ag.dados?.lead_id && (
-                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>🔗 Abrir card do lead</button>
+                  <button onClick={() => router.push('/dashboard/pm/leads')} style={{ background: GOLD, color: SUP, border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer' }}><Link2 size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Abrir card do lead</button>
                 )}
                 {ag.link_reuniao && (
-                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>▶ Entrar na reunião</a>
+                  <a href={ag.link_reuniao} target="_blank" rel="noopener noreferrer" style={{ background: GREEN, color: SUP, borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} strokeWidth={2} aria-hidden style={{ verticalAlign: 'middle', marginRight: 4 }} />Entrar na reunião</a>
                 )}
               </div>
-              <div style={{ fontSize: 10.5, color: TEXTM }}>Altere os campos abaixo e salve para reagendar este mesmo evento.</div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Altere os campos abaixo e salve para reagendar este mesmo evento.</div>
             </div>
           )}
           <label style={lbl}><span style={rot}>Título<AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_titulo" /></span><input value={titulo} onChange={(e) => setTitulo(e.target.value)} style={inp} placeholder="Ex.: Reunião com cliente" /></label>
@@ -437,17 +496,17 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
           <label style={lbl}><span style={rot}>Local (endereço, sala ou &quot;Online&quot;)<AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_local" /></span><input value={local} onChange={(e) => setLocal(e.target.value)} style={inp} placeholder="Online / Sala 2 / Rua X" /></label>
           <label style={lbl}><span style={rot}>Link da reunião (Meet/Zoom — opcional)<AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_link" /></span><input value={link} onChange={(e) => setLink(e.target.value)} style={{ ...inp, borderColor: linkOk ? LINE : RED }} placeholder="https://meet.google.com/..." /></label>
           <label style={lbl}><span style={rot}>Observação<AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_obs" /></span><input value={obs} onChange={(e) => setObs(e.target.value)} style={inp} /></label>
-          {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12 }}>{erro}</div>}
+          {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)' }}>{erro}</div>}
           <div style={{ display: 'flex', justifyContent: ag ? 'space-between' : 'flex-end', gap: 8, alignItems: 'center' }}>
             {ag && (
               <span style={rot}>
-                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1 }}>🗑️ Excluir</button>
+                <button onClick={() => void excluir()} disabled={busy} data-testid="agenda-evento-excluir" style={{ background: 'transparent', color: RED, border: `1px solid ${RED}`, padding: '8px 14px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Trash2 size={14} strokeWidth={2} aria-hidden />Excluir</button>
                 <AjudaCampo rota={AJUDA_ROTA} chave="pm.agenda.evento_excluir" />
               </span>
             )}
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={onClose} style={{ background: 'transparent', color: ESP, border: `1px solid ${LINE}`, padding: '8px 14px', borderRadius: 8, fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={() => void salvar()} disabled={busy} style={{ background: GOLD, color: '#fff', border: 'none', padding: '8px 18px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Salvando…' : 'Salvar'}</button>
+              <button onClick={onClose} style={{ background: 'transparent', color: ESP, border: `1px solid ${LINE}`, padding: '8px 14px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => void salvar()} disabled={busy} style={{ background: GOLD, color: SUP, border: 'none', padding: '8px 18px', borderRadius: 8, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </div>
@@ -455,6 +514,6 @@ function EventoModal({ empresa, uid, nomeUsuario, dataInicial, ag, leads, membro
     </div>
   )
 }
-const lbl: React.CSSProperties = { fontSize: 11, color: TEXTM, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }
+const lbl: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }
 const rot: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
-const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 6, padding: '8px 10px', fontSize: 13, color: ESP, background: '#fff', fontFamily: 'inherit' }
+const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 6, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: ESP, background: SUP, fontFamily: 'inherit' }

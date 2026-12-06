@@ -16,17 +16,20 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { CelulaEditavel, type OpcaoCelula } from '@/components/produtividade/CelulaEditavel'
 import { Video, Timer } from 'lucide-react'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/tarefas'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: sem cor/hex cravado — tudo sai dos tokens do design system (--ps-*, publicados pelo ThemeApplier).
+// As superfícies claras (tints) vêm por color-mix sobre a cor do semáforo/destaque — sem hex solto.
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', blue: 'var(--ps-destaque)',
 }
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
-const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
+const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
 
 const BUCKET = 'industria-produtividade'
 const ESTADOS: OpcaoCelula[] = [{ value: 'em_validacao', label: 'Em validação' }, { value: 'valida', label: 'Válida' }]
@@ -154,33 +157,33 @@ function Inner() {
 
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px 16px 60px', maxWidth: 1120, margin: '0 auto', color: C.esp }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
-      <div style={{ display: 'flex', gap: 14, fontSize: 14, margin: '6px 0' }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
+      <div style={{ display: 'flex', gap: 14, fontSize: 'var(--ps-fs-sm)', margin: '6px 0' }}>
         <Link href="/dashboard/produtividade" style={{ color: C.espM }}>Cadastro por fluxo</Link>
         <b style={{ borderBottom: `2px solid ${C.gold}` }}>Tarefas</b>
       </div>
-      <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Tarefas da etapa</h1>
-      <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 12px' }}>Escolha o fluxo e a etapa; cada tarefa é o trabalho medível no posto. Clique em qualquer valor para editar. Capacidade em branco = a medir.</p>
+      <h1 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '2px 0 0' }}>Tarefas da etapa</h1>
+      <p style={{ color: C.espM, fontSize: 'var(--ps-fs-sm)', margin: '6px 0 12px' }}>Escolha o fluxo e a etapa; cada tarefa é o trabalho medível no posto. Clique em qualquer valor para editar. Capacidade em branco = a medir.</p>
 
-      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{msg}</div>}
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
+      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{msg}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{erro}</div>}
 
       {/* Seletores de planta · fluxo · etapa */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '14px 0 12px' }}>
         {plants.length > 1 && (
-          <label data-ajuda="prod.tarefa.fluxo" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Planta<Aj k="prod.tarefa.fluxo" />&nbsp;
+          <label data-ajuda="prod.tarefa.fluxo" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Planta<Aj k="prod.tarefa.fluxo" />&nbsp;
             <select data-testid="sel-planta" value={plantId ?? ''} onChange={(e) => setPlantId(e.target.value)} style={{ ...inp, width: 'auto' }}>
               {plants.map((p) => <option key={p.id} value={p.id}>{p.nome_planta}</option>)}
             </select>
           </label>
         )}
-        <label data-ajuda="prod.tarefa.fluxo" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Fluxo<Aj k="prod.tarefa.fluxo" />&nbsp;
+        <label data-ajuda="prod.tarefa.fluxo" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Fluxo<Aj k="prod.tarefa.fluxo" />&nbsp;
           <select data-testid="sel-fluxo" value={fluxoId ?? ''} onChange={(e) => setFluxoId(e.target.value)} style={{ ...inp, width: 'auto', fontWeight: 700, minWidth: 200 }}>
             {fluxos.length === 0 && <option value="">— nenhum fluxo —</option>}
             {fluxos.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
           </select>
         </label>
-        <label data-ajuda="prod.tarefa.etapa" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Etapa<Aj k="prod.tarefa.etapa" />&nbsp;
+        <label data-ajuda="prod.tarefa.etapa" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Etapa<Aj k="prod.tarefa.etapa" />&nbsp;
           <select data-testid="sel-etapa" value={etapaId ?? ''} onChange={(e) => setEtapaId(e.target.value)} style={{ ...inp, width: 'auto', fontWeight: 700, minWidth: 260 }}>
             {etapas.length === 0 && <option value="">— nenhuma etapa —</option>}
             {etapas.map((e) => <option key={e.id} value={e.id}>{etapaLabel(e)}</option>)}
@@ -200,7 +203,7 @@ function Inner() {
             ctx={ctxOk} etapaId={etapaId} tarefas={tarefas} carregando={carregandoTarefas}
             cargosOpt={cargosOpt} proximaOrdem={proximaOrdem} onMudou={carregarTarefas}
           />
-          <p style={{ color: C.espL, fontSize: 11.5, marginTop: 10 }}>
+          <p style={{ color: C.espL, fontSize: 'var(--ps-fs-xs)', marginTop: 10 }}>
             Etapa selecionada: <b style={{ color: C.espM }}>{etapaLabel(etapas.find((e) => e.id === etapaId) ?? { id: '', ordem: 0, posto_id: null })}</b>. As tarefas valem só para ela.
           </p>
         </>
@@ -210,7 +213,7 @@ function Inner() {
 }
 
 function VazioCard({ children }: { children: React.ReactNode }) {
-  return <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '28px 16px', textAlign: 'center', color: C.espM, fontSize: 13 }}>{children}</div>
+  return <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '28px 16px', textAlign: 'center', color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>{children}</div>
 }
 
 function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOrdem, onMudou }: {
@@ -218,6 +221,9 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
 }) {
   const [abertoVideo, setAbertoVideo] = useState<string | null>(null)
   const [abertoCrono, setAbertoCrono] = useState<string | null>(null)
+  // Arquivar tarefa pelo Modal do kit — nunca window.confirm (RD-106).
+  const [arquivarAlvo, setArquivarAlvo] = useState<Tarefa | null>(null)
+  const [arquivando, setArquivando] = useState(false)
 
   const salvar = useCallback(async (base: Tarefa | null, patch: Partial<Tarefa>): Promise<string | null> => {
     const next: Tarefa = { id: '', etapa_id: etapaId, ordem: proximaOrdem, nome: '', cargo_id: null, cap_hora: null, unidade_cap: null, estado: 'em_validacao', ativo: true, ...(base ?? {}), ...patch }
@@ -233,16 +239,20 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
     return null
   }, [ctx, etapaId, proximaOrdem, onMudou])
 
-  async function arquivar(t: Tarefa) {
-    if (!window.confirm(`Arquivar a tarefa "${t.nome}"?\n\nEla sai da etapa (não é apagada). Os vídeos registrados ficam guardados.`)) return
+  async function confirmarArquivar() {
+    const t = arquivarAlvo
+    if (!t) return
+    setArquivando(true)
     const { error } = await supabase.rpc('fn_prod_tarefa_arquivar', { p_company_id: ctx.companyId, p_plant_id: ctx.plantId, p_id: t.id, p_ativo: false })
+    setArquivando(false)
     if (error) { ctx.flashErr(erroAmigavel(error, 'Não foi possível arquivar a tarefa. Tente de novo.')); return }
+    setArquivarAlvo(null)
     ctx.flash(`EXCLUIU (arquivou) a tarefa "${t.nome}".`)
     await onMudou()
   }
 
-  const colEstilo: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, fontWeight: 700, whiteSpace: 'nowrap' }
-  const cel: React.CSSProperties = { padding: '9px 10px', fontSize: 13, borderTop: `1px solid ${C.border}`, verticalAlign: 'top' }
+  const colEstilo: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, fontWeight: 700, whiteSpace: 'nowrap' }
+  const cel: React.CSSProperties = { padding: '9px 10px', fontSize: 'var(--ps-fs-sm)', borderTop: `1px solid ${C.border}`, verticalAlign: 'top' }
 
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 14, overflow: 'hidden' }}>
@@ -294,15 +304,15 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
                   </td>
                   <td style={{ ...cel, textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button type="button" data-testid={`tarefa-crono-${t.id}`} onClick={() => setAbertoCrono((v) => v === t.id ? null : t.id)}
-                      style={{ background: abertoCrono === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 12, fontWeight: 700, cursor: 'pointer', marginRight: 6 }}>
+                      style={{ background: abertoCrono === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', marginRight: 6 }}>
                       <Timer size={13} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />Cronômetro {abertoCrono === t.id ? '▲' : '▼'}
                     </button>
                     <button type="button" data-testid={`tarefa-videos-${t.id}`} onClick={() => setAbertoVideo((v) => v === t.id ? null : t.id)}
-                      style={{ background: abertoVideo === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                      style={{ background: abertoVideo === t.id ? C.goldBg : 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }}>
                       <Video size={13} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />Vídeos {abertoVideo === t.id ? '▲' : '▼'}
                     </button>
-                    <button type="button" data-testid={`tarefa-arquivar-${t.id}`} onClick={() => void arquivar(t)}
-                      style={{ background: 'transparent', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '5px 9px', fontSize: 12, fontWeight: 700, cursor: 'pointer', marginLeft: 6 }}>
+                    <button type="button" data-testid={`tarefa-arquivar-${t.id}`} onClick={() => setArquivarAlvo(t)}
+                      style={{ background: 'transparent', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '5px 9px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer', marginLeft: 6 }}>
                       Arquivar
                     </button>
                   </td>
@@ -328,13 +338,32 @@ function TabelaTarefas({ ctx, etapaId, tarefas, carregando, cargosOpt, proximaOr
         </table>
       </div>
       <NovaTarefaLinha salvar={salvar} cargosOpt={cargosOpt} proximaOrdem={proximaOrdem} />
+
+      <Modal
+        open={!!arquivarAlvo}
+        onClose={() => { if (!arquivando) setArquivarAlvo(null) }}
+        title="Arquivar tarefa"
+        subtitle={arquivarAlvo ? arquivarAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={arquivando} onClick={() => setArquivarAlvo(null)} data-testid="tarefa-arquivar-voltar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={arquivando} onClick={() => void confirmarArquivar()} data-testid="tarefa-arquivar-confirmar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: arquivando ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: arquivando ? 0.6 : 1 }}>
+              {arquivando ? 'Arquivando…' : 'Arquivar tarefa'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>A tarefa sai da etapa (não é apagada). Os vídeos registrados ficam guardados. Deseja continuar?</p>
+      </Modal>
     </div>
   )
 }
 
 function EstadoBadge({ estado }: { estado: string }) {
   const valida = estado === 'valida'
-  return <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: valida ? C.greenBg : C.amberBg, color: valida ? C.green : '#8A4B08', border: `1px solid ${(valida ? C.green : C.amber)}55` }}>{rotuloEstado(estado)}</span>
+  return <span style={{ display: 'inline-block', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: valida ? C.greenBg : C.amberBg, color: valida ? C.green : C.esp, border: `1px solid color-mix(in srgb, ${valida ? 'var(--ps-verde)' : 'var(--ps-amarelo)'} 33%, transparent)` }}>{rotuloEstado(estado)}</span>
 }
 
 type MedicaoCrono = { id: string; tempo_seg: number; qtd_pecas: number; seg_por_peca: number; peso_kg: number | null; seg_por_kg: number | null; observacao: string | null; medido_em: string }
@@ -396,13 +425,13 @@ function BlocoCronometro({ ctx, tarefa, onMudou }: { ctx: Ctx; tarefa: Tarefa; o
     await onMudou()
   }
 
-  const lab: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: C.espM, display: 'block', marginBottom: 3 }
+  const lab: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espM, display: 'block', marginBottom: 3 }
   return (
     <div style={{ padding: '14px 16px' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: C.esp, marginBottom: 8 }}>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: C.esp, marginBottom: 8 }}>
         Cronômetro — <span style={{ color: C.espM, fontWeight: 400 }}>digite o tempo medido e o sistema calcula a Cap./h</span><Aj k="prod.tarefa.crono" />
       </div>
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 8 }}>{erro}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '7px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginBottom: 8 }}>{erro}</div>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div data-ajuda="prod.tarefa.crono_tempo" style={{ flex: '1 1 150px' }}>
           <label data-ajuda="prod.tarefa.crono_tempo" style={lab}>Tempo medido (segundos)<Aj k="prod.tarefa.crono_tempo" /></label>
@@ -426,16 +455,16 @@ function BlocoCronometro({ ctx, tarefa, onMudou }: { ctx: Ctx; tarefa: Tarefa; o
       </div>
 
       <div style={{ display: 'flex', gap: 22, margin: '12px 0 6px', flexWrap: 'wrap' }}>
-        <div><span style={lab}>Média seg/peça<Aj k="prod.tarefa.crono_media" /></span><b style={{ fontSize: 16 }}>{media == null ? '—' : `${Math.round(media * 10) / 10} s`}</b></div>
-        <div><span style={lab}>Média seg/kg<Aj k="prod.tarefa.crono_peso" /></span><b style={{ fontSize: 16 }}>{mediaKg == null ? '—' : `${(Math.round(mediaKg * 100) / 100).toLocaleString('pt-BR')} s`}</b></div>
-        <div><span style={lab}>Cap./h calculada</span><b style={{ fontSize: 16, color: C.goldD }}>{capCalc == null ? '—' : `${capCalc} peças/h`}</b></div>
-        <div><span style={lab}>Ciclos medidos</span><b style={{ fontSize: 16 }}>{lista.length}{lista.length > 0 && lista.length < 3 ? ' · meça 3+' : ''}</b></div>
+        <div><span style={lab}>Média seg/peça<Aj k="prod.tarefa.crono_media" /></span><b style={{ fontSize: 'var(--ps-fs-base)' }}>{media == null ? '—' : `${Math.round(media * 10) / 10} s`}</b></div>
+        <div><span style={lab}>Média seg/kg<Aj k="prod.tarefa.crono_peso" /></span><b style={{ fontSize: 'var(--ps-fs-base)' }}>{mediaKg == null ? '—' : `${(Math.round(mediaKg * 100) / 100).toLocaleString('pt-BR')} s`}</b></div>
+        <div><span style={lab}>Cap./h calculada</span><b style={{ fontSize: 'var(--ps-fs-base)', color: C.goldD }}>{capCalc == null ? '—' : `${capCalc} peças/h`}</b></div>
+        <div><span style={lab}>Ciclos medidos</span><b style={{ fontSize: 'var(--ps-fs-base)' }}>{lista.length}{lista.length > 0 && lista.length < 3 ? ' · meça 3+' : ''}</b></div>
       </div>
 
-      {carregando ? <div style={{ fontSize: 12.5, color: C.espM }}>Carregando medições…</div> : lista.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: C.espM }}>Nenhuma medição ainda — cronometre pelo menos 3 ciclos para a média ter confiança.</div>
+      {carregando ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Carregando medições…</div> : lista.length === 0 ? (
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Nenhuma medição ainda — cronometre pelo menos 3 ciclos para a média ter confiança.</div>
       ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, marginTop: 2 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs)', marginTop: 2 }}>
           <thead><tr style={{ color: C.espM }}>
             <th style={{ textAlign: 'left', padding: '4px 6px', fontWeight: 700 }}>Quando</th>
             <th style={{ textAlign: 'right', padding: '4px 6px', fontWeight: 700 }}>Tempo</th>
@@ -487,7 +516,7 @@ function NovaTarefaLinha({ salvar, cargosOpt, proximaOrdem }: { salvar: (base: T
 
   return (
     <div style={{ borderTop: `2px solid ${C.border}`, background: C.goldBg, padding: '12px 12px' }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4, color: C.goldD, fontWeight: 700, marginBottom: 8 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.goldD, fontWeight: 700, marginBottom: 8 }}>
         CRIAR nova tarefa (ordem {proximaOrdem})<Aj k="prod.tarefa.nome" />
       </div>
       <div data-ajuda="prod.tarefa.nome" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -503,7 +532,7 @@ function NovaTarefaLinha({ salvar, cargosOpt, proximaOrdem }: { salvar: (base: T
         </select>
         <button data-testid="nova-tarefa-salvar" type="button" onClick={() => void criar()} disabled={busy} style={btn(!busy)}>{busy ? 'Salvando…' : '+ Adicionar'}</button>
       </div>
-      {erro && <div role="alert" data-testid="nova-tarefa-erro" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginTop: 8 }}>{erro}</div>}
+      {erro && <div role="alert" data-testid="nova-tarefa-erro" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 8 }}>{erro}</div>}
     </div>
   )
 }
@@ -562,19 +591,19 @@ function BlocoVideos({ ctx, tarefa }: { ctx: Ctx; tarefa: Tarefa }) {
     await carregarVideos()
   }
 
-  const campo: React.CSSProperties = { fontSize: 12, color: C.espM, display: 'flex', flexDirection: 'column', gap: 3 }
+  const campo: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', flexDirection: 'column', gap: 3 }
 
   return (
     <div style={{ padding: '16px 16px 20px', display: 'grid', gap: 16 }}>
       <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: C.esp }}>Vídeos da tarefa (até 10)<Aj k="prod.video.arquivo" /></div>
-        <div style={{ fontSize: 12, color: C.espM, marginTop: 2 }}>
+        <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: C.esp }}>Vídeos da tarefa (até 10)<Aj k="prod.video.arquivo" /></div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 2 }}>
           Preparação apenas: gravamos consentimento (LGPD) e guardamos o vídeo com status <b>aguardando análise</b>. <b>Nenhuma IA roda agora</b> — a análise (ciclos, ergonomia) entra na próxima fatia.
         </div>
       </div>
 
       {/* Protocolo de gravação (estático) */}
-      <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: C.esp }}>
+      <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 12px', fontSize: 'var(--ps-fs-xs)', color: C.esp }}>
         <b>Protocolo de gravação<Aj k="prod.video.protocolo" />:</b> celular fixo de lado, corpo inteiro, 1 posto, 60–90 s, mínimo 3 ciclos.
       </div>
 
@@ -587,8 +616,8 @@ function BlocoVideos({ ctx, tarefa }: { ctx: Ctx; tarefa: Tarefa }) {
             {consentsValidos.map((c) => <option key={c.id} value={c.id}>{c.colaborador_nome} · termo {c.termo_versao}</option>)}
           </select>
         </label>
-        {consentsValidos.length === 0 && <div style={{ fontSize: 12, color: '#8A4B08', marginTop: 6 }}>Nenhum consentimento válido ainda. Registre o termo assinado do colaborador antes de subir qualquer vídeo.</div>}
-        <button type="button" data-testid={`video-novo-consent-${tarefa.id}`} onClick={() => setNovoConsent((v) => !v)} style={{ marginTop: 8, background: 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+        {consentsValidos.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.esp, marginTop: 6 }}>Nenhum consentimento válido ainda. Registre o termo assinado do colaborador antes de subir qualquer vídeo.</div>}
+        <button type="button" data-testid={`video-novo-consent-${tarefa.id}`} onClick={() => setNovoConsent((v) => !v)} style={{ marginTop: 8, background: 'transparent', border: `1px solid ${C.border}`, color: C.esp, borderRadius: 7, padding: '5px 10px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }}>
           {novoConsent ? 'Fechar' : '+ Registrar consentimento'}
         </button>
         {novoConsent && <NovoConsentimento ctx={ctx} onCriado={async (id) => { setNovoConsent(false); await carregarConsents(); setConsentId(id) }} />}
@@ -596,10 +625,10 @@ function BlocoVideos({ ctx, tarefa }: { ctx: Ctx; tarefa: Tarefa }) {
 
       {/* Upload */}
       <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '12px', display: 'grid', gap: 10 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.esp }}>Subir vídeo</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.esp }}>Subir vídeo</div>
         <label data-ajuda="prod.video.arquivo" style={campo}>
           <span>Arquivo de vídeo<Aj k="prod.video.arquivo" /></span>
-          <input ref={fileRef} data-testid={`video-arquivo-${tarefa.id}`} type="file" accept="video/*" disabled={busy || noLimite} style={{ fontSize: 12.5 }} />
+          <input ref={fileRef} data-testid={`video-arquivo-${tarefa.id}`} type="file" accept="video/*" disabled={busy || noLimite} style={{ fontSize: 'var(--ps-fs-xs)' }} />
         </label>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <label data-ajuda="prod.video.arquivo" style={{ ...campo, flex: '1 1 120px' }}>
@@ -611,7 +640,7 @@ function BlocoVideos({ ctx, tarefa }: { ctx: Ctx; tarefa: Tarefa }) {
             <input data-testid={`video-guardar-${tarefa.id}`} type="date" value={guardarAte} onChange={(e) => setGuardarAte(e.target.value)} style={{ ...inp }} disabled={busy} />
           </label>
         </div>
-        <label data-ajuda="prod.video.termo" style={{ fontSize: 12.5, color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+        <label data-ajuda="prod.video.termo" style={{ fontSize: 'var(--ps-fs-xs)', color: C.esp, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
           <input data-testid={`video-protocolo-${tarefa.id}`} type="checkbox" checked={protocoloOk} onChange={(e) => setProtocoloOk(e.target.checked)} disabled={busy} />
           Gravado dentro do protocolo acima<Aj k="prod.video.termo" />
         </label>
@@ -619,31 +648,31 @@ function BlocoVideos({ ctx, tarefa }: { ctx: Ctx; tarefa: Tarefa }) {
           <button type="button" data-testid={`video-subir-${tarefa.id}`} onClick={() => void subir()} disabled={busy || noLimite} style={btn(!busy && !noLimite)}>
             {busy ? 'Enviando…' : noLimite ? 'Limite de 10 atingido' : 'Enviar vídeo'}
           </button>
-          <span style={{ fontSize: 11.5, color: C.espM, marginLeft: 10 }}>{videos.length}/10 nesta tarefa · até 10 por tarefa</span>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginLeft: 10 }}>{videos.length}/10 nesta tarefa · até 10 por tarefa</span>
         </div>
-        {erroLocal && <div role="alert" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12 }}>{erroLocal}</div>}
+        {erroLocal && <div role="alert" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{erroLocal}</div>}
       </div>
 
       {/* Lista de vídeos */}
       <div style={{ display: 'grid', gap: 8 }}>
-        <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, fontWeight: 700 }}>Vídeos registrados<Aj k="prod.video.status" /></div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, fontWeight: 700 }}>Vídeos registrados<Aj k="prod.video.status" /></div>
         {videos.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: C.espM, fontStyle: 'italic' }}>Nenhum vídeo ainda. Registre o consentimento e envie o primeiro vídeo (dentro do protocolo).</div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, fontStyle: 'italic' }}>Nenhum vídeo ainda. Registre o consentimento e envie o primeiro vídeo (dentro do protocolo).</div>
         ) : videos.map((v, i) => {
           const nome = v.storage_path.split('/').pop() ?? v.storage_path
           return (
             <div key={v.id} data-testid={`video-item-${v.id}`} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 12px', display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: C.espL, minWidth: 20 }}>#{i + 1}</span>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.espL, minWidth: 20 }}>#{i + 1}</span>
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                <div style={{ fontSize: 13, color: C.esp, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{nome}</div>
-                <div style={{ fontSize: 11.5, color: C.espM, marginTop: 2 }}>
+                <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{nome}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 2 }}>
                   {v.duracao_seg != null ? `${v.duracao_seg}s · ` : ''}
                   {v.protocolo_ok ? 'protocolo confirmado' : 'protocolo não confirmado'}
                   {v.guardar_ate ? ` · guardar até ${v.guardar_ate}` : ''}
                 </div>
-                <div style={{ fontSize: 11.5, color: C.espM, marginTop: 2 }}>A análise (ciclos, ergonomia) entra na próxima fatia.</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 2 }}>A análise (ciclos, ergonomia) entra na próxima fatia.</div>
               </div>
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: C.amberBg, color: '#8A4B08', border: `1px solid ${C.amber}55`, whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: C.amberBg, color: C.esp, border: `1px solid color-mix(in srgb, var(--ps-amarelo) 33%, transparent)`, whiteSpace: 'nowrap' }}>
                 {v.status === 'aguardando_analise' || !v.status ? 'aguardando análise' : v.status}
               </span>
             </div>
@@ -679,10 +708,10 @@ function NovoConsentimento({ ctx, onCriado }: { ctx: Ctx; onCriado: (id: string)
     await onCriado(r.id)
   }
 
-  const campo: React.CSSProperties = { fontSize: 12, color: C.espM, display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 160px' }
+  const campo: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 160px' }
   return (
     <div style={{ marginTop: 10, background: C.bg, border: `1px dashed ${C.border}`, borderRadius: 8, padding: '10px 12px', display: 'grid', gap: 10 }}>
-      <div style={{ fontSize: 12, color: C.espM }}>O colaborador assina o termo fora do sistema; aqui registramos que o consentimento existe.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>O colaborador assina o termo fora do sistema; aqui registramos que o consentimento existe.</div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <label data-ajuda="prod.video.colaborador" style={campo}><span>Colaborador<Aj k="prod.video.colaborador" /></span>
           <input data-testid="consent-nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome completo" style={inp} disabled={busy} /></label>
@@ -694,9 +723,9 @@ function NovoConsentimento({ ctx, onCriado }: { ctx: Ctx; onCriado: (id: string)
       <div>
         <button type="button" data-testid="consent-salvar" onClick={() => void criar()} disabled={busy} style={btn(!busy)}>{busy ? 'Salvando…' : 'Registrar consentimento'}</button>
       </div>
-      {erro && <div role="alert" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12 }}>{erro}</div>}
+      {erro && <div role="alert" style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)' }}>{erro}</div>}
     </div>
   )
 }
 
-function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 14 }}>{texto}</div> }
+function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>{texto}</div> }
