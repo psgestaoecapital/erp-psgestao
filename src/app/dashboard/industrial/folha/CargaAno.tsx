@@ -69,13 +69,32 @@ function mesesEntre(a: string, b: string): string[] {
   return out
 }
 
+// LIMITE DA VERCEL: o corpo da função é limitado (~4,5 MB) e o Recibo real passa disso.
+// Arquivo grande é comprimido com gzip aqui no navegador (o .xls do Domínio é OLE não
+// comprimido e encolhe ~90%, cabendo no limite); a rota infla com encoding='gzip'.
+// Arquivo pequeno vai direto (sem custo de compressão). Navegador sem CompressionStream
+// também vai direto (e o 413 avisa, como antes).
+const LIMITE_ENVIO_DIRETO = 3.5 * 1024 * 1024
+async function anexarArquivo(fd: FormData, f: File): Promise<void> {
+  if (f.size <= LIMITE_ENVIO_DIRETO || typeof CompressionStream === 'undefined') { fd.append('file', f); return }
+  try {
+    const gz = await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+    if (gz.size < f.size) {
+      fd.append('file', new File([gz], f.name, { type: 'application/gzip' }))
+      fd.append('encoding', 'gzip')
+      return
+    }
+  } catch { /* se a compressão falhar, manda direto */ }
+  fd.append('file', f)
+}
+
 async function postar(fd: FormData): Promise<Record<string, unknown>> {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) throw new Error('Sessão expirada. Entre de novo.')
   const r = await fetch('/api/industrial/folha/upload', { method: 'POST', credentials: 'include', headers: { authorization: `Bearer ${session.access_token}` }, body: fd })
   let j: Record<string, unknown> = {}
   try { j = await r.json() } catch { /* corpo vazio (ex.: arquivo acima do limite) */ }
-  if (r.status === 413) throw new Error('Arquivo grande demais para subir de uma vez. Salve em .xlsx (menor) e tente de novo.')
+  if (r.status === 413) throw new Error('Arquivo grande demais mesmo compactado. Separe a folha em menos meses por arquivo e tente de novo.')
   if (!r.ok || !j.ok) throw new Error(String(j.erro || `HTTP ${r.status}`))
   return j
 }
@@ -99,7 +118,7 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
       const it: Item = { id: k, file: f, nomeArquivo: f.name }
       try {
         const fd = new FormData()
-        fd.append('company_id', companyId); fd.append('file', f); fd.append('confirmar', 'false')
+        fd.append('company_id', companyId); fd.append('confirmar', 'false'); await anexarArquivo(fd, f)
         const j = await postar(fd)
         Object.assign(it, {
           tipo: j.tipo, competencia: j.competencia, secoes: j.secoes, funcionarios: j.funcionarios, totais: j.totais,
@@ -161,7 +180,7 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
     try {
       for (const it of fila) {
         const fd = new FormData()
-        fd.append('company_id', companyId); fd.append('file', it.file); fd.append('confirmar', 'true'); fd.append('aplicar', 'false')
+        fd.append('company_id', companyId); fd.append('confirmar', 'true'); fd.append('aplicar', 'false'); await anexarArquivo(fd, it.file)
         await postar(fd)
         it.gravado = true; gravados.push(it)
         feitos++; setProg({ fase: `Gravando ${fmtComp(it.competencia!)}`, feito: feitos, total })

@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { curvaAbc, type ClasseAbc } from '@/lib/hub/curvaAbc'
 
 const ROTA = '/dashboard/projetos/obras/[id]/orcamento'
 const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', MUT = 'rgba(61,35,20,0.55)', VERM = '#B91C1C'
@@ -105,6 +106,11 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   const [reservaSalvando, setReservaSalvando] = useState(false)
   const [reservaErro, setReservaErro] = useState<string | null>(null)
   const [reservaMsg, setReservaMsg] = useState<string | null>(null)
+  // §315 BDI (benefícios e despesas indiretas) — % sobre o custo da EAP, leva ao preço de venda projetado.
+  const [bdiPct, setBdiPct] = useState('')
+  const [bdiSalvando, setBdiSalvando] = useState(false)
+  const [bdiErro, setBdiErro] = useState<string | null>(null)
+  const [bdiMsg, setBdiMsg] = useState<string | null>(null)
   // §315 MODOS: modo do Hub da empresa e prefixos EAP do(s) ramo(s) da prestadora.
   const [modoHub, setModoHub] = useState<ModoHub>('construtora')
   const [prefixosRamo, setPrefixosRamo] = useState<string[]>([])
@@ -146,6 +152,11 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setReservaRiscos(r?.riscos_pct != null && r.riscos_pct > 0 ? String(r.riscos_pct) : '')
     setReservaPos(r?.pos_obra_pct != null && r.pos_obra_pct > 0 ? String(r.pos_obra_pct) : '')
     setReservaMsg(null); setReservaErro(null)
+    // §315 BDI do orçamento — leitura por RLS (escrita por RPC), mesmo padrão da reserva.
+    const { data: bd } = await supabase.from('projetos_orcamento_bdi').select('bdi_pct').eq('orcamento_id', info.orcamento_id).maybeSingle()
+    const b = bd as { bdi_pct?: number } | null
+    setBdiPct(b?.bdi_pct != null && b.bdi_pct > 0 ? String(b.bdi_pct) : '')
+    setBdiMsg(null); setBdiErro(null)
     // Total cheio do orçamento e nº de itens vivos — para distinguir a fatia EAP do total do orçamento.
     const { data: orc } = await supabase.from('erp_orcamentos').select('total,status').eq('id', info.orcamento_id).maybeSingle()
     setOrcTotal((orc as { total?: number } | null)?.total ?? null)
@@ -232,6 +243,21 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     const j = data as { ok?: boolean } | null
     if (error || !j?.ok) { setReservaErro(erroAmigavel(error, 'Não foi possível salvar a reserva.')); return }
     setReservaMsg('Reserva salva.')
+  }
+
+  // §315: salva o BDI (% sobre o custo) do orçamento, com a mesma guarda de empresa da reserva.
+  const salvarBdi = async () => {
+    if (!obra?.orcamento_id) return
+    const bdi = num(bdiPct) ?? 0
+    if (bdi < 0 || bdi > 100) { setBdiErro('O BDI deve ficar entre 0 e 100.'); return }
+    setBdiSalvando(true); setBdiErro(null); setBdiMsg(null)
+    const { data, error } = await supabase.rpc('fn_projetos_orcamento_bdi_salvar', {
+      p_orcamento_id: obra.orcamento_id, p_bdi_pct: bdi,
+    })
+    setBdiSalvando(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setBdiErro(erroAmigavel(error, 'Não foi possível salvar o BDI.')); return }
+    setBdiMsg('BDI salvo.')
   }
 
   // Abre o formulário em branco para um item novo.
@@ -405,6 +431,13 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   // Itens visíveis: no filtro do ramo, só os itens cujo código EAP é do ramo da prestadora.
   const itensVis = itens.filter((it) => itemDoRamo(it.eap_codigo))
   const locais = arvore?.modo === 'local' ? (arvore.nos as NoLocal[]) : []
+  // §315 Curva ABC: peso de cada item no custo do orçamento (sobre o orçamento inteiro, não o filtro de ramo).
+  const abc = useMemo(() => curvaAbc(itens.map((it) => ({
+    chave: it.item_id,
+    rotulo: `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'Item'}`,
+    subtotal: it.subtotal ?? ((it.quantidade ?? 0) * ((it.custo_material_unit ?? 0) + (it.custo_mao_obra_unit ?? 0))),
+  }))), [itens])
+  const CLASSE_COR: Record<ClasseAbc, string> = { A: ESP, B: GOLD, C: MUT }
   // Sem nós na EAP: pode ser orçamento REALMENTE vazio (0 itens) OU orçamento COM itens, porém nenhum
   // estruturado pela EAP ainda. São estados diferentes — não dizer "ainda não tem itens" quando há itens.
   const semArvoreEap = arvore != null && arvore.nos.length === 0
@@ -456,6 +489,12 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
             style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
             Relatórios
           </Link>
+          {obra?.orcamento_id ? (
+            <Link href={`/dashboard/projetos/quantitativo?orcamento=${obra.orcamento_id}&obra=${id}&area=hub`} data-testid="orc-quantitativo-link"
+              style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 13, fontWeight: 700, cursor: 'pointer', textDecoration: 'none' }}>
+              Gerar quantitativo
+            </Link>
+          ) : null}
         </div>
         {copiarAberto && (
           <div data-testid="orc-copiar-form" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12, marginTop: 12 }}>
@@ -687,6 +726,38 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
               )
             })()}
 
+            {/* §315 (essencial): BDI — benefícios e despesas indiretas como % sobre o custo da EAP; leva ao preço de venda projetado. */}
+            {(() => {
+              const base = arvore.total_geral
+              const valBdi = base * ((num(bdiPct) ?? 0) / 100)
+              const precoVenda = base + valBdi
+              return (
+                <div data-testid="orc-bdi" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12 }}>
+                  <div style={{ fontSize: 15, color: ESP, fontWeight: 700 }}>BDI e preço de venda</div>
+                  {bdiErro && <div role="alert" data-testid="orc-bdi-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiErro}</div>}
+                  {bdiMsg && <div data-testid="orc-bdi-ok" style={{ background: '#E8F3EC', color: '#166534', borderRadius: 8, padding: 9, fontSize: 13 }}>{bdiMsg}</div>}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                    <label style={{ display: 'block' }}>
+                      <span style={rotuloCampo}>BDI (%) <AjudaCampo chave="projetos.orcamento_eap.bdi" rota={ROTA} /></span>
+                      <input data-testid="orc-bdi-pct" inputMode="decimal" value={bdiPct} onChange={(e) => { setBdiPct(e.target.value); setBdiMsg(null) }} placeholder="0" style={campo} />
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>{brl(valBdi)}</div>
+                    </label>
+                    <div>
+                      <span style={rotuloCampo}>Preço de venda projetado <AjudaCampo chave="projetos.orcamento_eap.preco_venda" rota={ROTA} /></span>
+                      <div data-testid="orc-bdi-preco" style={{ fontSize: 20, color: ESP, fontWeight: 700 }}>{brl(precoVenda)}</div>
+                      <div style={{ fontSize: 11, color: MUT }}>Custo EAP {brl(base)} + BDI</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button data-testid="orc-bdi-salvar" onClick={() => void salvarBdi()} disabled={bdiSalvando}
+                      style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: bdiSalvando ? MUT : ESP, color: '#fff', fontSize: 13, fontWeight: 700, cursor: bdiSalvando ? 'default' : 'pointer' }}>
+                      {bdiSalvando ? 'Salvando…' : 'Salvar BDI'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })()}
+
             {/* Aviso quando a EAP é só uma fatia do orçamento: há itens no orçamento sem complemento EAP. */}
             {orcTotal != null && orcTotal - arvore.total_geral > 0.005 && (
               <div data-testid="orc-aviso-fatia" style={{ background: '#FBF3E0', border: `0.5px solid ${GOLD}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, color: ESP, lineHeight: 1.5 }}>
@@ -741,6 +812,39 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                   </div>
                 ))}
             </div>
+
+            {/* §315 Curva ABC (Pareto): onde o custo se concentra. Leitura pura dos itens já carregados. */}
+            {abc.linhas.length > 0 && (
+              <div data-testid="orc-curva-abc" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: '14px 16px', display: 'grid', gap: 12 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 15, color: ESP, fontWeight: 700 }}>
+                  Curva ABC <AjudaCampo chave="projetos.orcamento_eap.curva_abc" rota={ROTA} />
+                </div>
+                {/* Resumo por classe: quantos itens e quanto pesam */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  {abc.resumo.map((r) => (
+                    <div key={r.classe} data-testid={`orc-abc-resumo-${r.classe}`} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px', background: BG, display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span aria-hidden style={{ flex: '0 0 auto', width: 28, height: 28, borderRadius: 999, display: 'grid', placeItems: 'center', background: CLASSE_COR[r.classe], color: '#fff', fontWeight: 800, fontSize: 14 }}>{r.classe}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 15, color: ESP, fontWeight: 700 }}>{brl(r.valor)}<span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> · {pct(r.pct)}</span></div>
+                        <div style={{ fontSize: 11, color: MUT }}>{r.itens} {r.itens === 1 ? 'item' : 'itens'}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {/* Itens ordenados do que mais pesa ao que menos pesa, com a classe e o acumulado */}
+                <div style={{ display: 'grid', gap: 2 }}>
+                  {abc.linhas.map((l) => (
+                    <div key={l.chave} data-testid="orc-abc-linha" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderBottom: `1px solid ${LINE}` }}>
+                      <span aria-label={`Classe ${l.classe}`} style={{ flex: '0 0 auto', width: 20, height: 20, borderRadius: 999, display: 'grid', placeItems: 'center', background: CLASSE_COR[l.classe], color: '#fff', fontWeight: 800, fontSize: 11 }}>{l.classe}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: ESP, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.rotulo}</span>
+                      <span style={{ flex: '0 0 auto', fontSize: 13, color: ESP, fontWeight: 600, textAlign: 'right' }}>{brl(l.subtotal)}</span>
+                      <span style={{ flex: '0 0 52px', fontSize: 11, color: MUT, textAlign: 'right' }}>{pct(l.pct)}</span>
+                      <span style={{ flex: '0 0 72px', fontSize: 11, color: MUT, textAlign: 'right' }}>acum. {pct(l.pctAcum)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Itens do orçamento — incluir (acima) / editar / excluir (RD-98 p2). Lista achatada com id. */}
             {itensVis.length > 0 && (
