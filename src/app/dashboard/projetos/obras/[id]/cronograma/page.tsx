@@ -581,6 +581,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                         <div style={{ fontSize: 11.5, color: MUT }}>Pico em {mesLabel(curvaMensal.picoMes)}: <strong style={{ color: ESP }}>{brl(curvaMensal.picoValor)}</strong></div>
                       )}
                     </div>
+                    <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
                       <thead>
                         <tr style={{ textAlign: 'left', color: MUT }}>
@@ -604,6 +605,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
 
