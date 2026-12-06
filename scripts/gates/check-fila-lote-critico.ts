@@ -206,6 +206,36 @@ ok(independentes(`INSERT INTO public.erp_ajuda_campo (chave, rotulo) SELECT chav
   [insConflict(['pm.a'])]).startsWith('duvida'),
   'ajuda: INSERT..SELECT de uma TABELA (não de VALUES) → conservador')
 
+// ── Parte 4c: catálogo APPEND-ONLY do blueprint vivo (CEO 05/12, f8eaa389) ──
+// blueprint_tela_cobertura/_requisito só recebem INSERT idempotente (WHERE NOT EXISTS). A chave real é requisito_id
+// (projetada por alias, não coluna `chave`), então o recurso NÃO é por chave e sim append-only: dois INSERTs
+// idempotentes nelas NUNCA conflitam → batelável. Op estrutural/DML + INSERT no mesmo append-only → dependência.
+const cob = (rid: string) =>
+  `INSERT INTO blueprint_tela_cobertura (requisito_id, status, evidencia)\n` +
+  `SELECT v.rid::uuid, v.st, v.ev FROM (VALUES ('${rid}','parcial','rota /x; prova select count(*)=3 no banco vivo'))\n` +
+  `AS v(rid, st, ev) WHERE NOT EXISTS (SELECT 1 FROM blueprint_tela_cobertura c WHERE c.requisito_id = v.rid::uuid);`
+const reqIns =
+  `INSERT INTO public.blueprint_tela_requisito (vertical, tela_num, requisito, tipo, prioridade, status_baseline)\n` +
+  `SELECT v.vertical, v.tela_num, v.requisito, v.tipo, v.prioridade, v.status_baseline FROM (VALUES\n` +
+  ` ('hub_projetos', 336, 'Botao gerar; faz a conta aberta', 'tela', 'essencial', 'ausente'))\n` +
+  `AS v(vertical, tela_num, requisito, tipo, prioridade, status_baseline)\n` +
+  `WHERE NOT EXISTS (SELECT 1 FROM public.blueprint_tela_requisito b WHERE b.vertical=v.vertical AND b.requisito=v.requisito);`
+ok(independentes(cob('aaa'), [cob('bbb')]) === 'ok',
+  'blueprint: 2 INSERT append-only em cobertura (WHERE NOT EXISTS) → batelável (o ganho)')
+ok(independentes(cob('aaa'), [reqIns]) === 'ok',
+  'blueprint: cobertura + requisito, ambos append-only → batelável')
+ok(independentes(reqIns, [reqIns]) === 'ok',
+  'blueprint: 2 INSERT append-only em requisito (idempotentes) → batelável (append-only, sem colisão)')
+ok(independentes(cob('aaa'), [`ALTER TABLE blueprint_tela_cobertura ADD COLUMN novo text;`]).startsWith('duvida'),
+  'blueprint: append-only INSERT × ALTER na mesma tabela → dependência (conservador)')
+ok(independentes(`ALTER TABLE blueprint_tela_cobertura ADD COLUMN novo text;`, [cob('aaa')]).startsWith('duvida'),
+  'blueprint: ALTER × append-only INSERT (ordem inversa) → dependência')
+ok(independentes(`INSERT INTO blueprint_tela_cobertura (requisito_id, status, evidencia) VALUES ('x','parcial','rota /y consulta select 1');`,
+  [cob('aaa')]).startsWith('duvida'),
+  'blueprint: INSERT SEM guarda idempotente → conservador (dúvida)')
+ok([...analisar(cob('aaa')).appendOnly].includes('blueprint_tela_cobertura'),
+  'analisar marca a tabela append-only do blueprint em appendOnly')
+
 if (falhas) {
   console.error(`\ncheck-fila-lote-critico: ${falhas} falha(s)`)
   process.exit(1)

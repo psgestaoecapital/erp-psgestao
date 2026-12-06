@@ -11,17 +11,25 @@ import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { parseNumBR } from '@/lib/num'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { BookOpen, FileText, FileUp, LineChart, Plus, Wallet } from 'lucide-react'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { PainelUnidades, type SituMapa } from './_fichario/PainelUnidades'
+import { FichaUnidade } from './_fichario/FichaUnidade'
+import { FilaFinanceiro } from './_fichario/FilaFinanceiro'
+import { ImportarFichario } from './_fichario/ImportarFichario'
+import { LeitorContrato } from './_leitor/LeitorContrato'
+import { ManualLateral } from '@/components/manual/ManualLateral'
+import { FichaContrato, SeloObrigacoes } from './_leitor/FichaContrato'
+import { listarObrigacoes } from './_leitor/api'
+import { T, botao, brl as brlPainel, textoErro, type Painel, type Unidade } from './_fichario/comum'
 
 const ROTA = '/dashboard/gestao-empresarial/permutas'
 const C = { bg: '#FAF7F2', bg2: '#F0ECE3', card: '#fff', tx: '#3D2314', txm: '#6B5D4F', txd: '#9C8E80', bd: '#E7DED3', gold: '#C8941A', verde: '#3f7d4e', verm: '#A32D2D', azul: '#2F6F9F' }
 const brl = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 2 }).format(v)
-const brl0 = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(v)
 const mesPt = (iso: string | null) => { if (!iso) return '—'; const d = new Date(iso + 'T00:00:00'); return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][d.getMonth()] + '/' + d.getFullYear() }
 const TIPO_MOV = [{ v: 'material', l: 'Material' }, { v: 'servico', l: 'Serviço / medição' }, { v: 'dinheiro', l: 'Dinheiro' }, { v: 'imovel', l: 'Imóvel' }]
 
 type Permuta = { id: string; empresa: string; obra: string; ativo_descr: string; valor_atualizado: number; quitado: number; saldo: number; pct: number; status: string }
-type Kpis = { permuta_a_receber: number; produzido_quitado: number; saldo: number; reajuste_acum: number; quitadas: number; em_aberto: number }
-type Resp = { ok: boolean; erro?: string; kpis?: Kpis; permutas?: Permuta[] }
 type Empresa = { id: string; nome: string }
 type Parte = { id?: string; papel: string; nome: string; documento: string | null }
 const UNIDADE_TIPOS = [{ v: 'apto', l: 'Apartamento' }, { v: 'box', l: 'Box / garagem' }, { v: 'sala', l: 'Sala' }, { v: 'loja', l: 'Loja' }, { v: 'casa', l: 'Casa' }, { v: 'terreno', l: 'Terreno' }, { v: 'outro', l: 'Outro' }]
@@ -29,10 +37,6 @@ const PAPEIS = [{ v: 'proprietario', l: 'Proprietário' }, { v: 'contratante', l
 const papelL = (v: string) => PAPEIS.find(p => p.v === v)?.l ?? v
 const un6 = (v: number | null | undefined) => v == null ? '—' : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(v)
 
-const statusInfo: Record<string, { l: string; cor: string }> = {
-  a_iniciar: { l: 'A iniciar', cor: C.txd }, em_andamento: { l: 'Em andamento', cor: C.azul },
-  quitado: { l: 'Quitado', cor: C.verde }, pagou_a_mais: { l: 'Pagou a mais', cor: C.verm },
-}
 
 export default function PermutasPage() {
   const { companyIds, companies } = useCompanyIds()
@@ -49,141 +53,133 @@ export default function PermutasPage() {
   const idsKey = useMemo(() => [...effectiveIds].sort().join(','), [effectiveIds])
 
   const [filtro, setFiltro] = useState<string>('todas') // 'todas' | companyId | 'consolidado'
-  const [resp, setResp] = useState<Resp | null>(null)
+  const [painel, setPainel] = useState<Painel | null>(null)
+  const [situMap, setSituMap] = useState<SituMapa>({}) // selo "Incompleta · faltam X" por permuta (fn_permuta_situacao_mapa)
   const [cons, setCons] = useState<{ permuta_a_receber: number; saldo: number; intragrupo: number } | null>(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [cadastro, setCadastro] = useState<boolean>(false)
   const [indices, setIndices] = useState<boolean>(false)             // V2 fatia 1: gestão das séries de índice
   const [editarId, setEditarId] = useState<string | null>(null)      // RD-98 p2: editar permuta na UI
-  const [excluir, setExcluir] = useState<Permuta | null>(null)        // RD-98 p2: excluir permuta na UI
+  const [excluir, setExcluir] = useState<Pick<Permuta, 'id' | 'ativo_descr'> | null>(null) // RD-98 p2: excluir permuta na UI
   const [extratoId, setExtratoId] = useState<string | null>(null)
   const [movDe, setMovDe] = useState<string | null>(null)
+  const [fichaId, setFichaId] = useState<string | null>(null)       // Permutas 2.0 (fatia 3b): ficha da unidade
+  const [fichaVersao, setFichaVersao] = useState(0)
+  const [fila, setFila] = useState(false)                             // Permutas 2.0 (fatia 3c): fila do financeiro
+  const [manual, setManual] = useState(false)                         // CEO 03/12: Manual de Permutas (painel lateral)
+  const [importar, setImportar] = useState(false)                     // Permutas 2.0 (fatia 3d): importar fichário
+  const [leitor, setLeitor] = useState(false)                         // leitor de contrato com IA
+  const [obrig, setObrig] = useState<{ atrasadas: number; vencendo: number }>({ atrasadas: 0, vencendo: 0 }) // obrigações do contrato que pedem atenção
 
-  const idsAtivos = useMemo(() => filtro === 'todas' || filtro === 'consolidado'
-    ? idsKey.split(',').filter(Boolean) : [filtro], [filtro, idsKey])
-
+  // Permutas 2.0 (fatia 3a): uma leitura só — KPIs do grupo + cartão por unidade (fn_permuta_painel)
   const carregar = useCallback(async () => {
     const ids = idsKey.split(',').filter(Boolean)
-    if (ids.length === 0) { setResp(null); return }
+    if (ids.length === 0) { setPainel(null); return }
     setCarregando(true); setErro(null)
     const alvo = filtro === 'todas' || filtro === 'consolidado' ? ids : [filtro]
-    const { data, error } = await supabase.rpc('fn_permuta_listar', { p_company_ids: alvo })
-    if (error) { setErro(erroAmigavel(error)); setResp(null) }
-    else { const d = data as Resp; setResp(d); if (!d?.ok) setErro(d?.erro === 'sem_acesso_empresa' ? 'Sem acesso às empresas selecionadas.' : (d?.erro ?? null)) }
+    const { data, error } = await supabase.rpc('fn_permuta_painel', { p_company_ids: alvo })
+    if (error) { setErro(erroAmigavel(error)); setPainel(null) }
+    else { const d = data as Painel; setPainel(d); if (!d?.ok) setErro(textoErro(d, 'Não consegui carregar as permutas.')) }
+    // selo de permuta Incompleta (dados faltando) — mapa leve, sem tocar no painel financeiro
+    const { data: dm } = await supabase.rpc('fn_permuta_situacao_mapa', { p_company_ids: alvo })
+    setSituMap((dm as SituMapa) ?? {})
     if (filtro === 'consolidado') {
       const { data: dc } = await supabase.rpc('fn_permuta_consolidado_grupo', { p_company_ids: ids })
       const c = dc as { ok: boolean; consolidado?: { permuta_a_receber: number; saldo: number }; intragrupo_eliminado?: { permutas: number } } | null
       setCons(c?.ok ? { permuta_a_receber: c.consolidado?.permuta_a_receber ?? 0, saldo: c.consolidado?.saldo ?? 0, intragrupo: c.intragrupo_eliminado?.permutas ?? 0 } : null)
     } else setCons(null)
+    const ob = await listarObrigacoes(alvo)
+    setObrig(Object.values(ob.porPermuta).reduce((a, x) => ({ atrasadas: a.atrasadas + x.atrasadas, vencendo: a.vencendo + x.vencendo }), { atrasadas: 0, vencendo: 0 }))
     setCarregando(false)
   }, [idsKey, filtro])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
 
-  const kpis = resp?.kpis
-  const permutas = resp?.permutas ?? []
+  const abrirUnidade = (u: Unidade) => { setFichaId(u.id); window.scrollTo({ top: 0 }) }
+  const mudou = () => { void carregar(); setFichaVersao(v => v + 1) }
 
   return (
-    <div style={{ background: C.bg, minHeight: '100vh', padding: '16px 16px 48px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-        <h1 style={{ fontSize: 20, fontWeight: 800, color: C.tx, margin: 0 }}>Permutas</h1>
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, color: C.txm }}>Como funciona<AjudaCampo chave="hub.permutas.como" rota={ROTA} /></span>
-        <span style={{ flex: 1 }} />
-        <button type="button" onClick={() => setIndices(true)} style={btnGhostHdr}>Índices<AjudaCampo chave="ge.permutas.indices.abrir" rota={ROTA} /></button>
-        <button type="button" onClick={() => setCadastro(true)} style={btnGold}>+ Incluir permuta<AjudaCampo chave="hub.permutas.incluir" rota={ROTA} /></button>
+    <PaginaPremium
+      titulo="Permutas"
+      subtitulo="O fichário de cada unidade: contrato, pagamentos, saldo corrigido pelo índice e o que já foi ao financeiro."
+      ajudaChave="hub.permutas.como"
+      acaoPrincipal={<span style={{ display: 'inline-flex', alignItems: 'center', gap: T.s2 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <button type="button" onClick={() => setManual(true)} style={botao('secundario')} title="Manual de Permutas: passo a passo de todas as telas" aria-label="Manual de Permutas: passo a passo de todas as telas" data-testid="permutas-manual"><BookOpen size={16} aria-hidden />Manual</button>
+          <AjudaCampo chave="ge.permutas.manual" rota={ROTA} />
+        </span>
+        <button type="button" onClick={() => setCadastro(true)} style={botao('principal')} data-testid="permutas-incluir"><Plus size={16} aria-hidden />Incluir permuta</button>
+        <AjudaCampo chave="hub.permutas.incluir" rota={ROTA} />
+      </span>}
+      acoesSecundarias={[
+        { rotulo: 'Ler contrato com IA', onClick: () => { setFichaId(null); setFila(false); setImportar(false); setLeitor(true) }, icone: <FileText size={16} aria-hidden /> },
+        { rotulo: 'Aguardando o financeiro', onClick: () => { setFichaId(null); setFila(true) }, icone: <Wallet size={16} aria-hidden /> },
+        { rotulo: 'Importar fichário', onClick: () => { setFichaId(null); setFila(false); setImportar(true) }, icone: <FileUp size={16} aria-hidden /> },
+        { rotulo: 'Índices', onClick: () => setIndices(true), icone: <LineChart size={16} aria-hidden /> },
+      ]}
+    >
+      {/* empresas do grupo (multi-CNPJ) */}
+      <div role="group" aria-label="Empresa" style={{ display: 'flex', alignItems: 'center', gap: T.s2, flexWrap: 'wrap', marginBottom: T.s5 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: T.fsSm, color: T.suave, fontWeight: 600 }}>Empresa<AjudaCampo chave="hub.permutas.empresa" rota={ROTA} /></span>
+        <button type="button" onClick={() => setFiltro('todas')} style={chipEmpresa(filtro === 'todas')} aria-pressed={filtro === 'todas'}>Todas</button>
+        {empresasGrupo.map(e => <button key={e.id} type="button" onClick={() => setFiltro(e.id)} style={chipEmpresa(filtro === e.id)} aria-pressed={filtro === e.id}>{e.nome}</button>)}
+        {empresasGrupo.length > 1 && <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+          <button type="button" onClick={() => setFiltro('consolidado')} style={chipEmpresa(filtro === 'consolidado')} aria-pressed={filtro === 'consolidado'}>Consolidado</button>
+          <AjudaCampo chave="hub.permutas.consolidado" rota={ROTA} />
+        </span>}
       </div>
-
-      {/* chips multi-CNPJ */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: C.txm, marginRight: 2 }}>Empresa<AjudaCampo chave="hub.permutas.empresa" rota={ROTA} /></span>
-        <button type="button" onClick={() => setFiltro('todas')} style={chip(filtro === 'todas')}>Todas</button>
-        {empresasGrupo.map(e => <button key={e.id} type="button" onClick={() => setFiltro(e.id)} style={chip(filtro === e.id)}>{e.nome}</button>)}
-        {empresasGrupo.length > 1 && <button type="button" onClick={() => setFiltro('consolidado')} style={chip(filtro === 'consolidado', true)}>Consolidado</button>}
-      </div>
-
-      {erro && <div style={{ background: '#fff', border: `1px dashed ${C.bd}`, borderRadius: 12, padding: 16, color: C.txm, marginBottom: 12 }}>{erro}</div>}
-
-      {/* cartões */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 16 }}>
-        <Cartao rot="Permuta a receber" chave="hub.permutas.a_receber" valor={brl0(filtro === 'consolidado' ? cons?.permuta_a_receber : kpis?.permuta_a_receber)} />
-        <Cartao rot="Produzido / Quitado" chave="hub.permutas.produzido" valor={brl0(kpis?.produzido_quitado)} cor={C.verde} />
-        <Cartao rot="Saldo" chave="hub.permutas.saldo" valor={brl0(filtro === 'consolidado' ? cons?.saldo : kpis?.saldo)} cor={(filtro === 'consolidado' ? cons?.saldo : kpis?.saldo) != null && (filtro === 'consolidado' ? cons!.saldo : kpis!.saldo) < 0 ? C.verm : C.tx} />
-        <Cartao rot="Reajuste CUB acum." chave="hub.permutas.reajuste" valor={brl0(kpis?.reajuste_acum)} cor={C.gold} />
-        <Cartao rot="Quitadas × Em aberto" chave="hub.permutas.status_resumo" valor={`${kpis?.quitadas ?? 0} × ${kpis?.em_aberto ?? 0}`} />
-      </div>
-      {filtro === 'consolidado' && cons && cons.intragrupo > 0 && (
-        <div style={{ fontSize: 11.5, color: C.txm, marginTop: -6, marginBottom: 12 }}>
-          Consolidado dos {empresasGrupo.length} CNPJs · <strong>{cons.intragrupo}</strong> permuta(s) intragrupo eliminada(s)<AjudaCampo chave="hub.permutas.consolidado" rota={ROTA} />
+      {filtro === 'consolidado' && cons && (
+        <div style={{ fontSize: T.fsSm, color: T.suave, marginTop: `calc(-1 * ${T.s3})`, marginBottom: T.s4 }}>
+          Consolidado dos {empresasGrupo.length} CNPJs: a receber {brlPainel(cons.permuta_a_receber)}, saldo {brlPainel(cons.saldo)}
+          {cons.intragrupo > 0 ? <> · <strong>{cons.intragrupo}</strong> permuta(s) entre empresas do grupo eliminada(s)</> : null}
         </div>
       )}
 
-      {/* lista */}
-      <div style={{ background: C.card, border: `0.5px solid ${C.bd}`, borderRadius: 14, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '11px 14px', borderBottom: `0.5px solid ${C.bd}` }}>
-          <strong style={{ fontSize: 13.5, color: C.tx }}>Permutas</strong><AjudaCampo chave="hub.permutas.lista" rota={ROTA} />
-          <span style={{ fontSize: 11, color: C.txm }}>· clique para ver o extrato</span>
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-            <thead><tr style={{ background: C.bg }}>
-              <th style={thL}>Ativo / Obra</th><th style={thL}>Empresa</th>
-              <th style={thR}>Valor atualizado</th><th style={thR}>Quitado</th><th style={thR}>Saldo</th>
-              <th style={{ ...thL, width: 160 }}>Progresso</th>
-              <th style={thL}><span style={{ display: 'inline-flex', alignItems: 'center' }}>Status<AjudaCampo chave="hub.permutas.status_col" rota={ROTA} /></span></th>
-              <th style={{ ...thR, width: 150 }}>Ações</th>
-            </tr></thead>
-            <tbody>
-              {permutas.map(p => {
-                const st = statusInfo[p.status] ?? statusInfo.em_andamento
-                return (
-                  <tr key={p.id} onClick={() => setExtratoId(p.id)} style={{ borderTop: `0.5px solid ${C.bd}`, cursor: 'pointer' }}>
-                    <td style={tdL}><div style={{ fontWeight: 700, color: C.tx }}>{p.ativo_descr}</div>{p.obra && <div style={{ fontSize: 11, color: C.txm }}>{p.obra}</div>}</td>
-                    <td style={{ ...tdL, color: C.txm }}>{p.empresa}</td>
-                    <td style={tdR}>{brl(p.valor_atualizado)}</td>
-                    <td style={{ ...tdR, color: C.verde }}>{brl(p.quitado)}</td>
-                    <td style={{ ...tdR, color: p.saldo < 0 ? C.verm : C.tx, fontWeight: 700 }}>{brl(p.saldo)}</td>
-                    <td style={tdL}>
-                      <div style={{ height: 7, background: C.bg2, borderRadius: 999 }}><div style={{ width: `${Math.max(0, Math.min(100, p.pct))}%`, height: '100%', background: p.status === 'quitado' ? C.verde : C.gold, borderRadius: 999 }} /></div>
-                      <span style={{ fontSize: 10.5, color: C.txd }}>{p.pct}%</span>
-                    </td>
-                    <td style={tdL}><span style={{ fontSize: 11, fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px', whiteSpace: 'nowrap' }}>{st.l}</span></td>
-                    <td style={{ ...tdR, whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                        <button type="button" onClick={() => setEditarId(p.id)} style={btnMini(C.tx)}>Editar</button>
-                        <AjudaCampo chave="hub.permutas.editar" rota={ROTA} />
-                      </span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                        <button type="button" onClick={() => setExcluir(p)} style={btnMini(C.verm)}>Excluir</button>
-                        <AjudaCampo chave="hub.permutas.excluir" rota={ROTA} />
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-              {!carregando && permutas.length === 0 && <tr><td colSpan={8} style={{ padding: 22, textAlign: 'center', color: C.txm }}>Nenhuma permuta ainda. Use <strong>+ Incluir permuta</strong> para cadastrar a primeira.</td></tr>}
-              {carregando && <tr><td colSpan={8} style={{ padding: 18, textAlign: 'center', color: C.txm }}>Carregando…</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {(obrig.atrasadas > 0 || obrig.vencendo > 0) && <div style={{ marginBottom: T.s4 }}><SeloObrigacoes s={obrig} /></div>}
 
-      {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => setIndices(false)} />}
+      {importar ? (
+        <ImportarFichario empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+          aoVoltar={() => setImportar(false)} aoImportou={() => void carregar()} />
+      ) : fila ? (
+        <FilaFinanceiro empresas={filtro === 'todas' || filtro === 'consolidado' ? empresasGrupo : empresasGrupo.filter(e => e.id === filtro)}
+          aoVoltar={() => setFila(false)} aoAbrirUnidade={id => { setFila(false); setFichaId(id); window.scrollTo({ top: 0 }) }} aoMudou={() => void carregar()} />
+      ) : fichaId ? (<>
+        <FichaContrato permutaId={fichaId} onMudou={mudou} />
+        <FichaUnidade permutaId={fichaId} recarregar={fichaVersao} aoVoltar={() => setFichaId(null)} aoLancamentos={id => setExtratoId(id)} aoMudou={() => void carregar()} aoAbrirIndices={() => setIndices(true)} />
+      </>) : <PainelUnidades
+        painel={painel}
+        situMap={situMap}
+        carregando={carregando}
+        erro={erro}
+        aoTentar={() => void carregar()}
+        aoAbrir={abrirUnidade}
+        aoEditar={u => setEditarId(u.id)}
+        aoExcluir={u => setExcluir({ id: u.id, ativo_descr: u.unidade })}
+        aoIncluir={() => setCadastro(true)}
+        aoAbrirFila={() => setFila(true)}
+        aoAbrirIndices={() => setIndices(true)}
+      />}
+
+      {indices && <IndicesModal empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')} onClose={() => { setIndices(false); mudou() }} />}
       {cadastro && <CadastroModal empresas={empresasGrupo} onClose={() => setCadastro(false)} onSalvo={() => { setCadastro(false); void carregar() }} />}
       {editarId && <CadastroModal permutaId={editarId} empresas={empresasGrupo} onClose={() => setEditarId(null)} onSalvo={() => { setEditarId(null); void carregar() }} />}
       {excluir && <ExcluirModal permuta={excluir} onClose={() => setExcluir(null)} onExcluido={() => { setExcluir(null); void carregar() }} />}
-      {extratoId && <ExtratoModal id={extratoId} onClose={() => setExtratoId(null)} onMovimento={() => { setMovDe(extratoId); }} onMudou={() => void carregar()} />}
-      {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); void carregar() }} />}
-    </div>
+      {extratoId && <ExtratoModal id={extratoId} onClose={() => { setExtratoId(null); if (fichaId) setFichaVersao(v => v + 1) }} onMovimento={() => { setMovDe(extratoId); }} onMudou={mudou} />}
+      {leitor && <LeitorContrato empresas={empresasGrupo} empresaInicial={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : (empresasGrupo[0]?.id ?? '')}
+        empresaTopo={filtro !== 'todas' && filtro !== 'consolidado' ? filtro : ''}
+        onFechar={() => { setLeitor(false); void carregar() }} onCriou={() => void carregar()} onAbrirPermuta={(pid) => { setLeitor(false); void carregar(); setFichaId(pid); window.scrollTo({ top: 0 }) }} />}
+      {movDe && <MovimentoModal permutaId={movDe} empresas={empresasGrupo} onClose={() => setMovDe(null)} onSalvo={() => { setMovDe(null); mudou() }} />}
+      <ManualLateral slug="permutas" aberto={manual} aoFechar={() => setManual(false)} ajudaChave="ge.permutas.manual" />
+    </PaginaPremium>
   )
 }
 
-function Cartao({ rot, chave, valor, cor }: { rot: string; chave: string; valor: string; cor?: string }) {
-  return <div style={{ background: C.card, border: `0.5px solid ${C.bd}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 11, color: C.txm, display: 'inline-flex', alignItems: 'center', textTransform: 'uppercase', letterSpacing: 0.3 }}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></div>
-    <div style={{ fontSize: 19, fontWeight: 800, color: cor ?? C.tx, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-  </div>
-}
+const chipEmpresa = (on: boolean): React.CSSProperties => ({
+  minHeight: 36, paddingInline: T.s3, borderRadius: 999, cursor: 'pointer', fontSize: T.fsSm, fontWeight: 600,
+  border: `1px solid ${on ? T.texto : T.borda}`, background: on ? T.texto : T.superficie, color: on ? T.superficie : T.suave,
+})
+
 
 function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Empresa[]; permutaId?: string | null; onClose: () => void; onSalvo: () => void }) {
   const edit = !!permutaId
@@ -337,7 +333,7 @@ function CadastroModal({ empresas, permutaId, onClose, onSalvo }: { empresas: Em
 }
 
 // RD-98 p2: excluir permuta (soft-delete rastreável via fn_permuta_excluir) com motivo.
-function ExcluirModal({ permuta, onClose, onExcluido }: { permuta: Permuta; onClose: () => void; onExcluido: () => void }) {
+function ExcluirModal({ permuta, onClose, onExcluido }: { permuta: Pick<Permuta, 'id' | 'ativo_descr'>; onClose: () => void; onExcluido: () => void }) {
   const [motivo, setMotivo] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
