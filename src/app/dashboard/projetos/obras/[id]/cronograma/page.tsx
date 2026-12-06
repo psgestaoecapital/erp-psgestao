@@ -77,6 +77,9 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const [aviso, setAviso] = useState<string | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [salvando, setSalvando] = useState(false)
+  // RD-106: confirmação sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; descricao: string; confirmar: string; perigo?: boolean; acao: () => Promise<void> } | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
   const [soCriticas, setSoCriticas] = useState(false)
   const [semanas, setSemanas] = useState(2)
   const [falhaCarga, setFalhaCarga] = useState<string | null>(null) // carga falhou: não mostra o estado vazio junto
@@ -256,44 +259,75 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     setSalvando(false); setForm(null); setAviso('Tarefa salva.'); await carregar()
   }
 
-  async function excluir(t: Tarefa) {
-    if (!window.confirm(`Excluir a tarefa "${t.nome}"? As dependências dela também saem.`)) return
-    setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_tarefa_excluir', { p_id: t.id })
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso('Tarefa excluída.'); await carregar()
+  function excluir(t: Tarefa) {
+    setConfirmacao({
+      titulo: `Excluir a tarefa "${t.nome}"?`,
+      descricao: 'As dependências dela também saem. Não dá para desfazer.',
+      confirmar: 'Excluir tarefa',
+      perigo: true,
+      acao: async () => {
+        setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_tarefa_excluir', { p_id: t.id })
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso('Tarefa excluída.'); await carregar()
+      },
+    })
   }
 
-  async function aplicarReprogramacao() {
+  function aplicarReprogramacao() {
     if (reprog.length === 0) return
-    if (!window.confirm(`Reprogramar ${reprog.length} tarefa(s) pelas dependências? Cada uma passa a começar depois da predecessora, com a mesma duração. A linha de base não muda.`)) return
-    setSalvando(true); setErro(null); setAviso(null)
-    for (const m of reprog) {
-      const t = tarefas.find((x) => x.id === m.id)
-      if (!t) continue
-      const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: m.id, nome: t.nome, inicio: m.para.inicio, fim: m.para.fim, percentual: t.percentual } })
-      if (r.error) { setSalvando(false); setErro(`Parou em "${m.nome}": ${erroAmigavel(r.error)}`); await carregar(); return }
-    }
-    setSalvando(false); setAviso(`${reprog.length} tarefa(s) reprogramada(s) pelas dependências.`); await carregar()
+    setConfirmacao({
+      titulo: `Reprogramar ${reprog.length} tarefa(s) pelas dependências?`,
+      descricao: 'Cada uma passa a começar depois da predecessora, com a mesma duração. A linha de base não muda.',
+      confirmar: `Reprogramar ${reprog.length} tarefa(s)`,
+      acao: async () => {
+        setSalvando(true); setErro(null); setAviso(null)
+        for (const m of reprog) {
+          const t = tarefas.find((x) => x.id === m.id)
+          if (!t) continue
+          const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: m.id, nome: t.nome, inicio: m.para.inicio, fim: m.para.fim, percentual: t.percentual } })
+          if (r.error) { setSalvando(false); setErro(`Parou em "${m.nome}": ${erroAmigavel(r.error)}`); await carregar(); return }
+        }
+        setSalvando(false); setAviso(`${reprog.length} tarefa(s) reprogramada(s) pelas dependências.`); await carregar()
+      },
+    })
   }
 
-  async function usarAvancoDiario(tid: string, pct: number) {
+  function usarAvancoDiario(tid: string, pct: number) {
     const t = tarefas.find((x) => x.id === tid)
     if (!t) return
-    if (!window.confirm(`Passar o avanço de "${t.nome}" de ${Number(t.percentual)}% para ${pct}%, como mostra o diário de obra?`)) return
-    setSalvando(true); setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, percentual: pct } })
-    setSalvando(false)
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso(`Avanço de "${t.nome}" atualizado para ${pct}% pelo diário.`); await carregar()
+    setConfirmacao({
+      titulo: `Usar o avanço do diário em "${t.nome}"?`,
+      descricao: `O avanço passa de ${Number(t.percentual)}% para ${pct}%, como mostra o diário de obra.`,
+      confirmar: `Usar ${pct}%`,
+      acao: async () => {
+        setSalvando(true); setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, percentual: pct } })
+        setSalvando(false)
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso(`Avanço de "${t.nome}" atualizado para ${pct}% pelo diário.`); await carregar()
+      },
+    })
   }
 
-  async function fixarBase() {
-    if (!window.confirm('Fixar o cronograma atual como linha de base? Ela passa a ser a referência para medir atrasos.')) return
-    setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_cronograma_linha_base', { p_obra_id: id })
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso('Linha de base fixada.'); await carregar()
+  function fixarBase() {
+    setConfirmacao({
+      titulo: 'Fixar o cronograma atual como linha de base?',
+      descricao: 'Ela passa a ser a referência para medir atrasos. A linha de base anterior é substituída.',
+      confirmar: 'Fixar linha de base',
+      acao: async () => {
+        setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_cronograma_linha_base', { p_obra_id: id })
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso('Linha de base fixada.'); await carregar()
+      },
+    })
+  }
+
+  const executarConfirmacao = async () => {
+    if (!confirmacao || confirmando) return
+    setConfirmando(true)
+    try { await confirmacao.acao() } finally { setConfirmando(false); setConfirmacao(null) }
   }
 
   const pos = (d: string) => (janela ? ((ms(d) - ms(janela.ini)) / DIA / janela.total) * 100 : 0)
@@ -746,6 +780,28 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
           </>
         )}
       </div>
+
+      {confirmacao && (
+        <div
+          onClick={() => { if (!confirmando) setConfirmacao(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="cronograma-confirmar-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>{confirmacao.titulo}</div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>{confirmacao.descricao}</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmacao(null)} disabled={confirmando} style={btn(false)} data-testid="cronograma-confirmar-voltar">Voltar</button>
+              <button type="button" onClick={() => void executarConfirmacao()} disabled={confirmando} style={{ ...btn(true), border: `1px solid ${confirmacao.perigo ? VERM : GOLD}`, background: confirmacao.perigo ? VERM : GOLD }} data-testid="cronograma-confirmar-ok">{confirmando ? 'Aguarde…' : confirmacao.confirmar}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
