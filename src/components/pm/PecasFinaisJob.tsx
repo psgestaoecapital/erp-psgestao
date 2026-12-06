@@ -184,7 +184,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
               {c && !c.carregando && (
                 <div className="text-[11.5px]" data-testid={`peca-final-conferencia-${p.id}`}>
                   {c.erro && <span className="text-[#791F1F]">{c.erro}</span>}
-                  {c.aviso && <span className="text-[#8A6A12]">{c.aviso}</span>}
+                  {c.aviso && <span className="text-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_75%,#000)]">{c.aviso}</span>}
                   {c.feito && (c.apontamentos?.length
                     ? (
                       <ul className="flex flex-col gap-0.5 rounded-md bg-[#FFF8E7] px-2 py-1 text-[#6B4A0E]">
