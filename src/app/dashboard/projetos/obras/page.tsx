@@ -574,6 +574,8 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
   const [addAberto, setAddAberto] = useState(false)
   const [form, setForm] = useState({ descricao: '', unidade: 'un', quantidade: '', preco_unit: '' })
   const [busy, setBusy] = useState(false)
+  // RD-106: confirmação de remoção sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<EscItem | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null)
@@ -605,13 +607,15 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
     await carregar(); onChanged()
   }
 
-  async function excluir(it: EscItem) {
-    if (typeof window !== 'undefined' && !window.confirm(`Remover "${it.descricao}" do escopo?`)) return
+  async function excluir() {
+    const it = confirmar
+    if (!it) return
     setBusy(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_item_excluir', { p_item_id: it.id, p_motivo: 'removido pela tela de obras' })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string; mensagem?: string } | null
     if (error || !j?.ok) { setErro(j?.mensagem ?? (error ? erroAmigavel(error) : (j?.erro ?? 'Falha ao remover o item.'))); return }
+    setConfirmar(null)
     await carregar(); onChanged()
   }
 
@@ -680,7 +684,7 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
                         <td style={tdR}>{it.quantidade_a_medir}</td>
                         <td style={{ ...tdR, fontWeight: 600, color: ESP }}>{fmtR(it.valor_contratado)}</td>
                         <td style={{ ...td, textAlign: 'center' }}>
-                          <button onClick={() => void excluir(it)} disabled={busy || it.quantidade_medida > 0}
+                          <button onClick={() => setConfirmar(it)} disabled={busy || it.quantidade_medida > 0}
                             title={it.quantidade_medida > 0 ? 'Item já medido — não pode ser removido' : 'Remover do escopo'}
                             style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: it.quantidade_medida > 0 ? MUT : VERM, cursor: (busy || it.quantidade_medida > 0) ? 'not-allowed' : 'pointer', opacity: it.quantidade_medida > 0 ? 0.5 : 1 }}>excluir</button>
                         </td>
@@ -690,6 +694,29 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
                 </table>
               </div>
             )}
+          {confirmar && (
+            <div
+              onClick={() => { if (!busy) setConfirmar(null) }}
+              style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+              data-testid="escopo-excluir-modal"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 420, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+              >
+                <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Remover do escopo?</div>
+                <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+                  &ldquo;{confirmar.descricao}&rdquo; sai do escopo contratado desta obra. A remoção fica registrada na trilha de auditoria.
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button type="button" onClick={() => setConfirmar(null)} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="escopo-excluir-voltar">Voltar</button>
+                  <button type="button" onClick={() => void excluir()} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: VERM, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="escopo-excluir-confirmar">{busy ? 'Removendo…' : 'Remover item'}</button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -73,6 +73,8 @@ export default function OSObraPage() {
   const [servicos, setServicos] = useState<Servico[]>([])
   const [salvando, setSalvando] = useState(false)
   const [ocupado, setOcupado] = useState<string | null>(null)
+  // RD-106: confirmação sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<{ acao: 'cancelar' | 'excluir' | 'restaurar'; os: OS } | null>(null)
   const [editando, setEditando] = useState<string | null>(null)
   const [funcoes, setFuncoes] = useState<Funcao[]>([])
   const [horasOS, setHorasOS] = useState<Record<string, Horas>>({})
@@ -175,7 +177,6 @@ export default function OSObraPage() {
   }
 
   const mudar = async (o: OS, status: OS['status']) => {
-    if (status === 'cancelada' && !window.confirm(`Cancelar a ${o.numero}? Dá para reabrir depois.`)) return
     setOcupado(o.id); setErro('')
     const { error } = await supabase.rpc('fn_obra_os_status', { p_id: o.id, p_status: status })
     setOcupado(null)
@@ -183,7 +184,6 @@ export default function OSObraPage() {
     carregar()
   }
   const excluir = async (o: OS) => {
-    if (!window.confirm(`Excluir a ${o.numero}? Ela sai da lista (vai para a lixeira e dá para restaurar).`)) return
     setOcupado(o.id); setErro('')
     const { error } = await supabase.rpc('fn_obra_os_excluir', { p_id: o.id })
     setOcupado(null)
@@ -200,12 +200,20 @@ export default function OSObraPage() {
   useEffect(() => { if (verExcluidas) carregarExcluidas() }, [verExcluidas, carregarExcluidas])
 
   const restaurar = async (o: OS) => {
-    if (!window.confirm(`Restaurar a ${o.numero}? Ela volta para a lista.`)) return
     setOcupado(o.id); setErro('')
     const { error } = await supabase.rpc('fn_obra_os_restaurar', { p_id: o.id })
     setOcupado(null)
     if (error) { setErro(erroAmigavel(error, 'Não foi possível restaurar a ordem de serviço. Tente de novo.')); return }
     carregarExcluidas(); carregar()
+  }
+
+  const confirmarAcao = async () => {
+    if (!confirmar) return
+    const { acao, os } = confirmar
+    setConfirmar(null)
+    if (acao === 'cancelar') await mudar(os, 'cancelada')
+    else if (acao === 'excluir') await excluir(os)
+    else await restaurar(os)
   }
 
   const abrirHoras = (o: OS) => { setFh({ ...VAZIO_H, data: hoje() }); setErro(''); setDiario(null); setApontando(apontando === o.id ? null : o.id) }
@@ -476,9 +484,9 @@ export default function OSObraPage() {
                       {(o.status === 'aberta' || o.status === 'em_execucao') && <span style={rot}><button type="button" disabled={!!ocupado} onClick={() => abrirHoras(o)} style={btn('#fff', ESP)} data-testid="os-obra-apontar">Apontar horas</button><AjudaCampo chave="projetos.os_obra.apontar" /></span>}
                       {(o.status === 'aberta' || o.status === 'em_execucao') && <span style={rot}><button type="button" disabled={!!ocupado} onClick={() => abrirDiario(o)} style={btn('#fff', ESP)} data-testid="os-obra-rdo">Diário do dia</button><AjudaCampo chave="projetos.os_obra.rdo" /></span>}
                       {(o.status === 'aberta' || o.status === 'em_execucao') && <button type="button" disabled={!!ocupado} onClick={() => editar(o)} style={btn('#fff', ESP)}>Editar</button>}
-                      {(o.status === 'aberta' || o.status === 'em_execucao') && <button type="button" disabled={!!ocupado} onClick={() => mudar(o, 'cancelada')} style={btn('#fff', VERM)}>Cancelar</button>}
+                      {(o.status === 'aberta' || o.status === 'em_execucao') && <button type="button" disabled={!!ocupado} onClick={() => setConfirmar({ acao: 'cancelar', os: o })} style={btn('#fff', VERM)}>Cancelar</button>}
                       {o.status === 'cancelada' && <button type="button" disabled={!!ocupado} onClick={() => mudar(o, 'aberta')} style={btn('#fff', ESP)}>Reabrir</button>}
-                      {o.status === 'cancelada' && <button type="button" disabled={!!ocupado} onClick={() => excluir(o)} style={btn('#fff', VERM)}>Excluir</button>}
+                      {o.status === 'cancelada' && <button type="button" disabled={!!ocupado} onClick={() => setConfirmar({ acao: 'excluir', os: o })} style={btn('#fff', VERM)}>Excluir</button>}
                     </div>}
                   </article>
                 )
@@ -510,7 +518,7 @@ export default function OSObraPage() {
                       {o.excluido_em && <><dt style={{ color: MUT }}>Excluída em</dt><dd style={{ margin: 0 }}>{dataBR(o.excluido_em.slice(0, 10))}</dd></>}
                     </dl>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
-                      <button type="button" disabled={!!ocupado} onClick={() => restaurar(o)} style={btn(ESP, '#fff')} data-testid="os-obra-restaurar">Restaurar</button>
+                      <button type="button" disabled={!!ocupado} onClick={() => setConfirmar({ acao: 'restaurar', os: o })} style={btn(ESP, '#fff')} data-testid="os-obra-restaurar">Restaurar</button>
                       <AjudaCampo chave="projetos.os_obra.restaurar" />
                     </div>
                   </article>
@@ -520,6 +528,35 @@ export default function OSObraPage() {
           </section>
         )}
       </div>
+
+      {confirmar && (() => {
+        const T = {
+          cancelar: { titulo: `Cancelar a ${confirmar.os.numero}?`, texto: 'A ordem de serviço fica como cancelada e sai do andamento. Dá para reabrir depois, se precisar.', acao: 'Cancelar OS', cor: VERM },
+          excluir: { titulo: `Excluir a ${confirmar.os.numero}?`, texto: 'A OS sai da lista e vai para a lixeira (soft-delete, RD-98). Dá para restaurar depois. A ação fica na trilha de auditoria.', acao: 'Excluir OS', cor: VERM },
+          restaurar: { titulo: `Restaurar a ${confirmar.os.numero}?`, texto: 'A ordem de serviço volta da lixeira para a lista e fica disponível de novo.', acao: 'Restaurar OS', cor: ESP },
+        }[confirmar.acao]
+        return (
+          <div
+            onClick={() => { if (!ocupado) setConfirmar(null) }}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+            data-testid="os-obra-confirmar-modal"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+            >
+              <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>{T.titulo}</div>
+              <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>{T.texto}</div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setConfirmar(null)} disabled={!!ocupado} style={btn('#fff', MUT)} data-testid="os-obra-confirmar-voltar">Voltar</button>
+                <button type="button" onClick={() => void confirmarAcao()} disabled={!!ocupado} style={btn(T.cor, '#fff')} data-testid="os-obra-confirmar-ok">{T.acao}</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
