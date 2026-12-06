@@ -207,7 +207,7 @@ export type BarraCode = {
   agente: string; nome: string; papel: string | null; pausado: boolean; abertas: number; publicadas_hoje: number
   ultima_exec: string | null; encerrada_em: string | null; estado: EstadoCode; fazendo: string | null
 }
-export type Prazo = { titulo: string; prioridade: string; data: string; dias: number }
+export type Prazo = { titulo: string; prioridade: string; data: string; dias: number; proxima_acao?: string | null; responsavel?: string | null; bloqueio?: string | null }
 type Serie = (number | null)[]
 export type Graficos = {
   ok: boolean; gerado_em: string; dias: string[]
