@@ -48,5 +48,8 @@ BEGIN
     ('b0700121-0000-4000-a000-0000000c0004', v_company, v_social,   'Copywriting',        2),
     ('b0700121-0000-4000-a000-0000000c0005', v_company, v_assist,   'Atendimento',        3),
     ('b0700121-0000-4000-a000-0000000c0006', v_company, v_diretor,  'Gestão',             3)
-  ON CONFLICT (id) DO NOTHING;
+  -- conserto-main: o alvo (id) não cobre o índice único parcial agency_equipe_habilidade_unica_viva
+  -- (company_id, equipe_id, lower(habilidade)) WHERE excluido_em IS NULL; a DEMO já tem essas
+  -- habilidades para as mesmas pessoas → 23505. ON CONFLICT sem alvo cobre qualquer árbitro.
+  ON CONFLICT DO NOTHING;
 END $$;
