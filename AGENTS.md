@@ -489,6 +489,10 @@ em toda vertical (Hub, P&M, Gestão Empresarial…), em toda rodada — não dep
   na DEMO; problema que o cliente relatou e a tela ainda tem = gap.
 - **Saída:** 1 linha em `erp_contexto_projeto` (categoria `descoberta`) por jornada (onde trava, quantos toques, o que
   falta) + 1 tarefa por tela ao dev, consolidada nas existentes; atualize `blueprint_tela_cobertura` do que verificar.
+- **Reauditoria de cobertura NÃO abre PR (CEO 05/12/2026):** grave a cobertura por
+  `SELECT fn_blueprint_cobertura_registrar('[{"requisito_id":"...","status":"atendido|parcial|ausente|quebrado|nao_avaliavel","evidencia":"...rota/consulta/PR (≥20 car.)...","foto_url":"..."}]'::jsonb);`
+  (append-only, idempotente: ignora item idêntico ao último registro do mesmo requisito; devolve `{inseridos, ignorados, erros}`).
+  **Requisito NOVO ou mudança de ESTRUTURA continua por migration + PR.** Isso tirou ~1/3 da fila (PRs que eram só cobertura).
 - **Divisão (CEO 07/11, substitui a de 06/11):** três papéis, nenhum se sobrepõe.
   - `auditor_pdca_1` = **JORNADAS ponta a ponta** do Hub de Projetos + P&M.
   - `auditor_pdca_2` = **JORNADAS ponta a ponta** da Gestão Empresarial (GE: primeiros passos, pagar/receber, banco,
