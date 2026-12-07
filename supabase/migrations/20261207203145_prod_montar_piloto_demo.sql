@@ -61,8 +61,8 @@ BEGIN
   ON CONFLICT (cargo_id, fonte, COALESCE(competencia, '1900-01-01'::date)) DO NOTHING;
 
   -- raias das origens (por trás) e ligações com rendimento estimado
-  v_f283 := fn__prod_montar_origem_garantir(c, v_plant, v_283, v_setor, NULL);
-  v_f284 := fn__prod_montar_origem_garantir(c, v_plant, v_284, v_setor, NULL);
+  v_f283 := fn__prod_montar_origem_garantir(c, v_plant, v_283, v_setor);
+  v_f284 := fn__prod_montar_origem_garantir(c, v_plant, v_284, v_setor);
   FOR r IN SELECT * FROM (VALUES
       ('283', '47', 29.0::numeric), ('283', '46', 22.0), ('283', '61', 17.0), ('283', '90', 9.0), ('283', '58', 8.0),
       ('284', '47', 19.0), ('284', '46', 14.0), ('284', '61', 11.0), ('284', '90', 6.0), ('284', '58', 5.0),
@@ -70,7 +70,7 @@ BEGIN
     PERFORM fn__prod_montar_ligar(c, v_plant,
       (SELECT id FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = r.corte),
       (SELECT id FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = r.origem),
-      r.pct, 'estimado', CASE r.origem WHEN '283' THEN v_f283 ELSE v_f284 END, NULL);
+      r.pct, 'estimado', CASE r.origem WHEN '283' THEN v_f283 ELSE v_f284 END);
   END LOOP;
 
   -- passos comuns de cada origem
@@ -85,7 +85,7 @@ BEGIN
       (v_284, 5, 'Limpar', 35, 1, 'desossa', NULL)) AS t(origem, ordem, nome, tempo, qtd, cargo, recurso) LOOP
     PERFORM fn__prod_montar_passo_gravar(c, v_plant, jsonb_build_object('origem_produto_id', r.origem, 'nome', r.nome, 'ordem', r.ordem,
       'cargo_id', CASE r.cargo WHEN 'camara' THEN v_camara ELSE v_desossador END, 'pessoas', 1,
-      'tempo_seg', r.tempo, 'qtd_pecas', r.qtd, 'recurso', r.recurso), NULL);
+      'tempo_seg', r.tempo, 'qtd_pecas', r.qtd, 'recurso', r.recurso));
   END LOOP;
 
   -- passos próprios do coxão mole nas duas origens (mesma sequência)
@@ -101,11 +101,11 @@ BEGIN
         (8, 'Armazenamento', NULL, 1, false, 'Câmara de estocagem')) AS t(ordem, nome, tempo, pessoas, passagem, recurso) LOOP
       PERFORM fn__prod_montar_passo_gravar(c, v_plant, jsonb_build_object('origem_produto_id', v_id, 'produto_id', v_47, 'nome', r.nome, 'ordem', r.ordem,
         'cargo_id', CASE WHEN r.passagem THEN NULL ELSE v_desossador END, 'pessoas', r.pessoas, 'tempo_seg', r.tempo, 'qtd_pecas', 1,
-        'passagem', r.passagem, 'recurso', r.recurso), NULL);
+        'passagem', r.passagem, 'recurso', r.recurso));
     END LOOP;
   END LOOP;
 
   -- mignon 10 s é do filé mignon (origem 284)
   PERFORM fn__prod_montar_passo_gravar(c, v_plant, jsonb_build_object('origem_produto_id', v_284, 'produto_id', v_53, 'nome', 'Tirar o mignon', 'ordem', 1,
-    'cargo_id', v_desossador, 'pessoas', 1, 'tempo_seg', 10, 'qtd_pecas', 1), NULL);
+    'cargo_id', v_desossador, 'pessoas', 1, 'tempo_seg', 10, 'qtd_pecas', 1));
 END $piloto$;

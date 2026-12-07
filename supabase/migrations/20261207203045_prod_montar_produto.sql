@@ -153,10 +153,11 @@ REVOKE ALL ON public.prod_cargo_custo_hora FROM PUBLIC, anon, authenticated;   -
 -- ============================================================================================================
 
 -- 2.1) Garante a raia (prod_fluxo) da origem e devolve o fluxo_id.
-CREATE OR REPLACE FUNCTION public.fn__prod_montar_origem_garantir(p_company_id uuid, p_plant_id uuid, p_origem_produto_id uuid, p_setor_id uuid, p_user uuid)
+CREATE OR REPLACE FUNCTION public.fn__prod_montar_origem_garantir(p_company_id uuid, p_plant_id uuid, p_origem_produto_id uuid, p_setor_id uuid)
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_fluxo uuid; v_setor uuid := p_setor_id; v_nome text; v_ordem int;
 BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);  -- sem sessão (migration/rotina) passa; com sessão, só a empresa do usuário
   SELECT mo.fluxo_id INTO v_fluxo FROM prod_montagem_origem mo
     JOIN prod_fluxo f ON f.id = mo.fluxo_id AND f.deleted_at IS NULL
    WHERE mo.company_id = p_company_id AND mo.plant_id = p_plant_id AND mo.origem_produto_id = p_origem_produto_id;
@@ -185,17 +186,18 @@ BEGIN
   VALUES (p_company_id, p_plant_id, v_setor, left(v_nome, 120), 'compartilhado', NULL, p_origem_produto_id, v_ordem, 'desmontagem', true)
   RETURNING id INTO v_fluxo;
   INSERT INTO prod_montagem_origem (company_id, plant_id, origem_produto_id, fluxo_id, setor_id, criado_por)
-  VALUES (p_company_id, p_plant_id, p_origem_produto_id, v_fluxo, v_setor, p_user)
+  VALUES (p_company_id, p_plant_id, p_origem_produto_id, v_fluxo, v_setor, auth.uid())
   ON CONFLICT (company_id, plant_id, origem_produto_id) DO UPDATE SET fluxo_id = EXCLUDED.fluxo_id, setor_id = EXCLUDED.setor_id, updated_at = now();
   RETURN v_fluxo;
 END $fn$;
 
 -- 2.2) Liga origem → produto (estrutura) com o rendimento e a raia da origem. Devolve o id da estrutura.
 CREATE OR REPLACE FUNCTION public.fn__prod_montar_ligar(p_company_id uuid, p_plant_id uuid, p_produto_id uuid, p_origem_produto_id uuid,
-  p_rendimento_pct numeric, p_fonte text, p_fluxo_id uuid, p_user uuid)
+  p_rendimento_pct numeric, p_fonte text, p_fluxo_id uuid)
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_id uuid;
 BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);  -- sem sessão (migration/rotina) passa; com sessão, só a empresa do usuário
   IF p_rendimento_pct IS NOT NULL AND (p_rendimento_pct <= 0 OR p_rendimento_pct > 100) THEN
     RAISE EXCEPTION 'O rendimento precisa ficar entre 0 e 100%%.'; END IF;
   SELECT e.id INTO v_id FROM prod_estrutura e
@@ -207,12 +209,12 @@ BEGIN
     INSERT INTO prod_estrutura (company_id, plant_id, origem_produto_id, produto_id, fluxo_id, tipo_saida, rendimento_padrao_pct, fonte_padrao,
                                 status, ativo, criado_por, atualizado_por)
     VALUES (p_company_id, p_plant_id, p_origem_produto_id, p_produto_id, p_fluxo_id, 'principal', p_rendimento_pct, p_fonte,
-            'rascunho', true, p_user, p_user) RETURNING id INTO v_id;
+            'rascunho', true, auth.uid(), auth.uid()) RETURNING id INTO v_id;
   ELSE
     UPDATE prod_estrutura SET ativo = true, fluxo_id = p_fluxo_id,
            rendimento_padrao_pct = COALESCE(p_rendimento_pct, rendimento_padrao_pct),
            fonte_padrao = CASE WHEN p_rendimento_pct IS NOT NULL THEN p_fonte ELSE fonte_padrao END,
-           atualizado_por = p_user, updated_at = now()
+           atualizado_por = auth.uid(), updated_at = now()
      WHERE id = v_id;
   END IF;
   RETURN v_id;
@@ -221,7 +223,7 @@ END $fn$;
 -- 2.3) Grava um passo (cria ou altera) com a etapa e o posto por trás. p_dados:
 --   {id?, origem_produto_id, produto_id? (nulo = comum), nome, cargo_id?, pessoas, tempo_seg?, qtd_pecas?, modo_tempo?,
 --    passagem?, recurso?, ordem?}
-CREATE OR REPLACE FUNCTION public.fn__prod_montar_passo_gravar(p_company_id uuid, p_plant_id uuid, p_dados jsonb, p_user uuid)
+CREATE OR REPLACE FUNCTION public.fn__prod_montar_passo_gravar(p_company_id uuid, p_plant_id uuid, p_dados jsonb)
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE
   v_id uuid := NULLIF(p_dados->>'id', '')::uuid;
@@ -238,6 +240,7 @@ DECLARE
   v_ordem int := NULLIF(p_dados->>'ordem', '')::int;
   v_fluxo uuid; v_setor uuid; v_etapa uuid; v_posto uuid; v_num int; v_seg numeric;
 BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);  -- sem sessão (migration/rotina) passa; com sessão, só a empresa do usuário
   IF v_nome IS NULL THEN RAISE EXCEPTION 'Dê um nome ao passo.'; END IF;
   IF v_pessoas < 0 THEN RAISE EXCEPTION 'O número de pessoas não pode ser negativo.'; END IF;
   IF v_tempo IS NOT NULL AND v_tempo <= 0 THEN RAISE EXCEPTION 'O tempo precisa ser maior que zero (ou deixe em branco: "a medir").'; END IF;
@@ -267,7 +270,7 @@ BEGIN
     RAISE EXCEPTION 'Origem não encontrada nesta planta.'; END IF;
   IF v_prod IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prod_produto p WHERE p.id = v_prod AND p.company_id = p_company_id AND p.plant_id = p_plant_id) THEN
     RAISE EXCEPTION 'Produto não encontrado nesta planta.'; END IF;
-  v_fluxo := public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, v_origem, NULL, p_user);
+  v_fluxo := public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, v_origem, NULL);
   SELECT setor_id INTO v_setor FROM prod_fluxo WHERE id = v_fluxo;
   IF v_ordem IS NULL THEN
     SELECT COALESCE(max(ordem), 0) + 1 INTO v_ordem FROM prod_passo
@@ -288,21 +291,22 @@ BEGIN
   INSERT INTO prod_passo (company_id, plant_id, origem_produto_id, produto_id, fluxo_id, etapa_id, ordem, nome, cargo_id, pessoas,
                           modo_tempo, tempo_seg, qtd_pecas, passagem, recurso, criado_por)
   VALUES (p_company_id, p_plant_id, v_origem, v_prod, v_fluxo, v_etapa, v_ordem, v_nome, v_cargo, v_pessoas,
-          v_modo, v_tempo, v_qtd, v_passagem, v_recurso, p_user)
+          v_modo, v_tempo, v_qtd, v_passagem, v_recurso, auth.uid())
   RETURNING id INTO v_id;
   RETURN v_id;
 END $fn$;
 
 -- 2.4) Tira um passo (soft): o passo, a etapa e o posto por trás saem da rota; o histórico fica.
-CREATE OR REPLACE FUNCTION public.fn__prod_montar_passo_tirar(p_company_id uuid, p_plant_id uuid, p_id uuid, p_user uuid)
+CREATE OR REPLACE FUNCTION public.fn__prod_montar_passo_tirar(p_company_id uuid, p_plant_id uuid, p_id uuid)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_etapa uuid; v_posto uuid;
 BEGIN
-  UPDATE prod_passo SET excluido_em = now(), excluido_por = p_user, updated_at = now()
+  PERFORM public.fn__guarda_empresa(p_company_id);  -- sem sessão (migration/rotina) passa; com sessão, só a empresa do usuário
+  UPDATE prod_passo SET excluido_em = now(), excluido_por = auth.uid(), updated_at = now()
    WHERE id = p_id AND company_id = p_company_id AND plant_id = p_plant_id AND excluido_em IS NULL
   RETURNING etapa_id INTO v_etapa;
   IF v_etapa IS NULL THEN RETURN; END IF;
-  UPDATE prod_fluxo_etapa SET deleted_at = now(), deleted_by = p_user, delete_motivo = 'Passo removido em Montar produto', updated_at = now()
+  UPDATE prod_fluxo_etapa SET deleted_at = now(), deleted_by = auth.uid(), delete_motivo = 'Passo removido em Montar produto', updated_at = now()
    WHERE id = v_etapa AND deleted_at IS NULL RETURNING posto_id INTO v_posto;
   UPDATE prod_posto SET ativo = false, updated_at = now() WHERE id = v_posto
      AND NOT EXISTS (SELECT 1 FROM prod_fluxo_etapa fe WHERE fe.posto_id = v_posto AND fe.deleted_at IS NULL);
@@ -458,10 +462,10 @@ BEGIN
     'cargos', v_cargos, 'origens', v_origens);
 END $fn$;
 
-REVOKE ALL ON FUNCTION public.fn__prod_montar_origem_garantir(uuid, uuid, uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn__prod_montar_ligar(uuid, uuid, uuid, uuid, numeric, text, uuid, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn__prod_montar_passo_gravar(uuid, uuid, jsonb, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.fn__prod_montar_passo_tirar(uuid, uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn__prod_montar_origem_garantir(uuid, uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn__prod_montar_ligar(uuid, uuid, uuid, uuid, numeric, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn__prod_montar_passo_gravar(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn__prod_montar_passo_tirar(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn__prod_kg_por_peca(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn__prod_cargo_custo_hora(uuid, uuid, uuid, date) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn__prod_custo_produto(uuid, uuid, uuid, date) FROM PUBLIC, anon, authenticated;
@@ -569,9 +573,9 @@ BEGIN
   IF p_setor_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prod_setor s WHERE s.id = p_setor_id AND s.company_id = p_company_id) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'Sala não encontrada.'); END IF;
   IF p_divisao IS NOT NULL AND p_divisao NOT IN ('peso','pecas') THEN RETURN jsonb_build_object('ok', false, 'erro', 'Divisão inválida.'); END IF;
-  v_fluxo := public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, p_origem_produto_id, p_setor_id, auth.uid());
+  v_fluxo := public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, p_origem_produto_id, p_setor_id);
   v_est := public.fn__prod_montar_ligar(p_company_id, p_plant_id, p_produto_id, p_origem_produto_id, p_rendimento_pct,
-             CASE WHEN p_fonte IN ('manual','historico','historico_kg_peca','cronometrado','estimado') THEN p_fonte ELSE 'manual' END, v_fluxo, auth.uid());
+             CASE WHEN p_fonte IN ('manual','historico','historico_kg_peca','cronometrado','estimado') THEN p_fonte ELSE 'manual' END, v_fluxo);
   UPDATE prod_montagem_origem SET divisao = COALESCE(p_divisao, divisao),
          kg_peca_manual = CASE WHEN p_kg_peca_origem IS NULL THEN kg_peca_manual WHEN p_kg_peca_origem <= 0 THEN NULL ELSE p_kg_peca_origem END,
          updated_at = now()
@@ -589,7 +593,7 @@ BEGIN
    WHERE company_id = p_company_id AND plant_id = p_plant_id AND produto_id = p_produto_id AND origem_produto_id = p_origem_produto_id AND ativo;
   FOR r IN SELECT id FROM prod_passo WHERE company_id = p_company_id AND plant_id = p_plant_id AND produto_id = p_produto_id
               AND origem_produto_id = p_origem_produto_id AND excluido_em IS NULL LOOP
-    PERFORM public.fn__prod_montar_passo_tirar(p_company_id, p_plant_id, r.id, auth.uid()); v_n := v_n + 1;
+    PERFORM public.fn__prod_montar_passo_tirar(p_company_id, p_plant_id, r.id); v_n := v_n + 1;
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'passos_removidos', v_n);
 END $fn$;
@@ -600,7 +604,7 @@ CREATE OR REPLACE FUNCTION public.fn_prod_montar_passo_salvar(p_company_id uuid,
 DECLARE v_id uuid;
 BEGIN
   PERFORM public.fn_prod_assert_planta(p_company_id, p_plant_id);
-  v_id := public.fn__prod_montar_passo_gravar(p_company_id, p_plant_id, p_dados, auth.uid());
+  v_id := public.fn__prod_montar_passo_gravar(p_company_id, p_plant_id, p_dados);
   RETURN jsonb_build_object('ok', true, 'id', v_id);
 EXCEPTION WHEN raise_exception OR check_violation THEN
   RETURN jsonb_build_object('ok', false, 'erro', SQLERRM);
@@ -613,7 +617,7 @@ BEGIN
   PERFORM public.fn_prod_assert_planta(p_company_id, p_plant_id);
   IF NOT EXISTS (SELECT 1 FROM prod_passo WHERE id = p_id AND company_id = p_company_id AND plant_id = p_plant_id AND excluido_em IS NULL) THEN
     RETURN jsonb_build_object('ok', false, 'erro', 'Passo não encontrado.'); END IF;
-  PERFORM public.fn__prod_montar_passo_tirar(p_company_id, p_plant_id, p_id, auth.uid());
+  PERFORM public.fn__prod_montar_passo_tirar(p_company_id, p_plant_id, p_id);
   RETURN jsonb_build_object('ok', true);
 END $fn$;
 
@@ -650,7 +654,7 @@ BEGIN
     FOR o IN SELECT e.origem_produto_id, e.rendimento_padrao_pct FROM prod_estrutura e
               WHERE e.produto_id = p_de_produto_id AND e.company_id = p_company_id AND e.plant_id = p_plant_id AND e.ativo AND e.origem_produto_id <> p_para_produto_id LOOP
       PERFORM public.fn__prod_montar_ligar(p_company_id, p_plant_id, p_para_produto_id, o.origem_produto_id, NULL, 'manual',
-        public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, o.origem_produto_id, NULL, auth.uid()), auth.uid());
+        public.fn__prod_montar_origem_garantir(p_company_id, p_plant_id, o.origem_produto_id, NULL));
     END LOOP;
   END IF;
   FOR o IN SELECT e.origem_produto_id FROM prod_estrutura e WHERE e.produto_id = p_para_produto_id AND e.company_id = p_company_id AND e.plant_id = p_plant_id AND e.ativo LOOP
@@ -662,7 +666,7 @@ BEGIN
     FOR s IN SELECT * FROM prod_passo WHERE produto_id = p_de_produto_id AND origem_produto_id = v_fonte AND excluido_em IS NULL ORDER BY ordem LOOP
       PERFORM public.fn__prod_montar_passo_gravar(p_company_id, p_plant_id, jsonb_build_object(
         'origem_produto_id', o.origem_produto_id, 'produto_id', p_para_produto_id, 'nome', s.nome, 'cargo_id', s.cargo_id, 'pessoas', s.pessoas,
-        'tempo_seg', s.tempo_seg, 'qtd_pecas', s.qtd_pecas, 'modo_tempo', s.modo_tempo, 'passagem', s.passagem, 'recurso', s.recurso, 'ordem', s.ordem), auth.uid());
+        'tempo_seg', s.tempo_seg, 'qtd_pecas', s.qtd_pecas, 'modo_tempo', s.modo_tempo, 'passagem', s.passagem, 'recurso', s.recurso, 'ordem', s.ordem));
       v_n := v_n + 1;
     END LOOP;
   END LOOP;
@@ -699,7 +703,7 @@ BEGIN
     PERFORM public.fn__prod_montar_passo_gravar(p_company_id, p_plant_id, jsonb_build_object(
       'origem_produto_id', p_origem_produto_id, 'produto_id', CASE WHEN m.comum THEN NULL ELSE p_produto_id END, 'nome', m.nome,
       'cargo_id', CASE WHEN m.passagem THEN NULL ELSE p_cargo_id END, 'pessoas', m.pessoas, 'tempo_seg', m.tempo_seg, 'qtd_pecas', m.qtd_pecas,
-      'passagem', m.passagem, 'recurso', m.recurso), auth.uid());
+      'passagem', m.passagem, 'recurso', m.recurso));
     IF m.comum THEN v_c := v_c + 1; ELSE v_p := v_p + 1; END IF;
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'comuns', v_c, 'proprios', v_p, 'comuns_ja_existiam', v_tem_comum, 'proprios_ja_existiam', v_tem_proprio);
@@ -777,27 +781,32 @@ CREATE OR REPLACE FUNCTION public.fn__prod_passo_json(pa public.prod_passo)
 $fn$;
 REVOKE ALL ON FUNCTION public.fn__prod_passo_json(public.prod_passo) FROM PUBLIC, anon, authenticated;
 
-DO $grants$
-DECLARE f text;
-BEGIN
-  FOREACH f IN ARRAY ARRAY[
-    'public.fn_prod_montar_buscar(uuid, uuid, text)',
-    'public.fn_prod_montar_importar(uuid, uuid, text, text, text)',
-    'public.fn_prod_montar_origens_sugerir(uuid, uuid, uuid)',
-    'public.fn_prod_montar_origem_salvar(uuid, uuid, uuid, uuid, numeric, uuid, text, text, numeric)',
-    'public.fn_prod_montar_origem_remover(uuid, uuid, uuid, uuid)',
-    'public.fn_prod_montar_passo_salvar(uuid, uuid, jsonb)',
-    'public.fn_prod_montar_passo_excluir(uuid, uuid, uuid)',
-    'public.fn_prod_montar_passos_ordenar(uuid, uuid, uuid[])',
-    'public.fn_prod_montar_copiar(uuid, uuid, uuid, uuid)',
-    'public.fn_prod_montar_modelos()',
-    'public.fn_prod_montar_modelo_aplicar(uuid, uuid, uuid, uuid, text, uuid)',
-    'public.fn_prod_cargo_custo_hora_salvar(uuid, uuid, uuid, numeric)',
-    'public.fn_prod_montar_obter(uuid, uuid, uuid)'] LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', f);
-  END LOOP;
-END $grants$;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_buscar(uuid, uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_buscar(uuid, uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_importar(uuid, uuid, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_importar(uuid, uuid, text, text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_origens_sugerir(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_origens_sugerir(uuid, uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_origem_salvar(uuid, uuid, uuid, uuid, numeric, uuid, text, text, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_origem_salvar(uuid, uuid, uuid, uuid, numeric, uuid, text, text, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_origem_remover(uuid, uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_origem_remover(uuid, uuid, uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_passo_salvar(uuid, uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_passo_salvar(uuid, uuid, jsonb) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_passo_excluir(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_passo_excluir(uuid, uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_passos_ordenar(uuid, uuid, uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_passos_ordenar(uuid, uuid, uuid[]) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_copiar(uuid, uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_copiar(uuid, uuid, uuid, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_modelos() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_modelos() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_modelo_aplicar(uuid, uuid, uuid, uuid, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_modelo_aplicar(uuid, uuid, uuid, uuid, text, uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_cargo_custo_hora_salvar(uuid, uuid, uuid, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_cargo_custo_hora_salvar(uuid, uuid, uuid, numeric) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_prod_montar_obter(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_prod_montar_obter(uuid, uuid, uuid) TO authenticated, service_role;
 
 -- ============================================================================================================
 -- 4) Ficha de tempos: na rota de um produto, esconde os passos PRÓPRIOS de outro produto da mesma origem.
@@ -957,10 +966,4 @@ FROM (VALUES
   ('producao.montar.custo_hora', 'Custo/hora dos cargos', 'De onde vem o custo/hora de cada cargo: folha do mês, ficha do RH ou valor estimado.', 'Transforma tempo em reais.', 'Desossador R$ 26,78/h', 'Usar valor estimado para sempre sem ligar à folha.', 38),
   ('producao.montar.custo_hora_valor', 'R$ por hora', 'Valor estimado do custo/hora do cargo enquanto não há folha. Fica marcado "estimado".', 'Ter R$/kg antes da folha do mês.', '26,78', 'Digitar o salário mensal em vez do custo por hora.', 39)
 ) AS v(chave, rotulo, o_que, para_que, exemplo, erro, ordem)
-ON CONFLICT (chave) DO NOTHING;
-
-INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
-VALUES ('produtividade.ficha_tempos.trocar_rota', 'Ficha de tempos', 'Trocar rota', 'Escolhe outra rota (raia) para este produto nesta origem.',
-  'Corrige um produto ligado à rota errada sem apagar nada.', 'Trocar "Desossa traseiro" por "Passos · 283 Bola sem alcatra"',
-  'Trocar a rota de todas as origens sem querer.', 110, '/dashboard/produtividade/ficha-tempos', 'industria', 'publicado')
 ON CONFLICT (chave) DO NOTHING;
