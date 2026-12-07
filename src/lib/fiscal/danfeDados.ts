@@ -83,7 +83,8 @@ export function danfeDeNFeRequest(req: NFeRequest, emitente: Partial<Emitente> |
     },
     numero: null,
     serie: req.serie,
-    tipoOperacao: 1,
+    // #11234 · espelho: o indicador 0-ENTRADA/1-SAÍDA segue o tpNF da nota montada (req.tipoOperacao); ausente = saída.
+    tipoOperacao: req.tipoOperacao ?? 1,
     naturezaOperacao: req.naturezaOperacao,
     dataEmissaoISO: iso,
     dataSaidaISO: iso,
@@ -136,6 +137,10 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
   const p = n.payload_enviado ?? {}
   const info = typeof p.informacoes_adicionais_contribuinte === 'string' ? p.informacoes_adicionais_contribuinte : ''
   const modFrete = num(p.modalidade_frete)
+  // #11234 · indicador 0-ENTRADA/1-SAÍDA (tpNF): lê o REAL gravado na emissão (payload_enviado.tipo_documento, mapeado
+  // de req.tipoOperacao em providers/focusnfe). NUNCA hardcode: devolução/compra/troca/consignação-entrada são tpNF=0.
+  // Só o 0 explícito é entrada; ausente ou qualquer outro valor = saída (1), o padrão histórico das notas de venda.
+  const tpNF: 0 | 1 = Number(p.tipo_documento) === 0 ? 0 : 1
   const emissao = n.data_emissao ? isoBrasilia(new Date(n.data_emissao)).slice(0, 16) : null
   const valorProdutos = n.valor_produtos ?? t.valorProdutos
   return {
@@ -145,7 +150,7 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
       endereco: emitente?.endereco ?? null, bairro: emitente?.bairro ?? null, cep: emitente?.cep ?? null,
       municipio: emitente?.municipio ?? null, uf: emitente?.uf ?? null, fone: emitente?.fone ?? null, logo: emitente?.logo ?? null,
     },
-    numero: n.numero, serie: n.serie, tipoOperacao: 1,
+    numero: n.numero, serie: n.serie, tipoOperacao: tpNF,
     chave: n.chave, protocolo: n.protocolo,
     protocoloDataISO: null,
     naturezaOperacao: n.natureza_operacao ?? '',
