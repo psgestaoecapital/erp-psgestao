@@ -90,6 +90,18 @@ export type DanfeDados = {
     valorIpi?: number | null
     valorCofins?: number | null
     valorNota?: number | null
+    /**
+     * Reforma Tributária (NT 2026.010 v1.00 · Projeto NF-e · 01/10/2026) — bloco "Total do IBS/CBS/IS".
+     * OPCIONAL: só vem quando a nota traz o grupo IBS/CBS (ibsCbsTotais / itens com ibsCbs); ausente = DANFE sai como antes.
+     * Imposto Seletivo (IS) e valores monofásicos: a confirmar no PDF oficial / schema pendente — não emitidos até haver fonte no XML.
+     */
+    ibsCbs?: {
+      base?: number | null
+      cbs?: number | null
+      ibsUf?: number | null
+      ibsMun?: number | null
+      ibs?: number | null
+    } | null
   }
   transporte?: {
     /** 0 emitente · 1 destinatário · 2 terceiros · 3 próprio (remetente) · 4 próprio (destinatário) · 9 sem frete */
@@ -321,22 +333,29 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
 
   const cabecalho = (c: Ctx, yTop: number, folha: number): number => {
     const e = d.emitente
-    const wE = 205, wD = 112, wC = CW - wE - wD
+    // #11234 · colunas do cabeçalho proporcionais (padrão DANFE): emitente (esq.) ≈ código de barras/chave (dir.);
+    // o bloco central (DANFE / Nº / Série) é o MENOR dos três. As três somam CW e ficam dentro do quadro.
+    const wC = 150, wE = (CW - wC) / 2, wD = CW - wE - wC
     // 1) emitente
     caixa(c, M, yTop, wE, 88)
     texto(c, 'IDENTIFICAÇÃO DO EMITENTE', M + 3, yTop + 7, 5.4, false, LABEL)
-    const xTxt = logo ? M + 56 : M + 4
+    // #11234 · bloco do emitente EMPILHADO E CENTRALIZADO (padrão DANFE): logo no topo, razão social e endereço abaixo,
+    // tudo centralizado no eixo horizontal da coluna (cxE). Antes a logo ficava à esquerda e o texto ao lado (desalinhado).
+    const cxE = M + wE / 2
+    const ctrE = (s: string, y: number, size: number, b = false) => texto(c, s, cxE - (b ? c.bold : c.font).widthOfTextAtSize(ansi(s), size) / 2, y, size, b)
+    let yy = yTop + 20 // sem logo: começa abaixo do rótulo "IDENTIFICAÇÃO DO EMITENTE" (sem sobrepor)
     if (logo) {
-      const esc = Math.min(48 / logo.width, 48 / logo.height)
-      c.page.drawImage(logo, { x: M + 4, y: H - yTop - 14 - logo.height * esc - (48 - logo.height * esc) / 2, width: logo.width * esc, height: logo.height * esc })
+      const esc = Math.min((wE - 20) / logo.width, 26 / logo.height)
+      const lw = logo.width * esc, lh = logo.height * esc
+      c.page.drawImage(logo, { x: cxE - lw / 2, y: H - (yTop + 11) - lh, width: lw, height: lh })
+      yy = yTop + 11 + lh + 8
     }
-    let yy = yTop + 18
-    quebra(e.razaoSocial.toUpperCase(), bold, 8.6, wE - (xTxt - M) - 4, 3).forEach((ln) => { texto(c, ln, xTxt, yy, 8.6, true); yy += 9.6 })
+    quebra(e.razaoSocial.toUpperCase(), bold, 8.6, wE - 10, 3).forEach((ln) => { ctrE(ln, yy, 8.6, true); yy += 9.6 })
     const end = [e.endereco, e.bairro].filter(Boolean).join(' - ')
     const cid = [e.cep ? `CEP ${fmtCep(e.cep)}` : '', [e.municipio, e.uf].filter(Boolean).join(' - ')].filter(Boolean).join(' · ')
     for (const ln of [end, cid, e.fone ? `Fone: ${e.fone}` : '', `CNPJ ${fmtDocumento(e.cnpj)}${e.ie ? ` · IE ${e.ie}` : ''}`]) {
       if (!ln) continue
-      quebra(ln, c.font, 6.6, wE - (xTxt - M) - 4, 2).forEach((l) => { texto(c, l, xTxt, yy, 6.6); yy += 7.6 })
+      quebra(ln, c.font, 6.6, wE - 10, 2).forEach((l) => { ctrE(l, yy, 6.6); yy += 7.6 })
     }
     // 2) DANFE
     const xC = M + wE
@@ -347,9 +366,16 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     // juntos, sem o vão morto no meio. O bloco Nº/Série/Folha NÃO fica mais ancorado ao rodapé do quadro.
     ctr('DANFE', yTop + 19, 15, true)
     ctr('Documento Auxiliar da', yTop + 28, 6.3); ctr('Nota Fiscal Eletrônica', yTop + 35, 6.3)
-    texto(c, '0 - ENTRADA', xC + 6, yTop + 46, 6.3); texto(c, '1 - SAÍDA', xC + 6, yTop + 53.5, 6.3)
-    caixa(c, xC + wC - 26, yTop + 40, 18, 16)
-    texto(c, String(d.tipoOperacao ?? 1), xC + wC - 26 + 9 - c.bold.widthOfTextAtSize(String(d.tipoOperacao ?? 1), 10) / 2, yTop + 51.5, 10, true)
+    // #11234 · indicador tpNF: legenda (0-ENTRADA / 1-SAÍDA) + caixinha do número JUNTOS, centralizados no quadro (padrão
+    // do DANFE oficial). Antes a caixinha ficava encostada no bloco da chave/barras (xC+wC-26), descentralizando o cabeçalho.
+    const op = String(d.tipoOperacao ?? 1)
+    const legW = Math.max(c.font.widthOfTextAtSize(ansi('0 - ENTRADA'), 6.3), c.font.widthOfTextAtSize(ansi('1 - SAÍDA'), 6.3))
+    const boxW = 14, gap = 5, grupoW = legW + gap + boxW
+    const xLeg = cx - grupoW / 2
+    texto(c, '0 - ENTRADA', xLeg, yTop + 46, 6.3); texto(c, '1 - SAÍDA', xLeg, yTop + 53.5, 6.3)
+    const xBox = xLeg + legW + gap
+    caixa(c, xBox, yTop + 42, boxW, 14)
+    texto(c, op, xBox + boxW / 2 - c.bold.widthOfTextAtSize(op, 10) / 2, yTop + 51.5, 10, true)
     ctr(`Nº ${fmtNumero(d.numero) || '—'}`, yTop + 63, 8.2, true)
     ctr(`SÉRIE ${d.serie ?? '—'}`, yTop + 71, 8.2, true)
     ctr(`Folha ${folha}/${total}`, yTop + 79, 7.2, true)
@@ -510,6 +536,19 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
       for (const linha of [r1, r2]) {
         const wc = CW / 7
         linha.forEach(([r, v], i) => campo(c, M + i * wc, y, wc, 22, r, n2(v ?? 0), { align: 'right', bold: r === 'VALOR TOTAL DA NOTA' }))
+        y += 22
+      }
+      // 6b) Total do IBS/CBS/IS (NT 2026.010 · Reforma Tributária) — só quando a nota traz o grupo; nunca imprime bloco vazio.
+      if (tot.ibsCbs) {
+        const ib = tot.ibsCbs
+        titulo(c, 'TOTAL DO IBS / CBS / IS', M, y); y += 9
+        const rib: Array<[string, number | null | undefined]> = [
+          ['BASE DE CÁLC. IBS/CBS', ib.base], ['VALOR DA CBS', ib.cbs], ['VALOR DO IBS UF', ib.ibsUf],
+          ['VALOR DO IBS MUNIC.', ib.ibsMun], ['VALOR TOTAL DO IBS', ib.ibs],
+        ]
+        const wcib = CW / 7
+        // n2(v) (sem "?? 0"): valor ausente do XML fica em branco — não inventa zero (item 6 da NT).
+        rib.forEach(([r, v], i) => campo(c, M + i * wcib, y, wcib, 22, r, n2(v), { align: 'right' }))
         y += 22
       }
       // 7) transportador / volumes

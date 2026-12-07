@@ -76,6 +76,8 @@ function Inner() {
   const [chkVenda, setChkVenda] = useState<Venda | null>(null)
   const [chkItens, setChkItens] = useState<ChkItem[]>([])
   const [chkKm, setChkKm] = useState('')
+  // RD-107 (Res. CONTRAN 1.026/2026) · a entrega só avança com a saída RENAVE registrada. null = ainda carregando.
+  const [chkRenaveOk, setChkRenaveOk] = useState<boolean | null>(null)
   const [termoVenda, setTermoVenda] = useState<Venda | null>(null)
   const [termoMd, setTermoMd] = useState('')
   const [assinaNome, setAssinaNome] = useState('')
@@ -226,6 +228,11 @@ function Inner() {
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; itens?: ChkItem[] } | null
     if (error || !r?.ok) { setErro((error ? msgAmigavel(error.message) : null) || r?.erro || 'Falha ao abrir checklist'); return }
+    // RD-107 · a saída RENAVE precisa estar registrada para a venda poder ser entregue (Res. CONTRAN 1.026/2026).
+    setChkRenaveOk(null)
+    const { data: rv } = await supabase.rpc('fn_veic_renave_listar', { p_veiculo_id: v.veiculo_id })
+    const evs = (rv as { eventos?: RenaveEv[] } | null)?.eventos ?? []
+    setChkRenaveOk(evs.some((e) => e.direcao === 'saida' && e.situacao === 'registrado'))
     setChkVenda(v); setChkItens(r.itens ?? []); setChkKm(v.km_entrega ? String(v.km_entrega) : '')
   }
   async function marcarItem(it: ChkItem, feito: boolean) {
@@ -236,6 +243,11 @@ function Inner() {
   }
   async function concluirEntrega() {
     if (!chkVenda) return
+    // RD-107 (Res. CONTRAN 1.026/2026): bloqueia a entrega sem a saída RENAVE registrada.
+    if (chkRenaveOk === false) {
+      setErro('A entrega exige a saída RENAVE registrada (Res. CONTRAN 1.026/2026). Registre a saída RENAVE no card da venda antes de concluir a entrega.')
+      return
+    }
     setErro(null); setBusy(true)
     const km = chkKm.trim() ? Number(chkKm.replace(/\D/g, '')) : null
     const { data, error } = await supabase.rpc('fn_veic_venda_entregar', { p_venda_id: chkVenda.id, p_user: await userId(), p_obs: null, p_forcar: false, p_km_entrega: km })
@@ -696,8 +708,15 @@ function Inner() {
 
       {/* ── Modal checklist ── */}
       {chkVenda && (
-        <Modal onClose={() => setChkVenda(null)} titulo={`Entrega — ${chkVenda.modelo || ''} ${chkVenda.placa || ''}`}>
+        <Modal onClose={() => { setChkVenda(null); setChkRenaveOk(null) }} titulo={`Entrega — ${chkVenda.modelo || ''} ${chkVenda.placa || ''}`}>
           <p style={{ fontSize: 12.5, color: C.espM, margin: '0 0 10px' }}>Marque os itens conferidos. Os <b>obrigatórios</b> precisam estar marcados para concluir a entrega.</p>
+          {/* RD-107 (Res. CONTRAN 1.026/2026): a entrega só avança com a saída RENAVE registrada. */}
+          {chkRenaveOk === false && (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, background: C.amberBg, color: '#8A4B08', borderRadius: 8, padding: '9px 11px', fontSize: 12.5, fontWeight: 600, margin: '0 0 12px' }}>
+              <span style={{ flex: 1 }}>Registre a <b>saída RENAVE</b> no card da venda antes de concluir a entrega — é o meio eletrônico obrigatório para escriturar a venda (Res. CONTRAN 1.026/2026).</span>
+              <AjudaCampo chave="revenda.vendas.renave" rota="/dashboard/revenda/vendas" />
+            </div>
+          )}
           <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
             {chkItens.map((it) => (
               <label key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: it.feito ? C.greenBg : C.white, cursor: 'pointer', fontSize: 13.5 }}>
@@ -711,8 +730,8 @@ function Inner() {
             <input value={chkKm} onChange={(e) => setChkKm(e.target.value)} inputMode="numeric" placeholder="ex.: 71000" style={{ ...inp, display: 'block', width: '100%', marginTop: 4 }} />
           </label>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button onClick={() => setChkVenda(null)} style={btnGhost}>fechar</button>
-            <button disabled={busy} onClick={() => void concluirEntrega()} style={btnGold}>Concluir entrega</button>
+            <button onClick={() => { setChkVenda(null); setChkRenaveOk(null) }} style={btnGhost}>fechar</button>
+            <button disabled={busy || chkRenaveOk === false} onClick={() => void concluirEntrega()} style={{ ...btnGold, ...(chkRenaveOk === false ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }}>Concluir entrega</button>
           </div>
         </Modal>
       )}

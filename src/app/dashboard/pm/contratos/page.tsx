@@ -11,7 +11,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, FileText, X, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -107,6 +107,11 @@ export default function ContratosPage() {
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
   const [assinaturas, setAssinaturas] = useState<Record<string, AssinaturaContrato>>({})
+  // tela 124 · req 2f0014b0 · Modelo pronto de CONTRATO escolhido na Cobrança ("Montar contrato" → ?modelo_pronto=<id>).
+  // O contrato de fee nasce na Gestão Empresarial, então aqui o modelo não "cria" nada: ele aparece como PONTO DE
+  // PARTIDA (cláusulas prontas) para o usuário copiar ao elaborar o contrato na GE — assim o dado escolhido CARREGA
+  // para a tela de destino (critério b) em vez de a tela abrir sem o modelo. Catálogo do sistema (sem dado de empresa).
+  const [modeloPartida, setModeloPartida] = useState<{ id: string; nome: string; descricao: string | null; clausulas: { titulo: string; texto?: string }[] } | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -205,6 +210,30 @@ export default function ContratosPage() {
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+  // tela 124 · req 2f0014b0 · Lê ?modelo_pronto=<id> (vindo do "Montar contrato" da Cobrança) e carrega as cláusulas
+  // do modelo de CONTRATO do catálogo do sistema para exibir como ponto de partida. Catálogo global (RPC sem
+  // argumento de empresa); se a RPC ainda não existe ou o id não é um modelo de contrato, apenas não mostra o banner.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const id = new URLSearchParams(window.location.search).get('modelo_pronto')
+    if (!id) return
+    let cancelado = false
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      if (error || cancelado) return
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; descricao?: string | null; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id && x.tipo === 'contrato')
+      if (!m) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas)
+        ? (c as { clausulas: Array<{ titulo?: string; texto?: string }> }).clausulas
+            .map((x) => ({ titulo: String(x?.titulo ?? '').trim(), texto: x?.texto ? String(x.texto) : undefined }))
+            .filter((x) => x.titulo)
+        : []
+      setModeloPartida({ id: m.id, nome: m.nome, descricao: m.descricao ?? null, clausulas })
+    })()
+    return () => { cancelado = true }
+  }, [])
 
   const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` }
 
@@ -329,6 +358,38 @@ export default function ContratosPage() {
             ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
           ]}
         />
+
+        {/* tela 124 · req 2f0014b0 · Modelo pronto de contrato escolhido na Cobrança: ponto de partida read-only com as
+            cláusulas prontas (o dado CARREGA para cá) + atalho para elaborar o contrato na Gestão Empresarial. Como o
+            contrato de fee nasce na GE, o modelo não cria nada aqui — ele mostra o que copiar. Dispensável (X). RD-106:
+            tinta do token destaque sobre a superfície, ícone do kit (sem emoji), sem hex. RD-95: "?" com texto do banco. */}
+        {modeloPartida && (
+          <div data-testid="contrato-modelo-partida" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '12px 14px', background: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 12 }}>
+            <FileText size={18} strokeWidth={1.9} color={DOURADO} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                Modelo de contrato escolhido: {modeloPartida.nome}
+                <AjudaCampo chave="pm.contratos.modelo_partida" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {modeloPartida.descricao || 'Ponto de partida pronto. Use estas cláusulas ao elaborar o contrato de fee na Gestão Empresarial.'}
+              </div>
+              {modeloPartida.clausulas.length > 0 && (
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, display: 'grid', gap: 4 }}>
+                  {modeloPartida.clausulas.map((cl, i) => (
+                    <li key={i}><b>{cl.titulo}</b>{cl.texto ? <span style={{ color: TEXTM }}>: {cl.texto}</span> : null}</li>
+                  ))}
+                </ul>
+              )}
+              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', marginTop: 10, background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+                Elaborar contrato de fee com este modelo →
+              </a>
+            </div>
+            <button type="button" onClick={() => setModeloPartida(null)} aria-label="Dispensar o modelo de partida" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: TEXTM, padding: 2, lineHeight: 0 }}>
+              <X size={16} strokeWidth={2} aria-hidden />
+            </button>
+          </div>
+        )}
 
         {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
             passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
