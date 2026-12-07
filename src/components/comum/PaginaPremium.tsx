@@ -40,7 +40,8 @@ export function PaginaPremium({
   estreito,
   children,
 }: PaginaPremiumProps) {
-  const maxVar = estreito ? 'var(--ps-formulario-max, 720px)' : 'var(--ps-pagina-max, 1440px)'
+  // UP-C1 (RD-106): fallback fluido com teto de 2400px (antes 1440px) — espelha o seed v3 / UI_PADRAO_DEFAULT.
+  const maxVar = estreito ? 'var(--ps-formulario-max, 720px)' : 'var(--ps-pagina-max, 2400px)'
   return (
     <div
       style={{

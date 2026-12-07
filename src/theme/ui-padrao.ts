@@ -53,7 +53,9 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
   semaforo: { verde: '#34D399', amarelo: '#FBBF24', vermelho: '#F87171' },
   fontes: { titulo: 'Plus Jakarta Sans', texto: 'Plus Jakarta Sans', tamanhos: { xs: 12, sm: 14, base: 16, lg: 20, xl: 28 } },
   espacamento: [4, 8, 12, 16, 24, 32],
-  larguras: { pagina_max: 1440, formulario_max: 720, margem_lateral: 32, margem_lateral_celular: 16 },
+  // UP-C1 (RD-106 · Eng. Chefe 07/12): página fluida 100% com TETO de 2400px (acima centraliza), em vez de 1440px fixo
+  // (faixas brancas em monitores largos). Espelha o seed ui_padrao_tela v3 (migration 20261209074045).
+  larguras: { pagina_max: 2400, formulario_max: 720, margem_lateral: 32, margem_lateral_celular: 16 },
   raios: { campo: 8, botao: 8, cartao: 12 },
   sombra: '0 1px 3px rgba(42,30,22,0.08), 0 1px 2px rgba(42,30,22,0.04)',
   icones: { biblioteca: 'lucide', tamanho: 18, traco: 1.75 },
