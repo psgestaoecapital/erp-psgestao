@@ -315,7 +315,7 @@ function CartaoOrigem({ o, nomeCargo, onMp, ocupado }: { o: CascataOrigem; nomeC
         </div>
       )}
 
-      {linha('Utilidades', 'producao.custo.utilidades', o.utilidades_rs_kg, o.utilidades_rs_kg == null ? <span style={{ fontSize: FS.xs, color: SUAVE }}>cadastre em Utilidades</span> : undefined)}
+      {linha('Utilidades', 'producao.custo.utilidades', o.utilidades_rs_kg, o.utilidades_rs_kg == null ? <a href="/dashboard/produtividade/utilidades" style={{ fontSize: FS.xs, color: DEST, fontWeight: 600 }}>cadastre em Utilidades</a> : undefined)}
 
       {o.pendencias.length > 0 && (
         <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: FS.xs, color: SUAVE }}>
