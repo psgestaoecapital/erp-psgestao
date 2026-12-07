@@ -20,6 +20,7 @@ type PreviaEntradaNota = {
   remetente: { razaoSocial: string; documento: string | null; tipoDocumento: string | null; endereco: string | null }
   itens: { descricao: string; ncm: string | null; cfop: string | null; cst: string | null; cBenef: string | null; chassi: string | null; icmsBase: number | null; icmsValor: number | null; valorTotal: number }[]
   totais: { produtos: number }
+  danfe?: EspelhoNota['danfe'] // #11234 · o servidor (notaEspelhoDeNFeReq) já monta o DANFE completo (emitente, tpNF=0); o espelho reusa
 }
 // origem do veículo → operação fiscal de entrada (marco 2: compra PF/PJ e troca; consignação no marco seguinte)
 const OP_ENTRADA_POR_ORIGEM: Record<string, string | undefined> = { compra_pf: 'compra_pf', compra_pj: 'compra_pj', troca: 'troca_entrada' }
@@ -28,7 +29,7 @@ import { moedaMascara, numeroParaMoeda, moedaParaNumero } from '@/lib/moeda-masc
 import { buscarClientesErp, nomeErp, type ErpCliente } from '@/components/pm/ClienteBusca'
 import PessoaFiscalBusca, { pessoaFiscalVazia, type PessoaFiscalValue } from '@/components/fiscal/PessoaFiscalBusca'
 import { parseNumBR } from '@/lib/num'
-import { baixarEspelhoNFePdf } from '@/lib/fiscal/espelhoPdf'
+import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import NFSeEmitirGovModal from '@/components/fiscal/NFSeEmitirGovModal'
 import { INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL, INTERMEDIACAO_CODIGO_LC116, INTERMEDIACAO_DESCRICAO_PADRAO } from '@/lib/fiscal/govNfseNacional'
 import { carregarProducaoDisponivel } from '@/lib/fiscal/producaoDisponivel'
@@ -851,6 +852,9 @@ function Inner() {
                         destinatario: { razaoSocial: n.remetente.razaoSocial, documento: n.remetente.documento, tipoDocumento: n.remetente.tipoDocumento, endereco: n.remetente.endereco },
                         itens: n.itens.map((it) => ({ ...it, ibsCbs: null })),
                         totais: { produtos: n.totais.produtos },
+                        // #11234 · encaminha o DANFE montado pelo servidor (emitente completo + logo, tpNF=0, cabeçalho
+                        // centralizado). Sem isto, o espelhoPdf cai no resumo e o bloco do emitente sai em branco.
+                        danfe: n.danfe,
                       },
                       { emitidoEmISO: new Date().toISOString(), modelo: 'nfe55', papelContraparte: 'remetente', placa: v?.placa ?? null },
                     )

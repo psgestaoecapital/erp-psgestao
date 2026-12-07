@@ -665,7 +665,7 @@ export default function CobrancaPage() {
                               {bullets.length > 5 && <li style={{ listStyle: 'none', color: TEXTM }}>+{bullets.length - 5} item(ns)</li>}
                             </ul>}
                             <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end' }}>
-                              <Link href={meta.destino} style={{ ...btn(DESTAQUE), textDecoration: 'none', display: 'inline-block' }}>{meta.cta}</Link>
+                              <Link href={`${meta.destino}?modelo_pronto=${encodeURIComponent(m.id)}`} style={{ ...btn(DESTAQUE), textDecoration: 'none', display: 'inline-block' }}>{meta.cta}</Link>
                               <AjudaCampo chave="pm.cobranca.modelo_usar" rota={ROTA} />
                             </div>
                           </div>
