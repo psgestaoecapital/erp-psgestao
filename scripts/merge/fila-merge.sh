@@ -899,18 +899,25 @@ fila=$(while read -r linha; do
 # CÓDIGO (variável, sem evento de label), ANTES de hub e prioridade. Só REORDENA — a PR continua exigindo MERGE
 # AUTORIZADO (se revisada), gates, build/preview e aceitação; NÃO libera via rápida, NÃO mexe em crítica-solo nem
 # patch-id. PR já publicada some da fila sozinha. Ajuste a lista aqui (ou via env FILA_FRENTE) conforme a ordem do CEO.
+# RD-107 PRIMEIRO (CEO 05/12 INEGOCIÁVEL; P0 CEO 07/12 08:23 "a fila NÃO prioriza PR de lei"): item de legislação/norma
+# vem na FRENTE de TUDO (a0 — só perde para main vermelha). PR cujo TÍTULO ou CORPO contém "RD-107" ou "RADAR". Só
+# REORDENA — continua exigindo MERGE AUTORIZADO (se revisada), gates, build/preview, aceitação e as regras de migration
+# (crítica-solo, patch-id, versão única); NÃO libera via rápida nem lote aditivo. "Regra de prioridade sem código na fila
+# = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
+FILA_RD107=${FILA_RD107:-1}
+_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
 FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
-_frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && _frente="$_frente $f"; done
-_hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+_frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done
+_hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_rd107" && continue; grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
 # Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
 # PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
 # aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
 # Só reordena. (PR já na frente por 'frente' ou 'hub' não reconta aqui.)
-_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_frente" && continue; grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_frente" && continue; grep -qw "$pn" <<< "$_hub" && continue; grep -qw "$pn" <<< "$_rd107" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_frente" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_frente" || grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_frente $_hub $_prioridade $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_rd107" && ! grep -qw "$p" <<< "$_frente" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_rd107" || grep -qw "$q" <<< "$_frente" || grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_rd107 $_frente $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
 gravar_ordem_fila "$fila" "$_frente" || true
 

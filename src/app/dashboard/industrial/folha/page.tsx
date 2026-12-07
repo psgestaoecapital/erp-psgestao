@@ -27,13 +27,16 @@ const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
 
-type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; salario_base: number | null; secoes: string | null; custo_estimado: boolean | null }
+// Resumo por competência vindo do banco (fn_folha_competencias_resumo): uma linha
+// por mês, já agregada. Evita o corte de 1.000 linhas do PostgREST que fazia meses
+// sumirem e contagens erradas na Frioeste (P0 Eng. Chefe 07/12).
+type ResumoRow = { competencia: string; n_func: number; total_geral: number; remuneracao: number; salario_base: number | null; secoes: string | null; estimados: number }
 type VerbaRow = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null }
 function FolhaInner() {
   const { selInfo, sel } = useCompanyIds()
   const empresaUnica = selInfo.tipo === 'empresa' && sel ? sel : null
 
-  const [rows, setRows] = useState<CompRow[]>([])
+  const [resumo, setResumo] = useState<ResumoRow[]>([])
   const [compSel, setCompSel] = useState<string | null>(null)
   const [verbas, setVerbas] = useState<VerbaRow[]>([])
   const [erro, setErro] = useState<string | null>(null)
@@ -48,10 +51,19 @@ function FolhaInner() {
 
   const carregar = useCallback(async () => {
     if (!empresaUnica) return
-    const { data } = await supabase.from('folha_competencia')
-      .select('matricula, nome, competencia, total_geral, remuneracao, salario_base, secoes, custo_estimado')
-      .eq('company_id', empresaUnica).order('competencia', { ascending: false })
-    setRows((data ?? []) as CompRow[])
+    // Resumo agregado por competência NO BANCO — nunca a tabela inteira (corte de 1.000 do PostgREST).
+    const { data } = await supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica })
+    // numeric vem como string no PostgREST; coagir para número (brl/soma dependem disso).
+    const raw = (data ?? []) as Array<Record<string, unknown>>
+    setResumo(raw.map((r) => ({
+      competencia: String(r.competencia),
+      n_func: Number(r.n_func) || 0,
+      total_geral: Number(r.total_geral) || 0,
+      remuneracao: Number(r.remuneracao) || 0,
+      salario_base: r.salario_base == null ? null : Number(r.salario_base),
+      secoes: (r.secoes as string | null) ?? null,
+      estimados: Number(r.estimados) || 0,
+    })))
   }, [empresaUnica])
   useEffect(() => { void carregar() }, [carregar])
 
@@ -74,13 +86,7 @@ function FolhaInner() {
       setLembrete({ exibir: d.exibir === true, mensagem: d.mensagem ?? null })
     })
     return () => { alive = false }
-  }, [empresaUnica, rows])
-
-  const competencias = useMemo(() => {
-    const m = new Map<string, { n: number; total: number; secoes: string | null; estimados: number }>()
-    for (const r of rows) { const e = m.get(r.competencia) ?? { n: 0, total: 0, secoes: r.secoes, estimados: 0 }; e.n++; e.total += Number(r.total_geral) || 0; if (r.secoes) e.secoes = r.secoes; if (r.custo_estimado) e.estimados++; m.set(r.competencia, e) }
-    return [...m.entries()].map(([competencia, v]) => ({ competencia, ...v })).sort((a, b) => b.competencia.localeCompare(a.competencia))
-  }, [rows])
+  }, [empresaUnica, resumo])
 
   useEffect(() => {
     if (!compSel || !empresaUnica) { setVerbas([]); return }
@@ -97,10 +103,11 @@ function FolhaInner() {
     return [...m.entries()].map(([codigo, v]) => ({ codigo, ...v })).sort((a, b) => b.valor - a.valor)
   }, [verbas])
 
-  const compRowsSel = useMemo(() => rows.filter((r) => r.competencia === compSel), [rows, compSel])
-  const totalSel = compRowsSel.reduce((s, r) => s + (Number(r.total_geral) || 0), 0)
-  const salarioBaseSel = compRowsSel.reduce((s, r) => s + (Number(r.salario_base) || 0), 0)
-  const remuneracaoSel = compRowsSel.reduce((s, r) => s + (Number(r.remuneracao) || 0), 0)
+  const resumoSel = useMemo(() => resumo.find((r) => r.competencia === compSel) ?? null, [resumo, compSel])
+  const nFuncSel = resumoSel?.n_func ?? 0
+  const totalSel = Number(resumoSel?.total_geral) || 0
+  const salarioBaseSel = Number(resumoSel?.salario_base) || 0
+  const remuneracaoSel = Number(resumoSel?.remuneracao) || 0
 
   async function excluirCompetencia() {
     if (!empresaUnica || !compSel) return
@@ -153,18 +160,18 @@ function FolhaInner() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: ESP }}>Competências importadas</span>
           <AjudaCampo chave="industrial.folha.competencias" rota={ROTA} />
-          {competencias.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
+          {resumo.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
         </div>
-        {competencias.length === 0 ? (
+        {resumo.length === 0 ? (
           <div style={{ fontSize: 12, color: MUT }}>Nenhuma folha importada ainda.</div>
         ) : (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {competencias.map((c) => (
+            {resumo.map((c) => (
               <button key={c.competencia} onClick={() => { setConfirmExcluir(false); setCompSel(compSel === c.competencia ? null : c.competencia) }}
                 style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : 'var(--ps-superficie)' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtComp(c.competencia)}</div>
-                <div style={{ fontSize: 11, color: MUT }}>{c.n} func · {brl(c.total)}</div>
-                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n ? ` (${c.estimados})` : ''}</div>}
+                <div style={{ fontSize: 11, color: MUT }}>{c.n_func} func · {brl(c.total_geral)}</div>
+                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n_func ? ` (${c.estimados})` : ''}</div>}
                 {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
               </button>
             ))}
@@ -187,7 +194,7 @@ function FolhaInner() {
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: RED_BG, borderRadius: 8, padding: '8px 10px' }}>
-                <span style={{ fontSize: 12, color: RED, fontWeight: 600 }}>Excluir a folha {fmtComp(compSel)} ({compRowsSel.length} func · {brl(totalSel)})? É rastreável; reimporte para corrigir.</span>
+                <span style={{ fontSize: 12, color: RED, fontWeight: 600 }}>Excluir a folha {fmtComp(compSel)} ({nFuncSel} func · {brl(totalSel)})? É rastreável; reimporte para corrigir.</span>
                 <button onClick={() => void excluirCompetencia()} disabled={excluindo}
                   style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: RED, color: 'var(--ps-superficie)', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>
                   {excluindo ? 'Excluindo…' : 'Sim, excluir'}
@@ -201,11 +208,11 @@ function FolhaInner() {
           </div>
           <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
-            <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Funcionários" v={String(nFuncSel)} ajuda="industrial.folha.funcionarios" />
             <Kpi t="Σ Salário base" v={brl(salarioBaseSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Σ Remuneração" v={brl(remuneracaoSel || totalSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
-            <Kpi t="Custo médio/func" v={brl(compRowsSel.length ? totalSel / compRowsSel.length : 0)} ajuda="industrial.folha.custo_medio" />
+            <Kpi t="Custo médio/func" v={brl(nFuncSel ? totalSel / nFuncSel : 0)} ajuda="industrial.folha.custo_medio" />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
             <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Por verba</span>

@@ -146,9 +146,28 @@ async function existenteNoMes(companyId: string, competencia: string): Promise<{
   e.soma_vencimentos = Math.round(e.soma_vencimentos * 100) / 100
   e.soma_remuneracao_real = Math.round(e.soma_remuneracao_real * 100) / 100
   // meses já gravados (para o alerta de mês faltando); só a coluna de data, sem dado pessoal.
-  const { data: ms } = await supabaseAdmin.from('folha_competencia').select('competencia').eq('company_id', companyId).limit(20000)
-  const meses_no_banco = [...new Set(((ms ?? []) as { competencia: string }[]).map((x) => x.competencia))].sort()
+  const meses_no_banco = await competenciasNoBanco(companyId)
   return { existente: e, meses_no_banco }
+}
+
+// Distinct competências do banco. O PostgREST corta em 1.000 linhas (o .limit(20000)
+// não vence esse teto do servidor): com >1.000 linhas de folha, meses sumiam e o
+// alerta "mês faltando" ficava falso (Frioeste tem 1.593 linhas). Paginamos por
+// .range() até esgotar — só a coluna de data, sem dado pessoal.
+async function competenciasNoBanco(companyId: string): Promise<string[]> {
+  const meses = new Set<string>()
+  const passo = 1000
+  for (let inicio = 0; ; inicio += passo) {
+    const { data, error } = await supabaseAdmin.from('folha_competencia')
+      .select('competencia').eq('company_id', companyId)
+      .order('competencia', { ascending: true })
+      .range(inicio, inicio + passo - 1)
+    if (error) break
+    const lote = (data ?? []) as { competencia: string }[]
+    for (const x of lote) meses.add(x.competencia)
+    if (lote.length < passo) break
+  }
+  return [...meses].sort()
 }
 
 // ---- RECIBO DE PAGAMENTO -----------------------------------------------------------
