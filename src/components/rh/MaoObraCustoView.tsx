@@ -60,19 +60,22 @@ export function MaoObraCustoView() {
   // Faixa (RH): custo por setor da competência escolhida, lido da view (fn_custo_folha_setor).
   const [custoSetor, setCustoSetor] = useState<CustoSetorRow[] | null>(null)
 
+  // P0 corte de 1.000 linhas (CEO 07/12): as competências vêm agregadas (fn_folha_competencias_resumo) e as
+  // pessoas só do MÊS escolhido, em páginas (fn_folha_competencia_linhas) — o select solto em folha_competencia
+  // parava em 1.000 linhas e a faixa do topo mostrava um mês incompleto (ex.: "2 colaboradores").
+  const [competencias, setCompetencias] = useState<string[]>([])
   const carregar = useCallback(async () => {
     if (!empresaUnica) { setLoading(false); return }
     setLoading(true); setErro(null)
     const [f, p] = await Promise.all([
-      supabase.from('folha_competencia').select('matricula, nome, competencia, total_geral, remuneracao').eq('company_id', empresaUnica),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica }),
       supabase.from('ind_pessoa').select('matricula, setor, vinculo').eq('company_id', empresaUnica),
     ])
-    if (f.error) { setErro(f.error.message); setLoading(false); return }
-    const rows = (f.data ?? []) as CompRow[]
-    setCompRows(rows)
+    if (f.error) { if (f.error.code !== '42501') setErro(f.error.message); setCompetencias([]); setLoading(false); return }
+    const comps = ((f.data ?? []) as { competencia: string }[]).map((r) => r.competencia)
+    setCompetencias(comps)
     setPessoas((p.data ?? []) as PessoaRow[])
-    const comps = [...new Set(rows.map((r) => r.competencia))].sort().reverse()
-    setCompSel((c) => c ?? comps[0] ?? null)
+    setCompSel((c) => (c && comps.includes(c) ? c : comps[0] ?? null))
     setLoading(false)
   }, [empresaUnica])
   useEffect(() => { void carregar() }, [carregar])
@@ -118,7 +121,24 @@ export function MaoObraCustoView() {
     return () => { alive = false }
   }, [empresaUnica, podeVer, compSel])
 
-  const competencias = useMemo(() => [...new Set(compRows.map((r) => r.competencia))].sort().reverse(), [compRows])
+  // linhas do mês escolhido, paginadas (500 por página) até o total do mês
+  useEffect(() => {
+    if (!empresaUnica || podeVer !== true || !compSel) { setCompRows([]); return }
+    let alive = true
+    void (async () => {
+      const todas: CompRow[] = []
+      for (let off = 0; ; off += 500) {
+        const { data, error } = await supabase.rpc('fn_folha_competencia_linhas', { p_company_id: empresaUnica, p_competencia: compSel, p_limite: 500, p_offset: off })
+        if (!alive) return
+        if (error) { setErro(error.message); break }
+        const pg = (data ?? { total: 0, linhas: [] }) as { total: number; linhas: CompRow[] }
+        todas.push(...pg.linhas)
+        if (pg.linhas.length === 0 || todas.length >= pg.total) break
+      }
+      if (alive) setCompRows(todas)
+    })()
+    return () => { alive = false }
+  }, [empresaUnica, podeVer, compSel])
   const setorPorMatricula = useMemo(() => {
     const m = new Map<number, PessoaRow>()
     for (const p of pessoas) m.set(Number(p.matricula), p)
