@@ -12,21 +12,25 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { AbasRH, useAbaRH, CASCA_RH_BG, type AbaRH } from '@/components/rh/AbasRH'
+import { VagasView } from '@/components/rh/VagasView'
+import { ImportarPostosView } from '@/components/produtividade/ImportarPostosView'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CelulaEditavel } from '@/components/produtividade/CelulaEditavel'
 import { PostoPessoas } from '@/components/produtividade/PostoPessoas'
+import Modal from '@/components/ui/Modal'
 import { QuadroView } from '@/components/produtividade/QuadroView'
 
 const ROTA = '/dashboard/produtividade'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', blue: 'var(--ps-destaque)',
 }
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
-const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
+const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
 const hhmm = (t: unknown) => t ? String(t).slice(0, 5) : ''
 
 type Plant = { id: string; nome_planta: string }
@@ -51,7 +55,7 @@ type FluxoCompleto = {
 }
 type Prontidao = { ok: boolean; pronto_para_medir: boolean; falta: string[]; tem: { setores_com_vinculo: number; postos: number; quadros: number; dias_com_ponto: number; datas_distintas: number; vinculos_ponto: number; producao_chaves: string[]; fluxos: number } }
 
-export default function ProdutividadePage() {
+function PostosConteudo() {
   return <Suspense fallback={<div style={{ padding: 40, color: C.espM, background: C.bg, minHeight: '100vh' }}>Carregando…</div>}><Inner /></Suspense>
 }
 
@@ -134,29 +138,29 @@ function Inner() {
 
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px 16px 60px', maxWidth: 1120, margin: '0 auto', color: C.esp }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>🏭 Indústria · Produtividade</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>🏭 Indústria · Produtividade</div>
       {/* Sub-navegação explícita das telas de Produtividade (drill-down de Postos): Cadastro (aqui),
           Indicadores, Custos do posto e Rendimentos. Custos do posto e Rendimentos não têm item próprio no
           menu — são alcançadas daqui em 3 toques (menu → Postos → aba), por isso os links são visíveis como abas. */}
       <nav aria-label="Seções de Produtividade" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0 4px' }}>
-        <span aria-current="page" style={{ fontSize: 13, fontWeight: 700, color: C.esp, background: C.goldBg, border: `1px solid ${C.gold}`, borderRadius: 999, padding: '5px 12px' }}>Cadastro de postos</span>
-        <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 13, fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
-        <Link href="/dashboard/produtividade/custos-posto" style={{ fontSize: 13, fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Custos do posto</Link>
-        <Link href="/dashboard/produtividade/rendimento" style={{ fontSize: 13, fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rendimentos</Link>
+        <span aria-current="page" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: C.esp, background: C.goldBg, border: `1px solid ${C.gold}`, borderRadius: 999, padding: '5px 12px' }}>Cadastro de postos</span>
+        <Link href="/dashboard/produtividade/indicadores" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Indicadores</Link>
+        <Link href="/dashboard/produtividade/custos-posto" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Custos do posto</Link>
+        <Link href="/dashboard/produtividade/rendimento" style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: C.espM, background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '5px 12px', textDecoration: 'none' }}>Rendimentos</Link>
       </nav>
-      <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>{vista === 'quadro' ? 'Postos de trabalho' : 'Cadastro por fluxo'}</h1>
-      <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 10px' }}>{vista === 'quadro' ? 'O quadro posto a posto: projetado × real, vagas e custo por setor. Mesma base do cadastro por fluxo.' : 'O fluxo é o contexto. Cada linha é um posto — clique para editar. O turno vem do ponto.'}</p>
+      <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 0' }}>{vista === 'quadro' ? 'Postos de trabalho' : 'Cadastro por fluxo'}</h1>
+      <p style={{ color: C.espM, fontSize: 'var(--ps-fs-sm)', margin: '6px 0 10px' }}>{vista === 'quadro' ? 'O quadro posto a posto: projetado × real, vagas e custo por setor. Mesma base do cadastro por fluxo.' : 'O fluxo é o contexto. Cada linha é um posto — clique para editar. O turno vem do ponto.'}</p>
 
       {/* Toggle das duas visões do mesmo quadro (CEO 11/11) */}
       <div role="tablist" aria-label="Visão do quadro de postos" style={{ display: 'inline-flex', gap: 2, background: C.cream, borderRadius: 10, padding: 3, marginBottom: 12 }}>
         {([['quadro', 'Quadro (posto a posto)'], ['fluxo', 'Cadastro por fluxo']] as const).map(([k, rot]) => (
           <button key={k} role="tab" aria-selected={vista === k} onClick={() => setVista(k)}
-            style={{ padding: '7px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: 'pointer', background: vista === k ? C.white : 'transparent', color: vista === k ? C.esp : C.espM, boxShadow: vista === k ? '0 1px 3px rgba(0,0,0,0.08)' : 'none' }}>{rot}</button>
+            style={{ padding: '7px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: 'pointer', background: vista === k ? C.white : 'transparent', color: vista === k ? C.esp : C.espM, boxShadow: vista === k ? '0 1px 3px rgba(0,0,0,0.08)' : 'none' }}>{rot}</button>
         ))}
       </div>
 
-      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{msg}</div>}
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
+      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{msg}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{erro}</div>}
 
       {vista === 'quadro' && <QuadroView companyId={companyId} />}
 
@@ -167,21 +171,21 @@ function Inner() {
       {/* Seletor de planta + fluxo */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '14px 0 10px' }}>
         {plants.length > 1 && (
-          <label style={{ fontSize: 12, color: C.espM }}>Planta&nbsp;
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Planta&nbsp;
             <select value={plantId ?? ''} onChange={(e) => setPlantId(e.target.value)} style={{ ...inp, width: 'auto' }}>
               {plants.map((p) => <option key={p.id} value={p.id}>{p.nome_planta}</option>)}
             </select>
           </label>
         )}
-        <label style={{ fontSize: 12, color: C.espM }}>Fluxo&nbsp;
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Fluxo&nbsp;
           <select value={fluxoId ?? ''} onChange={(e) => setFluxoId(e.target.value)} style={{ ...inp, width: 'auto', fontWeight: 700, minWidth: 220 }}>
             {fluxos.length === 0 && <option value="">— nenhum fluxo —</option>}
             {fluxos.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
           </select>
         </label>
-        <button data-testid="novo-fluxo" onClick={() => setNovoFluxo(true)} style={{ ...btn(true), padding: '7px 12px', fontSize: 12.5 }}>+ Novo fluxo</button>
-        <button onClick={() => setConfigAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 12.5 }}>⚙ Cadastros</button>
-        <Link href="/dashboard/produtividade/importar" data-testid="link-importar-postos" style={{ ...btn(true), textDecoration: 'none', background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 12.5 }}>⬆ Importar por planilha</Link>
+        <button data-testid="novo-fluxo" onClick={() => setNovoFluxo(true)} style={{ ...btn(true), padding: '7px 12px', fontSize: 'var(--ps-fs-xs)' }}>+ Novo fluxo</button>
+        <button onClick={() => setConfigAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 'var(--ps-fs-xs)' }}>⚙ Cadastros</button>
+        <Link href="/dashboard/produtividade/importar" data-testid="link-importar-postos" style={{ ...btn(true), textDecoration: 'none', background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 'var(--ps-fs-xs)' }}>⬆ Importar por planilha</Link>
       </div>
 
       {fluxos.length === 0 ? (
@@ -196,12 +200,12 @@ function Inner() {
           <TabelaPostos fc={fc} companyId={companyId} plantId={plantId!} flash={flash} flashErr={flashErr} onMudou={recarregar} foco={foco} />
         </>
       ) : (
-        <div style={{ fontSize: 13, color: C.espM, padding: 20 }}>Carregando o fluxo…</div>
+        <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, padding: 20 }}>Carregando o fluxo…</div>
       )}
 
       {/* Salario base (custo por posto) */}
       <div style={{ marginTop: 10 }}>
-        <button onClick={() => setSalAberto((v) => !v)} style={{ background: 'none', border: 'none', color: C.espM, cursor: 'pointer', fontSize: 12.5, fontWeight: 700, padding: '6px 0' }}>
+        <button onClick={() => setSalAberto((v) => !v)} style={{ background: 'none', border: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '6px 0' }}>
           💰 Salário base — para custo por posto (da folha ou manual) {salAberto ? '▲' : '▼'}
         </button>
         {salAberto && plantId && <SalarioBase ctx={{ companyId, plantId, flash, flashErr }} />}
@@ -232,7 +236,7 @@ function FaixaProntidao({ pront, temPostos, onIr }: { pront: Prontidao; temPosto
     return { rotulo: f, tipo: null, dica: '' }
   }
   return (
-    <div data-testid="faixa-prontidao" style={{ background: ok ? C.greenBg : C.amberBg, border: `1px solid ${ok ? C.green : C.amber}55`, borderRadius: 12, padding: '11px 14px', fontSize: 13, color: ok ? C.green : '#8A4B08' }}>
+    <div data-testid="faixa-prontidao" style={{ background: ok ? C.greenBg : C.amberBg, border: `1px solid color-mix(in srgb, ${ok ? 'var(--ps-verde)' : 'var(--ps-amarelo)'} 33%, transparent)`, borderRadius: 12, padding: '11px 14px', fontSize: 'var(--ps-fs-sm)', color: ok ? C.green : C.esp }}>
       {ok ? <b>Pronto para medir.</b> : (
         <>
           <b>Ainda não dá para medir.</b>{pront.falta.length > 0 && ' Falta:'}
@@ -241,7 +245,7 @@ function FaixaProntidao({ pront, temPostos, onIr }: { pront: Prontidao; temPosto
               const d = destino(f)
               return (
                 <li key={f}>{f} {d.tipo
-                  ? <button type="button" data-testid={`falta-${d.tipo}`} onClick={() => onIr(d.tipo!)} title={d.dica} style={{ background: 'none', border: 'none', padding: 0, color: C.blue, textDecoration: 'underline', cursor: 'pointer', fontSize: 13 }}>→ {d.rotulo}</button>
+                  ? <button type="button" data-testid={`falta-${d.tipo}`} onClick={() => onIr(d.tipo!)} title={d.dica} style={{ background: 'none', border: 'none', padding: 0, color: C.blue, textDecoration: 'underline', cursor: 'pointer', fontSize: 'var(--ps-fs-sm)' }}>→ {d.rotulo}</button>
                   : <span style={{ color: C.espM }}>→ {d.rotulo}</span>}</li>
               )
             })}
@@ -264,7 +268,7 @@ function ContextoFluxo({ fc, setores, flash, onMudou }: { fc: FluxoCompleto; set
   const sets = setores.map((s) => ({ value: s.id, label: s.nome }))
   const unids = fc.listas.unidades.map((u) => ({ value: u.id, label: String(u.codigo ?? u.nome) }))
   return (
-    <div data-testid="fluxo-contexto" style={{ fontSize: 12.5, color: C.espM, margin: '2px 0 10px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+    <div data-testid="fluxo-contexto" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, margin: '2px 0 10px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
       <span>Fluxo<Aj k="prod.fluxo.nome" /> <b style={{ color: C.esp }}><CelulaEditavel testid="fluxo-nome" valor={f.nome} obrigatorio onSalvar={(v) => gravar({ nome: v }, 'ALTEROU o nome do fluxo.')} /></b></span>
       <span>Setor<Aj k="prod.fluxo.setor" /> <b style={{ color: C.esp }}><CelulaEditavel testid="fluxo-setor" tipo="lista" obrigatorio valor={f.setor_id} opcoes={sets} rotuloValor={(v) => sets.find((o) => o.value === v)?.label ?? f.setor_nome ?? '—'}
         onSalvar={async (v) => {
@@ -364,8 +368,8 @@ function TabelaPostos({ fc, companyId, plantId, flash, flashErr, onMudou, foco }
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, overflow: 'hidden' }}>
       <div style={{ overflowX: 'auto' }}>
-        <div data-testid="cargos-ponto-vinculados" style={{ fontSize: 11.5, color: C.espM, padding: '6px 10px 0' }}>{cp.opcoes.filter((o) => o.doPonto).length} cargo(s) do ponto na lista · {cp.vinculados ?? '—'} função(ões) do ponto ligada(s) a cargos</div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 720 }}>
+        <div data-testid="cargos-ponto-vinculados" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, padding: '6px 10px 0' }}>{cp.opcoes.filter((o) => o.doPonto).length} cargo(s) do ponto na lista · {cp.vinculados ?? '—'} função(ões) do ponto ligada(s) a cargos</div>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 720 }}>
           <thead style={{ background: C.cream }}>
             <tr>
               <Th w={54} ajuda="prod.posto.numero">Nº</Th><Th ajuda="prod.posto.atividade">Atividade</Th><Th w={150} ajuda="prod.posto.cargo">Cargo</Th><Th w={170} ajuda="prod.posto.turno_horario">Turno e horário</Th><Th w={80} ajuda="prod.posto.pessoas">Pessoas</Th><Th w={90} ajuda="prod.posto.capacidade">Cap./h</Th><Th w={70} ajuda="prod.posto.arquivar"></Th>
@@ -490,7 +494,7 @@ function LinhaPostoEditavel({ posto, descricao, fc, flash, flashErr, onMudou, ab
           onSalvar={async (v) => { const r = await cp.resolver(v); return r.erro ? r.erro : gravar({ cargo_id: r.id }) }} /></Td>
         <Td>
           <button type="button" data-testid={tid('turno')} onClick={() => setTurnoOpen((v) => !v)} title={temHorario ? 'Turno e horário — clique para editar' : 'Sem quadro de turno — clique para definir'}
-            style={{ ...inp, padding: '5px 6px', fontSize: 12.5, textAlign: 'left', cursor: 'pointer', color: temHorario ? C.esp : C.blue, fontStyle: temHorario ? 'normal' : 'italic' }}>
+            style={{ ...inp, padding: '5px 6px', fontSize: 'var(--ps-fs-xs)', textAlign: 'left', cursor: 'pointer', color: temHorario ? C.esp : C.blue, fontStyle: temHorario ? 'normal' : 'italic' }}>
             {turnoLabel} {turnoOpen ? '▲' : '▾'}
           </button>
         </Td>
@@ -498,7 +502,7 @@ function LinhaPostoEditavel({ posto, descricao, fc, flash, flashErr, onMudou, ab
         <Td><CelulaEditavel testid={tid('capacidade')} tipo="numero" valor={base.capacidade_hora} vazio="a medir" onSalvar={(v) => gravar({ capacidade_hora: v })} /></Td>
         <Td>
           <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-            <button disabled={busy} data-testid={tid('arquivar')} onClick={() => void arquivar()} title="Arquivar posto (não apaga)" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 16 }}>×</button>
+            <button disabled={busy} data-testid={tid('arquivar')} onClick={() => void arquivar()} title="Arquivar posto (não apaga)" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 'var(--ps-fs-base)' }}>×</button>
           </div>
         </Td>
       </tr>
@@ -521,16 +525,16 @@ function LinhaPostoEditavel({ posto, descricao, fc, flash, flashErr, onMudou, ab
               <L label="Unidade que conta" ajuda="prod.posto.unidade"><CelulaEditavel testid={tid('unidade')} tipo="lista" valor={base.unidade_medida_id} opcoes={unids} rotuloValor={rot(unids)} onSalvar={(v) => gravar({ unidade_medida_id: v })} /></L>
               <L label="Descrição da função" ajuda="prod.posto.descricao_funcao"><CelulaEditavel testid={tid('descricao')} tipo="longo" valor={descricao} onSalvar={gravarDescricao} /></L>
             </div>
-            {base.alocacao === 'rotativa' && <div style={{ fontSize: 11.5, color: C.amber, marginTop: 6 }}>⚠️ Posto rotativo: a produtividade por pessoa virá do ponto, não do quadro.</div>}
+            {base.alocacao === 'rotativa' && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 6 }}>⚠️ Posto rotativo: a produtividade por pessoa virá do ponto, não do quadro.</div>}
           </td>
         </tr>
       )}
       <tr>
         <td /><td colSpan={6} style={{ padding: '0 9px 8px' }}>
-          <button type="button" data-testid={tid('mais')} onClick={() => setMais((v) => !v)} style={{ background: 'none', border: 'none', color: C.blue, cursor: 'pointer', fontSize: 11.5, padding: 0 }}>
+          <button type="button" data-testid={tid('mais')} onClick={() => setMais((v) => !v)} style={{ background: 'none', border: 'none', color: C.blue, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', padding: 0 }}>
             {mais ? '− menos campos' : '+ mais campos (centro de custo, supervisor, categoria, descrição…)'}
           </button>
-          {posto.capacidade_hora == null && <span style={{ fontSize: 11.5, color: C.espM, marginLeft: 10 }}>Capacidade em branco = <b>a medir</b> (nunca zero).</span>}
+          {posto.capacidade_hora == null && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginLeft: 10 }}>Capacidade em branco = <b>a medir</b> (nunca zero).</span>}
         </td>
       </tr>
       <tr>
@@ -629,7 +633,7 @@ function LinhaPosto({ posto, novo, fc, companyId, plantId, setor_id, flash, flas
     flash('EXCLUIU o posto.'); await onMudou()
   }
 
-  const cellSel: React.CSSProperties = { ...inp, padding: '5px 6px', fontSize: 12.5 }
+  const cellSel: React.CSSProperties = { ...inp, padding: '5px 6px', fontSize: 'var(--ps-fs-xs)' }
   // Turno: horario salvo/editado > sugestao do ponto (muted) > "sem historico". NUNCA so um traço.
   const topSug = fc.sugestoes_turno[0]
   const temHorario = !!(r.hora_entrada || r.turno_id)
@@ -665,8 +669,8 @@ function LinhaPosto({ posto, novo, fc, companyId, plantId, setor_id, flash, flas
         </Td>
         <Td>
           <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
-            {(dirty || novo) && <button disabled={busy || !podeSalvar} data-testid="posto-novo-salvar" onClick={() => void salvar()} title="Salvar linha" style={{ ...btn(!busy && podeSalvar), padding: '5px 9px', fontSize: 12 }}>{busy ? '…' : '✓'}</button>}
-            {!novo && <button disabled={busy} onClick={() => void excluir()} title="Excluir posto" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 16 }}>×</button>}
+            {(dirty || novo) && <button disabled={busy || !podeSalvar} data-testid="posto-novo-salvar" onClick={() => void salvar()} title="Salvar linha" style={{ ...btn(!busy && podeSalvar), padding: '5px 9px', fontSize: 'var(--ps-fs-xs)' }}>{busy ? '…' : '✓'}</button>}
+            {!novo && <button disabled={busy} onClick={() => void excluir()} title="Excluir posto" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 'var(--ps-fs-base)' }}>×</button>}
           </div>
         </Td>
       </tr>
@@ -680,7 +684,7 @@ function LinhaPosto({ posto, novo, fc, companyId, plantId, setor_id, flash, flas
       {(mais || erroLinha) && (
         <tr style={{ background: novo ? C.goldBg : C.bg }}>
           <td /><td colSpan={6} style={{ padding: '4px 9px 10px' }}>
-            {erroLinha && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 12.5, marginBottom: mais ? 8 : 0 }}>{erroLinha}</div>}
+            {erroLinha && <div style={{ background: C.redBg, color: C.red, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginBottom: mais ? 8 : 0 }}>{erroLinha}</div>}
             {mais && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
                 <L label="Centro de custo" ajuda="prod.posto.centro_custo"><input value={r.centro_custo} onChange={(e) => up({ centro_custo: e.target.value })} style={inp} /></L>
@@ -691,16 +695,16 @@ function LinhaPosto({ posto, novo, fc, companyId, plantId, setor_id, flash, flas
                 <L label="Unidade que conta" ajuda="prod.posto.unidade"><select value={r.unidade_medida_id} onChange={(e) => up({ unidade_medida_id: e.target.value })} style={inp}><option value="">—</option>{fc.listas.unidades.map((u) => <option key={u.id} value={u.id}>{u.codigo}</option>)}</select></L>
               </div>
             )}
-            {r.alocacao === 'rotativa' && mais && <div style={{ fontSize: 11.5, color: C.amber, marginTop: 6 }}>⚠️ Posto rotativo: a produtividade por pessoa virá do ponto, não do quadro.</div>}
+            {r.alocacao === 'rotativa' && mais && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 6 }}>⚠️ Posto rotativo: a produtividade por pessoa virá do ponto, não do quadro.</div>}
           </td>
         </tr>
       )}
       <tr style={{ background: novo ? C.goldBg : undefined }}>
         <td /><td colSpan={6} style={{ padding: '0 9px 8px' }}>
-          <button type="button" onClick={() => setMais((v) => !v)} style={{ background: 'none', border: 'none', color: C.blue, cursor: 'pointer', fontSize: 11.5, padding: 0 }}>
+          <button type="button" onClick={() => setMais((v) => !v)} style={{ background: 'none', border: 'none', color: C.blue, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', padding: 0 }}>
             {mais ? '− menos campos' : '+ mais campos (centro de custo, supervisor, categoria…)'}
           </button>
-          {!novo && posto && posto.capacidade_hora == null && !dirty && <span style={{ fontSize: 11.5, color: C.espM, marginLeft: 10 }}>Capacidade em branco = <b>a medir</b> (nunca zero).</span>}
+          {!novo && posto && posto.capacidade_hora == null && !dirty && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginLeft: 10 }}>Capacidade em branco = <b>a medir</b> (nunca zero).</span>}
         </td>
       </tr>
     </>
@@ -711,36 +715,36 @@ type TurnoRasc = Pick<Rascunho, 'hora_entrada' | 'hora_saida' | 'turno_id'>
 function TurnoPicker({ fc, r, up, onClose, onSalvar, erro }: { fc: FluxoCompleto; r: TurnoRasc; up: (p: Partial<TurnoRasc>) => void; onClose: () => void; onSalvar?: () => void; erro?: string | null }) {
   return (
     <div style={{ border: `1px solid ${C.border}`, borderRadius: 9, padding: 10, background: C.white }}>
-      <div style={{ fontSize: 11.5, color: C.espM, marginBottom: 6 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 6 }}>
         Entradas mais comuns no ponto da planta (jornada individual — não é turno de planta, mas mostra a realidade). Um clique preenche a entrada.
       </div>
       {fc.sugestoes_turno.length === 0 ? (
-        <div style={{ fontSize: 12, color: C.espM, marginBottom: 8 }}>Sem histórico de ponto para esta planta.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>Sem histórico de ponto para esta planta.</div>
       ) : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
           {fc.sugestoes_turno.slice(0, 8).map((s) => (
             <button key={s.horario} type="button" onClick={() => up({ hora_entrada: s.horario, turno_id: '' })}
-              style={{ border: `1px solid ${r.hora_entrada === s.horario ? C.green : C.border}`, background: r.hora_entrada === s.horario ? C.greenBg : C.white, borderRadius: 999, padding: '4px 10px', fontSize: 12, cursor: 'pointer', color: C.esp }}>
-              <b>{s.horario}</b> <span style={{ color: C.espM, fontSize: 10.5 }}>{s.ocorrencias.toLocaleString('pt-BR')} dias</span>
+              style={{ border: `1px solid ${r.hora_entrada === s.horario ? C.green : C.border}`, background: r.hora_entrada === s.horario ? C.greenBg : C.white, borderRadius: 999, padding: '4px 10px', fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', color: C.esp }}>
+              <b>{s.horario}</b> <span style={{ color: C.espM, fontSize: 'var(--ps-fs-xs)' }}>{s.ocorrencias.toLocaleString('pt-BR')} dias</span>
             </button>
           ))}
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ fontSize: 11.5, color: C.espM }}>entra<Aj k="prod.turno.entrada" /> <input type="time" data-testid="turno-entrada" value={r.hora_entrada} onChange={(e) => up({ hora_entrada: e.target.value, turno_id: '' })} style={{ ...inp, width: 'auto', marginLeft: 4 }} /></label>
-        <label style={{ fontSize: 11.5, color: C.espM }}>sai<Aj k="prod.turno.saida" /> <input type="time" data-testid="turno-saida" value={r.hora_saida} onChange={(e) => up({ hora_saida: e.target.value })} style={{ ...inp, width: 'auto', marginLeft: 4 }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>entra<Aj k="prod.turno.entrada" /> <input type="time" data-testid="turno-entrada" value={r.hora_entrada} onChange={(e) => up({ hora_entrada: e.target.value, turno_id: '' })} style={{ ...inp, width: 'auto', marginLeft: 4 }} /></label>
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>sai<Aj k="prod.turno.saida" /> <input type="time" data-testid="turno-saida" value={r.hora_saida} onChange={(e) => up({ hora_saida: e.target.value })} style={{ ...inp, width: 'auto', marginLeft: 4 }} /></label>
         {fc.listas.turnos.length > 0 && (
-          <label style={{ fontSize: 11.5, color: C.espM }}>ou turno da planta<Aj k="prod.turno.turno_planta" />&nbsp;
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>ou turno da planta<Aj k="prod.turno.turno_planta" />&nbsp;
             <select value={r.turno_id} onChange={(e) => { const t = fc.listas.turnos.find((x) => x.id === e.target.value); up({ turno_id: e.target.value, hora_entrada: hhmm(t?.inicio) || r.hora_entrada, hora_saida: hhmm(t?.fim) || r.hora_saida }) }} style={{ ...inp, width: 'auto' }}>
               <option value="">—</option>{fc.listas.turnos.map((t) => <option key={t.id} value={t.id}>{t.codigo}{t.inicio ? ` (${hhmm(t.inicio)}–${hhmm(t.fim)})` : ''}</option>)}
             </select>
           </label>
         )}
-        {onSalvar && <button type="button" data-testid="turno-salvar" onClick={onSalvar} style={{ ...btn(true), padding: '5px 12px', fontSize: 12 }}>Salvar horário</button>}
-        <button type="button" onClick={onClose} style={{ ...btn(true), background: 'transparent', color: C.espM, border: `1px solid ${C.border}`, padding: '5px 10px', fontSize: 12 }}>{onSalvar ? 'fechar' : 'ok'}</button>
+        {onSalvar && <button type="button" data-testid="turno-salvar" onClick={onSalvar} style={{ ...btn(true), padding: '5px 12px', fontSize: 'var(--ps-fs-xs)' }}>Salvar horário</button>}
+        <button type="button" onClick={onClose} style={{ ...btn(true), background: 'transparent', color: C.espM, border: `1px solid ${C.border}`, padding: '5px 10px', fontSize: 'var(--ps-fs-xs)' }}>{onSalvar ? 'fechar' : 'ok'}</button>
       </div>
-      {erro && <div data-testid="turno-erro" role="alert" style={{ background: C.redBg, color: C.red, padding: '5px 9px', borderRadius: 7, fontSize: 12, marginTop: 6 }}>{erro}</div>}
-      <div style={{ fontSize: 11, color: C.espM, marginTop: 6 }}>O horário do ponto vira um turno da planta ao salvar. Depois é só ajustar em “configuração avançada”.</div>
+      {erro && <div data-testid="turno-erro" role="alert" style={{ background: C.redBg, color: C.red, padding: '5px 9px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginTop: 6 }}>{erro}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginTop: 6 }}>O horário do ponto vira um turno da planta ao salvar. Depois é só ajustar em “configuração avançada”.</div>
     </div>
   )
 }
@@ -771,9 +775,9 @@ function NovoFluxoModal({ companyId, plantId, onClose, onSaved, onErro }: { comp
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(520px,100%)' }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Novo fluxo</div>
-        <div style={{ fontSize: 12, color: C.espM, marginBottom: 12 }}>O fluxo é o contexto dos postos. Escolha o setor e a unidade que entra.</div>
-        {setores.length === 0 && <div style={{ fontSize: 12, color: C.amber, marginBottom: 8 }}>Cadastre ao menos um setor em “configuração avançada” antes.</div>}
+        <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, marginBottom: 4 }}>Novo fluxo</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 12 }}>O fluxo é o contexto dos postos. Escolha o setor e a unidade que entra.</div>
+        {setores.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginBottom: 8 }}>Cadastre ao menos um setor em “configuração avançada” antes.</div>}
         <div style={{ display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><input data-testid="novo-fluxo-nome" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="nome do fluxo (ex.: Desossa de Bola)" style={inp} /><Aj k="prod.fluxo.nome" /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><select data-testid="novo-fluxo-setor" value={f.setor_id} onChange={(e) => setF({ ...f, setor_id: e.target.value })} style={inp}><option value="">setor…</option>{setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select><Aj k="prod.fluxo.setor" /></div>
@@ -838,6 +842,9 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
   const [novo, setNovo] = useState('')
   const [abertoCat, setAbertoCat] = useState<string | null>(null)
   const [edit, setEdit] = useState<{ id: string; nome: string } | null>(null)
+  // Excluir categoria pelo Modal do kit — nunca window.confirm (RD-106).
+  const [excluirAlvo, setExcluirAlvo] = useState<{ id: string; nome: string; aviso: string } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const carregar = useCallback(async () => {
     const [{ data: c }, { data: i }] = await Promise.all([
       supabase.from('prod_categoria_produto').select('id, nome').eq('company_id', ctx.companyId).eq('plant_id', ctx.plantId).order('ordem').order('nome'),
@@ -855,8 +862,16 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
   async function excluirCat(id: string, nome: string) {
     const { count: nPost } = await supabase.from('prod_posto').select('id', { count: 'exact', head: true }).eq('company_id', ctx.companyId).eq('categoria_produto_id', id)
     const partes = [nPost ? `${nPost} posto(s)` : null, itensDe(id).length ? `${itensDe(id).length} produto(s) agrupado(s)` : null].filter(Boolean)
-    const aviso = partes.length ? `\n\n⚠️ Afeta: ${partes.join(', ')}. Os produtos agrupados serão desvinculados.` : ''
-    if (window.confirm(`Excluir a categoria "${nome}"?${aviso}`) && await remover('prod_categoria_produto', ctx, id)) { await carregar(); onMudou() }
+    const aviso = partes.length ? `Afeta: ${partes.join(', ')}. Os produtos agrupados serão desvinculados.` : ''
+    setExcluirAlvo({ id, nome, aviso })
+  }
+  async function confirmarExcluirCat() {
+    if (!excluirAlvo) return
+    setExcluindo(true)
+    const ok = await remover('prod_categoria_produto', ctx, excluirAlvo.id)
+    setExcluindo(false)
+    setExcluirAlvo(null)
+    if (ok) { await carregar(); onMudou() }
   }
   async function removerItem(id: string) {
     const { data } = await supabase.rpc('fn_prod_categoria_item_remover', { p_item_id: id, p_user: null })
@@ -864,13 +879,13 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
   }
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, gridColumn: '1 / -1' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 2 }}>Categorias de produto</div>
-      <div style={{ fontSize: 11, color: C.espM, marginBottom: 8 }}>Agrupe os produtos do ATAK — ex.: crie “Miúdos” e escolha quais entram. O domínio do ATAK não é categoria; você decide.</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 2 }}>Categorias de produto</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>Agrupe os produtos do ATAK — ex.: crie “Miúdos” e escolha quais entram. O domínio do ATAK não é categoria; você decide.</div>
       <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
         <input value={novo} onChange={(e) => setNovo(e.target.value)} placeholder="nova categoria (ex.: Miúdos)" style={{ ...inp, maxWidth: 260 }} />
         <button disabled={!novo.trim()} style={btn(!!novo.trim())} onClick={() => void criar()}>+</button>
       </div>
-      {cats.length === 0 ? <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic' }}>Nenhuma categoria ainda.</div> : (
+      {cats.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic' }}>Nenhuma categoria ainda.</div> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {cats.map((cat) => (
             <div key={cat.id} style={{ border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 8px' }}>
@@ -883,9 +898,9 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
                   </>
                 ) : (
                   <>
-                    <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{cat.nome} <span style={{ color: C.espM, fontWeight: 400, fontSize: 11.5 }}>· {itensDe(cat.id).length} produto(s)</span></span>
-                    <button onClick={() => setAbertoCat(abertoCat === cat.id ? null : cat.id)} style={{ ...btn(true), background: 'transparent', color: C.blue, border: `1px solid ${C.blue}44`, padding: '3px 9px', fontSize: 11.5 }}>{abertoCat === cat.id ? 'fechar' : '📦 produtos'}</button>
-                    <button onClick={() => setEdit({ id: cat.id, nome: cat.nome })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 11 }}>✎</button>
+                    <span style={{ flex: 1, fontSize: 'var(--ps-fs-sm)', fontWeight: 600 }}>{cat.nome} <span style={{ color: C.espM, fontWeight: 400, fontSize: 'var(--ps-fs-xs)' }}>· {itensDe(cat.id).length} produto(s)</span></span>
+                    <button onClick={() => setAbertoCat(abertoCat === cat.id ? null : cat.id)} style={{ ...btn(true), background: 'transparent', color: C.blue, border: `1px solid color-mix(in srgb, var(--ps-destaque) 27%, transparent)`, padding: '3px 9px', fontSize: 'var(--ps-fs-xs)' }}>{abertoCat === cat.id ? 'fechar' : '📦 produtos'}</button>
+                    <button onClick={() => setEdit({ id: cat.id, nome: cat.nome })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>✎</button>
                     <button onClick={() => void excluirCat(cat.id, cat.nome)} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
                   </>
                 )}
@@ -893,7 +908,7 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
               {itensDe(cat.id).length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
                   {itensDe(cat.id).map((it) => (
-                    <span key={it.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: C.cream, borderRadius: 999, padding: '2px 6px 2px 9px', fontSize: 11.5 }}>
+                    <span key={it.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: C.cream, borderRadius: 999, padding: '2px 6px 2px 9px', fontSize: 'var(--ps-fs-xs)' }}>
                       {it.descricao}
                       <button onClick={() => void removerItem(it.id)} title="Tirar da categoria" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
                     </span>
@@ -905,6 +920,28 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
           ))}
         </div>
       )}
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => { if (!excluindo) setExcluirAlvo(null) }}
+        title="Excluir categoria"
+        subtitle={excluirAlvo ? excluirAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={excluindo} onClick={() => setExcluirAlvo(null)}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={excluindo} onClick={() => void confirmarExcluirCat()}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindo ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir categoria'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>A categoria é excluída. Deseja continuar?</p>
+        {excluirAlvo?.aviso && (
+          <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-sm)', color: C.amber, background: C.amberBg, borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>{excluirAlvo.aviso}</div>
+        )}
+      </Modal>
     </div>
   )
 }
@@ -935,23 +972,23 @@ function AtakPicker({ ctx, categoriaId, onMudou }: { ctx: Ctx; categoriaId: stri
   }
   return (
     <div style={{ marginTop: 8, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10 }}>
-      <div style={{ fontSize: 11.5, color: C.espM, marginBottom: 6 }}>Produtos do ATAK, por frequência. Clique pra pôr nesta categoria. Já agrupado mostra onde está. ⚠️ O domínio (ex.: “miudos_5quarto”) reflete a consulta, não o produto — confira antes.</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 6 }}>Produtos do ATAK, por frequência. Clique pra pôr nesta categoria. Já agrupado mostra onde está. ⚠️ O domínio (ex.: “miudos_5quarto”) reflete a consulta, não o produto — confira antes.</div>
       <select value={dominio} onChange={(e) => void carregarItens(e.target.value)} style={{ ...inp, width: 'auto', marginBottom: 8 }}>
         <option value="">escolha um domínio…</option>
         {dominios.map((d) => <option key={d.dominio} value={d.dominio}>{d.dominio} ({d.produtos} produtos)</option>)}
       </select>
-      {busy ? <div style={{ fontSize: 12, color: C.espM }}>Buscando…</div>
-        : itens && (itens.length === 0 ? <div style={{ fontSize: 12, color: C.espM }}>Sem produtos neste domínio.</div> : (
+      {busy ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Buscando…</div>
+        : itens && (itens.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Sem produtos neste domínio.</div> : (
         <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
           {itens.map((it) => {
             const meu = it.categoria_id === categoriaId
             const doOutro = !!it.categoria_id && !meu
             return (
-              <div key={it.descricao} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, padding: '3px 4px' }}>
+              <div key={it.descricao} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs)', padding: '3px 4px' }}>
                 <span style={{ flex: 1 }}>{it.descricao}</span>
-                <span style={{ fontSize: 10.5, color: C.espM }}>{it.ocorrencias.toLocaleString('pt-BR')}×</span>
-                {meu ? <span style={{ fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: C.greenBg, color: C.green }}>nesta categoria</span>
-                  : <button onClick={() => void atribuir(it.descricao)} style={{ ...btn(true), padding: '2px 9px', fontSize: 11.5, background: doOutro ? C.amber : C.gold }}>{doOutro ? `mover de "${it.categoria_nome}"` : '+ pôr aqui'}</button>}
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>{it.ocorrencias.toLocaleString('pt-BR')}×</span>
+                {meu ? <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '1px 7px', borderRadius: 999, background: C.greenBg, color: C.green }}>nesta categoria</span>
+                  : <button onClick={() => void atribuir(it.descricao)} style={{ ...btn(true), padding: '2px 9px', fontSize: 'var(--ps-fs-xs)', background: doOutro ? C.amber : C.gold }}>{doOutro ? `mover de "${it.categoria_nome}"` : '+ pôr aqui'}</button>}
               </div>
             )
           })}
@@ -994,24 +1031,24 @@ function SugerirDoPonto({ ctx, rpc, tabela, sugLabel, jaExistentes, onAdd }: { c
   }
   return (
     <>
-      <button type="button" onClick={() => aberto ? setAberto(false) : void abrir()} style={{ ...btn(true), background: C.blue, padding: '5px 10px', fontSize: 11.5 }}>👥 Sugerir do ponto</button>
+      <button type="button" onClick={() => aberto ? setAberto(false) : void abrir()} style={{ ...btn(true), background: C.blue, padding: '5px 10px', fontSize: 'var(--ps-fs-xs)' }}>👥 Sugerir do ponto</button>
       {aberto && (
         <div style={{ marginTop: 8, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10 }}>
-          {busy && !itens ? <div style={{ fontSize: 12, color: C.espM }}>Buscando no ponto…</div>
-            : (itens && itens.length === 0) ? <div style={{ fontSize: 12, color: C.espM }}>O ponto desta planta não tem {sugLabel} para sugerir.</div>
+          {busy && !itens ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Buscando no ponto…</div>
+            : (itens && itens.length === 0) ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>O ponto desta planta não tem {sugLabel} para sugerir.</div>
             : itens && (
             <>
-              <div style={{ fontSize: 11.5, color: C.espM, marginBottom: 8 }}>
+              <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8 }}>
                 <b>{itens.length}</b> {sugLabel} no ponto · <b>{jaCad}</b> já cadastrado(s). RH, TI e Comercial também aparecem — quem decide é você. Duplicata provável fica marcada.
               </div>
               <div style={{ maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {itens.map((it) => (
-                  <label key={it.nome} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, padding: '3px 4px', opacity: it.ja_cadastrado ? 0.6 : 1 }}>
+                  <label key={it.nome} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs)', padding: '3px 4px', opacity: it.ja_cadastrado ? 0.6 : 1 }}>
                     <input type="checkbox" disabled={it.ja_cadastrado} checked={it.ja_cadastrado ? true : !!sel[it.nome]} onChange={(e) => setSel((p) => ({ ...p, [it.nome]: e.target.checked }))} />
                     <span style={{ flex: 1 }}>{it.nome}</span>
-                    <span style={{ fontSize: 10.5, color: C.espM }}>{it.pessoas} pessoa{it.pessoas === 1 ? '' : 's'}</span>
-                    {it.ja_cadastrado && <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 999, background: C.greenBg, color: C.green }}>já cadastrado</span>}
-                    {it.possivel_duplicata_de && <span title={`Parece o mesmo que "${it.possivel_duplicata_de}"`} style={{ fontSize: 10, padding: '1px 6px', borderRadius: 999, background: C.amberBg, color: C.amber }}>possível duplicata</span>}
+                    <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>{it.pessoas} pessoa{it.pessoas === 1 ? '' : 's'}</span>
+                    {it.ja_cadastrado && <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '1px 6px', borderRadius: 999, background: C.greenBg, color: C.green }}>já cadastrado</span>}
+                    {it.possivel_duplicata_de && <span title={`Parece o mesmo que "${it.possivel_duplicata_de}"`} style={{ fontSize: 'var(--ps-fs-xs)', padding: '1px 6px', borderRadius: 999, background: C.amberBg, color: C.amber }}>possível duplicata</span>}
                   </label>
                 ))}
               </div>
@@ -1031,6 +1068,9 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
   const { rows, carregar } = useLista(tabela, ctx, order)
   const [novo, setNovo] = useState('')
   const [edit, setEdit] = useState<{ id: string; nome: string } | null>(null)
+  // Excluir item pelo Modal do kit — nunca window.confirm (RD-106).
+  const [excluirAlvo, setExcluirAlvo] = useState<{ id: string; nome: string; aviso: string } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const campo = tabela === 'prod_unidade_medida' || tabela === 'prod_tipo_posto' ? 'codigo' : 'nome'
   // aviso do que quebra ANTES de apagar (RD-55): conta os postos/fluxos/salarios que apontam pro item.
   async function contarDeps(id: string): Promise<string> {
@@ -1043,9 +1083,22 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
     else if (tabela === 'prod_categoria_produto') { const a = await q('prod_posto', 'categoria_produto_id'); push(a.count, 'posto(s)') }
     return p.join(', ')
   }
+  async function prepararExcluir(id: string, nome: string) {
+    const deps = await contarDeps(id)
+    const aviso = deps ? `Está vinculado a: ${deps}. A exclusão será bloqueada até remover o vínculo.` : ''
+    setExcluirAlvo({ id, nome, aviso })
+  }
+  async function confirmarExcluir() {
+    if (!excluirAlvo) return
+    setExcluindo(true)
+    const ok = await remover(tabela, ctx, excluirAlvo.id)
+    setExcluindo(false)
+    setExcluirAlvo(null)
+    if (ok) { await carregar(); onMudou() }
+  }
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>{titulo}</div>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, marginBottom: 8 }}>{titulo}</div>
       <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
         <input value={novo} onChange={(e) => setNovo(e.target.value)} placeholder={placeholder} style={inp} />
         <button disabled={!novo.trim()} style={btn(!!novo.trim())} onClick={async () => {
@@ -1055,11 +1108,11 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
         }}>+</button>
       </div>
       {rpcSugestao && <div style={{ marginBottom: 8 }}><SugerirDoPonto ctx={ctx} rpc={rpcSugestao} tabela={tabela} sugLabel={sugLabel ?? 'itens'} jaExistentes={rows.length} onAdd={async () => { await carregar(); onMudou() }} /></div>}
-      {dica && <div style={{ fontSize: 11, color: C.espM, marginBottom: 8, lineHeight: 1.4 }}>{dica}</div>}
-      {rows.length === 0 ? <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic' }}>Nada cadastrado.</div> : (
+      {dica && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 8, lineHeight: 1.4 }}>{dica}</div>}
+      {rows.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic' }}>Nada cadastrado.</div> : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {rows.map((r) => (
-            <span key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: C.cream, borderRadius: 999, padding: '3px 6px 3px 10px', fontSize: 12.5 }}>
+            <span key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: C.cream, borderRadius: 999, padding: '3px 6px 3px 10px', fontSize: 'var(--ps-fs-xs)' }}>
               {edit?.id === r.id ? (
                 <>
                   <input value={edit.nome} onChange={(e) => setEdit({ id: r.id, nome: e.target.value })} style={{ ...inp, width: 120, padding: '2px 6px' }} autoFocus />
@@ -1069,14 +1122,36 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
               ) : (
                 <>
                   <span>{String(r[campo] ?? r.nome)}</span>
-                  <button onClick={() => setEdit({ id: r.id, nome: String(r.nome ?? r[campo] ?? '') })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 11 }}>✎</button>
-                  <button onClick={async () => { const deps = await contarDeps(r.id); const aviso = deps ? `\n\n⚠️ Está vinculado a: ${deps}. A exclusão será bloqueada até remover o vínculo.` : ''; if (window.confirm(`Excluir "${String(r[campo] ?? r.nome)}"?${aviso}`) && await remover(tabela, ctx, r.id)) { await carregar(); onMudou() } }} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
+                  <button onClick={() => setEdit({ id: r.id, nome: String(r.nome ?? r[campo] ?? '') })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>✎</button>
+                  <button onClick={() => void prepararExcluir(String(r.id), String(r[campo] ?? r.nome))} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
                 </>
               )}
             </span>
           ))}
         </div>
       )}
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => { if (!excluindo) setExcluirAlvo(null) }}
+        title={`Excluir ${titulo.toLowerCase()}`}
+        subtitle={excluirAlvo ? excluirAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={excluindo} onClick={() => setExcluirAlvo(null)}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={excluindo} onClick={() => void confirmarExcluir()}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindo ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>O item é excluído. Deseja continuar?</p>
+        {excluirAlvo?.aviso && (
+          <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-sm)', color: C.amber, background: C.amberBg, borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>{excluirAlvo.aviso}</div>
+        )}
+      </Modal>
     </div>
   )
 }
@@ -1086,10 +1161,10 @@ function ConfigModal({ ctx, onClose, onMudou }: { ctx: Ctx; onClose: () => void;
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 16px', overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.bg, borderRadius: 12, padding: 18, width: 'min(780px,100%)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>Cadastros da planta</div>
-          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
+          <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700 }}>Cadastros da planta</div>
+          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-lg)', lineHeight: 1 }}>×</button>
         </div>
-        <div style={{ fontSize: 12, color: C.espM, margin: '2px 0 6px' }}>Setores, cargos, unidades e categorias. Renomeie no ✎; ao excluir, o sistema avisa o que está vinculado antes.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, margin: '2px 0 6px' }}>Setores, cargos, unidades e categorias. Renomeie no ✎; ao excluir, o sistema avisa o que está vinculado antes.</div>
         <Avancado ctx={ctx} onMudou={onMudou} />
       </div>
     </div>
@@ -1174,26 +1249,26 @@ function SalarioBase({ ctx }: { ctx: Ctx }) {
 
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginTop: 10 }}>
-      <div style={{ fontSize: 11.5, color: C.espM, marginBottom: 10 }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 10 }}>
         A folha traz o <b>pago no mês</b> (oscila com hora extra, faltas, rescisão) — <b>não</b> o salário base. Por isso a folha <b>sugere</b>, você <b>confirma</b>. A fonte fica sempre ao lado do valor.
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <label style={{ fontSize: 12, color: C.espM }}>Competência<Aj k="prod.salario.competencia" />&nbsp;
+        <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Competência<Aj k="prod.salario.competencia" />&nbsp;
           <select value={comp} onChange={(e) => setComp(e.target.value)} style={{ ...inp, width: 'auto' }}>
             {comps.length === 0 && <option value="">— sem folha —</option>}
             {comps.map((c) => <option key={c} value={c}>{mesBr(c)}</option>)}
           </select>
         </label>
-        <button type="button" disabled={busy || !comp} onClick={() => void sugerir()} style={{ ...btn(!busy && !!comp), background: C.blue, padding: '6px 12px', fontSize: 12 }}>{busy ? 'Buscando…' : '📄 Sugerir da folha'}</button>
+        <button type="button" disabled={busy || !comp} onClick={() => void sugerir()} style={{ ...btn(!busy && !!comp), background: C.blue, padding: '6px 12px', fontSize: 'var(--ps-fs-xs)' }}>{busy ? 'Buscando…' : '📄 Sugerir da folha'}</button>
       </div>
       {sug && (
         <div style={{ maxHeight: 320, overflowY: 'auto', border: `1px solid ${C.border}`, borderRadius: 8, marginBottom: 12 }}>
-          {sug.length === 0 ? <div style={{ padding: 12, fontSize: 12, color: C.espM }}>Sem folha nesta competência.</div>
+          {sug.length === 0 ? <div style={{ padding: 12, fontSize: 'var(--ps-fs-xs)', color: C.espM }}>Sem folha nesta competência.</div>
             : sug.map((s) => <SugLinha key={s.matricula} s={s} jaTem={jaTem(s.matricula)} comp={comp} onSalvar={salvar} />)}
         </div>
       )}
       <div style={{ background: C.bg, borderRadius: 8, padding: 10, marginBottom: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Salário por cargo <span style={{ fontWeight: 400, color: C.espM }}>— estimativa, enquanto não há alocação nominal</span></div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, marginBottom: 6 }}>Salário por cargo <span style={{ fontWeight: 400, color: C.espM }}>— estimativa, enquanto não há alocação nominal</span></div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <select data-testid="sal-cargo" value={manualCargo.cargo_id} onChange={(e) => setManualCargo({ ...manualCargo, cargo_id: e.target.value })} style={{ ...inp, width: 'auto' }}><option value="">cargo…</option>{cargos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select><Aj k="prod.salario.cargo" />
           <input data-testid="sal-valor" value={manualCargo.valor} onChange={(e) => setManualCargo({ ...manualCargo, valor: e.target.value })} placeholder="R$ base" inputMode="decimal" style={{ ...inp, width: 110 }} /><Aj k="prod.salario.valor" />
@@ -1201,13 +1276,13 @@ function SalarioBase({ ctx }: { ctx: Ctx }) {
           <button type="button" data-testid="sal-salvar-cargo" disabled={!manualCargo.cargo_id || !manualCargo.valor} style={btn(!!manualCargo.cargo_id && !!manualCargo.valor)} onClick={async () => { if (await salvar({ cargo_id: manualCargo.cargo_id, valor: manualCargo.valor, fonte: manualCargo.fonte })) setManualCargo({ cargo_id: '', valor: '', fonte: 'manual' }) }}>+ Salvar por cargo</button>
         </div>
       </div>
-      {rows.length === 0 ? <div style={{ fontSize: 12, color: C.espL, fontStyle: 'italic' }}>Nenhum salário base cadastrado.</div> : (
+      {rows.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, fontStyle: 'italic' }}>Nenhum salário base cadastrado.</div> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {rows.map((r) => (
-            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, borderBottom: `1px solid ${C.cream}`, padding: '4px 0' }}>
+            <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs)', borderBottom: `1px solid ${C.cream}`, padding: '4px 0' }}>
               <span style={{ flex: 1 }}>{r.funcionario_id ? (r.compliance_funcionarios?.nome_completo ?? `matrícula ${r.matricula ?? '—'}`) : `cargo: ${r.prod_cargo?.nome ?? '—'}`}</span>
               <b><CelulaEditavel testid={`sal-${r.id}-valor`} tipo="numero" obrigatorio valor={String(r.valor).replace('.', ',')} rotuloValor={() => brl(r.valor)} onSalvar={(v) => editarValor(r.id, v)} /></b><Aj k="prod.salario.valor" />
-              <span style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: r.fonte === 'folha' ? C.greenBg : C.cream, color: r.fonte === 'folha' ? C.green : C.espM }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 7px', borderRadius: 999, background: r.fonte === 'folha' ? C.greenBg : C.cream, color: r.fonte === 'folha' ? C.green : C.espM }}>
                 {r.fonte === 'folha' ? `folha ${mesBr(r.competencia_ref ?? '')}` : r.fonte === 'acordo_coletivo' ? 'acordo coletivo' : 'digitado'}
               </span><Aj k="prod.salario.fonte" />
               <button onClick={() => void excluir(r.id)} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
@@ -1224,22 +1299,55 @@ function SugLinha({ s, jaTem, comp, onSalvar }: { s: SalSug; jaTem: boolean; com
   return (
     <div style={{ padding: '7px 10px', borderBottom: `1px solid ${C.cream}`, opacity: jaTem ? 0.6 : 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 700, fontSize: 12.5, flex: '1 1 160px' }}>{s.nome} <span style={{ color: C.espM, fontWeight: 400 }}>· mat. {s.matricula}</span></span>
-        {s.competencias.map((c) => <span key={c.competencia} style={{ fontSize: 11, color: C.espM }}>{mesBr(c.competencia)} {brl(c.remuneracao)}</span>)}
+        <span style={{ fontWeight: 700, fontSize: 'var(--ps-fs-xs)', flex: '1 1 160px' }}>{s.nome} <span style={{ color: C.espM, fontWeight: 400 }}>· mat. {s.matricula}</span></span>
+        {s.competencias.map((c) => <span key={c.competencia} style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }}>{mesBr(c.competencia)} {brl(c.remuneracao)}</span>)}
       </div>
-      {s.aviso && <div style={{ fontSize: 11, color: C.amber, marginTop: 2 }}>⚠️ variação de {s.variacao_pct}% — a folha traz o pago, não o base</div>}
-      {jaTem ? <div style={{ fontSize: 11, color: C.green, marginTop: 4 }}>✓ já tem salário base</div> : (
+      {s.aviso && <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.amber, marginTop: 2 }}>⚠️ variação de {s.variacao_pct}% — a folha traz o pago, não o base</div>}
+      {jaTem ? <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.green, marginTop: 4 }}>✓ já tem salário base</div> : (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 5, flexWrap: 'wrap' }}>
-          <button type="button" style={{ ...btn(true), padding: '4px 10px', fontSize: 12 }} onClick={() => void onSalvar({ matricula: String(s.matricula), valor: String(s.sugerido), fonte: 'folha', competencia_ref: comp })}>usar {brl(s.sugerido)}</button>
+          <button type="button" style={{ ...btn(true), padding: '4px 10px', fontSize: 'var(--ps-fs-xs)' }} onClick={() => void onSalvar({ matricula: String(s.matricula), valor: String(s.sugerido), fonte: 'folha', competencia_ref: comp })}>usar {brl(s.sugerido)}</button>
           <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="outro valor" inputMode="decimal" style={{ ...inp, width: 100, padding: '4px 7px' }} /><Aj k="prod.salario.valor" />
-          {manual && <button type="button" style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '4px 8px', fontSize: 12 }} onClick={() => void onSalvar({ matricula: String(s.matricula), valor: manual, fonte: 'manual', competencia_ref: comp })}>digitar</button>}
+          {manual && <button type="button" style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '4px 8px', fontSize: 'var(--ps-fs-xs)' }} onClick={() => void onSalvar({ matricula: String(s.matricula), valor: manual, fonte: 'manual', competencia_ref: comp })}>digitar</button>}
         </div>
       )}
     </div>
   )
 }
 
-function Th({ children, w, ajuda }: { children?: React.ReactNode; w?: number; ajuda?: string }) { return <th style={{ textAlign: 'left', padding: '8px 9px', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, width: w }}>{children}{ajuda && <Aj k={ajuda} />}</th> }
+function Th({ children, w, ajuda }: { children?: React.ReactNode; w?: number; ajuda?: string }) { return <th style={{ textAlign: 'left', padding: '8px 9px', fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.4, color: C.espM, width: w }}>{children}{ajuda && <Aj k={ajuda} />}</th> }
 function Td({ children }: { children?: React.ReactNode }) { return <td style={{ padding: '6px 9px', color: C.esp }}>{children}</td> }
-function L({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <label style={{ fontSize: 11, color: C.espM, display: 'block' }}>{label}{ajuda && <Aj k={ajuda} />}<div style={{ marginTop: 2 }}>{children}</div></label> }
-function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 14 }}>{texto}</div> }
+function L({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <label style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'block' }}>{label}{ajuda && <Aj k={ajuda} />}<div style={{ marginTop: 2 }}>{children}</div></label> }
+function Aviso({ texto }: { texto: string }) { return <div style={{ background: C.bg, minHeight: '100vh', padding: 28, color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>{texto}</div> }
+
+
+// --- Landing "Postos e vagas" (CEO 25/11, RH em 5 itens): Postos (acima) + Vagas e reposição + Importar quadro.
+//     Conteúdo de Postos fica inline (tela própria desta rota); as outras abas reusam os componentes (RD-26).
+const ABAS_POSTOS: AbaRH[] = [
+  { chave: 'postos', rotulo: 'Postos', ajuda: 'industrial.rh.postos.aba.postos' },
+  { chave: 'vagas', rotulo: 'Vagas e reposição', ajuda: 'industrial.rh.postos.aba.vagas' },
+  { chave: 'importar', rotulo: 'Importar quadro', ajuda: 'industrial.rh.postos.aba.importar' },
+]
+
+function PostosEVagasInner() {
+  const aba = useAbaRH(ABAS_POSTOS, 'postos')
+  return (
+    <div style={{ background: CASCA_RH_BG, minHeight: '100vh' }}>
+      <div style={{ padding: '16px clamp(14px, 4vw, 40px) 0' }}>
+        <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+          <AbasRH abas={ABAS_POSTOS} atual={aba} rota="/dashboard/produtividade" />
+        </div>
+      </div>
+      {aba === 'postos' && <PostosConteudo />}
+      {aba === 'vagas' && <VagasView />}
+      {aba === 'importar' && <ImportarPostosView />}
+    </div>
+  )
+}
+
+export default function ProdutividadePage() {
+  return (
+    <Suspense fallback={null}>
+      <PostosEVagasInner />
+    </Suspense>
+  )
+}

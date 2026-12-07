@@ -18,7 +18,7 @@
 // cai nessas redes — mas, por isso mesmo, qualquer dúvida aqui vira "roda tudo".
 import { readdirSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { QUARENTENA_CRITICOS, tokensDoSpec } from '../../e2e/quarentena'
+import { QUARENTENA_CRITICOS, tokensDoSpec, ehCritico } from '../../e2e/quarentena'
 
 export const DIR_ACEITACAO = 'e2e/jornadas/aceitacao'
 
@@ -162,6 +162,28 @@ export function decidirEscopo(arquivos: string[], specs: string[], migAditivas: 
   return { full: false, specs: alvo, motivo: `área isolada [${toks.join(',')}] → ${alvo.length} jornada(s)` }
 }
 
+// Specs de área CRÍTICA (fiscal/financeiro/RLS/guarda/NR-36/LGPD/Wealth) — reconhecidas pelo nome (ehCritico, mesma
+// lista QUARENTENA_CRITICOS). Entram SEMPRE no escopo do @pos-migration: uma jornada crítica nunca é "pulada" por área.
+export function specsCriticos(specs: string[]): string[] {
+  return specs.filter(ehCritico)
+}
+
+// Escopo do @pos-migration da MAIN (ITEM 1, CEO 02/12). Ao contrário do preview de PR, aqui `arquivos` é a UNIÃO dos
+// arquivos de TODO o lote publicado desde o último @pos (git diff BASE..HEAD, montado pelo workflow). A decisão é a
+// mesma `decidirEscopo` (fallback OBRIGATÓRIO à suíte completa em núcleo/compartilhado/dúvida — e migration CRÍTICA cai
+// nesse fallback, rodando tudo), mas quando o escopo é ISOLADO a gente SEMPRE une os specs CRÍTICOS (nunca pula uma
+// jornada de segurança/fiscal/financeiro). NUNCA "pula": o pior caso continua sendo rodar tudo.
+// Rede de segurança inalterada: este próprio job roda a suíte completa quando full=true; a aceitacao-main.yml roda a
+// suíte completa de hora em hora. Um escopo que erre por falta cai nelas — por isso qualquer dúvida vira "roda tudo".
+export function decidirEscopoPos(arquivos: string[], specs: string[], migAditivas: Set<string> = new Set()): Escopo {
+  const base = decidirEscopo(arquivos, specs, migAditivas)
+  if (base.full) return base
+  const criticos = specsCriticos(specs)
+  const alvo = [...new Set([...base.specs, ...criticos])].sort()
+  const nCrit = alvo.length - base.specs.length
+  return { full: false, specs: alvo, motivo: `${base.motivo} + ${criticos.length} crítico(s) sempre (${nCrit} a mais)` }
+}
+
 // ── CLI ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 function listarSpecs(): string[] {
   try {
@@ -196,12 +218,23 @@ function migracoesAditivas(arquivos: string[]): Set<string> {
   return out
 }
 
+// Modo @pos (ITEM 1): a lista de arquivos é a UNIÃO do lote (git diff BASE..HEAD), gravada pelo workflow em
+// ARQUIVOS_FILE (um caminho por linha). Falha ao ler → lista vazia → decidirEscopoPos devolve full (roda tudo).
+function arquivosDoLote(): string[] {
+  const f = process.env.ARQUIVOS_FILE ?? ''
+  if (!f) return []
+  try { return readFileSync(f, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean) } catch { return [] }
+}
+
 function main(): void {
-  const arquivos = arquivosDaPr()
+  const modoPos = process.env.ESCOPO_MODO === 'pos'
+  const arquivos = modoPos ? arquivosDoLote() : arquivosDaPr()
   const specs = listarSpecs()
   const migAditivas = migracoesAditivas(arquivos)
   // Sem conseguir listar as specs localmente → roda tudo (o diretório é o alvo). Nunca pula.
-  const d = specs.length ? decidirEscopo(arquivos, specs, migAditivas) : { full: true, specs: [], motivo: 'não listei as specs localmente — roda tudo' }
+  let d: Escopo
+  if (!specs.length) d = { full: true, specs: [], motivo: 'não listei as specs localmente — roda tudo' }
+  else d = modoPos ? decidirEscopoPos(arquivos, specs, migAditivas) : decidirEscopo(arquivos, specs, migAditivas)
   process.stdout.write(JSON.stringify(d))
 }
 

@@ -13,8 +13,15 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import ServicoAutocomplete, { type ServicoSelecionado } from "@/components/comum/ServicoAutocomplete";
 import ServicoEngenhariaAutocomplete, { type ServicoEngSelecionado } from "@/components/comum/ServicoEngenhariaAutocomplete";
 import NumeracaoConfigModal from "@/components/orcamento/NumeracaoConfigModal";
+import BuscaItemUnificada, { type ResultadoBusca } from "@/components/orcamento/BuscaItemUnificada";
+import { FinalizarOrcamentoModal, type OrcParaFinalizar } from "@/components/orcamento/FinalizarOrcamentoModal";
 import AnexosCard from "@/components/crm/AnexosCard";
 import { erroAmigavel } from "@/lib/erroAmigavel";
+import { PencilLine } from "lucide-react";
+import { UNIDADES_MEDIDA } from "@/lib/projetos/unidades";
+import ProdutoForm, { type Produto as ProdutoCad } from "@/components/cadastros/ProdutoForm";
+import ServicoForm, { type Servico as ServicoCad } from "@/components/cadastros/ServicoForm";
+import { resumoFunil } from "@/lib/hub/propostas";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -30,6 +37,9 @@ type ItemOrc = {
   frente?:string|null; // divisão por área/parte (qualquer item), N partes livre
   produto_id?:string; produto_codigo:string; produto_nome:string; produto_descricao?:string;
   servico_id?:string; servico_codigo?:string; servico_descricao?:string;
+  // CEO 01/12 · ITEM AVULSO (texto livre): linha digitada à mão, sem cadastro. A natureza é o próprio tipo_item
+  // ('servico' ou 'produto'); a descrição fica em produto_nome (vai à proposta pública) e, p/ serviço, em servico_descricao.
+  avulso?:boolean;
   unidade:string; quantidade:number; preco_unitario:number; preco_custo?:number;
   desconto_percentual:number; desconto_valor:number;
   subtotal:number; margem_percentual?:number; bdi_percentual?:number;
@@ -79,9 +89,50 @@ type FlutuacaoItem = {
   variacao_valor:number; variacao_pct:number|null; subiu:boolean;
 };
 
+// Sugestões do prazo de pagamento (Eng. Chefe 04/12): o campo é LIVRE ("30/45 dias", "Entrada + 30/60") — a lista só sugere.
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias','120 dias','150 dias','180 dias'];
 const FORMAS = ['PIX','Boleto','Transferência','Cartão Crédito','Cartão Débito','Dinheiro','Cheque','Múltiplas'];
-const FRETES = ['CIF (por conta do fornecedor)','FOB (por conta do cliente)','Retira','Incluso no valor','Combinar'];
+// frete_tipo é varchar(20) no banco: o VALOR gravado cabe em 20; o texto longo fica só no rótulo da opção.
+// (CEO 01/12: "CIF (por conta do fornecedor)" tem 29 letras e derrubava o "Criar orçamento" com erro sem motivo.)
+const FRETES: { valor: string; rotulo: string }[] = [
+  { valor: 'CIF · fornecedor', rotulo: 'CIF (por conta do fornecedor)' },
+  { valor: 'FOB · cliente', rotulo: 'FOB (por conta do cliente)' },
+  { valor: 'Retira', rotulo: 'Retira' },
+  { valor: 'Incluso no valor', rotulo: 'Incluso no valor' },
+  { valor: 'Combinar', rotulo: 'Combinar' },
+];
+// Tamanho máximo de cada campo de texto de erp_orcamentos (information_schema, 01/12) com o nome que o usuário vê.
+const LIMITES_ORC: { campo: string; rotulo: string; max: number; digitos?: boolean }[] = [
+  { campo: 'numero', rotulo: 'Número do orçamento', max: 20 },
+  { campo: 'cliente_telefone', rotulo: 'Telefone do cliente', max: 20 },
+  { campo: 'frete_tipo', rotulo: 'Frete', max: 20 },
+  { campo: 'status', rotulo: 'Situação', max: 20 },
+  { campo: 'cliente_cnpj', rotulo: 'CPF/CNPJ do cliente', max: 18, digitos: true },
+  { campo: 'forma_pagamento', rotulo: 'Forma de pagamento', max: 50 },
+  { campo: 'condicao_pagamento', rotulo: 'Condição de pagamento', max: 100 },
+  { campo: 'vendedor_nome', rotulo: 'Vendedor', max: 100 },
+  { campo: 'cliente_email', rotulo: 'E-mail do cliente', max: 150 },
+  { campo: 'cliente_nome', rotulo: 'Nome do cliente', max: 200 },
+];
+// Lista, em linguagem do usuário, os campos que passam do tamanho do banco (o aviso diz POR QUE não salva).
+function problemasTamanhoOrc(f: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const l of LIMITES_ORC) {
+    const bruto = f[l.campo];
+    if (bruto === null || bruto === undefined) continue;
+    const v = l.digitos ? String(bruto).replace(/\D/g, '') : String(bruto);
+    if (v.length > l.max) out.push(`${l.rotulo} tem ${v.length} caracteres (máximo ${l.max})`);
+  }
+  return out;
+}
+// Erro do banco → motivo claro. Texto longo aponta o campo; o resto usa a frase amigável (que já diz o campo/limite).
+function motivoErroOrc(error: unknown, f: Record<string, unknown>): string {
+  const p = problemasTamanhoOrc(f);
+  const code = (error as { code?: string } | null)?.code;
+  const msg = String((error as { message?: string } | null)?.message ?? '');
+  if ((code === '22001' || /value too long/i.test(msg)) && p.length) return p.join(' · ');
+  return erroAmigavel(error, 'confira os campos e tente de novo.');
+}
 
 const STATUS_CFG:Record<string,{cor:string;icon:string;label:string}> = {
   rascunho:    {cor:TXD,icon:"📝",label:"Rascunho"},
@@ -115,6 +166,8 @@ const EMPTY_ITEM_SERVICO:ItemOrc = {ordem:0,tipo_item:'servico',produto_codigo:'
 const EMPTY_ITEM_SERVICO_ENG:ItemOrc = {ordem:0,tipo_item:'servico',_srv_eng:true,produto_codigo:'',produto_nome:'',servico_codigo:'',servico_descricao:'',unidade:'UN',quantidade:1,preco_unitario:0,preco_custo:0,desconto_percentual:0,desconto_valor:0,subtotal:0};
 // Despesa/omisso (Diego/FC): custo indireto (hospedagem, alimentação, mobilização...). Linha livre, sem catálogo.
 const EMPTY_ITEM_DESPESA:ItemOrc = {ordem:0,tipo_item:'despesa',produto_codigo:'',produto_nome:'',unidade:'verba',quantidade:1,preco_unitario:0,desconto_percentual:0,desconto_valor:0,subtotal:0,reembolsavel:false};
+// Item avulso (texto livre) no orçamento PRINCIPAL. Padrão natureza Serviço (caso mais comum). Descrição em produto_nome.
+const EMPTY_ITEM_AVULSO:ItemOrc = {ordem:0,tipo_item:'servico',avulso:true,produto_codigo:'',produto_nome:'',servico_codigo:'',servico_descricao:'',unidade:'un',quantidade:1,preco_unitario:0,desconto_percentual:0,desconto_valor:0,subtotal:0};
 // Lista fixa (bate com o CHECK chk_orc_item_categoria_despesa da migration da Parte 1 / #6056).
 const CATEGORIAS_DESPESA:{v:string;rotulo:string}[] = [
   {v:'hospedagem',rotulo:'Hospedagem'},{v:'alimentacao',rotulo:'Alimentação'},{v:'deslocamento',rotulo:'Deslocamento/Mobilização'},
@@ -165,6 +218,7 @@ export default function OrcamentosPage(){
   const [centrosCusto,setCentrosCusto]=useState<{id:string;nome:string;codigo:string|null}[]>([]);
   
   // Autocomplete
+  const clienteInputRef=useRef<HTMLInputElement>(null); // F1: foco no Cliente ao abrir via deep-link do catálogo
   const [buscaCliente,setBuscaCliente]=useState("");
   const [clientesBusca,setClientesBusca]=useState<any[]>([]);
   const [showBuscaCliente,setShowBuscaCliente]=useState(false);
@@ -175,6 +229,10 @@ export default function OrcamentosPage(){
   const [bdiPct,setBdiPct]=useState(0);
   const [temProjetos,setTemProjetos]=useState(false);
   const [podeAlterarPreco,setPodeAlterarPreco]=useState(true);
+  // Busca unificada (CEO 24/11): item escolhido vira linha do tipo certo reusando os selecionar* existentes.
+  const [pendingPick,setPendingPick]=useState<{idx:number;r:ResultadoBusca}|null>(null);
+  // Finalização (CEO 24/11): painel pós-salvar (imprimir/enviar). Nunca envia sozinho.
+  const [finalizarOrc,setFinalizarOrc]=useState<OrcParaFinalizar|null>(null);
 
   // Empresa individual para novos orçamentos
   const companyIdParaCadastro = useMemo(()=>{
@@ -413,6 +471,35 @@ export default function OrcamentosPage(){
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[companyIds.join(',')]);
 
+  // F1 (Eng. Chefe 03/12): deep-link ?novo=1&servico=<id> vindo do ícone "Gerar orçamento com este
+  // serviço" do catálogo do Hub. Antes o catálogo criava um rascunho SEM cliente e caía na tela antiga;
+  // agora abre um NOVO orçamento aqui (nada gravado até salvar), pré-carrega o serviço de engenharia
+  // pelo MESMO motor de preço (selecionarServicoEng → v_projetos_bdi_impacto) e foca o campo Cliente.
+  const deepLinkNovoServicoAberto=useRef(false);
+  useEffect(()=>{
+    if(deepLinkNovoServicoAberto.current || companyIds.length===0) return;
+    const sp=typeof window!=='undefined' ? new URLSearchParams(window.location.search) : null;
+    if(!sp || sp.get('novo')!=='1') return;
+    const servicoId=sp.get('servico');
+    deepLinkNovoServicoAberto.current=true;
+    void(async()=>{
+      await abrirNovo();
+      if(servicoId){
+        const{data:r}=await supabase.from('v_projetos_servicos_catalogo')
+          .select('id,codigo,nome,unidade,custo_unitario_total,company_id')
+          .in('company_id',companyIds).eq('id',servicoId).maybeSingle();
+        if(r){
+          const eng={id:r.id as string,codigo:(r.codigo as string|null)??null,nome:r.nome as string,unidade:(r.unidade as string|null)??null,custo_unitario_total:Number(r.custo_unitario_total)||0};
+          setItens([{...EMPTY_ITEM_SERVICO_ENG,ordem:1}]);
+          setPendingPick({idx:0,r:{tipo:'catalogo',eng,codigo:eng.codigo,nome:eng.nome,preco:eng.custo_unitario_total}});
+        }
+      }
+      // foco no Cliente: a jornada começa por quem recebe o orçamento
+      setTimeout(()=>{try{clienteInputRef.current?.focus();}catch{/* sem foco: ok */}},150);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[companyIds.join(',')]);
+
   const carregarPerm=async(o:Orcamento)=>{
     const{data}=await supabase.rpc('fn_orcamento_pode_editar',{p_orcamento_id:o.id});
     const p=data as {ok:boolean;pode_editar?:boolean;precisa_liberacao?:boolean;edicao_liberada?:boolean;pode_liberar?:boolean;motivo?:string;status?:string;erro?:string}|null;
@@ -455,8 +542,9 @@ export default function OrcamentosPage(){
     setItens((itensData||[]).map(i=>({
       ...i,
       tipo_item:(i.tipo_item==='servico'?'servico':i.tipo_item==='despesa'?'despesa':'produto') as 'produto'|'servico'|'despesa',
-      _srv_eng: i.tipo_item==='servico' && Number(i.preco_custo||0)>0, // serviço com custo = engenharia (BDI)
+      _srv_eng: !i.avulso && i.tipo_item==='servico' && Number(i.preco_custo||0)>0, // serviço com custo = engenharia (BDI)
       categoria_despesa:i.categoria_despesa??null, frente:i.frente??null, reembolsavel:i.reembolsavel??null,
+      avulso:i.avulso??false,
       quantidade:Number(i.quantidade),preco_unitario:Number(i.preco_unitario),
       desconto_percentual:Number(i.desconto_percentual),desconto_valor:Number(i.desconto_valor),
       subtotal:Number(i.subtotal),
@@ -484,7 +572,8 @@ export default function OrcamentosPage(){
     setLogoBusy(parte);
     try{
       const ext=(file.name.split(".").pop()||"png").toLowerCase();
-      const path=`orcamentos/${cid}/${parte}-${Date.now()}.${ext}`;
+      // a política do bucket exige a EMPRESA como 1ª pasta (company-assets/<empresa>/...); 'orcamentos/<empresa>' era barrado pela RLS.
+      const path=`${cid}/orcamentos/${parte}-${Date.now()}.${ext}`;
       const up=await supabase.storage.from("company-assets").upload(path,file,{upsert:true,contentType:file.type});
       if(up.error){setMsg("❌ "+erroAmigavel(up.error,"Não foi possível enviar o logo."));return;}
       const pub=supabase.storage.from("company-assets").getPublicUrl(path);
@@ -499,10 +588,14 @@ export default function OrcamentosPage(){
     setBuscaProduto(null);
   };
 
-  const addItem=()=>setItens([...itens,{...EMPTY_ITEM,ordem:itens.length+1}]);
-  const addItemServico=()=>setItens([...itens,{...EMPTY_ITEM_SERVICO,ordem:itens.length+1}]);
-  const addItemServicoEng=()=>setItens([...itens,{...EMPTY_ITEM_SERVICO_ENG,ordem:itens.length+1}]);
+  // CEO 26/11: adicionar produto/serviço = busca unificada (adicionarPorBusca). Só o omisso (texto livre)
+  // tem botão próprio, na seção de omissos.
   const addItemDespesa=()=>setItens([...itens,{...EMPTY_ITEM_DESPESA,ordem:itens.length+1}]);
+  // CEO 01/12 · item avulso (texto livre) no orçamento PRINCIPAL. Opcionalmente já nasce com a descrição digitada
+  // na busca ("Usar '<texto>' como item avulso"). Natureza padrão Serviço — a pessoa troca para Produto na linha.
+  const addItemAvulso=(descricaoInicial?:string)=>setItens(prev=>[...prev,{...EMPTY_ITEM_AVULSO,ordem:prev.length+1,produto_nome:(descricaoInicial||'').slice(0,255)}]);
+  // troca a natureza (Serviço ⇄ Produto) de uma linha avulsa, zerando os ids de cadastro (sempre livre).
+  const alterarNaturezaAvulso=(idx:number,natureza:'servico'|'produto')=>setItens(prev=>prev.map((it,i)=>i===idx?{...it,tipo_item:natureza,avulso:true,servico_id:undefined,produto_id:undefined,_srv_eng:false,unidade:it.unidade||'un'}:it));
   // Serviço de ENGENHARIA (RD-26): consome a v_projetos_bdi_impacto — custo do BOM, BDI do catálogo e
   // preço de venda (= custo × (1+BDI)) já calculados pelo "cérebro" do BDI. Não recalcula BDI aqui; só
   // usa. Fallback: se o serviço não estiver na view (BOM incompleto), usa o BDI padrão da empresa.
@@ -566,7 +659,86 @@ export default function OrcamentosPage(){
     novosItens[idx]={...novosItens[idx],servico_id:undefined,servico_codigo:'',servico_descricao:'',produto_nome:''};
     setItens(novosItens);
   };
+  // Busca unificada: cria a linha do tipo certo e deixa o efeito abaixo chamar o selecionar* correspondente
+  // (reuso exato da lógica de preço/BDI/ISS já existente — não recria nada).
+  const adicionarPorBusca=(r:ResultadoBusca)=>{
+    const idx=itens.length;
+    const base = r.tipo==='produto'?EMPTY_ITEM : r.tipo==='catalogo'?EMPTY_ITEM_SERVICO_ENG : EMPTY_ITEM_SERVICO;
+    setItens(prev=>[...prev,{...base,ordem:prev.length+1}]);
+    setPendingPick({idx,r});
+  };
+  useEffect(()=>{
+    if(!pendingPick)return;
+    const {idx,r}=pendingPick;
+    if(itens.length>idx){
+      if(r.tipo==='produto')selecionarProduto(idx,r.produto);
+      else if(r.tipo==='servico')selecionarServico(idx,r.servico);
+      else selecionarServicoEng(idx,r.eng);
+      setPendingPick(null);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[itens,pendingPick]);
   const removerItem=(idx:number)=>setItens(itens.filter((_,i)=>i!==idx).map((it,i)=>({...it,ordem:i+1})));
+  // Reordenar (CEO 26/11): sobe/desce o item trocando com o vizinho do MESMO grupo (principal × omisso),
+  // para não misturar as seções. A ordem do array é a que o salvar grava em `ordem` (idx+1).
+  const moverItem=(idx:number,dir:-1|1)=>{
+    setItens(prev=>{
+      const arr=[...prev];
+      if(idx<0||idx>=arr.length)return prev;
+      const ehDespesa=arr[idx].tipo_item==='despesa';
+      let j=idx+dir;
+      while(j>=0&&j<arr.length&&((arr[j].tipo_item==='despesa')!==ehDespesa))j+=dir;
+      if(j<0||j>=arr.length)return prev;
+      [arr[idx],arr[j]]=[arr[j],arr[idx]];
+      return arr.map((it,i)=>({...it,ordem:i+1}));
+    });
+  };
+  // Arrastar (CEO 26/11): move o item de `from` para `to` SÓ dentro da mesma seção (principal × omisso),
+  // igual aos botões ▲/▼; regrava ordem. Pointer events (mouse + toque), pegando no "pega" (⠿).
+  const reordenarArrastar=(from:number,to:number)=>{
+    setItens(prev=>{
+      if(from===to||from<0||to<0||from>=prev.length||to>=prev.length)return prev;
+      if((prev[from].tipo_item==='despesa')!==(prev[to].tipo_item==='despesa'))return prev; // não cruza seção
+      const arr=[...prev];
+      const [m]=arr.splice(from,1);
+      arr.splice(to,0,m);
+      return arr.map((it,i)=>({...it,ordem:i+1}));
+    });
+  };
+  const [arrasto,setArrasto]=useState<{from:number;over:number}|null>(null);
+  // CEO 01/12 · "Salvar no catálogo": abre o cadastro (produto/serviço) preenchido a partir da linha avulsa.
+  const [salvarCat,setSalvarCat]=useState<{idx:number;natureza:'servico'|'produto'}|null>(null);
+  // depois de salvo, a linha deixa de ser avulsa e passa a apontar para o cadastro (nunca cadastra sozinho).
+  const linkarCadastro=(idx:number,natureza:'servico'|'produto',novoId?:string)=>{
+    setSalvarCat(null);
+    if(!novoId){return;}
+    setItens(prev=>prev.map((it,i)=>i===idx?{...it,avulso:false,tipo_item:natureza,_srv_eng:false,
+      ...(natureza==='servico'?{servico_id:novoId,servico_descricao:it.servico_descricao||it.produto_nome}:{produto_id:novoId})}:it));
+    setMsg('✅ Item salvo no catálogo e vinculado à linha do orçamento.');
+  };
+  const arrastoRef=useRef<{from:number;over:number}|null>(null);
+  const iniciarArrasto=(e:React.PointerEvent,idx:number)=>{
+    e.preventDefault();
+    try{(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);}catch{/* sem suporte */}
+    arrastoRef.current={from:idx,over:idx};
+    setArrasto({from:idx,over:idx});
+    const mover=(ev:PointerEvent)=>{
+      const alvo=(document.elementFromPoint(ev.clientX,ev.clientY) as HTMLElement|null)?.closest('[data-item-idx]') as HTMLElement|null;
+      if(!alvo)return;
+      const over=Number(alvo.getAttribute('data-item-idx'));
+      if(Number.isNaN(over))return;
+      const a=arrastoRef.current; if(!a||a.over===over)return;
+      arrastoRef.current={from:a.from,over}; setArrasto({from:a.from,over});
+    };
+    const soltar=()=>{
+      document.removeEventListener('pointermove',mover);
+      document.removeEventListener('pointerup',soltar);
+      const a=arrastoRef.current; arrastoRef.current=null; setArrasto(null);
+      if(a&&a.over!==a.from)reordenarArrastar(a.from,a.over);
+    };
+    document.addEventListener('pointermove',mover);
+    document.addEventListener('pointerup',soltar);
+  };
   
   const atualizarItem=(idx:number,campo:keyof ItemOrc,valor:any)=>{
     const novosItens=[...itens];
@@ -593,7 +765,20 @@ export default function OrcamentosPage(){
 
   const salvar=async()=>{
     if(!form.cliente_id&&!form.cliente_nome){setMsg("❌ Selecione um cliente.");return;}
-    const itensValidosCheck = itens.filter(i => i.tipo_item==='servico' ? !!i.servico_id : !!i.produto_nome);
+    // avulso: válido pela descrição (produto_nome), não pelo id de cadastro
+    const itensValidosCheck = itens.filter(i => i.avulso ? !!(i.produto_nome||'').trim() : (i.tipo_item==='servico' ? !!i.servico_id : !!i.produto_nome));
+    // CEO 01/12: o aviso diz POR QUE não salva, item a item (1-based pela posição na lista).
+    const problemasItens:string[]=[];
+    itens.forEach((it,i)=>{
+      if(!it.avulso) return;
+      const n=i+1;
+      if(!(it.produto_nome||'').trim()) problemasItens.push(`Item ${n} (avulso): falta a descrição`);
+      if(!(Number(it.quantidade)>0)) problemasItens.push(`Item ${n}: quantidade precisa ser maior que zero`);
+      const d=Number(it.desconto_percentual)||0;
+      if(d<0||d>100) problemasItens.push(`Item ${n}: desconto entre 0 e 100%`);
+      if((it.produto_nome||'').length>255) problemasItens.push(`Item ${n}: a descrição passa de 255 caracteres`);
+    });
+    if(problemasItens.length){setMsg('❌ Não dá para salvar: '+problemasItens.join(' · '));return;}
     // Tryo #264 · orçamento feito FORA do sistema: basta o PDF (sem lista de itens). Com PDF escolhido agora ou já
     // anexado, não exige item; sem PDF, continua exigindo pelo menos um item.
     const temPdf = !!pdfNovo || !!editing?.pdf_anexo_path;
@@ -604,6 +789,9 @@ export default function OrcamentosPage(){
     const companyIdOrc = editing?.company_id || clienteSel?.company_id || companyIdParaCadastro;
     
     if(!companyIdOrc){setMsg("❌ Não foi possível determinar a empresa.");return;}
+    // CEO 01/12: o aviso tem de dizer POR QUE não salva. Confere antes os campos com tamanho máximo no banco.
+    const problemas=problemasTamanhoOrc(form);
+    if(problemas.length){setMsg("❌ Não dá para salvar o orçamento: "+problemas.join(" · "));return;}
 
     const dadosOrc={
       company_id:companyIdOrc,
@@ -634,6 +822,7 @@ export default function OrcamentosPage(){
     };
 
     let orcId=editing?.id;
+    let hashSalvo:string|null=editing?.hash_publico||null;
     if(editing){
       // #6730 · orçamento feito FORA (só PDF, sem itens): o valor vem do "Salvar valor" do anexo (fn_orcamento_anexar_pdf).
       // O total calculado dos itens seria 0 e apagaria esse valor — então, sem itens, não regrava subtotal/total.
@@ -641,11 +830,13 @@ export default function OrcamentosPage(){
       const dadosUpd:Record<string,unknown>={...dadosOrc};
       if(somentePdfSemItens){delete dadosUpd.subtotal;delete dadosUpd.total;}
       const{error}=await supabase.from("erp_orcamentos").update(dadosUpd).eq("id",editing.id);
-      if(error){setMsg("Não foi possível salvar o orçamento. Tente novamente.");return;}
+      if(error){setMsg("❌ Não foi possível salvar o orçamento: "+motivoErroOrc(error,form));return;}
     }else{
       const{data,error}=await supabase.from("erp_orcamentos").insert(dadosOrc).select().single();
-      if(error){setMsg("Não foi possível salvar o orçamento. Tente novamente.");return;}
+      if(error){setMsg("❌ Não foi possível criar o orçamento: "+motivoErroOrc(error,form));return;}
       orcId=data.id;
+      // O banco gera o hash_publico no INSERT (default): guarda para o painel de envio não tentar gerar outro.
+      hashSalvo=(data as {hash_publico?:string|null}).hash_publico??null;
     }
 
     // Salvar itens.
@@ -654,16 +845,21 @@ export default function OrcamentosPage(){
     if(orcId){
       const usaRpc = !!editing && (editing.status && editing.status !== 'rascunho');
       const itensValidos=itens
-        .filter(i => i.tipo_item==='servico' ? !!i.servico_id : !!i.produto_nome);
+        .filter(i => i.avulso ? !!(i.produto_nome||'').trim() : (i.tipo_item==='servico' ? !!i.servico_id : !!i.produto_nome))
+        // CEO 26/11: grava os omissos (despesa) DEPOIS dos itens principais (ordem), p/ a proposta
+        // listar o orçamento principal e depois os omissos. Estável dentro de cada grupo.
+        .sort((a,b)=>(a.tipo_item==='despesa'?1:0)-(b.tipo_item==='despesa'?1:0));
       if(usaRpc){
         const payload=itensValidos.map(i=>({
           tipo_item:i.tipo_item,
-          produto_id:i.tipo_item==='produto'?i.produto_id:null,
-          produto_codigo:i.tipo_item==='produto'?i.produto_codigo:null,
-          produto_nome:(i.tipo_item==='produto'||i.tipo_item==='despesa')?i.produto_nome:null,
-          produto_descricao:i.tipo_item==='produto'?i.produto_descricao:null,
-          servico_id:i.tipo_item==='servico'?i.servico_id:null,
-          servico_codigo:i.tipo_item==='servico'?i.servico_codigo:null,
+          avulso:!!i.avulso,
+          produto_id:(i.tipo_item==='produto'&&!i.avulso)?i.produto_id:null,
+          produto_codigo:(i.tipo_item==='produto'&&!i.avulso)?i.produto_codigo:null,
+          // avulso (qualquer natureza) guarda a descrição em produto_nome — é o que a proposta pública mostra
+          produto_nome:(i.tipo_item==='produto'||i.tipo_item==='despesa'||i.avulso)?i.produto_nome:null,
+          produto_descricao:(i.tipo_item==='produto'&&!i.avulso)?i.produto_descricao:null,
+          servico_id:(i.tipo_item==='servico'&&!i.avulso)?i.servico_id:null,
+          servico_codigo:(i.tipo_item==='servico'&&!i.avulso)?i.servico_codigo:null,
           servico_descricao:i.tipo_item==='servico'?(i.servico_descricao || i.produto_nome):null,
           unidade:i.unidade,quantidade:i.quantidade,preco_unitario:i.preco_unitario,preco_custo:i.preco_custo,
           desconto_percentual:i.desconto_percentual,desconto_valor:i.desconto_valor,observacoes:i.observacoes,
@@ -684,12 +880,13 @@ export default function OrcamentosPage(){
         const insertItens=itensValidos.map((i,idx)=>({
           orcamento_id:orcId,company_id:companyIdOrc,ordem:idx+1,
           tipo_item:i.tipo_item,
-          produto_id:i.tipo_item==='produto'?i.produto_id:null,
-          produto_codigo:i.tipo_item==='produto'?i.produto_codigo:null,
-          produto_nome:(i.tipo_item==='produto'||i.tipo_item==='despesa')?i.produto_nome:null,
-          produto_descricao:i.tipo_item==='produto'?i.produto_descricao:null,
-          servico_id:i.tipo_item==='servico'?i.servico_id:null,
-          servico_codigo:i.tipo_item==='servico'?i.servico_codigo:null,
+          avulso:!!i.avulso,
+          produto_id:(i.tipo_item==='produto'&&!i.avulso)?i.produto_id:null,
+          produto_codigo:(i.tipo_item==='produto'&&!i.avulso)?i.produto_codigo:null,
+          produto_nome:(i.tipo_item==='produto'||i.tipo_item==='despesa'||i.avulso)?i.produto_nome:null,
+          produto_descricao:(i.tipo_item==='produto'&&!i.avulso)?i.produto_descricao:null,
+          servico_id:(i.tipo_item==='servico'&&!i.avulso)?i.servico_id:null,
+          servico_codigo:(i.tipo_item==='servico'&&!i.avulso)?i.servico_codigo:null,
           servico_descricao:i.tipo_item==='servico'?(i.servico_descricao || i.produto_nome):null,
           unidade:i.unidade,quantidade:i.quantidade,preco_unitario:i.preco_unitario,preco_custo:i.preco_custo,
           desconto_percentual:i.desconto_percentual,desconto_valor:i.desconto_valor,subtotal:i.subtotal,
@@ -729,6 +926,8 @@ export default function OrcamentosPage(){
     setPdfNovo(null);setPdfValor("");
 
     setMsg(`✅ Orçamento ${form.numero} ${editing?'atualizado':'criado'}!${avisoPdf}`);
+    // Finalização (CEO 24/11): oferece imprimir/enviar. Salvar já está feito; enviar é opcional.
+    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:hashSalvo||form.hash_publico||null,company_id:String(companyIdOrc),cliente_id:form.cliente_id||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
     setShowForm(false);setEditing(null);setPermEdit(null);loadOrcamentos();
     setTimeout(()=>setMsg(""),3000);
   };
@@ -740,7 +939,8 @@ export default function OrcamentosPage(){
     // Enviar: garante o hash público (link do cliente). enviado_em não existe como coluna —
     // o histórico abaixo já timestampa o envio (RD-44: não escrever em coluna inexistente).
     if(novoStatus==='enviado'&&!o.hash_publico){
-      update.hash_publico=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,"").slice(0,40);
+      // hash_publico é varchar(32) no banco: 40 caracteres derrubava o update ("não foi possível gerar o link").
+      update.hash_publico=crypto.randomUUID().replace(/-/g,"");
     }
     await supabase.from("erp_orcamentos").update(update).eq("id",o.id);
     await supabase.from("erp_orcamento_historico").insert({
@@ -788,7 +988,7 @@ export default function OrcamentosPage(){
     const validadeDias=await getValidadeDias(o.company_id);
     const novoOrc={...o,id:undefined,numero,versao:(o.versao||1)+1,status:'rascunho',data_emissao:new Date().toISOString().slice(0,10),data_validade:addDias(validadeDias),data_aprovacao:null,data_recusa:null,pedido_id:null,convertido_em:null,created_at:undefined,updated_at:undefined};
     const{data:novo,error}=await supabase.from("erp_orcamentos").insert(novoOrc).select().single();
-    if(error){setMsg("Não foi possível duplicar o orçamento. Tente novamente.");return;}
+    if(error){setMsg("❌ Não foi possível duplicar o orçamento: "+motivoErroOrc(error,novoOrc));return;}
     // Copiar itens
     const{data:itensAnt}=await supabase.from("erp_orcamentos_itens").select("*").eq("orcamento_id",o.id);
     if(itensAnt&&itensAnt.length>0){
@@ -854,11 +1054,38 @@ export default function OrcamentosPage(){
   // F2.7 · "Total ativos" deixa de contar rascunho: Ativos e Rascunhos separados (achado P2).
   const kpiAtivos=orcamentos.filter(o=>!['recusado','expirado','rascunho','aguardando','em_andamento'].includes(o.status)).length;
   const kpiRascunhos=orcamentos.filter(o=>o.status==='rascunho').length;
-  const kpiBaseConversao=orcamentos.filter(o=>o.status!=='recusado'&&o.status!=='expirado').length;
   const kpiAprovados=orcamentos.filter(o=>o.status==='aprovado').length;
+  // HUB (CEO 04/12): ao virar pedido o orçamento sai de 'aprovado' (status 'convertido'), então "Aprovados" zera.
+  // Em FC Pisos os 5 orçamentos aprovados viraram pedido e o card mostrava "Aprovados 0 · Conversão 100%", confuso.
+  // Card próprio "Viraram Pedido" torna o funil honesto sem esconder o que já fechou.
+  const kpiConvertidos=orcamentos.filter(o=>o.status==='convertido'||!!o.pedido_id).length;
   const kpiPendentes=orcamentos.filter(o=>['enviado','visualizado'].includes(o.status)).length;
   const kpiValorPendente=orcamentos.filter(o=>['enviado','visualizado','rascunho'].includes(o.status)).reduce((s,o)=>s+Number(o.total||0),0);
-  const kpiTaxaConversao=kpiBaseConversao>0?(kpiAprovados/kpiBaseConversao)*100:0;
+  // F2 (CEO 03/12 · Tryo): UMA definição de taxa de conversão em todo o Hub — a mesma de /dashboard/projetos/propostas
+  // (resumoFunil, RD-52: uma fonte, uma regra): aprovadas+viraram pedido ÷ respondidas (aprovadas+recusadas+expiradas).
+  // Antes esta tela usava aprovados ÷ (tudo menos recusado/expirado), divergindo do Hub para os MESMOS orçamentos
+  // (ex.: DEMO Construtora 5 aprovados + 1 enviado = 83,3% aqui × 100% no Hub). null = ninguém respondeu ainda → "—".
+  const kpiTaxaConversao=resumoFunil(orcamentos.map(o=>({status:o.status,total:Number(o.total||0),data_validade:null}))).taxaAprovacao;
+
+  // HUB (CEO 04/12 · item 4): alerta de possível orçamento duplicado — mesmo cliente e mesmo valor total em
+  // orçamentos de números diferentes (ex.: FC Pisos ORC-2026-0002 e ORC-2026-0003, ambos R$ 98.165,70). Só ALERTA:
+  // não bloqueia nem altera dado — o usuário decide se é duplicidade ou dois trabalhos iguais. Ignora recusado/expirado.
+  const orcDupInfo=useMemo(()=>{
+    const porChave=new Map<string,{id:string;numero:string}[]>();
+    for(const o of orcamentos){
+      if(['recusado','expirado'].includes(o.status))continue;
+      const cents=Math.round(Number(o.total||0)*100);
+      if(!o.cliente_id||cents<=0)continue;
+      const chave=`${o.cliente_id}|${cents}`;
+      const arr=porChave.get(chave)??[];arr.push({id:o.id,numero:o.numero});porChave.set(chave,arr);
+    }
+    const outros=new Map<string,string[]>();
+    for(const grupo of porChave.values()){
+      if(grupo.length<2)continue;
+      for(const g of grupo)outros.set(g.id,grupo.filter(x=>x.id!==g.id).map(x=>x.numero));
+    }
+    return outros;
+  },[orcamentos]);
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
 
@@ -910,11 +1137,12 @@ export default function OrcamentosPage(){
           {l:"Rascunhos",v:String(kpiRascunhos),c:TXM,icon:"📝"},
           {l:"Aguardando",v:String(kpiPendentes),c:Y,icon:"⏳"},
           {l:"Aprovados",v:String(kpiAprovados),c:G,icon:"✅"},
-          {l:"Conversão",v:`${kpiTaxaConversao.toFixed(1)}%`,c:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊"},
+          {l:"Viraram Pedido",v:String(kpiConvertidos),c:GO,icon:"🎯"},
+          {l:"Taxa de conversão",v:kpiTaxaConversao===null?"—":`${kpiTaxaConversao}%`,c:kpiTaxaConversao===null?TXM:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊",ajuda:"projetos.propostas.taxa_aprovacao"},
           {l:"Valor em Negociação",v:fmtR(kpiValorPendente),c:P,icon:"💰"},
-        ].map((k,i)=>(
+        ].map((k:{l:string;v:string;c:string;icon:string;ajuda?:string},i:number)=>(
           <div key={i} style={{background:BG2,borderRadius:10,padding:"10px 14px",border:`1px solid ${BD}`}}>
-            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>{k.icon} {k.l}</div>
+            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5,display:"flex",alignItems:"center",gap:4}}>{k.icon} {k.l}{k.ajuda&&<AjudaCampo chave={k.ajuda} rota="/dashboard/projetos/propostas" alinhar="fim" />}</div>
             <div style={{fontSize:16,fontWeight:700,color:k.c,marginTop:2}}>{k.v}</div>
           </div>
         ))}
@@ -981,7 +1209,7 @@ export default function OrcamentosPage(){
           <div style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr",gap:10,marginBottom:12,position:"relative"}}>
             <div style={{position:"relative"}}>
               <div style={{fontSize:10,color:TXD,marginBottom:3}}>Buscar Cliente *</div>
-              <input value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
+              <input ref={clienteInputRef} value={buscaCliente} onChange={e=>{setBuscaCliente(e.target.value);setShowBuscaCliente(true);}} onFocus={()=>setShowBuscaCliente(true)} placeholder="Digite nome, fantasia ou CNPJ..." style={inp}/>
               {showBuscaCliente&&clientesBusca.length>0&&(
                 <div style={{position:"absolute",top:"100%",left:0,right:0,background:BG2,border:`1px solid ${BD}`,borderRadius:6,marginTop:2,zIndex:10,maxHeight:240,overflowY:"auto",boxShadow:"0 4px 12px rgba(0,0,0,0.1)"}}>
                   {clientesBusca.map(c=>(
@@ -1102,16 +1330,26 @@ export default function OrcamentosPage(){
           )}
 
           {/* Itens */}
+          {/* Busca unificada (CEO 24/11): um campo só acha em Catálogo · Serviço fiscal · Produto — o usuário não precisa saber o tipo antes. */}
+          <div style={{marginBottom:10}}>
+            <BuscaItemUnificada companyId={companyIdParaCadastro} produtos={produtosCache} onPick={adicionarPorBusca} onAvulso={addItemAvulso} />
+            <div style={{display:"flex",flexWrap:"wrap",gap:12,marginTop:5,fontSize:10,color:TXD}}>
+              <span style={{display:"inline-flex",alignItems:"center",gap:3}}>Catálogo<AjudaCampo chave="orcamentos.item.fonte_catalogo" rota="/dashboard/orcamentos"/></span>
+              <span style={{display:"inline-flex",alignItems:"center",gap:3}}>Serviço fiscal<AjudaCampo chave="orcamentos.item.fonte_servico" rota="/dashboard/orcamentos"/></span>
+              <span style={{display:"inline-flex",alignItems:"center",gap:3}}>Produto<AjudaCampo chave="orcamentos.item.fonte_produto" rota="/dashboard/orcamentos"/></span>
+            </div>
+          </div>
           <div style={{fontSize:11,fontWeight:600,color:GO,marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span>📦 Itens do Orçamento</span>
-            <div style={{display:"flex",gap:6}}>
-              <button onClick={addItem} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}}>+ Produto</button>
-              <button onClick={addItemServico} data-testid="orc-add-servico" style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:P+"15",color:P,border:`1px solid ${P}40`,cursor:"pointer",fontWeight:600}}>+ Serviço</button>
-              {temProjetos && (
-                <button onClick={addItemServicoEng} data-testid="orc-add-servico-eng" title={`Serviço do catálogo de engenharia (preço = custo + BDI ${bdiPct}%)`} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:"#7C3AED15",color:"#7C3AED",border:`1px solid #7C3AED40`,cursor:"pointer",fontWeight:600}}>+ Serviço eng.</button>
-              )}
-              {/* Despesa/omisso (Diego/FC) — custo indireto que fecha o orçamento. Genérico p/ todo prestador de campo. */}
-              <button onClick={addItemDespesa} data-testid="orc-add-despesa" title="Custo indireto/omisso: hospedagem, alimentação, deslocamento/mobilização, equipamento, diárias..." style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:"#B4530915",color:"#B45309",border:"1px solid #B4530940",cursor:"pointer",fontWeight:600}}>+ Despesa/Omisso</button>
+            <div style={{display:"flex",gap:6,alignItems:"center"}}>
+              {/* CEO 26/11: adicionar item = digitar na busca unificada acima (catálogo/serviço/produto).
+                  Os 4 botões saíram; omisso é texto livre → "+ adicionar omisso" na seção de omissos. */}
+              <span style={{fontSize:10,color:TXD,fontWeight:500}}>Para adicionar, use a busca acima ↑</span>
+              {/* CEO 01/12 · 2º caminho: item avulso (texto livre) no orçamento principal */}
+              <span style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                <button type="button" onClick={()=>addItemAvulso()} data-testid="orc-add-avulso" title="Incluir um item digitado à mão, fora do catálogo de serviços e do cadastro de produtos" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:10,padding:"3px 10px",borderRadius:6,background:"var(--ps-info-bg,#E8F1FB)",color:"var(--ps-info,#0B6BCB)",border:"1px solid var(--ps-info,#0B6BCB)",cursor:"pointer",fontWeight:600}}><PencilLine size={12}/> Item avulso (texto livre)</button>
+                <AjudaCampo chave="orcamentos.item.avulso" rota="/dashboard/orcamentos"/>
+              </span>
               <label style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:TXD,cursor:"pointer",marginLeft:4}} title="Dividir o orçamento por frente/área e ver o subtotal de cada uma">
                 <input type="checkbox" checked={dividirFrente} onChange={e=>setDividirFrente(e.target.checked)} style={{accentColor:GO}}/>
                 <span style={{fontWeight:600}}>Dividir por frente</span>
@@ -1120,17 +1358,51 @@ export default function OrcamentosPage(){
             </div>
           </div>
           <div style={{background:BG3,borderRadius:8,padding:12,marginBottom:12}}>
-            <div style={{display:"grid",gridTemplateColumns:"40px 2fr 80px 80px 100px 70px 90px 30px",gap:6,alignItems:"center",fontSize:10,color:TXD,fontWeight:600,padding:"4px 0",borderBottom:`1px solid ${BD}`}}>
+            {/* unidades do sistema (sugestão; o campo aceita digitar uma nova) — CEO 01/12 */}
+            <datalist id="orc-unidades">{UNIDADES_MEDIDA.map(u=><option key={u.value} value={u.value}>{u.label}</option>)}</datalist>
+            <div style={{display:"grid",gridTemplateColumns:"54px 2fr 80px 80px 100px 70px 90px 30px",gap:6,alignItems:"center",fontSize:10,color:TXD,fontWeight:600,padding:"4px 0",borderBottom:`1px solid ${BD}`}}>
               <div>#</div><div>Produto / Serviço</div><div style={{display:"flex",alignItems:"center",gap:3}}>Qtd<AjudaCampo chave="orcamentos.item.quantidade" rota="/dashboard/orcamentos"/></div><div>UN</div><div>Preço Unit</div><div>Desc %</div><div style={{textAlign:"right"}}>Subtotal</div><div></div>
             </div>
-            {itens.map((it,idx)=>(
-              <div key={idx} style={{display:"grid",gridTemplateColumns:"40px 2fr 80px 80px 100px 70px 90px 30px",gap:6,alignItems:"center",padding:"4px 0",borderBottom:`0.5px solid ${BD}`,position:"relative"}}>
-                <div style={{fontSize:10,color:TXD,textAlign:"center"}}>
-                  {it.ordem}
-                  <div style={{fontSize:8,fontWeight:700,color:it._srv_eng?"#7C3AED":(it.tipo_item==='servico'?P:it.tipo_item==='despesa'?"#B45309":GO),marginTop:2}}>{it._srv_eng?'SRV-ENG':(it.tipo_item==='servico'?'SRV':it.tipo_item==='despesa'?'DSP':'PRD')}</div>
+            {itens.map((it,idx)=>({it,idx})).sort((a,b)=>(a.it.tipo_item==='despesa'?1:0)-(b.it.tipo_item==='despesa'?1:0)).map(({it,idx},pos,arr)=>(
+              <React.Fragment key={idx}>
+              {/* CEO 26/11: omissos (despesa) numa seção separada, com o "+ adicionar omisso" aqui */}
+              {it.tipo_item==='despesa' && (pos===0 || arr[pos-1].it.tipo_item!=='despesa') && (
+                <div style={{margin:"12px 0 4px",paddingTop:8,borderTop:`1px solid ${BD}`,display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:6}}>
+                  <span style={{fontSize:11,fontWeight:700,color:"#B45309"}}>🧾 Itens omissos — fora do orçamento principal</span>
+                  <button onClick={addItemDespesa} data-testid="orc-add-despesa" style={{fontSize:10,padding:"3px 10px",borderRadius:6,background:"#B4530915",color:"#B45309",border:"1px solid #B4530940",cursor:"pointer",fontWeight:600}}>+ adicionar omisso</button>
+                </div>
+              )}
+              <div data-item-idx={idx} data-item-grupo={it.tipo_item==='despesa'?'d':'p'} style={{display:"grid",gridTemplateColumns:"54px 2fr 80px 80px 100px 70px 90px 30px",gap:6,alignItems:"center",padding:"4px 0",borderBottom:`0.5px solid ${BD}`,position:"relative",opacity:arrasto?.from===idx?0.4:1,borderTop:(arrasto&&arrasto.over===idx&&arrasto.from!==idx)?`2px solid ${GO}`:undefined,background:(arrasto&&arrasto.over===idx&&arrasto.from!==idx)?GO+"0F":undefined}}>
+                <div style={{fontSize:10,color:TXD,textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",gap:1}}>
+                  {/* "pega" de arrastar (CEO 26/11): pointer events = mouse + toque; touchAction:none evita brigar com o scroll */}
+                  <button onPointerDown={(e)=>iniciarArrasto(e,idx)} title="Arrastar para reordenar" aria-label="Arrastar para reordenar" style={{background:"none",border:"none",cursor:arrasto?.from===idx?"grabbing":"grab",fontSize:12,color:TXD,lineHeight:1,padding:0,touchAction:"none"}}>⠿</button>
+                  <div style={{display:"flex",gap:3}}>
+                    <button onClick={()=>moverItem(idx,-1)} title="Subir" aria-label="Subir item" style={{background:"none",border:"none",cursor:"pointer",fontSize:10,color:TXD,lineHeight:1,padding:0}}>▲</button>
+                    <button onClick={()=>moverItem(idx,1)} title="Descer" aria-label="Descer item" style={{background:"none",border:"none",cursor:"pointer",fontSize:10,color:TXD,lineHeight:1,padding:0}}>▼</button>
+                  </div>
+                  <span>{it.ordem}</span>
+                  {it.avulso ? (
+                    <div title="Item digitado à mão (fora do cadastro)" style={{fontSize:8,fontWeight:700,color:"var(--ps-info,#0B6BCB)",display:"inline-flex",alignItems:"center",gap:2}}><PencilLine size={8} aria-hidden/>AVULSO</div>
+                  ) : (
+                    <div style={{fontSize:8,fontWeight:700,color:it._srv_eng?"#7C3AED":(it.tipo_item==='servico'?P:it.tipo_item==='despesa'?"#B45309":GO)}}>{it._srv_eng?'SRV-ENG':(it.tipo_item==='servico'?'SRV':it.tipo_item==='despesa'?'DSP':'PRD')}</div>
+                  )}
                 </div>
                 <div style={{position:"relative"}}>
-                  {it._srv_eng ? (
+                  {it.avulso ? (
+                    <div data-ajuda="orcamentos.item.avulso" style={{display:"flex",flexDirection:"column",gap:3}}>
+                      <input value={it.produto_nome} maxLength={255} onChange={e=>atualizarItem(idx,'produto_nome',e.target.value)} placeholder="Descreva o item avulso (ex.: Remoção de entulho)" style={{...inp,padding:"6px 8px",fontSize:11}}/>
+                      <div data-ajuda="orcamentos.item.avulso_natureza" style={{display:"flex",alignItems:"center",gap:8,fontSize:9,color:TXD}}>
+                        <span style={{fontWeight:600}}>Natureza</span>
+                        <label data-ajuda="orcamentos.item.avulso_natureza" style={{display:"inline-flex",alignItems:"center",gap:3,cursor:"pointer"}}><input type="radio" name={`avnat-${idx}`} checked={it.tipo_item==='servico'} onChange={()=>alterarNaturezaAvulso(idx,'servico')} style={{accentColor:"var(--ps-info,#0B6BCB)"}}/>Serviço</label>
+                        <label data-ajuda="orcamentos.item.avulso_natureza" style={{display:"inline-flex",alignItems:"center",gap:3,cursor:"pointer"}}><input type="radio" name={`avnat-${idx}`} checked={it.tipo_item==='produto'} onChange={()=>alterarNaturezaAvulso(idx,'produto')} style={{accentColor:"var(--ps-info,#0B6BCB)"}}/>Produto</label>
+                        <AjudaCampo chave="orcamentos.item.avulso_natureza" rota="/dashboard/orcamentos"/>
+                      </div>
+                      <div style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                        <button type="button" onClick={()=>setSalvarCat({idx, natureza: it.tipo_item==='produto'?'produto':'servico'})} disabled={!(it.produto_nome||'').trim()} data-testid="orc-avulso-salvar-catalogo" title="Cadastrar este item como produto/serviço, já preenchido — depois a linha aponta para o cadastro" style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:9,padding:"2px 7px",borderRadius:5,background:"transparent",color:"var(--ps-info,#0B6BCB)",border:"1px solid var(--ps-info,#0B6BCB)",cursor:(it.produto_nome||'').trim()?"pointer":"not-allowed",opacity:(it.produto_nome||'').trim()?1:0.5,fontWeight:600}}>Salvar no catálogo</button>
+                        <AjudaCampo chave="orcamentos.item.salvar_catalogo" rota="/dashboard/orcamentos"/>
+                      </div>
+                    </div>
+                  ) : it._srv_eng ? (
                     <ServicoEngenhariaAutocomplete
                       companyId={companyIdParaCadastro || ''}
                       selecionado={it.servico_id ? { id: it.servico_id, codigo: it.servico_codigo ?? null, nome: it.servico_descricao || it.produto_nome, unidade: it.unidade, custo_unitario_total: it.preco_custo ?? 0 } : null}
@@ -1166,8 +1438,8 @@ export default function OrcamentosPage(){
                 </div>
                 {/* #5660 · aceita vírgula · "?" (RD-95) no cabeçalho da coluna; data-ajuda no campo cobre a régua sem alterar o layout */}
                 <div data-ajuda="orcamentos.item.quantidade" style={{display:"contents"}}><input type="text" inputMode="decimal" placeholder="0" value={it.quantidade||''} onChange={e=>atualizarItem(idx,'quantidade',parseNumBR(e.target.value)||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/></div>
-                <input value={it.unidade} onChange={e=>atualizarItem(idx,'unidade',e.target.value)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"center"}}/>
-                <div>
+                <div data-ajuda="orcamentos.item.unidade" style={{display:"contents"}}><input list="orc-unidades" value={it.unidade} onChange={e=>atualizarItem(idx,'unidade',e.target.value)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"center"}}/></div>
+                <div data-ajuda="orcamentos.item.preco_unitario">
                   {/* #6874 — preço unitário com máscara em R$ (valor gravado continua numérico) */}
                   <CampoMoeda value={it.preco_unitario?numeroParaMoeda(it.preco_unitario):''}
                     readOnly={!!it._srv_eng && !podeAlterarPreco}
@@ -1175,12 +1447,12 @@ export default function OrcamentosPage(){
                     onChange={v=>atualizarItem(idx,'preco_unitario',moedaParaNumero(v)||0)}
                     style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right",background:(it._srv_eng && !podeAlterarPreco)?BG3:'#fff',cursor:(it._srv_eng && !podeAlterarPreco)?'not-allowed':'auto'}}/>
                   {it._srv_eng && (it.preco_custo??0)>0 && (
-                    <div style={{fontSize:8,textAlign:"right",marginTop:1,color:TXD,display:"flex",gap:4,justifyContent:"flex-end",alignItems:"center",flexWrap:"wrap"}}>
+                    <div style={{fontSize:12,textAlign:"right",marginTop:2,color:TXD,display:"flex",gap:6,justifyContent:"flex-end",alignItems:"center",flexWrap:"wrap"}}>{/* F6: custo/BDI/margem sob o preço estavam em 8 px ("números pequenos", auditoria Tryo) → 12 px mín. (RD-106) */}
                       <span>custo {fmtR(it.preco_custo||0)}</span>
                       <span>· BDI {podeAlterarPreco ? (
                         <CampoPercent value={it.bdi_percentual} onChange={n=>alterarBdiItem(idx,n||0)}
                           title="BDI % — recalcula o preço de venda na hora"
-                          style={{width:36,fontSize:8,padding:'0 2px',textAlign:'right',border:`1px solid ${BD}`,borderRadius:3}}/>
+                          style={{width:52,fontSize:12,padding:'1px 4px',textAlign:'right',border:`1px solid ${BD}`,borderRadius:3}}/>
                       ) : <b>{it.bdi_percentual!=null?it.bdi_percentual:'—'}</b>}%</span>
                       <span style={{color:statusMargem(it.margem_percentual).cor,fontWeight:700}}>
                         · mrg {it.margem_percentual!=null?it.margem_percentual+'%':'—'} ({statusMargem(it.margem_percentual).label})
@@ -1189,7 +1461,7 @@ export default function OrcamentosPage(){
                     </div>
                   )}
                 </div>
-                <CampoPercent value={it.desconto_percentual} onChange={n=>atualizarItem(idx,'desconto_percentual',n||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/>
+                <div data-ajuda="orcamentos.item.desconto" style={{display:"contents"}}><CampoPercent value={it.desconto_percentual} onChange={n=>atualizarItem(idx,'desconto_percentual',n||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/></div>
                 <div style={{textAlign:"right",fontSize:12,fontWeight:600,color:G}}>{fmtR(it.subtotal)}</div>
                 <button onClick={()=>removerItem(idx)} style={{background:"none",border:"none",color:R,cursor:"pointer",fontSize:14}} title="Remover">🗑</button>
                 {it.tipo_item==='servico' && (
@@ -1247,7 +1519,15 @@ export default function OrcamentosPage(){
                   </div>
                 )}
               </div>
+              </React.Fragment>
             ))}
+            {/* "+ adicionar omisso" sempre disponível (inclusive quando ainda não há nenhum omisso) */}
+            {!itens.some(i=>i.tipo_item==='despesa') && (
+              <div style={{padding:"8px 0 0"}}>
+                <button onClick={addItemDespesa} data-testid="orc-add-despesa-vazio" style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:"#B4530915",color:"#B45309",border:"1px solid #B4530940",cursor:"pointer",fontWeight:600}}>+ adicionar item omisso</button>
+                <span style={{fontSize:9,color:TXD,marginLeft:8}}>custo indireto fora do orçamento principal (hospedagem, deslocamento, diárias…)</span>
+              </div>
+            )}
             {/* FEAT-OS-ONDA1: Subtotais separados Servicos vs Produtos */}
             {itens.length>0 && (
               <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",flexWrap:"wrap",gap:18,padding:"8px 4px 0",borderTop:`1px solid ${BD}`,marginTop:4,fontSize:10,color:TXD}}>
@@ -1274,10 +1554,12 @@ export default function OrcamentosPage(){
           {/* Condições */}
           <div style={{fontSize:11,fontWeight:600,color:G,marginBottom:8}}>📝 Condições Comerciais</div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Cond. Pagamento</div>
-              <select value={form.condicao_pagamento} onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{CONDS.map(c=><option key={c} value={c}>{c}</option>)}
-              </select></div>
+            <div data-ajuda="orcamentos.campo.condicao_pagamento"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Cond. Pagamento<AjudaCampo chave="orcamentos.campo.condicao_pagamento" rota="/dashboard/orcamentos"/></div>
+              {/* Eng. Chefe 04/12: prazo LIVRE com sugestões (antes era lista fechada e "30/45 dias" não cabia).
+                  O valor já gravado aparece como está; limite de 100 letras do banco mantido (maxLength). */}
+              <input list="orc-conds-pagamento" value={form.condicao_pagamento||''} maxLength={100} placeholder="Ex.: 30/45 dias"
+                onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={inp}/>
+              <datalist id="orc-conds-pagamento">{CONDS.map(c=><option key={c} value={c}/>)}</datalist></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Forma Pagamento</div>
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
@@ -1288,7 +1570,8 @@ export default function OrcamentosPage(){
               <input value={form.vendedor_nome} onChange={e=>setForm({...form,vendedor_nome:e.target.value})} style={inp}/></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Frete</div>
               <select value={form.frete_tipo} onChange={e=>setForm({...form,frete_tipo:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{FRETES.map(f=><option key={f} value={f}>{f}</option>)}
+                <option value="">—</option>{FRETES.map(f=><option key={f.valor} value={f.valor}>{f.rotulo}</option>)}
+                {form.frete_tipo&&!FRETES.some(f=>f.valor===form.frete_tipo)&&<option value={form.frete_tipo}>{form.frete_tipo}</option>}
               </select></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Valor Frete (R$)<AjudaCampo chave="orcamentos.campo.frete_valor" rota="/dashboard/orcamentos"/></div>
               <CampoMoeda value={form.frete_valor?numeroParaMoeda(form.frete_valor):''} onChange={m=>setForm({...form,frete_valor:moedaParaNumero(m)??0})} placeholder="R$ 0,00" style={inp}/></div>
@@ -1419,6 +1702,12 @@ export default function OrcamentosPage(){
                       <td style={{padding:"8px"}}>
                         <div style={{fontFamily:"monospace",fontWeight:600,color:GO}}>{o.numero}</div>
                         {(o.versao||1)>1&&<div style={{fontSize:9,color:TXD}}>v{o.versao}</div>}
+                        {orcDupInfo.has(o.id)&&(
+                          <div data-testid="orc-possivel-duplicado" title={`Mesmo cliente e mesmo valor que ${orcDupInfo.get(o.id)!.join(", ")} — confira se não é duplicidade`}
+                            style={{display:"inline-flex",alignItems:"center",gap:3,marginTop:3,fontSize:9,padding:"2px 8px",borderRadius:6,background:Y+"18",color:Y,fontWeight:700,whiteSpace:"nowrap"}}>
+                            ⚠ Possível duplicado
+                          </div>
+                        )}
                       </td>
                       <td style={{padding:"8px"}}>
                         <div style={{fontWeight:500,color:TX}}>{o.cliente_nome||"—"}</div>
@@ -1493,6 +1782,27 @@ export default function OrcamentosPage(){
       )}
 
       <div style={{fontSize:9,color:TXD,textAlign:"center",marginTop:20}}>PS Gestão e Capital — Orçamentos v1.0 · Link público · Histórico · IA de preço em breve</div>
+
+      {finalizarOrc && <FinalizarOrcamentoModal orc={finalizarOrc} onClose={()=>setFinalizarOrc(null)} />}
+
+      {/* CEO 01/12 · "Salvar no catálogo" da linha avulsa: abre o cadastro preenchido (clonarDe); nunca cria sozinho.
+          Ao salvar, linkarCadastro liga a linha ao id novo e tira o avulso. */}
+      {salvarCat && (() => {
+        const it = itens[salvarCat.idx];
+        const cid = editing?.company_id || clientesBusca.find(c=>c.id===form.cliente_id)?.company_id || companyIdParaCadastro;
+        if(!it || !cid) return null;
+        return salvarCat.natureza==='servico' ? (
+          <ServicoForm companyId={cid} servico={null}
+            clonarDe={{ descricao_resumida: it.produto_nome, valor_unitario: it.preco_unitario, aliquota_iss: it.aliquota_iss ?? null } as unknown as ServicoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(novoId)=>linkarCadastro(salvarCat.idx,'servico',novoId)} />
+        ) : (
+          <ProdutoForm companyId={cid} produto={null}
+            clonarDe={{ nome: it.produto_nome, unidade: it.unidade, preco_venda: it.preco_unitario } as unknown as ProdutoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(_outro,novoId)=>linkarCadastro(salvarCat.idx,'produto',novoId)} />
+        );
+      })()}
     </div>
   );
 }

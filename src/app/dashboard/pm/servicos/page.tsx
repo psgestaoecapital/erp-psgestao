@@ -4,14 +4,21 @@
 import { useEffect, useState, useCallback, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
-import { PackageOpen, Plus, Pencil, Copy, Trash2, X, GripVertical } from 'lucide-react'
+import { Plus, Pencil, Copy, Trash2, X, GripVertical, ListChecks, Settings, ChevronUp, ChevronDown } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+// Kit RD-106 (CEO 28/11) — casco, tabela, KPIs e estados do Padrão de Tela PS (tokens --ps-*).
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { TabelaPremium, type ColunaTabela, type AcaoLinha } from '@/components/comum/TabelaPremium'
+import { EstadoVazio } from '@/components/comum/EstadosTela'
 
-const ESPRESSO = '#3D2314', OFFWHITE = '#FAF7F2', DOURADO = '#C8941A', BORDA = '#E7DED3', TEXTM = '#6b5444', RED = '#7A1F1F'
+// RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
+// ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (vermelho) é FIXO.
+const ESPRESSO = 'var(--ps-estrutura)', DOURADO = 'var(--ps-destaque)', BORDA = 'var(--ps-borda)', TEXTM = 'var(--ps-texto-suave)', RED = 'var(--ps-vermelho)'
 const brl = (n: number | null | undefined) => n == null ? '—' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const TIPOS = [{ v: 'recorrente', l: 'Recorrente' }, { v: 'pontual', l: 'Pontual' }, { v: 'pacote', l: 'Pacote' }]
 const MODELOS = [{ v: 'fixo', l: 'Valor fixo' }, { v: 'hora', l: 'Por hora' }, { v: 'pacote', l: 'Pacote' }, { v: 'fee_mensal', l: 'Fee mensal' }]
@@ -42,9 +49,15 @@ export default function ServicosPage() {
   const [loading, setLoading] = useState(true)
   const [edit, setEdit] = useState<Partial<Servico> | null>(null)
   const [erro, setErro] = useState('')
+  // exclusão com confirmação no padrão de UI (RD-106 — sem confirm/alert cru do navegador). RD-98: a RPC
+  // fn_agency_servico_excluir desativa quando em uso (rastro preservado) e remove quando nunca usado.
+  const [excluindo, setExcluindo] = useState<Servico | null>(null)
+  const [erroExcluir, setErroExcluir] = useState('')
   // campos de lista configuráveis (área/unidade/periodicidade) — fn_agency_config_listar
   const [opcoes, setOpcoes] = useState<Record<string, Opcao[]>>({})
   const [gerenciar, setGerenciar] = useState<string | null>(null)
+  // etapas-modelo por serviço (P5.1): o job nascerá com estas etapas (tempo medido sem clique)
+  const [etapasDe, setEtapasDe] = useState<Servico | null>(null)
 
   const carregarOpcoes = useCallback(async () => {
     if (!companyId) return
@@ -96,49 +109,94 @@ export default function ServicosPage() {
   // Obs. (RD-51): a RPC fn_projetos_duplicar_servico citada no SPEC atua em projetos_servicos
   // (catálogo de engenharia), tabela diferente deste catálogo de agência (agency_servico).
   const duplicar = (s: Servico) => { setErro(''); setEdit({ ...s, id: undefined, nome: `Cópia de ${s.nome}` }) }
-  const excluir = async (s: Servico) => {
-    if (!confirm(`Excluir "${s.nome}"?${s.usos > 0 ? ' (em uso — será desativado)' : ''}`)) return
-    try { await rpc('fn_agency_servico_excluir', { p_company_id: companyId, p_id: s.id }); void carregar() } catch (e) { alert(erroAmigavel(e, 'Não foi possível excluir o serviço. Tente de novo.')) }
+  const confirmarExcluir = async () => {
+    if (!excluindo) return
+    setErroExcluir('')
+    try {
+      await rpc('fn_agency_servico_excluir', { p_company_id: companyId, p_id: excluindo.id })
+      setExcluindo(null); void carregar()
+    } catch (e) { setErroExcluir(erroAmigavel(e, 'Não foi possível excluir o serviço. Tente de novo.')) }
   }
 
-  if (!companyId) return <Shell><Vazio t="Selecione uma empresa" l="O catálogo de serviços é por empresa. Escolha uma empresa específica no topo." /></Shell>
+  const ativos = servicos.filter((s) => s.ativo).length
+
+  const colunas: ColunaTabela<Servico>[] = [
+    {
+      chave: 'nome', titulo: 'Serviço', ajudaChave: 'pm.servico.nome', larguraMin: 220,
+      render: (s) => (
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-1, 4px)', opacity: s.ativo ? 1 : 0.6 }}>
+          <span style={{ fontWeight: 600 }}>{s.nome}</span>
+          {(s.area || s.entregaveis?.length > 0) ? (
+            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)' }}>
+              {[s.area, s.entregaveis?.length ? `${s.entregaveis.length} entregável(is)` : null].filter(Boolean).join(' · ')}
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    { chave: 'tipo', titulo: 'Tipo de entrega', ajudaChave: 'pm.servico.tipo', render: (s) => tipoLabel(s.tipo) },
+    {
+      chave: 'horas', titulo: 'Horas padrão', ajudaChave: 'pm.servico.horas', alinhar: 'fim',
+      render: (s) => (s.horas_estimadas ? `${s.horas_estimadas}h` : '—'),
+    },
+    {
+      chave: 'preco', titulo: 'Preço', ajudaChave: 'pm.servico.valor_base', alinhar: 'fim',
+      render: (s) => (
+        <span>
+          {brl(s.valor_base)}
+          {s.unidade ? <span style={{ color: 'var(--ps-texto-suave)' }}>{`/${s.unidade}`}</span> : null}
+        </span>
+      ),
+    },
+    {
+      chave: 'ativo', titulo: 'Ativo', ajudaChave: 'pm.servico.ativo', alinhar: 'centro',
+      render: (s) => (
+        <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: s.ativo ? 'var(--ps-verde)' : 'var(--ps-texto-suave)' }}>
+          {s.ativo ? 'Ativo' : 'Inativo'}
+        </span>
+      ),
+    },
+  ]
+
+  const acoesPrimarias: AcaoLinha<Servico>[] = [
+    { rotulo: 'Editar', icone: <Pencil size={15} strokeWidth={1.75} aria-hidden />, onClick: (s) => setEdit({ ...s }) },
+  ]
+  const acoesSecundarias: AcaoLinha<Servico>[] = [
+    { rotulo: 'Etapas do serviço', icone: <ListChecks size={15} strokeWidth={1.75} aria-hidden />, onClick: (s) => setEtapasDe(s) },
+    { rotulo: 'Duplicar', icone: <Copy size={15} strokeWidth={1.75} aria-hidden />, onClick: (s) => duplicar(s) },
+    { rotulo: 'Excluir', icone: <Trash2 size={15} strokeWidth={1.75} aria-hidden />, destrutiva: true, onClick: (s) => { setErroExcluir(''); setExcluindo(s) } },
+  ]
 
   return (
-    <Shell>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ fontSize: 13, color: TEXTM, display: 'flex', alignItems: 'center' }}>{servicos.length} serviço(s) no catálogo<AjudaCampo chave="pm.servico.lista" /></div>
-        <span style={{ display: 'inline-flex', alignItems: 'center' }}><Btn onClick={() => setEdit({ tipo: 'pontual', modelo_preco: 'fixo', ativo: true, entregaveis: [], pacote_itens: [] })}><Plus size={15} /> Novo serviço</Btn><AjudaCampo chave="pm.servico.novo" /></span>
-      </div>
-      {loading ? <Load /> : servicos.length === 0 ? (
-        <Vazio t="Nenhum serviço cadastrado" l="Cadastre o primeiro serviço (ex.: Social Mensal, Vídeo institucional). O catálogo irriga proposta, produção e comissão — sem redigitar." />
+    <PaginaPremium
+      titulo="Catálogo de Serviços"
+      subtitulo="Recorrentes · pontuais · pacotes — irriga proposta, produção e comissão"
+      ajudaChave="pm.servico.lista"
+      acaoPrincipal={companyId ? (
+        <Btn onClick={() => setEdit({ tipo: 'pontual', modelo_preco: 'fixo', ativo: true, entregaveis: [], pacote_itens: [] })}><Plus size={15} strokeWidth={1.75} aria-hidden /> Novo serviço</Btn>
+      ) : undefined}
+    >
+      {!companyId ? (
+        <EstadoVazio titulo="Selecione uma empresa" descricao="O catálogo de serviços é por empresa. Escolha uma empresa específica no topo." icone={<ListChecks size={28} strokeWidth={1.75} />} />
       ) : (
-        <div style={{ display: 'grid', gap: 8 }}>
-          {servicos.map(s => (
-            <div key={s.id} style={{ ...card, opacity: s.ativo ? 1 : 0.55 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, color: ESPRESSO }}>{s.nome}</span>
-                  <span style={pill}>{tipoLabel(s.tipo)}</span>
-                  {s.area && <span style={{ fontSize: 11.5, color: TEXTM }}>· {s.area}</span>}
-                  {!s.ativo && <span style={{ fontSize: 11, color: RED, fontWeight: 700 }}>INATIVO</span>}
-                </div>
-                <div style={{ fontSize: 12.5, color: TEXTM, marginTop: 3 }}>
-                  {brl(s.valor_base)}{s.unidade ? `/${s.unidade}` : ''}{s.periodicidade ? ` · ${s.periodicidade}` : ''}
-                  {s.horas_estimadas ? ` · ${s.horas_estimadas}h` : ''}{s.responsavel_nome ? ` · ${s.responsavel_nome}` : ''}
-                  {s.tipo === 'pacote' && s.pacote_itens?.length ? ` · ${s.pacote_itens.length} item(ns)` : ''}
-                  {s.usos > 0 ? ` · usado ${s.usos}×` : ''}
-                </div>
-                {s.entregaveis?.length > 0 && <div style={{ fontSize: 11.5, color: TEXTM, marginTop: 2 }}>Entregáveis: {s.entregaveis.join(' · ')}</div>}
-              </div>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <IconBtn title="Editar" onClick={() => setEdit({ ...s })}><Pencil size={15} /></IconBtn>
-                <IconBtn title="Duplicar" onClick={() => duplicar(s)}><Copy size={15} /></IconBtn>
-                <IconBtn title="Excluir" onClick={() => excluir(s)} danger><Trash2 size={15} /></IconBtn>
-                <AjudaCampo chave="pm.servico.acoes" />
-              </div>
-            </div>
-          ))}
-        </div>
+        <>
+          <FaixaKpi
+            carregando={loading}
+            itens={[
+              { rotulo: 'Serviços ativos', valor: ativos, apoio: 'aparecem na proposta', ajudaChave: 'pm.servico.lista' },
+              { rotulo: 'Total no catálogo', valor: servicos.length, ajudaChave: 'pm.servico.lista' },
+            ]}
+          />
+          <TabelaPremium<Servico>
+            colunas={colunas}
+            linhas={servicos}
+            chaveLinha={(s) => s.id}
+            acoesPrimarias={acoesPrimarias}
+            acoesSecundarias={acoesSecundarias}
+            carregando={loading}
+            vazio={<EstadoVazio titulo="Nenhum serviço cadastrado" descricao="Cadastre o primeiro serviço (ex.: Social Mensal, Vídeo institucional). O catálogo irriga proposta, produção e comissão — sem redigitar." icone={<ListChecks size={28} strokeWidth={1.75} />} acao={<Btn onClick={() => setEdit({ tipo: 'pontual', modelo_preco: 'fixo', ativo: true, entregaveis: [], pacote_itens: [] })}><Plus size={15} strokeWidth={1.75} aria-hidden /> Novo serviço</Btn>} />}
+          />
+        </>
       )}
 
       {edit && <FormServico edit={edit} setEdit={setEdit} equipe={equipe} servicos={servicos} onSalvar={salvar} erro={erro} opcoes={opcoes} onGerenciar={setGerenciar} />}
@@ -146,7 +204,28 @@ export default function ServicosPage() {
         <ConfigOpcoesModal companyId={companyId} lista={gerenciar} servicos={servicos}
           onClose={() => setGerenciar(null)} onChange={() => void carregarOpcoes()} />
       )}
-    </Shell>
+      {etapasDe && companyId && (
+        <EtapasServicoModal companyId={companyId} servico={etapasDe} onClose={() => setEtapasDe(null)} />
+      )}
+      {excluindo && (
+        <Modal titulo="Excluir serviço" onClose={() => setExcluindo(null)}>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', marginBottom: 'var(--ps-space-2, 8px)' }}>
+            Excluir <strong>{excluindo.nome}</strong>?
+            {excluindo.usos > 0 ? ' Como está em uso, o serviço será desativado (fica no histórico), não apagado.' : ''}
+          </p>
+          {erroExcluir ? <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-vermelho)', marginBottom: 'var(--ps-space-2, 8px)' }}>{erroExcluir}</p> : null}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-3, 12px)' }}>
+            <button onClick={() => setExcluindo(null)} style={btnSec}>Cancelar</button>
+            <button
+              onClick={() => void confirmarExcluir()}
+              style={{ border: 'none', background: 'var(--ps-vermelho)', color: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-botao, 8px)', padding: 'var(--ps-space-2, 8px) var(--ps-space-4, 16px)', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}
+            >
+              {excluindo.usos > 0 ? 'Desativar' : 'Excluir'}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </PaginaPremium>
   )
 }
 
@@ -179,8 +258,8 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         {edit.tipo === 'recorrente' && <Campo label="Periodicidade" ajuda="pm.servico.periodicidade"><SelectConfig lista="periodicidade" opcoes={opcoes} value={edit.periodicidade ?? ''} onChange={v => setEdit({ ...edit, periodicidade: v || null })} onGerenciar={onGerenciar} /></Campo>}
         <Campo label="Horas estimadas" ajuda="pm.servico.horas"><CampoDecimal style={inp} step={0.5} value={edit.horas_estimadas} onChange={n => setEdit({ ...edit, horas_estimadas: n })} /></Campo>
         <Campo label="Prazo padrão (dias)" ajuda="pm.servico.prazo"><input type="number" style={inp} value={edit.prazo_dias_padrao ?? ''} onChange={e => setEdit({ ...edit, prazo_dias_padrao: e.target.value === '' ? null : Number(e.target.value) })} /></Campo>
-        <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}>
-          <label style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 4 }}>Antecedência da publicação (dias)<AjudaCampo chave="pm.servico.antecedencia" /></label>
+        <div data-ajuda="pm.servico.antecedencia" style={{ marginBottom: 10, flex: 1, minWidth: 130 }}>
+          <label style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 4 }}>Antecedência da publicação (dias)<AjudaCampo chave="pm.servico.antecedencia" /></label>
           <input type="number" min={0} max={60} style={inp} value={edit.antecedencia_dias ?? 2} onChange={e => setEdit({ ...edit, antecedencia_dias: e.target.value === '' ? 2 : Math.max(0, Math.min(60, Number(e.target.value))) })} data-testid="servico-antecedencia" />
         </div>
       </div>
@@ -197,7 +276,7 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {entregaveis.map((e, i) => (
-            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5, color: ESPRESSO }}>
+            <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO }}>
               <GripVertical size={13} style={{ color: TEXTM }} /> <span style={{ flex: 1 }}>{e}</span>
               <button onClick={() => rmEntreg(i)} style={{ border: 'none', background: 'transparent', color: RED, cursor: 'pointer' }}><X size={14} /></button>
             </div>
@@ -225,10 +304,10 @@ function FormServico({ edit, setEdit, equipe, servicos, onSalvar, erro, opcoes, 
         </Campo>
       )}
 
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5, color: ESPRESSO, cursor: 'pointer', marginTop: 4 }}>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', color: ESPRESSO, cursor: 'pointer', marginTop: 4 }}>
         <input type="checkbox" checked={edit.ativo ?? true} onChange={e => setEdit({ ...edit, ativo: e.target.checked })} /> Ativo (aparece na proposta)<AjudaCampo chave="pm.servico.ativo" />
       </label>
-      {erro && <div style={{ background: '#F4D6D6', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 12.5, marginTop: 10 }}>{erro}</div>}
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: RED, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 10 }}>{erro}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
         <button onClick={() => setEdit(null)} style={btnSec}>Cancelar</button>
         <Btn onClick={onSalvar}>Salvar</Btn>
@@ -243,13 +322,13 @@ function SelectConfig({ lista, opcoes, value, onChange, onGerenciar }: {
 }) {
   const lst = opcoes[lista] ?? []
   return (
-    <div style={{ display: 'flex', gap: 4 }}>
+    <div data-ajuda="pm.servico.area pm.servico.unidade pm.servico.periodicidade" style={{ display: 'flex', gap: 4 }}>
       <select style={{ ...inp, flex: 1 }} value={value} onChange={e => onChange(e.target.value)}>
         <option value="">—</option>
         {value && !lst.some(o => o.valor === value) && <option value={value}>{value}</option>}
         {lst.map(o => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
       </select>
-      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" style={{ ...btnSec, padding: '0 10px' }}>⚙️</button>
+      <button type="button" onClick={() => onGerenciar(lista)} title="Gerenciar opções" aria-label="Gerenciar opções" style={{ ...btnSec, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Settings size={14} strokeWidth={1.75} aria-hidden /></button>
     </div>
   )
 }
@@ -264,6 +343,8 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
   const [novo, setNovo] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  // RD-106: confirmação pelo kit (sem window.confirm cru do navegador)
+  const [confExcluir, setConfExcluir] = useState<Opcao | null>(null)
   const recarregar = useCallback(async () => {
     const { data } = await supabase.from('agency_config_opcao').select('id, valor, rotulo, ordem, ativo').eq('company_id', companyId).eq('lista', lista).order('ordem')
     setRows((data ?? []) as Opcao[])
@@ -289,27 +370,40 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
     if (error || !j?.ok) { setMsg(erroAmigavel(error, j?.erro ?? 'Não foi possível adicionar a opção. Tente de novo.')); return }
     setNovo(''); await recarregar(); onChange()
   }
-  async function excluir(o: Opcao) {
+  function pedirExcluir(o: Opcao) {
     const n = usoDe(o.valor)
     if (n > 0) { setMsg(`${n} serviço(s) usam "${o.rotulo}". Desative em vez de excluir.`); return }
-    if (!confirm(`Excluir "${o.rotulo}"?`)) return
+    setMsg(null); setConfExcluir(o)
+  }
+  async function confirmarExcluir() {
+    const o = confExcluir
+    if (!o) return
     setBusy(true)
     const { data, error } = await supabase.rpc('fn_agency_config_excluir', { p_id: o.id })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string; qtd?: number } | null
-    if (error || !j?.ok) { setMsg(j?.erro === 'opcao_em_uso' ? `${j.qtd} serviço(s) usam esta opção. Desative.` : erroAmigavel(error, 'Não foi possível excluir a opção. Tente de novo.')); return }
-    await recarregar(); onChange()
+    if (error || !j?.ok) { setConfExcluir(null); setMsg(j?.erro === 'opcao_em_uso' ? `${j.qtd} serviço(s) usam esta opção. Desative.` : erroAmigavel(error, 'Não foi possível excluir a opção. Tente de novo.')); return }
+    setConfExcluir(null); await recarregar(); onChange()
   }
   function patch(id: string, p: Partial<Opcao>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
   return (
     <Modal titulo={`Opções · ${LISTA_ROTULO[lista] ?? lista}`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
         Adicione, renomeie, ative ou exclua as opções desta lista.<AjudaCampo chave="pm.servico.opcoes" />
       </div>
-      {msg && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginBottom: 8 }}>{msg}</div>}
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
+      {confExcluir && (
+        <div style={{ border: `1px solid ${RED}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', borderRadius: 8, padding: '10px 12px', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>Excluir a opção <strong>{confExcluir.rotulo}</strong>?</span>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button onClick={() => setConfExcluir(null)} style={btnSec}>Cancelar</button>
+            <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnSec, borderColor: RED, color: 'var(--ps-superficie)', background: RED }}>Excluir</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
         {rows.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 11, color: TEXTM, fontWeight: 700 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Nome<AjudaCampo chave="pm.servico.opcao_nome" /></span>
             <span style={{ minWidth: 54, textAlign: 'right' }}>Uso</span>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>Status<AjudaCampo chave="pm.servico.opcao_ativa" /></span>
@@ -319,52 +413,153 @@ function ConfigOpcoesModal({ companyId, lista, servicos, onClose, onChange }: {
         {rows.map(o => {
           const n = usoDe(o.valor)
           return (
-            <div key={o.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center' }}>
+            <div key={o.id} data-ajuda="pm.servico.opcao_nome" style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center' }}>
               <input value={o.rotulo} onChange={e => patch(o.id, { rotulo: e.target.value })} onBlur={() => void salvar(o)} style={inp} />
-              <span style={{ fontSize: 11, color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
-              <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? '#166534' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-              <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, minWidth: 54, textAlign: 'right' }}>{n} uso{n === 1 ? '' : 's'}</span>
+              <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} style={{ ...btnSec, color: o.ativo ? 'var(--ps-verde)' : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
+              <button disabled={busy} onClick={() => pedirExcluir(o)} title={n > 0 ? `${n} em uso` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, opacity: n > 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
             </div>
           )
         })}
-        {rows.length === 0 && <div style={{ fontSize: 12.5, color: TEXTM }}>Sem opções — adicione a primeira.</div>}
+        {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem opções — adicione a primeira.</div>}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <input value={novo} onChange={e => setNovo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void adicionar() }} placeholder="Nova opção (ex.: carrossel)" style={{ ...inp, flex: 1 }} />
-        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: '#fff', borderColor: DOURADO }}>+ Add</button>
+        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: 'var(--ps-superficie)', borderColor: DOURADO }}>+ Add</button>
         <AjudaCampo chave="pm.servico.opcao_nova" />
       </div>
     </Modal>
   )
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+// ── Etapas-modelo do serviço (P5.1) ──────────────────────────────────────────
+// Cada serviço do catálogo tem seu modelo de etapas (briefing, criação, revisão,
+// aprovação do cliente, publicação). O job nascerá com estas etapas e, quando
+// "medir_tempo" está ligado, o tempo de calendário da etapa é registrado sozinho
+// (base do "tempo medido sem clique", CEO 25/11). Backend: fn_agency_servico_etapa_*.
+type Etapa = { id: string; servico_id: string; nome: string; descricao: string | null; ordem: number; medir_tempo: boolean }
+function EtapasServicoModal({ companyId, servico, onClose }: { companyId: string; servico: Servico; onClose: () => void }) {
+  const [rows, setRows] = useState<Etapa[]>([])
+  const [novo, setNovo] = useState('')
+  const [novoMedir, setNovoMedir] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [carregando, setCarregando] = useState(true)
+  // RD-106: confirmação pelo kit (sem window.confirm cru do navegador)
+  const [confExcluir, setConfExcluir] = useState<Etapa | null>(null)
+  const recarregar = useCallback(async () => {
+    setCarregando(true)
+    const { data, error } = await supabase.rpc('fn_agency_servico_etapa_listar', { p_company_id: companyId, p_servico_id: servico.id })
+    setCarregando(false)
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar as etapas. Tente de novo.')); return }
+    const j = data as { etapas?: Etapa[] } | null
+    // ordena pela sequência do template (ordem), nome como desempate — o job herda nesta ordem
+    setRows(((j?.etapas ?? []) as Etapa[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
+  }, [companyId, servico.id])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void recarregar() }, [recarregar])
+  async function salvar(e: Partial<Etapa>) {
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_agency_servico_etapa_salvar', { p_company_id: companyId, p_payload: { ...e, servico_id: servico.id } })
+    setBusy(false)
+    const j = data as { id?: string } | null
+    if (error || !j?.id) { setMsg(erroAmigavel(error, 'Não foi possível salvar a etapa. Tente de novo.')); return }
+    await recarregar()
+  }
+  async function adicionar() {
+    if (!novo.trim()) { setMsg('Informe o nome da etapa.'); return }
+    const maxOrdem = rows.reduce((m, r) => Math.max(m, r.ordem), 0)
+    await salvar({ nome: novo.trim(), ordem: maxOrdem + 1, medir_tempo: novoMedir })
+    setNovo(''); setNovoMedir(true)
+  }
+  function pedirExcluir(e: Etapa) { setMsg(null); setConfExcluir(e) }
+  async function confirmarExcluir() {
+    const e = confExcluir
+    if (!e) return
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_agency_servico_etapa_excluir', { p_company_id: companyId, p_id: e.id })
+    setBusy(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setConfExcluir(null); setMsg(erroAmigavel(error, 'Não foi possível excluir a etapa. Tente de novo.')); return }
+    setConfExcluir(null); await recarregar()
+  }
+  function patch(id: string, p: Partial<Etapa>) { setRows(arr => arr.map(r => r.id === id ? { ...r, ...p } : r)) }
+  // reordena a etapa na sequência do template; normaliza a ordem (1..n) corrigindo empates antigos (ordem=0)
+  async function mover(idx: number, dir: -1 | 1) {
+    const alvo = idx + dir
+    if (alvo < 0 || alvo >= rows.length) return
+    const arr = rows.slice()
+    const [it] = arr.splice(idx, 1)
+    arr.splice(alvo, 0, it)
+    setBusy(true); setMsg(null)
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].ordem !== i + 1) {
+        const { error } = await supabase.rpc('fn_agency_servico_etapa_salvar', { p_company_id: companyId, p_payload: { ...arr[i], ordem: i + 1, servico_id: servico.id } })
+        if (error) { setBusy(false); setMsg(erroAmigavel(error, 'Não foi possível reordenar as etapas. Tente de novo.')); return }
+      }
+    }
+    setBusy(false)
+    await recarregar()
+  }
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px clamp(14px,4vw,36px)' }}>
-      <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-          <span style={{ width: 42, height: 42, borderRadius: 12, background: '#F3E6C9', color: DOURADO, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><PackageOpen size={22} /></span>
-          <div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 23, fontWeight: 400, color: ESPRESSO, margin: 0 }}>Catálogo de Serviços</h1>
-            <div style={{ fontSize: 12, color: TEXTM }}>Recorrentes · pontuais · pacotes — irriga proposta, produção e comissão</div>
+    <Modal titulo={`Etapas · ${servico.nome}`} onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>
+        As etapas-modelo que todo job deste serviço herda (ex.: briefing, criação, aprovação do cliente). Marque quais têm o tempo medido sozinho.<AjudaCampo chave="pm.servico.etapas" />
+      </div>
+      {msg && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 10%, transparent)', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{msg}</div>}
+      {confExcluir && (
+        <div style={{ border: `1px solid ${RED}`, background: 'color-mix(in srgb, var(--ps-vermelho) 8%, transparent)', borderRadius: 8, padding: '10px 12px', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)' }}>Excluir a etapa <strong>{confExcluir.nome}</strong>?</span>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button onClick={() => setConfExcluir(null)} style={btnSec}>Cancelar</button>
+            <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnSec, borderColor: RED, color: 'var(--ps-superficie)', background: RED }}>Excluir</button>
           </div>
         </div>
-        {children}
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+        {rows.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontWeight: 700 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>Etapa<AjudaCampo chave="pm.servico.etapa_nome" /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>Medir tempo<AjudaCampo chave="pm.servico.etapa_medir" /></span>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>Excluir<AjudaCampo chave="pm.servico.etapa_excluir" /></span>
+          </div>
+        )}
+        {rows.map((e, i) => (
+          <div key={e.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <span style={{ display: 'inline-flex', flexDirection: 'column', marginRight: 2 }}>
+                <button type="button" disabled={busy || i === 0} onClick={() => void mover(i, -1)} title="Subir etapa" aria-label="Subir etapa" style={btnOrd(busy || i === 0)}><ChevronUp size={12} strokeWidth={2} aria-hidden /></button>
+                <button type="button" disabled={busy || i === rows.length - 1} onClick={() => void mover(i, 1)} title="Descer etapa" aria-label="Descer etapa" style={btnOrd(busy || i === rows.length - 1)}><ChevronDown size={12} strokeWidth={2} aria-hidden /></button>
+              </span>
+              <input value={e.nome} onChange={ev => patch(e.id, { nome: ev.target.value })} onBlur={() => { if (e.nome.trim()) void salvar(e) }} style={inp} /><AjudaCampo chave="pm.servico.etapa_nome" />
+            </span>
+            <button disabled={busy} onClick={() => void salvar({ ...e, medir_tempo: !e.medir_tempo })} style={{ ...btnSec, color: e.medir_tempo ? 'var(--ps-verde)' : TEXTM }}>{e.medir_tempo ? 'Sim' : 'Não'}</button>
+            <button disabled={busy} onClick={() => pedirExcluir(e)} title="Excluir" aria-label="Excluir" style={{ ...btnSec, borderColor: RED, color: RED, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2} aria-hidden /></button>
+          </div>
+        ))}
+        {!carregando && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Sem etapas — adicione a primeira (ex.: Briefing).</div>}
+        {carregando && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Carregando…</div>}
       </div>
-    </div>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input value={novo} onChange={e => setNovo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void adicionar() }} placeholder="Nova etapa (ex.: Criação)" style={{ ...inp, flex: 1, minWidth: 160 }} />
+        <AjudaCampo chave="pm.servico.etapa_nova" />
+        <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, cursor: 'pointer' }}>
+          <input type="checkbox" checked={novoMedir} onChange={e => setNovoMedir(e.target.checked)} /> Medir tempo<AjudaCampo chave="pm.servico.etapa_medir" />
+        </label>
+        <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnSec, background: DOURADO, color: 'var(--ps-superficie)', borderColor: DOURADO }}>+ Add</button>
+      </div>
+    </Modal>
   )
 }
-function Vazio({ t, l }: { t: string; l: string }) { return <div style={{ background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 14, padding: '34px 20px', textAlign: 'center' }}><div style={{ fontSize: 15, fontWeight: 600, color: ESPRESSO }}>{t}</div><div style={{ fontSize: 13, color: TEXTM, marginTop: 5, maxWidth: 460, marginInline: 'auto' }}>{l}</div></div> }
-function Load() { return <div style={{ color: TEXTM, padding: 30, textAlign: 'center', fontSize: 13 }}>Carregando…</div> }
-function Campo({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}><label style={{ display: 'flex', alignItems: 'center', fontSize: 12, color: TEXTM, marginBottom: 4 }}>{label}{ajuda ? <AjudaCampo chave={ajuda} /> : null}</label>{children}</div> }
-function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
-function IconBtn({ children, onClick, title, danger }: { children: React.ReactNode; onClick?: () => void; title?: string; danger?: boolean }) { return <button title={title} onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: `1px solid ${BORDA}`, background: '#fff', color: danger ? RED : ESPRESSO, borderRadius: 8, cursor: 'pointer' }}>{children}</button> }
+
+function Campo({ label, ajuda, children }: { label: string; ajuda?: string; children: React.ReactNode }) { return <div style={{ marginBottom: 10, flex: 1, minWidth: 130 }}><label style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 4 }}>{label}{ajuda ? <AjudaCampo chave={ajuda} /> : null}</label>{children}</div> }
+function Btn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) { return <button onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: DOURADO, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}>{children}</button> }
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 50, overflowY: 'auto' }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, width: '100%', maxWidth: 560 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 40%, transparent)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', zIndex: 50, overflowY: 'auto' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, padding: 20, width: '100%', maxWidth: 560 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: ESPRESSO }}>{titulo}</h3>
+          <h3 style={{ margin: 0, fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, color: ESPRESSO }}>{titulo}</h3>
           <button onClick={onClose} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: TEXTM }}><X size={18} /></button>
         </div>
         {children}
@@ -372,7 +567,6 @@ function Modal({ titulo, children, onClose }: { titulo: string; children: React.
     </div>
   )
 }
-const card: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center', background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }
-const pill: CSSProperties = { fontSize: 11, fontWeight: 800, color: DOURADO, background: '#F3E6C9', borderRadius: 6, padding: '2px 7px' }
-const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13.5, color: '#1a1a1a', background: '#fff', boxSizing: 'border-box' }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const inp: CSSProperties = { width: '100%', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto)', background: 'var(--ps-superficie)', boxSizing: 'border-box' }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 8, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, cursor: 'pointer' }
+const btnOrd = (off: boolean): CSSProperties => ({ border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: TEXTM, borderRadius: 4, padding: '0 3px', lineHeight: 1, cursor: off ? 'default' : 'pointer', opacity: off ? 0.4 : 1, display: 'inline-flex', alignItems: 'center' })

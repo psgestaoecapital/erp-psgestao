@@ -8,7 +8,9 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { RefreshCw, Target, BarChart3, Clock } from 'lucide-react'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)', GREEN = '#166534', RED = '#A32D2D', AMBER = '#B45309'
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado. GREEN/RED/AMBER = semáforo.
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)', GREEN = 'var(--ps-verde)', RED = 'var(--ps-vermelho)', AMBER = 'var(--ps-amarelo)'
+const WHITE = 'var(--ps-superficie)'
 const brl = (n: number | null) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const nf = (n: number | null, d = 0) => n == null ? '—' : n.toLocaleString('pt-BR', { maximumFractionDigits: d })
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -122,7 +124,7 @@ function Inner({ ambito, titulo, subtitulo, icone, tiers = [], podeSync }: { amb
 
       {/* Linha 2 · granularidade + (só em Personalizado) datas compactas / senão rótulo do range + Atualizar */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        <div style={{ display: 'inline-flex', gap: 3, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3 }}>
+        <div style={{ display: 'inline-flex', gap: 3, background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3 }}>
           {GRANS.map(g => <button key={g.v} onClick={() => { setGran(g.v); setPreset('custom') }} style={pill(gran === g.v)}>{g.l}</button>)}
         </div>
         <span style={{ flex: 1 }} />
@@ -136,11 +138,11 @@ function Inner({ ambito, titulo, subtitulo, icone, tiers = [], podeSync }: { amb
         ) : (
           <span style={{ fontSize: 12, fontWeight: 600, color: ESP, whiteSpace: 'nowrap' }}>{rangeLabel(de, ate)}</span>
         )}
-        {podeSync && <button onClick={() => void sincronizar()} disabled={sinc} title="Reprocessar o canônico a partir do conector" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 11px', fontSize: 12, fontWeight: 600, color: ESP, cursor: 'pointer' }}><RefreshCw size={13} style={sinc ? { animation: 'spin 1s linear infinite' } : undefined} /> Atualizar</button>}
+        {podeSync && <button onClick={() => void sincronizar()} disabled={sinc} title="Reprocessar o canônico a partir do conector" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: '6px 11px', fontSize: 12, fontWeight: 600, color: ESP, cursor: 'pointer' }}><RefreshCw size={13} style={sinc ? { animation: 'spin 1s linear infinite' } : undefined} /> Atualizar</button>}
       </div>
 
       {/* abas Painel/Metas — segmentadas, compactas */}
-      <div style={{ display: 'inline-flex', gap: 3, background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3, marginBottom: 12 }}>
+      <div style={{ display: 'inline-flex', gap: 3, background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 999, padding: 3, marginBottom: 12 }}>
         <button onClick={() => setTab('painel')} style={seg(tab === 'painel')}><BarChart3 size={13} /> Painel</button>
         <button onClick={() => setTab('metas')} style={seg(tab === 'metas')}><Target size={13} /> Metas</button>
       </div>
@@ -152,7 +154,7 @@ function Inner({ ambito, titulo, subtitulo, icone, tiers = [], podeSync }: { amb
           {/* KPIs — grade que preenche a largura (FIX ponto 2) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
             {(d?.kpis ?? []).map(k => (
-              <button key={k.codigo} onClick={() => setIndicador(k.codigo)} style={{ all: 'unset', cursor: 'pointer', background: '#fff', border: `0.5px solid ${d?.indicador_serie === k.codigo ? GOLD : LINE}`, borderRadius: 12, padding: '13px 15px' }}>
+              <button key={k.codigo} onClick={() => setIndicador(k.codigo)} style={{ all: 'unset', cursor: 'pointer', background: 'var(--ps-superficie)', border: `0.5px solid ${d?.indicador_serie === k.codigo ? GOLD : LINE}`, borderRadius: 12, padding: '13px 15px' }}>
                 <div style={{ fontSize: 19, fontWeight: 700, color: ESP, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{fmt(k.valor, k.unidade)}</div>
                 <div style={{ fontSize: 11.5, color: MUT, marginTop: 3 }}>{k.nome}</div>
               </button>
@@ -202,8 +204,8 @@ function Inner({ ambito, titulo, subtitulo, icone, tiers = [], podeSync }: { amb
           {tiers.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 8, marginTop: 10 }}>
               {tiers.map((t, i) => (
-                <div key={i} style={{ background: '#FBF3DE', border: `0.5px dashed ${GOLD}`, borderRadius: 12, padding: 13 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: '#8A6A1E', textTransform: 'uppercase', letterSpacing: 0.4 }}><Clock size={12} /> aguardando dados</div>
+                <div key={i} style={{ background: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', border: `0.5px dashed ${GOLD}`, borderRadius: 12, padding: 13 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 800, color: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', textTransform: 'uppercase', letterSpacing: 0.4 }}><Clock size={12} /> aguardando dados</div>
                   <div style={{ fontSize: 13, fontWeight: 600, color: ESP, marginTop: 5 }}>{t.titulo}</div>
                   <div style={{ fontSize: 11.5, color: MUT, marginTop: 2 }}>{t.motivo}</div>
                 </div>
@@ -255,7 +257,7 @@ function MetasTab({ companyId, ambito }: { companyId: string; ambito: string }) 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ width: 11, height: 11, borderRadius: 999, background: semCor[m.semaforo] ?? MUT }} title={m.semaforo} />
                   <input value={edit[m.codigo] ?? (m.meta != null ? String(m.meta) : '')} onChange={e => setEdit(s => ({ ...s, [m.codigo]: e.target.value }))} placeholder="meta" inputMode="decimal" style={{ width: 90, border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '6px 8px', fontSize: 13, color: ESP, textAlign: 'right' }} />
-                  <button onClick={() => void salvar(m.codigo)} style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Salvar</button>
+                  <button onClick={() => void salvar(m.codigo)} style={{ background: GOLD, color: 'var(--ps-superficie)', border: 'none', borderRadius: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Salvar</button>
                 </div>
               </div>
             </Card>
@@ -272,7 +274,7 @@ function Shell({ children, area, router, titulo, subtitulo, icone }: { children:
       <div style={{ maxWidth: 1240, margin: '0 auto' }}>
         <button onClick={() => router.push(`/dashboard/inteligencia?area=${area}`)} style={{ background: 'transparent', border: 'none', color: MUT, fontSize: 12, cursor: 'pointer', padding: 0, marginBottom: 12 }}>← Análise de dados</button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 12, background: '#F3E6C9', color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{icone}</span>
+          <span style={{ width: 40, height: 40, borderRadius: 12, background: 'color-mix(in srgb, var(--ps-destaque) 18%, var(--ps-superficie))', color: GOLD, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{icone}</span>
           <div>
             <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 22, fontWeight: 400, color: ESP, margin: 0 }}>{titulo}</h1>
             <div style={{ fontSize: 11.5, color: MUT }}>{subtitulo}</div>
@@ -283,10 +285,10 @@ function Shell({ children, area, router, titulo, subtitulo, icone }: { children:
     </div>
   )
 }
-function Card({ children }: { children: React.ReactNode }) { return <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 10 }}>{children}</div> }
-function Vazio({ t, l }: { t: string; l: string }) { return <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 14, padding: '30px 20px', textAlign: 'center' }}><div style={{ fontSize: 15, fontWeight: 600, color: ESP }}>{t}</div><div style={{ fontSize: 13, color: MUT, marginTop: 4 }}>{l}</div></div> }
-const pill = (on: boolean): React.CSSProperties => ({ fontSize: 11.5, fontWeight: 700, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? '#fff' : MUT })
-const chip = (on: boolean): React.CSSProperties => ({ fontSize: 11.5, fontWeight: 600, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', border: `0.5px solid ${on ? GOLD : LINE}`, background: on ? GOLD : '#fff', color: on ? '#fff' : ESP })
-const seg = (on: boolean): React.CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, padding: '6px 14px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? '#fff' : MUT })
-const inpData: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 10px', fontSize: 13, color: ESP, background: '#fff' }
-const inpDataSm: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '5px 8px', fontSize: 12.5, color: ESP, background: '#fff', width: 140, maxWidth: '40vw' }
+function Card({ children }: { children: React.ReactNode }) { return <div style={{ background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 10 }}>{children}</div> }
+function Vazio({ t, l }: { t: string; l: string }) { return <div style={{ background: 'var(--ps-superficie)', border: `1px dashed ${LINE}`, borderRadius: 14, padding: '30px 20px', textAlign: 'center' }}><div style={{ fontSize: 15, fontWeight: 600, color: ESP }}>{t}</div><div style={{ fontSize: 13, color: MUT, marginTop: 4 }}>{l}</div></div> }
+const pill = (on: boolean): React.CSSProperties => ({ fontSize: 11.5, fontWeight: 700, padding: '5px 11px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? 'var(--ps-superficie)' : MUT })
+const chip = (on: boolean): React.CSSProperties => ({ fontSize: 11.5, fontWeight: 600, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', border: `0.5px solid ${on ? GOLD : LINE}`, background: on ? GOLD : 'var(--ps-superficie)', color: on ? 'var(--ps-superficie)' : ESP })
+const seg = (on: boolean): React.CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, padding: '6px 14px', borderRadius: 999, cursor: 'pointer', border: 'none', background: on ? GOLD : 'transparent', color: on ? 'var(--ps-superficie)' : MUT })
+const inpData: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 10px', fontSize: 13, color: ESP, background: 'var(--ps-superficie)' }
+const inpDataSm: React.CSSProperties = { border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '5px 8px', fontSize: 12.5, color: ESP, background: 'var(--ps-superficie)', width: 140, maxWidth: '40vw' }

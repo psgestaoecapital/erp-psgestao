@@ -35,6 +35,11 @@ export interface BomLinha {
   periodo_unidade?: string | null;
   qtd_por_periodo?: number | null;
   metodo_coeficiente?: string | null;
+  // #catalogo-calculo-salvo: o que foi digitado no card (para o modal reabrir preenchido) + texto livre + quem/quando
+  calculo_params?: Record<string, unknown> | null;
+  memoria_calculo?: string | null;
+  calculo_atualizado_em?: string | null;
+  calculo_atualizado_por_nome?: string | null;
 }
 
 interface Props {
@@ -43,10 +48,18 @@ interface Props {
   bom: BomLinha[];
   onChange: () => void | Promise<void>;
   // Para a calculadora de coeficiente (consumo por unidade): dados do serviço + config da empresa.
-  produtividade?: number | null; // produtividade_unidade_dia
+  produtividade?: number | null; // produtividade_unidade_dia (legado, equipe/dia)
   equipePadrao?: string | null;
   unidadeServico?: string | null; // unidade da produtividade (ex.: m²)
   diasUteisMes?: number | null; // config da empresa (padrão 22)
+  // Mão de obra por pessoa (CEO 26/11): parâmetros do serviço p/ a conversão automática.
+  produtividadePessoa?: number | null;
+  produtividadeBase?: "hora" | "dia" | null;
+  equipePessoas?: number | null;
+  jornadaHorasDia?: number | null;
+  // CEO 26/11: ao confirmar o card de produtividade, a página grava esses valores no serviço
+  // (projetos_servicos) para pré-preencher na próxima vez (fonte única).
+  onProdutividadeServico?: (v: { produtividade_pessoa: number | null; produtividade_base: "hora" | "dia"; equipe_pessoas: number | null; jornada_horas_dia: number | null }) => void | Promise<void>;
 }
 
 const METODO_LABEL: Record<string, string> = {
@@ -99,7 +112,7 @@ function parseNumero(s: string): number | null {
   return parseNumBR(s);
 }
 
-export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, equipePadrao, unidadeServico, diasUteisMes }: Props) {
+export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, equipePadrao, unidadeServico, diasUteisMes, produtividadePessoa, produtividadeBase, equipePessoas, jornadaHorasDia, onProdutividadeServico }: Props) {
   const [seletorOpen, setSeletorOpen] = useState(false);
   const [salvandoLinha, setSalvandoLinha] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -114,12 +127,21 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
     setErro(null);
     try {
       const supabase = supabaseBrowser();
-      const { error } = await supabase
-        .from("projetos_servicos_bom")
-        .update({ quantidade: r.quantidade, observacao: r.observacao, metodo_coeficiente: null })
-        .eq("id", linha.id);
+      // #catalogo-calculo-salvo: grava POR LINHA via RPC única (inputs + memória + observação), com erro nunca silencioso.
+      const { error } = await supabase.rpc("fn_bom_item_calculo_salvar", {
+        p_bom_id: linha.id, p_quantidade: r.quantidade, p_params: r.calculo_params, p_memoria: r.memoria || null,
+      });
       if (error) throw error;
       await supabase.rpc("fn_projetos_atualizar_cache_bom", { p_servico_id: servicoId });
+      // espelho legado no serviço (fonte única antiga) — agora com checagem de erro (não mais silencioso).
+      if (onProdutividadeServico) {
+        await onProdutividadeServico({
+          produtividade_pessoa: r.produtividade_pessoa,
+          produtividade_base: r.produtividade_base,
+          equipe_pessoas: r.equipe_pessoas,
+          jornada_horas_dia: r.jornada_horas_dia,
+        });
+      }
       await onChange();
     } catch (e: any) {
       setErro(erroAmigavel(e, "Falha ao aplicar a produtividade"));
@@ -134,17 +156,10 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
     setErro(null);
     try {
       const supabase = supabaseBrowser();
-      const { error } = await supabase
-        .from("projetos_servicos_bom")
-        .update({
-          quantidade: r.quantidade,
-          metodo_coeficiente: r.metodo_coeficiente,
-          periodo_valor: r.periodo_valor,
-          periodo_unidade: r.periodo_unidade,
-          qtd_por_periodo: r.qtd_por_periodo,
-          observacao: r.observacao || null,
-        })
-        .eq("id", linha.id);
+      // #catalogo-calculo-salvo: grava POR LINHA via RPC única (inputs + memória), metodo/periodo mantidos nos params.
+      const { error } = await supabase.rpc("fn_bom_item_calculo_salvar", {
+        p_bom_id: linha.id, p_quantidade: r.quantidade, p_params: r.calculo_params, p_memoria: r.memoria || null,
+      });
       if (error) throw error;
       await supabase.rpc("fn_projetos_atualizar_cache_bom", { p_servico_id: servicoId });
       await onChange();
@@ -236,6 +251,19 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
       } else {
         payload.insumo_id = item.item_id; // legado m16_insumos (itens antigos)
       }
+      // Guarda bom_uma_referencia (chamado #11035 · RD-98): o CHECK exige UMA referência não vazia.
+      // Item sem id válido (manual sem nome, MO/insumo com id vazio) geraria 23514 cru ("algum valor
+      // está fora do permitido"). Barramos antes com mensagem clara em vez do erro de banco.
+      const ehRef = (v: unknown) => typeof v === "string" && v.trim() !== "";
+      const nRefs =
+        (ehRef(payload.item_nome_manual) ? 1 : 0) +
+        (ehRef(payload.mao_obra_id) ? 1 : 0) +
+        (ehRef(payload.produto_id) ? 1 : 0) +
+        (ehRef(payload.insumo_id) ? 1 : 0);
+      if (nRefs !== 1) {
+        setErro("Não consegui identificar o item selecionado. Escolha o item novamente.");
+        return;
+      }
       const { error } = await supabase.from("projetos_servicos_bom").insert(payload);
       if (error) throw error;
       await supabase.rpc("fn_projetos_atualizar_cache_bom", { p_servico_id: servicoId });
@@ -253,11 +281,15 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
     setErro(null);
     try {
       const supabase = supabaseBrowser();
-      const { error } = await supabase
-        .from("projetos_servicos_bom")
-        .delete()
-        .eq("id", linha.id);
+      // RD-98 p4 (exclusão rastreável): nunca DELETE físico direto. A RPC guarda por empresa, grava
+      // o snapshot em projetos_servicos_bom_excluido + audit_log_global (quem/quando/motivo) e só então
+      // remove a linha viva — o trigger recalcula o custo do serviço.
+      const { data, error } = await supabase.rpc("fn_projetos_bom_excluir", {
+        p_bom_id: linha.id,
+        p_motivo: null,
+      });
       if (error) throw error;
+      if (data && data.ok === false) throw new Error(data.erro || "Não foi possível remover o item.");
       await supabase.rpc("fn_projetos_atualizar_cache_bom", { p_servico_id: servicoId });
       await onChange();
     } catch (e: any) {
@@ -402,7 +434,7 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
                   </td>
                 </tr>
               );
-              const temObs = (linha.observacao && linha.observacao.trim() !== "") || linha.metodo_coeficiente;
+              const temObs = (linha.observacao && linha.observacao.trim() !== "") || linha.metodo_coeficiente || linha.memoria_calculo || linha.calculo_atualizado_em;
               return [linhaPrincipal(), temObs ? (
                 <tr key={linha.id + "-obs"} className="bg-[#3D2314]/[0.015]">
                   <td></td>
@@ -413,6 +445,13 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
                       </span>
                     )}
                     {linha.observacao && <span className="italic">{linha.observacao}</span>}
+                    {/* #catalogo-calculo-salvo: memória digitada + quem/quando atualizou */}
+                    {linha.memoria_calculo && <span className="mt-1 block not-italic text-[#3D2314]/75"><b>Memória:</b> {linha.memoria_calculo}</span>}
+                    {linha.calculo_atualizado_em && (
+                      <span className="mt-0.5 block text-[10px] text-[#3D2314]/45">
+                        atualizado{linha.calculo_atualizado_por_nome ? ` por ${linha.calculo_atualizado_por_nome}` : ""} em {new Date(linha.calculo_atualizado_em).toLocaleDateString("pt-BR")}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ) : null];
@@ -464,7 +503,9 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
             periodo_unidade: (calcLinha.periodo_unidade as CoefResultado["periodo_unidade"]) ?? null,
             qtd_por_periodo: calcLinha.qtd_por_periodo ?? null,
             observacao: calcLinha.observacao ?? undefined,
+            calculo_params: (calcLinha.calculo_params as Record<string, unknown> | null) ?? undefined,
           }}
+          memoriaInicial={calcLinha.memoria_calculo ?? ""}
           onConfirm={(r) => salvarCalc(calcLinha, r)}
         />
       )}
@@ -475,7 +516,12 @@ export function BomEditor({ servicoId, companyId, bom, onChange, produtividade, 
           onClose={() => setProdLinha(null)}
           itemNome={prodLinha.item_nome || "mão de obra"}
           unidadeServico={unidadeServico ?? null}
-          produtividade={produtividade ?? null}
+          produtividadePessoa={produtividadePessoa ?? null}
+          produtividadeBase={produtividadeBase ?? null}
+          equipePessoas={equipePessoas ?? null}
+          jornada={jornadaHorasDia ?? 8}
+          calculoParams={(prodLinha.calculo_params as Record<string, unknown> | null) ?? undefined}
+          memoriaInicial={prodLinha.memoria_calculo ?? ""}
           onConfirm={(r) => salvarProd(prodLinha, r)}
         />
       )}

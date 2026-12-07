@@ -12,19 +12,21 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 
 const ROTA = '/dashboard/industrial/rh/mao-de-obra'
-const ESP = '#3D2314', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+// RD-106: cores do design system (tokens --ps-* do banco ui_padrao_tela); fallback só para degradar sem o token.
+const ESP = 'var(--ps-estrutura,#3D2314)', GOLD = 'var(--ps-destaque,#C8941A)', LINE = 'var(--ps-borda,#E7DECF)', MUT = 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)'
+const GREEN = 'var(--ps-verde,#166534)', GREENBG = 'color-mix(in srgb, var(--ps-verde,#166534) 8%, var(--ps-superficie,#fff))', RED = 'var(--ps-vermelho,#B42318)', REDBG = 'color-mix(in srgb, var(--ps-vermelho,#B42318) 8%, var(--ps-superficie,#fff))'
 
 type Posto = { id: string; numero: string | null; atividade: string; setor_id: string | null }
 type Setor = { id: string; nome: string }
 type Pessoa = { id: string; nome: string; cpf: string | null; setor: string | null }
 type Aloc = { id: string; cpf: string | null; funcionario_id: string | null; vigencia_inicio: string; vigencia_fim: string | null }
 
-const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
-const btnDel: React.CSSProperties = { ...btnOut, color: RED, borderColor: 'rgba(180,35,24,0.35)' }
+const SUP = 'var(--ps-superficie,#fff)'
+const inp: React.CSSProperties = { padding: '9px 11px', fontSize: 14, border: `1px solid ${LINE}`, borderRadius: 8, background: SUP, color: ESP, width: '100%', boxSizing: 'border-box' }
+const card: React.CSSProperties = { background: SUP, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: SUP, fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: SUP, color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const btnDel: React.CSSProperties = { ...btnOut, color: RED, borderColor: 'color-mix(in srgb, var(--ps-vermelho,#B42318) 35%, transparent)' }
 
 const soDigitos = (s: string | null | undefined) => (s ?? '').replace(/[^0-9]/g, '')
 const cpfMask = (s: string | null) => {
@@ -276,7 +278,7 @@ export default function PessoasPanel({ empresa }: { empresa: string | null }) {
                         {new Date(a.vigencia_inicio + 'T00:00:00').toLocaleDateString('pt-BR')} até {a.vigencia_fim ? new Date(a.vigencia_fim + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}
                       </div>
                     </div>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: MUT, background: '#00000008', border: `1px solid ${LINE}`, borderRadius: 999, padding: '2px 9px' }}>Encerrada</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: MUT, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 3%, transparent)', border: `1px solid ${LINE}`, borderRadius: 999, padding: '2px 9px' }}>Encerrada</span>
                   </div>
                 ))}
               </>

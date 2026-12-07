@@ -1,0 +1,156 @@
+'use client'
+// Bloco da ficha da permuta para o que veio do contrato: Obrigações (agenda das duas partes), Alertas, Documentos lidos
+// e o botão "Subir aditivo/anexo". Lê por RPC com guarda (obrigações, documentos) e SELECT sob RLS (alertas).
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { T, campo, btnSecundario, selo, tom } from './tokens'
+import { ROTA } from './PainelContrato'
+import { AditivoLeitor } from './AditivoLeitor'
+import { listarObrigacoes, marcarObrigacao, resolverAlerta, type Obrigacao } from './api'
+
+type Alerta = { id: string; severidade: string; descricao: string; clausula_ref: string | null; resolvido: boolean }
+type Doc = { id: string; nome_arquivo: string; tipo_doc: string; status: string; criado_em: string; resumo: string | null; erro_msg: string | null }
+const SIT: Record<string, { l: string; cor: string }> = {
+  atrasada: { l: 'Atrasada', cor: T.vermelho }, vencendo: { l: 'Vence em breve', cor: T.amarelo }, em_dia: { l: 'Em dia', cor: T.suave },
+  cumprida: { l: 'Cumprida', cor: T.verde }, dispensada: { l: 'Dispensada', cor: T.suave },
+}
+const dataBR = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
+const aba = (ativa: boolean) => ({ ...btnSecundario, minHeight: 34, background: ativa ? tom(T.destaque, 18) : T.sup, borderColor: ativa ? T.destaque : T.borda })
+
+export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMudou: () => void }) {
+  const [companyId, setCompanyId] = useState<string | null>(null)
+  const [vista, setVista] = useState<'obrigacoes' | 'alertas' | 'documentos' | null>(null)
+  const [obr, setObr] = useState<Obrigacao[]>([])
+  const [alertas, setAlertas] = useState<Alerta[]>([])
+  const [docs, setDocs] = useState<Doc[]>([])
+  const [aditivo, setAditivo] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [nota, setNota] = useState<Record<string, string>>({})
+
+  const carregar = useCallback(async () => {
+    const { data: p } = await supabase.from('hub_permuta').select('company_id').eq('id', permutaId).maybeSingle()
+    const cid = (p as { company_id: string } | null)?.company_id ?? null
+    setCompanyId(cid)
+    if (!cid) return
+    const [o, a, d] = await Promise.all([
+      listarObrigacoes([cid], permutaId),
+      supabase.from('hub_permuta_alerta').select('id, severidade, descricao, clausula_ref, resolvido').eq('permuta_id', permutaId).is('deleted_at', null).order('resolvido').order('criado_em', { ascending: false }),
+      supabase.rpc('fn_permuta_documento_listar', { p_company_ids: [cid], p_permuta_id: permutaId }),
+    ])
+    setObr(o.itens); setAlertas((a.data as Alerta[]) ?? []); setDocs(((d.data as { documentos?: Doc[] } | null)?.documentos) ?? [])
+  }, [permutaId])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  const pendentes = obr.filter((o) => o.situacao === 'atrasada' || o.situacao === 'vencendo').length
+  const abertos = alertas.filter((a) => !a.resolvido).length
+
+  async function marcar(o: Obrigacao, status: 'cumprida' | 'dispensada' | 'aberta') {
+    setErro(null)
+    const e = await marcarObrigacao(o.id, status, nota[o.id] || null)
+    if (e) { setErro(e); return }
+    await carregar(); onMudou()
+  }
+  async function resolver(a: Alerta) {
+    setErro(null)
+    const e = await resolverAlerta(a.id, nota[a.id] || null)
+    if (e) { setErro(e); return }
+    await carregar()
+  }
+
+  return (
+    <div style={{ margin: `${T.s2} 0 ${T.s3}`, display: 'grid', gap: T.s2 }}>
+      <div style={{ display: 'flex', gap: T.s2, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" onClick={() => setVista(vista === 'obrigacoes' ? null : 'obrigacoes')} style={aba(vista === 'obrigacoes')}>
+          Obrigações{pendentes > 0 && <span style={selo(T.vermelho)}>{pendentes}</span>}<AjudaCampo chave="ge.permutas.obrigacoes.aba" rota={ROTA} />
+        </button>
+        <button type="button" onClick={() => setVista(vista === 'alertas' ? null : 'alertas')} style={aba(vista === 'alertas')}>
+          Alertas{abertos > 0 && <span style={selo(T.amarelo)}>{abertos}</span>}<AjudaCampo chave="ge.permutas.leitor.alertas" rota={ROTA} />
+        </button>
+        <button type="button" onClick={() => setVista(vista === 'documentos' ? null : 'documentos')} style={aba(vista === 'documentos')}>
+          Documentos ({docs.length})<AjudaCampo chave="ge.permutas.leitor.documentos" rota={ROTA} />
+        </button>
+        <span style={{ flex: 1 }} />
+        <button type="button" disabled={!companyId} onClick={() => setAditivo(true)} style={{ ...btnSecundario, minHeight: 34 }}>Subir aditivo/anexo<AjudaCampo chave="ge.permutas.leitor.aditivo_subir" rota={ROTA} /></button>
+      </div>
+      {erro && <div role="alert" style={{ fontSize: T.sm, color: T.texto, background: tom(T.vermelho, 12), padding: T.s2, borderRadius: T.raioCampo }}>{erro}</div>}
+
+      {vista === 'obrigacoes' && (
+        <div style={{ display: 'grid', gap: T.s2 }}>
+          {obr.length === 0 && <div style={{ fontSize: T.sm, color: T.suave }}>Sem obrigações cadastradas. Elas entram quando a permuta é criada pelo contrato.</div>}
+          {obr.map((o) => (
+            <div key={o.id} style={{ border: `1px solid ${T.borda}`, borderRadius: T.raioCampo, padding: T.s2, display: 'grid', gap: T.s1 }}>
+              <div style={{ display: 'flex', gap: T.s2, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={selo(SIT[o.situacao]?.cor ?? T.suave)}>{SIT[o.situacao]?.l ?? o.situacao}<AjudaCampo chave="ge.permutas.obrigacoes.situacao" rota={ROTA} /></span>
+                <span style={selo(T.estrutura)}>{o.lado === 'nossa' ? 'Nós' : 'Eles'}</span>
+                <span style={{ fontSize: T.sm, color: T.texto, flex: 1, minWidth: 160 }}>{o.descricao}</span>
+              </div>
+              <div style={{ fontSize: T.xs, color: T.suave }}>{[o.proxima && `próxima: ${dataBR(o.proxima)}`, o.data_limite && `até ${dataBR(o.data_limite)}`, o.clausula_ref && `cláusula ${o.clausula_ref}`, o.evidencia_obs].filter(Boolean).join(' · ')}</div>
+              {o.situacao !== 'cumprida' && o.situacao !== 'dispensada' && (
+                <div style={{ display: 'flex', gap: T.s2, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label style={{ flex: 1, minWidth: 160, display: 'flex', alignItems: 'center', gap: T.s1 }}>
+                    <input placeholder="Observação (obrigatória para dispensar)" value={nota[o.id] ?? ''} onChange={(e) => setNota((n) => ({ ...n, [o.id]: e.target.value }))} style={{ ...campo, minHeight: 34 }} />
+                    <AjudaCampo chave="ge.permutas.obrigacoes.marcar" rota={ROTA} />
+                  </label>
+                  <button type="button" onClick={() => marcar(o, 'cumprida')} style={{ ...btnSecundario, minHeight: 34 }}>Cumprida</button>
+                  <button type="button" onClick={() => marcar(o, 'dispensada')} style={{ ...btnSecundario, minHeight: 34 }}>Dispensar</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {vista === 'alertas' && (
+        <div style={{ display: 'grid', gap: T.s2 }}>
+          {alertas.length === 0 && <div style={{ fontSize: T.sm, color: T.suave }}>Nenhum alerta nesta permuta.</div>}
+          {alertas.map((a) => (
+            <div key={a.id} style={{ padding: T.s2, borderRadius: T.raioCampo, background: tom(a.resolvido ? T.suave : a.severidade === 'critico' ? T.vermelho : T.amarelo, 10), display: 'grid', gap: T.s1 }}>
+              <div style={{ fontSize: T.sm, color: T.texto }}>{a.resolvido && <span style={selo(T.verde)}>Resolvido</span>} {a.descricao}{a.clausula_ref && <span style={{ color: T.suave }}> · cláusula {a.clausula_ref}</span>}</div>
+              {!a.resolvido && (
+                <div style={{ display: 'flex', gap: T.s2, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label style={{ flex: 1, minWidth: 160, display: 'flex', alignItems: 'center', gap: T.s1 }}>
+                    <input placeholder="Como foi resolvido" value={nota[a.id] ?? ''} onChange={(e) => setNota((n) => ({ ...n, [a.id]: e.target.value }))} style={{ ...campo, minHeight: 34 }} />
+                    <AjudaCampo chave="ge.permutas.alertas.resolver" rota={ROTA} />
+                  </label>
+                  <button type="button" onClick={() => resolver(a)} style={{ ...btnSecundario, minHeight: 34 }}>Resolver</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {vista === 'documentos' && (
+        <div style={{ display: 'grid', gap: T.s2 }}>
+          {docs.length === 0 && <div style={{ fontSize: T.sm, color: T.suave }}>Nenhum documento lido nesta permuta.</div>}
+          {docs.map((d) => (
+            <div key={d.id} style={{ border: `1px solid ${T.borda}`, borderRadius: T.raioCampo, padding: T.s2 }}>
+              <div style={{ display: 'flex', gap: T.s2, alignItems: 'center', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: T.sm }}>{d.nome_arquivo}</strong><span style={selo(T.suave)}>{d.tipo_doc}</span>
+                <span style={selo(d.status === 'erro' ? T.vermelho : d.status === 'aplicado' ? T.verde : T.suave)}>{d.status}</span>
+                <span style={{ fontSize: T.xs, color: T.suave }}>{dataBR(d.criado_em)}</span>
+              </div>
+              {(d.resumo || d.erro_msg) && <div style={{ fontSize: T.xs, color: T.suave, marginTop: T.s1 }}>{d.erro_msg ?? d.resumo}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aditivo && <AditivoLeitor permutaId={permutaId} onFechar={() => setAditivo(false)} onAplicado={() => { void carregar(); onMudou() }} />}
+    </div>
+  )
+}
+
+/** selo da lista: atrasadas / vencendo em 7 dias (fn_permuta_obrigacoes) */
+export function SeloObrigacoes({ s }: { s?: { atrasadas: number; vencendo: number } }) {
+  if (!s || (!s.atrasadas && !s.vencendo)) return null
+  return (
+    <span style={{ display: 'inline-flex', gap: T.s1, alignItems: 'center', marginTop: T.s1 }}>
+      {s.atrasadas > 0 && <span style={selo(T.vermelho)}>{s.atrasadas} atrasada(s)</span>}
+      {s.vencendo > 0 && <span style={selo(T.amarelo)}>{s.vencendo} vence(m) em 7 dias</span>}
+      <AjudaCampo chave="ge.permutas.obrigacoes.selo" rota={ROTA} />
+    </span>
+  )
+}

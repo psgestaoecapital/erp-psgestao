@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { Check } from 'lucide-react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
 interface Inad {
@@ -40,16 +41,16 @@ export default function ColunaInadimplentes({ companyId }: { companyId: string }
   const top = data.top ?? []
 
   return (
-    <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 12, padding: '18px 20px' }}>
+    <div style={{ background: 'var(--ps-superficie, #FFFFFF)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 12%, transparent)', borderRadius: 12, padding: '18px 20px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 600 }}>
           Maiores inadimplentes<AjudaCampo chave="ge.hub.inadimplentes" rota="/dashboard/gestao-empresarial" />
         </span>
         {(data.qtd_total_clientes_atrasados ?? 0) > 0 && (
           <button
             type="button"
             onClick={() => router.push('/dashboard/financeiro/inadimplentes')}
-            style={{ background: 'transparent', border: 'none', color: '#C8941A', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
+            style={{ background: 'transparent', border: 'none', color: 'var(--ps-destaque, #C8941A)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}
           >
             Ver todos ({data.qtd_total_clientes_atrasados})
           </button>
@@ -57,8 +58,8 @@ export default function ColunaInadimplentes({ companyId }: { companyId: string }
       </div>
 
       {top.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '20px 0', color: 'rgba(61,35,20,0.5)' }}>
-          <div style={{ fontSize: 24, marginBottom: 8 }}>✓</div>
+        <div style={{ textAlign: 'center', padding: '20px 0', color: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 50%, transparent)' }}>
+          <div style={{ marginBottom: 8, display: 'flex', justifyContent: 'center' }}><Check size={24} strokeWidth={1.75} aria-hidden /></div>
           <div style={{ fontSize: 13 }}>Sem clientes em atraso</div>
         </div>
       ) : (
@@ -70,14 +71,14 @@ export default function ColunaInadimplentes({ companyId }: { companyId: string }
               onClick={() => router.push('/dashboard/financeiro/inadimplentes')}
               style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 6px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', font: 'inherit', borderRadius: 6 }}
             >
-              <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#F2E9D8', color: '#3D2314', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'color-mix(in srgb, var(--ps-destaque, #C8941A) 16%, var(--ps-superficie, #FFFFFF))', color: 'var(--ps-estrutura, #3D2314)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
                 {c.iniciais || '?'}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome || 'Cliente sem cadastro'}</div>
-                <div style={{ fontSize: 11, color: '#A32D2D' }}>Atrasado {c.dias_atraso} dias · {c.qtd_lancamentos} lanç.</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura, #3D2314)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nome || 'Cliente sem cadastro'}</div>
+                <div style={{ fontSize: 11, color: 'var(--ps-vermelho, #A32D2D)' }}>Atrasado {c.dias_atraso} dias · {c.qtd_lancamentos} lanç.</div>
               </div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>R$ {fmt(c.valor_total)}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-vermelho, #A32D2D)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>R$ {fmt(c.valor_total)}</div>
             </button>
           ))}
         </div>

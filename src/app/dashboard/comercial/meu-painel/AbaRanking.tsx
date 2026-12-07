@@ -19,8 +19,9 @@ type Indic = { faturamento: number; volume_kg: number; clientes: number; cliente
 type Notas = { faturamento: number; volume: number; crescimento_fat: number; crescimento_vol: number; clientes: number; cidades: number; preco: number; desconto: number; devolucao: number }
 // indicadores/notas opcionais de propósito: se a função do banco devolver um formato antigo/incompleto
 // (ex. migration do ranking pulada), a tela degrada para "—" em vez de quebrar inteira (RD-51: nunca tela quebrada).
-type Vend = { cod: string; nome: string; abaixo_minimo: boolean; indicadores?: Indic; notas?: Notas; bloco_crescimento: number | null; bloco_margem: number | null; nota_final: number | null }
-type Resp = { ok: boolean; erro?: string; base?: string; periodo?: { de: string; ate: string; de_ant: string; ate_ant: string }; pesos?: { crescimento: number; margem: number }; piso_kg?: number; vendedores?: Vend[]; podio?: { pos: number; cod: string; nome: string; nota_final: number }[] }
+type Vend = { cod?: string; nome?: string; abaixo_minimo?: boolean; indicadores?: Indic; notas?: Notas; bloco_crescimento?: number | null; bloco_margem?: number | null; nota_final: number | null; eu?: boolean; pos?: number; rotulo?: string; faixa?: string }
+type MinhaPos = { lugar: number; de: number; nota_final: number | null; abaixo_minimo: boolean }
+type Resp = { ok: boolean; erro?: string; escopo?: string; base?: string; periodo?: { de: string; ate: string; de_ant: string; ate_ant: string }; pesos?: { crescimento: number; margem: number }; piso_kg?: number; vendedores?: Vend[]; podio?: { pos: number; cod: string; nome: string; nota_final: number }[]; minha_posicao?: MinhaPos | null; fora_do_ranking?: string | null }
 // Seção "Participantes do ranking": quem o gestor marca/desmarca. Desmarcado sai do pódio e da tabela, mas segue no BI.
 type Part = { cod: string; nome: string; volume_kg: number; faturamento: number; incluido: boolean; motivo: string | null }
 type RespParts = { ok: boolean; erro?: string; participantes?: Part[] }
@@ -99,6 +100,9 @@ export function AbaRanking({ empresa }: { empresa: string | null }) {
   if (erro) return <Aviso t="Ranking" l={erro} />
   if (carregando && !resp) return <div style={{ color: C.m, fontSize: 13, padding: 12 }}>Montando o ranking…</div>
 
+  // Modo VENDEDOR: ele vê a própria posição e pontuação; os outros aparecem anônimos ("Vendedor A, B…").
+  if (resp?.ok && resp.escopo === 'vendedor') return <RankingVendedor resp={resp} modo={modo} setModo={setModo} />
+
   const vend = resp?.vendedores ?? []
   const podio = resp?.podio ?? []
   // ordem do pódio para o visual: 2º, 1º, 3º (degrau central mais alto)
@@ -175,7 +179,7 @@ export function AbaRanking({ empresa }: { empresa: string | null }) {
             </thead>
             <tbody>
               {vend.map((v, i) => (
-                <tr key={v.cod} style={{ borderTop: `0.5px solid ${C.bd}`, background: v.abaixo_minimo ? '#FBF7EC' : '#fff' }}>
+                <tr key={v.cod ?? i} style={{ borderTop: `0.5px solid ${C.bd}`, background: v.abaixo_minimo ? '#FBF7EC' : '#fff' }}>
                   <td style={{ ...tdL, color: C.m, fontWeight: 700 }}>{v.abaixo_minimo ? '—' : i + 1}</td>
                   <td style={tdL}>
                     <span style={{ fontWeight: 700, color: C.esp }}>{v.nome}</span>
@@ -242,4 +246,64 @@ function Aviso({ t, l }: { t: string; l: string }) {
     <div style={{ fontSize: 15, fontWeight: 700, color: C.esp }}>{t}</div>
     <div style={{ fontSize: 13, color: C.m, marginTop: 4 }}>{l}</div>
   </div>
+}
+
+function Kpi({ r, v }: { r: string; v: string }) {
+  return <div><div style={{ fontSize: 11, color: C.m }}>{r}</div><div style={{ fontSize: 16, fontWeight: 800, color: C.esp, fontVariantNumeric: 'tabular-nums' }}>{v}</div></div>
+}
+
+// Visão do VENDEDOR: a própria posição e pontuação; os colegas sem nome e sem valor ("Vendedor A, B…"), só posição e faixa.
+function RankingVendedor({ resp, modo, setModo }: { resp: Resp; modo: 'mes' | 'ano'; setModo: (m: 'mes' | 'ano') => void }) {
+  const lista = resp.vendedores ?? []
+  const eu = lista.find(v => v.eu)
+  const mp = resp.minha_posicao
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-ajuda="comercial.app.ranking.minha_posicao">
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'inline-flex', gap: 3, background: '#fff', border: `0.5px solid ${C.bd}`, borderRadius: 999, padding: 3 }}>
+          {(['mes', 'ano'] as const).map(k => <button key={k} type="button" onClick={() => setModo(k)} style={pill(modo === k)}>{k === 'mes' ? 'Ranking do mês' : 'Placar do ano'}</button>)}
+        </div>
+        <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: 600, color: C.esp }}>Sua posição<AjudaCampo chave="comercial.app.ranking.minha_posicao" rota={ROTA} /></span>
+      </div>
+      {resp.periodo && <div style={{ fontSize: 11.5, color: C.m, marginTop: -4 }}>{modo === 'mes' ? 'Mês fechado' : 'Ano'}: <strong style={{ color: C.esp }}>{rotuloPeriodo(modo, resp.periodo)}</strong> · sobre vendas de carne (sem despojo/subproduto)</div>}
+
+      <div style={{ background: '#FBF3DE', border: `1px solid ${C.gold}`, borderRadius: 14, padding: '18px 16px', textAlign: 'center' }}>
+        {mp ? <>
+          <div style={{ fontSize: 13, color: C.m }}>Sua posição no ranking da equipe</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: C.esp, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{mp.lugar}º <span style={{ fontSize: 16, color: C.m, fontWeight: 600 }}>de {mp.de}</span></div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: C.gold, marginTop: 2 }}>{nota(mp.nota_final)} <span style={{ fontSize: 12, color: C.m, fontWeight: 600 }}>nota final</span></div>
+          {mp.abaixo_minimo && <div style={{ fontSize: 11, color: '#8A6A1E', marginTop: 4 }}>Carteira abaixo do volume mínimo — fora do pódio, mas sua nota aparece.</div>}
+        </> : <>
+          <div style={{ fontSize: 15, fontWeight: 700, color: C.esp }}>Você não está no ranking neste período</div>
+          <div style={{ fontSize: 13, color: C.m, marginTop: 4 }}>{resp.fora_do_ranking ?? 'Sem vendas de carne no período para entrar no ranking.'}</div>
+        </>}
+      </div>
+
+      {eu?.indicadores && (
+        <div style={{ background: '#fff', border: `0.5px solid ${C.bd}`, borderRadius: 14, padding: '12px 14px' }}>
+          <strong style={{ fontSize: 13.5, color: C.esp }}>Sua pontuação</strong>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(110px,1fr))', gap: 10, marginTop: 8 }}>
+            <Kpi r="Faturamento" v={brl0(eu.indicadores.faturamento)} />
+            <Kpi r="Δ vs anterior" v={pct(eu.indicadores.crescimento_fat_pct)} />
+            <Kpi r="Nota final" v={nota(eu.nota_final)} />
+          </div>
+        </div>
+      )}
+
+      <div style={{ background: '#fff', border: `0.5px solid ${C.bd}`, borderRadius: 14, overflow: 'hidden' }}>
+        <div style={{ padding: '11px 14px', borderBottom: `0.5px solid ${C.bd}` }}>
+          <strong style={{ fontSize: 13.5, color: C.esp }}>Como você se compara</strong>
+          <span style={{ fontSize: 11, color: C.m }}> · os colegas aparecem sem nome, só posição e faixa</span>
+        </div>
+        {lista.length === 0 && <div style={{ padding: 16, textAlign: 'center', color: C.m, fontSize: 13 }}>Sem ranking de carne no período.</div>}
+        {lista.map((v, i) => (
+          <div key={v.pos ?? i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px', borderTop: `0.5px solid ${C.bg2}`, background: v.eu ? '#FBF3DE' : '#fff' }}>
+            <span style={{ fontWeight: 800, color: C.m, width: 28, fontVariantNumeric: 'tabular-nums' }}>{v.pos}º</span>
+            <span style={{ flex: 1, fontWeight: 700, color: v.eu ? C.esp : C.d, fontSize: 13 }}>{v.eu ? `Você${v.nome ? ` · ${v.nome}` : ''}` : (v.rotulo ?? 'Vendedor')}</span>
+            {v.eu ? <span style={{ fontWeight: 800, color: C.gold }}>{nota(v.nota_final)}</span> : <span style={{ fontSize: 11, fontWeight: 700, color: C.m, background: C.bg2, borderRadius: 999, padding: '2px 9px' }}>{v.faixa}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }

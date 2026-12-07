@@ -5,14 +5,12 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
-import { isFiscalError } from '@/lib/fiscal/errors'
+import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
 import { notaEspelhoDeNFeReq } from '@/lib/fiscal/espelhoNota'
-import { danfeDeNFeRequest } from '@/lib/fiscal/danfeDados'
-import { carregarEmitenteDanfe } from '@/lib/fiscal/danfeEmitente'
 import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { guardarXmlNota } from '@/lib/fiscal/guardarXmlNota'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
-import { carregarVendaVeiculo, carregarEntradaVeiculo, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
+import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, carregarConsignacaoEntrada, carregarDevolucaoVenda, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
 import { LIMITE_INF_CPL, excedeLimiteInfCpl, mensagemLimiteInfCpl, textoInformacoesComplementares } from '@/lib/fiscal/informacoesComplementares'
 
 export const dynamic = 'force-dynamic'
@@ -28,6 +26,12 @@ interface EmitirNFeBody {
   // #9787 marco 2 · ENTRADA do veículo (compra PF/PJ, troca) — SÓ prévia (não transmite). operacaoEntrada = a operação do perfil.
   entradaVeiculoId?: string
   operacaoEntrada?: OperacaoEntrada
+  // #9787 · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), gated por emite_nfe_autorizada.
+  consignacaoRetornoVeiculoId?: string
+  // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0). Destinatário = consignante.
+  consignacaoEntradaVeiculoId?: string
+  // Devolução de VENDA — ENTRADA (tpNF=0), refNFe da venda. Recebe o ID da veic_venda devolvida.
+  devolucaoVendaId?: string
   // chamado #20 Fase 3 · NF-e de peça a partir da OS: vincula a nota à OS e guarda a justificativa
   // de divergência de valor NO registro (recuperável depois — §8.1 detalhe #1 do CEO).
   osId?: string
@@ -108,6 +112,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       if (vendaVeic.nfeStatusAtual === 'autorizada' || vendaVeic.nfeStatusAtual === 'processando') {
         return NextResponse.json({ ok: false, mensagem: `Esta venda já tem NF-e ${vendaVeic.nfeStatusAtual} — não emita de novo.` }, { status: 409 })
       }
+      // #9787 (ajuste) · TODAS as operações do perfil (venda, consignacao_venda, etc.) emitem pelo fluxo normal —
+      // o gate emite_nfe_autorizada foi removido: a única revenda (Alliance) está em homologação; o controle de
+      // "vale fiscal ou não" é o ambiente_nfe (homologação × produção). A operação/CFOP sai pela origem do veículo.
       // Nota ligada ao título da venda (sem criar título novo): vai no registro como erp_receber_id.
       body.erpReceberId = vendaVeic.receberId ?? undefined
     }
@@ -119,10 +126,28 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       if (!body.operacaoEntrada) {
         return NextResponse.json({ ok: false, mensagem: 'operacaoEntrada obrigatória (compra_pf | compra_pj | troca_entrada)' }, { status: 400 })
       }
-      if (!body.apenasPrevia) {
-        return NextResponse.json({ ok: false, mensagem: 'Entrada do veículo: apenas PRÉVIA neste marco (sem transmitir). A emissão real depende de homologação supervisionada com o certificado da empresa.' }, { status: 400 })
-      }
       entradaVeic = await carregarEntradaVeiculo(body.companyId, body.entradaVeiculoId, body.operacaoEntrada)
+      // #9787 (ajuste) · entrada (tpNF=0) emite pelo fluxo normal: apenasPrevia=true → espelho; false → transmite.
+      // Gate emite_nfe_autorizada removido (Alliance em homologação; ambiente_nfe controla produção × homologação).
+    }
+
+    // #9787 (ajuste) · DEVOLUÇÃO ao consignante (consignacao_retorno) — SAÍDA (tpNF=1), emite pelo fluxo normal.
+    // Gate emite_nfe_autorizada removido (Alliance em homologação; ambiente_nfe controla produção × homologação).
+    let retornoVeic: Awaited<ReturnType<typeof carregarConsignacaoRetorno>> | undefined
+    if (body.consignacaoRetornoVeiculoId) {
+      retornoVeic = await carregarConsignacaoRetorno(body.companyId, body.consignacaoRetornoVeiculoId)
+    }
+
+    // FASE 2 · ENTRADA em consignação (consignacao_entrada) — ENTRADA (tpNF=0), destinatário = consignante.
+    let entradaConsigVeic: Awaited<ReturnType<typeof carregarConsignacaoEntrada>> | undefined
+    if (body.consignacaoEntradaVeiculoId) {
+      entradaConsigVeic = await carregarConsignacaoEntrada(body.companyId, body.consignacaoEntradaVeiculoId)
+    }
+
+    // Devolução de VENDA — ENTRADA (tpNF=0), destinatário = cliente da venda, refNFe da venda.
+    let devolucaoVendaVeic: Awaited<ReturnType<typeof carregarDevolucaoVenda>> | undefined
+    if (body.devolucaoVendaId) {
+      devolucaoVendaVeic = await carregarDevolucaoVenda(body.companyId, body.devolucaoVendaId)
     }
 
     const nfeReq = await buildNFeRequest({
@@ -131,6 +156,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       onVeiculoMontado: (m) => { veicMontado = m },
       entradaVeiculo: entradaVeic,
       onEntradaMontada: (m) => { entradaMontado = m },
+      consignacaoRetorno: retornoVeic,
+      consignacaoEntrada: entradaConsigVeic,
+      devolucaoVenda: devolucaoVendaVeic,
       erpReceberId: vendaVeic ? undefined : body.erpReceberId,
       pedidoId: body.pedidoId,
       osId: body.osId,
@@ -139,33 +167,29 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       consumidorFinal: body.consumidorFinal,
     })
 
-    // #9787 marco 2 · ENTRADA: devolve só o ESPELHO para conferência (sem validar como saída, sem Lei 12.741,
-    // sem transmitir, sem gravar). A estrutura (tpNF=0, PIS/COFINS da entrada, remetente/destinatário da nota
-    // própria de entrada) é validada na emissão REAL em homologação supervisionada — fora desta prévia.
-    if (entradaVeic) {
-      const d = nfeReq.destinatario
-      const end = d.endereco
-      const valorProdutosEntrada = nfeReq.itens.reduce((acc, i) => acc + i.valorTotal, 0)
+    // #9787 · ENTRADA em PRÉVIA: devolve só o ESPELHO para conferência (sem transmitir, sem gravar). Quando a
+    // operação está liberada (emite_nfe_autorizada) e apenasPrevia=false, NÃO retorna aqui — cai no caminho de
+    // validação + transmissão abaixo (o mesmo motor da venda), agora com tpNF=0 e PIS/COFINS do perfil.
+    if ((entradaVeic || devolucaoVendaVeic) && body.apenasPrevia) {
+      // Espelho da ENTRADA/DEVOLUÇÃO pelo MESMO montador da venda (notaEspelhoDeNFeReq): devolve `destinatario`
+      // (contraparte), consumidorFinal, ibsCbs por item, totais.ibsCbs e o `danfe` completo. Fix da DEVOLUÇÃO de venda
+      // (#7588): o card de conferência de /dashboard/revenda/vendas e o espelho em PDF (espelhoPdf) leem
+      // `nota.destinatario` — a versão anterior só trazia `remetente`, então o card derrubava a página (error boundary:
+      // "This page couldn't load") e a emissão real nunca era confirmada. A ficha do veículo (/revenda/veiculo, modal
+      // previaEnt) lê `nota.remetente`: mantido como ALIAS da contraparte para não regredir as entradas de compra/
+      // consignação. Nada é removido; o DANFE do espelho continua como ENTRADA (tpNF=0).
+      const espelho = await notaEspelhoDeNFeReq(nfeReq, body.companyId)
       const nota = {
+        ...espelho,
         tipoOperacao: 'entrada' as const,
-        operacao: entradaVeic.operacao,
-        naturezaOperacao: nfeReq.naturezaOperacao,
-        serie: nfeReq.serie,
-        finalidade: nfeReq.finalidade,
+        operacao: (entradaVeic ?? devolucaoVendaVeic)!.operacao,
         remetente: {
-          razaoSocial: d.razaoSocial,
-          documento: d.cnpj || d.cpf || null,
-          tipoDocumento: d.cnpj ? 'CNPJ' : (d.cpf ? 'CPF' : null),
-          endereco: end ? [end.logradouro, end.numero, end.bairro, end.cidade, end.uf, end.cep].filter(Boolean).join(', ') : null,
+          razaoSocial: espelho.destinatario.razaoSocial,
+          documento: espelho.destinatario.documento,
+          tipoDocumento: espelho.destinatario.tipoDocumento,
+          endereco: espelho.destinatario.endereco,
         },
-        itens: nfeReq.itens.map((it) => ({
-          descricao: it.descricao, ncm: it.ncm ?? null, cfop: it.cfop ?? null,
-          cst: it.icms?.cst ?? null, cBenef: it.icms?.cBenef ?? null, chassi: it.veiculo?.chassi ?? null,
-          icmsBase: it.icms?.base ?? null, icmsValor: it.icms?.valor ?? null, valorTotal: it.valorTotal,
-        })),
-        totais: { produtos: valorProdutosEntrada },
-        // #11234 · dados completos do DANFE (nota de ENTRADA: tpNF = 0)
-        danfe: { ...danfeDeNFeRequest(nfeReq, await carregarEmitenteDanfe(body.companyId)), tipoOperacao: 0 as const },
+        danfe: { ...espelho.danfe, tipoOperacao: 0 as const },
       }
       return NextResponse.json({
         ok: true,
@@ -195,6 +219,16 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       },
     }
     try {
+      // #9787 (ajuste) · ENTRADA/DEVOLUÇÃO: a contraparte (vendedor PF / fornecedor) tem de estar completa. Diz QUAL
+      // campo falta (nome, documento, endereço com município/UF), em vez da mensagem genérica do validador. A prévia
+      // não chega aqui (retorna antes); vale para a emissão real (apenasPrevia=false).
+      const contraparte = entradaVeic ?? retornoVeic ?? devolucaoVendaVeic
+      if (contraparte) {
+        const faltam = camposFaltandoRemetenteEntrada(contraparte.remetente)
+        if (faltam.length) {
+          throw new FiscalError('PAYLOAD_INVALIDO', mensagemRemetenteEntradaIncompleto(contraparte.operacao, contraparte.remetente.tipo, faltam))
+        }
+      }
       validateNFeRequest(nfeReq)
     } catch (e) {
       if (!body.apenasPrevia) await registrarFalhaEmissaoNFe(ctxEmissao, e)
@@ -310,11 +344,26 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       const nota = await notaEspelhoDeNFeReq(nfeReq, body.companyId)
       return NextResponse.json({
         ok: true,
-        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, nota },
+        // #11424 · avisoCreditoSN (soft-gate): a nota sai sem o crédito de ICMS do mês porque a competência não foi
+        // lançada — o operador vê antes de enviar. NÃO bloqueia a emissão (decisão alerta×bloqueio é do Eng. Chefe).
+        previa: { informacoesComplementares: nfeReq.observacoes ?? '', tamanho: tamanhoInfCpl, limite: LIMITE_INF_CPL, avisoIbpt, avisoCreditoSN: nfeReq.avisoCreditoSN ?? null, nota },
       })
     }
     if (excedeLimiteInfCpl(nfeReq.observacoes)) {
       return NextResponse.json({ ok: false, mensagem: mensagemLimiteInfCpl(tamanhoInfCpl) }, { status: 400 })
+    }
+
+    // #11424 (revisão) · opção (b): se a empresa pediu BLOQUEIO (credito_sn_bloqueia_sem_mes) e o crédito do MÊS não
+    // foi lançado, NÃO transmite — devolve o alerta como erro para o operador lançar o mês. Default (coluna false) =
+    // opção (a): emite com o último valor conhecido e o avisoCreditoSN é só informativo (surfado na resposta e na tela).
+    if (nfeReq.creditoMesFaltante) {
+      const { data: cfgBloq } = await supabaseAdmin
+        .from('erp_fiscal_provider_config')
+        .select('credito_sn_bloqueia_sem_mes')
+        .eq('company_id', body.companyId).eq('provider', 'focusnfe').eq('ativo', true).maybeSingle()
+      if ((cfgBloq as { credito_sn_bloqueia_sem_mes?: boolean } | null)?.credito_sn_bloqueia_sem_mes === true) {
+        return NextResponse.json({ ok: false, mensagem: nfeReq.avisoCreditoSN ?? 'Crédito de ICMS do Simples do mês não lançado — lance a competência antes de emitir.', avisoCreditoSN: nfeReq.avisoCreditoSN ?? null }, { status: 400 })
+      }
     }
 
     const svc = await createFiscalService(body.companyId, { ambienteOverride: body.ambiente, tipo: 'nfe' })
@@ -420,6 +469,78 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       await supabaseAdmin.from('veic_venda').update({ nfe_id: registroId }).eq('id', vendaVeic.vendaId).eq('company_id', body.companyId)
     }
 
+    // #nfe-entrada-veiculo · liga a nota de ENTRADA (compra PF/PJ/troca) e a DEVOLUÇÃO ao consignante ao VEÍCULO pelo
+    // vínculo genérico origem_tipo/origem_id (a venda liga por veic_venda.nfe_id acima) — para a ficha do veículo
+    // listar a nota com status/ambiente/CFOP/natureza/DANFE/XML. Update leve pós-registro; nunca derruba a emissão.
+    if (registroId && body.entradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_entrada', origem_id: body.entradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada não vinculada', registroId, oErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_retorno', origem_id: body.consignacaoRetornoVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da devolução não vinculada', registroId, oErr.message)
+    }
+    // FASE 2 · origem da ENTRADA em consignação (para a ficha do veículo listar a nota).
+    if (registroId && body.consignacaoEntradaVeiculoId) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_consignacao_entrada', origem_id: body.consignacaoEntradaVeiculoId })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da entrada em consignação não vinculada', registroId, oErr.message)
+    }
+    // Revenda · DEVOLUÇÃO DE VENDA · nota de ENTRADA (revenda recebe o veículo de volta). Liga a nota ao veículo
+    // (origem_tipo/origem_id) e grava o vínculo na própria venda (veic_venda.devolucao_nfe_id) — trava a reemissão.
+    // Best-effort pós-registro; nunca derruba a emissão.
+    if (registroId && body.devolucaoVendaId && devolucaoVendaVeic) {
+      const { error: oErr } = await supabaseAdmin.from('erp_nfe_emitidas')
+        .update({ origem_tipo: 'veic_devolucao', origem_id: devolucaoVendaVeic.veiculo.id })
+        .eq('id', registroId).eq('company_id', body.companyId)
+      if (oErr) console.error('[nfe/emitir] origem da devolução de venda não vinculada', registroId, oErr.message)
+      const { error: vErr } = await supabaseAdmin.from('veic_venda')
+        .update({ devolucao_nfe_id: registroId })
+        .eq('id', body.devolucaoVendaId).eq('company_id', body.companyId)
+      if (vErr) console.error('[nfe/emitir] devolucao_nfe_id da venda não gravado', registroId, vErr.message)
+    }
+
+    // Revenda · FASE 1 (fundação) · a nota passa a pertencer a uma NEGOCIAÇÃO (o "negócio"). Best-effort,
+    // pós-registro, espelhando o vínculo de origem acima — NÃO toca o payload/retorno da SEFAZ. Compra
+    // (entrada) → tipo 'compra'; venda → tipo 'venda'. A RPC reutiliza o negócio aberto do veículo
+    // (idempotente em reemissão). Os tipos troca/consignacao/devolucao entram na FASE 2.
+    if (registroId && body.vendaVeiculoId) {
+      // FASE 2b · venda de CONSIGNADO vincula ao MESMO negócio da consignação (lado saída), chaveado pelo ID do
+      // VEÍCULO (igual à entrada/retorno). Venda normal segue como negócio 'venda' à parte (id da venda, Fase 1).
+      const ehConsignada = vendaVeic?.operacaoNome === 'consignacao_venda'
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId,
+        p_tipo: ehConsignada ? 'consignacao_venda' : 'venda',
+        p_veiculo_id: ehConsignada ? vendaVeic?.veiculo.id : body.vendaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da venda não vinculada', registroId, nErr.message)
+    }
+    if (registroId && body.entradaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'compra', p_veiculo_id: body.entradaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da compra não vinculada', registroId, nErr.message)
+    }
+    // FASE 2 · consignação: entrada e retorno pertencem à MESMA negociação tipo 'consignacao' (a RPC decide o lado
+    // e reutiliza o negócio aberto do veículo). Best-effort — NÃO toca o payload/retorno da SEFAZ.
+    if (registroId && body.consignacaoEntradaVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'consignacao_entrada', p_veiculo_id: body.consignacaoEntradaVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da consignação (entrada) não vinculada', registroId, nErr.message)
+    }
+    if (registroId && body.consignacaoRetornoVeiculoId) {
+      const { error: nErr } = await supabaseAdmin.rpc('fn_revenda_negociacao_vincular_nota', {
+        p_company_id: body.companyId, p_nota_id: registroId, p_tipo: 'consignacao_retorno', p_veiculo_id: body.consignacaoRetornoVeiculoId,
+      })
+      if (nErr) console.error('[nfe/emitir] negociação da consignação (retorno) não vinculada', registroId, nErr.message)
+    }
+
     // chamado #20 Fase 3 · vincula a nota à OS e persiste a justificativa da divergência de valor
     // (§8.1) no registro — recuperável meses depois ("por que a NF saiu menor que a OS?").
     if (registroId && body.osId) {
@@ -443,6 +564,8 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       danfeUrl: resposta.danfeUrl,
       motivoRejeicao: resposta.motivoRejeicao,
       providerReference: resposta.providerReference,
+      // #11424 (revisão) · alerta VISÍVEL: emitida com o último valor conhecido do crédito (mês não lançado). A tela mostra.
+      avisoCreditoSN: nfeReq.avisoCreditoSN ?? null,
       ambiente: svc.ambiente,
       ...(avisoIbpt ? { avisoIbpt } : {}),
       ...(veicMontado?.avisos.length ? { avisosVeiculo: veicMontado.avisos } : {}),

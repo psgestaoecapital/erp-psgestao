@@ -3,16 +3,20 @@
 // compara entre si CLIENTES, SERVIÇOS e MEMBROS da equipe pela mesma régua — margem real, receita/hora,
 // horas por entrega, entregas no prazo e retrabalho (rodadas de aprovação). A média da agência é a linha de
 // referência; o melhor e o pior de cada período ficam destacados. Benchmark de MERCADO externo é fase futura.
-// Fonte única: fn_pm_benchmark (guarda por company_id). Tema Espresso. RD-95 ("?") / RD-96 / RD-99.
+// Fonte única: fn_pm_benchmark (guarda por company_id). RD-95 ("?") / RD-96.
+// RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (padrão de tela no banco), sem hex/fonte solta e sem
+// emoji como ícone. Code: desenvolvedor_4_g.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { Trophy, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { EstadoVazio, ErroAmigavel } from '@/components/comum/EstadosTela'
 
 const ROTA = '/dashboard/pm/benchmark'
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const AMBER = '#B8860B'; const VERMELHO = '#B3261E'
+const TEXTM = 'var(--ps-texto-suave)'; const VERDE = 'var(--ps-verde)'; const AMBAR = 'var(--ps-amarelo)'; const VERMELHO = 'var(--ps-vermelho)'
 
 type Linha = {
   id: string | null; nome: string; jobs: number; receita: number; custo: number
@@ -51,8 +55,8 @@ function fmt(v: number | null, tipo: 'rs' | 'pct' | 'num' | 'h'): string {
 }
 function corMargem(v: number | null): string {
   if (v == null) return TEXTM
-  if (v >= 50) return GREEN
-  if (v >= 25) return AMBER
+  if (v >= 50) return VERDE
+  if (v >= 25) return AMBAR
   return VERMELHO
 }
 
@@ -78,124 +82,123 @@ export default function BenchmarkPage() {
   const melhorId = linhas[0]?.id ?? null
   const piorId = linhas.length > 1 ? linhas[linhas.length - 1].id : null
 
-  if (!companyIds.length) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
+  if (!companyIds.length) {
+    return (
+      <PaginaPremium titulo="Benchmark interno" subtitulo="Compare clientes, serviços e equipe pela mesma régua." ajudaChave="pm.benchmark.tela">
+        <EstadoVazio titulo="Selecione uma empresa" descricao="Escolha uma empresa no topo para comparar o desempenho da agência." />
+      </PaginaPremium>
+    )
+  }
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 16px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 940, margin: '0 auto' }}>
-        <header style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>📊 P&amp;M · Desempenho</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0', display: 'flex', alignItems: 'center' }}>
-            Benchmark interno<AjudaCampo chave="pm.benchmark.tela" rota={ROTA} />
-          </h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '6px 0 0', maxWidth: 660 }}>
-            Compare entre si os seus clientes, serviços e a equipe pela mesma régua. A referência é a <b>média da sua agência</b> —
-            quem está acima rende mais, quem está abaixo pede atenção. Sem comparação com o mercado externo (fase futura).
-          </p>
-        </header>
-
-        {/* Controles: período + dimensão */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: TEXTM, marginRight: 4 }}>Período</span>
-            <AjudaCampo chave="pm.benchmark.periodo" rota={ROTA} />
-            <div style={{ display: 'flex', gap: 4, marginLeft: 6 }}>
-              {PERIODOS.map((p) => (
-                <button key={p} onClick={() => setDias(p)} style={chip(dias === p)}>{p}d</button>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', marginLeft: 'auto' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: TEXTM, marginRight: 4 }}>Comparar por</span>
-            <AjudaCampo chave="pm.benchmark.dimensao" rota={ROTA} />
-            <div style={{ display: 'flex', gap: 4, marginLeft: 6 }}>
-              {DIMS.map((d) => (
-                <button key={d.k} onClick={() => setDim(d.k)} style={chip(dim === d.k)}>{d.rot}</button>
-              ))}
-            </div>
+    <PaginaPremium
+      titulo="Benchmark interno"
+      subtitulo="Compare entre si os seus clientes, serviços e a equipe pela mesma régua. A referência é a média da sua agência — quem está acima rende mais, quem está abaixo pede atenção. Sem comparação com o mercado externo (fase futura)."
+      ajudaChave="pm.benchmark.tela"
+    >
+      {/* Controles: período + dimensão */}
+      <div className="flex flex-wrap items-center" style={{ gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)' }}>
+        <div className="flex items-center">
+          <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, marginRight: 4 }}>Período</span>
+          <AjudaCampo chave="pm.benchmark.periodo" rota={ROTA} />
+          <div className="flex" style={{ gap: 4, marginLeft: 6 }}>
+            {PERIODOS.map((p) => (
+              <button key={p} onClick={() => setDias(p)} style={chip(dias === p)}>{p}d</button>
+            ))}
           </div>
         </div>
-
-        {/* Média da agência (referência) */}
-        {media && (
-          <section style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, padding: '12px 16px', marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Média da agência</span>
-              <AjudaCampo chave="pm.benchmark.media" rota={ROTA} />
-              <span style={{ marginLeft: 'auto', fontSize: 11, color: TEXTM }}>{media.jobs} jobs no período</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
-              <Kpi rot="Margem" val={fmt(media.margem_pct, 'pct')} cor={corMargem(media.margem_pct)} />
-              <Kpi rot="R$/hora" val={fmt(media.receita_hora, 'rs')} />
-              <Kpi rot="h/entrega" val={fmt(media.horas_entrega, 'h')} />
-              <Kpi rot="No prazo" val={fmt(media.prazo_pct, 'pct')} />
-              <Kpi rot="Retrabalho" val={fmt(media.retrabalho, 'num')} />
-            </div>
-          </section>
-        )}
-
-        {/* Ranking */}
-        <section style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 14, overflow: 'hidden' }}>
-          {loading ? <div style={{ padding: 36, textAlign: 'center', color: TEXTM }}>Carregando…</div>
-            : erro ? <div style={{ padding: 20, color: VERMELHO, fontSize: 13 }}>Não foi possível carregar: {erro}</div>
-            : !linhas.length ? <div style={{ padding: 36, textAlign: 'center', color: TEXTM, fontSize: 13 }}>Sem jobs neste período para comparar. Troque o período acima.</div>
-            : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 620 }}>
-                  <thead>
-                    <tr style={{ background: OFFWHITE, textAlign: 'left' }}>
-                      <th style={{ ...th, position: 'sticky', left: 0, background: OFFWHITE }}>{DIMS.find((d) => d.k === dim)?.rot.replace(/s$/, '')}</th>
-                      {COLS.map((c) => (
-                        <th key={c.k} style={{ ...th, textAlign: 'right' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center' }}>{c.rot}<AjudaCampo chave={c.chave} rota={ROTA} alinhar="fim" /></span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {linhas.map((l) => {
-                      const melhor = l.id != null && l.id === melhorId
-                      const pior = l.id != null && l.id === piorId
-                      return (
-                        <tr key={l.id ?? l.nome} style={{ borderTop: `1px solid ${OFFWHITE}`, background: melhor ? '#F3F8F0' : pior ? '#FBF1F0' : '#fff' }}>
-                          <td style={{ ...td, position: 'sticky', left: 0, background: 'inherit', fontWeight: 700 }}>
-                            {melhor && <span title="Melhor do período" style={{ marginRight: 4 }}>🏆</span>}
-                            {pior && <span title="Precisa de atenção" style={{ marginRight: 4 }}>⚠️</span>}
-                            {l.nome}
-                          </td>
-                          {COLS.map((c) => {
-                            const v = l[c.k] as number | null
-                            const cor = c.k === 'margem_pct' ? corMargem(v) : ESPRESSO
-                            return <td key={c.k} style={{ ...td, textAlign: 'right', color: cor, fontWeight: c.destaque ? 700 : 400 }}>{fmt(v, c.tipo)}</td>
-                          })}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-        </section>
-
-        <p style={{ fontSize: 11, color: TEXTM, marginTop: 12, fontStyle: 'italic' }}>
-          Margem = (receita − custo das horas) ÷ receita. Linhas com margem muito alta e sem custo costumam ser jobs cujas
-          horas ainda não foram apontadas. O ranking é ordenado pela margem; toque no &ldquo;?&rdquo; de cada coluna para a fórmula e a fonte.
-        </p>
+        <div className="flex items-center" style={{ marginLeft: 'auto' }}>
+          <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, marginRight: 4 }}>Comparar por</span>
+          <AjudaCampo chave="pm.benchmark.dimensao" rota={ROTA} />
+          <div className="flex" style={{ gap: 4, marginLeft: 6 }}>
+            {DIMS.map((d) => (
+              <button key={d.k} onClick={() => setDim(d.k)} style={chip(dim === d.k)}>{d.rot}</button>
+            ))}
+          </div>
+        </div>
       </div>
-    </div>
+
+      {/* Média da agência (referência) */}
+      {media && (
+        <section style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: '12px 16px', marginBottom: 'var(--ps-space-3)' }}>
+          <div className="flex items-center" style={{ marginBottom: 8 }}>
+            <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700 }}>Média da agência</span>
+            <AjudaCampo chave="pm.benchmark.media" rota={ROTA} />
+            <span style={{ marginLeft: 'auto', fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{media.jobs} jobs no período</span>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
+            <Kpi rot="Margem" val={fmt(media.margem_pct, 'pct')} cor={corMargem(media.margem_pct)} />
+            <Kpi rot="R$/hora" val={fmt(media.receita_hora, 'rs')} />
+            <Kpi rot="h/entrega" val={fmt(media.horas_entrega, 'h')} />
+            <Kpi rot="No prazo" val={fmt(media.prazo_pct, 'pct')} />
+            <Kpi rot="Retrabalho" val={fmt(media.retrabalho, 'num')} />
+          </div>
+        </section>
+      )}
+
+      {/* Ranking */}
+      <section style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflow: 'hidden' }}>
+        {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM }}>Carregando…</div>
+          : erro ? <ErroAmigavel titulo="Não foi possível carregar o benchmark" descricao={erro} aoTentar={() => void carregar()} />
+          : !linhas.length ? <div style={{ padding: 'var(--ps-space-6)' }}><EstadoVazio titulo="Sem jobs neste período" descricao="Troque o período acima para comparar os jobs de outro intervalo." /></div>
+          : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-sm)', minWidth: 620 }}>
+                <thead>
+                  <tr style={{ background: 'var(--ps-fundo)', textAlign: 'left' }}>
+                    <th style={{ ...th, position: 'sticky', left: 0, background: 'var(--ps-fundo)' }}>{DIMS.find((d) => d.k === dim)?.rot.replace(/s$/, '')}</th>
+                    {COLS.map((c) => (
+                      <th key={c.k} style={{ ...th, textAlign: 'right' }}>
+                        <span className="inline-flex items-center">{c.rot}<AjudaCampo chave={c.chave} rota={ROTA} alinhar="fim" /></span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {linhas.map((l) => {
+                    const melhor = l.id != null && l.id === melhorId
+                    const pior = l.id != null && l.id === piorId
+                    return (
+                      <tr key={l.id ?? l.nome} style={{ borderTop: '1px solid var(--ps-fundo)', background: melhor ? 'color-mix(in srgb, var(--ps-verde) 6%, transparent)' : pior ? 'color-mix(in srgb, var(--ps-vermelho) 6%, transparent)' : 'var(--ps-superficie)' }}>
+                        <td style={{ ...td, position: 'sticky', left: 0, background: 'inherit', fontWeight: 700 }}>
+                          <span className="inline-flex items-center" style={{ gap: 4 }}>
+                            {melhor && <Trophy size={14} strokeWidth={1.75} aria-label="Melhor do período" style={{ color: VERDE }} />}
+                            {pior && <AlertTriangle size={14} strokeWidth={1.75} aria-label="Precisa de atenção" style={{ color: VERMELHO }} />}
+                            {l.nome}
+                          </span>
+                        </td>
+                        {COLS.map((c) => {
+                          const v = l[c.k] as number | null
+                          const cor = c.k === 'margem_pct' ? corMargem(v) : 'var(--ps-texto)'
+                          return <td key={c.k} style={{ ...td, textAlign: 'right', color: cor, fontWeight: c.destaque ? 700 : 400 }}>{fmt(v, c.tipo)}</td>
+                        })}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+      </section>
+
+      <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 'var(--ps-space-3)', fontStyle: 'italic' }}>
+        Margem = (receita − custo das horas) ÷ receita. Linhas com margem muito alta e sem custo costumam ser jobs cujas
+        horas ainda não foram apontadas. O ranking é ordenado pela margem; toque no &ldquo;?&rdquo; de cada coluna para a fórmula e a fonte.
+      </p>
+    </PaginaPremium>
   )
 }
 
 function Kpi({ rot, val, cor }: { rot: string; val: string; cor?: string }) {
   return (
-    <div style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', background: OFFWHITE }}>
-      <div style={{ fontSize: 11, color: TEXTM }}>{rot}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: cor ?? ESPRESSO }}>{val}</div>
+    <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-fundo)' }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>{rot}</div>
+      <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: cor ?? 'var(--ps-texto)' }}>{val}</div>
     </div>
   )
 }
 function chip(ativo: boolean): CSSProperties {
-  return { background: ativo ? ESPRESSO : '#fff', color: ativo ? '#fff' : TEXTM, border: `1px solid ${ativo ? ESPRESSO : BORDA}`, borderRadius: 999, padding: '5px 12px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }
+  return { background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : TEXTM, border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, borderRadius: 999, padding: '5px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
 }
-const th: CSSProperties = { padding: '10px 12px', fontSize: 11.5, fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap' }
+const th: CSSProperties = { padding: '10px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap' }
 const td: CSSProperties = { padding: '10px 12px', whiteSpace: 'nowrap' }

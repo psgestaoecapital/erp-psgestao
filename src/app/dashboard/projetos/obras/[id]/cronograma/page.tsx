@@ -18,6 +18,8 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { parseNumBR } from '@/lib/num'
 import { curvaS, curvaRealizada, type AvancoHist, type PontoRealizado } from '@/lib/hub/curvaS'
 import { fisicoFinanceiro } from '@/lib/hub/fisicoFinanceiro'
+import { curvaFisicoFinanceiroMensal } from '@/lib/hub/curvaFisicoFinanceiroMensal'
+import { linhaBalanco, type StatusLB } from '@/lib/hub/linhaBalanco'
 import { caminhoCritico } from '@/lib/hub/caminhoCritico'
 import { lookahead, type Situacao } from '@/lib/hub/lookahead'
 import { histogramaObra, type ApontamentoHist, type RdoHist } from '@/lib/hub/histogramaObra'
@@ -42,6 +44,19 @@ const vazio = (): Form => ({ id: null, nome: '', inicio: hoje(), fim: hoje(), pe
 const ms = (d: string) => new Date(d + 'T00:00:00').getTime()
 const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
 const dias = (a: string, b: string) => Math.round((ms(b) - ms(a)) / DIA) + 1
+// "2026-10" → "out/2026" (mês-ano em pt-BR); entrada no formato AAAA-MM da curva mensal
+const mesLabel = (m: string) => {
+  const [a, mm] = m.split('-')
+  return new Date(Number(a), Number(mm) - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace('.', '')
+}
+// "2026-10" → "out/26" (coluna estreita da linha de balanço)
+const mesCurto = (m: string) => {
+  const [a, mm] = m.split('-')
+  const mes = new Date(Number(a), Number(mm) - 1, 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
+  return `${mes}/${a.slice(2)}`
+}
+// Cores da linha de balanço por situação do serviço — reaproveita a paleta da tela (sem hex novo).
+const COR_BALANCO: Record<StatusLB, string> = { nao_iniciada: LINE, em_andamento: GOLD, concluida: VERDE }
 
 export default function CronogramaObraPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -62,9 +77,14 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const [aviso, setAviso] = useState<string | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [salvando, setSalvando] = useState(false)
+  // RD-106: confirmação sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmacao, setConfirmacao] = useState<{ titulo: string; descricao: string; confirmar: string; perigo?: boolean; acao: () => Promise<void> } | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
   const [soCriticas, setSoCriticas] = useState(false)
   const [semanas, setSemanas] = useState(2)
   const [falhaCarga, setFalhaCarga] = useState<string | null>(null) // carga falhou: não mostra o estado vazio junto
+  // §109: dias realmente trabalhados por tarefa (exclui fim de semana, feriado nacional e o Calendário da obra)
+  const [diasTrab, setDiasTrab] = useState<{ porTarefa: Record<string, number>; naoUteis: number; total: number } | null>(null)
 
   const carregar = useCallback(async () => {
     setLoading(true); setErro(null); setFalhaCarga(null)
@@ -129,8 +149,23 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     return tarefas.reduce((s, t) => s + ((Number(t.custo_previsto) || 0) * Number(t.percentual)) / 100, 0) / peso * 100
   }, [tarefas])
   const curva = useMemo(() => curvaS(tarefas, hoje()), [tarefas])
+  // §317 req 6dd0842c: os TRÊS avanços lado a lado — previsto (linha de base), executado por prazo
+  // (duração) e executado ponderado por custo — e a diferença entre eles, que hoje fica diluída
+  // entre os indicadores do topo. No modelo real: 24% por prazo × 33% por custo × 44% previsto.
+  const tresAvancos = useMemo(() => {
+    const previsto = curva ? curva.planejadoHoje : null
+    const porPrazo = tarefas.length ? avancoGeral : null
+    const porCusto = avancoPorCusto
+    const spread = porPrazo != null && porCusto != null ? Math.abs(porCusto - porPrazo) : null
+    return { previsto, porPrazo, porCusto, spread }
+  }, [curva, tarefas, avancoGeral, avancoPorCusto])
   const realizada = useMemo(() => (curva ? curvaRealizada(tarefas, avancos, curva.pontos, hoje()) : []), [tarefas, avancos, curva])
   const ff = useMemo(() => fisicoFinanceiro(tarefas, hoje()), [tarefas])
+  // §317 (blueprint essencial 433de1c1): curva física-financeira MENSAL — custo previsto de cada tarefa
+  // distribuído por dia no seu período e somado por mês; alimenta o fluxo de caixa previsto (tela 318).
+  const curvaMensal = useMemo(() => curvaFisicoFinanceiroMensal(tarefas), [tarefas])
+  // §317 (blueprint essencial 4ad088a0): linha de balanço — serviços × meses, barra colorida no período.
+  const balanco = useMemo(() => linhaBalanco(tarefas), [tarefas])
   const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const cpm = useMemo(() => caminhoCritico(tarefas, deps), [tarefas, deps])
   const reprog = useMemo(() => reprogramar(tarefas, deps), [tarefas, deps])
@@ -149,6 +184,18 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     })
     return () => { vivo = false }
   }, [id, prox.ate, loading, falhaCarga, vinculos])
+  // §109: dias trabalhados pela regra do banco (fonte única: calendário da obra + feriados). Falha aqui não derruba a tela.
+  useEffect(() => {
+    if (!UUID.test(id) || loading || falhaCarga || tarefas.length === 0) { setDiasTrab(null); return }
+    let vivo = true
+    void supabase.rpc('fn_obra_cronograma_dias', { p_obra_id: id }).then((r) => {
+      if (!vivo) return
+      if (r.error || !r.data || (r.data as { ok?: boolean }).ok === false) { setDiasTrab(null); return }
+      const d = r.data as { por_tarefa?: Record<string, number>; dias_nao_uteis?: number; total_trabalhados?: number }
+      setDiasTrab({ porTarefa: d.por_tarefa ?? {}, naoUteis: Number(d.dias_nao_uteis ?? 0), total: Number(d.total_trabalhados ?? 0) })
+    })
+    return () => { vivo = false }
+  }, [id, loading, falhaCarga, tarefas])
   const itensDaTarefa = useCallback((tid: string) => vinculos.filter((v) => v.tarefa_id === tid), [vinculos])
   // participação do item já usada pelas OUTRAS tarefas (a soma não passa de 100%)
   const usadoFora = useCallback((itemId: string, tid: string | null) =>
@@ -156,6 +203,19 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
   const visiveis = soCriticas ? tarefas.filter((t) => cpm.criticas.has(t.id)) : tarefas
   const temBase = tarefas.some((t) => t.fim_base)
   const atrasadas = tarefas.filter((t) => t.fim_base && t.fim > t.fim_base).length
+  // §317 req 170666ce: impacto do atraso no TÉRMINO da obra — término previsto (fim da última
+  // tarefa) × término da linha de base, em dias. Positivo = obra termina depois do planejado.
+  const impactoTermino = useMemo(() => {
+    const comBase = tarefas.filter((t) => t.fim_base)
+    if (comBase.length === 0) return null
+    const fimPrev = tarefas.reduce((a, t) => (a > t.fim ? a : t.fim), tarefas[0].fim)
+    const fimBase = comBase.reduce((a, t) => (a > (t.fim_base as string) ? a : (t.fim_base as string)), comBase[0].fim_base as string)
+    return Math.round((ms(fimPrev) - ms(fimBase)) / DIA)
+  }, [tarefas])
+  // §317 (blueprint essencial): "data de status" = o último avanço lançado; vencida (> 14 dias) gera aviso.
+  // avancos vem ordenado por data (order('data')), então o último elemento é a data mais recente.
+  const ultimoAvanco = avancos.length ? avancos[avancos.length - 1].data : null
+  const diasSemAvanco = ultimoAvanco ? Math.floor((ms(hoje()) - ms(ultimoAvanco)) / DIA) : 0
 
   function editar(t: Tarefa) {
     const p = predDe(t.id)
@@ -199,44 +259,75 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
     setSalvando(false); setForm(null); setAviso('Tarefa salva.'); await carregar()
   }
 
-  async function excluir(t: Tarefa) {
-    if (!window.confirm(`Excluir a tarefa "${t.nome}"? As dependências dela também saem.`)) return
-    setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_tarefa_excluir', { p_id: t.id })
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso('Tarefa excluída.'); await carregar()
+  function excluir(t: Tarefa) {
+    setConfirmacao({
+      titulo: `Excluir a tarefa "${t.nome}"?`,
+      descricao: 'As dependências dela também saem. Não dá para desfazer.',
+      confirmar: 'Excluir tarefa',
+      perigo: true,
+      acao: async () => {
+        setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_tarefa_excluir', { p_id: t.id })
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso('Tarefa excluída.'); await carregar()
+      },
+    })
   }
 
-  async function aplicarReprogramacao() {
+  function aplicarReprogramacao() {
     if (reprog.length === 0) return
-    if (!window.confirm(`Reprogramar ${reprog.length} tarefa(s) pelas dependências? Cada uma passa a começar depois da predecessora, com a mesma duração. A linha de base não muda.`)) return
-    setSalvando(true); setErro(null); setAviso(null)
-    for (const m of reprog) {
-      const t = tarefas.find((x) => x.id === m.id)
-      if (!t) continue
-      const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: m.id, nome: t.nome, inicio: m.para.inicio, fim: m.para.fim, percentual: t.percentual } })
-      if (r.error) { setSalvando(false); setErro(`Parou em "${m.nome}": ${erroAmigavel(r.error)}`); await carregar(); return }
-    }
-    setSalvando(false); setAviso(`${reprog.length} tarefa(s) reprogramada(s) pelas dependências.`); await carregar()
+    setConfirmacao({
+      titulo: `Reprogramar ${reprog.length} tarefa(s) pelas dependências?`,
+      descricao: 'Cada uma passa a começar depois da predecessora, com a mesma duração. A linha de base não muda.',
+      confirmar: `Reprogramar ${reprog.length} tarefa(s)`,
+      acao: async () => {
+        setSalvando(true); setErro(null); setAviso(null)
+        for (const m of reprog) {
+          const t = tarefas.find((x) => x.id === m.id)
+          if (!t) continue
+          const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: m.id, nome: t.nome, inicio: m.para.inicio, fim: m.para.fim, percentual: t.percentual } })
+          if (r.error) { setSalvando(false); setErro(`Parou em "${m.nome}": ${erroAmigavel(r.error)}`); await carregar(); return }
+        }
+        setSalvando(false); setAviso(`${reprog.length} tarefa(s) reprogramada(s) pelas dependências.`); await carregar()
+      },
+    })
   }
 
-  async function usarAvancoDiario(tid: string, pct: number) {
+  function usarAvancoDiario(tid: string, pct: number) {
     const t = tarefas.find((x) => x.id === tid)
     if (!t) return
-    if (!window.confirm(`Passar o avanço de "${t.nome}" de ${Number(t.percentual)}% para ${pct}%, como mostra o diário de obra?`)) return
-    setSalvando(true); setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, percentual: pct } })
-    setSalvando(false)
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso(`Avanço de "${t.nome}" atualizado para ${pct}% pelo diário.`); await carregar()
+    setConfirmacao({
+      titulo: `Usar o avanço do diário em "${t.nome}"?`,
+      descricao: `O avanço passa de ${Number(t.percentual)}% para ${pct}%, como mostra o diário de obra.`,
+      confirmar: `Usar ${pct}%`,
+      acao: async () => {
+        setSalvando(true); setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_tarefa_salvar', { p_obra_id: id, p_dados: { id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, percentual: pct } })
+        setSalvando(false)
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso(`Avanço de "${t.nome}" atualizado para ${pct}% pelo diário.`); await carregar()
+      },
+    })
   }
 
-  async function fixarBase() {
-    if (!window.confirm('Fixar o cronograma atual como linha de base? Ela passa a ser a referência para medir atrasos.')) return
-    setErro(null); setAviso(null)
-    const r = await supabase.rpc('fn_obra_cronograma_linha_base', { p_obra_id: id })
-    if (r.error) { setErro(erroAmigavel(r.error)); return }
-    setAviso('Linha de base fixada.'); await carregar()
+  function fixarBase() {
+    setConfirmacao({
+      titulo: 'Fixar o cronograma atual como linha de base?',
+      descricao: 'Ela passa a ser a referência para medir atrasos. A linha de base anterior é substituída.',
+      confirmar: 'Fixar linha de base',
+      acao: async () => {
+        setErro(null); setAviso(null)
+        const r = await supabase.rpc('fn_obra_cronograma_linha_base', { p_obra_id: id })
+        if (r.error) { setErro(erroAmigavel(r.error)); return }
+        setAviso('Linha de base fixada.'); await carregar()
+      },
+    })
+  }
+
+  const executarConfirmacao = async () => {
+    if (!confirmacao || confirmando) return
+    setConfirmando(true)
+    try { await confirmacao.acao() } finally { setConfirmando(false); setConfirmacao(null) }
   }
 
   const pos = (d: string) => (janela ? ((ms(d) - ms(janela.ini)) / DIA / janela.total) * 100 : 0)
@@ -344,8 +435,56 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                   <Mini label="Planejado hoje" valor={curva ? `${curva.planejadoHoje.toFixed(0)}%` : '—'} ajuda="projetos.cronograma.ind_planejado" />
                   <Mini label="Desvio" valor={curva ? `${curva.desvio > 0 ? '+' : ''}${curva.desvio.toFixed(0)} p.p.` : '—'} cor={curva && curva.desvio < -0.5 ? VERM : VERDE} ajuda="projetos.cronograma.ind_desvio" />
                   <Mini label="Fora da linha de base" valor={temBase ? String(atrasadas) : '—'} cor={atrasadas > 0 ? VERM : ESP} ajuda="projetos.cronograma.ind_fora_base" />
+                  <Mini label="Impacto no término" valor={impactoTermino == null ? '—' : impactoTermino > 0 ? `+${impactoTermino} d` : impactoTermino < 0 ? `${impactoTermino} d` : 'no prazo'} cor={impactoTermino != null && impactoTermino > 0 ? VERM : VERDE} ajuda="projetos.cronograma.ind_impacto_termino" />
                   <Mini label="Caminho crítico" valor={`${cpm.criticas.size} de ${tarefas.length}`} cor={VERM} ajuda="projetos.cronograma.ind_caminho_critico" />
                 </div>
+
+                {/* §317 req 6dd0842c: os três avanços lado a lado + a diferença entre eles. */}
+                {tresAvancos.porPrazo != null && (
+                  <div style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP, marginBottom: 8 }}>Três avanços da obra <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+                      {([
+                        { label: 'Previsto até hoje', v: tresAvancos.previsto, ajuda: 'projetos.cronograma.ind_planejado', nota: 'Pela linha de base.' },
+                        { label: 'Executado por prazo', v: tresAvancos.porPrazo, ajuda: 'projetos.cronograma.ind_avanco', nota: 'Ponderado pela duração das tarefas.' },
+                        { label: 'Executado por custo', v: tresAvancos.porCusto, ajuda: 'projetos.cronograma.ind_avanco_custo', nota: 'Ponderado pelo custo previsto.' },
+                      ] as const).map((c) => (
+                        <div key={c.label} style={{ background: BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+                          <div style={{ fontSize: 18, fontWeight: 700, color: ESP }}>{c.v == null ? '—' : `${c.v.toFixed(0)}%`}</div>
+                          <div style={{ fontSize: 10.5, color: MUT, marginTop: 2, textTransform: 'uppercase', letterSpacing: 0.4 }}>{c.label} <AjudaCampo chave={c.ajuda} rota={ROTA_AJUDA} /></div>
+                          <div style={{ fontSize: 11, color: MUT, marginTop: 4 }}>{c.nota}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {tresAvancos.spread != null && tresAvancos.spread >= 1 && tresAvancos.porCusto != null && tresAvancos.porPrazo != null && (
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 8 }}>
+                        {tresAvancos.porCusto > tresAvancos.porPrazo
+                          ? `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de maior custo do que o avanço por prazo indica.`
+                          : `A obra avançou ${tresAvancos.spread.toFixed(0)} p.p. mais nas tarefas de menor custo: o avanço por prazo está à frente do avanço por custo.`}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial): linha de base obrigatória — sem ela não dá para medir atraso.
+                    Aviso aparece quando há tarefas mas nenhuma linha de base fixada, com a ação para fixá-la. */}
+                {!temBase && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 220, flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Sem linha de base: não dá para medir atraso <AjudaCampo chave="projetos.cronograma.linha_base" rota={ROTA_AJUDA} /></div>
+                      <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>Fixe o cronograma atual como linha de base para o sistema comparar o planejado com o realizado e apontar o quanto cada tarefa escorregou. Os indicadores &quot;Planejado hoje&quot;, &quot;Desvio&quot; e &quot;Fora da linha de base&quot; dependem dela.</div>
+                    </div>
+                    <button onClick={() => void fixarBase()} disabled={salvando} style={btn(true)}>Fixar linha de base</button>
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial): data de status vencida gera aviso — o avanço parou de ser atualizado. */}
+                {ultimoAvanco && diasSemAvanco > 14 && (
+                  <div role="status" style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Avanço desatualizado há {diasSemAvanco} dias <AjudaCampo chave="projetos.cronograma.ind_avanco" rota={ROTA_AJUDA} /></div>
+                    <div style={{ fontSize: 12, color: MUT, marginTop: 4 }}>O último avanço lançado é de {fmt(ultimoAvanco)}. Atualize o % das tarefas pelo diário, pela medição ou à mão para os indicadores e a curva S refletirem a situação real da obra.</div>
+                  </div>
+                )}
 
                 {reprog.length > 0 && (
                   <div style={{ background: '#FFF8EC', border: `1px solid ${GOLD}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
@@ -397,6 +536,15 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                     Só caminho crítico <AjudaCampo chave="projetos.cronograma.so_criticas" rota={ROTA_AJUDA} />
                   </label>
                   </div>
+                  {diasTrab && (
+                    <div data-testid="cronograma-dias-trabalhados" style={{ fontSize: 12, color: MUT, marginBottom: 8 }}>
+                      <span style={{ fontWeight: 600, color: ESP }}>{diasTrab.total}</span> dias trabalhados no total
+                      <AjudaCampo chave="projetos.cronograma.dias_trabalhados" rota={ROTA_AJUDA} />
+                      {diasTrab.naoUteis > 0
+                        ? ` · o Calendário da obra tira ${diasTrab.naoUteis} dia${diasTrab.naoUteis === 1 ? '' : 's'} não úti${diasTrab.naoUteis === 1 ? 'l' : 's'}`
+                        : ' · nenhum dia não útil cadastrado no Calendário da obra'}
+                    </div>
+                  )}
                   <LegendaGantt />
                   <div style={{ minWidth: 560 }}>
                     {/* eixo do tempo: mesma grade das linhas (152px rótulo · 1fr tempo · auto ações) para a marca "hoje" e as datas baterem com as barras */}
@@ -420,7 +568,7 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                         <div key={t.id} style={{ ...gridGantt, padding: '6px 0', borderTop: `0.5px solid ${LINE}` }}>
                           <div>
                             <div style={{ fontSize: 12.5, fontWeight: 600, color: ESP }}>{t.nome}{critica && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: VERM, textTransform: 'uppercase', letterSpacing: 0.4 }}>crítica</span>}</div>
-                            <div style={{ fontSize: 10.5, color: MUT }}>{fmt(t.inicio)} a {fmt(t.fim)} · {t.percentual}%{p ? ` · após ${nomePorId.get(p.predecessora_id) ?? '—'}` : ''}{!critica ? ` · folga ${folga} d` : ''}</div>
+                            <div style={{ fontSize: 10.5, color: MUT }}>{fmt(t.inicio)} a {fmt(t.fim)} · {t.percentual}%{diasTrab?.porTarefa[t.id] != null ? ` · ${diasTrab.porTarefa[t.id]} dia${diasTrab.porTarefa[t.id] === 1 ? '' : 's'} trab.` : ''}{p ? ` · após ${nomePorId.get(p.predecessora_id) ?? '—'}` : ''}{!critica ? ` · folga ${folga} d` : ''}</div>
                             {atras && t.fim_base && <div style={{ fontSize: 10.5, color: VERM, fontWeight: 600 }}>{concluida ? 'terminou' : 'termina'} depois da linha de base ({fmt(t.fim_base)})</div>}
                           </div>
                           <div style={{ position: 'relative', height: 22 }}>
@@ -456,6 +604,96 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
                     <Mini label="Custo previsto total" valor={brl(ff.previsto)} ajuda="projetos.cronograma.ind_custo_previsto" />
                     <Mini label="Custo planejado hoje" valor={brl(ff.planejadoHoje)} ajuda="projetos.cronograma.ind_custo_planejado" />
                     <Mini label="Custo apropriado" valor={brl(ff.apropriado)} cor={ff.desvio < -0.5 ? VERM : VERDE} ajuda="projetos.cronograma.ind_custo_apropriado" />
+                  </div>
+                )}
+
+                {curvaMensal.meses.length > 0 && (
+                  <div data-testid="cronograma-curva-mensal" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14, overflowX: 'auto' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Curva física-financeira mensal <AjudaCampo chave="projetos.cronograma.curva_mensal" rota={ROTA_AJUDA} /></div>
+                      {curvaMensal.picoMes && (
+                        <div style={{ fontSize: 11.5, color: MUT }}>Pico em {mesLabel(curvaMensal.picoMes)}: <strong style={{ color: ESP }}>{brl(curvaMensal.picoValor)}</strong></div>
+                      )}
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                      <thead>
+                        <tr style={{ textAlign: 'left', color: MUT }}>
+                          <th style={{ padding: '4px 6px', fontWeight: 600 }}>Mês</th>
+                          <th style={{ padding: '4px 6px', fontWeight: 600, textAlign: 'right' }}>No mês</th>
+                          <th style={{ padding: '4px 6px', fontWeight: 600, textAlign: 'right' }}>Acumulado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {curvaMensal.meses.map((m) => (
+                          <tr key={m.mes} style={{ borderTop: `0.5px solid ${LINE}` }}>
+                            <td style={{ padding: '4px 6px', color: ESP, fontWeight: 600 }}>{mesLabel(m.mes)}</td>
+                            <td style={{ padding: '4px 6px', color: ESP, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{brl(m.valor)}</td>
+                            <td style={{ padding: '4px 6px', color: MUT, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{brl(m.acumulado)}</td>
+                          </tr>
+                        ))}
+                        <tr style={{ borderTop: `1px solid ${LINE}` }}>
+                          <td style={{ padding: '4px 6px', color: ESP, fontWeight: 700 }}>Total</td>
+                          <td style={{ padding: '4px 6px', color: ESP, textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{brl(curvaMensal.total)}</td>
+                          <td style={{ padding: '4px 6px' }} />
+                        </tr>
+                      </tbody>
+                    </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* §317 (blueprint essencial 4ad088a0): Linha de balanço — serviços × meses, barra colorida no período. */}
+                {balanco.linhas.length > 0 && (
+                  <div data-testid="cronograma-linha-balanco" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Linha de balanço <AjudaCampo chave="projetos.cronograma.linha_balanco" rota={ROTA_AJUDA} /></div>
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11, color: MUT }}>
+                        {([['nao_iniciada', 'Não iniciado'], ['em_andamento', 'Em andamento'], ['concluida', 'Concluído']] as [StatusLB, string][]).map(([s, rot]) => (
+                          <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span aria-hidden style={{ width: 14, height: 10, borderRadius: 3, background: COR_BALANCO[s], border: s === 'nao_iniciada' ? `1px solid ${MUT}` : 'none' }} />
+                            {rot}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <div style={{ minWidth: 'max-content' }}>
+                        {/* cabeçalho: rótulo do serviço + um mês por coluna */}
+                        <div style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'end', gap: 2, marginBottom: 4 }}>
+                          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>Serviço</div>
+                          {balanco.meses.map((m) => (
+                            <div key={m} title={mesLabel(m)} style={{ fontSize: 9.5, color: MUT, textAlign: 'center', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{mesCurto(m)}</div>
+                          ))}
+                        </div>
+                        {balanco.linhas.map((l) => (
+                          <div key={l.id} data-testid="cronograma-balanco-linha" style={{ display: 'grid', gridTemplateColumns: `180px repeat(${balanco.meses.length}, 40px)`, alignItems: 'center', gap: 2, padding: '3px 0', borderTop: `0.5px solid ${LINE}` }}>
+                            <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span style={{ fontSize: 12, color: ESP, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`${l.nome} · ${l.pct}%`}>{l.nome}</span>
+                              {cpm.criticas.has(l.id) && <span style={{ flex: '0 0 auto', fontSize: 8.5, fontWeight: 700, color: VERM, textTransform: 'uppercase' }}>crít.</span>}
+                            </div>
+                            {l.meses.map((dentro, i) => (
+                              <div key={i} style={{ height: 14, display: 'flex' }}>
+                                {dentro && (
+                                  <span
+                                    aria-hidden
+                                    style={{
+                                      flex: 1,
+                                      background: COR_BALANCO[l.status],
+                                      border: l.status === 'nao_iniciada' ? `1px solid ${MUT}` : 'none',
+                                      borderTopLeftRadius: i === l.de ? 4 : 0,
+                                      borderBottomLeftRadius: i === l.de ? 4 : 0,
+                                      borderTopRightRadius: i === l.ate ? 4 : 0,
+                                      borderBottomRightRadius: i === l.ate ? 4 : 0,
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -542,6 +780,28 @@ export default function CronogramaObraPage({ params }: { params: Promise<{ id: s
           </>
         )}
       </div>
+
+      {confirmacao && (
+        <div
+          onClick={() => { if (!confirmando) setConfirmacao(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="cronograma-confirmar-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>{confirmacao.titulo}</div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>{confirmacao.descricao}</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmacao(null)} disabled={confirmando} style={btn(false)} data-testid="cronograma-confirmar-voltar">Voltar</button>
+              <button type="button" onClick={() => void executarConfirmacao()} disabled={confirmando} style={{ ...btn(true), border: `1px solid ${confirmacao.perigo ? VERM : GOLD}`, background: confirmacao.perigo ? VERM : GOLD }} data-testid="cronograma-confirmar-ok">{confirmando ? 'Aguarde…' : confirmacao.confirmar}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

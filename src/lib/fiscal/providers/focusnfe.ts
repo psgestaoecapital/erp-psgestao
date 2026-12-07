@@ -1,6 +1,7 @@
 import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
-import { dataBrasil, isoBrasilia } from '../dataBrasil'
+import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
+import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -21,6 +22,20 @@ import type {
   FocusNFeNFeResponse,
   FocusNFeAPIError,
 } from './focusnfe.types'
+
+// CST do IBS/CBS SEM grupo de valores (NT da Reforma Tributária). Família de DESONERAÇÃO TOTAL: o item leva
+// apenas CST + cClassTrib (ibs_cbs_situacao_tributaria + ibs_cbs_classificacao_tributaria), e o subgrupo de
+// valores (base de cálculo, alíquotas e valores de IBS/CBS) é PROIBIDO — enviá-lo gera a rejeição da SEFAZ
+// "Grupo IBS/CBS informado indevidamente". PROVADO: CST 410 (imunidade/não incidência) foi rejeitado com os
+// valores (entrada de compra de veículo usado de PF); a venda tributada (CST 000) leva os valores e AUTORIZA —
+// ou seja, a presença dos valores é definida pelo CST. Lista conservadora (RD-38, núcleo compartilhado): só a
+// família de desoneração total 4xx — 400 (isenção) e 410 (imunidade/não incidência). Diferimento (510),
+// suspensão (550) e monofásica (620) têm subgrupos próprios e NÃO entram aqui sem prova; o revisor/NT estende
+// a lista conforme a nota técnica se necessário.
+const IBS_CBS_CST_SEM_VALORES = new Set(['400', '410'])
+function cstIbsCbsSemValores(cst: string | null | undefined): boolean {
+  return cst != null && IBS_CBS_CST_SEM_VALORES.has(String(cst).trim())
+}
 
 interface FocusNFeClientOptions {
   apiKey: string
@@ -71,7 +86,9 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   const agora = new Date()
   const p: Record<string, unknown> = {
     // Sem serie_rps/numero_rps: o /v2/nfsen usa data_emissao (Focus numera).
-    data_emissao: isoBrasilia(agora),
+    // E0008 (CEO 30/11): dhEmi recuado 60 s — a Sefin Nacional recusa dhEmi igual/posterior ao processamento
+    // (relógio dela ~1 s atrás). A competência (data_competencia) NÃO muda.
+    data_emissao: dhEmiNfseNacional(agora),
     data_competencia: dataBrasil(agora),
     codigo_municipio_emissora: muni,
     codigo_municipio_prestacao: muni,
@@ -176,11 +193,18 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
   if (o && (o.cno || o.inscricaoImobiliaria || o.logradouro)) {
     if (o.cno) p.codigo_obra = String(o.cno).trim()                                  // cObra (preserva o formato do CNO)
     if (o.inscricaoImobiliaria) p.inscricao_imobiliaria = String(o.inscricaoImobiliaria).trim()  // inscImobFisc
-    if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
-    if (o.logradouro) p.logradouro_obra = o.logradouro
-    if (o.numero) p.numero_obra = o.numero
-    if (o.complemento) p.complemento_obra = o.complemento
-    if (o.bairro) p.bairro_obra = o.bairro
+    // #R.R(07.02) · no layout NACIONAL o grupo obra é uma ESCOLHA: cObra (CNO) | inscImobFisc | endereço (end).
+    // Com cObra (ou inscImobFisc) presente, enviar o endereço faz o schema do ADN rejeitar a DPS:
+    //   "45:0 ERROR: Element 'end': This element is not expected. -- xpath: /DPS/infDPS/serv/obra/end".
+    // Prova (RD-38): a R.R autorizava com SÓ endereço (notas 59/62/63); ao ganhar CNO na obra, passou a enviar
+    // cObra + endereço juntos e começou a falhar. Então o endereço (end) só vai quando NÃO há identificador.
+    if (!o.cno && !o.inscricaoImobiliaria) {
+      if (o.cep) p.cep_obra = String(o.cep).replace(/\D/g, '')
+      if (o.logradouro) p.logradouro_obra = o.logradouro
+      if (o.numero) p.numero_obra = o.numero
+      if (o.complemento) p.complemento_obra = o.complemento
+      if (o.bairro) p.bairro_obra = o.bairro
+    }
     // #82② · cLocIncid: o ISS da obra incide no MUNICÍPIO DA OBRA (fica FORA do grupo obra).
     if (o.codigoMunicipio) p.codigo_municipio_prestacao = Number(String(o.codigoMunicipio).replace(/\D/g, ''))
   }
@@ -192,9 +216,30 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
     if (rt.finalidadeEmissao != null) p.finalidade_emissao = rt.finalidadeEmissao
     if (rt.consumidorFinal != null) p.consumidor_final = rt.consumidorFinal
     if (rt.indicadorDestinatario != null) p.indicador_destinatario = rt.indicadorDestinatario
-    if (rt.ibsCbsCst != null && String(rt.ibsCbsCst).trim() !== '') p.ibs_cbs_situacao_tributaria = String(rt.ibsCbsCst).trim()
-    if (rt.ibsCbsClassifTrib != null && String(rt.ibsCbsClassifTrib).trim() !== '') p.ibs_cbs_classificacao_tributaria = String(rt.ibsCbsClassifTrib).trim()
+    // REGRA ÚNICA (Troian · gIBSCBS exige CST antes de cClassTrib): a classificação NUNCA vai sem o CST. Rede
+    // universal — vale para TODO caminho de emissão (tela/OS/receber) que serializa aqui. Deriva o CST do par de
+    // tributação integral (000001 ↔ 000) quando falta; classificação diferente sem CST → não envia a classificação.
+    { const par = resolverCstClassifIbsCbs(rt.ibsCbsCst, rt.ibsCbsClassifTrib)
+      if (par.cst != null && par.cst !== '') p.ibs_cbs_situacao_tributaria = par.cst
+      if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
+  }
+  // #7595 · tpOper (E0903). A Sefin Nacional EXIGE o "Tipo de Operação" para a compra governamental e para os
+  // serviços da LC 116/2003 25.05, 15.09, 17.12 e 10.05 (agenciamento/corretagem/intermediação). Sem ele a DPS
+  // é recusada com E0903 (provado na NFS-e 6eed2ce5 da Alliance, 10.05 com CPF válido). Campo Focus:
+  // tipo_operacao_governamental → tag XML tpOper (campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html).
+  // Valor 1 = "Fornecimento com pagamento posterior": o serviço é prestado e a nota emitida; o pagamento (p.ex. o
+  // acerto da comissão com o consignante) vem depois — é o caso do faturamento de serviço. NÃO usamos 2/3, que
+  // exigiriam o grupo de NFS-e/documentos referenciados (chaves_nfse_referenciadas/documentos_referenciados) e
+  // cairiam em E0905. Match pelo SUBITEM da LC 116 (4 primeiros dígitos do código nacional de tributação),
+  // independente do desdobro nacional (ex.: 100501 → "1005"). Só esses serviços recebem o campo; os demais ficam
+  // idênticos a antes (diff zero). Este é o único ponto de montagem da NFS-e nacional; não toca NF-e.
+  {
+    const servPrefixoLC116 = String(req.codigoServico ?? '').replace(/\D/g, '').slice(0, 4)
+    const SERVICOS_EXIGEM_TPOPER = new Set(['1005', '2505', '1509', '1712'])
+    if (SERVICOS_EXIGEM_TPOPER.has(servPrefixoLC116)) {
+      p.tipo_operacao_governamental = 1
+    }
   }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o
   // leiaute oficial (Anexo I v1.01, linhas 314–323). Só entram quando há o que informar:
@@ -606,7 +651,8 @@ export class FocusNFeProvider implements FiscalProvider {
       serie: Number(req.serie ?? '2'),
       data_emissao: isoBrasilia(),   // #1944 · horário de Brasília
       presenca_comprador: 1,
-      tipo_documento: 1,
+      // #9787 · tpNF: 1 = saída (padrão) · 0 = entrada (nota própria de entrada da revenda). Vem de req.tipoOperacao.
+      tipo_documento: req.tipoOperacao ?? 1,
       // indFinal (operação com consumidor final). Nome do campo Focus na NF-e modelo 55 A CONFIRMAR na
       // doc oficial (NotaFiscalXML.html/DSL 4.0) — o CEO confirma; usamos 'consumidor_final' porque é o
       // nome que a própria Focus usa no grupo equivalente (reforma da NFS-e neste arquivo). 0=não · 1=sim.
@@ -634,7 +680,10 @@ export class FocusNFeProvider implements FiscalProvider {
       // gated por consumidor final). Campo único de até 5000 — o route já concatenou eventuais observações.
       ...(req.observacoes ? { informacoes_adicionais_contribuinte: sanitizeTextoFiscal(req.observacoes).slice(0, 5000) } : {}),
       // #5684 · totais IBS/CBS (raiz do payload; só quando a nota traz IBS/CBS por item)
-      ...(req.ibsCbsTotais ? {
+      // Coerente com o item (NT da Reforma): se NENHUM item carrega valores (todos de CST não-tributado, ex.:
+      // entrada de veículo com CST 410), os totais de IBS/CBS também NÃO vão — senão a raiz alega valores que
+      // nenhum item tem. Com ao menos um item tributado (venda CST 000), os totais seguem como hoje.
+      ...(req.ibsCbsTotais && req.itens.some((it) => it.ibsCbs && !cstIbsCbsSemValores(it.ibsCbs.cst)) ? {
         ibs_cbs_base_calculo: req.ibsCbsTotais.baseCalculo,
         cbs_valor_total: req.ibsCbsTotais.cbsValor,
         ibs_uf_valor_total: req.ibsCbsTotais.ibsUfValor,
@@ -681,7 +730,13 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.icms?.reducaoBase != null ? { icms_reducao_base_calculo: item.icms.reducaoBase } : {}),
         ...(item.icms?.cBenef ? { codigo_beneficio_fiscal: item.icms.cBenef } : {}),
         // #5684 · IBS/CBS por item (nomes Focus: guia da reforma tributária). Só sai quando o item traz o grupo.
-        ...(item.ibsCbs ? {
+        // CIENTE DO CST (NT da Reforma): CST da família não-tributada (desoneração total: 400/410) leva SÓ
+        // CST + cClassTrib, SEM o subgrupo de valores — mandar valores aí gera "Grupo IBS/CBS informado
+        // indevidamente". CST tributado (000 etc.) mantém base/alíquotas/valores como hoje (venda intacta).
+        ...(item.ibsCbs ? (cstIbsCbsSemValores(item.ibsCbs.cst) ? {
+          ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
+          ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
+        } : {
           ibs_cbs_situacao_tributaria: item.ibsCbs.cst,
           ibs_cbs_classificacao_tributaria: item.ibsCbs.cClassTrib,
           ibs_cbs_base_calculo: item.ibsCbs.baseCalculo,
@@ -689,7 +744,7 @@ export class FocusNFeProvider implements FiscalProvider {
           ibs_uf_aliquota: item.ibsCbs.ibsUfAliquota, ibs_uf_valor: item.ibsCbs.ibsUfValor,
           ibs_mun_aliquota: item.ibsCbs.ibsMunAliquota, ibs_mun_valor: item.ibsCbs.ibsMunValor,
           ibs_valor_total: item.ibsCbs.ibsValorTotal,
-        } : {}),
+        }) : {}),
         // #5684 · bloco do veículo (veicProd). NÃO existe campo RENAVAM aqui (vai nas Informações Complementares).
         ...(item.veiculo ? {
           veiculo_tipo_operacao: item.veiculo.tipoOperacao, veiculo_chassi: item.veiculo.chassi,

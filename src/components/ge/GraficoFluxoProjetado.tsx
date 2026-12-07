@@ -12,17 +12,30 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { AlertTriangle, ArrowRight } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { PSGC_COLORS } from '@/lib/psgc-tokens'
 
 // Gráfico de evolução do caixa (gap PDCA GE /dashboard/gestao-empresarial, aud8 88/95):
 // o hub mostrava só a coluna textual de fluxo + uma sparkline minúscula. Aqui vai um
 // gráfico de área prominente da evolução do saldo acumulado — projeção (30 dias) ou
 // realizado — consumindo a MESMA RPC já usada pelo hub (fn_gestao_empresarial_widget_fluxo_caixa),
 // sem tocar no backend. Verde/vermelho é o uso reservado do design system p/ saldo +/−.
+// RD-106: cor por token (var(--ps-*)); verde/vermelho = semáforo do saldo; sem hex cravado nem glifo.
 
 const ROTA_AJUDA = '/dashboard/gestao-empresarial'
+
+// Tokens do padrão de tela PS (fallback = cor lei do design system, para não mudar nada se o token faltar).
+const COR = {
+  superficie: 'var(--ps-superficie, #FFFFFF)',
+  borda: 'var(--ps-borda, #E5DDC8)',
+  estrutura: 'var(--ps-estrutura, #3D2314)',
+  textoSuave: 'var(--ps-texto-suave, #5A3A2A)',
+  destaque: 'var(--ps-destaque, #C8941A)',
+  verde: 'var(--ps-verde, #5C8D3F)', // saldo positivo (semáforo)
+  vermelho: 'var(--ps-vermelho, #C44536)', // saldo negativo (semáforo)
+  sombra: 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 6%, transparent)',
+} as const
 
 interface SparkPoint {
   data: string
@@ -96,8 +109,8 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
       <section
         aria-busy="true"
         style={{
-          background: '#FFFFFF',
-          border: `1px solid ${PSGC_COLORS.offWhiteDarker}`,
+          background: COR.superficie,
+          border: `1px solid ${COR.borda}`,
           borderRadius: 14,
           padding: 20,
           marginBottom: 24,
@@ -111,7 +124,7 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
   if (!data || data.empty_state || pontos.length < 2) return null
 
   const positivo = data.kpi_principal?.positivo !== false
-  const corLinha = positivo ? PSGC_COLORS.baixa : PSGC_COLORS.alta
+  const corLinha = positivo ? COR.verde : COR.vermelho
   const projecao = data.modo !== 'realizado'
   const titulo = projecao ? 'Evolução do caixa — projeção 30 dias' : 'Evolução do caixa — realizado'
   const diasNeg = data.kpis_secundarios?.find((k) => k.label === 'Dias Negativos')
@@ -120,12 +133,12 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
   return (
     <section
       style={{
-        background: '#FFFFFF',
-        border: `1px solid ${PSGC_COLORS.offWhiteDarker}`,
+        background: COR.superficie,
+        border: `1px solid ${COR.borda}`,
         borderRadius: 14,
         padding: 20,
         marginBottom: 24,
-        boxShadow: '0 1px 3px rgba(61,35,20,0.06)',
+        boxShadow: `0 1px 3px ${COR.sombra}`,
       }}
     >
       <header
@@ -143,7 +156,7 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
             fontFamily: 'Fraunces, Georgia, serif',
             fontSize: 18,
             fontWeight: 400,
-            color: PSGC_COLORS.espresso,
+            color: COR.estrutura,
             margin: 0,
             display: 'inline-flex',
             alignItems: 'center',
@@ -160,7 +173,7 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
                 fontWeight: 700,
                 letterSpacing: 1,
                 textTransform: 'uppercase',
-                color: PSGC_COLORS.espressoLight,
+                color: COR.textoSuave,
               }}
             >
               {data.kpi_principal.label}
@@ -173,7 +186,7 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
       </header>
 
       {data.subtitulo && (
-        <p style={{ margin: '0 0 12px', fontSize: 13, color: PSGC_COLORS.espressoLight }}>
+        <p style={{ margin: '0 0 12px', fontSize: 13, color: COR.textoSuave }}>
           {data.subtitulo}
         </p>
       )}
@@ -182,33 +195,34 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
         <ResponsiveContainer>
           <AreaChart data={pontos} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
             <defs>
+              {/* stop-color por style (propriedade CSS) — var() não resolve em atributo de apresentação do SVG. */}
               <linearGradient id="gradFluxoGE" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={corLinha} stopOpacity={0.22} />
-                <stop offset="100%" stopColor={corLinha} stopOpacity={0.02} />
+                <stop offset="0%" style={{ stopColor: corLinha, stopOpacity: 0.22 }} />
+                <stop offset="100%" style={{ stopColor: corLinha, stopOpacity: 0.02 }} />
               </linearGradient>
             </defs>
-            <CartesianGrid stroke={PSGC_COLORS.offWhiteDarker} vertical={false} />
+            <CartesianGrid stroke={COR.borda} vertical={false} />
             <XAxis
               dataKey="rotulo"
-              tick={{ fontSize: 11, fill: PSGC_COLORS.espressoLight }}
+              tick={{ fontSize: 11, fill: COR.textoSuave }}
               interval="preserveStartEnd"
               tickLine={false}
-              axisLine={{ stroke: PSGC_COLORS.offWhiteDarker }}
+              axisLine={{ stroke: COR.borda }}
             />
             <YAxis
               width={64}
-              tick={{ fontSize: 11, fill: PSGC_COLORS.espressoLight }}
+              tick={{ fontSize: 11, fill: COR.textoSuave }}
               tickFormatter={(v: number) => fmtBRL(v)}
               tickLine={false}
               axisLine={false}
             />
-            <ReferenceLine y={0} stroke={PSGC_COLORS.alta} strokeDasharray="3 3" />
+            <ReferenceLine y={0} stroke={COR.vermelho} strokeDasharray="3 3" />
             <Tooltip
               formatter={(v) => [fmtBRL(Number(v)), 'Saldo acumulado'] as [string, string]}
               labelFormatter={(l) => `Dia ${String(l ?? '')}`}
               contentStyle={{
                 borderRadius: 8,
-                border: `1px solid ${PSGC_COLORS.offWhiteDarker}`,
+                border: `1px solid ${COR.borda}`,
                 fontSize: 12,
               }}
             />
@@ -232,15 +246,21 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
             margin: '12px 0 0',
             fontSize: 13,
             fontWeight: 600,
-            color: PSGC_COLORS.alta,
+            color: COR.vermelho,
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 6,
           }}
         >
-          ⚠ O caixa fica negativo em {Number(diasNeg?.valor)} dia(s) da projeção — antecipe
-          recebimentos ou renegocie pagamentos.
+          <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            O caixa fica negativo em {Number(diasNeg?.valor)} dia(s) da projeção — antecipe
+            recebimentos ou renegocie pagamentos.
+          </span>
         </p>
       )}
       {data.aviso && !temRiscoNegativo && (
-        <p style={{ margin: '12px 0 0', fontSize: 13, color: PSGC_COLORS.espressoLight }}>
+        <p style={{ margin: '12px 0 0', fontSize: 13, color: COR.textoSuave }}>
           {data.aviso}
         </p>
       )}
@@ -255,12 +275,16 @@ export default function GraficoFluxoProjetado({ companyId }: { companyId: string
             border: 'none',
             padding: 0,
             cursor: 'pointer',
-            color: PSGC_COLORS.dourado,
+            color: COR.destaque,
             fontSize: 13,
             fontWeight: 600,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
           }}
         >
-          {data.cta_label ?? 'Ver projeção completa →'}
+          {data.cta_label ?? 'Ver projeção completa'}
+          <ArrowRight size={16} strokeWidth={1.75} aria-hidden />
         </button>
       )}
     </section>

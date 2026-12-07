@@ -7,8 +7,26 @@ import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 
 const C = { esp: '#3D2314', espM: '#6B5D4F', off: '#FAF7F2', cream: '#F0ECE3', gold: '#C8941A',
-  border: '#E0D8CC', green: '#1F7A3D', greenSoft: '#DCFCE7', red: '#B91C1C', redSoft: '#FEE2E2', muted: 'rgba(61,35,20,0.55)' }
+  border: '#E0D8CC', green: '#1F7A3D', greenSoft: '#DCFCE7', red: '#B91C1C', redSoft: '#FEE2E2', muted: 'rgba(61,35,20,0.55)',
+  amber: '#92600A', amberSoft: '#FEF3C7' }
 const brl = (n: number | null | undefined) => (n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+// c3e03273 (tela 11): prazo/vencimento visível para o cliente no link de aprovação.
+// Lê SÓ o `prazo` que a RPC já devolve (data_prazo do job) — sem migration, sem RPC nova.
+// Mensagem honesta por dias restantes; link vencido NÃO bloqueia a aprovação (a trava do
+// vencimento mora no servidor, via #7524 aprovacao_prazo), só avisa e manda falar com a agência.
+function prazoAviso(prazo?: string | null): { texto: string; fundo: string; cor: string } | null {
+  if (!prazo) return null
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  const d = new Date(prazo + 'T00:00:00'); d.setHours(0, 0, 0, 0)
+  if (isNaN(d.getTime())) return null
+  const dias = Math.round((d.getTime() - hoje.getTime()) / 86400000)
+  const quando = d.toLocaleDateString('pt-BR')
+  if (dias < 0) return { texto: `O prazo deste trabalho (${quando}) já passou. Você ainda pode aprovar, mas vale avisar a agência.`, fundo: C.redSoft, cor: '#991B1B' }
+  if (dias === 0) return { texto: `O prazo para aprovar é hoje (${quando}).`, fundo: C.amberSoft, cor: C.amber }
+  if (dias <= 2) return { texto: `Prazo para aprovar: ${quando} — ${dias === 1 ? 'falta 1 dia' : `faltam ${dias} dias`}.`, fundo: C.amberSoft, cor: C.amber }
+  return { texto: `Prazo para aprovar: ${quando} — ${dias} dias.`, fundo: C.cream, cor: C.espM }
+}
 
 type Job = {
   ok: boolean; erro?: string
@@ -16,6 +34,8 @@ type Job = {
   valor?: number | null; prazo?: string | null; status?: string
   origem?: string | null; aprovado_por?: string | null; aprovado_em?: string | null; ajustes_em?: string | null
   disponivel?: boolean; ja_aprovado?: boolean
+  // F4: a peça final que o cliente vê antes de aprovar (arte/arquivo + versão)
+  peca?: { versao?: number | null; titulo?: string | null; descricao?: string | null; link_nuvem?: string | null; arquivo_nome?: string | null } | null
 }
 
 export default function AprovacaoJobPage() {
@@ -45,22 +65,46 @@ export default function AprovacaoJobPage() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void carregar() }, [carregar])
 
+  // Aceite formal: envia pelo SERVIDOR (route) para registrar quem/quando/IP. O navegador não
+  // conhece o próprio IP; o route lê o IP real do cabeçalho e repassa para a RPC (tela 4).
   const aprovar = async () => {
     if (!consent || enviando) return
     setEnviando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_job_aprovar_publico', { p_token: token, p_nome: nome || null, p_ip: null, p_user_agent: ua })
-    const r = data as { ok?: boolean; erro?: string } | null
+    let r: { ok?: boolean; erro?: string } | null = null
+    try {
+      const resp = await fetch(`/api/pm/aprovacao/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'aprovar', nome: nome || null, user_agent: ua }),
+      })
+      r = await resp.json().catch(() => null)
+    } catch {
+      r = { ok: false, erro: 'Não foi possível registrar a aprovação. Tente novamente.' }
+    }
     setEnviando(false)
-    if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar a aprovação. Tente novamente.'); return }
+    if (!r?.ok) { setErro(r?.erro || 'Não foi possível registrar a aprovação. Tente novamente.'); return }
     setResultado('aprovado')
   }
   const pedirAjustes = async () => {
     if (enviando) return
-    setEnviando(true); setErro(null)
-    const { data, error } = await supabase.rpc('fn_pm_job_solicitar_ajustes_publico', { p_token: token, p_texto: ajustes || null, p_nome: nome || null, p_ip: null, p_user_agent: ua })
-    const r = data as { ok?: boolean; erro?: string } | null
+    setErro(null)
+    // Valida ANTES de enviar e diz o motivo (CEO 01/12): sem texto, a agência recebe um pedido
+    // em branco e não sabe o que mudar. Nome do campo como o cliente o vê ("O que você gostaria de ajustar?").
+    if (!ajustes.trim()) { setErro('Conte o que você gostaria de ajustar no campo "O que você gostaria de ajustar?" antes de enviar — assim a agência sabe o que revisar.'); return }
+    setEnviando(true)
+    let r: { ok?: boolean; erro?: string } | null = null
+    try {
+      const resp = await fetch(`/api/pm/aprovacao/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'ajustes', texto: ajustes.trim(), nome: nome || null, user_agent: ua }),
+      })
+      r = await resp.json().catch(() => null)
+    } catch {
+      r = { ok: false, erro: 'Não foi possível registrar o seu pedido. Tente novamente.' }
+    }
     setEnviando(false)
-    if (error || !r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
+    if (!r?.ok) { setErro(r?.erro || 'Não foi possível registrar o seu pedido. Tente novamente.'); return }
     setResultado('ajustes')
   }
 
@@ -75,11 +119,23 @@ export default function AprovacaoJobPage() {
       ) : resultado === 'ajustes' ? (
         <Estado emoji="✍️" titulo="Pedido de ajustes enviado" linha={`A ${j?.agencia ?? 'agência'} recebeu o seu pedido e vai revisar o job. Você receberá um novo link quando estiver pronto.`} />
       ) : !j?.disponivel ? (
-        <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        // Estado honesto (RD-98): se o cliente já pediu ajustes, diz isso em vez do genérico "não está aguardando".
+        j?.ajustes_em ? (
+          <Estado emoji="✍️" titulo="Você já pediu ajustes neste trabalho"
+            linha={`Recebemos o seu pedido em ${new Date(j.ajustes_em).toLocaleDateString('pt-BR')}. A ${j?.agencia ?? 'agência'} está revisando e vai lhe enviar um novo link quando estiver pronto.`} />
+        ) : (
+          <Estado emoji="⏳" titulo="Este job não está aguardando aprovação" linha="Pode ser que ele já tenha sido aprovado ou ainda esteja em produção. Fale com a agência se tiver dúvida." />
+        )
       ) : (
         <>
           <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 22, color: C.esp, margin: '0 0 4px' }}>Olá{j?.cliente ? `, ${j.cliente}` : ''}!</h2>
           <p style={{ color: C.espM, fontSize: 14, margin: '0 0 18px' }}>A {j?.agencia ?? 'agência'} enviou este trabalho para a sua aprovação. Dê uma olhada e, se estiver tudo certo, é só aprovar. 👇</p>
+
+          {(() => { const av = prazoAviso(j?.prazo); return av ? (
+            <div data-testid="aprovacao-publica-prazo" style={{ background: av.fundo, color: av.cor, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 14px', fontSize: 13, fontWeight: 600, marginBottom: 14, lineHeight: 1.45 }}>
+              {av.texto}
+            </div>
+          ) : null })()}
 
           <div style={card}>
             <div style={cardTit}>Trabalho{j?.numero ? ` · nº ${j.numero}` : ''}</div>
@@ -87,9 +143,29 @@ export default function AprovacaoJobPage() {
             {j?.descricao && <p style={{ fontSize: 14, color: C.espM, margin: '0 0 8px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{j.descricao}</p>}
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.espM }}>
               {typeof j?.valor === 'number' && j.valor > 0 && <span>Valor: <strong style={{ color: C.gold }}>{brl(j.valor)}</strong></span>}
-              {j?.prazo && <span>Prazo: {new Date(j.prazo + 'T00:00:00').toLocaleDateString('pt-BR')}</span>}
             </div>
           </div>
+
+          {/* F4: a peça que o cliente aprova — arte/arquivo + versão. Sem peça anexada, estado honesto (RD-98/RD-42). */}
+          {j?.peca ? (
+            <div style={{ ...card, background: '#fff' }} data-testid="aprovacao-publica-peca">
+              <div style={cardTit}>A peça para aprovar{typeof j.peca.versao === 'number' ? ` · versão ${j.peca.versao}` : ''}</div>
+              {j.peca.titulo && <div style={{ fontSize: 15, fontWeight: 700, color: C.esp, marginBottom: 4 }}>{j.peca.titulo}</div>}
+              {j.peca.descricao && <p style={{ fontSize: 13.5, color: C.espM, margin: '0 0 10px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{j.peca.descricao}</p>}
+              {j.peca.link_nuvem ? (
+                <a href={j.peca.link_nuvem} target="_blank" rel="noreferrer" data-testid="aprovacao-publica-peca-link"
+                  style={{ display: 'inline-block', background: C.esp, color: '#fff', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, textDecoration: 'none' }}>
+                  Ver a peça{j.peca.arquivo_nome ? ` · ${j.peca.arquivo_nome}` : ''}
+                </a>
+              ) : (
+                <p style={{ fontSize: 13, color: C.muted, margin: 0 }}>A agência ainda não anexou o arquivo desta peça. Fale com ela antes de aprovar.</p>
+              )}
+            </div>
+          ) : (
+            <div style={{ ...card, background: '#fff' }} data-testid="aprovacao-publica-sem-peca">
+              <p style={{ fontSize: 13.5, color: C.espM, margin: 0 }}>A agência ainda não anexou a peça deste trabalho. Confira com ela qual arte você está aprovando antes de confirmar.</p>
+            </div>
+          )}
 
           <label style={{ display: 'block', fontSize: 12.5, color: C.espM, marginBottom: 6 }}>Seu nome (para registrarmos quem aprovou)</label>
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Como você se chama?"
