@@ -107,6 +107,7 @@ export function MontarProdutoView() {
   // busca de outra origem (qualquer produto do cadastro)
   const tOrigem = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- limpa a busca de origem quando o termo fica curto
     if (!empresa || !plantId || outraOrigem.trim().length < 2) { setBuscaOrigem(null); return }
     if (tOrigem.current) clearTimeout(tOrigem.current)
     tOrigem.current = setTimeout(async () => {
