@@ -5,7 +5,7 @@
 // @pos-migration: as RPCs e a tabela entram com esta PR.
 import { test, expect } from '../../support/fixtures'
 import { rpc, registrarJornada } from '../../support/api'
-import { calcular, CENARIO_ACEITACAO } from '@/lib/agro/simuladorCompra'
+import { calcular, referenciaVenda, arrobaParaKg, CENARIO_ACEITACAO } from '@/lib/agro/simuladorCompra'
 
 const DEMO_AGRO = 'b0700000-0000-4000-a000-000000000009'
 type Base = {
@@ -38,6 +38,15 @@ test.describe('Agro · simulador de compra de gado', () => {
     expect(Math.round(r.preco_max_cabeca * 100) / 100).toBe(4732.6)
     expect(Math.round(r.dias)).toBe(556)
     expect(Math.round(r.equilibrio_kg * 100) / 100).toBe(26.39)
+    // 2ª entrega (CEO 07/12): os 5 passos da memória de cálculo e a arroba
+    expect(Math.round(r.receita * 100) / 100).toBe(6006.42)
+    expect(Math.round(r.receita_apos_margem * 100) / 100).toBe(5460.38)
+    expect(Math.round(r.manutencao * 100) / 100).toBe(727.78)
+    expect(Math.round(r.sobra_animal * 100) / 100).toBe(4732.6)
+    expect(Math.round(arrobaParaKg(564, 'reposicao30') * 100) / 100).toBe(18.8)
+    expect(Math.round(arrobaParaKg(392.88, 'carcaca', 52) * 100) / 100).toBe(13.62)
+    // P0: categoria de venda vazia → nenhuma referência de preço de venda (nunca a da categoria de compra)
+    expect(referenciaVenda(b.vendas, '')).toBeNull()
 
     const salva = await rpc<{ ok: boolean; id: string }>('fn_agro_simulacao_salvar', {
       p_company_id: DEMO_AGRO, p_entradas: CENARIO_ACEITACAO, p_resultado: r, p_fornecedor: 'Teste e2e', p_observacao: 'aceitação',
