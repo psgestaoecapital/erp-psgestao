@@ -74,6 +74,21 @@ type QueimaFee = { contratado: number; criados: number; pct: number | null; n_es
 // Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
 // fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
 type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
+// Assinatura eletrônica do contrato (tela 124 · req 3b85b6cb · estado honesto): a assinatura oficial acontece no
+// contrato da Gestão Empresarial (erp_contrato_assinatura_envio). Aqui a tela só LÊ o estado real do último envio do
+// contrato vinculado — sem iniciar assinatura (isso é a tela do contrato oficial). Sem envio = "assinatura não iniciada".
+type AssinaturaContrato = { status: string; criado_em: string | null; concluido_em: string | null }
+// Estado honesto por situação do envio: rótulo em linguagem do usuário + token do semáforo (nada cravado).
+const ASSINATURA: Record<string, { l: string; cor: string }> = {
+  _sem: { l: 'Assinatura não iniciada', cor: 'var(--ps-texto-suave)' },
+  aguardando: { l: 'Aguardando assinaturas', cor: 'var(--ps-amarelo)' },
+  visualizado: { l: 'Cliente abriu o contrato', cor: 'var(--ps-amarelo)' },
+  pendente: { l: 'Enviado — ainda não aberto', cor: 'var(--ps-amarelo)' },
+  assinado: { l: 'Assinado por todos', cor: 'var(--ps-verde)' },
+  cancelado: { l: 'Assinatura cancelada', cor: 'var(--ps-vermelho)' },
+  expirado: { l: 'Assinatura vencida', cor: 'var(--ps-vermelho)' },
+}
+const sigCfg = (v: string | null) => ASSINATURA[v ?? '_sem'] ?? ASSINATURA._sem
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -91,6 +106,7 @@ export default function ContratosPage() {
   const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
+  const [assinaturas, setAssinaturas] = useState<Record<string, AssinaturaContrato>>({})
   // tela 124 · req 2f0014b0 · Modelo pronto de CONTRATO escolhido na Cobrança ("Montar contrato" → ?modelo_pronto=<id>).
   // O contrato de fee nasce na Gestão Empresarial, então aqui o modelo não "cria" nada: ele aparece como PONTO DE
   // PARTIDA (cláusulas prontas) para o usuário copiar ao elaborar o contrato na GE — assim o dado escolhido CARREGA
@@ -114,6 +130,25 @@ export default function ContratosPage() {
     void carregarLembrete()
     void carregarQueima()
     void carregarRollover()
+    void carregarAssinaturas(lista.map((x) => x.erp_contrato_id).filter((x): x is string => !!x))
+  }
+
+  // Estado da assinatura eletrônica (tela 124 · req 3b85b6cb): só leitura do ÚLTIMO envio de cada contrato oficial
+  // vinculado (erp_contrato_assinatura_envio, RLS por empresa). Uma chamada só. Sem envio = assinatura não iniciada.
+  async function carregarAssinaturas(erpIds: string[]) {
+    if (!empresa || erpIds.length === 0) { setAssinaturas({}); return }
+    const { data, error } = await supabase
+      .from('erp_contrato_assinatura_envio')
+      .select('contrato_id, status, criado_em, concluido_em')
+      .eq('company_id', empresa)
+      .in('contrato_id', erpIds)
+      .order('criado_em', { ascending: false })
+    if (error || !data) { setAssinaturas({}); return }
+    const map: Record<string, AssinaturaContrato> = {}
+    for (const r of data as (AssinaturaContrato & { contrato_id: string })[]) {
+      if (!map[r.contrato_id]) map[r.contrato_id] = { status: r.status, criado_em: r.criado_em, concluido_em: r.concluido_em }
+    }
+    setAssinaturas(map)
   }
 
   // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
@@ -475,6 +510,20 @@ export default function ContratosPage() {
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}><button onClick={() => setEditEscopo(c)} style={btnSec}>Editar escopo</button><AjudaCampo chave="pm.contratos.acao_editar_escopo" /></span>
                       <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, background: stCfg(c.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(c.status).l}</span>
+                      {c.erp_contrato_id && (() => {
+                        const a = assinaturas[c.erp_contrato_id] ?? null
+                        const cfg = sigCfg(a?.status ?? null)
+                        const quando = a?.status === 'assinado' ? a?.concluido_em : a?.criado_em
+                        return (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} data-testid="contrato-assinatura">
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: cfg.cor, background: `color-mix(in srgb, ${cfg.cor} 16%, var(--ps-superficie))`, border: `1px solid ${cfg.cor}`, borderRadius: 999, padding: '3px 10px' }}>
+                              {a?.status === 'assinado' ? <CheckCircle2 size={12} strokeWidth={1.75} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} /> : null}
+                              {cfg.l}{quando ? ` · ${dmy(quando)}` : ''}
+                            </span>
+                            <AjudaCampo chave="pm.contratos.assinatura_status" />
+                          </span>
+                        )
+                      })()}
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         {c.status === 'ativo' ? <button onClick={() => mudarStatus(c, 'suspenso')} style={btnSec}>Suspender</button>
                           : c.status === 'suspenso' ? <button onClick={() => mudarStatus(c, 'ativo')} style={btnOk}>Reativar</button>
