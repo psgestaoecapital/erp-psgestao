@@ -192,6 +192,8 @@ BEGIN
   );
 END
 $function$;
+REVOKE ALL ON FUNCTION public.fn_rh_folha_lembrete_pendente(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_rh_folha_lembrete_pendente(uuid) TO authenticated;
 
 -- 6) Volume de teste FICTÍCIO na DEMO de Indústria (company 005, is_demo): 110 pessoas × 12 competências
 --    (12/2025 a 11/2026) = 1.320 linhas de folha_competencia (passa do corte de 1.000) + verbas do Recibo com os
