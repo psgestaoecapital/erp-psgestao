@@ -32,6 +32,9 @@ export function itensDanfe(itens: NFeProdutoItem[]): DanfeItem[] {
     aliqIcms: num(it.icms?.aliquota),
     aliqIpi: num(it.ipi?.aliquota),
     chassi: it.veiculo?.chassi ?? null,
+    // NT 2026.010 v1.00 (item 4) · classificação tributária IBS/CBS do item, impressa abaixo da descrição.
+    // Só existe quando o item traz o grupo ibsCbs (#5684); ausente = DANFE sai como antes.
+    cClassTrib: it.ibsCbs?.cClassTrib ?? null,
   }))
 }
 
