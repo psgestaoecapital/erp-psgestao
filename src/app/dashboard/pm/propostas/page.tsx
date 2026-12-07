@@ -179,6 +179,9 @@ export default function PropostasPage() {
   const [destaque, setDestaque] = useState<string | null>(null)
   // CEO 14/10 (Pdois) · pedido de contrato por proposta (criado na aprovação). O botão vira "Ver pedido de contrato".
   const [feeMap, setFeeMap] = useState<Record<string, { id: string; numero: string | null; status: string | null; paradoDias: number | null }>>({})
+  // req 3b85b6cb · follow-up da proposta (fatia 2b): estado honesto de "enviada e ainda não aceita" parada
+  // há mais de N dias, lido de fn_pm_proposta_lembrete_followup (só leitura; não envia nada — RD-42).
+  const [followupMap, setFollowupMap] = useState<Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }>>({})
   // PM-2 · veio do CRM (?from=leads): abre a proposta DIRETO no editor e, ao salvar, volta ao kanban
   const [voltarCrm, setVoltarCrm] = useState(false)
   const abriuDestaque = useRef(false)
@@ -233,6 +236,12 @@ export default function PropostasPage() {
       }
     }
     setFeeMap(fm)
+    // req 3b85b6cb · follow-up: propostas enviadas e ainda não aceitas, paradas há mais de N dias (padrão 5).
+    const { data: fu } = await supabase.rpc('fn_pm_proposta_lembrete_followup', { p_company_id: empresa })
+    const fuj = fu as { ok?: boolean; propostas?: { proposta_id: string; dias_parada: number; precisa_followup: boolean; validade_vencida: boolean }[] } | null
+    const fmap: Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }> = {}
+    if (fuj?.ok) for (const r of (fuj.propostas ?? [])) fmap[r.proposta_id] = { diasParada: r.dias_parada, precisaFollowup: r.precisa_followup, validadeVencida: r.validade_vencida }
+    setFollowupMap(fmap)
     setClientes((c.data ?? []) as ClienteOpt[])
     setCatalogo(((cat.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
     setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id && t.suficiente).map((t) => [t.servico_id as string, t])))
@@ -748,6 +757,18 @@ export default function PropostasPage() {
                       <span title={`Aceita pelo cliente${p.aceite_por ? ` por ${p.aceite_por}` : ''} em ${new Date(p.aceite_em).toLocaleString('pt-BR')}${p.aceite_ip ? ` · IP ${p.aceite_ip}` : ''}`}
                         style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: GREEN, background: 'color-mix(in srgb, var(--ps-verde) 12%, var(--ps-superficie))', padding: '3px 10px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <Check size={13} strokeWidth={2} aria-hidden />aceita pelo cliente
+                      </span>
+                    )}
+                    {/* req 3b85b6cb · follow-up: proposta enviada e ainda não aceita, parada há mais de N dias.
+                        Estado honesto de leitura (sem envio automático pago — RD-42); o gestor cobra a resposta. */}
+                    {p.status === 'enviada' && !p.aceite_em && followupMap[p.id]?.precisaFollowup && (
+                      <span style={{ alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span title="Proposta enviada e ainda sem resposta do cliente — faça o follow-up (cobre uma decisão)."
+                          style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Clock size={13} strokeWidth={1.75} aria-hidden />aguardando o cliente há {followupMap[p.id]!.diasParada} dias
+                          {followupMap[p.id]!.validadeVencida ? ' · validade vencida' : ''}
+                        </span>
+                        <AjudaCampo chave="pm.propostas.lembrete_followup" />
                       </span>
                     )}
                     {/* PM-QW #15 · pedido do Luzardo: card só com Editar + Excluir. As demais ações
