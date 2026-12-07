@@ -132,6 +132,9 @@ export default function Produtividade5xPage() {
   const [podeVerCusto, setPodeVerCusto] = useState(false)
   // Linha de base: entregas e horas AGREGADAS das 4 semanas anteriores ao período (null = base vazia → "sem base").
   const [baseAgg, setBaseAgg] = useState<{ entregas: number; horas: number } | null>(null)
+  // req 06426fda fatia 2a: linha de base POR PESSOA (entregas/hora nas 4 semanas anteriores), da MESMA RPC já
+  // carregada na janela da base. user_id → entregas/hora (null = sem horas na base → "sem base"). Sem nova RPC.
+  const [baseEph, setBaseEph] = useState<Map<string, number | null>>(new Map())
   // tela 134 parte 2: peças finais do período com IA × sem IA × não marcada (null = ainda sem leitura).
   const [iaResumo, setIaResumo] = useState<{ com_ia: number; sem_ia: number; nao_marcada: number; total: number } | null>(null)
   // tela 134 · 06426fda: ganho de IA por etapa (mesma RPC, campo por_etapa — sem chamada extra).
@@ -192,8 +195,14 @@ export default function Produtividade5xPage() {
         const be = bp.reduce((s, p) => s + (p.entregas_concluidas || 0), 0)
         const bh = bp.reduce((s, p) => s + Number(p.horas_confirmadas || 0), 0)
         setBaseAgg({ entregas: be, horas: bh })
+        // base POR PESSOA: entregas/hora de cada pessoa na janela anterior (horas 0 → null = "sem base").
+        setBaseEph(new Map(bp.map((p) => {
+          const h = Number(p.horas_confirmadas || 0)
+          return [p.user_id, h > 0 ? (p.entregas_concluidas || 0) / h : null] as [string, number | null]
+        })))
       } else {
         setBaseAgg(null)
+        setBaseEph(new Map())
       }
       setCarregando(false)
     })()
@@ -595,6 +604,7 @@ export default function Produtividade5xPage() {
                     { rot: 'Horas confirmadas', chave: 'pm.prod5x.horas_confirmadas', testid: 'col-pm.prod5x.horas_confirmadas' },
                     { rot: '% faturável', chave: 'pm.prod5x.pct_faturavel', testid: 'col-pm.prod5x.pct_faturavel' },
                     { rot: 'Entregas/hora', chave: 'pm.prod5x.entregas_hora' },
+                    { rot: '× base', chave: 'pm.prod5x.pessoa_base', testid: 'col-pm.prod5x.pessoa_base' },
                     ...(podeVerCusto ? [{ rot: 'Custo/hora', chave: 'pm.prod5x.custo_hora' }] : []),
                   ] as { rot: string; chave?: string; testid?: string }[]).map((c, i) => (
                     <th key={c.rot} style={{
@@ -610,7 +620,13 @@ export default function Produtividade5xPage() {
                 </tr>
               </thead>
               <tbody>
-                {linhas.map((l) => (
+                {linhas.map((l) => {
+                  // × base da pessoa: produtividade do período ÷ a dela na janela anterior (RD-38: sem base → "sem base").
+                  const bEph = baseEph.get(l.user_id)
+                  const mult = l.entregas_por_hora !== null && l.entregas_por_hora !== undefined
+                    && bEph !== null && bEph !== undefined && bEph > 0
+                    ? l.entregas_por_hora / bEph : null
+                  return (
                   <tr key={l.user_id}>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}` }}>
                       <div style={{ fontWeight: 600 }}>{l.pessoa || 'Sem nome'}</div>
@@ -620,9 +636,11 @@ export default function Produtividade5xPage() {
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.horas_confirmadas, 1)}</td>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.pct_faturavel === null ? '—' : `${num(l.pct_faturavel, 1)}%`}</td>
                     <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{num(l.entregas_por_hora, 3)}</td>
+                    <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{mult === null ? 'sem base' : `${num(mult, 1)}×`}</td>
                     {podeVerCusto && <td style={{ padding: '10px 12px', borderBottom: `1px solid ${BORDA}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{l.custo_hora === null ? '—' : fmtR(Number(l.custo_hora))}</td>}
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
