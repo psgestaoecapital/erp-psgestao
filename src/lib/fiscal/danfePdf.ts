@@ -339,18 +339,23 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     // 1) emitente
     caixa(c, M, yTop, wE, 88)
     texto(c, 'IDENTIFICAÇÃO DO EMITENTE', M + 3, yTop + 7, 5.4, false, LABEL)
-    const xTxt = logo ? M + 56 : M + 4
+    // #11234 · bloco do emitente EMPILHADO E CENTRALIZADO (padrão DANFE): logo no topo, razão social e endereço abaixo,
+    // tudo centralizado no eixo horizontal da coluna (cxE). Antes a logo ficava à esquerda e o texto ao lado (desalinhado).
+    const cxE = M + wE / 2
+    const ctrE = (s: string, y: number, size: number, b = false) => texto(c, s, cxE - (b ? c.bold : c.font).widthOfTextAtSize(ansi(s), size) / 2, y, size, b)
+    let yy = yTop + 20 // sem logo: começa abaixo do rótulo "IDENTIFICAÇÃO DO EMITENTE" (sem sobrepor)
     if (logo) {
-      const esc = Math.min(48 / logo.width, 48 / logo.height)
-      c.page.drawImage(logo, { x: M + 4, y: H - yTop - 14 - logo.height * esc - (48 - logo.height * esc) / 2, width: logo.width * esc, height: logo.height * esc })
+      const esc = Math.min((wE - 20) / logo.width, 26 / logo.height)
+      const lw = logo.width * esc, lh = logo.height * esc
+      c.page.drawImage(logo, { x: cxE - lw / 2, y: H - (yTop + 11) - lh, width: lw, height: lh })
+      yy = yTop + 11 + lh + 8
     }
-    let yy = yTop + 18
-    quebra(e.razaoSocial.toUpperCase(), bold, 8.6, wE - (xTxt - M) - 4, 3).forEach((ln) => { texto(c, ln, xTxt, yy, 8.6, true); yy += 9.6 })
+    quebra(e.razaoSocial.toUpperCase(), bold, 8.6, wE - 10, 3).forEach((ln) => { ctrE(ln, yy, 8.6, true); yy += 9.6 })
     const end = [e.endereco, e.bairro].filter(Boolean).join(' - ')
     const cid = [e.cep ? `CEP ${fmtCep(e.cep)}` : '', [e.municipio, e.uf].filter(Boolean).join(' - ')].filter(Boolean).join(' · ')
     for (const ln of [end, cid, e.fone ? `Fone: ${e.fone}` : '', `CNPJ ${fmtDocumento(e.cnpj)}${e.ie ? ` · IE ${e.ie}` : ''}`]) {
       if (!ln) continue
-      quebra(ln, c.font, 6.6, wE - (xTxt - M) - 4, 2).forEach((l) => { texto(c, l, xTxt, yy, 6.6); yy += 7.6 })
+      quebra(ln, c.font, 6.6, wE - 10, 2).forEach((l) => { ctrE(l, yy, 6.6); yy += 7.6 })
     }
     // 2) DANFE
     const xC = M + wE
