@@ -694,7 +694,7 @@ export default function CatalogoServicosPage() {
   // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
   // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
   function gerarOrcamento(s: Servico) {
-    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
+    router.push(`/dashboard/projetos/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
