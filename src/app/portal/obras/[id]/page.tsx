@@ -59,6 +59,9 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
   const [bloqueado, setBloqueado] = useState(false)
+  // RD-106: a decisão (aprovar/recusar) é confirmada num modal do padrão PS, nunca em window.confirm/prompt do navegador.
+  const [decidirAlvo, setDecidirAlvo] = useState<{ a: Aprovacao; decisao: 'aprovar' | 'recusar' } | null>(null)
+  const [motivoRecusar, setMotivoRecusar] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(''); setBloqueado(false)
@@ -90,22 +93,22 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
 
   useEffect(() => { void carregar() }, [carregar])
 
-  const decidir = useCallback(async (a: Aprovacao, decisao: 'aprovar' | 'recusar') => {
-    let comentario: string | null = null
-    if (typeof window !== 'undefined') {
-      if (decisao === 'recusar') {
-        comentario = window.prompt(`Recusar "${a.titulo}"?\nMotivo (opcional):`, '')
-        if (comentario === null) return // cancelou
-      } else if (!window.confirm(`Aprovar "${a.titulo}"?`)) {
-        return
-      }
-    }
+  const abrirDecisao = useCallback((a: Aprovacao, decisao: 'aprovar' | 'recusar') => {
+    setMotivoRecusar('')
+    setDecidirAlvo({ a, decisao })
+  }, [])
+
+  const confirmarDecisao = useCallback(async () => {
+    if (!decidirAlvo) return
+    const { a, decisao } = decidirAlvo
+    const comentario = decisao === 'recusar' ? (motivoRecusar.trim() || null) : null
     setDecidindo(a.id); setErro(''); setAviso('')
     try {
       const { error } = await supabase.rpc('fn_obra_portal_aprovacao_decidir', {
-        p_aprovacao_id: a.id, p_decisao: decisao, p_comentario: comentario || null,
+        p_aprovacao_id: a.id, p_decisao: decisao, p_comentario: comentario,
       })
       if (error) throw error
+      setDecidirAlvo(null); setMotivoRecusar('')
       setAviso(decisao === 'aprovar' ? 'Aprovação registrada. A equipe já pode seguir.' : 'Pedido recusado. A equipe foi informada.')
       await carregar()
     } catch (e) {
@@ -113,7 +116,7 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
     } finally {
       setDecidindo(null)
     }
-  }, [carregar])
+  }, [carregar, decidirAlvo, motivoRecusar])
 
   const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
@@ -247,12 +250,12 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
                         </div>
                         {a.status === 'pendente' && (
                           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                            <button onClick={() => void decidir(a, 'aprovar')} disabled={decidindo === a.id}
+                            <button onClick={() => abrirDecisao(a, 'aprovar')} disabled={decidindo === a.id}
                               style={{ background: VERDE, color: '#fff', border: 'none', borderRadius: 9, padding: '10px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: decidindo === a.id ? 0.6 : 1 }}
                               data-testid={`portal-aprovar-${a.id}`}>
                               {decidindo === a.id ? 'Enviando…' : 'Aprovar'}
                             </button>
-                            <button onClick={() => void decidir(a, 'recusar')} disabled={decidindo === a.id}
+                            <button onClick={() => abrirDecisao(a, 'recusar')} disabled={decidindo === a.id}
                               style={{ background: 'transparent', color: VERM, border: `1px solid ${VERM}`, borderRadius: 9, padding: '10px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: decidindo === a.id ? 0.6 : 1 }}
                               data-testid={`portal-recusar-${a.id}`}>
                               Recusar
@@ -268,6 +271,56 @@ export default function PortalObraDetalhePage({ params }: { params: Promise<{ id
           </div>
         )}
       </div>
+
+      {decidirAlvo && (() => {
+        const { a, decisao } = decidirAlvo
+        const enviando = decidindo === a.id
+        const aprovar = decisao === 'aprovar'
+        return (
+          <div
+            onClick={() => !enviando && setDecidirAlvo(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+            data-testid="portal-decidir-modal"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+            >
+              <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+                {aprovar ? `Aprovar “${a.titulo}”?` : `Recusar “${a.titulo}”?`}
+              </div>
+              <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: aprovar ? 16 : 12 }}>
+                {aprovar
+                  ? 'A equipe é avisada da sua aprovação e já pode seguir com este item.'
+                  : 'A equipe é avisada de que você recusou este item. Se quiser, diga o motivo para ajudar a equipe a ajustar.'}
+              </div>
+              {!aprovar && (
+                <label style={{ display: 'block', marginBottom: 16 }}>
+                  <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)</span>
+                  <textarea
+                    autoFocus
+                    value={motivoRecusar}
+                    onChange={(e) => setMotivoRecusar(e.target.value)}
+                    placeholder="Ex.: valor acima do combinado, prefiro outra opção…"
+                    data-testid="portal-recusar-motivo"
+                    style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }}
+                  />
+                </label>
+              )}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setDecidirAlvo(null)} disabled={enviando}
+                  style={{ background: 'transparent', color: MUT, border: `1px solid ${LINE}`, borderRadius: 9, padding: '8px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: enviando ? 0.6 : 1 }}
+                  data-testid="portal-decidir-voltar">Voltar</button>
+                <button type="button" onClick={() => void confirmarDecisao()} disabled={enviando}
+                  style={{ background: aprovar ? VERDE : VERM, color: '#fff', border: 'none', borderRadius: 9, padding: '8px 14px', fontSize: 14, fontWeight: 700, cursor: 'pointer', minHeight: 44, opacity: enviando ? 0.6 : 1 }}
+                  data-testid="portal-decidir-confirmar">{enviando ? 'Enviando…' : aprovar ? 'Aprovar' : 'Recusar'}</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

@@ -88,6 +88,9 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
   // RD-106: revogação de acesso em modal do padrão PS (nunca window.prompt do navegador).
   const [confirmar, setConfirmar] = useState<Acesso | null>(null)
   const [motivoRevogar, setMotivoRevogar] = useState('')
+  // RD-106: exclusão de pedido também em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Aprovacao | null>(null)
+  const [excluindoAprov, setExcluindoAprov] = useState(false)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro('')
@@ -200,18 +203,22 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
     }
   }, [aprovTipo, aprovTitulo, aprovDescricao, aprovValor, id, carregarAprovacoes])
 
-  const excluirAprov = useCallback(async (a: Aprovacao) => {
-    if (typeof window !== 'undefined' && !window.confirm(`Excluir o pedido "${a.titulo}"?`)) return
-    setErro(''); setAviso('')
+  const excluirAprov = useCallback(async () => {
+    const a = confirmarExcluir
+    if (!a) return
+    setErro(''); setAviso(''); setExcluindoAprov(true)
     try {
       const { error } = await supabase.rpc('fn_obra_portal_aprovacao_excluir', { p_aprovacao_id: a.id })
       if (error) throw error
+      setConfirmarExcluir(null)
       setAviso('Pedido excluído.')
       await carregarAprovacoes()
     } catch (e) {
       setErro(erroAmigavel(e, 'Não foi possível excluir o pedido.'))
+    } finally {
+      setExcluindoAprov(false)
     }
-  }, [carregarAprovacoes])
+  }, [carregarAprovacoes, confirmarExcluir])
 
   const ativos = useMemo(() => acessos.filter((a) => a.ativo), [acessos])
   const revogados = useMemo(() => acessos.filter((a) => !a.ativo), [acessos])
@@ -396,7 +403,7 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
                       </div>
                       {a.status === 'pendente' && (
                         <div style={{ marginTop: 8 }}>
-                          <button onClick={() => void excluirAprov(a)} style={{ ...btn('transparent', VERM), border: `1px solid ${VERM}`, padding: '6px 12px', fontSize: 13 }} data-testid={`aprov-excluir-${a.id}`}>
+                          <button onClick={() => setConfirmarExcluir(a)} style={{ ...btn('transparent', VERM), border: `1px solid ${VERM}`, padding: '6px 12px', fontSize: 13 }} data-testid={`aprov-excluir-${a.id}`}>
                             Excluir
                           </button>
                         </div>
@@ -554,6 +561,32 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" onClick={() => setConfirmar(null)} style={{ ...btn('transparent', MUT), border: `1px solid ${LINE}`, padding: '8px 14px' }} data-testid="revogar-voltar">Voltar</button>
               <button type="button" onClick={() => void revogar()} style={{ ...btn(VERM), padding: '8px 14px' }} data-testid="revogar-confirmar">Revogar acesso</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => !excluindoAprov && setConfirmarExcluir(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="aprov-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o pedido “{confirmarExcluir.titulo}”?
+            </div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              O pedido de aprovação sai da lista e o cliente deixa de vê-lo no portal. Você pode registrar um novo pedido depois.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={excluindoAprov} style={{ ...btn('transparent', MUT), border: `1px solid ${LINE}`, padding: '8px 14px', opacity: excluindoAprov ? 0.6 : 1 }} data-testid="aprov-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluirAprov()} disabled={excluindoAprov} style={{ ...btn(VERM), padding: '8px 14px', opacity: excluindoAprov ? 0.6 : 1 }} data-testid="aprov-excluir-confirmar">{excluindoAprov ? 'Excluindo…' : 'Excluir pedido'}</button>
             </div>
           </div>
         </div>
