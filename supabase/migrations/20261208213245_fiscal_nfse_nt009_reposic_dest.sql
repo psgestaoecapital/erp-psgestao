@@ -29,7 +29,7 @@ INSERT INTO public.fiscal_nfse_rtc_leiaute
 VALUES
  ('indDest','2.11 Reposicionamento dest','indDest','NFSe/infNFSe/DPS/infDPS/','infDPS','E','N','1-1','1',
   'Indicador a respeito do destinatário dos serviços (reposicionado para a raiz do infDPS, logo após "toma").',
-  '0 - o destinatário é o próprio tomador/adquirente identificado na NFS-e (tomador=adquirente=destinatário); 1 - o destinatário não é o próprio adquirente (outra pessoa física/jurídica ou estabelecimento diferente do tomador: tomador=adquirente≠destinatário)',
+  '{"0":"o destinatário é o próprio tomador/adquirente identificado na NFS-e (tomador=adquirente=destinatário)","1":"o destinatário não é o próprio adquirente (outra pessoa física/jurídica ou estabelecimento diferente do tomador: tomador=adquirente≠destinatário)"}'::jsonb,
   'Reposicionamento: o campo "indDest" passa de sua posição anterior para NFSe/infNFSe/DPS/infDPS/ (raiz da DPS), logo após o grupo "toma".',
   'Seção 2.11. Campo preexistente apenas reposicionado; domínio mantido.',
   DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false),
