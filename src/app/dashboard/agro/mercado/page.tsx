@@ -5,6 +5,9 @@
 // check-agro-simulador-compra e do Excel). Simulações salvas por fn_agro_simulacao_salvar/_listar/_excluir (guarda de
 // empresa, lista paginada). RD-95: "?" em todo campo, indicador e ação (chaves agro.mercado.*). RD-106: PaginaPremium,
 // tokens --ps-*, sem emoji, 5 tamanhos de fonte (xl, lg, md, sm, xs). Code: code-desenvolvedor-3.
+// 2ª entrega (CEO 07/12): categoria de VENDA (o preço de venda nunca herda a categoria de compra), arroba nas 3
+// convenções (tudo convertido para R$/kg vivo), manual na tela (Como usar, ajuda fixa sob cada campo, convenções,
+// legenda, Cuidados) e a memória de cálculo "Como chegamos a este preço" com cascata e "O que mais mexe".
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useEmpresaSelecionada } from '@/lib/empresa/useEmpresaSelecionada'
@@ -14,8 +17,9 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
 import {
-  calcular, sensibilidade, validar, fraseVeredito, FATORES_PRECO_VENDA,
-  type EntradasSimulacao, type ModoCusto, type UnidadePreco,
+  calcular, sensibilidade, validar, fraseVeredito, fraseResumo, alavancas, referenciaVenda, precoPedidoKg,
+  kgVivoPorArroba, FATORES_PRECO_VENDA, CONVENCOES_ARROBA, RENDIMENTO_PADRAO,
+  type EntradasSimulacao, type ModoCusto, type UnidadePreco, type ConvencaoArroba, type UnidadeVenda,
 } from '@/lib/agro/simuladorCompra'
 import { exportarSimulacaoExcel } from '@/lib/agro/simuladorCompraExcel'
 
@@ -46,10 +50,14 @@ type Salva = {
 }
 
 const CATEGORIAS_PADRAO = ['bezerro', 'bezerra', 'garrote', 'novilha', 'boi_magro', 'boi_gordo', 'vaca', 'matriz', 'touro']
+// Categorias de VENDA (animal terminado). Somam-se as categorias que já têm vendas na base.
+const CATEGORIAS_VENDA = ['boi', 'novilho', 'garrote', 'novilha', 'vaca', 'matriz']
 const NOME_CAT: Record<string, string> = {
   bezerro: 'Bezerro', bezerra: 'Bezerra', garrote: 'Garrote', novilha: 'Novilha', boi_magro: 'Boi magro',
   boi_gordo: 'Boi gordo', vaca: 'Vaca', matriz: 'Matriz', touro: 'Touro', sem_categoria: 'Sem categoria',
+  boi: 'Boi', novilho: 'Novilho',
 }
+const ROTULO_CONV: Record<ConvencaoArroba, string> = { reposicao30: 'reposição', vivo15: '15 kg vivos', carcaca: 'carcaça' }
 const nomeCat = (c: string) => NOME_CAT[c] ?? c.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase())
 const CLASSE_ROTULO: Record<string, string> = {
   direto: 'Custo direto', administrativo: 'Administrativo', compra_animais: 'Compra de animais (separado)',
@@ -95,7 +103,7 @@ function Selo({ children, tom = 'neutro' }: { children: ReactNode; tom?: 'neutro
   )
 }
 
-function Campo({ rotulo, chave, children, selo, erro }: { rotulo: string; chave: string; children: ReactNode; selo?: ReactNode; erro?: string }) {
+function Campo({ rotulo, chave, children, selo, erro, dica }: { rotulo: string; chave: string; children: ReactNode; selo?: ReactNode; erro?: string; dica?: ReactNode }) {
   return (
     <label className="flex flex-col" style={{ gap: 'var(--ps-space-1)' }}>
       <span className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)' }}>
@@ -104,6 +112,7 @@ function Campo({ rotulo, chave, children, selo, erro }: { rotulo: string; chave:
         {selo}
       </span>
       {children}
+      {dica ? <span style={S.suave} data-testid="simulador-dica">{dica}</span> : null}
       {erro ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-vermelho)' }}>{erro}</span> : null}
     </label>
   )
@@ -122,16 +131,91 @@ function Indicador({ rotulo, chave, valor, apoio, tom }: { rotulo: string; chave
   )
 }
 
+function PassoConta({ n, titulo, chave, children }: { n: number; titulo: string; chave: string; children: ReactNode }) {
+  return (
+    <li className="flex" style={{ gap: 'var(--ps-space-3)', alignItems: 'flex-start' }}>
+      <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-destaque)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-pilula, 999px)', minWidth: 'var(--ps-space-6, 1.75rem)', textAlign: 'center' }}>{n}</span>
+      <div className="flex flex-col" style={{ gap: 'var(--ps-space-1)', minWidth: 0 }}>
+        <span className="flex items-center" style={{ gap: 'var(--ps-space-2)', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>
+          {titulo}<AjudaCampo chave={chave} />
+        </span>
+        <div className="flex flex-col" style={{ gap: 'var(--ps-space-1)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontVariantNumeric: 'tabular-nums' }}>{children}</div>
+      </div>
+    </li>
+  )
+}
+
+/** Cascata horizontal: da receita esperada ao preço máximo por cabeça (R$ por cabeça em cada barra). */
+function Cascata({ r, frete, dinheiro }: { r: ReturnType<typeof calcular>; frete: number; dinheiro: (v: number) => string }) {
+  const comissao = r.sobra_animal - r.preco_max_cabeca
+  const etapas: { rotulo: string; de: number; ate: number; valor: number; cor: string }[] = [
+    { rotulo: 'Receita esperada', de: 0, ate: r.receita, valor: r.receita, cor: 'var(--ps-destaque)' },
+    { rotulo: 'Margem reservada', de: r.receita_apos_margem, ate: r.receita, valor: -(r.receita - r.receita_apos_margem), cor: 'var(--ps-verde)' },
+    { rotulo: 'Manutenção', de: r.receita_apos_margem - r.manutencao, ate: r.receita_apos_margem, valor: -r.manutencao, cor: 'var(--ps-amarelo)' },
+    { rotulo: 'Frete', de: r.sobra_animal, ate: r.sobra_animal + frete, valor: -frete, cor: 'var(--ps-texto-suave)' },
+    { rotulo: 'Comissão', de: r.preco_max_cabeca, ate: r.sobra_animal, valor: -comissao, cor: 'var(--ps-texto-suave)' },
+    { rotulo: 'Preço máximo', de: 0, ate: r.preco_max_cabeca, valor: r.preco_max_cabeca, cor: 'var(--ps-texto)' },
+  ]
+  const topo = Math.max(r.receita, 1)
+  const pos = (v: number) => `${Math.max(0, Math.min(100, (v / topo) * 100))}%`
+  return (
+    <div style={{ marginTop: 'var(--ps-space-5)' }} data-testid="simulador-cascata" aria-label="Da receita esperada ao preço máximo, por cabeça">
+      <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
+        <span style={S.rotulo}>Da receita ao preço máximo, por cabeça</span>
+        <AjudaCampo chave="agro.mercado.cascata" />
+      </div>
+      <div className="flex flex-col" style={{ gap: 'var(--ps-space-2)' }}>
+        {etapas.map((e) => {
+          const ini = Math.min(e.de, e.ate)
+          const fim = Math.max(e.de, e.ate)
+          return (
+            <div key={e.rotulo} className="grid items-center" style={{ gridTemplateColumns: 'minmax(6.5rem, 9rem) 1fr minmax(6.5rem, auto)', gap: 'var(--ps-space-2)' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{e.rotulo}</span>
+              <div style={{ position: 'relative', height: 'var(--ps-space-4)', background: 'var(--ps-fundo)', borderRadius: 'var(--ps-raio-campo)' }}>
+                <div style={{ position: 'absolute', top: 0, bottom: 0, left: pos(ini), width: `calc(${pos(fim)} - ${pos(ini)})`, minWidth: fim > ini ? 2 : 0, background: e.cor, opacity: e.rotulo === 'Receita esperada' || e.rotulo === 'Preço máximo' ? 0.9 : 0.6, borderRadius: 'var(--ps-raio-campo)' }} />
+              </div>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-texto)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                {e.valor < 0 ? `− ${dinheiro(-e.valor)}` : dinheiro(e.valor)}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 type Form = {
-  categoria: string; pesoCompra: string; precoPedido: string; unidade: UnidadePreco; frete: string; comissao: string
+  categoria: string; pesoCompra: string; precoPedido: string; unidade: UnidadePreco; arrobaConv: ConvencaoArroba; rendimento: string
+  frete: string; comissao: string
   gmd: string; gmdEditado: boolean; custoModo: ModoCusto; custoDia: string; mortalidade: string
-  pesoVenda: string; precoVenda: string; precoVendaEditado: boolean; margem: string; fornecedor: string; observacao: string
+  pesoVenda: string; categoriaVenda: string; precoVenda: string; unidadeVenda: UnidadeVenda; rendimentoVenda: string; precoVendaEditado: boolean
+  margem: string; fornecedor: string; observacao: string
 }
 const FORM_INICIAL: Form = {
-  categoria: 'bezerro', pesoCompra: '200', precoPedido: '', unidade: 'kg', frete: '0', comissao: '0',
+  categoria: 'bezerro', pesoCompra: '200', precoPedido: '', unidade: 'kg', arrobaConv: 'reposicao30', rendimento: String(RENDIMENTO_PADRAO),
+  frete: '0', comissao: '0',
   gmd: '', gmdEditado: false, custoModo: 'direto', custoDia: '', mortalidade: '2',
-  pesoVenda: '450', precoVenda: '', precoVendaEditado: false, margem: '10', fornecedor: '', observacao: '',
+  pesoVenda: '450', categoriaVenda: '', precoVenda: '', unidadeVenda: 'kg', rendimentoVenda: String(RENDIMENTO_PADRAO), precoVendaEditado: false,
+  margem: '10', fornecedor: '', observacao: '',
 }
+
+// Faixa "Como usar": abre na 1ª visita de cada usuário e lembra o estado (por usuário, neste navegador).
+const CHAVE_COMO_USAR = 'ps:agro.mercado.como_usar:'
+const PASSOS_COMO_USAR: { titulo: string; texto: string }[] = [
+  { titulo: 'Lote oferecido', texto: 'Categoria, peso médio em kg vivo (balança) e preço pedido.' },
+  { titulo: 'Arroba', texto: 'Se o preço veio por arroba, escolha a convenção; o sistema converte para R$/kg vivo.' },
+  { titulo: 'Engorda', texto: 'GMD (obrigatório enquanto não houver pesagens) e mortalidade.' },
+  { titulo: 'Custo', texto: 'Só direto ou Direto + administrativo, lidos do financeiro.' },
+  { titulo: 'Venda', texto: 'Categoria e preço do animal TERMINADO e peso de venda.' },
+  { titulo: 'Decisão', texto: 'Leia o preço máximo, a frase e a sensibilidade; salve com o fornecedor.' },
+]
+const CUIDADOS: string[] = [
+  'O GMD é o número que mais pesa: 0,05 kg/dia a mais ou a menos muda o prazo em meses. Use um valor conservador até haver pesagens.',
+  'O custo só é tão bom quanto o financeiro: despesa de gado não lançada (como sal mineral) ou lançada em outra categoria deixa o custo menor do que o real.',
+  'A reforma de pastagem (5.04) ainda não entra no custo diário.',
+  'Salve as propostas com o fornecedor para comparar ofertas e rever a decisão depois.',
+]
 
 export default function SimuladorCompraPage() {
   const { companyId } = useEmpresaSelecionada()
@@ -147,6 +231,26 @@ export default function SimuladorCompraPage() {
   const [salvas, setSalvas] = useState<Salva[]>([])
   const [totalSalvas, setTotalSalvas] = useState(0)
   const [confirmarExcluir, setConfirmarExcluir] = useState<string | null>(null)
+  const [uid, setUid] = useState<string | null>(null)
+  const [comoUsarAberto, setComoUsarAberto] = useState(true)
+  const [memoriaAberta, setMemoriaAberta] = useState(true)
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data }) => {
+      const id = data.user?.id ?? null
+      setUid(id)
+      if (id && typeof window !== 'undefined') {
+        const v = window.localStorage.getItem(CHAVE_COMO_USAR + id)
+        setComoUsarAberto(v !== 'fechado')
+      }
+    })
+  }, [])
+  const alternarComoUsar = () => {
+    setComoUsarAberto((a) => {
+      const novo = !a
+      if (uid && typeof window !== 'undefined') window.localStorage.setItem(CHAVE_COMO_USAR + uid, novo ? 'aberto' : 'fechado')
+      return novo
+    })
+  }
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }))
 
   const moeda = base?.moeda || 'BRL'
@@ -179,7 +283,9 @@ export default function SimuladorCompraPage() {
   useEffect(() => { void carregarSalvas(0) }, [carregarSalvas])
 
   // ── referências da base para a categoria escolhida ──
-  const refVenda = useMemo(() => base?.vendas.find((v) => v.categoria === f.categoria && v.preco_kg != null) ?? null, [base, f.categoria])
+  // P0 (CEO 07/12): a referência de venda vem SÓ da categoria de VENDA; nunca da categoria de compra.
+  const refVenda = useMemo(() => referenciaVenda(base?.vendas, f.categoriaVenda), [base, f.categoriaVenda])
+  const rendVendaNum = parseNumBR(f.rendimentoVenda) ?? RENDIMENTO_PADRAO
   const refGmd = useMemo(() => {
     if (!base?.gmd) return null
     const c = base.gmd.por_categoria.find((g) => g.categoria === f.categoria && g.gmd != null)
@@ -193,7 +299,9 @@ export default function SimuladorCompraPage() {
   useEffect(() => {
     setF((p) => ({
       ...p,
-      precoVenda: p.precoVendaEditado ? p.precoVenda : txt(refVenda?.preco_kg),
+      precoVenda: p.precoVendaEditado ? p.precoVenda
+        : refVenda?.preco_kg == null ? ''
+        : txt(p.unidadeVenda === 'arroba_carcaca' ? Number(refVenda.preco_kg) * kgVivoPorArroba('carcaca', parseNumBR(p.rendimentoVenda) ?? RENDIMENTO_PADRAO) : Number(refVenda.preco_kg)),
       gmd: p.gmdEditado ? p.gmd : refGmd ? txt(refGmd.gmd, 3) : p.gmd,
       custoDia: p.custoModo === 'manual' ? p.custoDia : txt(custoBase(p.custoModo)),
     }))
@@ -206,6 +314,11 @@ export default function SimuladorCompraPage() {
     for (const g of base?.gmd.por_categoria ?? []) if (g.categoria) s.add(g.categoria)
     return [...s]
   }, [base])
+  const categoriasVenda = useMemo(() => {
+    const s = new Set(CATEGORIAS_VENDA)
+    for (const v of base?.vendas ?? []) if (v.categoria !== 'sem_categoria' && v.preco_kg != null) s.add(v.categoria)
+    return [...s]
+  }, [base])
 
   // ── entradas numéricas e resultado ──
   const entradas: EntradasSimulacao = useMemo(() => ({
@@ -213,6 +326,8 @@ export default function SimuladorCompraPage() {
     peso_compra: parseNumBR(f.pesoCompra) ?? NaN,
     preco_pedido: parseNumBR(f.precoPedido) ?? NaN,
     preco_unidade: f.unidade,
+    arroba_convencao: f.arrobaConv,
+    rendimento_pct: parseNumBR(f.rendimento) ?? NaN,
     frete: parseNumBR(f.frete) ?? 0,
     comissao_pct: parseNumBR(f.comissao) ?? 0,
     gmd: parseNumBR(f.gmd) ?? NaN,
@@ -221,7 +336,10 @@ export default function SimuladorCompraPage() {
     custo_modo: f.custoModo,
     mortalidade_pct: parseNumBR(f.mortalidade) ?? 0,
     peso_venda: parseNumBR(f.pesoVenda) ?? NaN,
+    categoria_venda: f.categoriaVenda,
     preco_venda: parseNumBR(f.precoVenda) ?? NaN,
+    preco_venda_unidade: f.unidadeVenda,
+    rendimento_venda_pct: parseNumBR(f.rendimentoVenda) ?? NaN,
     preco_venda_origem: refVenda && !f.precoVendaEditado ? 'referencia' : 'manual',
     margem_desejada_pct: parseNumBR(f.margem) ?? 0,
   }), [f, refGmd, refVenda])
@@ -230,6 +348,22 @@ export default function SimuladorCompraPage() {
   const pronto = erros.length === 0
   const r = useMemo(() => (pronto ? calcular(entradas) : null), [pronto, entradas])
   const sens = useMemo(() => (pronto ? sensibilidade(entradas) : null), [pronto, entradas])
+  const outroCusto = f.custoModo === 'total' ? custoBase('direto') : custoBase('total')
+  const alav = useMemo(() => (pronto ? alavancas(entradas, outroCusto) : null), [pronto, entradas, outroCusto])
+  const rendCompraNum = parseNumBR(f.rendimento) ?? RENDIMENTO_PADRAO
+  const kgArroba = kgVivoPorArroba(f.arrobaConv, rendCompraNum)
+  const nomeConv = ROTULO_CONV[f.arrobaConv]
+  const porArroba = useCallback((vKg: number) => `${dinheiro(vKg * kgArroba)}/@ ${nomeConv}`, [dinheiro, kgArroba, nomeConv])
+  // conversão ao lado do campo (CEO 07/12): "R$ 564/@ reposição = R$ 18,80/kg vivo"
+  const precoPedidoNum = parseNumBR(f.precoPedido)
+  const conversaoPedido = precoPedidoNum != null && precoPedidoNum > 0 && f.unidade !== 'kg'
+    ? `${f.unidade === 'arroba' ? `${dinheiro(precoPedidoNum)}/@ ${nomeConv}` : `${dinheiro(precoPedidoNum)} por cabeça`} = ${dinheiro(precoPedidoKg(entradas))}/kg vivo`
+    : null
+  const precoVendaNum = parseNumBR(f.precoVenda)
+  const conversaoVenda = precoVendaNum != null && precoVendaNum > 0 && f.unidadeVenda === 'arroba_carcaca'
+    ? `${dinheiro(precoVendaNum)}/@ carcaça × ${num(rendVendaNum, 1)}% = ${dinheiro((precoVendaNum * rendVendaNum) / 100 / 15)}/kg vivo`
+    : null
+  const pctTxt = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 
   // ── ações ──
   async function salvar() {
@@ -247,8 +381,10 @@ export default function SimuladorCompraPage() {
     const e = s.entradas
     setF({
       categoria: e.categoria, pesoCompra: txt(e.peso_compra, 1), precoPedido: txt(e.preco_pedido), unidade: e.preco_unidade,
+      arrobaConv: e.arroba_convencao ?? 'reposicao30', rendimento: txt(e.rendimento_pct ?? RENDIMENTO_PADRAO, 1),
       frete: txt(e.frete), comissao: txt(e.comissao_pct), gmd: txt(e.gmd, 3), gmdEditado: true,
       custoModo: 'manual', custoDia: txt(e.custo_dia), mortalidade: txt(e.mortalidade_pct), pesoVenda: txt(e.peso_venda, 1),
+      categoriaVenda: e.categoria_venda ?? '', unidadeVenda: e.preco_venda_unidade ?? 'kg', rendimentoVenda: txt(e.rendimento_venda_pct ?? RENDIMENTO_PADRAO, 1),
       precoVenda: txt(e.preco_venda), precoVendaEditado: true, margem: txt(e.margem_desejada_pct),
       fornecedor: s.fornecedor ?? '', observacao: s.observacao ?? '',
     })
@@ -310,6 +446,29 @@ export default function SimuladorCompraPage() {
       ) : null}
       {erroBase ? <div style={{ ...S.corpo, color: 'var(--ps-vermelho)', marginBottom: 'var(--ps-space-4)' }}>{erroBase}</div> : null}
 
+      {/* ───────────── Como usar (manual na tela) ───────────── */}
+      <section style={{ ...S.cartao, marginBottom: 'var(--ps-space-5)' }} aria-label="Como usar" data-testid="simulador-como-usar">
+        <div className="flex items-center justify-between flex-wrap" style={{ gap: 'var(--ps-space-3)' }}>
+          <div className="flex items-center" style={{ gap: 'var(--ps-space-2)' }}>
+            <h2 style={S.titulo}>Como usar</h2>
+            <AjudaCampo chave="agro.mercado.como_usar" />
+          </div>
+          <button type="button" style={S.botao} onClick={alternarComoUsar} aria-expanded={comoUsarAberto} data-testid="simulador-como-usar-alternar">
+            {comoUsarAberto ? 'Recolher' : 'Mostrar o passo a passo'}
+          </button>
+        </div>
+        {comoUsarAberto ? (
+          <ol className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" style={{ gap: 'var(--ps-space-3)', margin: 'var(--ps-space-4) 0 0', padding: 0, listStyle: 'none' }}>
+            {PASSOS_COMO_USAR.map((p, i) => (
+              <li key={p.titulo} className="flex" style={{ gap: 'var(--ps-space-3)', alignItems: 'flex-start' }}>
+                <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-destaque)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-pilula, 999px)', minWidth: 'var(--ps-space-6, 1.75rem)', textAlign: 'center' }}>{i + 1}</span>
+                <span style={S.corpo}><strong>{p.titulo}.</strong> {p.texto}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </section>
+
       <div className="grid grid-cols-1 xl:grid-cols-12" style={{ gap: 'var(--ps-space-5)' }}>
         {/* ───────────── Entradas ───────────── */}
         <section className="xl:col-span-5 flex flex-col" style={{ ...S.cartao, gap: 'var(--ps-space-4)' }} aria-label="Entradas">
@@ -327,46 +486,63 @@ export default function SimuladorCompraPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: 'var(--ps-space-4)' }}>
-            <Campo rotulo="Categoria" chave="agro.mercado.categoria">
-              <select value={f.categoria} onChange={(e) => setF((p) => ({ ...p, categoria: e.target.value, precoVendaEditado: false, gmdEditado: false }))} style={S.campo} data-testid="simulador-categoria">
+            <Campo rotulo="Categoria de compra" chave="agro.mercado.categoria" dica="o animal oferecido pelo vendedor">
+              <select value={f.categoria} onChange={(e) => setF((p) => ({ ...p, categoria: e.target.value, gmdEditado: false }))} style={S.campo} data-testid="simulador-categoria">
                 {categorias.map((c) => <option key={c} value={c}>{nomeCat(c)}</option>)}
               </select>
             </Campo>
-            <Campo rotulo="Peso de compra (kg)" chave="agro.mercado.peso_compra" erro={erroDe('peso_compra')}>
+            <Campo rotulo="Peso de compra (kg)" chave="agro.mercado.peso_compra" erro={erroDe('peso_compra')} dica="média do lote na balança, kg vivo">
               <input inputMode="decimal" value={f.pesoCompra} onChange={(e) => set('pesoCompra', e.target.value)} style={S.campo} data-testid="simulador-peso-compra" />
             </Campo>
-            <Campo rotulo={f.unidade === 'kg' ? 'Preço pedido (por kg)' : 'Preço pedido (por cabeça)'} chave="agro.mercado.preco_pedido" erro={f.precoPedido ? erroDe('preco_pedido') : undefined}>
-              <input inputMode="decimal" value={f.precoPedido} placeholder={f.unidade === 'kg' ? '18,80' : '3.760,00'} onChange={(e) => set('precoPedido', e.target.value)} style={S.campo} data-testid="simulador-preco-pedido" />
+            <Campo rotulo={f.unidade === 'kg' ? 'Preço pedido (R$/kg vivo)' : f.unidade === 'cabeca' ? 'Preço pedido (R$/cabeça)' : `Preço pedido (R$/@ ${nomeConv})`} chave="agro.mercado.preco_pedido"
+              erro={f.precoPedido ? erroDe('preco_pedido') : undefined}
+              dica={conversaoPedido ? <span data-testid="simulador-conversao-pedido">{conversaoPedido}</span> : 'valor da proposta; por arroba, escolha a convenção'}>
+              <input inputMode="decimal" value={f.precoPedido} placeholder={f.unidade === 'kg' ? '18,80' : f.unidade === 'cabeca' ? '3.760,00' : '564,00'} onChange={(e) => set('precoPedido', e.target.value)} style={S.campo} data-testid="simulador-preco-pedido" />
             </Campo>
-            <Campo rotulo="Unidade do preço" chave="agro.mercado.preco_unidade">
+            <Campo rotulo="Unidade do preço" chave="agro.mercado.preco_unidade" dica="como o vendedor deu o preço">
               <div className="flex" style={{ gap: 'var(--ps-space-2)' }}>
-                {(['kg', 'cabeca'] as UnidadePreco[]).map((u) => (
+                {(['kg', 'cabeca', 'arroba'] as UnidadePreco[]).map((u) => (
                   <button key={u} type="button" onClick={() => {
                     const pc = parseNumBR(f.pesoCompra) ?? 0
                     const v = parseNumBR(f.precoPedido)
-                    const conv = v == null || pc <= 0 || u === f.unidade ? f.precoPedido : txt(u === 'cabeca' ? v * pc : v / pc)
+                    let conv = f.precoPedido
+                    if (v != null && u !== f.unidade) {
+                      const kg = f.unidade === 'cabeca' ? (pc > 0 ? v / pc : NaN) : f.unidade === 'arroba' ? v / kgArroba : v
+                      const novo = u === 'cabeca' ? kg * pc : u === 'arroba' ? kg * kgArroba : kg
+                      conv = Number.isFinite(novo) && novo > 0 ? txt(novo) : f.precoPedido
+                    }
                     setF((p) => ({ ...p, unidade: u, precoPedido: conv }))
-                  }} style={{ ...S.botao, flex: 1, ...(f.unidade === u ? { borderColor: 'var(--ps-destaque)', color: 'var(--ps-destaque)' } : {}) }} aria-pressed={f.unidade === u} data-testid={`simulador-unidade-${u}`}>
-                    {u === 'kg' ? 'R$/kg' : 'R$/cabeça'}
+                  }} style={{ ...S.botao, flex: 1, padding: '0 var(--ps-space-2)', ...(f.unidade === u ? { borderColor: 'var(--ps-destaque)', color: 'var(--ps-destaque)' } : {}) }} aria-pressed={f.unidade === u} data-testid={`simulador-unidade-${u}`}>
+                    {u === 'kg' ? 'R$/kg' : u === 'cabeca' ? 'R$/cabeça' : 'R$/@'}
                   </button>
                 ))}
               </div>
             </Campo>
-            <Campo rotulo="Frete por cabeça" chave="agro.mercado.frete" erro={erroDe('frete')}>
+            <Campo rotulo="Convenção da arroba" chave="agro.mercado.arroba_convencao" dica="vale para o preço pedido em R$/@ e para o resultado em R$/@">
+              <select value={f.arrobaConv} onChange={(e) => set('arrobaConv', e.target.value as ConvencaoArroba)} style={S.campo} data-testid="simulador-arroba-convencao">
+                {CONVENCOES_ARROBA.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+              </select>
+            </Campo>
+            {f.arrobaConv === 'carcaca' ? (
+              <Campo rotulo="Rendimento de carcaça (%)" chave="agro.mercado.rendimento" erro={erroDe('rendimento_pct')} dica="em geral de 50% a 54%; padrão 52%">
+                <input inputMode="decimal" value={f.rendimento} onChange={(e) => set('rendimento', e.target.value)} style={S.campo} data-testid="simulador-rendimento" />
+              </Campo>
+            ) : null}
+            <Campo rotulo="Frete por cabeça" chave="agro.mercado.frete" erro={erroDe('frete')} dica="frete total ÷ cabeças">
               <input inputMode="decimal" value={f.frete} onChange={(e) => set('frete', e.target.value)} style={S.campo} data-testid="simulador-frete" />
             </Campo>
-            <Campo rotulo="Comissão (%)" chave="agro.mercado.comissao" erro={erroDe('comissao_pct')}>
+            <Campo rotulo="Comissão (%)" chave="agro.mercado.comissao" erro={erroDe('comissao_pct')} dica="do corretor ou leiloeiro; 0 se não houver">
               <input inputMode="decimal" value={f.comissao} onChange={(e) => set('comissao', e.target.value)} style={S.campo} data-testid="simulador-comissao" />
             </Campo>
           </div>
 
           <h2 style={{ ...S.titulo, marginTop: 'var(--ps-space-2)' }}>A engorda</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: 'var(--ps-space-4)' }}>
-            <Campo rotulo="GMD (kg/dia)" chave="agro.mercado.gmd" erro={erroDe('gmd')}
+            <Campo rotulo="GMD (kg/dia)" chave="agro.mercado.gmd" erro={erroDe('gmd')} dica="ganho por dia; sem pesagens use o valor conhecido da fazenda, ex. 0,45"
               selo={refGmd && !f.gmdEditado ? <Selo tom="ok">medido · {refGmd.animais} animais</Selo> : <Selo tom="aviso">estimado</Selo>}>
               <input inputMode="decimal" value={f.gmd} placeholder={refGmd ? '' : 'obrigatório: sem pesagens'} onChange={(e) => setF((p) => ({ ...p, gmd: e.target.value, gmdEditado: true }))} style={S.campo} data-testid="simulador-gmd" />
             </Campo>
-            <Campo rotulo="Mortalidade (%)" chave="agro.mercado.mortalidade" erro={erroDe('mortalidade_pct')}>
+            <Campo rotulo="Mortalidade (%)" chave="agro.mercado.mortalidade" erro={erroDe('mortalidade_pct')} dica="perda esperada até a venda">
               <input inputMode="decimal" value={f.mortalidade} onChange={(e) => set('mortalidade', e.target.value)} style={S.campo} data-testid="simulador-mortalidade" />
             </Campo>
             <div className="sm:col-span-2 flex flex-col" style={{ gap: 'var(--ps-space-2)' }}>
@@ -390,39 +566,83 @@ export default function SimuladorCompraPage() {
                 })}
               </div>
             </div>
-            <Campo rotulo="Custo usado (por cabeça/dia)" chave="agro.mercado.custo_dia" erro={erroDe('custo_dia')}
+            <Campo rotulo="Custo usado (por cabeça/dia)" chave="agro.mercado.custo_dia" erro={erroDe('custo_dia')} dica="lido do financeiro do GE"
               selo={f.custoModo === 'manual' ? <Selo tom="aviso">editado</Selo> : <Selo tom="ok">do financeiro</Selo>}>
               <input inputMode="decimal" value={f.custoDia} onChange={(e) => setF((p) => ({ ...p, custoDia: e.target.value, custoModo: 'manual' }))} style={S.campo} data-testid="simulador-custo-dia" />
             </Campo>
-            <Campo rotulo="Margem desejada (%)" chave="agro.mercado.margem_desejada" erro={erroDe('margem_desejada_pct')}>
+            <Campo rotulo="Margem desejada (%)" chave="agro.mercado.margem_desejada" erro={erroDe('margem_desejada_pct')} dica="lucro mínimo sobre o investido">
               <input inputMode="decimal" value={f.margem} onChange={(e) => set('margem', e.target.value)} style={S.campo} data-testid="simulador-margem" />
             </Campo>
           </div>
 
           <h2 style={{ ...S.titulo, marginTop: 'var(--ps-space-2)' }}>A venda</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2" style={{ gap: 'var(--ps-space-4)' }}>
-            <Campo rotulo="Peso de venda (kg)" chave="agro.mercado.peso_venda" erro={erroDe('peso_venda')}>
+            <Campo rotulo="Categoria de venda" chave="agro.mercado.categoria_venda" dica="o animal terminado que você vai vender">
+              <select value={f.categoriaVenda} onChange={(e) => setF((p) => ({ ...p, categoriaVenda: e.target.value, precoVendaEditado: false }))} style={S.campo} data-testid="simulador-categoria-venda">
+                <option value="">Escolha o animal terminado</option>
+                {categoriasVenda.map((c) => <option key={c} value={c}>{nomeCat(c)}</option>)}
+              </select>
+            </Campo>
+            <Campo rotulo="Peso de venda (kg)" chave="agro.mercado.peso_venda" erro={erroDe('peso_venda')} dica="peso vivo na venda">
               <input inputMode="decimal" value={f.pesoVenda} onChange={(e) => set('pesoVenda', e.target.value)} style={S.campo} data-testid="simulador-peso-venda" />
             </Campo>
-            <Campo rotulo="Preço de venda (por kg)" chave="agro.mercado.preco_venda" erro={f.precoVenda ? erroDe('preco_venda') : undefined}
-              selo={refVenda && !f.precoVendaEditado
-                ? <Selo tom="ok">referência · {refVenda.vendas} vendas</Selo>
-                : <Selo tom="aviso">{refVenda ? 'informado' : 'sem vendas da categoria'}</Selo>}>
-              <input inputMode="decimal" value={f.precoVenda} onChange={(e) => setF((p) => ({ ...p, precoVenda: e.target.value, precoVendaEditado: true }))} style={S.campo} data-testid="simulador-preco-venda" />
+            <Campo rotulo="Unidade do preço de venda" chave="agro.mercado.preco_venda_unidade" dica="como o comprador cota o animal terminado">
+              <div className="flex" style={{ gap: 'var(--ps-space-2)' }}>
+                {(['kg', 'arroba_carcaca'] as UnidadeVenda[]).map((u) => (
+                  <button key={u} type="button" onClick={() => {
+                    const v = parseNumBR(f.precoVenda)
+                    const fator = kgVivoPorArroba('carcaca', rendVendaNum)
+                    const conv = v == null || u === f.unidadeVenda || !Number.isFinite(fator) ? f.precoVenda : txt(u === 'arroba_carcaca' ? v * fator : v / fator)
+                    setF((p) => ({ ...p, unidadeVenda: u, precoVenda: conv }))
+                  }} style={{ ...S.botao, flex: 1, padding: '0 var(--ps-space-2)', ...(f.unidadeVenda === u ? { borderColor: 'var(--ps-destaque)', color: 'var(--ps-destaque)' } : {}) }} aria-pressed={f.unidadeVenda === u} data-testid={`simulador-unidade-venda-${u}`}>
+                    {u === 'kg' ? 'R$/kg vivo' : 'R$/@ carcaça'}
+                  </button>
+                ))}
+              </div>
             </Campo>
-            <Campo rotulo="Fornecedor" chave="agro.mercado.fornecedor">
+            <Campo rotulo={f.unidadeVenda === 'kg' ? 'Preço de venda (R$/kg vivo)' : 'Preço de venda (R$/@ carcaça)'} chave="agro.mercado.preco_venda" erro={f.precoVenda ? erroDe('preco_venda') : undefined}
+              dica={conversaoVenda ? <span data-testid="simulador-conversao-venda">{conversaoVenda}</span> : 'preço do animal terminado, não do bezerro'}
+              selo={refVenda && !f.precoVendaEditado
+                ? <Selo tom="ok">referência · {refVenda.vendas} vendas de {nomeCat(refVenda.categoria)}</Selo>
+                : f.precoVenda ? <Selo tom="aviso">informado</Selo>
+                : <Selo tom="aviso"><span data-testid="simulador-selo-preco-venda">informe o preço do animal terminado</span></Selo>}>
+              <input inputMode="decimal" value={f.precoVenda} placeholder="obrigatório" onChange={(e) => setF((p) => ({ ...p, precoVenda: e.target.value, precoVendaEditado: true }))} style={S.campo} data-testid="simulador-preco-venda" />
+            </Campo>
+            {f.unidadeVenda === 'arroba_carcaca' ? (
+              <Campo rotulo="Rendimento de carcaça na venda (%)" chave="agro.mercado.rendimento_venda" erro={erroDe('rendimento_venda_pct')} dica="o do frigorífico que compra da fazenda; padrão 52%">
+                <input inputMode="decimal" value={f.rendimentoVenda} onChange={(e) => set('rendimentoVenda', e.target.value)} style={S.campo} data-testid="simulador-rendimento-venda" />
+              </Campo>
+            ) : null}
+            <Campo rotulo="Fornecedor" chave="agro.mercado.fornecedor" dica="quem ofereceu o lote">
               <input value={f.fornecedor} onChange={(e) => set('fornecedor', e.target.value)} style={S.campo} data-testid="simulador-fornecedor" />
             </Campo>
-            <Campo rotulo="Observação" chave="agro.mercado.observacao">
+            <Campo rotulo="Observação" chave="agro.mercado.observacao" dica="detalhes do lote e da proposta">
               <input value={f.observacao} onChange={(e) => set('observacao', e.target.value)} style={S.campo} data-testid="simulador-observacao" />
             </Campo>
+          </div>
+
+          {/* Convenções de arroba (manual na tela) */}
+          <div style={{ borderTop: '1px solid var(--ps-borda)', paddingTop: 'var(--ps-space-4)' }} data-testid="simulador-convencoes">
+            <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
+              <h2 style={S.titulo}>Convenções de arroba</h2>
+              <AjudaCampo chave="agro.mercado.convencoes" />
+            </div>
+            <ul className="flex flex-col" style={{ gap: 'var(--ps-space-2)', margin: 0, padding: 0, listStyle: 'none' }}>
+              {CONVENCOES_ARROBA.map((c) => (
+                <li key={c.id} style={S.corpo}>
+                  <strong>{c.rotulo}</strong>
+                  <span style={{ ...S.suave, display: 'block' }}>{c.formula} · ex.: {c.exemplo}</span>
+                </li>
+              ))}
+            </ul>
+            <p style={{ ...S.suave, marginTop: 'var(--ps-space-2)' }}>Pergunte ao vendedor qual arroba ele usa: as três dão valores bem diferentes.</p>
           </div>
         </section>
 
         {/* ───────────── Resultado ───────────── */}
         <section className="xl:col-span-7 flex flex-col" style={{ gap: 'var(--ps-space-5)' }} aria-label="Resultado">
           {!r ? (
-            <EstadoVazio titulo="Preencha o preço pedido" descricao={erros[0]?.mensagem ?? 'Informe os dados do lote para ver o preço máximo.'} />
+            <EstadoVazio titulo="Complete os dados do lote" descricao={erros[0]?.mensagem ?? 'Informe os dados do lote para ver o preço máximo.'} />
           ) : (
             <>
               <div style={{ ...S.cartao, borderColor: tomVeredito }} data-testid="simulador-preco-maximo">
@@ -439,6 +659,10 @@ export default function SimuladorCompraPage() {
                 <div className="flex items-baseline flex-wrap" style={{ gap: 'var(--ps-space-4)', marginTop: 'var(--ps-space-2)' }}>
                   <span style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, color: 'var(--ps-texto)' }} data-testid="simulador-preco-max-kg">{porKg(r.preco_max_kg)}</span>
                   <span style={{ fontSize: 'var(--ps-fs-lg)', color: 'var(--ps-texto-suave)' }} data-testid="simulador-preco-max-cab">{dinheiro(r.preco_max_cabeca)} por cabeça</span>
+                  <span className="flex items-center" style={{ gap: 'var(--ps-space-1)', fontSize: 'var(--ps-fs-lg)', color: 'var(--ps-texto-suave)' }}>
+                    <span data-testid="simulador-preco-max-arroba">{porArroba(r.preco_max_kg)}</span>
+                    <AjudaCampo chave="agro.mercado.preco_max_arroba" />
+                  </span>
                 </div>
                 <p style={{ ...S.suave, marginTop: 'var(--ps-space-1)' }}>para {num(entradas.margem_desejada_pct, 1)}% de margem sobre o investido</p>
 
@@ -452,13 +676,90 @@ export default function SimuladorCompraPage() {
                   <div className="flex justify-between flex-wrap" style={{ ...S.suave, marginTop: 'var(--ps-space-2)', gap: 'var(--ps-space-2)' }}>
                     <span>Pedido: <strong style={{ color: tomVeredito }}>{porKg(r.preco_pedido_kg)}</strong></span>
                     <span>Máximo: <strong>{porKg(r.preco_max_kg)}</strong></span>
-                    <span>Equilíbrio: <strong>{porKg(r.equilibrio_kg)}</strong></span>
+                    <span>Equilíbrio: <strong>{porKg(r.equilibrio_kg)}</strong> · {porArroba(r.equilibrio_kg)}</span>
                   </div>
                 </div>
                 <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-3)' }}>
                   <p style={{ ...S.corpo, fontWeight: 600, color: tomVeredito, margin: 0 }} data-testid="simulador-veredito">{fraseVeredito(r, porKg)}</p>
                   <AjudaCampo chave="agro.mercado.veredito" />
                 </div>
+                {/* legenda das 3 situações */}
+                <div className="flex flex-wrap items-center" style={{ gap: 'var(--ps-space-3)', marginTop: 'var(--ps-space-3)' }} data-testid="simulador-legenda">
+                  <Selo tom="ok">atinge a margem</Selo>
+                  <Selo tom="aviso">se paga, mas não chega à margem</Selo>
+                  <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-vermelho)', border: '1px solid var(--ps-vermelho)', borderRadius: 'var(--ps-raio-pilula, 999px)', padding: '0 var(--ps-space-2)' }}>
+                    dá prejuízo, negocie até {porKg(r.preco_max_kg)}
+                  </span>
+                  <AjudaCampo chave="agro.mercado.legenda" />
+                </div>
+              </div>
+
+              {/* ───────────── Como chegamos a este preço (memória de cálculo ao vivo) ───────────── */}
+              <div style={S.cartao} data-testid="simulador-memoria">
+                <div className="flex items-center justify-between flex-wrap" style={{ gap: 'var(--ps-space-3)' }}>
+                  <div className="flex items-center" style={{ gap: 'var(--ps-space-2)' }}>
+                    <h2 style={S.titulo}>Como chegamos a este preço</h2>
+                    <AjudaCampo chave="agro.mercado.como_chegamos" />
+                  </div>
+                  <button type="button" style={S.botao} onClick={() => setMemoriaAberta((a) => !a)} aria-expanded={memoriaAberta} data-testid="simulador-memoria-alternar">
+                    {memoriaAberta ? 'Recolher' : 'Ver a conta'}
+                  </button>
+                </div>
+                {memoriaAberta ? (
+                  <>
+                    <ol className="flex flex-col" style={{ gap: 'var(--ps-space-4)', margin: 'var(--ps-space-4) 0 0', padding: 0, listStyle: 'none' }}>
+                      <PassoConta n={1} titulo="Quanto o animal vai valer na venda" chave="agro.mercado.calc_venda">
+                        <span>{num(entradas.peso_venda, 0)} kg × {porKg(r.preco_venda_kg)} = {dinheiro(r.receita_bruta)}</span>
+                        <span>− {pctTxt(entradas.mortalidade_pct)} de mortalidade → receita esperada <strong data-testid="memoria-receita">{dinheiro(r.receita)}</strong></span>
+                      </PassoConta>
+                      <PassoConta n={2} titulo={`Quanto sobra depois de reservar a sua margem de ${pctTxt(entradas.margem_desejada_pct)}`} chave="agro.mercado.calc_margem">
+                        <span>{dinheiro(r.receita)} ÷ {num(1 + entradas.margem_desejada_pct / 100, 2)} = <strong data-testid="memoria-apos-margem">{dinheiro(r.receita_apos_margem)}</strong></span>
+                      </PassoConta>
+                      <PassoConta n={3} titulo="Quanto custa manter o animal até a venda" chave="agro.mercado.calc_manutencao">
+                        <span>({num(entradas.peso_venda, 0)} − {num(entradas.peso_compra, 0)} kg) ÷ {num(entradas.gmd, 2)} kg/dia = <strong data-testid="memoria-dias">{num(Math.round(r.dias), 0)} dias</strong></span>
+                        <span>{num(Math.round(r.dias), 0)} dias × {dinheiro(entradas.custo_dia)} por dia = <strong data-testid="memoria-manutencao">{dinheiro(r.manutencao)}</strong></span>
+                      </PassoConta>
+                      <PassoConta n={4} titulo="O que sobra para pagar o animal" chave="agro.mercado.calc_sobra">
+                        <span>{dinheiro(r.receita_apos_margem)} − {dinheiro(r.manutencao)} − frete {dinheiro(entradas.frete)} = <strong data-testid="memoria-sobra">{dinheiro(r.sobra_animal)}</strong> por cabeça</span>
+                      </PassoConta>
+                      <PassoConta n={5} titulo="Em R$/kg e em R$/@" chave="agro.mercado.calc_preco">
+                        <span>{dinheiro(r.sobra_animal)} ÷ {num(entradas.peso_compra, 0)} kg ÷ (1 + comissão {pctTxt(entradas.comissao_pct)}) = <strong data-testid="memoria-preco-kg">{porKg(r.preco_max_kg)}</strong> → preço justo máximo</span>
+                        <span>{porKg(r.preco_max_kg)} × {num(kgArroba, 2)} kg por @ = {porArroba(r.preco_max_kg)}</span>
+                      </PassoConta>
+                    </ol>
+                    <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+                      <p style={{ ...S.corpo, fontWeight: 600, margin: 0 }} data-testid="simulador-frase-resumo">{fraseResumo(entradas, r, dinheiro, pctTxt)}</p>
+                      <AjudaCampo chave="agro.mercado.resumo" />
+                    </div>
+
+                    <Cascata r={r} frete={entradas.frete} dinheiro={dinheiro} />
+
+                    {alav ? (
+                      <div style={{ marginTop: 'var(--ps-space-5)' }} data-testid="simulador-alavancas">
+                        <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
+                          <span style={S.rotulo}>O que mais mexe no preço justo</span>
+                          <AjudaCampo chave="agro.mercado.alavancas" />
+                        </div>
+                        <ul className="flex flex-col" style={{ gap: 'var(--ps-space-2)', margin: 0, padding: 0, listStyle: 'none' }}>
+                          <li className="flex items-center" style={{ ...S.corpo, gap: 'var(--ps-space-2)' }}>
+                            <span>+0,05 kg/dia de GMD → o preço máximo vai a <strong>{porKg(alav.gmd)}</strong></span>
+                            <AjudaCampo chave="agro.mercado.alav_gmd" />
+                          </li>
+                          <li className="flex items-center" style={{ ...S.corpo, gap: 'var(--ps-space-2)' }}>
+                            <span>+{dinheiro(1)}/kg no preço de venda → o preço máximo vai a <strong>{porKg(alav.venda)}</strong></span>
+                            <AjudaCampo chave="agro.mercado.alav_venda" />
+                          </li>
+                          {alav.custo != null ? (
+                            <li className="flex items-center" style={{ ...S.corpo, gap: 'var(--ps-space-2)' }}>
+                              <span>{f.custoModo === 'total' ? 'Usar só o custo direto' : 'Usar Direto + administrativo'} → o preço máximo vai a <strong>{porKg(alav.custo)}</strong></span>
+                              <AjudaCampo chave="agro.mercado.alav_custo" />
+                            </li>
+                          ) : null}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-3" style={{ gap: 'var(--ps-space-3)' }}>
@@ -513,6 +814,17 @@ export default function SimuladorCompraPage() {
               ) : null}
             </>
           )}
+
+          {/* Cuidados (manual na tela) */}
+          <div style={S.cartao} data-testid="simulador-cuidados">
+            <div className="flex items-center" style={{ gap: 'var(--ps-space-2)', marginBottom: 'var(--ps-space-2)' }}>
+              <h2 style={S.titulo}>Cuidados</h2>
+              <AjudaCampo chave="agro.mercado.cuidados" />
+            </div>
+            <ul className="flex flex-col" style={{ gap: 'var(--ps-space-2)', margin: 0, paddingLeft: 'var(--ps-space-5)' }}>
+              {CUIDADOS.map((c) => <li key={c} style={S.corpo}>{c}</li>)}
+            </ul>
+          </div>
         </section>
       </div>
 
