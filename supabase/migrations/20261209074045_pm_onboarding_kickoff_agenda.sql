@@ -38,6 +38,10 @@ begin
 end;
 $$;
 
+-- Guarda da função de leitura (SECURITY DEFINER): fecha anon/PUBLIC e mantém só o usuário logado.
+revoke all on function public.fn_pm_onboarding_listar(uuid) from anon, public;
+grant execute on function public.fn_pm_onboarding_listar(uuid) to authenticated;
+
 -- 3) Enviar a reunião de kickoff para a agenda (criar ou reagendar — idempotente por onboarding)
 create or replace function public.fn_pm_onboarding_agendar_kickoff(
   p_company_id uuid,
