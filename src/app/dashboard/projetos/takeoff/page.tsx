@@ -611,6 +611,8 @@ export default function TakeoffPage() {
   // RD-98: ações por planta da lista (editar, re-analisar, excluir rastreável).
   const [editando, setEditando] = useState<PlantaRecente | null>(null)
   const [excluindo, setExcluindo] = useState<PlantaRecente | null>(null)
+  // RD-106: confirmação da re-análise por modal do padrão PS (sem window.confirm). Guarda a planta-alvo já recarregada.
+  const [confirmarReanalise, setConfirmarReanalise] = useState<Planta | null>(null)
 
   const salvarEdicao = async (nome: string, orcamentoId: string) => {
     if (!editando || !companyId) return
@@ -645,8 +647,14 @@ export default function TakeoffPage() {
     await recarregarAmbientes(p.id)
     window.scrollTo({ top: 0, behavior: 'smooth' })
     if (alvo.arquivo_tipo === 'dwg') { await processarDwg(true, alvo); return }
-    if (!window.confirm('Re-analisar substitui os ambientes sugeridos pela IA (os que você adicionou na mão ficam). Continuar?')) return
-    await analisar(alvo)
+    // RD-106: abre o modal de confirmação (sem window.confirm); a re-análise real é fazerReanalise().
+    setConfirmarReanalise(alvo)
+  }
+
+  const fazerReanalise = async () => {
+    const alvo = confirmarReanalise
+    setConfirmarReanalise(null)
+    if (alvo) await analisar(alvo)
   }
 
   const totalEstimado = ambientes.reduce((s, a) => {
@@ -1004,6 +1012,9 @@ export default function TakeoffPage() {
       {excluindo && (
         <ExcluirPlantaModal planta={excluindo} busy={busy} onFechar={() => setExcluindo(null)} onConfirmar={excluirPlanta} />
       )}
+      {confirmarReanalise && (
+        <ReanalisarModal busy={busy} onFechar={() => setConfirmarReanalise(null)} onConfirmar={fazerReanalise} />
+      )}
 
       {addAberto && (
         <AmbienteManualModal
@@ -1155,6 +1166,28 @@ function ExcluirPlantaModal({ planta, busy, onFechar, onConfirmar }: {
           <button onClick={onFechar} disabled={busy} className="px-4 py-2 rounded-xl text-sm border border-[#E7DECF] text-[#3D2314]">Cancelar</button>
           <button data-testid="takeoff-excluir-confirmar" onClick={() => onConfirmar(motivo.trim())} disabled={busy || invalido} className="px-4 py-2 rounded-xl text-sm font-semibold text-white" style={{ background: RED, opacity: (busy || invalido) ? 0.6 : 1 }}>
             {busy ? 'Excluindo…' : 'Excluir'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// RD-106: confirmação da re-análise pela IA por modal do padrão PS (substitui o window.confirm do navegador).
+function ReanalisarModal({ busy, onFechar, onConfirmar }: {
+  busy: boolean; onFechar: () => void; onConfirmar: () => void
+}) {
+  return (
+    <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div role="dialog" aria-label="Re-analisar planta" data-testid="takeoff-reanalisar-modal" onClick={(e) => e.stopPropagation()} className="bg-[#FAF7F2] rounded-2xl border border-[#E7DECF] w-full max-w-md p-5" style={{ boxShadow: '0 16px 48px rgba(0,0,0,0.25)' }}>
+        <h3 className="text-lg font-semibold text-[#3D2314] mb-1">Re-analisar com a IA</h3>
+        <p className="text-[12px] mb-4" style={{ color: ESP60 }}>
+          Re-analisar substitui os ambientes sugeridos pela IA. Os que você adicionou na mão ficam. Deseja continuar?
+        </p>
+        <div className="flex justify-end gap-2 mt-2">
+          <button onClick={onFechar} disabled={busy} className="px-4 py-2 rounded-xl text-sm border border-[#E7DECF] text-[#3D2314]">Cancelar</button>
+          <button data-testid="takeoff-reanalisar-confirmar" onClick={onConfirmar} disabled={busy} className="px-4 py-2 rounded-xl text-sm font-semibold text-white" style={{ background: GOLD, opacity: busy ? 0.6 : 1 }}>
+            {busy ? 'Analisando…' : 'Re-analisar'}
           </button>
         </div>
       </div>
