@@ -3,7 +3,7 @@
 // Civic (sem NF, aberta) NÃO entrega; HB20 (demo, faturada) entrega pelo checklist com selo; banco registra.
 
 import { test, expect, exigirEmpresaDemo, aguardarConteudo } from '../../support/fixtures'
-import { DEMO_REVENDA, dbSelect, dbPatch, veiculoIdPorModelo, registrarJornada } from '../../support/api'
+import { DEMO_REVENDA, dbSelect, dbPatch, dbDelete, dbInsertMany, veiculoIdPorModelo, registrarJornada } from '../../support/api'
 
 async function vendaDoVeiculo(veh: string): Promise<{ id: string; situacao: string }> {
   const r = await dbSelect<{ id: string; situacao: string }>('veic_venda',
@@ -29,6 +29,13 @@ test.describe('Vendas e entrega — checklist, títulos na GE e acerto', () => {
     // precondição idempotente: HB20 faturada (entrega demo), Civic aberta (sem NF, sem entrega)
     await dbPatch('veic_venda', `id=eq.${hb20Venda}`, { situacao: 'faturada' })
     await dbPatch('veic_venda', `id=eq.${civicVenda}`, { situacao: 'aberta' })
+    // RD-107 (Res. CONTRAN 1.026/2026): a entrega exige a saída RENAVE registrada. Semeia entrada + saída
+    // registradas do HB20 (idempotente) para a jornada de entrega demonstrar o fluxo legal completo.
+    await dbDelete('veic_renave_evento', `veiculo_id=eq.${hb20}`)
+    await dbInsertMany('veic_renave_evento', [
+      { veiculo_id: hb20, company_id: DEMO_REVENDA, direcao: 'entrada', origem_entrada: 'propria', situacao: 'registrado', protocolo: 'RENAVE-DEMO-ENT', data_evento: '2026-12-01' },
+      { veiculo_id: hb20, company_id: DEMO_REVENDA, direcao: 'saida', situacao: 'registrado', protocolo: 'RENAVE-DEMO-SAI', data_evento: '2026-12-02' },
+    ])
   })
 
   test('HB20 entrega pelo checklist (obrigatórios) com selo; banco e títulos na GE aparecem', async ({ page }) => {
