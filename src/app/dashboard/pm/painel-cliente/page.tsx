@@ -1,18 +1,22 @@
 'use client'
-// P&M · Tela 122 · Painel do cliente (white-label) — req 10bb6cf1 (FATIA 1)
+// P&M · Tela 122 · Painel do cliente (white-label) — req 10bb6cf1
 //   "ref. mercado: Dashboard white-label por cliente puxando dados dos canais de marketing (site, redes,
 //    anúncios, busca)."
 // FATIA 1 (CEO/Eng. Chefe 06/12, rodada 37): o painel por cliente usando SÓ os dados que a P&M já tem
 // (trabalhos e peças entregues no período) e, para os canais de marketing que dependem de conector pago
 // (site, redes, anúncios, busca), um estado HONESTO "conecte sua conta" — nada de número inventado (RD-38).
-// As próximas fatias trazem o link vivo que atualiza sozinho, o relatório em PDF agendado e as metas do cliente.
+// FATIA 2 (Eng. Chefe 06/12, rodada 39): a MARCA do cliente no painel (white-label de verdade): logo e cor
+// do kit da marca do próprio cliente (fn_agency_marca_ler, corpo vivo) aplicados no cabeçalho, com um
+// "modo apresentação" que amplia a marca e esconde os filtros para mostrar ao cliente. Sem logo salvo,
+// cai num monograma na cor da marca (nada inventado). O link compartilhável público vem na fatia seguinte.
 // Leitura pura: nenhuma ação altera dado. Escopo por empresa (fn_agency_assert) e por cliente da própria agência.
 // RD-106: casco PaginaPremium + FaixaKpi + EstadosTela; só tokens --ps-*; ícones lucide; sem cor/fonte cravada; sem emoji.
-// RD-95: "?" em todo filtro/indicador (chaves pm.painel_cliente.* semeadas na migration desta PR).
+//   (a cor aplicada no cabeçalho é DADO do cliente — o hex do kit da marca, validado — não uma cor de design cravada.)
+// RD-95: "?" em todo filtro/indicador/ação (chaves pm.painel_cliente.* semeadas nas migrations desta tela).
 // Code: desenvolvedor_5_g
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap } from 'lucide-react'
+import { Globe, Share2, Megaphone, Search, Briefcase, CalendarCheck, PlugZap, Palette, Projector } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -38,6 +42,9 @@ const cartao: CSSProperties = {
 
 type Cliente = { id: string; nome: string; nome_fantasia: string | null }
 type Resumo = { jobs: number; pecas: number; ultima_entrega: string | null }
+type Cor = { nome?: string; hex?: string }
+type Logo = { url?: string; nome?: string }
+type Marca = { existe: boolean; cores: Cor[]; logos: Logo[] }
 
 // Canais de marketing do painel white-label. Fatia 1: sem conector pago, cada canal mostra o estado honesto
 // "conecte sua conta" (RD-38) e leva à tela de integrações. Rótulos genéricos (RD-100: sem nome de terceiro).
@@ -61,6 +68,18 @@ function dataBr(iso: string | null): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
+// Só aceita hex #RRGGBB vindo do kit da marca (DADO do cliente). Qualquer outra coisa → null (cai no token padrão).
+function hexValido(h?: string): string | null {
+  return h && /^#[0-9a-fA-F]{6}$/.test(h) ? h : null
+}
+
+function monograma(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean)
+  if (partes.length === 0) return '?'
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase()
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
+}
+
 export default function PainelClientePage() {
   const { companyIds } = useCompanyIds()
   const companyId = companyIds.length === 1 ? companyIds[0] : null
@@ -70,6 +89,8 @@ export default function PainelClientePage() {
   const [clienteId, setClienteId] = useState('')
   const [dias, setDias] = useState(90)
   const [resumo, setResumo] = useState<Resumo | null>(null)
+  const [marca, setMarca] = useState<Marca | null>(null)
+  const [apresentacao, setApresentacao] = useState(false)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
 
@@ -85,6 +106,24 @@ export default function PainelClientePage() {
       if (!error) setClientes((data ?? []) as Cliente[])
     })()
   }, [key, companyId])
+
+  // Marca do cliente (kit) — para o cabeçalho white-label. Leitura separada do resumo: sem marca o painel segue.
+  useEffect(() => {
+    if (!companyId || !clienteId) { setMarca(null); return }
+    let vivo = true
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_agency_marca_ler', { p_cliente_id: clienteId })
+      if (!vivo) return
+      if (error || !data || (data as { ok?: boolean }).ok === false) { setMarca(null); return }
+      const d = data as Record<string, unknown>
+      setMarca({
+        existe: Boolean(d.existe),
+        cores: Array.isArray(d.cores) ? (d.cores as Cor[]) : [],
+        logos: Array.isArray(d.logos) ? (d.logos as Logo[]) : [],
+      })
+    })()
+    return () => { vivo = false }
+  }, [key, companyId, clienteId])
 
   useEffect(() => {
     if (!companyId || !clienteId) { setResumo(null); return }
@@ -114,6 +153,12 @@ export default function PainelClientePage() {
   const clienteSel = useMemo(() => clientes.find((c) => c.id === clienteId) ?? null, [clientes, clienteId])
   const nomeCliente = clienteSel ? (clienteSel.nome_fantasia || clienteSel.nome) : null
 
+  const corMarca = useMemo(() => hexValido(marca?.cores?.[0]?.hex), [marca])
+  const logoUrl = useMemo(() => {
+    const u = marca?.logos?.find((l) => l.url)?.url
+    return u && /^https?:\/\//.test(u) ? u : null
+  }, [marca])
+
   const kpis: KpiBloco[] = useMemo(() => {
     const r = resumo
     return [
@@ -123,36 +168,118 @@ export default function PainelClientePage() {
     ]
   }, [resumo])
 
+  // Cabeçalho da marca (white-label): logo do kit se houver, senão monograma na cor da marca. Barra de destaque
+  // na cor da marca (dado do cliente). No modo apresentação fica maior, para mostrar ao cliente.
+  const cabecalhoMarca = clienteId && nomeCliente ? (() => {
+    const acento = corMarca ?? 'var(--ps-destaque)'
+    const lado = apresentacao ? 96 : 56
+    return (
+      <section
+        aria-label="Marca do cliente"
+        style={{
+          display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center',
+          gap: 'var(--ps-space-4, 16px)', border: `1px solid ${BORDA}`,
+          borderRadius: 'var(--ps-raio-cartao, 12px)', background: SUPERF, overflow: 'hidden',
+          padding: apresentacao ? 'var(--ps-space-5, 24px)' : 'var(--ps-space-4, 16px)',
+          borderLeft: `6px solid ${acento}`,
+        }}
+      >
+        {logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logoUrl} alt={`Logo de ${nomeCliente}`} style={{ width: lado, height: lado, objectFit: 'contain', borderRadius: 'var(--ps-raio-botao, 8px)' }} />
+        ) : (
+          <div
+            aria-hidden
+            style={{
+              width: lado, height: lado, borderRadius: 'var(--ps-raio-botao, 8px)',
+              display: 'grid', placeItems: 'center', background: 'var(--ps-estrutura)',
+              color: acento, border: `2px solid ${acento}`,
+              fontSize: apresentacao ? 'var(--ps-fs-xl, 28px)' : 'var(--ps-fs-lg, 20px)', fontWeight: 700,
+            }}
+          >
+            {monograma(nomeCliente)}
+          </div>
+        )}
+        <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: apresentacao ? 'var(--ps-fs-xl, 28px)' : 'var(--ps-fs-lg, 20px)', fontWeight: 700, color: TEXTO, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {nomeCliente}
+            </span>
+            <AjudaCampo chave="pm.painel_cliente.marca" rota={ROTA} />
+          </div>
+          {/* Paleta da marca (swatches) — a identidade visual que criação/legenda/revisão usam. */}
+          {marca && marca.cores.length > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Palette size={14} strokeWidth={1.75} aria-hidden style={{ color: TEXTM }} />
+              {marca.cores.map((c, i) => {
+                const h = hexValido(c.hex)
+                return (
+                  <span key={i} title={c.nome ? `${c.nome}${h ? ` (${h})` : ''}` : (h ?? '')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span aria-hidden style={{ width: 16, height: 16, borderRadius: 4, border: `1px solid ${BORDA}`, background: h ?? 'transparent' }} />
+                    <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>{c.nome || h}</span>
+                  </span>
+                )
+              })}
+            </div>
+          ) : (
+            <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+              Sem kit da marca ainda — defina cores e logo na aba Marca do cadastro do cliente.
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setApresentacao((v) => !v)}
+          aria-pressed={apresentacao}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6, height: 'var(--ps-campo-altura, 40px)',
+            padding: '0 14px', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-botao, 8px)',
+            background: apresentacao ? 'var(--ps-destaque)' : SUPERF, color: apresentacao ? 'var(--ps-destaque-contraste)' : TEXTO,
+            fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
+          }}
+        >
+          <Projector size={16} strokeWidth={1.75} aria-hidden />
+          {apresentacao ? 'Sair da apresentação' : 'Modo apresentação'}
+        </button>
+      </section>
+    )
+  })() : null
+
   return (
     <PaginaPremium
       titulo="Painel do cliente"
       subtitulo={nomeCliente ? `Visão do cliente ${nomeCliente}` : 'Escolha um cliente para ver o painel white-label'}
       ajudaChave="pm.painel_cliente.tela"
     >
-      {/* Filtros: cliente + período (RD-95: "?" em cada um, coberto pelo <label> que contém o AjudaCampo) */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-3, 12px)', marginBottom: 'var(--ps-space-4, 16px)' }}>
-        <label style={{ display: 'grid', gap: 4, minWidth: 220 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
-            Cliente<AjudaCampo chave="pm.painel_cliente.cliente" rota={ROTA} />
+      {/* Filtros: cliente + período. No modo apresentação ficam ocultos (a tela vira a vista do cliente). */}
+      {!apresentacao && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 'var(--ps-space-3, 12px)', marginBottom: 'var(--ps-space-4, 16px)' }}>
+          <label style={{ display: 'grid', gap: 4, minWidth: 220 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+              Cliente<AjudaCampo chave="pm.painel_cliente.cliente" rota={ROTA} />
+            </span>
+            <select style={campo} value={clienteId} onChange={(e) => setClienteId(e.target.value)} aria-label="Cliente">
+              <option value="">Escolha o cliente…</option>
+              {clientes.map((c) => (
+                <option key={c.id} value={c.id}>{c.nome_fantasia || c.nome}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 4, minWidth: 200 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
+              Período<AjudaCampo chave="pm.painel_cliente.periodo" rota={ROTA} />
+            </span>
+            <select style={campo} value={dias} onChange={(e) => setDias(Number(e.target.value))} aria-label="Período">
+              {PERIODOS.map((p) => (
+                <option key={p.dias} value={p.dias}>{p.rotulo}</option>
+              ))}
+            </select>
+          </label>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, paddingBottom: 10 }}>
+            Modo apresentação<AjudaCampo chave="pm.painel_cliente.apresentacao" rota={ROTA} />
           </span>
-          <select style={campo} value={clienteId} onChange={(e) => setClienteId(e.target.value)} aria-label="Cliente">
-            <option value="">Escolha o cliente…</option>
-            {clientes.map((c) => (
-              <option key={c.id} value={c.id}>{c.nome_fantasia || c.nome}</option>
-            ))}
-          </select>
-        </label>
-        <label style={{ display: 'grid', gap: 4, minWidth: 200 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM }}>
-            Período<AjudaCampo chave="pm.painel_cliente.periodo" rota={ROTA} />
-          </span>
-          <select style={campo} value={dias} onChange={(e) => setDias(Number(e.target.value))} aria-label="Período">
-            {PERIODOS.map((p) => (
-              <option key={p.dias} value={p.dias}>{p.rotulo}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+        </div>
+      )}
 
       {!companyId ? (
         <EstadoVazio
@@ -169,6 +296,8 @@ export default function PainelClientePage() {
         <ErroAmigavel descricao={erro} />
       ) : (
         <div style={{ display: 'grid', gap: 'var(--ps-space-4, 16px)' }}>
+          {cabecalhoMarca}
+
           {carregando && !resumo ? <Esqueleto linhas={3} /> : <FaixaKpi itens={kpis} carregando={carregando} />}
 
           {/* Canais de marketing — estado honesto "conecte sua conta" até existir conector (RD-38). */}
