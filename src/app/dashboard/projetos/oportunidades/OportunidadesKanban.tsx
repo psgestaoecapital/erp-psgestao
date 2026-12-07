@@ -194,6 +194,27 @@ export default function OportunidadesKanban({
   const [perda, setPerda] = useState<{ cardId: string; etapaAtual: string | null } | null>(null)
   const [perdaMotivo, setPerdaMotivo] = useState('')
   const [perdaObs, setPerdaObs] = useState('')
+  // RD-106: a confirmação de gerar orçamento (arrastar para "Orçando") vai pelo modal do padrão PS,
+  // nunca pelo window.confirm do navegador.
+  const [confirmarOrcar, setConfirmarOrcar] = useState<{ cardId: string; etapaAtual: string | null; nome: string } | null>(null)
+
+  async function executarOrcar() {
+    const alvo = confirmarOrcar
+    if (!alvo) return
+    setConfirmarOrcar(null)
+    const { cardId, etapaAtual } = alvo
+    setGerandoId(cardId)
+    const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: cardId })
+    setGerandoId(null)
+    const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
+    if (error || !j?.ok) {
+      onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
+      return
+    }
+    await aplicarMove(cardId, 'orcando', etapaAtual, null)
+    onMoved(j.ja_existia ? `Já existe o orçamento ${j.numero} — abrindo para anexar o PDF.` : `Orçamento ${j.numero} criado (envelope). Anexe o PDF do orçamento.`)
+    if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+  }
 
   async function confirmarPerda() {
     if (!perda || !perdaMotivo) return
@@ -331,18 +352,7 @@ export default function OportunidadesKanban({
       // #263 · o card traz o nome em `cliente` (não `cliente_nome`): a confirmação mostrava só o título
       const card = pipe?.etapas?.flatMap((e) => e.cards).find((c) => c.id === cardId)
       const nome = card?.cliente || card?.titulo || 'esta oportunidade'
-      if (!window.confirm(`Gerar orçamento para ${nome}?`)) return
-      setGerandoId(cardId)
-      const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: cardId })
-      setGerandoId(null)
-      const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
-      if (error || !j?.ok) {
-        onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
-        return
-      }
-      await aplicarMove(cardId, 'orcando', etapaAtual, null)
-      onMoved(j.ja_existia ? `Já existe o orçamento ${j.numero} — abrindo para anexar o PDF.` : `Orçamento ${j.numero} criado (envelope). Anexe o PDF do orçamento.`)
-      if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+      setConfirmarOrcar({ cardId, etapaAtual, nome })
       return
     }
     await aplicarMove(cardId, novaEtapa, etapaAtual, null)
@@ -712,6 +722,24 @@ export default function OportunidadesKanban({
               <button onClick={() => { void confirmarPerda() }} disabled={!perdaMotivo}
                 style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: perdaMotivo ? '#7A1F1F' : '#ccc', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: perdaMotivo ? 'pointer' : 'not-allowed' }}>
                 Marcar como Perdido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmarOrcar && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }} onClick={() => setConfirmarOrcar(null)} data-testid="oport-orcar-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 12, padding: 20, width: '92%', maxWidth: 400, border: `1px solid ${BORDA}` }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: ESPRESSO, marginBottom: 4 }}>Gerar orçamento?</div>
+            <div style={{ fontSize: 12.5, color: TEXTM, lineHeight: 1.5, marginBottom: 14 }}>
+              Vou criar o orçamento (envelope do PDF) de <b>{confirmarOrcar.nome}</b> e abrir a tela para você anexar o PDF. Se já existir orçamento desta oportunidade, abro o mesmo — não crio um segundo.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => setConfirmarOrcar(null)} style={{ ...cardActBtn, padding: '7px 14px' }} data-testid="oport-orcar-voltar">Voltar</button>
+              <button onClick={() => { void executarOrcar() }}
+                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#7A1F1F', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }} data-testid="oport-orcar-confirmar">
+                Gerar orçamento
               </button>
             </div>
           </div>

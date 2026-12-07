@@ -37,6 +37,9 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
   const [abrirForm, setAbrirForm] = useState(false)
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [justificativa, setJustificativa] = useState('')
+  // RD-106: motivo da exclusão em modal do padrão PS (nunca window.prompt do navegador).
+  const [confirmar, setConfirmar] = useState<Req | null>(null)
+  const [motivoExcluir, setMotivoExcluir] = useState('')
 
   const carregar = useCallback(async () => {
     setLoading(true); setErro(null)
@@ -74,15 +77,17 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
     } finally { setBusy(false) }
   }
 
-  const excluir = async (r: Req) => {
-    const motivo = window.prompt(`Excluir o vínculo da requisição ${r.numero ? `#${r.numero}` : ''}? A solicitação na GE NÃO é apagada. Informe o motivo (fica registrado):`)?.trim()
-    if (!motivo) return
+  const excluir = async () => {
+    const r = confirmar
+    const motivo = motivoExcluir.trim()
+    if (!r || !motivo) return
     setBusy(true); setErro(null); setMsg(null)
     try {
       const { data, error } = await supabase.rpc('fn_obra_requisicao_excluir', { p_id: r.id, p_motivo: motivo })
       if (error) { setErro(erroAmigavel(error)); return }
       const j = data as { ok?: boolean; erro?: string }
       if (!j?.ok) { setErro(j?.erro ?? 'Falha ao excluir a requisição.'); return }
+      setConfirmar(null); setMotivoExcluir('')
       setMsg('Vínculo da requisição removido (rastreável).')
       await carregar()
     } finally { setBusy(false) }
@@ -191,7 +196,7 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                           <Link href="/dashboard/compras/solicitacoes" style={{ color: GOLD, fontWeight: 600, textDecoration: 'none', fontSize: 12 }} data-testid="mat-ver-ge">Ver em Compras</Link>
                           <AjudaCampo chave="projetos.obra_materiais.ver_ge" rota={ROTA} />
-                          <button type="button" onClick={() => void excluir(r)} disabled={busy} data-testid={`mat-excluir-${r.id}`} style={btnDel}>Excluir</button>
+                          <button type="button" onClick={() => { setConfirmar(r); setMotivoExcluir('') }} disabled={busy} data-testid={`mat-excluir-${r.id}`} style={btnDel}>Excluir</button>
                         </span>
                       </Td>
                     </tr>
@@ -201,6 +206,43 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
             </div>
           )}
       </div>
+
+      {confirmar && (
+        <div
+          onClick={() => { if (!busy) { setConfirmar(null); setMotivoExcluir('') } }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="mat-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o vínculo da requisição{confirmar.numero ? ` #${confirmar.numero}` : ''}?
+            </div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 12 }}>
+              A solicitação na GE <strong>não</strong> é apagada — só o vínculo com esta obra. A remoção fica registrada (rastreável).
+            </div>
+            <label style={{ display: 'block', marginBottom: 16 }}>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão *</span>
+              <textarea
+                autoFocus
+                value={motivoExcluir}
+                onChange={(e) => setMotivoExcluir(e.target.value)}
+                placeholder="Ex.: requisição duplicada, vinculada à obra errada…"
+                data-testid="mat-excluir-motivo"
+                style={{ width: '100%', minHeight: 64, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => { setConfirmar(null); setMotivoExcluir('') }} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="mat-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} disabled={busy || !motivoExcluir.trim()} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: VERM, color: '#fff', fontSize: 13, fontWeight: 700, cursor: (busy || !motivoExcluir.trim()) ? 'not-allowed' : 'pointer', opacity: (busy || !motivoExcluir.trim()) ? 0.5 : 1 }} data-testid="mat-excluir-confirmar">{busy ? 'Excluindo…' : 'Excluir vínculo'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
