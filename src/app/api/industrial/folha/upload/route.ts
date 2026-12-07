@@ -128,11 +128,30 @@ type Existente = {
   linhas: number; com_encargos: number; com_recibo: number; estimadas: number
   recibo_secoes: string[]; soma_vencimentos: number; soma_remuneracao_real: number
 }
+// P0 corte de 1.000 linhas (CEO 07/12): o PostgREST devolve no máximo 1.000 linhas por pedido. As linhas do MÊS vêm
+// em páginas ordenadas (uma empresa grande passa de 1.000 pessoas) e os meses no banco vêm agregados pela RPC
+// fn_folha_competencias_resumo (1 linha por competência) — antes, .limit(20000) sem ordem cortava em 1.000 e a
+// prévia acusava "Mês faltando" de um mês que estava gravado.
+type LinhaMes = { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }
+const PAGINA = 1000
+async function linhasDoMes(companyId: string, competencia: string): Promise<LinhaMes[]> {
+  const out: LinhaMes[] = []
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await supabaseAdmin.from('folha_competencia')
+      .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
+      .eq('company_id', companyId).eq('competencia', competencia).order('matricula', { ascending: true }).range(de, de + PAGINA - 1)
+    if (error) throw new Error(`não consegui ler a folha já gravada de ${competencia}: ${error.message}`)
+    out.push(...((data ?? []) as LinhaMes[]))
+    if (!data || data.length < PAGINA) return out
+  }
+}
+async function mesesNoBanco(companyId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin.rpc('fn_folha_competencias_resumo', { p_company_id: companyId })
+  if (error) throw new Error(`não consegui ler os meses já gravados: ${error.message}`)
+  return ((data ?? []) as { competencia: string }[]).map((x) => x.competencia).sort()
+}
 async function existenteNoMes(companyId: string, competencia: string): Promise<{ existente: Existente; meses_no_banco: string[] }> {
-  const { data } = await supabaseAdmin.from('folha_competencia')
-    .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
-    .eq('company_id', companyId).eq('competencia', competencia)
-  const rs = (data ?? []) as { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }[]
+  const rs = await linhasDoMes(companyId, competencia)
   const secoes = new Set<string>()
   const e: Existente = { linhas: rs.length, com_encargos: 0, com_recibo: 0, estimadas: 0, recibo_secoes: [], soma_vencimentos: 0, soma_remuneracao_real: 0 }
   for (const r of rs) {
@@ -145,29 +164,9 @@ async function existenteNoMes(companyId: string, competencia: string): Promise<{
   e.recibo_secoes = [...secoes]
   e.soma_vencimentos = Math.round(e.soma_vencimentos * 100) / 100
   e.soma_remuneracao_real = Math.round(e.soma_remuneracao_real * 100) / 100
-  // meses já gravados (para o alerta de mês faltando); só a coluna de data, sem dado pessoal.
-  const meses_no_banco = await competenciasNoBanco(companyId)
+  // meses já gravados (para o alerta de mês faltando): distinct competencia, agregado no banco.
+  const meses_no_banco = await mesesNoBanco(companyId)
   return { existente: e, meses_no_banco }
-}
-
-// Distinct competências do banco. O PostgREST corta em 1.000 linhas (o .limit(20000)
-// não vence esse teto do servidor): com >1.000 linhas de folha, meses sumiam e o
-// alerta "mês faltando" ficava falso (Frioeste tem 1.593 linhas). Paginamos por
-// .range() até esgotar — só a coluna de data, sem dado pessoal.
-async function competenciasNoBanco(companyId: string): Promise<string[]> {
-  const meses = new Set<string>()
-  const passo = 1000
-  for (let inicio = 0; ; inicio += passo) {
-    const { data, error } = await supabaseAdmin.from('folha_competencia')
-      .select('competencia').eq('company_id', companyId)
-      .order('competencia', { ascending: true })
-      .range(inicio, inicio + passo - 1)
-    if (error) break
-    const lote = (data ?? []) as { competencia: string }[]
-    for (const x of lote) meses.add(x.competencia)
-    if (lote.length < passo) break
-  }
-  return [...meses].sort()
 }
 
 // ---- RECIBO DE PAGAMENTO -----------------------------------------------------------

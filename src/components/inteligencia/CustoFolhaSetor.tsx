@@ -52,9 +52,10 @@ export default function CustoFolhaSetor({ companyId, comp: compProp, competencia
   useEffect(() => {
     if (compControlado || !companyId) return
     void (async () => {
-      const { data, error } = await supabase.from('folha_competencia').select('competencia').eq('company_id', companyId)
-      if (error) { setErro(error.message); setLoading(false); return }
-      const uniq = [...new Set((data ?? []).map((r) => (r.competencia as string)))].sort().reverse()
+      // 1 linha por competência, agregada no banco (o select solto parava em 1.000 linhas e perdia meses)
+      const { data, error } = await supabase.rpc('fn_folha_competencias_resumo', { p_company_id: companyId })
+      if (error && error.code !== '42501') { setErro(error.message); setLoading(false); return }
+      const uniq = ((data ?? []) as { competencia: string }[]).map((r) => r.competencia)
       setCompetenciasI(uniq)
       setCompI((c) => c ?? uniq[0] ?? null)
       if (uniq.length === 0) setLoading(false)
