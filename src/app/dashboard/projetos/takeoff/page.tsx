@@ -600,7 +600,7 @@ export default function TakeoffPage() {
         return
       }
       setMsg(`Orçamento ${j.numero ?? ''} criado com ${j.itens ?? 0} item(ns). Abrindo…`)
-      router.push(j.orcamento_id ? `/dashboard/orcamentos?id=${j.orcamento_id}` : '/dashboard/orcamentos')
+      router.push(j.orcamento_id ? `/dashboard/projetos/orcamentos?id=${j.orcamento_id}` : '/dashboard/projetos/orcamentos')
     } catch (e) {
       setErro(falhaTela(e))
     } finally {
@@ -978,7 +978,7 @@ export default function TakeoffPage() {
                   </button>
                   <div data-testid="takeoff-planta-acoes" className="px-3 pb-3 flex flex-wrap items-center gap-1.5">
                     {p.orcamento_id ? (
-                      <Link href={`/dashboard/orcamentos?id=${p.orcamento_id}`} data-testid="takeoff-acao-ver-orcamento" className={btnAcao} style={estiloAcao}>
+                      <Link href={`/dashboard/projetos/orcamentos?id=${p.orcamento_id}`} data-testid="takeoff-acao-ver-orcamento" className={btnAcao} style={estiloAcao}>
                         <FileText size={12} /> Ver orçamento
                       </Link>
                     ) : (

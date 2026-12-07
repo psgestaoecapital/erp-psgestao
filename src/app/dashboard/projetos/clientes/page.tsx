@@ -430,7 +430,7 @@ export default function ClientesPage() {
                     <AjudaCampo chave="projetos.clientes.acao.nova_obra" />
                     <Link href={linkNovaOportunidade(c.id)} data-testid="hub-cliente-nova-oportunidade" style={{ ...btnOutline, textDecoration: 'none' }}>Nova oportunidade</Link>
                     <AjudaCampo chave="projetos.clientes.acao.oportunidade" />
-                    <Link href={`/dashboard/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
+                    <Link href={`/dashboard/projetos/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
                     <AjudaCampo chave="projetos.clientes.acao.proposta" />
                   </div>
                   {(c.logradouro || c.bairro || c.cep) && (
@@ -593,7 +593,7 @@ function BlocoComercial({ ops, props, abrirObra, comObra }: { ops: Oportunidade[
         {props.length === 0 ? <div style={{ fontSize: 12, color: MUT, fontStyle: 'italic' }}>Nenhuma proposta ainda. Use “Nova proposta”.</div> : (
           <div style={{ display: 'grid', gap: 6 }}>
             {props.map((x) => (
-              <Link key={x.id} href={`/dashboard/orcamentos?id=${x.id}`} style={linha}>
+              <Link key={x.id} href={`/dashboard/projetos/orcamentos?id=${x.id}`} style={linha}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: ESP }}>{x.numero ? `Proposta ${x.numero}` : 'Proposta sem número'}</span>
                 <span style={{ fontSize: 11, color: MUT }}>{x.status || 'rascunho'} · {brl(x.total)} · abrir ›</span>
               </Link>
