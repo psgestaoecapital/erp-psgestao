@@ -110,5 +110,14 @@ VALUES
  ('nContCambio','2.12 comExt','nContCambio','NFSe/infNFSe/DPS/infDPS/serv/comExt/','comExt','E','N','0-1','1-20',
   'Número de identificação do contrato de câmbio ou do documento que comprove o pagamento da operação.',
   NULL,'Campo criado pela NT 009 v1.02 (Decreto nº 12.955/2026, art. 74 §1º — Regulamento da CBS).',NULL,
-  DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false)
+  DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false),
+
+ -- Regra de qualidade de dados no compartilhamento ao ADN a partir de 01/01/2027
+ -- (consolidada da #7941, fechada como duplicata desta seção 2.12).
+ ('comExt_adn_2027_regra','2.12 comExt','comExtADN','NFSe/infNFSe/DPS/infDPS/serv/comExt/','comExt','E','N','-','-',
+  'Regra de qualidade de dados no compartilhamento ao Ambiente de Dados Nacional (ADN) a partir de 01/01/2027.',
+  NULL,
+  'A partir de 01/01/2027, o domínio "Desconhecido (tipo não informado na nota de origem)" de campos do grupo comExt (ex.: mdPrestacao, vincPrest) NÃO será admitido nas NFS-e compartilhadas pelos municípios ao ADN. Toda informação compartilhada deve conter valor válido dentre os domínios definidos para o campo, conforme o layout vigente.',
+  'Seção 2.12. Regra de negócio (sem campo novo); registrada como parâmetro de leiaute.',
+  DATE '2027-01-01',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false)
 ON CONFLICT (codigo) DO NOTHING;
