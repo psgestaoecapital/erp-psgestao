@@ -13,7 +13,7 @@
 -- Guarda: fn__folha_exigir_acesso (fn__pode_ver_folha: só RH e diretoria; sem permissão = erro 42501).
 -- Log de abertura mantido: cada abertura grava em erp_custo_pessoa_acesso_log (quem, quando, quantos registros).
 -- Fórmulas (CEO 07/12):
---   horas_pagas      = normais + noturnas + extras + intervalo − faltas (sem o DSR das faltas)
+--   horas_pagas      = normais + noturnas + extras + intervalo − faltas − afastadas (sem o DSR das faltas), piso 0
 --                      sem HORAS NORMAIS no recibo → usa a jornada do cadastro (ponto ou ficha) e marca "horas do cadastro"
 --   inss_empregado   = classe inss (998 + 821; 843 = INSS do pró-labore); irrf = classe irrf (999)
 --   outros_descontos = total_descontos − INSS − IRRF
@@ -169,7 +169,7 @@ AS $function$
     SELECT b.*,
            (b.h_norm = 0 AND COALESCE(b.jornada, 0) > 0) AS usa_cadastro,
            (CASE WHEN b.h_norm > 0 THEN b.h_norm ELSE COALESCE(b.jornada, 0) END
-             + b.h_not + b.h_ext + b.h_int - b.h_falta) AS horas
+             + b.h_not + b.h_ext + b.h_int - b.h_falta - b.h_afast) AS horas
       FROM base b
   )
   SELECT c.competencia, c.matricula, c.nome,
@@ -374,9 +374,9 @@ VALUES
    'industrial', 108, 1, 'publicado'),
   ('industrial.rh.folha_pessoa.kpi.horas_pagas', '/dashboard/industrial/rh/pessoas', 'RH · Folha por pessoa', 'Horas pagas',
    'Indicador calculado: você não preenche.',
-   'Soma das horas normais, noturnas, extras e de intervalo, menos as faltas (o DSR das faltas não entra).',
+   'Soma das horas normais, noturnas, extras e de intervalo, menos as faltas e as horas afastadas (o DSR das faltas não entra).',
    '30.120 h',
-   'Esperar o total da escala: faltas descontam horas.',
+   'Esperar o total da escala: faltas e afastamentos descontam horas.',
    'industrial', 109, 1, 'publicado'),
   ('industrial.rh.folha_pessoa.col.matricula', '/dashboard/industrial/rh/pessoas', 'RH · Folha por pessoa', 'Matrícula',
    'Coluna calculada: você não preenche. Clique no título para ordenar.',
@@ -404,7 +404,7 @@ VALUES
    'industrial', 113, 1, 'publicado'),
   ('industrial.rh.folha_pessoa.col.horas_pagas', '/dashboard/industrial/rh/pessoas', 'RH · Folha por pessoa', 'Horas pagas',
    'Coluna calculada: você não preenche. Clique no título para ordenar.',
-   'Normais + noturnas + extras + intervalo − faltas. Sem horas normais no recibo, usa a jornada do cadastro (selo "horas do cadastro").',
+   'Normais + noturnas + extras + intervalo − faltas − afastadas. Sem horas normais no recibo, usa a jornada do cadastro (selo "horas do cadastro").',
    'Clique na linha para abrir o detalhe da pessoa.',
    'Valor vazio (—) quer dizer que o arquivo do mês não trouxe a informação.',
    'industrial', 114, 1, 'publicado'),
@@ -477,8 +477,8 @@ VALUES
   ('industrial.rh.folha_pessoa.painel.horas', '/dashboard/industrial/rh/pessoas', 'RH · Folha por pessoa', 'Horas do mês',
    'Nada a preencher.',
    'Mostra de onde vêm as horas pagas que dividem o custo.',
-   '188 normais + 6 extras − 4 faltas = 190 h',
-   'Contar horas afastadas como trabalhadas: elas aparecem só para informação.',
+   '188 normais + 6 extras − 4 faltas − 0 afastadas = 190 h',
+   'Esquecer de descontar faltas e afastamentos: horas afastadas não são horas trabalhadas.',
    'industrial', 126, 1, 'publicado'),
   ('industrial.rh.folha_pessoa.painel.encargos', '/dashboard/industrial/rh/pessoas', 'RH · Folha por pessoa', 'Encargos da empresa',
    'Nada a preencher.',

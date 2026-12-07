@@ -149,8 +149,10 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
     if (error) { setErro(erroAmigavel(error, "Não foi possível carregar as pessoas do ponto.")); return; }
     const lista = data as PessoasPonto;
     // CEO 07/12: "Jornada (h/mês)" e "Remuneração (folha)" vêm da competência MAIS RECENTE pela mesma RPC da aba
-    // "Folha por pessoa" (horas pagas e remuneração do mês). Só sobrepõe quando a matrícula casa E o primeiro nome
-    // bate (mesma regra de segurança do alerta "matrícula da folha com outro nome"). Sem permissão de folha → fica como veio.
+    // "Folha por pessoa". A JORNADA (base das horas produtivas da ficha) usa as HORAS NORMAIS da folha — nunca as horas
+    // pagas, que incluem extras do mês e inflariam a base; sem horas normais, cai na jornada do cadastro do ponto. O
+    // custo/hora real (custo_hora_folha) segue vindo das horas pagas. Só sobrepõe quando a matrícula casa E o primeiro
+    // nome bate (mesma regra de segurança do alerta "matrícula da folha com outro nome"). Sem permissão de folha → fica como veio.
     if (lista?.pode_ver_individual && (lista.pessoas ?? []).length) {
       const { data: fp, error: efp } = await carregarFolhaPorPessoa(companyId, null, null);
       const folha = efp ? null : (fp as FolhaMes | null);
@@ -162,10 +164,12 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
           const f = porMat.get(nm(p.matricula));
           if (!f || p.alerta_folha || pn(f.nome) !== pn(p.nome)) return p;
           const rem = Number(f.remuneracao ?? f.total_proventos ?? 0);
+          const jornadaFolha = Number(f.horas_normais) > 0 ? Number(f.horas_normais)
+            : Number(f.jornada_cadastro) > 0 ? Number(f.jornada_cadastro) : null;
           return { ...p,
-            jornada_horas_mes: Number(f.horas_pagas) > 0 ? Number(f.horas_pagas) : p.jornada_horas_mes,
+            jornada_horas_mes: jornadaFolha != null ? jornadaFolha : p.jornada_horas_mes,
             remuneracao: rem > 0 ? rem : p.remuneracao,
-            folha_competencia: rem > 0 || Number(f.horas_pagas) > 0 ? folha.competencia : p.folha_competencia,
+            folha_competencia: rem > 0 || jornadaFolha != null ? folha.competencia : p.folha_competencia,
             custo_hora_folha: f.custo_hora };
         });
       }
