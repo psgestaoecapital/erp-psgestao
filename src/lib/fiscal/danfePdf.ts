@@ -90,6 +90,18 @@ export type DanfeDados = {
     valorIpi?: number | null
     valorCofins?: number | null
     valorNota?: number | null
+    /**
+     * Reforma Tributária (NT 2026.010 v1.00 · Projeto NF-e · 01/10/2026) — bloco "Total do IBS/CBS/IS".
+     * OPCIONAL: só vem quando a nota traz o grupo IBS/CBS (ibsCbsTotais / itens com ibsCbs); ausente = DANFE sai como antes.
+     * Imposto Seletivo (IS) e valores monofásicos: a confirmar no PDF oficial / schema pendente — não emitidos até haver fonte no XML.
+     */
+    ibsCbs?: {
+      base?: number | null
+      cbs?: number | null
+      ibsUf?: number | null
+      ibsMun?: number | null
+      ibs?: number | null
+    } | null
   }
   transporte?: {
     /** 0 emitente · 1 destinatário · 2 terceiros · 3 próprio (remetente) · 4 próprio (destinatário) · 9 sem frete */
@@ -510,6 +522,19 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
       for (const linha of [r1, r2]) {
         const wc = CW / 7
         linha.forEach(([r, v], i) => campo(c, M + i * wc, y, wc, 22, r, n2(v ?? 0), { align: 'right', bold: r === 'VALOR TOTAL DA NOTA' }))
+        y += 22
+      }
+      // 6b) Total do IBS/CBS/IS (NT 2026.010 · Reforma Tributária) — só quando a nota traz o grupo; nunca imprime bloco vazio.
+      if (tot.ibsCbs) {
+        const ib = tot.ibsCbs
+        titulo(c, 'TOTAL DO IBS / CBS / IS', M, y); y += 9
+        const rib: Array<[string, number | null | undefined]> = [
+          ['BASE DE CÁLC. IBS/CBS', ib.base], ['VALOR DA CBS', ib.cbs], ['VALOR DO IBS UF', ib.ibsUf],
+          ['VALOR DO IBS MUNIC.', ib.ibsMun], ['VALOR TOTAL DO IBS', ib.ibs],
+        ]
+        const wcib = CW / 7
+        // n2(v) (sem "?? 0"): valor ausente do XML fica em branco — não inventa zero (item 6 da NT).
+        rib.forEach(([r, v], i) => campo(c, M + i * wcib, y, wcib, 22, r, n2(v), { align: 'right' }))
         y += 22
       }
       // 7) transportador / volumes
