@@ -78,15 +78,33 @@ function situacaoCor(sit: string): { fundo: string; texto: string } {
   return { fundo: 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))', texto: 'var(--ps-estrutura)' }
 }
 
+// Ritmo esperado do mês (tela 122 · req 06d27d3a · desvio do ritmo do mês): fração 0..1 do escopo que já deveria ter
+// sido entregue POR HOJE, se a produção corresse por igual ao longo do mês. Mês encerrado → 1 (cheio); mês futuro → 0;
+// mês corrente → dia de hoje ÷ dias do mês. Leitura pura; só muda qual alerta aparece, não grava nada.
+function ritmoEsperadoDoMes(mesRef: Date): number {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  const ini = new Date(mesRef.getFullYear(), mesRef.getMonth(), 1)
+  const fim = new Date(mesRef.getFullYear(), mesRef.getMonth() + 1, 0) // último dia do mês
+  if (hoje > fim) return 1
+  if (hoje < ini) return 0
+  return hoje.getDate() / fim.getDate()
+}
+
 // Alerta de anomalia do relatório mensal (tela 122 · req 06d27d3a): a entrega do mês foge do contratado.
-// Regra: escopo contratado sem nenhuma entrega (produção paga parada) OU entregue acima do contratado
-// (escopo estourado, pode virar cobrança extra). Leitura pura sobre o que a RPC já devolve.
-type Anomalia = { tipo: 'sem_entrega' | 'acima'; rotulo: string }
-function anomaliaLinha(l: RelLinha): Anomalia | null {
+// Regras (leitura pura sobre o que a RPC já devolve): escopo contratado sem nenhuma entrega (produção paga parada);
+// entregue acima do contratado (escopo estourado, pode virar cobrança extra); e, no MÊS CORRENTE, entrega bem abaixo
+// do RITMO esperado por hoje (desvio do ritmo do mês — pega atraso cedo, antes de virar "sem entrega" no fim do mês).
+type Anomalia = { tipo: 'sem_entrega' | 'acima' | 'atrasado_ritmo'; rotulo: string }
+function anomaliaLinha(l: RelLinha, ritmoEsperado?: number): Anomalia | null {
   // Só há anomalia quando existe escopo contratado (contratado>0); avulso (sem_escopo) não é anomalia.
   if (l.contratado <= 0) return null
   if (l.entregue === 0) return { tipo: 'sem_entrega', rotulo: 'Sem entrega' }
   if (l.entregue > l.contratado) return { tipo: 'acima', rotulo: 'Acima do contratado' }
+  // Desvio do ritmo: só no mês corrente (ritmo entre 0 e 1). Tolerância de 30% abaixo do esperado para não alarmar à
+  // toa (a entrega não é perfeitamente linear). Fora isso, está dentro do contratado e no ritmo.
+  if (ritmoEsperado != null && ritmoEsperado > 0 && ritmoEsperado < 1) {
+    if (l.entregue < l.contratado * ritmoEsperado * 0.7) return { tipo: 'atrasado_ritmo', rotulo: 'Atrás do ritmo' }
+  }
   return null
 }
 
@@ -341,16 +359,20 @@ export default function PortalClientePage() {
   ]
 
   // Relatório mensal: KPIs do total do mês (com "?" RD-95 nas chaves já semeadas) e tabela por cliente.
+  // Ritmo esperado do mês visualizado (desvio do ritmo do mês · req 06d27d3a): recalcula quando muda o mês de ref.
+  const ritmoEsperado = useMemo(() => ritmoEsperadoDoMes(mesRef), [mesRef])
   const kpisRel = useMemo<KpiBloco[]>(() => {
     if (!rel) return []
-    const nAnomalias = rel.linhas.filter((l) => anomaliaLinha(l) !== null).length
+    const anomalias = rel.linhas.map((l) => anomaliaLinha(l, ritmoEsperado)).filter((a): a is Anomalia => a !== null)
+    const nAnomalias = anomalias.length
+    const nRitmo = anomalias.filter((a) => a.tipo === 'atrasado_ritmo').length
     return [
       { rotulo: 'Contratado', valor: String(rel.totais.contratado), apoio: 'escopo recorrente do mês', ajudaChave: 'pm.portal.relatorio_mensal_contratado' },
       { rotulo: 'Entregue', valor: String(rel.totais.entregue), apoio: 'publicados/concluídos no mês', ajudaChave: 'pm.portal.relatorio_mensal_entregue' },
       { rotulo: 'Cumprimento do mês', valor: rel.totais.pct == null ? '—' : `${rel.totais.pct}%`, apoio: 'entregue ÷ contratado', ajudaChave: 'pm.portal.relatorio_mensal_cumprimento' },
-      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega dentro do contratado' : `escopo sem entrega ou estourado`, ajudaChave: 'pm.portal.relatorio_anomalia' },
+      { rotulo: 'Alerta de anomalia', valor: nAnomalias === 0 ? 'Nenhum' : String(nAnomalias), apoio: nAnomalias === 0 ? 'entrega no contratado e no ritmo' : (nRitmo > 0 ? `${nRitmo} atrás do ritmo do mês` : 'escopo sem entrega ou estourado'), ajudaChave: 'pm.portal.relatorio_anomalia' },
     ]
-  }, [rel])
+  }, [rel, ritmoEsperado])
 
   const colunasRel: ColunaTabela<RelLinha>[] = [
     { chave: 'cliente', titulo: 'Cliente', render: (l) => nomeCli(l.cliente_id) },
@@ -360,11 +382,13 @@ export default function PortalClientePage() {
     {
       chave: 'anomalia', titulo: 'Alerta', alinhar: 'centro',
       render: (l) => {
-        const a = anomaliaLinha(l)
+        const a = anomaliaLinha(l, ritmoEsperado)
         if (!a) return <span style={{ color: 'var(--ps-texto-suave)' }}>—</span>
         const fundo = a.tipo === 'sem_entrega'
           ? 'color-mix(in srgb, var(--ps-vermelho) 14%, var(--ps-superficie))'
-          : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
+          : a.tipo === 'atrasado_ritmo'
+            ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))'
+            : 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))'
         return (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, padding: '2px 10px', borderRadius: 999, background: fundo, color: 'var(--ps-estrutura)' }}>
             <AlertTriangle size={12} strokeWidth={2} aria-hidden /> {a.rotulo}
