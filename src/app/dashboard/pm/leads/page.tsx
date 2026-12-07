@@ -79,6 +79,42 @@ function tempoCurto(iso: string | null): string {
 function diasDesde(iso: string | null): number { return iso ? (Date.now() - new Date(iso).getTime()) / 86400000 : 0 }
 // Data relevante do lead p/ o filtro de período: entrada/movimento (etapa_desde) ou, se vazia, criação.
 function dataLead(l: { etapa_desde: string | null; criado_em: string }): string { return (l.etapa_desde ?? l.criado_em ?? '').slice(0, 10) }
+
+// req 4313d344 (tela 126) · LEAD SCORING determinístico — SEM IA paga. Pontua de 0 a 100 a chance de o lead
+// avançar, só com o dado do próprio funil: ETAPA (quanto mais fundo, mais pontos), INTERAÇÃO (reunião agendada,
+// contato e valor informados), ORIGEM (intenção) e TEMPO PARADO na etapa (quanto mais parado, mais esfria).
+// A regra inteira fica aqui e é explicada no "?" (pm.leads.score). Pesos de origem com fallback neutro para
+// origens configuradas por empresa (agency_lead_origem) que não estejam na lista built-in.
+const ORIGEM_PESO: Record<string, number> = {
+  indicacao: 12, 'indicação': 12, recomendacao: 12, 'recomendação': 12, cliente: 12,
+  evento: 8, inbound: 8, parceiro: 8,
+  site: 6, formulario: 6, 'formulário': 6, landing: 6,
+  redes_sociais: 4, trafego_pago: 4, 'tráfego_pago': 4, anuncio: 4, 'anúncio': 4,
+  prospeccao: 2, 'prospecção': 2, outbound: 2, lista: 2, lista_fria: 0,
+}
+type LeadScore = { pontos: number; nivel: 'quente' | 'morno' | 'frio'; fatores: string[] }
+function scoreLead(
+  l: { origem: string; etapa: string; etapa_desde: string | null; criado_em: string; reuniao_agendada_em: string | null; valor_estimado: number | null; contato_email: string | null; contato_telefone: string | null },
+  idxEtapa: number, nAbertas: number,
+): LeadScore {
+  const fatores: string[] = []
+  const etapaPts = nAbertas > 0 && idxEtapa >= 0 ? Math.round(((idxEtapa + 1) / nAbertas) * 38) : 0 // 0..38
+  if (etapaPts > 0) fatores.push(`etapa do funil +${etapaPts}`)
+  const reuniaoPts = l.reuniao_agendada_em ? 22 : 0
+  if (reuniaoPts) fatores.push('reunião agendada +22')
+  const valorPts = l.valor_estimado && Number(l.valor_estimado) > 0 ? 10 : 0
+  if (valorPts) fatores.push('valor estimado +10')
+  const contatoPts = (l.contato_email || l.contato_telefone) ? 8 : 0
+  if (contatoPts) fatores.push('contato informado +8')
+  const origemPts = ORIGEM_PESO[l.origem] ?? 3 // neutro p/ origem custom
+  if (origemPts) fatores.push(`origem +${origemPts}`)
+  const diasParado = Math.floor(diasDesde(l.etapa_desde ?? l.criado_em))
+  const paradoPts = -Math.min(25, Math.max(0, diasParado)) // −1/dia na etapa, até −25
+  if (paradoPts < 0) fatores.push(`parado há ${diasParado} dias ${paradoPts}`)
+  const pontos = Math.max(0, Math.min(100, etapaPts + reuniaoPts + valorPts + contatoPts + origemPts + paradoPts))
+  const nivel: LeadScore['nivel'] = pontos >= 70 ? 'quente' : pontos >= 40 ? 'morno' : 'frio'
+  return { pontos, nivel, fatores }
+}
 type FormLead = {
   empresa: string; nome: string; contato_email: string; contato_telefone: string
   canal_contato: string; origem: string; valor_estimado: string; erp_cliente_id: string | null
@@ -252,6 +288,13 @@ export default function LeadsPage() {
 
   const etapaCfg = useCallback((chave: string) => etapas.find((e) => e.chave === chave) ?? { id: chave, chave, rotulo: chave, ordem: 999, cor: OFFWHITE, tipo_etapa: 'normal', ativo: true }, [etapas])
   const fechadas = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave)), [etapas])
+  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave → posição), base do peso de etapa.
+  const etapasAbertasOrdem = useMemo(() => {
+    const abertas = etapas.filter((e) => e.tipo_etapa === 'normal' && e.ativo).sort((a, b) => a.ordem - b.ordem)
+    const idx: Record<string, number> = {}
+    abertas.forEach((e, i) => { idx[e.chave] = i })
+    return { idx, total: abertas.length }
+  }, [etapas])
   const ganhoChaves = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa === 'ganho').map((e) => e.chave)), [etapas])
   const perdaChave = useMemo(() => etapas.find((e) => e.tipo_etapa === 'perda')?.chave ?? 'perdido', [etapas])
 
@@ -574,11 +617,26 @@ export default function LeadsPage() {
               const dEtapa = Math.floor(diasDesde(l.etapa_desde))
               const sem = fim ? 'verde' : (semaforoMap[l.id] ?? 'verde')
               const corEtapa = sem === 'vermelho' ? RED : sem === 'amarelo' ? DOURADO : TEXTM
+              // req 4313d344 · lead scoring determinístico (só no lead ABERTO; lead ganho/perdido não pontua).
+              const score = fim ? null : scoreLead(l, etapasAbertasOrdem.idx[l.etapa] ?? -1, etapasAbertasOrdem.total)
+              const scoreCor = score?.nivel === 'quente' ? GREEN : score?.nivel === 'morno' ? DOURADO : TEXTM
+              const scoreBg = score?.nivel === 'quente' ? GREEN_TINT
+                : score?.nivel === 'morno' ? 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))'
+                : 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))'
               return (
                 <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{l.empresa || l.nome}</strong>
                             {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GREEN, background: GREEN_TINT, borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
+                            {score && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                <span data-testid="lead-score" title={`Chance de avançar: ${score.pontos}/100 (${score.nivel}). ${score.fatores.join(' · ')}`}
+                                  style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: scoreCor, background: scoreBg, borderRadius: 999, padding: '1px 7px' }}>
+                                  {score.pontos} · {score.nivel}
+                                </span>
+                                <AjudaCampo chave="pm.leads.score" />
+                              </span>
+                            )}
                           </div>
                           {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{l.nome}</div>}
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3 }}>
