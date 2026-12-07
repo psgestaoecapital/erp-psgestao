@@ -421,7 +421,7 @@ export default function AcervoTakeoffPage() {
                     <AjudaCampo chave="hub.takeoff.acervo.reabrir" />
                     {p.orcamento_id && (
                       <>
-                        <Link href={`/dashboard/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
+                        <Link href={`/dashboard/projetos/orcamentos?id=${p.orcamento_id}`} data-testid="acervo-ver-orcamento" style={acaoLink}>
                           <Receipt size={13} /> Ver orçamento
                         </Link>
                         <AjudaCampo chave="hub.takeoff.acervo.ver_orcamento" />
