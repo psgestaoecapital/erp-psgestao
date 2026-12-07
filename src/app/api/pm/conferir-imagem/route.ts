@@ -42,9 +42,10 @@ export async function POST(req: NextRequest) {
   const paleta = (kit.cores ?? []).map((c) => `${c.hex}${c.nome ? ` (${c.nome})` : ''}`).join(', ')
 
   const prompt = `Você confere peças de redes sociais para uma agência. Olhe a imagem e responda SOMENTE com JSON (sem markdown):
-{ "logo_detectado": true|false, "cores_dominantes": [ {"hex": "#RRGGBB", "proporcao": 0.0} ] }
+{ "logo_detectado": true|false, "cores_dominantes": [ {"hex": "#RRGGBB", "proporcao": 0.0} ], "pessoas_detectadas": true|false }
 - logo_detectado: ${temLogo ? 'a marca tem logo; diga se a imagem contém algum logotipo/marca visível.' : 'a marca não cadastrou logo; responda false.'}
 - cores_dominantes: até 6 cores que mais aparecem, cada uma em HEX e com a fração aproximada da área (0 a 1).
+- pessoas_detectadas: true se a imagem mostra uma pessoa identificável (rosto ou figura humana reconhecível); false caso contrário. Ilustrações/silhuetas genéricas sem rosto reconhecível = false.
 Não descreva a imagem; devolva apenas o JSON.`
 
   let guarded
