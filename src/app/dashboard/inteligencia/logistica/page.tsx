@@ -61,7 +61,7 @@ type Rota = { pontos: { lat: number; lng: number; em: string; velocidade: number
 // BI Logística (PR-C2): lê SÓ as três portas já em produção (combustível por veículo/dia, qualidade e cargas/notas).
 type VeicDia = { veiculo_id: string; placa: string | null; marca: string | null; modelo: string | null; tipo: string | null; uso: string | null; eh_entrega: boolean; dia: string; combustivel_rs: number | string | null; litros: number | string | null; rs_por_litro: number | string | null; lancamentos: number | string | null }
 type Qualidade = { combustivel_com_veiculo_rs: number | string | null; litros_com_veiculo: number | string | null; lancamentos_com_veiculo: number | string | null; combustivel_sem_veiculo_rs: number | string | null; litros_sem_veiculo: number | string | null; lancamentos_sem_veiculo: number | string | null }
-type CargaNota = { carga: string | null; nota: string | null; dia: string; cliente_cod: string | null; cliente: string | null; cidade: string | null; transportador: string | null; itens: number | string | null; kg: number | string | null; valor: number | string | null }
+type BiResumo = { faturamento: number | string | null; kg: number | string | null; notas: number | string | null; cargas: number | string | null; itens: number | string | null; combustivel: number | string | null; combustivel_entrega: number | string | null; litros: number | string | null }
 type VeicAgg = { veiculo_id: string; placa: string | null; marca: string | null; modelo: string | null; uso: string | null; eh_entrega: boolean; combustivel_rs: number; litros: number; lancamentos: number; rs_litro: number | null }
 const num = (v: number | string | null | undefined) => v == null ? 0 : typeof v === 'number' ? v : Number(v) || 0
 
@@ -186,7 +186,7 @@ function BiLogistica() {
   // BI Logística (aba 'bi'): custo/consumo por veículo, cargas e qualidade do dado.
   const [biVeic, setBiVeic] = useState<VeicDia[]>([])
   const [biQual, setBiQual] = useState<Qualidade | null>(null)
-  const [biCarga, setBiCarga] = useState<CargaNota[]>([])
+  const [biResumo, setBiResumo] = useState<BiResumo | null>(null)
   const [biLoading, setBiLoading] = useState(false)
   const [biErro, setBiErro] = useState<string | null>(null)
   const [biOrdem, setBiOrdem] = useState<{ col: 'placa' | 'litros' | 'combustivel' | 'rs_litro' | 'lancamentos'; dir: 'asc' | 'desc' }>({ col: 'combustivel', dir: 'desc' })
@@ -219,17 +219,19 @@ function BiLogistica() {
     const de = isoDate(periodoInfo.ini), ate = isoDate(periodoInfo.fim)
     void (async () => {
       setBiLoading(true); setBiErro(null)
-      const [vd, q, cn] = await Promise.all([
+      // Totais (faturamento/kg/notas/cargas/combustível) vêm AGREGADOS no banco — uma só
+      // fonte por período, sem SETOF cortado em 1.000 linhas (fn_bi_log_resumo).
+      const [vd, q, rs] = await Promise.all([
         supabase.rpc('fn_bi_log_veiculo_dia', { p_company_id: companyId, p_de: de, p_ate: ate }),
         supabase.rpc('fn_bi_log_veiculo_dia_qualidade', { p_company_id: companyId, p_de: de, p_ate: ate }),
-        supabase.rpc('fn_bi_log_carga_nota', { p_company_id: companyId, p_de: de, p_ate: ate }),
+        supabase.rpc('fn_bi_log_resumo', { p_company_id: companyId, p_de: de, p_ate: ate }),
       ])
       if (!vivo) return
-      const err = vd.error || q.error || cn.error
+      const err = vd.error || q.error || rs.error
       if (err) { setBiErro(erroAmigavel(err, 'Não foi possível carregar o BI de logística. Tente de novo.')); setBiLoading(false); return }
       setBiVeic((vd.data ?? []) as VeicDia[])
       setBiQual((((q.data ?? []) as Qualidade[])[0] ?? null))
-      setBiCarga((cn.data ?? []) as CargaNota[])
+      setBiResumo((rs.data ?? null) as BiResumo | null)
       setBiLoading(false)
     })()
     return () => { vivo = false }
@@ -250,13 +252,16 @@ function BiLogistica() {
   }, [biVeic])
 
   const biKpis = useMemo(() => {
-    const combustivel = biPorVeiculo.reduce((s, v) => s + v.combustivel_rs, 0)
-    const litros = biPorVeiculo.reduce((s, v) => s + v.litros, 0)
-    const combustivelEntrega = biPorVeiculo.filter((v) => v.eh_entrega).reduce((s, v) => s + v.combustivel_rs, 0)
-    const faturamento = biCarga.reduce((s, c) => s + num(c.valor), 0)
-    const kg = biCarga.reduce((s, c) => s + num(c.kg), 0)
-    const cargas = new Set(biCarga.map((c) => c.carga).filter(Boolean)).size
-    const notas = new Set(biCarga.map((c) => c.nota).filter(Boolean)).size
+    // Todos os totais vêm do resumo agregado no banco (fn_bi_log_resumo): nada é
+    // somado sobre lista cortável no cliente. As barras/tabela por veículo continuam
+    // vindo do veículo×dia (volume pequeno, não cortável).
+    const combustivel = num(biResumo?.combustivel)
+    const litros = num(biResumo?.litros)
+    const combustivelEntrega = num(biResumo?.combustivel_entrega)
+    const faturamento = num(biResumo?.faturamento)
+    const kg = num(biResumo?.kg)
+    const cargas = num(biResumo?.cargas)
+    const notas = num(biResumo?.notas)
     return {
       combustivel, litros, combustivelEntrega, faturamento, kg, cargas, notas,
       pctFat: faturamento > 0 ? (combustivel / faturamento) * 100 : null,
@@ -264,7 +269,7 @@ function BiLogistica() {
       rsEntrega: notas > 0 ? combustivel / notas : null,
       rsCarga: cargas > 0 ? combustivel / cargas : null,
     }
-  }, [biPorVeiculo, biCarga])
+  }, [biResumo])
 
   const biTabela = useMemo(() => {
     const { col, dir } = biOrdem
@@ -454,7 +459,7 @@ function BiLogistica() {
                   <button onClick={() => setBiNonce((n) => n + 1)} style={{ ...btn(false), justifySelf: 'start' }}>Tentar de novo</button>
                 </div>
               )}
-              {!biLoading && !biErro && biPorVeiculo.length === 0 && biCarga.length === 0 && (
+              {!biLoading && !biErro && biPorVeiculo.length === 0 && biKpis.notas === 0 && biKpis.cargas === 0 && (
                 <div style={{ ...card, padding: 28, textAlign: 'center', justifyItems: 'center', gap: 8 }}>
                   <Truck size={30} color={C.gold} aria-hidden />
                   <div style={{ fontWeight: 600, fontSize: 'var(--ps-fs-lg, 20px)' }}>Sem dados de logística neste período</div>
@@ -463,7 +468,7 @@ function BiLogistica() {
                   </p>
                 </div>
               )}
-              {!biLoading && !biErro && (biPorVeiculo.length > 0 || biCarga.length > 0) && (<>
+              {!biLoading && !biErro && (biPorVeiculo.length > 0 || biKpis.notas > 0 || biKpis.cargas > 0) && (<>
                 {/* Bloco A — faixa de KPIs de custo e consumo no período */}
                 <div style={grade(apresentar ? 190 : 160)}>
                   <Kpi rot="Custo logístico (combustível)" v={brl(biKpis.combustivel)} sub={`${int(biKpis.litros)} L · frota de entregas ${brl(biKpis.combustivelEntrega)}`} ajuda="log.bi.custo_total" cor={C.gold} />
