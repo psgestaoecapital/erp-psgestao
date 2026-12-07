@@ -333,7 +333,9 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
 
   const cabecalho = (c: Ctx, yTop: number, folha: number): number => {
     const e = d.emitente
-    const wE = 205, wD = 112, wC = CW - wE - wD
+    // #11234 · colunas do cabeçalho proporcionais (padrão DANFE): emitente (esq.) ≈ código de barras/chave (dir.);
+    // o bloco central (DANFE / Nº / Série) é o MENOR dos três. As três somam CW e ficam dentro do quadro.
+    const wC = 150, wE = (CW - wC) / 2, wD = CW - wE - wC
     // 1) emitente
     caixa(c, M, yTop, wE, 88)
     texto(c, 'IDENTIFICAÇÃO DO EMITENTE', M + 3, yTop + 7, 5.4, false, LABEL)
