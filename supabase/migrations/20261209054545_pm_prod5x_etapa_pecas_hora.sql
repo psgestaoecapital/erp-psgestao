@@ -156,7 +156,32 @@ FROM (VALUES
   'Leva a meta de 5× para o nível de cada etapa do fluxo: dá para ver qual etapa já multiplicou a produtividade (por exemplo, com os recursos de IA) e qual ainda está na base.',
   'Base 1,0 peça/hora e período atual 3,0 peças/hora → 3,0× (três vezes o que a etapa fazia antes).',
   'Esperar um número quando não há peças com hora cronometrada na janela anterior: sem base para comparar, a coluna mostra "sem base".',
-  11, '/dashboard/pm/produtividade-5x')
+  11, '/dashboard/pm/produtividade-5x'),
+ -- fatia 2b parte 2: métrica PONDERADA da empresa (base, meta, % atingido) — já calculada por fn_pm_produtividade_ponderada.
+ ('pm.prod5x.pond_atual', 'Produtividade 5x', 'Produtividade ponderada (empresa)',
+  'Você não preenche: é calculado. São as entregas da empresa no período PONDERADAS pelo esforço (peso por tipo de job, calibrado pelas horas reais) divididas pelas horas trabalhadas.',
+  'Mede a produtividade da empresa pesando cada entrega pelo tipo de job — diferente da contagem simples de peças por etapa. É a base da meta de +50% (e, no acumulado, do caminho para 5×).',
+  '15 entregas ponderadas em 280,4 horas → 0,054 entregas ponderadas por hora.',
+  'Comparar direto com peças/hora por etapa: aquela é por etapa e sem peso; esta é da empresa inteira e com peso por tipo de job.',
+  12, '/dashboard/pm/produtividade-5x'),
+ ('pm.prod5x.pond_base', 'Produtividade 5x', 'Base ponderada (4 semanas)',
+  'Você não preenche: é a produtividade ponderada da empresa nas 4 semanas imediatamente anteriores ao período, no mesmo cálculo com peso por tipo de job.',
+  'É a linha de base da meta: o patamar que a empresa fazia antes, com o qual o período atual é comparado.',
+  '0,036 entregas ponderadas por hora nas 4 semanas anteriores.',
+  'Esperar um número quando não há horas lançadas nas 4 semanas anteriores: sem base, a métrica mostra "sem base".',
+  13, '/dashboard/pm/produtividade-5x'),
+ ('pm.prod5x.pond_meta', 'Produtividade 5x', 'Meta (+50% da base)',
+  'Você não preenche: é a base ponderada multiplicada por 1,5 (meta de +50% sobre a linha de base das 4 semanas anteriores).',
+  'É o alvo imediato da produtividade ponderada da empresa no caminho da meta maior de 5×.',
+  'Base 0,036 → meta 0,054 entregas ponderadas por hora.',
+  'Confundir com a meta de 5×: esta meta é o próximo passo (+50% sobre a base); a de 5× é o alvo de longo prazo.',
+  14, '/dashboard/pm/produtividade-5x'),
+ ('pm.prod5x.pond_atingido', 'Produtividade 5x', '% atingido da base',
+  'Você não preenche: é a produtividade ponderada do período dividida pela base das 4 semanas anteriores, em porcentagem.',
+  'Mostra, em uma linha, o quanto a empresa já cresceu sobre a própria base (100% = igual à base; 150% = na meta de +50%).',
+  'Período 0,054 e base 0,036 → 150% da base (na meta).',
+  'Esperar um número sem base de 4 semanas para comparar: sem base, a métrica mostra "sem base".',
+  15, '/dashboard/pm/produtividade-5x')
 ) AS v(chave, grupo, rotulo, o_que, para_que, exemplo, erro, ordem, rota)
 WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'erp_ajuda_campo')
 ON CONFLICT (chave) DO NOTHING;
