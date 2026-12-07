@@ -359,9 +359,16 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     // juntos, sem o vão morto no meio. O bloco Nº/Série/Folha NÃO fica mais ancorado ao rodapé do quadro.
     ctr('DANFE', yTop + 19, 15, true)
     ctr('Documento Auxiliar da', yTop + 28, 6.3); ctr('Nota Fiscal Eletrônica', yTop + 35, 6.3)
-    texto(c, '0 - ENTRADA', xC + 6, yTop + 46, 6.3); texto(c, '1 - SAÍDA', xC + 6, yTop + 53.5, 6.3)
-    caixa(c, xC + wC - 26, yTop + 40, 18, 16)
-    texto(c, String(d.tipoOperacao ?? 1), xC + wC - 26 + 9 - c.bold.widthOfTextAtSize(String(d.tipoOperacao ?? 1), 10) / 2, yTop + 51.5, 10, true)
+    // #11234 · indicador tpNF: legenda (0-ENTRADA / 1-SAÍDA) + caixinha do número JUNTOS, centralizados no quadro (padrão
+    // do DANFE oficial). Antes a caixinha ficava encostada no bloco da chave/barras (xC+wC-26), descentralizando o cabeçalho.
+    const op = String(d.tipoOperacao ?? 1)
+    const legW = Math.max(c.font.widthOfTextAtSize(ansi('0 - ENTRADA'), 6.3), c.font.widthOfTextAtSize(ansi('1 - SAÍDA'), 6.3))
+    const boxW = 14, gap = 5, grupoW = legW + gap + boxW
+    const xLeg = cx - grupoW / 2
+    texto(c, '0 - ENTRADA', xLeg, yTop + 46, 6.3); texto(c, '1 - SAÍDA', xLeg, yTop + 53.5, 6.3)
+    const xBox = xLeg + legW + gap
+    caixa(c, xBox, yTop + 42, boxW, 14)
+    texto(c, op, xBox + boxW / 2 - c.bold.widthOfTextAtSize(op, 10) / 2, yTop + 51.5, 10, true)
     ctr(`Nº ${fmtNumero(d.numero) || '—'}`, yTop + 63, 8.2, true)
     ctr(`SÉRIE ${d.serie ?? '—'}`, yTop + 71, 8.2, true)
     ctr(`Folha ${folha}/${total}`, yTop + 79, 7.2, true)
