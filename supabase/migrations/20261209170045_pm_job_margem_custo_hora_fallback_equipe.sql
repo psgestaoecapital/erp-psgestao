@@ -165,3 +165,7 @@ BEGIN
   );
 END
 $function$;
+
+-- Guarda de função (check_fn_guards): CREATE OR REPLACE de função SECURITY DEFINER exige REVOKE anon/PUBLIC.
+REVOKE ALL ON FUNCTION public.fn_pm_job_margem(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pm_job_margem(uuid) TO authenticated, service_role;
