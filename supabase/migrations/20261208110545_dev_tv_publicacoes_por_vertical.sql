@@ -109,6 +109,11 @@ BEGIN
   RETURN v_out;
 END $function$;
 
+-- Guarda da função SECURITY DEFINER (check-fn-guards): CREATE OR REPLACE preserva os privilégios, mas a régua exige
+-- o REVOKE explícito na mesma migration. Espelha os privilégios de produção (só authenticated executa).
+REVOKE ALL ON FUNCTION public.fn_dev_tv_publicacoes(text) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_dev_tv_publicacoes(text) TO authenticated;
+
 -- 3) Ajuda ("?") do gráfico — explica a regra de classificação por vertical (RD-95). Idempotente por chave.
 UPDATE public.erp_ajuda_campo SET
   rotulo          = 'Publicações por vertical',
