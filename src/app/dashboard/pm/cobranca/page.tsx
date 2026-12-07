@@ -5,6 +5,7 @@
 // GE (erp_receber/Asaas) fica wired — post só após régua RD-53. Escopo por company_id (RD-45).
 // RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto), estorno por modal (nada de window.prompt).
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
@@ -12,6 +13,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
+import { FormularioLateral } from '@/components/comum/FormularioLateral'
 
 const ROTA = '/dashboard/pm/cobranca'
 
@@ -76,6 +78,50 @@ const SIT_QUEIMA: Record<string, { rot: string; fg: string; bg: string }> = {
   sem_limite: { rot: 'Sem limite', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
 }
 
+// Modelos prontos para começar rápido (tela 124 · req 2f0014b0). Catálogo de referência do sistema
+// (fn_pm_modelo_pronto_listar): contrato, proposta, escopo e orçamento de PARTIDA. A tela mostra o que o
+// modelo já traz e abre a tela onde o profissional monta a partir dele — nada é enviado ao cliente aqui.
+type ModeloPronto = { id: string; tipo: string; nome: string; descricao: string | null; conteudo: Record<string, unknown>; tags: string[] }
+const MODELO_TIPO: Record<string, { rot: string; destino: string; cta: string }> = {
+  proposta:  { rot: 'Proposta',  destino: '/dashboard/pm/propostas', cta: 'Montar proposta' },
+  orcamento: { rot: 'Orçamento', destino: '/dashboard/pm/propostas', cta: 'Montar orçamento' },
+  escopo:    { rot: 'Escopo',    destino: '/dashboard/pm/propostas', cta: 'Montar escopo' },
+  contrato:  { rot: 'Contrato',  destino: '/dashboard/pm/contratos', cta: 'Montar contrato' },
+}
+const MODELO_ORDEM = ['proposta', 'orcamento', 'escopo', 'contrato'] as const
+// Lê os bullets de partida do modelo (itens de proposta/orçamento, seções de escopo, cláusulas de contrato)
+// só para PRÉ-VISUALIZAR o que ele traz — tolerante a conteúdo ausente (sem quebrar a tela).
+function modeloBullets(m: ModeloPronto): string[] {
+  const c = m.conteudo ?? {}
+  const itens = Array.isArray((c as { itens?: unknown }).itens) ? (c as { itens: Array<{ descricao?: string }> }).itens : null
+  if (itens) return itens.map((i) => String(i?.descricao ?? '')).filter(Boolean)
+  const secoes = Array.isArray((c as { secoes?: unknown }).secoes) ? (c as { secoes: Array<{ titulo?: string }> }).secoes : null
+  if (secoes) return secoes.map((s) => String(s?.titulo ?? '')).filter(Boolean)
+  const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas) ? (c as { clausulas: Array<{ titulo?: string }> }).clausulas : null
+  if (clausulas) return clausulas.map((cl) => String(cl?.titulo ?? '')).filter(Boolean)
+  return []
+}
+
+// Onboarding do cliente (tela 124 · req 51294e34). A entrada de cada cliente novo: o questionário inicial
+// (marca, objetivos, público, concorrentes, tom de voz, acessos) + a reunião de kickoff. É a base do kit da
+// marca e do contexto que a IA usa nos briefings e nas peças (Z4). PM-owned; backend em fn_pm_onboarding_*.
+type OnbRespostas = { marca?: string; objetivos?: string; publico?: string; concorrentes?: string; tom?: string; acessos?: string }
+type Onb = { id: string; cliente_id: string | null; titulo: string; respostas: OnbRespostas; status: string; reuniao_em: string | null; observacao: string | null; agenda_evento_id?: string | null; atualizado_em: string }
+const ONB_ST: Record<string, { rot: string; fg: string; bg: string }> = {
+  rascunho:   { rot: 'Rascunho',   fg: TEXTM,    bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
+  enviado:    { rot: 'Enviado',    fg: AMARELO,  bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
+  respondido: { rot: 'Respondido', fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' },
+  concluido:  { rot: 'Concluído',  fg: VERDE,    bg: 'color-mix(in srgb, var(--ps-verde) 12%, transparent)' },
+}
+const ONB_ST_ORDEM = ['rascunho', 'enviado', 'respondido', 'concluido'] as const
+// Converte timestamptz do banco (ISO) ↔ valor de <input type="datetime-local"> (sem fuso, hora local).
+const isoParaLocal = (iso: string | null): string => {
+  if (!iso) return ''
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return ''
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
 export default function CobrancaPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -97,6 +143,32 @@ export default function CobrancaPage() {
   const [etapaValor, setEtapaValor] = useState(''); const [etapaVenc, setEtapaVenc] = useState(''); const [etapaDesc, setEtapaDesc] = useState('')
   const [etapaErro, setEtapaErro] = useState<string | null>(null)
   const [estornoEtapa, setEstornoEtapa] = useState<EtapaCob | null>(null); const [motivoEtapa, setMotivoEtapa] = useState('')
+  // Modelos prontos (req 2f0014b0): catálogo do sistema, mesmo para todas as empresas. Vazio enquanto a RPC
+  // não existe (deploy da migration pendente) — sem erro na tela.
+  const [modelos, setModelos] = useState<ModeloPronto[]>([])
+  // Onboarding do cliente (req 51294e34): lista + formulário lateral (criar/editar) + exclusão rastreável.
+  const [onbs, setOnbs] = useState<Onb[]>([])
+  const [onbAberto, setOnbAberto] = useState(false)
+  const [onbBusy, setOnbBusy] = useState(false)
+  const [onbErro, setOnbErro] = useState<string | null>(null)
+  const [onbExcluir, setOnbExcluir] = useState<Onb | null>(null)
+  // Campos do formulário de onboarding (o questionário vira respostas jsonb na RPC).
+  const [onbId, setOnbId] = useState<string | null>(null)
+  const [onbTitulo, setOnbTitulo] = useState('')
+  const [onbStatus, setOnbStatus] = useState('rascunho')
+  const [onbReuniao, setOnbReuniao] = useState('')
+  const [onbObs, setOnbObs] = useState('')
+  const [onbMarca, setOnbMarca] = useState(''); const [onbObjetivos, setOnbObjetivos] = useState('')
+  const [onbPublico, setOnbPublico] = useState(''); const [onbConcorrentes, setOnbConcorrentes] = useState('')
+  const [onbTom, setOnbTom] = useState(''); const [onbAcessos, setOnbAcessos] = useState('')
+  // Cliente do onboarding (opcional): busca-para-escolher. A empresa tem muitos clientes (milhares), então
+  // NÃO se carrega a lista inteira (estouraria o limite de 1000 linhas e seria péssimo de usar): digita-se o
+  // nome e a busca traz os primeiros resultados por empresa (RD-45).
+  const [onbCliId, setOnbCliId] = useState<string | null>(null)
+  const [onbCliNome, setOnbCliNome] = useState('')
+  const [onbCliBusca, setOnbCliBusca] = useState('')
+  const [onbCliOpts, setOnbCliOpts] = useState<Cli[]>([])
+  const [onbCliBuscando, setOnbCliBuscando] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -105,21 +177,26 @@ export default function CobrancaPage() {
     // empresa" estourava o limite padrão de 1000 linhas do PostgREST em empresas com muitos clientes (p.ex. 1370),
     // e os contratos/lançamentos cujo cliente ficava fora da página resolviam o nome como "—". Buscando só os ids
     // usados, o nome real sempre aparece (e o conjunto é pequeno). RD-45: RLS por empresa segue valendo.
-    const [c, lc, mr, qf, hf] = await Promise.all([
+    const [c, lc, mr, qf, hf, ob] = await Promise.all([
       supabase.from('agency_contratos').select('id, cliente_id, fee_mensal, dia_vencimento').eq('company_id', empresa).eq('tipo', 'recorrente').eq('status', 'ativo'),
       supabase.rpc('fn_agency_cobranca_listar', { p_company_id: empresa }),
       supabase.rpc('fn_pm_mrr_canonico', { p_company_ids: [empresa] }),
       supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa }),
       supabase.rpc('fn_pm_fee_horas_periodo', { p_company_id: empresa }),
+      supabase.rpc('fn_pm_onboarding_listar', { p_company_id: empresa }),
     ])
     const contratosData = (c.data ?? []) as Contrato[]
+    // Onboardings da empresa (vazio sem erro enquanto a RPC não existe — deploy da migration pendente).
+    const obr = (ob.data ?? {}) as { ok?: boolean; itens?: Onb[] }
+    const onbsData = !ob.error && obr.ok ? (obr.itens ?? []) : []
+    setOnbs(onbsData)
     // Fonte única quando a RPC existe; se ainda não (deploy da migration pendente), cai no somatório local de
     // fee_mensal dos recorrentes ativos — mesmo número desta tela hoje, sem regressão para R$ 0.
     const mrrRpc = !mr.error ? (mr.data as { mrr?: number } | null)?.mrr : undefined
     setMrrCanonico(mrrRpc != null ? Number(mrrRpc) : contratosData.reduce((s, x) => s + Number(x.fee_mensal ?? 0), 0))
     const r = (lc.data ?? {}) as { ok?: boolean; lancamentos?: Lanc[] }
     const lancsData = r.ok ? (r.lancamentos ?? []) : []
-    const ids = Array.from(new Set([...contratosData.map((x) => x.cliente_id), ...lancsData.map((x) => x.cliente_id)].filter((v): v is string => !!v)))
+    const ids = Array.from(new Set([...contratosData.map((x) => x.cliente_id), ...lancsData.map((x) => x.cliente_id), ...onbsData.map((x) => x.cliente_id)].filter((v): v is string => !!v)))
     let clientesData: Cli[] = []
     if (ids.length) {
       const { data: cl } = await supabase.from('agency_clientes').select('id, nome, nome_fantasia').eq('company_id', empresa).in('id', ids)
@@ -141,10 +218,31 @@ export default function CobrancaPage() {
     setJobs((jb.data ?? []) as JobOpt[]); setEtapas((et.data ?? []) as EtapaOpt[])
     const ecr = (ec.data ?? {}) as { ok?: boolean; itens?: EtapaCob[] }
     setEtapaCobs(!ec.error && ecr.ok ? (ecr.itens ?? []) : [])
+    // Modelos prontos do sistema (catálogo de referência). RPC sem argumento obrigatório; lista vazia se ainda
+    // não deployada, sem erro na tela.
+    const mp = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+    const mpr = (mp.data ?? {}) as { ok?: boolean; modelos?: ModeloPronto[] }
+    setModelos(!mp.error && mpr.ok ? (mpr.modelos ?? []) : [])
     setLoading(false)
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+  // Busca de cliente do onboarding (debounce 300 ms). Só dentro da empresa (RD-45), limite pequeno — nunca a
+  // lista inteira. Enquanto o termo é curto (< 2), não busca e limpa as sugestões.
+  useEffect(() => {
+    const termo = onbCliBusca.trim()
+    if (!empresa || !onbAberto || termo.length < 2) { setOnbCliOpts([]); setOnbCliBuscando(false); return }
+    let cancelado = false
+    setOnbCliBuscando(true)
+    const t = setTimeout(async () => {
+      const { data } = await supabase.from('agency_clientes')
+        .select('id, nome, nome_fantasia').eq('company_id', empresa)
+        .or(`nome.ilike.%${termo}%,nome_fantasia.ilike.%${termo}%`).order('nome').limit(20)
+      if (cancelado) return
+      setOnbCliOpts((data ?? []) as Cli[]); setOnbCliBuscando(false)
+    }, 300)
+    return () => { cancelado = true; clearTimeout(t) }
+  }, [onbCliBusca, empresa, onbAberto])
   // Nome do cliente para exibição. Sem vínculo (cliente_id nulo) → rótulo claro, nunca "—" cru. Vínculo que não
   // resolve (cliente ausente/removido) → aviso, para o usuário saber que há um dado a corrigir.
   const nomeCli = (id: string | null): { texto: string; vinculado: boolean } => {
@@ -201,6 +299,55 @@ export default function CobrancaPage() {
     setEstornoEtapa(null); setMotivoEtapa('')
     await chamar('fn_agency_cobranca_etapa_estornar', { p_id: alvo.id, p_motivo: motivo || null }, 'Cobrança da etapa estornada.', `ese-${alvo.id}`)
   }
+  // ----- Onboarding do cliente (req 51294e34) -----
+  const limparFormOnb = () => {
+    setOnbId(null); setOnbTitulo(''); setOnbStatus('rascunho'); setOnbReuniao(''); setOnbObs('')
+    setOnbMarca(''); setOnbObjetivos(''); setOnbPublico(''); setOnbConcorrentes(''); setOnbTom(''); setOnbAcessos('')
+    setOnbCliId(null); setOnbCliNome(''); setOnbCliBusca(''); setOnbCliOpts([]); setOnbErro(null)
+  }
+  const abrirNovoOnb = () => { limparFormOnb(); setOnbAberto(true) }
+  const abrirEditarOnb = (o: Onb) => {
+    limparFormOnb()
+    setOnbId(o.id); setOnbTitulo(o.titulo); setOnbStatus(o.status || 'rascunho')
+    setOnbReuniao(isoParaLocal(o.reuniao_em)); setOnbObs(o.observacao ?? '')
+    const r = o.respostas ?? {}
+    setOnbMarca(r.marca ?? ''); setOnbObjetivos(r.objetivos ?? ''); setOnbPublico(r.publico ?? '')
+    setOnbConcorrentes(r.concorrentes ?? ''); setOnbTom(r.tom ?? ''); setOnbAcessos(r.acessos ?? '')
+    if (o.cliente_id) { setOnbCliId(o.cliente_id); const nc = nomeCli(o.cliente_id); setOnbCliNome(nc.texto) }
+    setOnbAberto(true)
+  }
+  const salvarOnb = async () => {
+    setOnbErro(null)
+    if (!onbTitulo.trim()) { setOnbErro('Informe um título para o onboarding (ex.: o nome do cliente).'); return }
+    // Monta o questionário como jsonb, só com o que foi preenchido (nada de chaves vazias).
+    const respostas: OnbRespostas = {}
+    const add = (k: keyof OnbRespostas, v: string) => { if (v.trim()) respostas[k] = v.trim() }
+    add('marca', onbMarca); add('objetivos', onbObjetivos); add('publico', onbPublico)
+    add('concorrentes', onbConcorrentes); add('tom', onbTom); add('acessos', onbAcessos)
+    setOnbBusy(true)
+    const { data, error } = await supabase.rpc('fn_pm_onboarding_salvar', {
+      p_company_id: empresa, p_titulo: onbTitulo.trim(), p_cliente_id: onbCliId,
+      p_respostas: respostas, p_status: onbStatus,
+      p_reuniao_em: onbReuniao ? new Date(onbReuniao).toISOString() : null,
+      p_observacao: onbObs.trim() || null, p_id: onbId,
+    })
+    setOnbBusy(false)
+    const r = (data ?? {}) as { ok?: boolean; erro?: string }
+    if (error || !r.ok) { setOnbErro(r.erro ? codigoAmigavel(r.erro, 'Não foi possível salvar o onboarding.') : erroAmigavel(error, 'Não foi possível salvar o onboarding.')); return }
+    setOnbAberto(false); limparFormOnb(); setToast(onbId ? 'Onboarding atualizado.' : 'Onboarding criado.'); await carregar()
+  }
+  const confirmarExcluirOnb = async () => {
+    if (!onbExcluir) return
+    const alvo = onbExcluir; setOnbExcluir(null)
+    await chamar('fn_pm_onboarding_excluir', { p_company_id: empresa, p_id: alvo.id }, 'Onboarding excluído.', `onb-del-${alvo.id}`)
+  }
+  // Envia (ou reagenda) a reunião de kickoff para a agenda do P&M (origem_modulo=pm). Idempotente no backend:
+  // clicar de novo reagenda o mesmo evento, nunca duplica (fn_pm_onboarding_agendar_kickoff, fatia 3 banco).
+  const enviarKickoffAgenda = (o: Onb) =>
+    chamar('fn_pm_onboarding_agendar_kickoff', { p_company_id: empresa, p_id: o.id },
+      o.agenda_evento_id ? 'Reunião de kickoff reagendada na agenda.' : 'Reunião de kickoff enviada para a agenda.',
+      `onb-ag-${o.id}`)
+
   const jobsComEtapa = useMemo(() => jobs.filter((j) => etapas.some((e) => e.job_id === j.id)), [jobs, etapas])
   const etapasDoJob = useMemo(() => etapas.filter((e) => e.job_id === etapaJob), [etapas, etapaJob])
   const jobLabel = (j: JobOpt) => `${j.numero ? `${j.numero} · ` : ''}${j.titulo ?? 'Job'}`
@@ -413,6 +560,99 @@ export default function CobrancaPage() {
         </div>
       </section>
 
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Modelos prontos<AjudaCampo chave="pm.cobranca.modelos_prontos" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Pontos de partida profissionais para quem trabalha sozinho — escolha um modelo, veja o que ele já traz e <b>monte a partir dele</b>. Nada é enviado ou cobrado do cliente aqui.
+        </p>
+        {modelos.length === 0
+          ? <EstadoVazio titulo="Modelos prontos chegando" descricao="Os modelos de partida de contrato, proposta, escopo e orçamento aparecem aqui para você começar rápido. Enquanto isso, monte direto em Propostas e Contratos." />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-4, 16px)' }}>
+              {MODELO_ORDEM.filter((t) => modelos.some((m) => m.tipo === t)).map((tipo) => {
+                const meta = MODELO_TIPO[tipo]
+                const doTipo = modelos.filter((m) => m.tipo === tipo)
+                return (
+                  <div key={tipo}>
+                    <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: '0 0 8px', color: TEXTO }}>{meta.rot}</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 'var(--ps-space-3, 12px)' }}>
+                      {doTipo.map((m) => { const bullets = modeloBullets(m)
+                        return (
+                          <div key={m.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-2, 8px)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
+                              <span style={chipStyle({ fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' })}>{meta.rot}</span>
+                              <span style={{ fontWeight: 700, color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{m.nome}</span>
+                            </div>
+                            {m.descricao && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{m.descricao}</div>}
+                            {bullets.length > 0 && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, display: 'grid', gap: 2 }}>
+                              {bullets.slice(0, 5).map((b, i) => <li key={i}>{b}</li>)}
+                              {bullets.length > 5 && <li style={{ listStyle: 'none', color: TEXTM }}>+{bullets.length - 5} item(ns)</li>}
+                            </ul>}
+                            <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end' }}>
+                              <Link href={meta.destino} style={{ ...btn(DESTAQUE), textDecoration: 'none', display: 'inline-block' }}>{meta.cta}</Link>
+                              <AjudaCampo chave="pm.cobranca.modelo_usar" rota={ROTA} />
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>}
+      </section>
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', margin: '0 0 4px' }}>
+          <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center' }}>Onboarding do cliente<AjudaCampo chave="pm.cobranca.onboarding" rota={ROTA} /></h2>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button onClick={abrirNovoOnb} style={btn(DESTAQUE)}>Novo onboarding</button>
+            <AjudaCampo chave="pm.cobranca.onboarding_novo" rota={ROTA} />
+          </span>
+        </div>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          A entrada de cada cliente novo: o <b>questionário inicial</b> (marca, objetivos, público, tom de voz, acessos) e a <b>reunião de kickoff</b>. É o contexto que alimenta o kit da marca e os briefings.
+        </p>
+        {onbs.length === 0
+          ? <EstadoVazio titulo="Nenhum onboarding ainda" descricao="Fechou um cliente? Crie o onboarding para registrar o questionário de entrada e marcar a reunião de kickoff." acao={<button onClick={abrirNovoOnb} style={btn(DESTAQUE)}>Novo onboarding</button>} />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+              {onbs.map((o) => { const s = ONB_ST[o.status] ?? ONB_ST.rascunho; const nc = nomeCli(o.cliente_id)
+                return (
+                  <div key={o.id} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-base, 16px)', color: TEXTO }}>{o.titulo}</div>
+                      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2, fontStyle: o.cliente_id ? 'normal' : 'italic' }}>
+                        {o.cliente_id ? nc.texto : 'Sem cliente vinculado'}
+                      </div>
+                    </div>
+                    <div style={{ minWidth: 150, color: TEXTM }}>
+                      {o.reuniao_em
+                        ? <>Kickoff: {new Date(o.reuniao_em).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</>
+                        : <span style={{ fontStyle: 'italic' }}>Sem reunião marcada</span>}
+                    </div>
+                    <span style={{ minWidth: 96 }}><span style={chipStyle(s)}>{s.rot}</span></span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {o.reuniao_em && (
+                        <>
+                          <button onClick={() => void enviarKickoffAgenda(o)} disabled={busy === `onb-ag-${o.id}`} style={o.agenda_evento_id ? btnGhost(DESTAQUE) : btn(DESTAQUE)}>
+                            {busy === `onb-ag-${o.id}` ? 'Enviando…' : (o.agenda_evento_id ? 'Na agenda · reagendar' : 'Enviar para a agenda')}
+                          </button>
+                          <AjudaCampo chave="pm.cobranca.onboarding_agenda" rota={ROTA} />
+                        </>
+                      )}
+                      <button onClick={() => abrirEditarOnb(o)} style={btnGhost(DESTAQUE)}>Editar</button>
+                      <AjudaCampo chave="pm.cobranca.onboarding_editar" rota={ROTA} />
+                      <button onClick={() => setOnbExcluir(o)} disabled={busy === `onb-del-${o.id}`} style={btnGhost(VERMELHO)}>Excluir</button>
+                      <AjudaCampo chave="pm.cobranca.onboarding_excluir" rota={ROTA} />
+                    </span>
+                  </div>
+                )
+              })}
+            </div>}
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-2, 8px)' }}>
+          Origem do dado: <code>pm_onboarding</code> por <code>fn_pm_onboarding_listar/salvar/excluir</code>. Escopo por empresa; exclusão rastreável (RD-98). A reunião de kickoff vai para a sua agenda (módulo P&M) pelo botão <b>Enviar para a agenda</b> — reaproveita a agenda e nunca duplica.
+        </p>
+      </section>
+
       <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'flex-start' }}>
         <span>Para corrigir o valor ou a competência de uma cobrança já lançada, <b>estorne</b> e <b>lance novamente</b> — o livro é imutável, e o histórico e a trilha de auditoria ficam preservados (não há &ldquo;Editar&rdquo; de propósito).</span>
         <AjudaCampo chave="pm.cobranca.correcao" rota={ROTA} />
@@ -461,6 +701,105 @@ export default function CobrancaPage() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-4, 16px)' }}>
               <button onClick={() => setEstornoEtapa(null)} style={btnGhost(TEXTM)}>Cancelar</button>
               <button onClick={() => void confirmarEstornoEtapa()} style={btn(VERMELHO)}>Confirmar estorno</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <FormularioLateral
+        aberto={onbAberto}
+        aoFechar={() => { setOnbAberto(false); limparFormOnb() }}
+        titulo={onbId ? 'Editar onboarding' : 'Novo onboarding'}
+        subtitulo="Questionário de entrada + reunião de kickoff"
+        ajudaChave="pm.cobranca.onboarding"
+        rodape={<>
+          <button onClick={() => { setOnbAberto(false); limparFormOnb() }} style={btnGhost(TEXTM)}>Cancelar</button>
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button onClick={() => void salvarOnb()} disabled={onbBusy} style={btn(DESTAQUE)}>{onbBusy ? 'Salvando…' : 'Salvar onboarding'}</button>
+            <AjudaCampo chave="pm.cobranca.onboarding_salvar" rota={ROTA} />
+          </span>
+        </>}
+      >
+        <label style={labelStyle}>
+          <span style={labelTxt}>Título<AjudaCampo chave="pm.cobranca.onboarding_titulo" rota={ROTA} /></span>
+          <input value={onbTitulo} onChange={(e) => setOnbTitulo(e.target.value)} placeholder='Ex.: "Onboarding — Loja X"' style={campo} />
+          {onbErro && <span role="alert" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: VERMELHO, marginTop: 4, display: 'block' }}>{onbErro}</span>}
+        </label>
+
+        <label style={labelStyle}>
+          <span style={labelTxt}>Cliente (opcional)<AjudaCampo chave="pm.cobranca.onboarding_cliente" rota={ROTA} /></span>
+          {onbCliId
+            ? <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)', flexWrap: 'wrap' }}>
+                <span style={chipStyle({ fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' })}>{onbCliNome || 'Cliente selecionado'}</span>
+                <button onClick={() => { setOnbCliId(null); setOnbCliNome(''); setOnbCliBusca(''); setOnbCliOpts([]) }} style={btnGhost(TEXTM)}>Trocar</button>
+              </div>
+            : <>
+                <input value={onbCliBusca} onChange={(e) => setOnbCliBusca(e.target.value)} placeholder="Digite parte do nome do cliente para buscar…" style={campo} />
+                {onbCliBuscando && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4 }}>Buscando…</div>}
+                {!onbCliBuscando && onbCliBusca.trim().length >= 2 && onbCliOpts.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4 }}>Nenhum cliente encontrado com esse nome.</div>}
+                {onbCliOpts.length > 0 && <div style={{ display: 'grid', gap: 4, marginTop: 6, maxHeight: 200, overflowY: 'auto', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo, 8px)', padding: 6 }}>
+                  {onbCliOpts.map((cl) => (
+                    <button key={cl.id} onClick={() => { setOnbCliId(cl.id); setOnbCliNome(cl.nome_fantasia ?? cl.nome); setOnbCliOpts([]) }}
+                      style={{ textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', padding: '6px 8px', borderRadius: 'var(--ps-raio-campo, 8px)', color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                      {cl.nome_fantasia ?? cl.nome}{cl.nome_fantasia && cl.nome !== cl.nome_fantasia ? <span style={{ color: TEXTM }}> · {cl.nome}</span> : null}
+                    </button>
+                  ))}
+                </div>}
+              </>}
+        </label>
+
+        <label style={labelStyle}>
+          <span style={labelTxt}>Marca / empresa do cliente<AjudaCampo chave="pm.cobranca.onboarding_marca" rota={ROTA} /></span>
+          <textarea value={onbMarca} onChange={(e) => setOnbMarca(e.target.value)} rows={2} placeholder="O que a marca faz e o que a diferencia." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Objetivos<AjudaCampo chave="pm.cobranca.onboarding_objetivos" rota={ROTA} /></span>
+          <textarea value={onbObjetivos} onChange={(e) => setOnbObjetivos(e.target.value)} rows={2} placeholder="O que o cliente quer alcançar no período." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Público-alvo<AjudaCampo chave="pm.cobranca.onboarding_publico" rota={ROTA} /></span>
+          <textarea value={onbPublico} onChange={(e) => setOnbPublico(e.target.value)} rows={2} placeholder="Idade, região, interesses, perfil de quem compra." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Concorrentes e referências<AjudaCampo chave="pm.cobranca.onboarding_concorrentes" rota={ROTA} /></span>
+          <textarea value={onbConcorrentes} onChange={(e) => setOnbConcorrentes(e.target.value)} rows={2} placeholder="Concorrentes e marcas que o cliente admira." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Tom de voz<AjudaCampo chave="pm.cobranca.onboarding_tom" rota={ROTA} /></span>
+          <textarea value={onbTom} onChange={(e) => setOnbTom(e.target.value)} rows={2} placeholder="Como a marca fala e o que evitar." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Acessos e materiais<AjudaCampo chave="pm.cobranca.onboarding_acessos" rota={ROTA} /></span>
+          <textarea value={onbAcessos} onChange={(e) => setOnbAcessos(e.target.value)} rows={2} placeholder="Logo, manual da marca, fotos, acessos a redes e drives." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--ps-space-3, 12px)' }}>
+          <label style={labelStyle}>
+            <span style={labelTxt}>Reunião de kickoff<AjudaCampo chave="pm.cobranca.onboarding_reuniao" rota={ROTA} /></span>
+            <input type="datetime-local" value={onbReuniao} onChange={(e) => setOnbReuniao(e.target.value)} style={campo} />
+          </label>
+          <label style={labelStyle}>
+            <span style={labelTxt}>Situação<AjudaCampo chave="pm.cobranca.onboarding_status" rota={ROTA} /></span>
+            <select value={onbStatus} onChange={(e) => setOnbStatus(e.target.value)} style={campo}>
+              {ONB_ST_ORDEM.map((s) => <option key={s} value={s}>{ONB_ST[s].rot}</option>)}
+            </select>
+          </label>
+        </div>
+        <label style={labelStyle}>
+          <span style={labelTxt}>Observação<AjudaCampo chave="pm.cobranca.onboarding_observacao" rota={ROTA} /></span>
+          <textarea value={onbObs} onChange={(e) => setOnbObs(e.target.value)} rows={2} placeholder="Qualquer combinado que ajude a começar bem (opcional)." style={{ ...campo, resize: 'vertical' }} />
+        </label>
+      </FormularioLateral>
+
+      {onbExcluir && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir onboarding" style={overlay} onClick={() => setOnbExcluir(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0, color: TEXTO }}>Excluir onboarding</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '8px 0 0' }}>
+              Remover <b>{onbExcluir.titulo}</b> da lista? A exclusão é rastreável (RD-98) e some da tela, mas fica registrada.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2, 8px)', marginTop: 'var(--ps-space-4, 16px)' }}>
+              <button onClick={() => setOnbExcluir(null)} style={btnGhost(TEXTM)}>Cancelar</button>
+              <button onClick={() => void confirmarExcluirOnb()} style={btn(VERMELHO)}>Excluir</button>
             </div>
           </div>
         </div>
