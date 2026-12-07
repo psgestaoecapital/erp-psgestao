@@ -48,6 +48,9 @@ export default function CustosObraPage({ params }: { params: Promise<{ id: strin
   const [ed, setEd] = useState<Custo | null>(null)
   const [ef, setEf] = useState({ data: hoje(), categoria: 'Material' as string, descricao: '', valor: '', fornecedor_nome: '' })
   const [salvandoEd, setSalvandoEd] = useState(false)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Custo | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!companyIds?.length) { setLoading(false); return }
@@ -87,12 +90,19 @@ export default function CustosObraPage({ params }: { params: Promise<{ id: strin
     carregar()
   }
 
-  const excluir = async (c: Custo) => {
+  const excluir = (c: Custo) => {
     if (c.pago) { setErro('Este custo já foi pago/conciliado — não pode ser excluído aqui. Trate no financeiro.'); return }
-    if (!window.confirm(`Excluir o custo "${c.descricao}" de ${brl(c.valor)}? Ele sai do custo da obra.`)) return
+    setErro(''); setConfirmarExcluir(c)
+  }
+
+  const confirmarExclusao = async () => {
+    const c = confirmarExcluir
+    if (!c || excluindo) return
+    setExcluindo(true); setErro('')
     const { error } = await supabase.rpc('fn_obra_custo_excluir', { p_pagar_id: c.id })
+    setExcluindo(false)
     if (error) { setErro(erroAmigavel(error)); return }
-    carregar()
+    setConfirmarExcluir(null); carregar()
   }
 
   // RD-98 p2 · abre o editor pré-preenchido com o custo (valor em pt-BR); só custo EM ABERTO.
@@ -251,6 +261,21 @@ export default function CustosObraPage({ params }: { params: Promise<{ id: strin
               <button type="submit" disabled={salvandoEd} data-testid="custos-editar-salvar" style={{ padding: '9px 16px', background: ESP, color: '#fff', border: 0, borderRadius: 8, fontWeight: 600, cursor: salvandoEd ? 'wait' : 'pointer' }}>{salvandoEd ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </form>
+        </div>)}
+
+      {confirmarExcluir && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir custo da obra" onClick={() => !excluindo && setConfirmarExcluir(null)}
+          data-testid="custos-excluir-modal"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: 16 }}>
+          <div onClick={e => e.stopPropagation()}
+            style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 20, width: '100%', maxWidth: 440, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir o custo &ldquo;{confirmarExcluir.descricao}&rdquo;?</div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>Valor de {brl(confirmarExcluir.valor)}. Ele sai do custo da obra e <b style={{ color: ESP }}>não dá para desfazer</b>.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={excluindo} data-testid="custos-excluir-voltar" style={{ padding: '9px 16px', background: '#fff', color: ESP, border: `1px solid ${LINE}`, borderRadius: 8, cursor: 'pointer' }}>Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusao()} disabled={excluindo} data-testid="custos-excluir-confirmar" style={{ padding: '9px 16px', background: VERM, color: '#fff', border: 0, borderRadius: 8, fontWeight: 600, cursor: excluindo ? 'wait' : 'pointer' }}>{excluindo ? 'Excluindo…' : 'Excluir custo'}</button>
+            </div>
+          </div>
         </div>)}
     </div>
   )
