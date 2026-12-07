@@ -27,18 +27,21 @@ const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
 
-// Resumo por competência vindo do banco (fn_folha_competencias_resumo): uma linha
-// por mês, já agregada. Evita o corte de 1.000 linhas do PostgREST que fazia meses
-// sumirem e contagens erradas na Frioeste (P0 Eng. Chefe 07/12).
-type ResumoRow = { competencia: string; n_func: number; total_geral: number; remuneracao: number; salario_base: number | null; secoes: string | null; estimados: number }
-type VerbaRow = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null }
+// P0 corte de 1.000 linhas (CEO 07/12): a lista e os KPIs vêm de fn_folha_competencias_resumo (1 linha por mês,
+// agregada no banco) e o "Por verba" de fn_folha_verbas_resumo. Nada de select solto em folha_competencia/folha_verba
+// aqui: o PostgREST corta em 1.000 linhas e a tela perdia meses e errava os totais.
+type ResumoMes = {
+  competencia: string; n_func: number; total_geral: number; remuneracao: number; salario_base: number
+  total_vencimentos: number | null; liquido: number | null; estimados: number; n_com_recibo: number; n_com_encargos: number; secoes: string | null
+}
+type VerbaResumo = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null; pessoas: number }
 function FolhaInner() {
   const { selInfo, sel } = useCompanyIds()
   const empresaUnica = selInfo.tipo === 'empresa' && sel ? sel : null
 
-  const [resumo, setResumo] = useState<ResumoRow[]>([])
+  const [resumo, setResumo] = useState<ResumoMes[]>([])
   const [compSel, setCompSel] = useState<string | null>(null)
-  const [verbas, setVerbas] = useState<VerbaRow[]>([])
+  const [verbas, setVerbas] = useState<VerbaResumo[]>([])
   const [erro, setErro] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
   const [podeVer, setPodeVer] = useState<boolean | null>(null)
@@ -51,19 +54,9 @@ function FolhaInner() {
 
   const carregar = useCallback(async () => {
     if (!empresaUnica) return
-    // Resumo agregado por competência NO BANCO — nunca a tabela inteira (corte de 1.000 do PostgREST).
-    const { data } = await supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica })
-    // numeric vem como string no PostgREST; coagir para número (brl/soma dependem disso).
-    const raw = (data ?? []) as Array<Record<string, unknown>>
-    setResumo(raw.map((r) => ({
-      competencia: String(r.competencia),
-      n_func: Number(r.n_func) || 0,
-      total_geral: Number(r.total_geral) || 0,
-      remuneracao: Number(r.remuneracao) || 0,
-      salario_base: r.salario_base == null ? null : Number(r.salario_base),
-      secoes: (r.secoes as string | null) ?? null,
-      estimados: Number(r.estimados) || 0,
-    })))
+    const { data, error } = await supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica })
+    if (error) { setResumo([]); if (error.code !== '42501') setErro(erroAmigavel(error, 'Não foi possível carregar as competências da folha.')); return }
+    setResumo(((data ?? []) as ResumoMes[]).map((r) => ({ ...r, total_geral: Number(r.total_geral) || 0, remuneracao: Number(r.remuneracao) || 0, salario_base: Number(r.salario_base) || 0 })))
   }, [empresaUnica])
   useEffect(() => { void carregar() }, [carregar])
 
@@ -88,26 +81,24 @@ function FolhaInner() {
     return () => { alive = false }
   }, [empresaUnica, resumo])
 
+  // a lista já vem ordenada (mais recente primeiro) e agregada do banco
+  const competencias = useMemo(() => resumo.map((r) => ({ competencia: r.competencia, n: r.n_func, total: r.total_geral, secoes: r.secoes, estimados: r.estimados })), [resumo])
+
   useEffect(() => {
     if (!compSel || !empresaUnica) { setVerbas([]); return }
     let alive = true
-    void supabase.from('folha_verba').select('codigo_verba, descricao, valor, tipo')
-      .eq('company_id', empresaUnica).eq('competencia', compSel)
-      .then(({ data }) => { if (alive) setVerbas((data ?? []) as VerbaRow[]) })
+    void supabase.rpc('fn_folha_verbas_resumo', { p_company_id: empresaUnica, p_competencia: compSel })
+      .then(({ data }) => { if (alive) setVerbas((data ?? []) as VerbaResumo[]) })
     return () => { alive = false }
   }, [compSel, empresaUnica])
 
-  const verbasResumo = useMemo(() => {
-    const m = new Map<string, { descricao: string; valor: number; tipo: string }>()
-    for (const v of verbas) { const e = m.get(v.codigo_verba) ?? { descricao: v.descricao ?? v.codigo_verba, valor: 0, tipo: v.tipo ?? '' }; e.valor += Number(v.valor) || 0; m.set(v.codigo_verba, e) }
-    return [...m.entries()].map(([codigo, v]) => ({ codigo, ...v })).sort((a, b) => b.valor - a.valor)
-  }, [verbas])
+  const verbasResumo = useMemo(() => verbas.map((v) => ({ codigo: v.codigo_verba, descricao: v.descricao ?? v.codigo_verba, valor: Number(v.valor) || 0, tipo: v.tipo ?? '' })), [verbas])
 
-  const resumoSel = useMemo(() => resumo.find((r) => r.competencia === compSel) ?? null, [resumo, compSel])
-  const nFuncSel = resumoSel?.n_func ?? 0
-  const totalSel = Number(resumoSel?.total_geral) || 0
-  const salarioBaseSel = Number(resumoSel?.salario_base) || 0
-  const remuneracaoSel = Number(resumoSel?.remuneracao) || 0
+  const mesSel = useMemo(() => resumo.find((r) => r.competencia === compSel) ?? null, [resumo, compSel])
+  const nFuncSel = mesSel?.n_func ?? 0
+  const totalSel = mesSel?.total_geral ?? 0
+  const salarioBaseSel = mesSel?.salario_base ?? 0
+  const remuneracaoSel = mesSel?.remuneracao ?? 0
 
   async function excluirCompetencia() {
     if (!empresaUnica || !compSel) return
@@ -160,18 +151,18 @@ function FolhaInner() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: ESP }}>Competências importadas</span>
           <AjudaCampo chave="industrial.folha.competencias" rota={ROTA} />
-          {resumo.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
+          {competencias.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
         </div>
-        {resumo.length === 0 ? (
+        {competencias.length === 0 ? (
           <div style={{ fontSize: 12, color: MUT }}>Nenhuma folha importada ainda.</div>
         ) : (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {resumo.map((c) => (
+            {competencias.map((c) => (
               <button key={c.competencia} onClick={() => { setConfirmExcluir(false); setCompSel(compSel === c.competencia ? null : c.competencia) }}
                 style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : 'var(--ps-superficie)' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtComp(c.competencia)}</div>
-                <div style={{ fontSize: 11, color: MUT }}>{c.n_func} func · {brl(c.total_geral)}</div>
-                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n_func ? ` (${c.estimados})` : ''}</div>}
+                <div style={{ fontSize: 11, color: MUT }}>{c.n.toLocaleString('pt-BR')} func · {brl(c.total)}</div>
+                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n ? ` (${c.estimados})` : ''}</div>}
                 {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
               </button>
             ))}
@@ -208,7 +199,7 @@ function FolhaInner() {
           </div>
           <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
-            <Kpi t="Funcionários" v={String(nFuncSel)} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Funcionários" v={nFuncSel.toLocaleString('pt-BR')} ajuda="industrial.folha.funcionarios" />
             <Kpi t="Σ Salário base" v={brl(salarioBaseSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Σ Remuneração" v={brl(remuneracaoSel || totalSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
