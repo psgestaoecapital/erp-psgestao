@@ -317,11 +317,15 @@ BEGIN
     SELECT btrim(pp.chave_externa) c FROM prod_produto pp WHERE pp.id = p_produto_id AND NULLIF(btrim(pp.chave_externa), '') IS NOT NULL
     UNION SELECT btrim(ce.codigo) FROM prod_produto_codigo_externo ce WHERE ce.produto_id = p_produto_id AND ce.ativo) x;
   IF v_codigos IS NOT NULL THEN
-    SELECT sum((f.raw->>'QTDE_PRI')::numeric), sum((f.raw->>'QTDE_INTERNA')::numeric), count(*) INTO v_kg, v_pc, v_n
-      FROM ind_atak_fato f
-     WHERE f.company_id = p_company_id AND f.dominio = 'desossa_rendimento'
-       AND f.raw->>'DATA_ESTOQUE' >= v_desde AND f.raw->>'COD_PRODUTO' = ANY (v_codigos)
-       AND f.raw->>'COD_TIPO_MV' = 'F621';
+    -- a fonte guarda FOTOS acumuladas do mesmo documento (QTDE crescente): só a última foto por (documento, código)
+    SELECT sum(u.kg), sum(u.pc), count(*) INTO v_kg, v_pc, v_n
+      FROM (SELECT DISTINCT ON (f.raw->>'CHAVE_FATO', f.raw->>'COD_PRODUTO')
+                   (f.raw->>'QTDE_PRI')::numeric AS kg, (f.raw->>'QTDE_INTERNA')::numeric AS pc
+              FROM ind_atak_fato f
+             WHERE f.company_id = p_company_id AND f.dominio = 'desossa_rendimento'
+               AND f.raw->>'DATA_ESTOQUE' >= v_desde AND f.raw->>'COD_PRODUTO' = ANY (v_codigos)
+               AND f.raw->>'COD_TIPO_MV' = 'F621'
+             ORDER BY f.raw->>'CHAVE_FATO', f.raw->>'COD_PRODUTO', (f.raw->>'QTDE_PRI')::numeric DESC, f.imported_at DESC) u;
     IF v_pc > 0 AND v_kg > 0 THEN
       RETURN jsonb_build_object('valor', round(v_kg / v_pc, 3), 'fonte', 'producao', 'registros', v_n, 'kg', round(v_kg, 1), 'pecas', v_pc);
     END IF;
@@ -483,12 +487,12 @@ BEGIN
      ORDER BY p.codigo LIMIT 30) q;
   IF v_t IS NOT NULL AND length(v_t) >= 2 THEN
     WITH achados AS (
-      SELECT f.raw->>'COD_PRODUTO' codigo, max(f.raw->>'DESC_PRODUTO_EST') descricao, count(*) n
+      SELECT f.raw->>'COD_PRODUTO' codigo, max(f.raw->>'DESC_PRODUTO_EST') descricao, count(DISTINCT f.raw->>'CHAVE_FATO') n
         FROM ind_atak_fato f
        WHERE f.company_id = p_company_id AND f.dominio = 'desossa_rendimento' AND f.raw->>'DATA_ESTOQUE' >= v_desde
          AND f.raw->>'COD_TIPO_MV' = 'F621'
          AND (f.raw->>'DESC_PRODUTO_EST' ILIKE '%' || v_t || '%' OR f.raw->>'COD_PRODUTO' = v_t)
-       GROUP BY 1 ORDER BY count(*) DESC LIMIT 15)
+       GROUP BY 1 ORDER BY 3 DESC LIMIT 15)
     SELECT COALESCE(jsonb_agg(jsonb_build_object('codigo', a.codigo, 'descricao', a.descricao, 'registros', a.n) ORDER BY a.n DESC), '[]'::jsonb)
       INTO v_ext FROM achados a
      WHERE NOT EXISTS (SELECT 1 FROM public.fn_prod_codigos_externos(p_company_id, p_plant_id) c WHERE c.codigo = a.codigo);

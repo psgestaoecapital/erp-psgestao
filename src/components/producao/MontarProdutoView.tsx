@@ -533,11 +533,10 @@ export function MontarProdutoView() {
                     {cargosUsados.map((c) => (
                       <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: FS.sm }}>
                         <span style={{ flex: 1, minWidth: 0 }}>{c.nome}<br /><span style={{ fontSize: FS.xs, color: SUAVE }}>{c.custo_hora.fonte === 'folha' ? 'da folha do mês' : c.custo_hora.fonte === 'ficha_rh' ? 'da ficha do RH' : c.custo_hora.fonte === 'manual' ? 'estimado (informado)' : 'sem custo/hora'}</span></span>
-                        <label style={{ width: 110 }}>
-                          <span style={{ ...rotulo, marginBottom: 2 }}>R$/h<Aj k="producao.montar.custo_hora_valor" /></span>
+                        <Campo rotulo="R$/h" chave="producao.montar.custo_hora_valor" largura="110px">
                           <input style={campo} inputMode="decimal" defaultValue={c.custo_hora.valor ?? ''} key={`${c.id}${c.custo_hora.valor}`} disabled={c.custo_hora.fonte === 'folha'}
                             onBlur={(e) => { if (e.target.value.trim() !== String(c.custo_hora.valor ?? '')) void salvarCustoHora(c.id, e.target.value) }} data-testid={`montar-custo-hora-${c.nome}`} />
-                        </label>
+                        </Campo>
                       </div>
                     ))}
                   </div>
