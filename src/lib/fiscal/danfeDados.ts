@@ -40,6 +40,19 @@ function linhaEndereco(e?: Partial<EnderecoFiscal> | null): string {
   return [e.logradouro, e.numero, e.complemento].filter(Boolean).join(', ')
 }
 
+/**
+ * Total do IBS/CBS (NT 2026.010 v1.00) para o bloco do DANFE. Usa os totais declarados na nota quando existem;
+ * senão, soma o grupo ibsCbs de cada item (#5684). Nenhum item com ibsCbs → undefined → o bloco não aparece.
+ * IS/monofásico ficam de fora até haver campo no XML (a confirmar no PDF oficial).
+ */
+function ibsCbsDoTotal(itens: NFeProdutoItem[], declarado?: NFeRequest['ibsCbsTotais']): DanfeDados['totais']['ibsCbs'] {
+  if (declarado) return { base: declarado.baseCalculo, cbs: declarado.cbsValor, ibsUf: declarado.ibsUfValor, ibsMun: declarado.ibsMunValor, ibs: declarado.ibsValor }
+  const comIbs = (itens ?? []).filter((i) => i.ibsCbs)
+  if (comIbs.length === 0) return undefined
+  const s = (f: (x: NonNullable<NFeProdutoItem['ibsCbs']>) => number | undefined | null) => comIbs.reduce((a, i) => a + (Number(f(i.ibsCbs!)) || 0), 0)
+  return { base: s((x) => x.baseCalculo), cbs: s((x) => x.cbsValor), ibsUf: s((x) => x.ibsUfValor), ibsMun: s((x) => x.ibsMunValor), ibs: s((x) => x.ibsValorTotal) }
+}
+
 /** Totais a partir dos itens (soma do que cada item traz) + os totais declarados na nota. */
 function totaisDosItens(itens: NFeProdutoItem[], t?: NFeRequest['totais']) {
   return {
@@ -81,7 +94,7 @@ export function danfeDeNFeRequest(req: NFeRequest, emitente: Partial<Emitente> |
       ie: d.inscricaoEstadual ?? null,
       endereco: linhaEndereco(e), bairro: e?.bairro ?? null, cep: e?.cep ?? null, municipio: e?.cidade ?? null, uf: e?.uf ?? null,
     },
-    totais: { ...t, valorNota: t.valorProdutos + t.frete + t.seguro + t.outrasDespesas - t.desconto + t.valorIpi },
+    totais: { ...t, valorNota: t.valorProdutos + t.frete + t.seguro + t.outrasDespesas - t.desconto + t.valorIpi, ibsCbs: ibsCbsDoTotal(req.itens, req.ibsCbsTotais) },
     // #5722 · transportador/veículo/volumes no DANFE quando a nota os traz (sem isso, só a modalidade, como antes).
     transporte: (() => {
       const tp = req.transporte
@@ -147,6 +160,7 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
       baseIcms: t.baseIcms, valorIcms: n.valor_icms ?? t.valorIcms, valorPis: n.valor_pis ?? t.valorPis, valorCofins: n.valor_cofins ?? t.valorCofins,
       valorIpi: n.valor_ipi ?? t.valorIpi, valorProdutos, frete: n.valor_frete ?? 0, desconto: n.valor_desconto ?? 0,
       valorNota: n.valor_total ?? undefined,
+      ibsCbs: ibsCbsDoTotal(itens),
     },
     // #5722 · transportador/veículo/volumes lidos do que foi enviado (payload_enviado), nomes oficiais da Focus.
     transporte: (() => {
