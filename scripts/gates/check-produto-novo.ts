@@ -28,7 +28,7 @@ ok(iNovo > 0 && iNovo < barra.indexOf('data-testid="etiquetas-abrir"'), '"Novo p
 ok(/chave="cadastros\.produtos\.novo"/.test(barra), '"Novo produto" tem o "?"')
 
 const form = readFileSync('src/components/cadastros/ProdutoForm.tsx', 'utf8')
-ok(/data-testid="produto-salvar-outro"/.test(form) && /onSalvo\(cadastrarOutro\)/.test(form), 'formulário tem "Salvar e cadastrar outro"')
+ok(/data-testid="produto-salvar-outro"/.test(form) && /onSalvo\(cadastrarOutro[,)]/.test(form), 'formulário tem "Salvar e cadastrar outro"')
 ok(/validarProdutoNovo\(/.test(form) && /sugerirProximoCodigo\(/.test(form), 'formulário valida o produto novo e sugere o código')
 
 const api = readFileSync('src/app/api/cadastros/produtos/route.ts', 'utf8')

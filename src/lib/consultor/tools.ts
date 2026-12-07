@@ -6,6 +6,23 @@
 
 import { erroLegivel } from './agente'
 
+// Deriva [inicio, fim] (YYYY-MM-DD) do `periodo` da ferramenta listagem. A RPC fn_ge_listagem_v2 EXIGE datas não-nulas
+// (inicio<=fim) e dava "Datas invalidas: inicio= fim=" quando a ferramenta mandava null (FC Pisos 01/12 19:14). Período
+// não reconhecido (ou ausente) → janela ampla = "todos". Pura e exportada para o gate testar sem rede.
+export function periodoParaDatas(periodo?: string | null, hoje: Date = new Date()): { inicio: string; fim: string } {
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const base = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate()))
+  const add = (d: Date, n: number) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x }
+  switch ((periodo || '').toLowerCase()) {
+    case 'hoje': return { inicio: iso(base), fim: iso(base) }
+    case 'amanha': return { inicio: iso(add(base, 1)), fim: iso(add(base, 1)) }
+    case 'semana': return { inicio: iso(base), fim: iso(add(base, 6)) }
+    case 'mes': return { inicio: iso(new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1))), fim: iso(new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, 0))) }
+    case 'vencidos': return { inicio: '1900-01-01', fim: iso(base) }
+    default: return { inicio: '1900-01-01', fim: '2999-12-31' } // "todos" / desconhecido → janela ampla (nunca nulo)
+  }
+}
+
 // Interface mínima de um client Supabase (o suficiente para as ferramentas; facilita o mock no gate de CI).
 export type SbLike = {
   // PromiseLike porque o client do Supabase devolve um builder "thenable" (não um Promise puro). Aceita o shape
@@ -52,7 +69,8 @@ export function fazerExecutarTool(sb: SbLike, companyId: string, perguntaId?: st
       if (!g.ok) {
         // rejeitado pelo parser: não chega ao banco, então a fn_consultor_sql não registra — registramos aqui.
         registrar('consultar_dados: ' + sql.slice(0, 2000), null, Date.now() - t0, 'consulta não permitida: ' + g.motivo)
-        return { erro: 'consulta não permitida: ' + g.motivo }
+        // ao modelo vai a dica SEM jargão (erroLegivel); o motivo técnico fica só no log de auditoria acima.
+        return { erro: erroLegivel('consulta não permitida: ' + g.motivo) }
       }
       // fn_consultor_sql registra em consultor_ia_consulta (via consultor.fn_log), agora COM o pergunta_id — não duplicamos.
       const { data, error } = await sb.rpc('fn_consultor_sql', { p_company_id: companyId, p_sql: sql, p_pergunta_id: pid })
@@ -92,8 +110,11 @@ export function fazerExecutarTool(sb: SbLike, companyId: string, perguntaId?: st
     }
     if (nome === 'listagem') {
       const tipo = input.tipo === 'pagar' ? 'pagar' : 'receber'
-      const { data, error } = await sb.rpc('fn_ge_listagem_v2', { p_company_id: companyId, p_tipo: tipo, p_data_inicio: null, p_data_fim: null, p_status_filtro: 'todos', p_status_filtros: ['todos'] })
-      registrar(`listagem: tipo=${tipo}`, error ? null : nLinhas(data), Date.now() - t0, error?.message ?? null)
+      // datas derivadas do período (nunca nulas — ver periodoParaDatas); status opcional, default "todos".
+      const { inicio, fim } = periodoParaDatas(typeof input.periodo === 'string' ? input.periodo : null)
+      const status = typeof input.status === 'string' && ['aberto', 'vencido', 'pago', 'todos'].includes(input.status) ? input.status : 'todos'
+      const { data, error } = await sb.rpc('fn_ge_listagem_v2', { p_company_id: companyId, p_tipo: tipo, p_data_inicio: inicio, p_data_fim: fim, p_status_filtro: status, p_status_filtros: [status] })
+      registrar(`listagem: tipo=${tipo} periodo=${typeof input.periodo === 'string' ? input.periodo : 'todos'} status=${status}`, error ? null : nLinhas(data), Date.now() - t0, error?.message ?? null)
       return error ? { erro: erroLegivel(error.message) } : legibilizar(data)
     }
     return { erro: 'ferramenta desconhecida' }

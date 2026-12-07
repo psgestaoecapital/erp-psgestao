@@ -7,6 +7,22 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { TIPOS_ITEM_SPED } from '@/lib/produtos/fiscalMassa'
+
+// #jordana · rótulo "código - nome" do Tipo de item (SPED); desconhecido volta como está.
+const rotuloSped = (cod: string | null | undefined): string | null => {
+  if (!cod) return null
+  const o = TIPOS_ITEM_SPED.find((t) => t.codigo === cod)
+  return o ? `${o.codigo} - ${o.rotulo}` : cod
+}
+
+// #oficina (pedido Jordana): modo de busca "Contendo" (tudo que tenha o número) ou "Exato" (só o número isolado).
+// Lembrado por usuário no navegador (conveniência; try/catch).
+type ModoBusca = 'contendo' | 'exato'
+const MODO_KEY = 'ps_oficina_busca_modo'
+const lerModo = (): ModoBusca => { try { return localStorage.getItem(MODO_KEY) === 'exato' ? 'exato' : 'contendo' } catch { return 'contendo' } }
+const gravarModo = (m: ModoBusca) => { try { localStorage.setItem(MODO_KEY, m) } catch { /* conveniência */ } }
 
 export interface ProdutoSelecionado {
   id: string
@@ -16,6 +32,12 @@ export interface ProdutoSelecionado {
   preco_custo?: number | null
   preco_custo_medio?: number | null
   estoque_atual?: number | null
+  // #oficina: busca de peça por RPC (v2) traz também preço de venda, marca e status do estoque
+  preco_venda?: number | null
+  marca?: string | null
+  status_estoque?: string | null
+  // #jordana · tipo do item no SPED (00, 07, 08, 99…) — mostrado junto do custo na busca de peças da OS
+  tipo_item_sped?: string | null
 }
 
 interface Props {
@@ -41,6 +63,17 @@ interface Props {
   /** Contexto de uso: filtra a busca pelos produtos que fazem sentido ali (tela 143 · releitura 21/11).
    *  'venda' → só produtos marcados como "é vendido"; 'compra' → só "é comprado". Sem contexto = todos. */
   contexto?: 'venda' | 'compra'
+  /** #oficina: quando setado, busca pela RPC dada (ex.: 'fn_oficina_pecas_buscar_v2' — acento + descrição + preço de
+   *  venda), em vez da consulta direta a erp_produtos. A RPC recebe { p_company_id, p_termo } e devolve o array de peças. */
+  rpcBusca?: string
+  /** Mínimo de caracteres para disparar a busca (default 1). */
+  minChars?: number
+  /** #oficina: mostra o custo (interno) ao lado de cada resultado — só onde o custo pode aparecer (OS, gestão). */
+  mostrarCusto?: boolean
+  /** #oficina (pedido Jordana): mostra o seletor "Contendo/Exato" e envia p_modo à RPC de busca. Só com rpcBusca. */
+  modoBusca?: boolean
+  /** Rota da ajuda ("?") do seletor de modo (RD-95). */
+  rotaAjuda?: string
 }
 
 const BORDER = '#E0D8CC'
@@ -67,10 +100,19 @@ export default function ProdutoAutocomplete({
   colorMuted = ESPRESSO_M,
   colorBorder = BORDER,
   contexto,
+  rpcBusca,
+  minChars = 1,
+  mostrarCusto = false,
+  modoBusca = false,
+  rotaAjuda = '/dashboard/oficina/consulta-estoque',
 }: Props) {
+  const brlCusto = (n: number | null | undefined) => (n != null ? Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : null)
   const [busca, setBusca] = useState('')
   const [candidatos, setCandidatos] = useState<ProdutoSelecionado[]>([])
   const [buscando, setBuscando] = useState(false)
+  const [modo, setModo] = useState<ModoBusca>('contendo')
+  useEffect(() => { if (modoBusca) setModo(lerModo()) }, [modoBusca])
+  const escolherModo = (m: ModoBusca) => { setModo(m); gravarModo(m) }
   const ref = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -80,11 +122,23 @@ export default function ProdutoAutocomplete({
   // Debounce 250ms · server-side · 2 queries paralelas (starts-with + contains) + dedup
   useEffect(() => {
     if (selecionado) { setCandidatos([]); return }
-    if (busca.trim().length < 1) { setCandidatos([]); setBuscando(false); return }
+    if (busca.trim().length < minChars) { setCandidatos([]); setBuscando(false); return }
     setBuscando(true)
+    // não-RPC (PostgREST .or): tira %,(), p/ não quebrar o filtro. RPC: parâmetros são seguros e o backend ESCAPA
+    // o termo no regex do "exato" — só tiramos o curinga % do LIKE do "contendo"; ( ) . + passam (critério Jordana).
     const t = busca.trim().replace(/[%,()]/g, '')
+    const tRpc = busca.trim().replace(/%/g, '')
     const handle = window.setTimeout(async () => {
       try {
+        // #oficina: caminho por RPC (v2 — acento + descrição + preço de venda). Mapeia o jsonb no mesmo shape.
+        if (rpcBusca) {
+          const args: Record<string, unknown> = { p_company_id: companyId, p_termo: tRpc }
+          if (modoBusca) args.p_modo = modo   // seletor Contendo/Exato (pedido Jordana)
+          const { data } = await supabase.rpc(rpcBusca, args)
+          const arr = (Array.isArray(data) ? data : []) as ProdutoSelecionado[]
+          setCandidatos(arr.slice(0, 50))
+          return
+        }
         const cols = 'id, codigo, nome, unidade, preco_custo, preco_custo_medio, estoque_atual'
         // Tela 143 · releitura 21/11: no contexto de venda/compra, só os produtos que fazem sentido ali.
         const usoCol = contexto === 'venda' ? 'uso_venda' : contexto === 'compra' ? 'uso_compra' : null
@@ -109,7 +163,7 @@ export default function ProdutoAutocomplete({
       }
     }, 250)
     return () => window.clearTimeout(handle)
-  }, [busca, selecionado, companyId])
+  }, [busca, selecionado, companyId, rpcBusca, minChars, contexto, modoBusca, modo])
 
   if (selecionado) {
     return (
@@ -147,6 +201,37 @@ export default function ProdutoAutocomplete({
 
   return (
     <div style={{ position: 'relative' }}>
+      {/* #oficina (pedido Jordana): seletor Contendo/Exato · lembrado por usuário */}
+      {modoBusca && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: ESPRESSO_M, fontWeight: 600 }}>
+            Busca<AjudaCampo chave="oficina.busca.modo" rota={rotaAjuda} />
+          </span>
+          <div role="group" aria-label="Tipo de busca" style={{ display: 'inline-flex', border: `1px solid ${colorBorder}`, borderRadius: 8, overflow: 'hidden' }}>
+            {(['contendo', 'exato'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => escolherModo(m)}
+                data-testid={`${testId}-modo-${m}`}
+                aria-pressed={modo === m}
+                style={{
+                  border: 'none', cursor: 'pointer', padding: '6px 12px', minHeight: 36, fontSize: 12, fontWeight: 600,
+                  background: modo === m ? colorAccent : '#fff', color: modo === m ? '#fff' : ESPRESSO,
+                }}
+              >
+                {m === 'contendo' ? 'Contendo' : 'Exato'}
+              </button>
+            ))}
+          </div>
+          {/* #jordana · "?" do Tipo de item (SPED) que aparece em cada resultado (mesma regra do custo) */}
+          {mostrarCusto && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 11, color: ESPRESSO_M, fontWeight: 600 }}>
+              Tipo Sped<AjudaCampo chave="oficina.os.item_tipo_sped" rota={rotaAjuda} />
+            </span>
+          )}
+        </div>
+      )}
       <input
         ref={ref}
         type="text"
@@ -166,7 +251,7 @@ export default function ProdutoAutocomplete({
           ...inputStyle,
         }}
       />
-      {busca.trim().length >= 1 && (
+      {busca.trim().length >= minChars && (
         <div
           style={{
             marginTop: 6,
@@ -200,6 +285,14 @@ export default function ProdutoAutocomplete({
                 <strong style={{ color: ESPRESSO }}>{p.nome}</strong>
                 {p.codigo && (
                   <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted, fontFamily: 'monospace' }}>{p.codigo}</span>
+                )}
+                {/* #ajuste-custo-edicao · custo interno ao lado, só quando o contexto permite (mostrarCusto) */}
+                {mostrarCusto && (() => { const c = brlCusto(p.preco_custo_medio ?? p.preco_custo); return c ? <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }}>custo {c}</span> : null })()}
+                {/* #jordana · tipo Sped na mesma linha do custo (mesma regra de visibilidade). "?" fica fora do botão. */}
+                {mostrarCusto && rotuloSped(p.tipo_item_sped) && (
+                  <span style={{ marginLeft: 8, fontSize: 10, color: colorMuted }} data-testid={`${testId}-sped-${p.id}`}>
+                    Sped {rotuloSped(p.tipo_item_sped)}
+                  </span>
                 )}
               </button>
             ))

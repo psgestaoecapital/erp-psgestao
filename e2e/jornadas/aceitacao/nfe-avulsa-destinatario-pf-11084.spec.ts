@@ -9,7 +9,12 @@ import { dbSelect, dbInsert, dbPatch, registrarJornada, obterSessionPayload } fr
 const DEMO = 'b0700000-0000-4000-a000-000000000004'
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ''
-const RUN = Date.now().toString(36).toUpperCase()
+// Token único SEM dígitos: fn_cliente_buscar/fn_fornecedor_buscar extraem os dígitos do termo (regexp_replace \D)
+// e também casam o documento (CPF/CNPJ) por esses dígitos. Se o nome de teste tivesse dígito (ex.: base36),
+// a busca POR NOME floodava com todos os cadastros cujo documento contém aquele dígito e o LIMIT/ORDER BY empurrava
+// o cadastro novo (nome "Zzpf…", ordena por último) para fora dos resultados — falha intermitente. Mapear cada
+// dígito do timestamp decimal para uma letra mantém a unicidade por execução e não colide com o documento.
+const RUN = Date.now().toString().split('').map((d) => 'GHIJKLMNOP'[Number(d)]).join('')
 const NOME_CLI = `Zzpf Cliente ${RUN}`
 const NOME_FORN = `Zzpf Fornecedor ${RUN}`
 const ids: { cli?: string; forn?: string } = {}

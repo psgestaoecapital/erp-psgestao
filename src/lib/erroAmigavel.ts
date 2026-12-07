@@ -32,8 +32,24 @@ export function erroAmigavel(e: unknown, generica = 'Não foi possível concluir
   if (code === '42501' || /permission denied|row-level security/i.test(msg)) return 'Você não tem permissão para esta ação nesta empresa.'
   if (code === '23505') return 'Já existe um registro com esses dados.'
   if (code === '23503') return 'Este registro está ligado a outro e não pode ser alterado assim.'
-  if (code === '23502' || /null value in column/i.test(msg)) return 'Preencha os campos obrigatórios.'
-  if (code === '23514') return 'Algum valor está fora do permitido. Confira os campos.'
+  // CEO 01/12: o aviso diz POR QUE não salvou (qual campo, qual limite) — nunca só "não foi possível".
+  if (code === '23502' || /null value in column/i.test(msg)) {
+    const col = /column "([^"]+)"/i.exec(msg)?.[1]
+    return col ? `Preencha o campo obrigatório: ${col.replace(/_/g, ' ')}.` : 'Preencha os campos obrigatórios.'
+  }
+  if (code === '22001' || /value too long for type/i.test(msg)) {
+    const lim = /varying\((\d+)\)/i.exec(msg)?.[1]
+    return lim ? `Um campo passou do tamanho máximo de ${lim} caracteres. Encurte o texto e salve de novo.` : 'Um campo passou do tamanho máximo. Encurte o texto e salve de novo.'
+  }
+  if (code === '23514') {
+    // Conciliação bancária (fn_pagar/receber_conciliacao_sync): o título já está coberto por outro
+    // pagamento, então somar mais um passa do líquido. Em vez da genérica "fora do permitido", a tela
+    // diz o que aconteceu e o que fazer. Demais 23514 (check constraints) seguem na frase padrão.
+    if (/excede o valor do t[íi]tulo|Desvincule um antes/i.test(msg))
+      return 'Este título já está coberto por outro pagamento. Desfaça o outro pagamento desse título antes de conciliar este.'
+    const regra = /constraint "([^"]+)"/i.exec(msg)?.[1]
+    return regra ? `Algum valor está fora do permitido (regra ${regra}). Confira os campos.` : 'Algum valor está fora do permitido. Confira os campos.'
+  }
   if (code === '57014' || /timeout|failed to fetch|network/i.test(msg)) return 'A conexão demorou ou caiu. Tente de novo.'
   return generica
 }

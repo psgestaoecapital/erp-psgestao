@@ -49,26 +49,26 @@ export function JobComentarios({ empresa, jobId, userId, equipe }: { empresa: st
 
   const sugestoes = sug ? sugerirPessoas(sug.termo, equipe) : [];
   return (
-    <section className="mt-3 rounded-xl border border-[#3D2314]/10 bg-white p-3" data-testid="job-comentarios">
-      <div className="text-[11px] uppercase tracking-wider text-[#3D2314]/50">Comentários e histórico · {lista.length}</div>
+    <section className="mt-3 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-white p-3" data-testid="job-comentarios">
+      <div className="text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)]">Comentários e histórico · {lista.length}</div>
       <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
         {lista.map((c) => (
           <li key={c.id} className={`rounded-lg px-2.5 py-1.5 text-[12.5px] ${c.autor_id === userId ? "bg-[#FAEEDA]/60" : "bg-[#FAF7F2]"}`} data-testid="job-comentario">
-            <div className="text-[11px] text-[#3D2314]/55"><b className="text-[#3D2314]/80">{nome(c.autor_id)}</b> · {quando(c.criado_em)}</div>
+            <div className="text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]"><b className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_80%,transparent)]">{nome(c.autor_id)}</b> · {quando(c.criado_em)}</div>
             <div className="whitespace-pre-wrap">{partesComMencao(c.texto, equipe).map((p, i) => p.mencao
-              ? <span key={i} className="rounded bg-[#C8941A]/20 px-0.5 font-medium text-[#6B4A0E]">{p.texto}</span> : <span key={i}>{p.texto}</span>)}</div>
+              ? <span key={i} className="rounded bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_20%,transparent)] px-0.5 font-medium text-[#6B4A0E]">{p.texto}</span> : <span key={i}>{p.texto}</span>)}</div>
           </li>
         ))}
-        {!lista.length && <li className="text-[12.5px] text-[#3D2314]/55">Sem comentários ainda.</li>}
+        {!lista.length && <li className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">Sem comentários ainda.</li>}
       </ol>
       <label className="relative mt-2 block">
-        <span className="mb-1 flex items-center text-[11.5px] font-medium text-[#3D2314]/70">Comentar (use @ para chamar alguém)<AjudaCampo chave="pm.job.comentario.texto" /></span>
-        <textarea ref={caixa} className="min-h-[64px] w-full rounded-lg border border-[#3D2314]/15 px-2.5 py-2 text-[13px] focus:border-[#C8941A] focus:outline-none"
+        <span className="mb-1 flex items-center text-[11.5px] font-medium text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]">Comentar (use @ para chamar alguém)<AjudaCampo chave="pm.job.comentario.texto" /></span>
+        <textarea ref={caixa} className="min-h-[64px] w-full rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] px-2.5 py-2 text-[13px] focus:border-[color:var(--ps-destaque,#C8941A)] focus:outline-none"
           value={texto} onChange={(e) => digitar(e.target.value, e.target.selectionStart ?? e.target.value.length)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void enviar(); if (e.key === "Escape") setSug(null); }}
           placeholder="Ex.: @Ana Ribeiro o cliente aprovou a paleta, pode seguir" data-testid="job-comentario-texto" />
         {!!sugestoes.length && (
-          <ul className="absolute bottom-full left-0 z-10 mb-1 w-64 overflow-hidden rounded-lg border border-[#3D2314]/15 bg-white shadow-lg" data-testid="job-mencao-sugestoes">
+          <ul className="absolute bottom-full left-0 z-10 mb-1 w-64 overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white shadow-lg" data-testid="job-mencao-sugestoes">
             {sugestoes.map((p) => (
               <li key={p.id}><button type="button" className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-[#FAEEDA]" onMouseDown={(e) => { e.preventDefault(); escolher(p); }} data-testid="job-mencao-opcao">@{p.nome}</button></li>
             ))}
@@ -77,7 +77,7 @@ export function JobComentarios({ empresa, jobId, userId, equipe }: { empresa: st
       </label>
       {erro && <div className="mt-1 text-[12px] text-[#791F1F]">{erro}</div>}
       <div className="mt-2 flex justify-end">
-        <button className="inline-flex items-center gap-1.5 rounded-lg bg-[#3D2314] px-3 py-2 text-[12.5px] font-medium text-white disabled:opacity-40" disabled={ocupado || !texto.trim() || !userId} onClick={() => void enviar()} data-testid="job-comentario-enviar"><Send size={13} /> Enviar</button>
+        <button className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--ps-estrutura,#3D2314)] px-3 py-2 text-[12.5px] font-medium text-white disabled:opacity-40" disabled={ocupado || !texto.trim() || !userId} onClick={() => void enviar()} data-testid="job-comentario-enviar"><Send size={13} /> Enviar</button>
       </div>
     </section>
   );

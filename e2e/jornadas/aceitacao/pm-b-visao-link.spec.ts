@@ -42,7 +42,8 @@ test.describe('PM-B — link da visão salva', () => {
     await aguardarConteudo(page)
     await expect(page.getByTestId('pauta-visao-atual')).toContainText('Atrasados da equipe', { timeout: 20000 })
     await expect(page.getByTestId('pauta-visao-atual')).toContainText('da equipe')
-    await expect(page.getByTestId('pauta-atalho-atrasados')).toHaveClass(/border-\[#C8941A\]/)
+    // RD-106 (de-hex, PR #6745 "Pauta 0 cor cravada"): o atalho ativo usa o token --ps-destaque (= o mesmo dourado #C8941A), não o hex cravado.
+    await expect(page.getByTestId('pauta-atalho-atrasados')).toHaveClass(/border-\[color:var\(--ps-destaque\)\]/)
     await expect(page.getByTestId('pauta-grupo').first()).toContainText('Atrasados', { timeout: 15000 })
     await expect(page.getByTestId('pauta-visao-copiar-link')).toBeVisible()
     await expect(page.getByTestId('ajuda-pm.pauta.visao_link')).toBeVisible()

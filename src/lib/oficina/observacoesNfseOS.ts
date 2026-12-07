@@ -8,7 +8,14 @@ export type DadosOSNfse = {
   marca?: string | null
   modelo?: string | null
   placa?: string | null
+  km?: number | string | null   // #ajuste4/PR B · KM do veículo (erp_os.km) — entra na observação quando preenchido
   veiculo?: { marca?: string | null; modelo?: string | null; placa?: string | null } | null
+}
+
+// KM só entra quando preenchido e > 0 (inteiro). Vazio/0/inválido → a observação sai exatamente como hoje.
+export function kmTexto(km: number | string | null | undefined): string {
+  const n = Math.trunc(Number(km))
+  return Number.isFinite(n) && n > 0 ? `KM: ${n.toLocaleString('pt-BR')}` : ''
 }
 
 const limpo = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -24,6 +31,7 @@ export function montarObservacoesNfseOS(os: DadosOSNfse | null | undefined): str
     numero ? (/^OS\b/i.test(numero) ? numero : `OS ${numero}`) : '',
     modelo ? `Veículo: ${modelo}` : '',
     placa ? `Placa: ${placa}` : '',
+    kmTexto(os.km),   // #PR B · "KM: <valor>" junto de placa e nº da OS; vazio = sai como hoje
   ].filter(Boolean)
   return partes.join(' · ')
 }

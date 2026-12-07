@@ -82,6 +82,16 @@ function origemDoServico(s: Servico): OrigemInfo {
   }
 }
 
+// F2 (auditoria Tryo 03/12): a produtividade (RUP) move o CPU da mão de obra — custo_MO/un depende de quanto a
+// equipe produz por dia. Quando ela está em branco (null) OU no VALOR PADRÃO de 8/dia (o número que a importação/
+// semente deixa quando ninguém informou a produtividade real), o CPU sai de uma premissa não confirmada. Esses
+// serviços ganham o selo amarelo "a confirmar" e sobem numa fila no topo do catálogo, para o usuário confirmar a
+// produtividade real (equipe × produção por pessoa) antes de confiar no preço.
+function premissaAConfirmar(s: { produtividade_unidade_dia: number | null }): boolean {
+  const p = s.produtividade_unidade_dia;
+  return p === null || p === undefined || Number(p) === 8;
+}
+
 // Preço/BDI de UMA fonte só (fn_projetos_catalogo_precos → mesma função do detalhe da composição).
 interface PrecoServico {
   servico_id: string;
@@ -146,19 +156,22 @@ export default function CatalogoServicosPage() {
   const [filtroOrigem, setFiltroOrigem] = useState<"todos" | "manual" | "fork" | "demo">("todos");
   const [filtroStatus, setFiltroStatus] = useState<"ativo" | "inativo" | "todos">("ativo");
   const [apenasComBom, setApenasComBom] = useState(false);
+  // F2: filtro "só os serviços com premissa de produtividade a confirmar" (fila do topo do catálogo).
+  const [apenasPremissa, setApenasPremissa] = useState(false);
   // Colunas de valor (Custo, BDI, Preço venda, Estoque) visíveis sem rolagem: por padrão recolhemos as
   // secundárias (Un, Produtividade, Origem) no computador; o toggle expande para ver todas (auditoria PDCA 01/11).
   const [colsDetalhe, setColsDetalhe] = useState(false);
 
   const [importando, setImportando] = useState(false);
+  // RD-106: confirmação em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarImportar, setConfirmarImportar] = useState(false);
   const [criando, setCriando] = useState(false);
-  // "Gerar orçamento a partir do serviço": encurta a cadeia FC (serviço → orçamento) para 1 clique.
-  const [gerandoOrc, setGerandoOrc] = useState<string | null>(null);
 
   // HB0 item 5 (CEO): clicar em "Novo serviço" NÃO grava mais em branco — abre o modal e só grava no "Criar serviço".
   // Detalhe da composição (material, mão de obra, equipamento, impostos e margem) aberto pelo selo de BOM, sem sair da tela.
   const [bomDe, setBomDe] = useState<Servico | null>(null);
   const [precos, setPrecos] = useState<Record<string, PrecoServico>>({});
+  const [semCustoFixo, setSemCustoFixo] = useState(false);
   // Exclusão rastreável (RD-98): pede o motivo; o serviço sai da lista mas nada é apagado.
   const [excluindo, setExcluindo] = useState<Servico | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -214,6 +227,7 @@ export default function CatalogoServicosPage() {
       const mapa: Record<string, PrecoServico> = {};
       if (!preR.error) {
         for (const p of ((preR.data as any)?.servicos ?? []) as PrecoServico[]) mapa[p.servico_id] = p;
+        setSemCustoFixo(!!(preR.data as { sem_custo_fixo?: boolean } | null)?.sem_custo_fixo);
       }
       setPrecos(mapa);
     } catch (e: any) {
@@ -246,6 +260,7 @@ export default function CatalogoServicosPage() {
       }
       if (filtroCat && s.categoria !== filtroCat) return false;
       if (apenasComBom && (s.qtd_itens_bom ?? 0) === 0) return false;
+      if (apenasPremissa && !premissaAConfirmar(s)) return false;
       if (busca) {
         const q = busca.toLowerCase();
         const hay = `${s.nome} ${s.codigo || ""}`.toLowerCase();
@@ -253,7 +268,13 @@ export default function CatalogoServicosPage() {
       }
       return true;
     });
-  }, [servicos, busca, filtroCat, filtroOrigem, filtroStatus, apenasComBom]);
+  }, [servicos, busca, filtroCat, filtroOrigem, filtroStatus, apenasComBom, apenasPremissa]);
+
+  // Fila "serviços com premissa a confirmar": conta só os ATIVOS (os que entram no preço de verdade).
+  const qtdPremissaConfirmar = useMemo(
+    () => servicos.filter((s) => s.ativo !== false && premissaAConfirmar(s)).length,
+    [servicos],
+  );
 
   // Abre o modal de criação (NÃO grava nada — correção do HB0 item 5). Sugere um código, que o usuário pode trocar.
   function abrirNovo() {
@@ -406,9 +427,15 @@ export default function CatalogoServicosPage() {
     }
   }
 
-  async function importarBiblioteca() {
+  function importarBiblioteca() {
     if (!companyId) return;
-    if (!confirm("Importar biblioteca pública de serviços? Inclui também insumos e mão de obra dependentes.")) return;
+    setErro(null);
+    setConfirmarImportar(true);
+  }
+
+  async function confirmarImportacao() {
+    if (!companyId || importando) return;
+    setConfirmarImportar(false);
     setImportando(true);
     try {
       const supabase = supabaseBrowser();
@@ -482,9 +509,12 @@ export default function CatalogoServicosPage() {
                   Material sem preço
                 </span>
               )}
-            {s.produtividade_unidade_dia === null && (
-              <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800">
-                Sem produtividade
+            {premissaAConfirmar(s) && (
+              <span
+                className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                title="Produtividade em branco ou no valor padrão (8/dia): o custo da mão de obra sai de uma premissa não confirmada. Confirme a produtividade real do serviço."
+              >
+                Produtividade a confirmar
               </span>
             )}
           </div>
@@ -521,16 +551,23 @@ export default function CatalogoServicosPage() {
       hiddenOnMobile: true,
       secondary: true,
       render: (s) =>
-        s.produtividade_unidade_dia !== null && s.produtividade_unidade_dia !== undefined ? (
+        // F2: produtividade em branco ou no valor padrão (8/dia) = premissa a confirmar (selo amarelo).
+        // A conta do custo da mão de obra depende dela, então o selo pede a confirmação antes de confiar no preço.
+        premissaAConfirmar(s) ? (
+          <span
+            className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+            title="Produtividade em branco ou no valor padrão (8/dia). O custo da mão de obra depende dela; confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável."
+          >
+            {s.produtividade_unidade_dia != null
+              ? `${s.produtividade_unidade_dia} ${s.unidade || "un"}/dia · a confirmar`
+              : "a confirmar"}
+          </span>
+        ) : (
           <span
             className="text-[#3D2314]/70"
             title="RUP (coeficiente de produtividade): quanto a equipe produz por dia nesta unidade"
           >
             {s.produtividade_unidade_dia} {s.unidade || "un"}/dia
-          </span>
-        ) : (
-          <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-medium text-orange-800">
-            Sem RUP
           </span>
         ),
     },
@@ -651,51 +688,13 @@ export default function CatalogoServicosPage() {
     // o selo "Sem RUP" e a explicação do que é RUP (auditoria PDCA 01/11). 12 → 11 colunas.
   ];
 
-  // RD-99 (cadeia FC): gera um orçamento rascunho já com este serviço dentro e abre a tela de Orçamentos.
-  // Reaproveita o mesmo caminho client-side da Calculadora (RLS por empresa, sem RPC nova); preço de venda
-  // do serviço vai como preço unitário (0 quando ainda sem BDI/precificação, para o usuário completar lá).
-  async function gerarOrcamento(s: Servico) {
-    if (!companyId || gerandoOrc) return;
-    setGerandoOrc(s.id);
-    setErro(null);
-    setAviso(null);
-    try {
-      const sb = supabaseBrowser();
-      const p = precos[s.id];
-      const precoVenda = Number(p?.preco_venda) || 0;
-      const custo = Number(p?.custo) || 0;
-      const { data: novo, error: e1 } = await sb
-        .from("erp_orcamentos")
-        .insert({ company_id: companyId, status: "rascunho", cliente_nome: `Orçamento — ${s.nome}` })
-        .select("id,numero")
-        .single();
-      if (e1 || !novo) {
-        setErro(erroAmigavel(e1, "Não consegui criar o orçamento. Tente de novo."));
-        return;
-      }
-      const { error: e2 } = await sb.from("erp_orcamentos_itens").insert({
-        orcamento_id: novo.id,
-        company_id: companyId,
-        ordem: 1,
-        tipo_item: "servico",
-        servico_id: s.id,
-        servico_codigo: s.codigo,
-        servico_descricao: s.nome,
-        produto_nome: s.nome,
-        unidade: s.unidade || "UN",
-        quantidade: 1,
-        preco_unitario: precoVenda,
-        preco_custo: custo,
-        subtotal: precoVenda,
-      });
-      if (e2) {
-        setErro(`Orçamento ${novo.numero ?? ""} criado, mas não consegui incluir o serviço. ${erroAmigavel(e2, "Abra o orçamento e adicione o serviço manualmente.")}`);
-        return;
-      }
-      router.push("/dashboard/orcamento");
-    } finally {
-      setGerandoOrc(null);
-    }
+  // F1 (Eng. Chefe 03/12): o clique NÃO cria mais nada. Antes gravava um rascunho SEM cliente
+  // (órfãos ORC-2026-0042/0050 na Tryo) e navegava para "/dashboard/orcamento" (tela antiga
+  // "Orçamento por Categoria", tema escuro). Agora abre a tela viva de Orçamentos num NOVO
+  // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
+  // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
+  function gerarOrcamento(s: Servico) {
+    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
@@ -718,8 +717,7 @@ export default function CatalogoServicosPage() {
       <AjudaCampo chave="projetos.catalogo.acao_duplicar" rota={ROTA} />
       <button
         onClick={() => gerarOrcamento(s)}
-        disabled={gerandoOrc === s.id}
-        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314] disabled:opacity-40"
+        className="rounded-lg p-1.5 text-[#3D2314]/60 hover:bg-[#3D2314]/5 hover:text-[#3D2314]"
         title="Gerar orçamento com este serviço"
       >
         <FileText size={14} />
@@ -821,6 +819,37 @@ export default function CatalogoServicosPage() {
       {aba === "meu" && (
       <>
       {erro && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</div>}
+      {/* F2: fila no topo do catálogo com os serviços cuja produtividade (RUP) está em branco ou no valor padrão (8/dia).
+          O CPU da mão de obra depende dela; enquanto não for confirmada, o preço sai de uma premissa não confirmada. */}
+      {!semServicos && qtdPremissaConfirmar > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span>
+            <b>{qtdPremissaConfirmar} serviço{qtdPremissaConfirmar !== 1 ? "s" : ""} com premissa de produtividade a confirmar.</b>{" "}
+            A produtividade está em branco ou no valor padrão (8/dia); o custo da mão de obra depende dela. Confirme a produtividade real (equipe × produção por pessoa) para o preço ser confiável.
+          </span>
+          <button
+            type="button"
+            onClick={() => setApenasPremissa((v) => !v)}
+            aria-pressed={apenasPremissa}
+            title="Mostra só os serviços com a produtividade a confirmar, para você revisar um a um."
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            {apenasPremissa ? "Mostrar todos" : "Revisar estes"}
+          </button>
+        </div>
+      )}
+      {semCustoFixo && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span><b>Seus preços estão sem custo fixo.</b> Preencha o custo fixo por m² (ou o custo fixo mensal e a meta de produção) para o preço cobrir a estrutura.</span>
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/projetos/configuracoes?aba=precificacao")}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+          >
+            <Settings2 className="h-3.5 w-3.5" /> Configurações › Precificação
+          </button>
+        </div>
+      )}
       {aviso && (
         <div className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">✓ {aviso}</div>
       )}
@@ -1051,6 +1080,55 @@ export default function CatalogoServicosPage() {
           </div>
         </div>
       )}
+
+      {confirmarImportar && (
+        <div
+          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"
+          onClick={() => !importando && setConfirmarImportar(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importar biblioteca pública de serviços"
+          data-testid="catalogo-importar-modal"
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              className="text-lg font-medium text-[#3D2314]"
+              style={{ fontFamily: "var(--ps-font-body)", fontStyle: "normal", letterSpacing: "-0.01em" }}
+            >
+              Importar biblioteca pública?
+            </h2>
+            <p className="mt-2 text-sm text-[#3D2314]/60">
+              Traz os serviços da biblioteca pública para o seu catálogo, com os insumos e a mão de obra
+              de cada um. Os seus serviços atuais continuam como estão.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmarImportar(false)}
+                disabled={importando}
+                className="rounded-lg border border-[#3D2314]/12 bg-white px-4 py-2 text-sm font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-50"
+                data-testid="catalogo-importar-voltar"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmarImportacao()}
+                disabled={importando}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#3D2314] px-4 py-2 text-sm font-medium text-[#FAF7F2] hover:bg-[#3D2314]/90 disabled:opacity-50"
+                data-testid="catalogo-importar-confirmar"
+              >
+                <Upload size={14} />
+                {importando ? "Importando…" : "Importar biblioteca"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {excluindo && (
         <div
           className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"

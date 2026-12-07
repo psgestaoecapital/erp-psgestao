@@ -89,12 +89,15 @@ ok(dataBrasil(NOITE) === '2026-10-07' && isoBrasilia(NOITE) === '2026-10-07T22:0
   ;(globalThis as { Date: DateConstructor }).Date = Relogio22h as unknown as DateConstructor
   try {
     const p = buildNacionalNFSePayload(reqBase())
-    ok(p.data_competencia === '2026-10-07' && String(p.data_emissao).startsWith('2026-10-07T22:00'), 'd) NFS-e emitida às 22h sai com a data do dia (competência e emissão)')
+    ok(p.data_competencia === '2026-10-07' && String(p.data_emissao).startsWith('2026-10-07T21:59:00'),
+      'd) NFS-e emitida às 22h: competência 07/10; emissão recuada 60s (21:59:00) — E0008 (CEO 30/11)')
   } finally { (globalThis as { Date: DateConstructor }).Date = RealDate }
 }
 const fnfe = ler('src/lib/fiscal/providers/focusnfe.ts')
-ok(!/data_emissao:\s*(req\.dataEmissao \?\? )?new Date\(\)\.toISOString\(\)/.test(fnfe) && (fnfe.match(/data_emissao: isoBrasilia\(/g) ?? []).length >= 4,
-  'd) Focus: NFS-e Nacional, municipal, NF-e e NFC-e com data/hora de Brasília (nenhum data_emissao em UTC)')
+ok(!/data_emissao:\s*(req\.dataEmissao \?\? )?new Date\(\)\.toISOString\(\)/.test(fnfe)
+  && (fnfe.match(/data_emissao: isoBrasilia\(/g) ?? []).length >= 3
+  && /data_emissao: dhEmiNfseNacional\(agora\)/.test(fnfe),
+  'd) Focus: NFS-e Nacional usa dhEmiNfseNacional (recuo E0008); municipal, NF-e e NFC-e em Brasília (nenhum data_emissao em UTC)')
 ok(!/function isoBrasilia/.test(fnfe) && /from '\.\.\/dataBrasil'/.test(fnfe), 'd) uma regra só de fuso (src/lib/fiscal/dataBrasil.ts)')
 const rota = ler('src/app/api/fiscal/nfse/emitir/route.ts')
 ok(!/new Date\(\)\.toISOString\(\)\.slice\(0, 10\)/.test(rota) && !/Date\.now\(\) - 3 \* 60 \* 60 \* 1000/.test(rota), 'd) rota: vigência e competência do dia de Brasília')

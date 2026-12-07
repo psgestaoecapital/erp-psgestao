@@ -14,17 +14,20 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CelulaEditavel } from '@/components/produtividade/CelulaEditavel'
 import { ClipboardList, PlugZap } from 'lucide-react'
 import { parseNumBR } from '@/lib/num'
+import Modal from '@/components/ui/Modal'
 
 const ROTA = '/dashboard/produtividade/produtos'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
+// RD-106: sem cor/hex cravado — tudo sai dos tokens do design system (--ps-*, publicados pelo ThemeApplier).
+// As superfícies claras (tints) vêm por color-mix sobre a cor do semáforo/destaque — sem hex solto.
 const C = {
-  esp: '#3D2314', espM: '#6B5D4F', espL: '#9C8E80', bg: '#FAF7F2', white: '#FFFFFF',
-  cream: '#F0ECE3', border: '#E0D8CC', gold: '#C8941A', goldD: '#A57A15', goldBg: '#FDF7E8',
-  green: '#166534', greenBg: '#ECFDF5', amber: '#BA7517', amberBg: '#FAEEDA', red: '#B42318', redBg: '#FCEBEB', blue: '#2F5AA8',
+  esp: 'var(--ps-estrutura)', espM: 'var(--ps-texto-suave)', espL: 'color-mix(in srgb, var(--ps-texto-suave) 65%, var(--ps-superficie))', bg: 'var(--ps-fundo)', white: 'var(--ps-superficie)',
+  cream: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))', border: 'var(--ps-borda)', gold: 'var(--ps-destaque)', goldD: 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))', goldBg: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))',
+  green: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', greenBg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', amber: 'var(--ps-amarelo)', amberBg: 'color-mix(in srgb, var(--ps-amarelo) 20%, var(--ps-superficie))', red: 'var(--ps-vermelho)', redBg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', blue: 'var(--ps-destaque)',
 }
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
-const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${C.border}`, borderRadius: 7, background: C.white, color: C.esp, outline: 'none', minWidth: 0, width: '100%' }
+const btn = (on = true): React.CSSProperties => ({ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: on ? 'pointer' : 'not-allowed', background: on ? C.gold : C.espL, color: C.white })
 
 type Plant = { id: string; nome_planta: string }
 type Produto = {
@@ -81,9 +84,9 @@ export default function ProdutosPage() {
 function Aviso({ texto }: { texto: string }) {
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px 16px 60px', maxWidth: 1120, margin: '0 auto', color: C.esp }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
-      <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 10px' }}>Produtos</h1>
-      <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '26px 16px', textAlign: 'center', color: C.espM, fontSize: 13.5 }}>{texto}</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
+      <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 10px' }}>Produtos</h1>
+      <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '26px 16px', textAlign: 'center', color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>{texto}</div>
     </div>
   )
 }
@@ -103,6 +106,9 @@ function Inner() {
   const [expandido, setExpandido] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // Arquivar produto pelo Modal do kit — nunca window.confirm (RD-106).
+  const [arquivarAlvo, setArquivarAlvo] = useState<Produto | null>(null)
+  const [arquivando, setArquivando] = useState(false)
 
   const flash = useCallback((m: string) => { setMsg(m); setErro(null); window.setTimeout(() => setMsg(null), 3500) }, [])
   const flashErr = useCallback((m: string) => { setErro(m); try { window.scrollTo({ top: 0, behavior: 'smooth' }) } catch { /* */ } window.setTimeout(() => setErro(null), 6000) }, [])
@@ -154,11 +160,15 @@ function Inner() {
     flash(`ALTEROU ${rotulo}.`); await carregar(); return null
   }
 
-  async function arquivar(prod: Produto) {
-    if (!companyId) return
-    if (!window.confirm(`Arquivar o produto "${prod.codigo} — ${prod.nome}"?\n\nEle sai da lista, mas o histórico não é apagado.`)) return
+  function arquivar(prod: Produto) { setArquivarAlvo(prod) }
+  async function confirmarArquivar() {
+    if (!companyId || !arquivarAlvo) return
+    const prod = arquivarAlvo
+    setArquivando(true)
     const { error } = await supabase.rpc('fn_prod_produto_arquivar', { p_company_id: companyId, p_id: prod.id, p_ativo: false })
+    setArquivando(false)
     if (error) { flashErr(erroAmigavel(error, 'Não foi possível arquivar o produto. Tente de novo.')); return }
+    setArquivarAlvo(null)
     flash(`EXCLUIU ${prod.codigo} da lista (arquivado).`); await carregar()
   }
 
@@ -169,60 +179,60 @@ function Inner() {
 
   return (
     <div style={{ background: C.bg, minHeight: '100vh', padding: '22px 16px 60px', maxWidth: 1120, margin: '0 auto', color: C.esp }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
-      <div style={{ display: 'flex', gap: 14, fontSize: 14, margin: '6px 0' }}>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 1, color: C.gold, fontWeight: 700 }}>Indústria · Produtividade</div>
+      <div style={{ display: 'flex', gap: 14, fontSize: 'var(--ps-fs-sm)', margin: '6px 0' }}>
         <Link href="/dashboard/produtividade" style={{ color: C.espM }}>Cadastro</Link>
         <b style={{ borderBottom: `2px solid ${C.gold}` }}>Produtos</b>
       </div>
-      <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 0' }}>Produtos da planta</h1>
-      <p style={{ color: C.espM, fontSize: 13, margin: '6px 0 12px' }}>Cada linha é um produto do fluxo. Clique para editar no lugar. Use “Colar lista” para carregar vários códigos de uma vez.</p>
+      <h1 style={{ fontSize: 'var(--ps-fs-xl)', fontWeight: 700, margin: '2px 0 0' }}>Produtos da planta</h1>
+      <p style={{ color: C.espM, fontSize: 'var(--ps-fs-sm)', margin: '6px 0 12px' }}>Cada linha é um produto do fluxo. Clique para editar no lugar. Use “Colar lista” para carregar vários códigos de uma vez.</p>
 
-      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{msg}</div>}
-      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>{erro}</div>}
+      {msg && <div style={{ background: C.greenBg, color: C.green, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{msg}</div>}
+      {erro && <div style={{ background: C.redBg, color: C.red, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)', marginBottom: 12 }}>{erro}</div>}
 
       {/* Seletores + ações */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '14px 0 10px' }}>
         {plants.length > 1 && (
-          <label data-ajuda="prod.produto.planta" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Planta<Aj k="prod.produto.planta" />&nbsp;
+          <label data-ajuda="prod.produto.planta" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>Planta<Aj k="prod.produto.planta" />&nbsp;
             <select data-testid="produtos-planta" value={plantId ?? ''} onChange={(e) => setPlantId(e.target.value)} style={{ ...inp, width: 'auto' }}>
               {plants.map((p) => <option key={p.id} value={p.id}>{p.nome_planta}</option>)}
             </select>
           </label>
         )}
-        <label data-ajuda="prod.produto.busca" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+        <label data-ajuda="prod.produto.busca" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
           Buscar<Aj k="prod.produto.busca" />&nbsp;
           <input data-testid="produtos-busca" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="código ou nome" style={{ ...inp, width: 200 }} />
         </label>
-        <label data-ajuda="prod.produto.filtro_papel" style={{ fontSize: 12, color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
+        <label data-ajuda="prod.produto.filtro_papel" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'inline-flex', alignItems: 'center' }}>
           Papel<Aj k="prod.produto.filtro_papel" />&nbsp;
           <select data-testid="produtos-filtro-papel" value={filtroPapel} onChange={(e) => setFiltroPapel(e.target.value)} style={{ ...inp, width: 'auto' }}>
             {papelFiltroOpts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-          <button data-testid="produtos-novo" onClick={() => setNovoAberto(true)} style={{ ...btn(true), padding: '7px 12px', fontSize: 12.5 }}>+ Novo produto</button>
+          <button data-testid="produtos-novo" onClick={() => setNovoAberto(true)} style={{ ...btn(true), padding: '7px 12px', fontSize: 'var(--ps-fs-xs)' }}>+ Novo produto</button>
           <Aj k="prod.produto.novo" />
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-          <button data-testid="produtos-colar" onClick={() => setColarAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}><ClipboardList size={14} strokeWidth={1.5} />Colar lista</button>
+          <button data-testid="produtos-colar" onClick={() => setColarAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 'var(--ps-fs-xs)', display: 'inline-flex', alignItems: 'center', gap: 5 }}><ClipboardList size={14} strokeWidth={1.5} />Colar lista</button>
           <Aj k="prod.produto.colar_lista" />
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-          <button data-testid="produtos-importar-vinculado" onClick={() => setImportarAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}><PlugZap size={14} strokeWidth={1.5} />Importar do sistema vinculado</button>
+          <button data-testid="produtos-importar-vinculado" onClick={() => setImportarAberto(true)} style={{ ...btn(true), background: 'transparent', color: C.esp, border: `1px solid ${C.border}`, padding: '7px 12px', fontSize: 'var(--ps-fs-xs)', display: 'inline-flex', alignItems: 'center', gap: 5 }}><PlugZap size={14} strokeWidth={1.5} />Importar do sistema vinculado</button>
           <Aj k="prod.produto.importar_vinculado" />
         </span>
       </div>
 
       {carregando && produtos.length === 0 ? (
-        <div style={{ fontSize: 13, color: C.espM, padding: 20 }}>Carregando os produtos…</div>
+        <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, padding: 20 }}>Carregando os produtos…</div>
       ) : produtos.length === 0 ? (
         <div style={{ background: C.white, border: `1px dashed ${C.border}`, borderRadius: 12, padding: '28px 16px', textAlign: 'center', color: C.espM }}>
           Nenhum produto ainda — use <b>“Colar lista”</b> para carregar os códigos, ou <b>“Novo produto”</b>.
-          <div style={{ marginTop: 8, fontSize: 12.5 }}>Próximo passo: cole a planilha de produtos (código;nome;papel;linha;seção;peso;conservação) e confira a prévia antes de gravar.</div>
+          <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs)' }}>Próximo passo: cole a planilha de produtos (código;nome;papel;linha;seção;peso;conservação) e confira a prévia antes de gravar.</div>
         </div>
       ) : (
         <div style={{ overflowX: 'auto', background: C.white, border: `1px solid ${C.border}`, borderRadius: 12 }}>
-          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 820, fontSize: 13 }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 820, fontSize: 'var(--ps-fs-sm)' }}>
             <thead>
               <tr style={{ background: C.cream, color: C.espM, textAlign: 'left' }}>
                 <Th>Código<Aj k="prod.produto.codigo" /></Th>
@@ -264,12 +274,31 @@ function Inner() {
           onClose={() => setImportarAberto(false)}
           onGravou={(n) => { setImportarAberto(false); flash(`${n} produto(s) importado(s) do sistema vinculado.`); void carregar() }} />
       )}
+
+      <Modal
+        open={!!arquivarAlvo}
+        onClose={() => { if (!arquivando) setArquivarAlvo(null) }}
+        title="Arquivar produto"
+        subtitle={arquivarAlvo ? `${arquivarAlvo.codigo} — ${arquivarAlvo.nome}` : undefined}
+        footer={
+          <>
+            <button type="button" disabled={arquivando} onClick={() => setArquivarAlvo(null)} data-testid="prod-produto-arquivar-voltar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={arquivando} onClick={() => void confirmarArquivar()} data-testid="prod-produto-arquivar-confirmar"
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: arquivando ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: arquivando ? 0.6 : 1 }}>
+              {arquivando ? 'Arquivando…' : 'Arquivar produto'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>O produto sai da lista, mas o histórico não é apagado. Deseja continuar?</p>
+      </Modal>
     </div>
   )
 }
 
 function Th({ children }: { children: React.ReactNode }) {
-  return <th style={{ padding: '10px 12px', fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}` }}>{children}</th>
+  return <th style={{ padding: '10px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}` }}>{children}</th>
 }
 
 function LinhaProduto({ p, expandido, onExpandir, onSalvar, onArquivar, companyId, plantId, flashErr }: {
@@ -283,7 +312,7 @@ function LinhaProduto({ p, expandido, onExpandir, onSalvar, onArquivar, companyI
       <tr data-testid={`produto-linha-${p.codigo}`}>
         <td style={td}>
           <button type="button" data-testid={`produto-expandir-${p.codigo}`} onClick={onExpandir} title="Ver árvore de desmontagem"
-            style={{ background: 'none', border: 'none', color: C.espL, cursor: 'pointer', fontSize: 11, marginRight: 4 }}>{expandido ? '▾' : '▸'}</button>
+            style={{ background: 'none', border: 'none', color: C.espL, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', marginRight: 4 }}>{expandido ? '▾' : '▸'}</button>
           <span style={{ fontWeight: 700 }}>
             <CelulaEditavel testid={`produto-codigo-${p.codigo}`} valor={p.codigo} obrigatorio onSalvar={(v) => onSalvar(p, { codigo: v }, `o código de ${p.codigo}`)} />
           </span>
@@ -316,7 +345,7 @@ function LinhaProduto({ p, expandido, onExpandir, onSalvar, onArquivar, companyI
         <td style={td}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             <button type="button" data-testid={`produto-arquivar-${p.codigo}`} onClick={onArquivar}
-              style={{ background: 'none', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '4px 9px', fontSize: 12, cursor: 'pointer', fontWeight: 700 }}>Arquivar</button>
+              style={{ background: 'none', border: `1px solid ${C.border}`, color: C.red, borderRadius: 7, padding: '4px 9px', fontSize: 'var(--ps-fs-xs)', cursor: 'pointer', fontWeight: 700 }}>Arquivar</button>
             <Aj k="prod.produto.arquivar" />
           </span>
         </td>
@@ -324,7 +353,7 @@ function LinhaProduto({ p, expandido, onExpandir, onSalvar, onArquivar, companyI
       {expandido && (
         <tr data-testid={`produto-arvore-${p.codigo}`}>
           <td colSpan={7} style={{ padding: '10px 14px 14px', background: C.goldBg, borderBottom: `1px solid ${C.border}` }}>
-            <Arvore companyId={companyId} plantId={plantId} produtoId={p.id} flashErr={flashErr} />
+            <Arvore companyId={companyId} plantId={plantId} produtoId={p.id} produtoNome={p.nome} flashErr={flashErr} />
           </td>
         </tr>
       )}
@@ -338,7 +367,7 @@ type EstruturaProduto = { oriundo_de: LigPadrao[]; gera: LigPadrao[]; soma_gera_
 
 const padrao = (n: number | null) => n != null ? `${n.toLocaleString('pt-BR')}%` : 'a definir'
 
-function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string; plantId: string; produtoId: string; flashErr: (m: string) => void }) {
+function Arvore({ companyId, plantId, produtoId, produtoNome, flashErr }: { companyId: string; plantId: string; produtoId: string; produtoNome: string; flashErr: (m: string) => void }) {
   const [itens, setItens] = useState<ItemArvore[] | null>(null)
   const [est, setEst] = useState<EstruturaProduto | null>(null)
   useEffect(() => {
@@ -358,10 +387,11 @@ function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string
   }, [companyId, plantId, produtoId, flashErr])
 
   return (
-    <div style={{ fontSize: 12.5, color: C.esp, display: 'grid', gap: 12 }}>
+    <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.esp, display: 'grid', gap: 12 }}>
+      <CodigosAtak companyId={companyId} plantId={plantId} produtoId={produtoId} produtoNome={produtoNome} flashErr={flashErr} />
       {/* Corte oriundo de — de quais origens este produto sai, com o padrão de cada uma */}
       <div>
-        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 11, letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Corte oriundo de<Aj k="prod.produto.oriundo_de" /></div>
+        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Corte oriundo de<Aj k="prod.produto.oriundo_de" /></div>
         {est === null ? <div style={{ color: C.espM }}>Carregando…</div>
           : est.oriundo_de.length === 0 ? <div style={{ color: C.espM }}>Não cadastrado como saída de nenhuma origem.</div>
           : <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
@@ -371,20 +401,20 @@ function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string
 
       {/* Cortes que saem desta origem + soma */}
       <div>
-        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 11, letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Cortes que saem desta origem<Aj k="prod.produto.gera_cortes" /></div>
+        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Cortes que saem desta origem<Aj k="prod.produto.gera_cortes" /></div>
         {est === null ? <div style={{ color: C.espM }}>Carregando…</div>
           : est.gera.length === 0 ? <div style={{ color: C.espM }}>Este produto não gera outros cortes no cadastro.</div>
           : <>
               <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
                 {est.gera.map((g, i) => <li key={i}>{g.codigo ? `${g.codigo} · ` : ''}{g.nome} <span style={{ color: C.espM }}>· padrão {padrao(g.padrao_pct)}</span></li>)}
               </ul>
-              <div style={{ marginTop: 4, fontSize: 12, color: est.soma_fora ? C.amber : C.green }}>Soma dos padrões: {padrao(est.soma_gera_pct)}{est.soma_fora ? ' (fora de 97–103%)' : ''}</div>
+              <div style={{ marginTop: 4, fontSize: 'var(--ps-fs-xs)', color: est.soma_fora ? C.amber : C.green }}>Soma dos padrões: {padrao(est.soma_gera_pct)}{est.soma_fora ? ' (fora de 97–103%)' : ''}</div>
             </>}
       </div>
 
       {/* Árvore completa de desmontagem (como já era) */}
       <div>
-        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 11, letterSpacing: 0.4 }}>Árvore de desmontagem</div>
+        <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4 }}>Árvore de desmontagem</div>
         {itens === null ? <div style={{ color: C.espM }}>Carregando…</div>
           : itens.length === 0 ? <div style={{ color: C.espM }}>Sem estrutura de desmontagem para este produto ainda.</div>
           : (
@@ -397,8 +427,119 @@ function Arvore({ companyId, plantId, produtoId, flashErr }: { companyId: string
               })}
             </ul>
           )}
-        <div style={{ marginTop: 8, color: C.espL, fontSize: 11.5, fontStyle: 'italic' }}>Edição da árvore na tela de fluxo.</div>
+        <div style={{ marginTop: 8, color: C.espL, fontSize: 'var(--ps-fs-xs)', fontStyle: 'italic' }}>Edição da árvore na tela de fluxo.</div>
       </div>
+    </div>
+  )
+}
+
+// ─────────── Códigos do ATAK que contam como este corte (família) ───────────
+type CodFam = { id: string; codigo: string; descricao: string | null }
+type AtakItem = { codigo: string; descricao: string; ja_importado?: boolean }
+function CodigosAtak({ companyId, plantId, produtoId, produtoNome, flashErr }: { companyId: string; plantId: string; produtoId: string; produtoNome: string; flashErr: (m: string) => void }) {
+  const [primario, setPrimario] = useState<string | null>(null)
+  const [codigos, setCodigos] = useState<CodFam[]>([])
+  const [atak, setAtak] = useState<AtakItem[]>([])
+  const [termo, setTermo] = useState('')
+  const [sugestao, setSugestao] = useState<{ codigo: string; descricao: string; ja_conta?: boolean }[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const carregar = useCallback(async () => {
+    const { data } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produtoId })
+    const r = data as { ok?: boolean; primario?: string | null; codigos?: CodFam[] } | null
+    setPrimario(r?.primario ?? null); setCodigos(r?.codigos ?? [])
+  }, [companyId, plantId, produtoId])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_prod_atak_produtos', { p_company_id: companyId, p_plant_id: plantId, p_dominio: 'producao_frigorifico', p_limit: 300 })
+      const r = data as { itens?: AtakItem[] } | null
+      if (vivo) setAtak(r?.itens ?? [])
+    })()
+    return () => { vivo = false }
+  }, [companyId, plantId])
+  async function add(codigo: string, descricao?: string) {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_codigo_externo_salvar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produtoId, p_codigo: codigo, p_descricao: descricao ?? null })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setBusy(false)
+    if (!r?.ok) { flashErr(r?.erro ?? 'Não foi possível adicionar o código.'); return }
+    setTermo(''); void carregar()
+  }
+  async function remover(id: string) {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_codigo_externo_remover', { p_company_id: companyId, p_plant_id: plantId, p_id: id })
+    const r = data as { ok?: boolean; erro?: string } | null
+    setBusy(false)
+    if (!r?.ok) { flashErr(r?.erro ?? 'Não foi possível remover o código.'); return }
+    void carregar()
+  }
+  async function sugerir() {
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_familias_sugerir', { p_company_id: companyId, p_plant_id: plantId, p_dominio: 'producao_frigorifico' })
+    const r = data as { familias?: { nome_familia: string; codigos: { codigo: string; descricao: string; ja_conta?: boolean }[] }[] } | null
+    setBusy(false)
+    const nome = produtoNome.toUpperCase()
+    const fam = (r?.familias ?? []).find((f) => nome.includes(f.nome_familia) || f.nome_familia.includes(nome.split(/[ ·]/)[0] ?? ''))
+    setSugestao(fam ? fam.codigos : [])
+  }
+  const jaTem = new Set(codigos.map((c) => c.codigo))
+  const filtrados = termo.trim() ? atak.filter((a) => `${a.codigo} ${a.descricao}`.toUpperCase().includes(termo.toUpperCase()) && !jaTem.has(a.codigo)).slice(0, 8) : []
+  return (
+    <div data-testid={`produto-codigos-atak-${produtoId}`}>
+      <div style={{ fontWeight: 700, marginBottom: 6, color: C.espM, textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', letterSpacing: 0.4, display: 'inline-flex', alignItems: 'center' }}>Códigos do ATAK que contam como este corte<Aj k="prod.produto.codigos_atak" /></div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+        {primario && <span style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px' }}><b>{primario}</b> · principal</span>}
+        {codigos.map((c) => (
+          <span key={c.id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 6px 3px 9px', display: 'inline-flex', alignItems: 'center', gap: 6 }} data-testid={`produto-cod-${c.codigo}`}>
+            <b>{c.codigo}</b>{c.descricao ? ` · ${c.descricao}` : ''}
+            <button type="button" disabled={busy} title="Remover" onClick={() => void remover(c.id)} data-testid={`produto-cod-remover-${c.codigo}`}
+              style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontWeight: 700, fontSize: 'var(--ps-fs-sm)', lineHeight: 1 }}>×</button>
+          </span>
+        ))}
+        {codigos.length === 0 && <span style={{ color: C.espM }}>Nenhum código extra ainda — some só o código principal. Adicione o congelado/resfriado que for o mesmo corte.</span>}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <input style={{ ...inp, maxWidth: 260 }} value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar código do ATAK (nº ou nome)…" data-testid={`produto-cod-busca-${produtoId}`} />
+          <AjudaCampo chave="prod.produto.codigos_atak" rota={ROTA} />
+        </label>
+        <button type="button" disabled={busy} onClick={() => void sugerir()} data-testid={`produto-cod-sugerir-${produtoId}`} style={{ ...btn(!busy), fontSize: 'var(--ps-fs-xs)', padding: '6px 10px' }}>Sugerir famílias pelo nome</button>
+        <AjudaCampo chave="prod.produto.sugerir_familias" rota={ROTA} />
+      </div>
+      {filtrados.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4, maxHeight: 180, overflowY: 'auto' }} data-testid={`produto-cod-resultados-${produtoId}`}>
+          {filtrados.map((a) => (
+            <button key={a.codigo} type="button" disabled={busy} onClick={() => void add(a.codigo, a.descricao)} style={{ textAlign: 'left', background: C.white, border: `1px solid ${C.border}`, borderRadius: 7, padding: '5px 8px', cursor: 'pointer', color: C.esp }}>
+              <b>{a.codigo}</b> · {a.descricao}{a.ja_importado ? '' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      {sugestao !== null && (
+        <div style={{ marginTop: 6, border: `1px solid ${C.gold}`, background: C.goldBg, borderRadius: 8, padding: 8 }} data-testid={`produto-cod-sugestao-${produtoId}`}>
+          {sugestao.length === 0 ? <span style={{ color: C.espM }}>Nenhuma família sugerida para este corte (não achei outros códigos com o mesmo nome).</span>
+            : <>
+                <div style={{ marginBottom: 4 }}>Família sugerida para <b>{produtoNome}</b> — confirme os que são o mesmo corte:</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {sugestao.map((s) => {
+                    const jaConta = s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario
+                    return jaConta ? (
+                      <span key={s.codigo} data-testid={`produto-cod-sugerido-jaconta-${s.codigo}`}
+                        style={{ background: C.cream, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', color: C.espM }}>
+                        <b>{s.codigo}</b> · {s.descricao} <span style={{ color: C.green, fontWeight: 700 }}>· já conta</span></span>
+                    ) : (
+                      <button key={s.codigo} type="button" disabled={busy} onClick={() => void add(s.codigo, s.descricao)} data-testid={`produto-cod-sugerido-${s.codigo}`}
+                        style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 999, padding: '3px 9px', cursor: 'pointer', color: C.esp }}>+ <b>{s.codigo}</b> · {s.descricao}</button>
+                    )
+                  })}
+                  {sugestao.every((s) => s.ja_conta || jaTem.has(s.codigo) || s.codigo === primario) && <span style={{ color: C.green }}>Todos os códigos da família já contam neste corte.</span>}
+                </div>
+              </>}
+          <button type="button" onClick={() => setSugestao(null)} style={{ marginTop: 6, background: 'none', border: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', textDecoration: 'underline' }}>fechar</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -432,11 +573,11 @@ function NovoProdutoModal({ companyId, plantId, onClose, onSalvo }: {
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(520px,100%)', maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>Novo produto</div>
-          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
+          <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700 }}>Novo produto</div>
+          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-lg)', lineHeight: 1 }}>×</button>
         </div>
-        <div style={{ fontSize: 12, color: C.espM, margin: '2px 0 12px' }}>Informe ao menos o código e o nome. O resto pode ser ajustado depois, direto na tabela.</div>
-        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, margin: '2px 0 12px' }}>Informe ao menos o código e o nome. O resto pode ser ajustado depois, direto na tabela.</div>
+        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
         <div style={{ display: 'grid', gap: 10 }}>
           <Campo rotulo="Código" ajuda="prod.produto.codigo">
             <input data-testid="novo-produto-codigo" value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} placeholder="ex.: 1001" style={inp} />
@@ -477,7 +618,7 @@ function NovoProdutoModal({ companyId, plantId, onClose, onSalvo }: {
 
 function Campo({ rotulo, ajuda, children }: { rotulo: string; ajuda: string; children: React.ReactNode }) {
   return (
-    <label style={{ display: 'grid', gap: 3, fontSize: 12, color: C.espM }}>
+    <label style={{ display: 'grid', gap: 3, fontSize: 'var(--ps-fs-xs)', color: C.espM }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', fontWeight: 700 }}>{rotulo}<Aj k={ajuda} /></span>
       {children}
     </label>
@@ -523,22 +664,22 @@ function ColarListaModal({ companyId, plantId, onClose, onGravou }: {
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 16px', overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(640px,100%)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>Colar lista de produtos</div>
-          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
+          <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700 }}>Colar lista de produtos</div>
+          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-lg)', lineHeight: 1 }}>×</button>
         </div>
-        <div style={{ fontSize: 12, color: C.espM, margin: '2px 0 4px', display: 'inline-flex', alignItems: 'center' }}>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, margin: '2px 0 4px', display: 'inline-flex', alignItems: 'center' }}>
           Uma linha por produto, colunas separadas por <code style={{ margin: '0 3px' }}>;</code> na ordem: código;nome;papel;linha;seção;peso;conservação.<Aj k="prod.produto.colar_lista" />
         </div>
-        <div style={{ fontSize: 11.5, color: C.espL, marginBottom: 8 }}>A primeira linha pode ser o cabeçalho (começando por “codigo”).</div>
-        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espL, marginBottom: 8 }}>A primeira linha pode ser o cabeçalho (começando por “codigo”).</div>
+        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
         <div data-ajuda="prod.produto.colar_lista">
           <textarea data-testid="colar-texto" value={texto} onChange={(e) => { setTexto(e.target.value); setPrevia(null) }} rows={8}
             placeholder={'codigo;nome;papel;linha;secao;peso;conservacao\n1001;Dianteiro com osso;acabado;padrao;cortes;12,5;RESFRIADO\n(papel: origem, intermediario, acabado ou subproduto)'}
-            style={{ ...inp, fontFamily: 'ui-monospace, monospace', fontSize: 12.5, resize: 'vertical' }} />
+            style={{ ...inp, fontFamily: 'ui-monospace, monospace', fontSize: 'var(--ps-fs-xs)', resize: 'vertical' }} />
         </div>
 
         {previa && (
-          <div style={{ marginTop: 12, fontSize: 12.5 }}>
+          <div style={{ marginTop: 12, fontSize: 'var(--ps-fs-xs)' }}>
             <div style={{ color: C.green, fontWeight: 700 }}>{previa.validas ?? 0} linha(s) válida(s){previa.gravado ? ` · ${previa.gravadas ?? 0} gravada(s)` : ''}.</div>
             {(previa.nao_casaram ?? []).length > 0 && (
               <div style={{ marginTop: 6 }}>
@@ -546,7 +687,7 @@ function ColarListaModal({ companyId, plantId, onClose, onGravou }: {
                 <div style={{ maxHeight: 180, overflowY: 'auto', border: `1px solid ${C.border}`, borderRadius: 8 }}>
                   {(previa.nao_casaram ?? []).map((n, i) => (
                     <div key={i} style={{ padding: '6px 10px', borderBottom: i < (previa.nao_casaram ?? []).length - 1 ? `1px solid ${C.border}` : 'none', color: C.esp }}>
-                      <b>Linha {n.linha}:</b> <span style={{ color: C.espM }}>{n.texto}</span><div style={{ color: C.red, fontSize: 11.5 }}>{n.motivo}</div>
+                      <b>Linha {n.linha}:</b> <span style={{ color: C.espM }}>{n.texto}</span><div style={{ color: C.red, fontSize: 'var(--ps-fs-xs)' }}>{n.motivo}</div>
                     </div>
                   ))}
                 </div>
@@ -663,23 +804,23 @@ function ImportarVinculadoModal({ companyId, plantId, codigosExistentes, onClose
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 16px', overflowY: 'auto' }}>
       <div onClick={(e) => e.stopPropagation()} data-ajuda="prod.produto.importar_vinculado" style={{ background: C.white, borderRadius: 12, padding: 18, width: 'min(680px,100%)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Importar do sistema vinculado<Aj k="prod.produto.importar_vinculado" /></div>
-          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
+          <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Importar do sistema vinculado<Aj k="prod.produto.importar_vinculado" /></div>
+          <button onClick={onClose} style={{ border: 'none', background: 'none', color: C.espM, cursor: 'pointer', fontSize: 'var(--ps-fs-lg)', lineHeight: 1 }}>×</button>
         </div>
-        <div style={{ fontSize: 12, color: C.espM, margin: '2px 0 10px' }}>Traga os produtos direto da fonte vinculada. O que já está na sua lista aparece como “já importado” e não é duplicado.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, margin: '2px 0 10px' }}>Traga os produtos direto da fonte vinculada. O que já está na sua lista aparece como “já importado” e não é duplicado.</div>
 
-        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
+        {erro && <div style={{ background: C.redBg, color: C.red, padding: '8px 11px', borderRadius: 7, fontSize: 'var(--ps-fs-xs)', marginBottom: 10 }}>{erro}</div>}
 
         {carregandoFontes ? (
-          <div style={{ fontSize: 13, color: C.espM, padding: 10 }}>Procurando fontes vinculadas…</div>
+          <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, padding: 10 }}>Procurando fontes vinculadas…</div>
         ) : fontes.length === 0 ? (
-          <div style={{ background: C.bg, border: `1px dashed ${C.border}`, borderRadius: 8, padding: '18px 14px', textAlign: 'center', color: C.espM, fontSize: 13 }}>
+          <div style={{ background: C.bg, border: `1px dashed ${C.border}`, borderRadius: 8, padding: '18px 14px', textAlign: 'center', color: C.espM, fontSize: 'var(--ps-fs-sm)' }}>
             Nenhum sistema vinculado conectado a esta empresa ainda. Use “Novo produto” ou “Colar lista”.
           </div>
         ) : (
           <>
             {fontes.length > 1 && (
-              <label data-ajuda="prod.produto.importar_fonte" style={{ fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+              <label data-ajuda="prod.produto.importar_fonte" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                 Fonte vinculada<Aj k="prod.produto.importar_fonte" />
                 <select data-testid="importar-fonte" value={fonte} onChange={(e) => setFonte(e.target.value)} style={{ ...inp, width: 'auto', flex: 1 }}>
                   <option value="">Escolha a fonte…</option>
@@ -690,16 +831,16 @@ function ImportarVinculadoModal({ companyId, plantId, codigosExistentes, onClose
 
             {fonte && (
               <>
-                <label data-ajuda="prod.produto.importar_busca" style={{ fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <label data-ajuda="prod.produto.importar_busca" style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM, display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                   Buscar<Aj k="prod.produto.importar_busca" />
                   <input data-testid="importar-busca" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="nome do produto" style={{ ...inp, flex: 1 }} />
                 </label>
 
                 {carregandoItens ? (
-                  <div style={{ fontSize: 13, color: C.espM, padding: 10 }}>Carregando os produtos do sistema vinculado…</div>
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, padding: 10 }}>Carregando os produtos do sistema vinculado…</div>
                 ) : (
                   <>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: C.espM, marginBottom: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--ps-fs-xs)', color: C.espM, marginBottom: 6 }}>
                       <label data-ajuda="prod.produto.importar_selecao" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: selecionaveis.length ? 'pointer' : 'default' }}>
                         <input data-testid="importar-todos" type="checkbox" checked={todosSel} disabled={!selecionaveis.length} onChange={toggleTodos} />
                         Selecionar todos ({selecionaveis.length})<Aj k="prod.produto.importar_selecao" />
@@ -707,7 +848,7 @@ function ImportarVinculadoModal({ companyId, plantId, codigosExistentes, onClose
                       <span>{sel.size} selecionado(s)</span>
                     </div>
                     <div style={{ maxHeight: 320, overflowY: 'auto', border: `1px solid ${C.border}`, borderRadius: 8 }}>
-                      {filtrados.length === 0 && <div style={{ padding: '14px', fontSize: 12.5, color: C.espM, textAlign: 'center' }}>Nenhum produto nesta fonte.</div>}
+                      {filtrados.length === 0 && <div style={{ padding: '14px', fontSize: 'var(--ps-fs-xs)', color: C.espM, textAlign: 'center' }}>Nenhum produto nesta fonte.</div>}
                       {filtrados.map((i, idx) => {
                         const ja = jaImportado(i)
                         const c = chaveDe(i)
@@ -715,16 +856,16 @@ function ImportarVinculadoModal({ companyId, plantId, codigosExistentes, onClose
                         return (
                           <div key={(i.codigo ?? i.descricao) + idx} data-ajuda="prod.produto.importar_selecao" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderBottom: idx < filtrados.length - 1 ? `1px solid ${C.cream}` : 'none', opacity: ja || semCodigo ? 0.6 : 1 }}>
                             <input type="checkbox" data-testid="importar-item" checked={!semCodigo && (ja || sel.has(c))} disabled={ja || semCodigo} onChange={() => toggle(c)} />
-                            <span style={{ flex: 1, fontSize: 13, color: C.esp }}>{i.codigo && <b style={{ fontFamily: 'ui-monospace, monospace', color: C.espM, marginRight: 6 }}>{i.codigo}</b>}{i.descricao}</span>
+                            <span style={{ flex: 1, fontSize: 'var(--ps-fs-sm)', color: C.esp }}>{i.codigo && <b style={{ fontFamily: 'ui-monospace, monospace', color: C.espM, marginRight: 6 }}>{i.codigo}</b>}{i.descricao}</span>
                             {!ja && !semCodigo && (
                               <label data-ajuda="prod.produto.importar_papel" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <select data-testid="importar-papel" value={papelDe(i)} onChange={(e) => setPapeis((p) => ({ ...p, [c]: e.target.value }))} style={{ ...inp, width: 'auto', padding: '3px 6px', fontSize: 11.5 }}>
+                                <select data-testid="importar-papel" value={papelDe(i)} onChange={(e) => setPapeis((p) => ({ ...p, [c]: e.target.value }))} style={{ ...inp, width: 'auto', padding: '3px 6px', fontSize: 'var(--ps-fs-xs)' }}>
                                   {PAPEIS.map((p) => <option key={p.value} value={p.value}>{p.value === 'intermediario' ? 'Intermediário' : p.value === 'acabado' ? 'Produto final' : p.label.split(' (')[0]}</option>)}
                                 </select><Aj k="prod.produto.importar_papel" />
                               </label>
                             )}
-                            {ja && <span style={{ fontSize: 11, fontWeight: 700, color: C.green, background: C.greenBg, padding: '2px 7px', borderRadius: 20 }}>já importado</span>}
-                            {semCodigo && <span style={{ fontSize: 11, color: C.espM }} title="Sem código no sistema vinculado — use “Colar lista” ou “Novo produto”.">sem código</span>}
+                            {ja && <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: C.green, background: C.greenBg, padding: '2px 7px', borderRadius: 20 }}>já importado</span>}
+                            {semCodigo && <span style={{ fontSize: 'var(--ps-fs-xs)', color: C.espM }} title="Sem código no sistema vinculado — use “Colar lista” ou “Novo produto”.">sem código</span>}
                           </div>
                         )
                       })}

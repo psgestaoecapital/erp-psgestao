@@ -142,6 +142,19 @@ export default function ConfiguracoesPage() {
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Precificação ativa? (tem premissas gravadas) — avisa no topo da aba BDI que o catálogo usa a Precificação.
+  const [temPrecificacao, setTemPrecificacao] = useState(false);
+  useEffect(() => {
+    if (!companyId) { setTemPrecificacao(false); return; }
+    let vivo = true;
+    void (async () => {
+      const supabase = supabaseBrowser();
+      const { data } = await supabase.rpc("fn_precificacao_config_obter", { p_company_id: companyId });
+      const cfgs = (data as { config?: unknown[] } | null)?.config ?? [];
+      if (vivo) setTemPrecificacao(Array.isArray(cfgs) && cfgs.length > 0);
+    })();
+    return () => { vivo = false; };
+  }, [companyId]);
 
   // Autosave state
   const [savingState, setSavingState] = useState<"idle" | "saving" | "saved" | "error">(
@@ -453,6 +466,18 @@ export default function ConfiguracoesPage() {
         </div>
       ) : (
         <>
+      {temPrecificacao && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#C8941A]/30 bg-[#FBF4E4] p-3 text-sm text-[#3D2314]">
+          <span>Seu catálogo usa a <b>Precificação</b> (custo fixo por m² + margens). O BDI abaixo só vale para serviços <b>sem precificação própria</b>.</span>
+          <button
+            type="button"
+            onClick={() => setAba("precificacao")}
+            className="inline-flex items-center gap-1 rounded-md border border-[#C8941A]/40 bg-white px-2.5 py-1 text-xs font-medium text-[#9c7214] hover:bg-[#FBF4E4]"
+          >
+            <DollarSign className="h-3.5 w-3.5" /> Abrir Precificação
+          </button>
+        </div>
+      )}
       {erro && (
         <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{erro}</div>
       )}

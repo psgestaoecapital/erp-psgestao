@@ -4,7 +4,9 @@ import { supabase } from '@/lib/supabase';
 import { authFetch } from '@/lib/authFetch';
 import PainelCodes from '@/components/dev/PainelCodes';
 import FluxoVivo from '@/components/dev/FluxoVivo';
-import { Activity, FileText, Bot, Wrench, Network } from 'lucide-react';
+import CentralAoVivo from '@/components/dev/tv/CentralAoVivo';
+import { Activity, FileText, Bot, Wrench, Network, Tv } from 'lucide-react';
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo';
 
 // Identidade PS (RD visual): Espresso #3D2314 (estrutura/texto) · Off-white #FAF7F2 (fundos) · Dourado #C8941A (destaques).
 // (Antes a Central estava invertida — fundo escuro. Corrigido para o padrão claro. Verde/amarelo/vermelho ficam só nas 3 barras (performance), em tons com contraste sobre off-white.)
@@ -17,19 +19,27 @@ const PROD_URL="https://erp-psgestao.vercel.app";
 export default function DevPage() {
   // Duas telas irmãs (Leitura · Desenvolvimento) para os quatro usuários. As "Ferramentas do dev"
   // (SQL/deploy/segurança) são utilitário técnico — ficam FORA do seletor, atrás de porta ?dev=ferramentas.
-  const [view, setView] = useState<'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
+  const [view, setView] = useState<'aovivo'|'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
     if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('dev')==='ferramentas') return 'ferramentas';
     // Aba "Codes" (CEO 07/10): rota própria /dashboard/dev/codes (system_screens) abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/codes\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='codes')) return 'codes';
     // Aba "Fluxo ao vivo" (CEO 29/10): rota própria /dashboard/dev/fluxo abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/fluxo\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='fluxo')) return 'fluxo';
-    return 'leitura';
+    // Modo TV (CEO 05/12): a Central abre no painel "Ao vivo" (equipe PS). ?aba=leitura abre a leitura antiga.
+    if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('aba')==='leitura') return 'leitura';
+    return 'aovivo';
   });
   // Aba Codes só aparece no seletor para a equipe PS (mesma regra da RLS: fn_dev_painel_pode_ver).
   const [podeCodes,setPodeCodes]=useState(false);
   useEffect(()=>{
     let vivo=true;
-    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{ if(vivo) setPodeCodes(!error && data===true); });
+    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{
+      if(!vivo) return;
+      const pode=!error && data===true;
+      setPodeCodes(pode);
+      // quem não é da equipe PS não tem o painel ao vivo: cai na leitura, como antes
+      if(!pode) setView(v=>v==='aovivo'?'leitura':v);
+    });
     return()=>{vivo=false;};
   },[]);
   const [tab, setTab] = useState('ambientes');
@@ -93,6 +103,7 @@ export default function DevPage() {
       {/* Seletor das duas telas irmãs (Central de Desenvolvimento) + Ferramentas do dev */}
       <div style={{ display:'flex', gap:8, background:C.card, borderBottom:`1px solid ${BD}`, padding:'8px 12px', flexWrap:'wrap' }}>
         {([
+          ...(podeCodes || view==='aovivo' ? [{id:'aovivo' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Tv size={14} strokeWidth={1.5}/>Ao vivo</span>}] : []),
           {id:'leitura',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Activity size={14} strokeWidth={1.5}/>Leitura e diagnóstico</span>},
           {id:'desenvolvimento',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><FileText size={14} strokeWidth={1.5}/>Desenvolvimento</span>},
           ...(podeCodes || view==='codes' ? [{id:'codes' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Bot size={14} strokeWidth={1.5}/>Codes</span>}] : []),
@@ -107,6 +118,7 @@ export default function DevPage() {
         ))}
       </div>
 
+      {view==='aovivo' && <div style={{ padding:16 }}><CentralAoVivo/></div>}
       {view==='leitura' && <div style={{ padding:16 }}><LeituraDiagnostico/></div>}
       {view==='desenvolvimento' && <div style={{ padding:16 }}><DesenvolvimentoDoc isAdmin={isAdmin}/></div>}
       {view==='codes' && <div style={{ padding:16 }}><PainelCodes/></div>}
@@ -152,7 +164,7 @@ const NOME_VERTICAL:Record<string,string>={
   agro:'Agro / Pecuária', bpo:'BPO', compliance:'PS EHS', custeio_a:'Custeio A', custeio_b:'Custeio B',
   gestao_empresarial:'Gestão Empresarial', hub:'Hub (Construção)', industrial:'Industrial', medica:'Médica',
   odonto:'Odonto', oficina:'Oficina', pm:'P&M (Agência)', revenda_veiculos:'Revenda de Veículos', wealth:'Wealth',
-  estrela_polar:'Estrela Polar',
+  ecommerce:'E-commerce', infraestrutura:'Infraestrutura', estrela_polar:'Estrela Polar',
 };
 // 26/09 (CEO): a Estrela Polar vive em erp_documento_vertical (vertical='estrela_polar'), como as verticais.
 // Não é vertical de produto (não entra em dev_vertical nem nas barras/auditoria): aparece fixa no seletor.
@@ -207,20 +219,6 @@ function MarkdownView({md}:{md:string}){
   }
   return <div style={{padding:16,maxHeight:640,overflow:'auto'}}>{blocks}</div>;
 }
-function Barra({label,pct,semDado,cor}:{label:string;pct:number|null;semDado:boolean;cor:string}){
-  const val = semDado ? null : Math.max(0, Math.min(100, Number(pct ?? 0)));
-  return(
-    <div style={{marginBottom:8}}>
-      <div style={{display:'flex',justifyContent:'space-between',fontSize:10,color:TXM,marginBottom:3}}>
-        <span>{label}</span>
-        <span style={{color:semDado?TXD:TX,fontWeight:600}}>{semDado?'sem dado':`${val}%`}{label==='Construído'&&!semDado?' (estim.)':''}</span>
-      </div>
-      <div style={{height:8,borderRadius:6,background:BG3,overflow:'hidden'}}>
-        {!semDado && <div style={{height:'100%',width:`${val}%`,background:cor,borderRadius:6}}/>}
-      </div>
-    </div>
-  );
-}
 function LeituraDiagnostico(){
   const [rows,setRows]=useState<BarraRow[]|null>(null);
   // A lista de verticais vem de dev_vertical (MESMA fonte da aba Desenvolvimento) — não mais fixa no código.
@@ -238,16 +236,18 @@ function LeituraDiagnostico(){
     setVerts(((rv.data||[]) as {slug:string;nome:string}[]).map(v=>({slug:v.slug,nome:v.nome})));
   })();},[]);
   if(erro) return <div style={{color:R,fontSize:12}}>Erro ao carregar: {erro}</div>;
-  if(!rows||!verts) return <div style={{color:TXM,fontSize:12}}>Carregando as três barras…</div>;
+  if(!rows||!verts) return <div style={{color:TXM,fontSize:12}}>Carregando o uso por vertical…</div>;
   const byslug=new Map(rows.map(r=>[r.area_slug,r] as const));
   const devSlugs=new Set(verts.map(v=>v.slug));
   // dev_vertical dá a lista; qualquer barra cujo slug não esteja em dev_vertical entra ao fim (nenhuma métrica some).
   const lista=[...verts, ...rows.filter(r=>!devSlugs.has(r.area_slug)).map(r=>({slug:r.area_slug,nome:NOME_VERTICAL[r.area_slug]||r.area_slug}))];
   return(
     <div>
-      <div style={{fontSize:13,color:GOL,marginBottom:4,fontWeight:600}}>As três barras por vertical</div>
+      <div style={{fontSize:13,color:GOL,marginBottom:4,fontWeight:600}}>Uso real por vertical</div>
       <div style={{fontSize:11,color:TXM,marginBottom:14}}>
-        <b>Construído</b> = estimado por tela · <b>Auditado</b> = telas que o robô exercita (gold buttons) · <b>Em uso</b> = empresas reais que escreveram em tabela da vertical (30d). "sem dado" ≠ 0%.
+        {/* Modo TV (CEO 05/12): saíram "Construído (estimado)" e "Auditado (gold buttons)" — só dado real. O avanço oficial é
+            o % de essenciais atendidos, nos anéis da aba Ao vivo. */}
+        <b>Em uso</b> = empresas reais que escreveram em tabela da vertical (30d). "sem dado" ≠ 0%. O avanço de cada vertical (% de essenciais atendidos) está na aba <b>Ao vivo</b>.
       </div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:12}}>
         {lista.map(item=>{
@@ -258,8 +258,6 @@ function LeituraDiagnostico(){
               <span style={{fontSize:13,fontWeight:700,color:TX}}>{item.nome}</span>
               <span style={{fontSize:9,color:TXD,textTransform:'uppercase'}}>{r?`${r.status_comercial}${r.telas>0?` · ${r.telas} telas`:''}`:'sem dado'}</span>
             </div>
-            <Barra label="Construído" pct={r?r.construido_pct:null} semDado={r?r.construido_sem_dado:true} cor={G}/>
-            <Barra label={r&&!r.auditado_sem_dado?`Auditado (${r.telas_auditadas}/${r.telas})`:'Auditado'} pct={r?r.auditado_pct:null} semDado={r?r.auditado_sem_dado:true} cor={B}/>
             {/* Em uso — contagem, não %: chip com nomes. Automação é SEMPRE linha separada, nunca somada. */}
             <div style={{marginTop:6,fontSize:10,color:TXM}}>
               <div style={{marginBottom:3}}>Em uso</div>
@@ -305,17 +303,29 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
   const [audit,setAudit]=useState<any|null>(null);   // ⑧ — número VERDADEIRO da auditoria (X de N · sem botão)
   const [verSemBotao,setVerSemBotao]=useState(false); // ⑧ — expandir a lista das telas sem botão de auditoria
   // Cadastro de verticais na Central de Dev: a lista vem de dev_vertical (não mais fixa no código).
-  const [verticais,setVerticais]=useState<{id:string;slug:string;nome:string;ativo:boolean;ordem:number}[]>([]);
+  type VertRow={id:string;slug:string;nome:string;ativo:boolean;ordem:number;doc_slug:string|null;areas_telas:string[]|null};
+  const [verticais,setVerticais]=useState<VertRow[]>([]);
+  // Fase 3 (27/11): só aparece na lista a vertical ativa COM documento vigente em COALESCE(doc_slug, slug).
+  // null = o usuário não lê erp_documento_vertical (RLS só PS admin) → lista as ativas, como antes.
+  const [comDoc,setComDoc]=useState<Set<string>|null>(null);
+  const [vertCarregada,setVertCarregada]=useState(false); // espera a lista para não piscar "sem documento" (doc_slug)
+  const [docEdits,setDocEdits]=useState<Record<string,string>>({});
+  const [areasEdits,setAreasEdits]=useState<Record<string,string>>({});
   const [gerVert,setGerVert]=useState(false);
   const [novoSlug,setNovoSlug]=useState(''); const [novoNome,setNovoNome]=useState('');
   const [nomeEdits,setNomeEdits]=useState<Record<string,string>>({});
   const [vertBusy,setVertBusy]=useState(false); const [vertMsg,setVertMsg]=useState<string|null>(null);
   async function carregarVerticais(){
-    const{data}=await supabase.from('dev_vertical').select('id,slug,nome,ativo,ordem').order('ordem').order('nome');
-    const lista=((data||[]) as {id:string;slug:string;nome:string;ativo:boolean;ordem:number}[]);
-    setVerticais(lista);
-    const ativos=lista.filter(v=>v.ativo);
-    if(ativos.length && vertical!==ESTRELA_POLAR && !ativos.some(v=>v.slug===vertical)) setVertical(ativos[0].slug);
+    const[{data},{data:vig}]=await Promise.all([
+      supabase.from('dev_vertical').select('id,slug,nome,ativo,ordem,doc_slug,areas_telas').order('ordem').order('nome'),
+      supabase.from('erp_documento_vertical').select('vertical').eq('vigente',true),
+    ]);
+    const lista=((data||[]) as VertRow[]);
+    const docs=((vig||[]) as {vertical:string}[]).map(r=>r.vertical);
+    const cd=docs.length?new Set(docs):null;
+    setVerticais(lista); setComDoc(cd); setDocEdits({}); setAreasEdits({}); setVertCarregada(true);
+    const visiveis=lista.filter(v=>v.ativo&&(!cd||cd.has(v.doc_slug||v.slug)));
+    if(visiveis.length && vertical!==ESTRELA_POLAR && !visiveis.some(v=>v.slug===vertical)) setVertical(visiveis[0].slug);
   }
   useEffect(()=>{ void carregarVerticais(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ },[]);
   async function incluirVertical(){
@@ -336,29 +346,44 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
     if(error) setVertMsg(error.message); else await carregarVerticais();
     setVertBusy(false);
   }
+  // Fase 3: onde está o documento (doc_slug) e quais áreas de telas a auditoria conta (areas_telas). Vazio = NULL (usa o slug).
+  async function salvarDocAreasVert(v:VertRow){
+    const doc=(docEdits[v.id]??(v.doc_slug||'')).trim().toLowerCase();
+    const areasTxt=areasEdits[v.id]??(v.areas_telas||[]).join(', ');
+    const areas=areasTxt.split(',').map(a=>a.trim().toLowerCase()).filter(Boolean);
+    setVertBusy(true); setVertMsg(null);
+    const{error}=await supabase.from('dev_vertical').update({doc_slug:doc||null,areas_telas:areas.length?areas:null}).eq('id',v.id);
+    if(error) setVertMsg(error.message); else await carregarVerticais();
+    setVertBusy(false);
+  }
   async function toggleAtivoVert(id:string,ativo:boolean){
     setVertBusy(true); setVertMsg(null);
     const{error}=await supabase.from('dev_vertical').update({ativo:!ativo}).eq('id',id);
     if(error) setVertMsg(error.message); else await carregarVerticais();
     setVertBusy(false);
   }
+  // O documento, o Aprovar e o Revogar usam COALESCE(doc_slug, slug); barras, orçamento e auditoria seguem pelo slug.
+  const vAtual=verticais.find(v=>v.slug===vertical);
+  const docVertical=vertical===ESTRELA_POLAR?ESTRELA_POLAR:(vAtual?.doc_slug||vertical);
   async function carregarDoc(){
     setCarregando(true);setSemDoc(false);setDoc(null);setAprovadorNome(null);
     const{data}=await supabase.from('erp_documento_vertical')
       .select('titulo,versao,status,conteudo_md,criado_em,aprovado_por,aprovado_em')
-      .eq('vertical',vertical).eq('vigente',true).maybeSingle();
+      .eq('vertical',docVertical).eq('vigente',true).maybeSingle();
     if(data){ setDoc(data as any);
       if((data as any).aprovado_por){ const{data:ap}=await supabase.from('users').select('full_name,email').eq('id',(data as any).aprovado_por).maybeSingle(); if(ap)setAprovadorNome((ap as any).full_name||(ap as any).email); }
     } else setSemDoc(true);
     // A3 — o histórico já é guardado por construção (índice único garante 1 vigente; anteriores vigente=false).
     const{data:vs}=await supabase.from('erp_documento_vertical')
       .select('versao,resumo_mudanca,vigente,criado_em,aprovado_por,aprovado_em,conteudo_md')
-      .eq('vertical',vertical).order('versao',{ascending:false});
+      .eq('vertical',docVertical).order('versao',{ascending:false});
     setVersoes((vs||[]) as any[]);
     setCarregando(false);
   }
   useEffect(()=>{(async()=>{
     setDisparo(null);setOrc(null);setVerVersao(null);
+    // Sem a lista ainda não se sabe o doc_slug: mostra "Carregando…" em vez de "sem documento".
+    if(!vertCarregada && vertical!==ESTRELA_POLAR){ setCarregando(true); return; }
     await carregarDoc();
     // documento-mestre: sem orçamento de auditoria, barras nem telas — só o documento e o histórico
     if(vertical===ESTRELA_POLAR){ setBarra(null); setAudit(null); return; }
@@ -370,13 +395,13 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
     // ⑧ — status VERDADEIRO da auditoria desta vertical (X de N auditadas · telas sem botão)
     const{data:au}=await supabase.rpc('fn_dev_vertical_auditoria_status',{p_vertical:vertical});
     setAudit(au||null); setVerSemBotao(false);
-  })();},[vertical]);
+  })();},[vertical,docVertical,vertCarregada]);
 
   async function aprovarDoc(){
     if(aprovando)return;
     if(!confirm('Aprovar este documento?\n\nAo aprovar, ele passa a ser a REFERÊNCIA da vertical — a Claude e o auditor vão comparar o sistema contra ele.'))return;
     setAprovando(true);
-    try{ const{data:d}=await supabase.rpc('fn_dev_documento_aprovar',{p_vertical:vertical}); if((d as any)?.ok)await carregarDoc(); else alert((d as any)?.mensagem||'Falha ao aprovar.'); }
+    try{ const{data:d}=await supabase.rpc('fn_dev_documento_aprovar',{p_vertical:docVertical}); if((d as any)?.ok)await carregarDoc(); else alert((d as any)?.mensagem||'Falha ao aprovar.'); }
     catch(e:any){ alert(e.message||'Erro ao aprovar.'); }
     setAprovando(false);
   }
@@ -384,7 +409,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
     if(aprovando)return;
     if(!confirm('Revogar a aprovação? O documento volta a rascunho e deixa de ser a referência oficial até ser aprovado de novo.'))return;
     setAprovando(true);
-    try{ const{data:d}=await supabase.rpc('fn_dev_documento_desaprovar',{p_vertical:vertical}); if((d as any)?.ok)await carregarDoc(); else alert((d as any)?.mensagem||'Falha ao revogar.'); }
+    try{ const{data:d}=await supabase.rpc('fn_dev_documento_desaprovar',{p_vertical:docVertical}); if((d as any)?.ok)await carregarDoc(); else alert((d as any)?.mensagem||'Falha ao revogar.'); }
     catch(e:any){ alert(e.message||'Erro ao revogar.'); }
     setAprovando(false);
   }
@@ -414,7 +439,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
           style={{background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:12,fontFamily:'inherit'}}>
           <option value={ESTRELA_POLAR}>⭐ Estrela Polar (documento-mestre)</option>
           {(verticais.filter(v=>v.ativo).length
-            ? verticais.filter(v=>v.ativo).map(v=>({k:v.slug,n:v.nome}))
+            ? verticais.filter(v=>v.ativo&&(!comDoc||comDoc.has(v.doc_slug||v.slug))).map(v=>({k:v.slug,n:v.nome}))
             : Object.entries(NOME_VERTICAL).filter(([k])=>k!==ESTRELA_POLAR).map(([k,n])=>({k,n}))
           ).map(o=><option key={o.k} value={o.k}>{o.n}</option>)}
         </select>
@@ -423,7 +448,7 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
       {isAdmin && gerVert && (
         <div style={{background:BG2,border:`1px solid ${BD}`,borderRadius:12,padding:14,marginBottom:14}}>
           <div style={{fontSize:12.5,fontWeight:600,color:TX,marginBottom:2}}>Verticais da Central de Dev</div>
-          <div style={{fontSize:11,color:TXM,marginBottom:10}}>A lista vem do banco (dev_vertical). Inativar tira da lista sem apagar — o histórico e o blueprint continuam.</div>
+          <div style={{fontSize:11,color:TXM,marginBottom:10}}>A lista vem do banco (dev_vertical). Inativar tira da lista sem apagar — o histórico e o blueprint continuam. A lista só mostra a vertical ativa que tem documento vivo vigente.</div>
           <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
             <input value={novoSlug} onChange={e=>setNovoSlug(e.target.value)} placeholder="slug (ex.: corretora_seguros)" style={{flex:'1 1 200px',background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:12}} />
             <input value={novoNome} onChange={e=>setNovoNome(e.target.value)} placeholder="Nome" style={{flex:'1 1 200px',background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'6px 10px',fontSize:12}} />
@@ -436,6 +461,15 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
                 <code style={{fontSize:11,color:TXM,minWidth:150}}>{v.slug}</code>
                 <input defaultValue={v.nome} onChange={e=>setNomeEdits(p=>({...p,[v.id]:e.target.value}))} style={{flex:'1 1 200px',background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 9px',fontSize:12}} />
                 <button onClick={()=>void salvarNomeVert(v.id)} disabled={vertBusy||!(v.id in nomeEdits)} style={{background:'transparent',color:GOL,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 10px',fontSize:11.5,cursor:vertBusy?'not-allowed':'pointer'}}>Salvar</button>
+                <span style={{display:'inline-flex',alignItems:'center',gap:4,flex:'1 1 170px'}}>
+                  <input aria-label="Documento vivo" defaultValue={v.doc_slug||''} onChange={e=>setDocEdits(p=>({...p,[v.id]:e.target.value}))} placeholder={`documento (padrão: ${v.slug})`} style={{flex:1,minWidth:0,background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 9px',fontSize:12}} />
+                  <AjudaCampo chave="dev.verticais.doc_slug" />
+                </span>
+                <span style={{display:'inline-flex',alignItems:'center',gap:4,flex:'1 1 200px'}}>
+                  <input aria-label="Áreas das telas" defaultValue={(v.areas_telas||[]).join(', ')} onChange={e=>setAreasEdits(p=>({...p,[v.id]:e.target.value}))} placeholder={`áreas das telas (padrão: ${v.slug})`} style={{flex:1,minWidth:0,background:BG3,color:TX,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 9px',fontSize:12}} />
+                  <AjudaCampo chave="dev.verticais.areas_telas" />
+                </span>
+                <button onClick={()=>void salvarDocAreasVert(v)} disabled={vertBusy||!(v.id in docEdits||v.id in areasEdits)} style={{background:'transparent',color:GOL,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 10px',fontSize:11.5,cursor:vertBusy?'not-allowed':'pointer'}}>Salvar documento/áreas</button>
                 <button onClick={()=>void toggleAtivoVert(v.id,v.ativo)} disabled={vertBusy} style={{background:'transparent',color:v.ativo?Y:GOL,border:`1px solid ${BD}`,borderRadius:8,padding:'5px 10px',fontSize:11.5,cursor:vertBusy?'not-allowed':'pointer'}}>{v.ativo?'Inativar':'Reativar'}</button>
               </div>
             ))}
@@ -489,8 +523,6 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
             </div>
             {barra && (
               <div style={{flex:'1 1 240px',minWidth:200}}>
-                <Barra label="Construído" pct={barra.construido_pct} semDado={barra.construido_sem_dado} cor={G}/>
-                <Barra label={`Auditado${barra.auditado_sem_dado?'':` (${barra.telas_auditadas}/${barra.telas})`}`} pct={barra.auditado_pct} semDado={barra.auditado_sem_dado} cor={B}/>
                 <div style={{fontSize:10,color:TXM,marginTop:2}}>Em uso: {barra.em_uso_sem_dado?<span style={{color:TXD}}>núcleo compartilhado</span>:(barra.em_uso_empresas??0)===0?<span style={{color:Y}}>0 empresas</span>:<span style={{color:G}}>{barra.em_uso_empresas} empresa(s)</span>}</div>
               </div>
             )}

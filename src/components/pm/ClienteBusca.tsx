@@ -8,6 +8,7 @@ import { Search, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { termoBusca } from "@/lib/pm/briefing";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 
 export type ErpCliente = { id: string; nome_fantasia: string | null; razao_social: string | null; cpf_cnpj: string | null; cnpj_cpf: string | null; cidade: string | null; ativo?: boolean | null };
 export const nomeErp = (c: Pick<ErpCliente, "nome_fantasia" | "razao_social">) => (c.nome_fantasia?.trim() || c.razao_social?.trim() || "Cliente sem nome");
@@ -52,7 +53,7 @@ export function ClienteBusca({ empresa, valorNome, onEscolher, onLimpar, modo = 
       onEscolher(id, nome);
     } else {
       const { data, error } = await supabase.rpc("fn_pm_cliente_garantir", { p_company_id: empresa, p_erp_cliente_id: c.id });
-      if (error || !data) { setErro(error?.message ?? "Não foi possível usar este cliente."); setOcupado(false); return; }
+      if (error || !data) { setErro(erroAmigavel(error, "Não foi possível usar este cliente.")); setOcupado(false); return; }
       onEscolher(data as string, nome);
     }
     setOcupado(false); setAberto(false); setQ("");
@@ -60,30 +61,30 @@ export function ClienteBusca({ empresa, valorNome, onEscolher, onLimpar, modo = 
 
   return (
     <label className="relative block" data-testid={testId}>
-      <span className="mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]">{rotulo}{obrigatorio ? " *" : ""}<AjudaCampo chave={ajuda} /></span>
+      <span className="mb-1 flex items-center text-[12px] font-semibold text-[color:var(--ps-estrutura,#3D2314)]">{rotulo}{obrigatorio ? " *" : ""}<AjudaCampo chave={ajuda} /></span>
       {valorNome && !aberto ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[13.5px]">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 py-2 text-[13.5px]">
           <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setAberto(true)} data-testid={`${testId}-valor`}>{valorNome}</button>
-          {onLimpar && <button type="button" onClick={onLimpar} aria-label="limpar cliente" className="text-[#3D2314]/50 hover:text-[#3D2314]"><X size={15} /></button>}
+          {onLimpar && <button type="button" onClick={onLimpar} aria-label="limpar cliente" className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_50%,transparent)] hover:text-[color:var(--ps-estrutura,#3D2314)]"><X size={15} /></button>}
         </div>
       ) : (
-        <div className="flex items-center gap-2 rounded-xl border border-[#3D2314]/15 bg-white px-3 focus-within:border-[#C8941A]">
-          <Search size={15} className="text-[#3D2314]/45" />
+        <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-3 focus-within:border-[color:var(--ps-destaque,#C8941A)]">
+          <Search size={15} className="text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]" />
           <input value={q} onChange={(e) => { setQ(e.target.value); setAberto(true); }} onFocus={() => setAberto(true)}
             placeholder="Buscar pelo nome, razão social ou CNPJ…" className="w-full border-0 bg-transparent py-2 text-[13.5px] focus:outline-none" data-testid={`${testId}-input`} />
         </div>
       )}
       {aberto && (
-        <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-[#3D2314]/15 bg-white shadow-xl" data-testid={`${testId}-lista`}>
+        <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white shadow-xl" data-testid={`${testId}-lista`}>
           {lista.map((c) => (
             <button key={c.id} type="button" disabled={ocupado} onClick={() => void escolher(c)}
               className="block w-full px-3 py-2 text-left text-[13px] hover:bg-[#FAEEDA] disabled:opacity-50" data-testid={`${testId}-opcao`}>
               <span className="font-medium">{nomeErp(c)}</span>
-              <span className="block text-[11.5px] text-[#3D2314]/55">{[c.razao_social && c.razao_social !== c.nome_fantasia ? c.razao_social : null, c.cpf_cnpj || c.cnpj_cpf, c.cidade].filter(Boolean).join(" · ")}</span>
+              <span className="block text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{[c.razao_social && c.razao_social !== c.nome_fantasia ? c.razao_social : null, c.cpf_cnpj || c.cnpj_cpf, c.cidade].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
-          {!lista.length && <div className="px-3 py-2 text-[12.5px] text-[#3D2314]/55">{q ? "Nenhum cliente com esse nome." : "Digite para buscar…"}</div>}
-          <button type="button" className="sticky bottom-0 block w-full border-t border-[#3D2314]/10 bg-[#FAF7F2] px-3 py-1.5 text-left text-[12px] text-[#3D2314]/70" onClick={() => { setAberto(false); setQ(""); }}>fechar</button>
+          {!lista.length && <div className="px-3 py-2 text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">{q ? "Nenhum cliente com esse nome." : "Digite para buscar…"}</div>}
+          <button type="button" className="sticky bottom-0 block w-full border-t border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-[#FAF7F2] px-3 py-1.5 text-left text-[12px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]" onClick={() => { setAberto(false); setQ(""); }}>fechar</button>
         </div>
       )}
       {erro && <div className="mt-1 text-[12px] text-[#791F1F]">{erro}</div>}

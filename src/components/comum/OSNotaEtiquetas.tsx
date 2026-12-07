@@ -14,7 +14,7 @@ const CORES: Record<CorEtiquetaNF, { cor: string; bg: string; borda: string }> =
   cinza:    { cor: '#6B5D4F', bg: '#F0ECE3', borda: '#E0D8CC' },
 }
 
-export default function OSNotaEtiquetas({ etiquetas, companyId }: { etiquetas: EtiquetaNF[]; companyId: string }) {
+export default function OSNotaEtiquetas({ etiquetas, companyId, ajudaChave = 'os.lista.nota_fiscal', testid = 'os-nf-etiquetas' }: { etiquetas: EtiquetaNF[]; companyId: string; ajudaChave?: string; testid?: string }) {
   const [abrindo, setAbrindo] = useState<string | null>(null)
   if (!etiquetas.length) return null
 
@@ -28,7 +28,7 @@ export default function OSNotaEtiquetas({ etiquetas, companyId }: { etiquetas: E
   }
 
   return (
-    <div data-testid="os-nf-etiquetas" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+    <div data-testid={testid} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
       {etiquetas.map((e) => {
         const c = CORES[e.cor]
         const clicavel = !!(e.abrir || e.link)
@@ -39,15 +39,15 @@ export default function OSNotaEtiquetas({ etiquetas, companyId }: { etiquetas: E
         }
         return clicavel ? (
           <button key={e.chave} type="button" onClick={() => void abrir(e)} disabled={abrindo === e.chave}
-            data-testid="os-nf-etiqueta" data-cor={e.cor} title="Abrir o PDF da nota"
+            data-testid="os-nf-etiqueta" data-cor={e.cor} title={e.titulo ?? 'Abrir o PDF da nota'}
             style={{ ...estilo, cursor: 'pointer', opacity: abrindo === e.chave ? 0.6 : 1 }}>
             {abrindo === e.chave ? 'Abrindo…' : e.texto}
           </button>
         ) : (
-          <span key={e.chave} data-testid="os-nf-etiqueta" data-cor={e.cor} style={estilo}>{e.texto}</span>
+          <span key={e.chave} data-testid="os-nf-etiqueta" data-cor={e.cor} style={estilo} title={e.titulo ?? undefined}>{e.texto}</span>
         )
       })}
-      <AjudaCampo chave="os.lista.nota_fiscal" rota="/dashboard/os" />
+      <AjudaCampo chave={ajudaChave} rota="/dashboard/os" />
     </div>
   )
 }

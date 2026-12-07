@@ -4,13 +4,17 @@ import { exigirUsuario, exigirEmpresas } from '@/lib/auth/guardaApi'
 import { modeloPara, assertIAPermitida, IABloqueadaError, registrarFalhaIA } from '@/lib/aiModel'
 import { rodarAgente, avaliarTeto, analisarComTrava, type Mensagem, type ToolResult } from '@/lib/consultor/agente'
 import { fazerExecutarTool } from '@/lib/consultor/tools'
+import { statusPm } from '@/lib/pmStatus'
 
 // Consultor IA — AGENTE ANALISTA (CEO 25/11, RD-101). O modelo consulta o banco DAQUELA empresa (ferramenta
 // consultar_dados → parser T1 + fn_consultor_sql, empresa fixada) quantas vezes precisar, cruza e explica.
 // Dados minimizados vão ao modelo. Teto por empresa (US$1/dia) e global (US$2/dia · fn_ia_*_pode_gastar).
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-export const maxDuration = 90
+// 120 s de teto da função; a análise tem PRAZO_ANALISE_MS e uma trava de segurança antes do teto (ver abaixo).
+export const maxDuration = 120
+const PRAZO_ANALISE_MS = 85_000
+const TRAVA_SEGURANCA_MS = 105_000
 
 const FEATURE = 'consultor_ia'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -100,18 +104,67 @@ export async function POST(req: NextRequest) {
   // adaptador explícito: isola o executor do tipo exato do client do Supabase (só precisamos de rpc → { data, error }).
   const executarTool = fazerExecutarTool({ rpc: (fn, params) => sb.rpc(fn, params ?? {}) }, companyId, perguntaId)
 
+  // req 660e89e8 — quando a empresa for agência (P&M), o analista recebe o CONTEXTO da P&M (fn_pm_assistente_contexto:
+  // jobs, horas e margem desta empresa, na mesma régua de acesso da tela de margem). Sem custo novo de IA (RD-42): é só
+  // mais contexto no mesmo pedido — nenhuma chamada de IA a mais. Fora de agência o bloco não entra (prompt idêntico).
+  let contextoPm: string | undefined
+  try {
+    const { data: ctxRaw } = await sb.rpc('fn_pm_assistente_contexto', { p_company_id: companyId })
+    const ctx = ctxRaw as {
+      ok?: boolean
+      jobs?: { total?: number; abertos?: number; atrasados?: number; por_status?: Record<string, number> }
+      horas?: { estimadas?: number; realizadas?: number; timesheet?: number }
+      financeiro?: { visivel?: boolean; receita_prevista?: number; custo_apurado?: number; margem_valor?: number; margem_pct?: number | null }
+    } | null
+    if (ctx?.ok && (ctx.jobs?.total ?? 0) > 0) {
+      const j = ctx.jobs ?? {}
+      const h = ctx.horas ?? {}
+      // agrega por situação CANÔNICA (vocabulário único): status nativos distintos que colapsam no mesmo
+      // canônico (ex.: concluida+publicado → Concluído) somam numa linha só — sem rótulos repetidos.
+      const porCanonico = new Map<string, { rotulo: string; ordem: number; n: number }>()
+      for (const [bruto, n] of Object.entries(j.por_status ?? {})) {
+        const s = statusPm(bruto)
+        const cur = porCanonico.get(s.canonico)
+        porCanonico.set(s.canonico, { rotulo: s.rotulo, ordem: s.ordem, n: (cur?.n ?? 0) + Number(n ?? 0) })
+      }
+      const porSit = [...porCanonico.values()].sort((a, b) => a.ordem - b.ordem)
+        .map((x) => `${x.rotulo}: ${x.n}`).join(', ')
+      const linhas = [
+        'CONTEXTO DA AGÊNCIA (P&M) — os números abaixo vêm do banco DESTA empresa (fonte de verdade); use-os quando a',
+        'pergunta for sobre jobs, produção, prazos, horas ou margem da agência, com os MESMOS rótulos de situação:',
+        `- Jobs: ${j.total ?? 0} no total · ${j.abertos ?? 0} em aberto · ${j.atrasados ?? 0} atrasados.`,
+        porSit ? `- Por situação: ${porSit}.` : '',
+        `- Horas: ${h.estimadas ?? 0} estimadas · ${h.realizadas ?? 0} realizadas · ${h.timesheet ?? 0} no timesheet.`,
+      ]
+      if (ctx.financeiro?.visivel) {
+        const f = ctx.financeiro
+        linhas.push(`- Financeiro: receita prevista ${brl(Number(f.receita_prevista ?? 0))} · custo apurado ${brl(Number(f.custo_apurado ?? 0))} · margem ${brl(Number(f.margem_valor ?? 0))}${f.margem_pct != null ? ` (${f.margem_pct}%)` : ''}.`)
+      }
+      contextoPm = linhas.filter(Boolean).join('\n')
+    }
+  } catch { /* sem contexto da P&M: segue sem o bloco (prompt padrão) */ }
+
   const stream = new ReadableStream({
     async start(controller) {
       const enc = new TextEncoder()
-      const push = (o: unknown) => controller.enqueue(enc.encode(sse(o)))
+      let fechado = false
+      const push = (o: unknown) => { if (!fechado) controller.enqueue(enc.encode(sse(o))) }
+      const fechar = () => { if (!fechado) { fechado = true; controller.close() } }
+      const deadline = Date.now() + PRAZO_ANALISE_MS
+      // Trava de segurança: se por qualquer motivo a análise não fechou antes do teto da função, a tela recebe um fim
+      // explícito (tipo 'tempo') e roda o Raio-X — nunca fica em branco por a Vercel encerrar a função no meio.
+      const trava = setTimeout(() => {
+        push({ tipo: 'erro', codigo: 'tempo', mensagem: 'A análise passou do tempo. Trouxe abaixo o Raio-X dos seus dados; tente uma pergunta mais específica para o analista.' })
+        fechar()
+      }, TRAVA_SEGURANCA_MS)
       try {
         // trava de número embutida: roda o agente e, se citar valor fora das consultas, refaz UMA vez e avisa.
         const r = await analisarComTrava({
-          pergunta, historico,
+          pergunta, historico, deadline,
           onPasso: (texto) => push({ tipo: 'passo', texto }),
           rodar: (p) => rodarAgente({
-            apiKey, modelo, empresaNome, empresaCnpj, dicionario, executarTool,
-            pergunta: p.pergunta, historico: p.historico, maxRounds: p.maxRounds,
+            apiKey, modelo, empresaNome, empresaCnpj, dicionario, contextoExtra: contextoPm, executarTool,
+            pergunta: p.pergunta, historico: p.historico, maxRounds: p.maxRounds, prazoMs: p.prazoMs,
             onPasso: (texto) => push({ tipo: 'passo', texto }),
           }),
         })
@@ -145,9 +198,10 @@ export async function POST(req: NextRequest) {
         })
       } catch (e) {
         await registrarFalhaIA({ endpoint: 'consultor-ia', finalidade: 'consultor', modelo, status: null, erro: e instanceof Error ? e.message : String(e), companyId }).catch(() => {})
-        push({ tipo: 'erro', mensagem: 'Não consegui concluir a análise agora. Tente de novo ou use um atalho abaixo.' })
+        push({ tipo: 'erro', mensagem: 'Não consegui concluir a análise agora. Trouxe abaixo o Raio-X dos seus dados.' })
       } finally {
-        controller.close()
+        clearTimeout(trava)
+        fechar()
       }
     },
   })

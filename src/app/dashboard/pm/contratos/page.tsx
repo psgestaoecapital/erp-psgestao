@@ -8,28 +8,41 @@ import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { mensagemDeResultado, estiloBordaInput } from '@/components/ui/feedback/contratoSalvar'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 
-const ESPRESSO = '#3D2314'; const OFFWHITE = '#FAF7F2'; const DOURADO = '#C8941A'
-const BORDA = '#E7DED3'; const TEXTM = '#6b5444'; const GREEN = '#1F5A1F'; const RED = '#7A1F1F'; const AMBER = '#8A5A08'
+// RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
+// Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
+const ESPRESSO = 'var(--ps-estrutura)'; const OFFWHITE = 'var(--ps-fundo)'; const DOURADO = 'var(--ps-destaque)'
+const BORDA = 'var(--ps-borda)'; const TEXTM = 'var(--ps-texto-suave)'; const GREEN = 'var(--ps-verde)'; const RED = 'var(--ps-vermelho)'; const AMBER = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 // Datas em dd/mm/aaaa e "começa em …" quando o início é futuro (CEO 25/11, go-live P&M, item 5).
 const dmy = (iso: string | null | undefined) => { const s = String(iso ?? '').slice(0, 10); const [y, m, d] = s.split('-'); return y && m && d ? `${d}/${m}/${y}` : (s || '') }
 const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
-const inp: CSSProperties = { padding: '8px 10px', fontSize: 13, border: `1px solid ${BORDA}`, borderRadius: 8, background: '#fff', color: ESPRESSO, outline: 'none' }
+// Dias corridos desde uma data (America/Sao_Paulo), p/ "pedido parado há N dias" (req d4eab5b8). null se sem data/futuro.
+const diasDesde = (iso: string | null | undefined): number | null => {
+  const s = String(iso ?? '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null
+  const de = new Date(s + 'T00:00:00'); const hoje = new Date(hojeSP() + 'T00:00:00')
+  const d = Math.floor((hoje.getTime() - de.getTime()) / 86400000); return d >= 0 ? d : null
+}
+const inp: CSSProperties = { padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', border: `1px solid ${BORDA}`, borderRadius: 8, background: 'var(--ps-superficie)', color: ESPRESSO, outline: 'none' }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const PERIODICIDADES = ['mensal', 'trimestral', 'projeto']
 
+// Fundos dos selos de situação do fee (RD-106): tinta do token do semáforo sobre a superfície — sem cor cravada.
 const STATUS: Record<string, { l: string; cor: string }> = {
-  rascunho: { l: 'Rascunho', cor: '#F0E9DE' }, ativo: { l: 'Ativo', cor: '#DCEFD7' },
-  suspenso: { l: 'Suspenso', cor: '#FFF3D6' }, encerrado: { l: 'Encerrado', cor: '#F4D6D6' },
+  rascunho: { l: 'Rascunho', cor: 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))' }, ativo: { l: 'Ativo', cor: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
+  suspenso: { l: 'Suspenso', cor: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' }, encerrado: { l: 'Encerrado', cor: 'color-mix(in srgb, var(--ps-vermelho) 13%, var(--ps-superficie))' },
 }
 const stCfg = (v: string) => STATUS[v] ?? { l: v, cor: OFFWHITE }
-const SIT: Record<string, { ico: string; cor: string; l: (s: number | null) => string }> = {
-  em_dia: { ico: '🟢', cor: GREEN, l: () => 'em dia' },
-  a_menos: { ico: '🟡', cor: AMBER, l: (s) => `faltam ${s}` },
-  a_mais: { ico: '🔴', cor: RED, l: (s) => `${Math.abs(s ?? 0)} além do contrato` },
-  sem_limite: { ico: '⬜', cor: TEXTM, l: () => 'sem limite contratado' },
+// RD-106: ícone do kit (lucide) no lugar de emoji; a cor sai do token do semáforo.
+const SIT: Record<string, { Ico: LucideIcon; cor: string; l: (s: number | null) => string }> = {
+  em_dia: { Ico: CheckCircle2, cor: GREEN, l: () => 'em dia' },
+  a_menos: { Ico: MinusCircle, cor: AMBER, l: (s) => `faltam ${s}` },
+  a_mais: { Ico: AlertTriangle, cor: RED, l: (s) => `${Math.abs(s ?? 0)} além do contrato` },
+  sem_limite: { Ico: Square, cor: TEXTM, l: () => 'sem limite contratado' },
 }
 
 type Contrato = {
@@ -45,7 +58,7 @@ const FALTA_LABEL: Record<string, string> = {
 }
 const traduzFalta = (f: string) => FALTA_LABEL[f] ?? f
 type Servico = { id: string; nome: string; unidade: string | null; periodicidade: string | null }
-type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; valor_atual: number | null; status: string | null }
+type GeContrato = { id: string; numero: string | null; cliente_nome: string | null; cliente_id: string | null; valor_atual: number | null; status: string | null; created_at: string | null }
 type RealItem = {
   item_id: string; servico_id: string | null; tipo_servico: string; servico_nome: string
   quantidade_contratada: number | null; unidade: string | null; periodicidade: string | null; sem_limite: boolean
@@ -53,6 +66,14 @@ type RealItem = {
 }
 type RealState = { loading: boolean; itens: RealItem[]; jobs_sem_servico: { tipo: string; qtd: number }[]; ref: string; erro?: string }
 type Esteira = { briefings: number; planId: string | null; jobsMes: number }
+// Lembrete de faturar (tela 113 · req 79d9b0b6): por fee recorrente ativo, se a competência atual ainda NÃO tem
+// cobrança válida (não estornada), lido de fn_pm_fee_lembrete_faturar (uma chamada). Só leitura; não lança cobrança.
+type LembreteFaturarFee = { precisa_faturar: boolean; fee_mensal: number | null; ult_comp_faturada: string | null; competencia_atual: string | null }
+// Queima do retainer (tela 113): contratado × criados do escopo no mês, lido de fn_pm_fee_queima (uma chamada).
+type QueimaFee = { contratado: number; criados: number; pct: number | null; n_estouro: number; situacao: string; n_itens_limite: number }
+// Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
+// fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
+type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -65,6 +86,9 @@ export default function ContratosPage() {
   const [editEscopo, setEditEscopo] = useState<Contrato | null>(null)
   const [vincular, setVincular] = useState<Contrato | null>(null)
   const [esteira, setEsteira] = useState<Record<string, Esteira>>({})
+  const [lembrete, setLembrete] = useState<Record<string, LembreteFaturarFee>>({})
+  const [queima, setQueima] = useState<Record<string, QueimaFee>>({})
+  const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
 
@@ -74,7 +98,7 @@ export default function ContratosPage() {
     const [c, sv, ge] = await Promise.all([
       supabase.rpc('fn_agency_contrato_listar', { p_company_id: empresa }),
       supabase.from('agency_servico').select('id, nome, unidade, periodicidade').eq('company_id', empresa).eq('ativo', true).order('ordem'),
-      supabase.from('erp_contratos').select('id, numero, cliente_nome, valor_atual, status').eq('company_id', empresa).order('data_inicio', { ascending: false }),
+      supabase.from('erp_contratos').select('id, numero, cliente_nome, cliente_id, valor_atual, status, created_at').eq('company_id', empresa).order('data_inicio', { ascending: false }),
     ])
     const lista = (c.data ?? []) as Contrato[]
     setContratos(lista)
@@ -82,6 +106,29 @@ export default function ContratosPage() {
     setGeContratos((ge.data ?? []) as GeContrato[])
     setExpand({}); setLoading(false)
     void carregarEsteira(lista.map((x) => x.contrato_id))
+    void carregarLembrete()
+    void carregarQueima()
+    void carregarRollover()
+  }
+
+  // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
+  // banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarQueima() {
+    if (!empresa) { setQueima({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_queima', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (QueimaFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setQueima({}); return }
+    setQueima(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
+  }
+
+  // Rollover do mês por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela).
+  async function carregarRollover() {
+    if (!empresa) { setRollover({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_rollover', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (RolloverFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setRollover({}); return }
+    setRollover(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   // Esteira do fee (CEO 28/10, V30 §00-F): Briefing → Planejamento do mês → Jobs.
@@ -98,6 +145,16 @@ export default function ContratosPage() {
     for (const r of (pl.data ?? []) as { id: string; fee_id: string }[]) if (e[r.fee_id]) e[r.fee_id].planId = r.id
     for (const r of (jb.data ?? []) as { contrato_id: string }[]) if (e[r.contrato_id]) e[r.contrato_id].jobsMes++
     setEsteira(e)
+  }
+
+  // Lembrete de faturar por fee (tela 113 · retainer · req 79d9b0b6): uma chamada só (padrão BI). Se a RPC ainda
+  // não estiver no banco, o selo simplesmente não aparece (sem quebrar a tela). Só leitura — não lança cobrança.
+  async function carregarLembrete() {
+    if (!empresa) { setLembrete({}); return }
+    const { data, error } = await supabase.rpc('fn_pm_fee_lembrete_faturar', { p_company_id: empresa })
+    const r = data as { ok?: boolean; fees?: (LembreteFaturarFee & { fee_id: string })[] } | null
+    if (error || !r?.ok || !r.fees) { setLembrete({}); return }
+    setLembrete(Object.fromEntries(r.fees.map((f) => [f.fee_id, f])))
   }
 
   async function planejarMes(c: Contrato) {
@@ -183,6 +240,12 @@ export default function ContratosPage() {
     for (const g of geContratos) m.set(g.id, g.status)
     return m
   }, [geContratos])
+  // Quando o pedido virou solicitação ao financeiro (created_at do contrato na GE), p/ "parado há N dias".
+  const erpCriadoById = useMemo(() => {
+    const m = new Map<string, string | null>()
+    for (const g of geContratos) m.set(g.id, g.created_at)
+    return m
+  }, [geContratos])
 
   const kpis = useMemo(() => ({
     ativos: contratos.filter((c) => c.status === 'ativo').length,
@@ -190,39 +253,101 @@ export default function ContratosPage() {
     semGe: contratos.filter((c) => !c.tem_contrato_ge).length,
   }), [contratos])
 
+  // Alerta de estouro do retainer (tela 113 · retainer): fees que já passaram do contratado no mês, lidos da
+  // mesma fn_pm_fee_queima (situacao === 'estouro'). Só leitura/destaque — avisa, não bloqueia. Reusa o estado
+  // `queima` (chave = contrato_id = fee_id); a soma de n_estouro é quantos itens, no total, estão além do contrato.
+  const estouro = useMemo(() => {
+    const fees = contratos.filter((c) => (queima[c.contrato_id]?.situacao) === 'estouro')
+    const itens = fees.reduce((s, c) => s + Number(queima[c.contrato_id]?.n_estouro ?? 0), 0)
+    return { fees, itens }
+  }, [contratos, queima])
+
+  // Divergência #3 (auditoria CEO 04/12): contrato ATIVO na Gestão Empresarial que ainda não virou fee aqui sumia
+  // da tela (a lista mostra só fees/agency_contratos). Contrato ativo e faturando não pode sumir — aparece num aviso
+  // read-only com a ação de vincular. Reusa geContratos (erp_contratos) já carregado, sem RPC nova.
+  const orfaosGe = useMemo(() => {
+    const comFee = new Set(contratos.map((c) => c.erp_contrato_id).filter(Boolean))
+    return geContratos.filter((g) => g.status === 'ativo' && !comFee.has(g.id))
+  }, [geContratos, contratos])
+
   if (!empresa) return <div style={{ padding: 32, color: TEXTM, background: OFFWHITE, minHeight: '100vh' }}>Selecione uma empresa no topo.</div>
 
   return (
-    <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1050, margin: '0 auto' }}>
-        <header style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>💰 P&amp;M · Fees</div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Fees</h1>
-          <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue <b>Briefing → Planejamento do mês → Jobs</b>, e aqui você vê o contratado × realizado por serviço.</p>
-          {/* #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE) */}
-          <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 10 }}>
-            <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12, fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
-              🧾 Solicitar / elaborar contrato de fee →
-            </a>
-            <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
-          </span>
-        </header>
+    <PaginaPremium
+      titulo="Fees"
+      subtitulo="Cada contrato ativo na Gestão Empresarial vira um fee: o resumo do que foi contratado. A produção de cada fee segue Briefing → Planejamento do mês → Jobs, e aqui você vê o contratado × realizado por serviço."
+      acaoPrincipal={
+        // #59 PDOIS parte 2: atalho para solicitar/elaborar contratos de fee (fluxo na GE)
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+            Solicitar / elaborar contrato de fee →
+          </a>
+          <AjudaCampo chave="pm.contratos.acao_solicitar_contrato" />
+        </span>
+      }
+    >
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Contratos ativos', valor: String(kpis.ativos), ajudaChave: 'pm.contratos.kpi_ativos' },
+            { rotulo: 'MRR (fee da GE)', valor: brl(kpis.mrr), ajudaChave: 'pm.contratos.kpi_mrr' },
+            ...(kpis.semGe > 0 ? [{ rotulo: 'Sem contrato na GE', valor: String(kpis.semGe), ajudaChave: 'pm.contratos.kpi_sem_ge' }] : []),
+          ]}
+        />
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Contratos ativos" v={String(kpis.ativos)} chave="pm.contratos.kpi_ativos" />
-          <Kpi l="MRR (fee da GE)" v={brl(kpis.mrr)} cor={DOURADO} chave="pm.contratos.kpi_mrr" />
-          {kpis.semGe > 0 && <Kpi l="Sem contrato na GE" v={String(kpis.semGe)} cor={RED} chave="pm.contratos.kpi_sem_ge" />}
-        </div>
+        {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
+            passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
+            vermelho sobre a superfície (RD-106, sem hex). Avisa, não bloqueia. Reusa a ajuda da Queima do mês. */}
+        {!loading && estouro.fees.length > 0 && (
+          <div data-testid="fees-estouro-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', border: `1px solid ${RED}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={RED} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {estouro.fees.length === 1 ? '1 fee estourou o contratado neste mês' : `${estouro.fees.length} fees estouraram o contratado neste mês`}
+                {estouro.itens > 0 ? ` · ${estouro.itens} ${estouro.itens === 1 ? 'item' : 'itens'} além do contrato` : ''}
+                <AjudaCampo chave="pm.contratos.fee_queima" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {estouro.fees.map((c) => c.cliente_nome).join(' · ')}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Divergência #3 (CEO 04/12): contrato ATIVO na GE sem fee vinculado aqui — não pode sumir. Aviso read-only
+            com a ação de vincular (abre a aba de fee na Gestão Empresarial). Cor do token âmbar sobre a superfície
+            (RD-106, sem hex). Avisa, não bloqueia. */}
+        {!loading && orfaosGe.length > 0 && (
+          <div data-testid="ge-sem-fee-alerta" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '10px 14px', background: 'color-mix(in srgb, var(--ps-amarelo) 12%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 12 }}>
+            <AlertTriangle size={18} strokeWidth={1.9} color={AMBER} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                {orfaosGe.length === 1 ? '1 contrato ativo na Gestão Empresarial ainda sem fee aqui' : `${orfaosGe.length} contratos ativos na Gestão Empresarial ainda sem fee aqui`}
+                <AjudaCampo chave="pm.contratos.ge_sem_fee" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {orfaosGe.map((g) => (
+                  <div key={g.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 700, color: ESPRESSO }}>{g.numero ?? 'contrato'}</span>
+                    <span>{g.cliente_nome ?? '—'}{g.valor_atual != null ? ` · ${brl(Number(g.valor_atual))}/mês` : ''}</span>
+                    {!g.cliente_id && <span style={{ fontWeight: 700, color: AMBER }}>sem cliente vinculado</span>}
+                    <a href="/dashboard/contratos?tab=fee" style={{ fontWeight: 700, color: DOURADO, textDecoration: 'none' }}>Vincular →</a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : contratos.length === 0 ? (
-            <div style={{ padding: '32px 24px', textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }} data-testid="contratos-vazio">
-              <div style={{ fontSize: 15, fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Nenhum contrato de agência ainda</div>
-              <p style={{ fontSize: 13, maxWidth: 520, margin: '0 auto 14px', lineHeight: 1.5 }}>
+            <div style={{ padding: '32px 24px', textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }} data-testid="contratos-vazio">
+              <div style={{ fontSize: 'var(--ps-fs-md, 16px)', fontWeight: 700, color: ESPRESSO, marginBottom: 6 }}>Nenhum contrato de agência ainda</div>
+              <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', maxWidth: 520, margin: '0 auto 14px', lineHeight: 1.5 }}>
                 O contrato de fee nasce na <b>Gestão Empresarial</b>. Depois de criado, ele aparece aqui para você amarrar o <b>escopo à produção</b> — é a raiz da cadeia <b>contrato → job → fee</b>, que alimenta o MRR e a margem por job.
               </p>
-              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: '#fff', fontSize: 12.5, fontWeight: 700, textDecoration: 'none', padding: '9px 16px', borderRadius: 8 }}>
-                🧾 Criar o primeiro contrato de fee →
+              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '9px 16px', borderRadius: 8 }}>
+                Criar o primeiro contrato de fee →
               </a>
             </div>
           )
@@ -232,12 +357,13 @@ export default function ContratosPage() {
                 const exp = expand[c.contrato_id]
                 const feeMostrar = c.tem_contrato_ge ? c.ge_valor_mensal : c.fee_mensal
                 const erpSt = c.erp_contrato_id ? (erpStatusById.get(c.erp_contrato_id) ?? null) : null
+                const diasParado = c.erp_contrato_id && erpSt === 'solicitado' ? diasDesde(erpCriadoById.get(c.erp_contrato_id)) : null
                 return (
-                  <div key={c.contrato_id} style={{ background: '#fff', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
+                  <div key={c.contrato_id} style={{ background: 'var(--ps-superficie)', border: `1px solid ${c.itens_a_mais > 0 ? RED : BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
                     <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 180 }}>
                         <div style={{ fontWeight: 700 }}>{c.cliente_nome} <span style={{ color: TEXTM, fontWeight: 400 }}>· {c.tipo === 'recorrente' ? 'recorrente' : 'projeto'}</span></div>
-                        <div style={{ fontSize: 12, color: TEXTM, marginTop: 2 }}>
+                        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
                           {c.tipo === 'recorrente' ? `${brl(Number(feeMostrar ?? 0))}/mês` : brl(Number(c.ge_valor_mensal ?? c.fee_mensal ?? 0))}
                           {c.data_inicio ? ` · ${c.data_inicio.slice(0, 10) > hojeSP() ? 'começa em' : 'desde'} ${dmy(c.data_inicio)}` : ''}
                         </div>
@@ -246,17 +372,17 @@ export default function ContratosPage() {
                         {!c.erp_contrato_id && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
                             {c.faltando && c.faltando.length > 0 ? (
-                              <span data-testid="contrato-faltando" style={{ fontSize: 11, color: RED, background: '#F9E4E4', border: `1px solid ${RED}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                                ⚠️ falta p/ enviar ao financeiro: {c.faltando.map(traduzFalta).join(' · ')}
+                              <span data-testid="contrato-faltando" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED, background: 'color-mix(in srgb, var(--ps-vermelho) 18%, var(--ps-superficie))', border: `1px solid ${RED}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
+                                <AlertTriangle size={12} strokeWidth={1.75} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> falta p/ enviar ao financeiro: {c.faltando.map(traduzFalta).join(' · ')}
                               </span>
                             ) : (
                               <button data-testid="contrato-enviar-financeiro" disabled={enviando === c.contrato_id} onClick={() => void enviarFinanceiro(c)}
-                                style={{ fontSize: 11, color: '#fff', background: enviando === c.contrato_id ? '#caa94f' : DOURADO, border: 'none', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontWeight: 700 }}>
-                                {enviando === c.contrato_id ? 'Enviando…' : '📤 Enviar ao financeiro'}
+                                style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-superficie)', background: enviando === c.contrato_id ? 'color-mix(in srgb, var(--ps-destaque) 65%, var(--ps-superficie))' : DOURADO, border: 'none', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontWeight: 700 }}>
+                                {enviando === c.contrato_id ? 'Enviando…' : 'Enviar ao financeiro'}
                               </button>
                             )}
                             <AjudaCampo chave="pm.contratos.acao_enviar_financeiro" />
-                            <button onClick={() => setVincular(c)} style={{ fontSize: 11, color: TEXTM, background: 'none', border: 'none', textDecoration: 'underline', cursor: 'pointer' }}>
+                            <button onClick={() => setVincular(c)} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, background: 'none', border: 'none', textDecoration: 'underline', cursor: 'pointer' }}>
                               ou vincular a um contrato já criado
                             </button>
                             <AjudaCampo chave="pm.contratos.acao_vincular_ge" />
@@ -264,16 +390,16 @@ export default function ContratosPage() {
                         )}
                         {c.erp_contrato_id && erpSt === 'solicitado' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-aguardando-financeiro">
-                            <span style={{ fontSize: 11, color: '#8a6d1a', background: '#FFF3D6', border: `1px solid ${AMBER}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              ⏳ enviado ao financeiro — aguardando ativar a cobrança
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-texto))', background: 'color-mix(in srgb, var(--ps-amarelo) 22%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
+                              Enviado ao financeiro — aguardando ativar a cobrança{diasParado != null ? ` · parado há ${diasParado} ${diasParado === 1 ? 'dia' : 'dias'}` : ''}
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
                         )}
                         {c.erp_contrato_id && erpSt === 'ativo' && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', marginTop: 4 }} data-testid="contrato-financeiro-ativo">
-                            <span style={{ fontSize: 11, color: GREEN, background: '#DCEFD7', border: `1px solid ${GREEN}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
-                              ✅ ativo no financeiro — gera faturamento
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: GREEN, background: 'color-mix(in srgb, var(--ps-verde) 22%, var(--ps-superficie))', border: `1px solid ${GREEN}`, borderRadius: 8, padding: '3px 8px', fontWeight: 600 }}>
+                              Ativo no financeiro — gera faturamento
                             </span>
                             <AjudaCampo chave="pm.contratos.status_financeiro" />
                           </span>
@@ -281,13 +407,13 @@ export default function ContratosPage() {
                       </div>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         <button onClick={() => toggle(c.contrato_id)}
-                          style={{ fontSize: 11, fontWeight: 700, color: c.escopo_status === 'sem_escopo' ? TEXTM : (c.itens_a_mais > 0 ? RED : GREEN), background: c.escopo_status === 'sem_escopo' ? '#F0E9DE' : (c.itens_a_mais > 0 ? '#F9E4E4' : '#DCEFD7'), border: `1px solid ${c.escopo_status === 'sem_escopo' ? BORDA : (c.itens_a_mais > 0 ? RED : GREEN)}`, borderRadius: 999, padding: '3px 10px', cursor: 'pointer' }}>
+                          style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: c.escopo_status === 'sem_escopo' ? TEXTM : (c.itens_a_mais > 0 ? RED : GREEN), background: c.escopo_status === 'sem_escopo' ? 'color-mix(in srgb, var(--ps-texto) 8%, var(--ps-superficie))' : (c.itens_a_mais > 0 ? 'color-mix(in srgb, var(--ps-vermelho) 18%, var(--ps-superficie))' : 'color-mix(in srgb, var(--ps-verde) 22%, var(--ps-superficie))'), border: `1px solid ${c.escopo_status === 'sem_escopo' ? BORDA : (c.itens_a_mais > 0 ? RED : GREEN)}`, borderRadius: 999, padding: '3px 10px', cursor: 'pointer' }}>
                           {exp ? '▾ ' : '▸ '}{c.escopo_status === 'sem_escopo' ? 'escopo não cadastrado' : c.itens_a_mais > 0 ? `${c.itens_a_mais} item(ns) a mais neste mês` : `escopo · ${c.itens_total} ${c.itens_total === 1 ? 'item' : 'itens'}`}
                         </button>
                         <AjudaCampo chave="pm.contratos.acao_ver_escopo" />
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}><button onClick={() => setEditEscopo(c)} style={btnSec}>Editar escopo</button><AjudaCampo chave="pm.contratos.acao_editar_escopo" /></span>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: ESPRESSO, background: stCfg(c.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(c.status).l}</span>
+                      <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, background: stCfg(c.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(c.status).l}</span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         {c.status === 'ativo' ? <button onClick={() => mudarStatus(c, 'suspenso')} style={btnSec}>Suspender</button>
                           : c.status === 'suspenso' ? <button onClick={() => mudarStatus(c, 'ativo')} style={btnOk}>Reativar</button>
@@ -298,9 +424,14 @@ export default function ContratosPage() {
 
                     {c.status === 'ativo' && (() => {
                       const es = esteira[c.contrato_id] ?? { briefings: 0, planId: null, jobsMes: 0 }
-                      const passo: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '6px 10px', borderRadius: 10, border: `1px solid ${BORDA}`, background: OFFWHITE }
-                      const feito = (v: boolean) => <span style={{ fontWeight: 700, color: v ? GREEN : TEXTM }}>{v ? '✓' : '○'}</span>
+                      const passo: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 10px', borderRadius: 10, border: `1px solid ${BORDA}`, background: OFFWHITE }
+                      const feito = (v: boolean) => v
+                        ? <CheckCircle2 size={14} style={{ color: GREEN, flexShrink: 0 }} aria-label="feito" />
+                        : <Circle size={14} style={{ color: TEXTM, flexShrink: 0 }} aria-label="pendente" />
+                      const q = queima[c.contrato_id]
+                      const rv = rollover[c.contrato_id]
                       return (
+                        <>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }} data-testid="fee-esteira">
                           <div style={passo}>
                             {feito(es.briefings > 0)} <b>1 · Briefing</b><AjudaCampo chave="pm.fee.briefing" />
@@ -311,51 +442,93 @@ export default function ContratosPage() {
                             {feito(!!es.planId)} <b>2 · Planejamento de {rotuloMes(ymNow())}</b><AjudaCampo chave="pm.fee.planejamento" />
                             {es.planId
                               ? <a href={`/dashboard/pm/planejamento?p=${es.planId}`} style={{ color: DOURADO, fontWeight: 700, textDecoration: 'none', marginLeft: 4 }} data-testid="fee-abrir-planejamento">abrir →</a>
-                              : <button disabled={planejando === c.contrato_id} onClick={() => void planejarMes(c)} style={{ ...btnOk, marginLeft: 4, padding: '3px 10px', fontSize: 11.5 }} data-testid="fee-planejar">{planejando === c.contrato_id ? 'Planejando…' : 'Planejar o mês'}</button>}
+                              : <button disabled={planejando === c.contrato_id} onClick={() => void planejarMes(c)} style={{ ...btnOk, marginLeft: 4, padding: '3px 10px', fontSize: 'var(--ps-fs-xs, 12px)' }} data-testid="fee-planejar">{planejando === c.contrato_id ? 'Planejando…' : 'Planejar o mês'}</button>}
                           </div>
                           <span style={{ color: TEXTM }}>→</span>
                           <div style={passo}>
                             {feito(es.jobsMes > 0)} <b>3 · Jobs do mês</b><AjudaCampo chave="pm.fee.jobs" />
-                            <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 12, marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
+                            <button onClick={() => toggle(c.contrato_id)} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 4 }} data-testid="fee-jobs-mes">{es.jobsMes} {es.jobsMes === 1 ? 'job' : 'jobs'} · ver contratado × realizado</button>
                           </div>
                         </div>
+                        {(() => {
+                          // Lembrete de faturar (tela 113 · req 79d9b0b6): avisa quando o fee recorrente ativo ainda NÃO
+                          // tem a cobrança da competência atual (ou a última foi estornada). Só leitura — não lança nada;
+                          // o lançamento segue pela via da GE. Cor pelo semáforo (token âmbar), sem hex. Só aparece quando falta.
+                          const lf = lembrete[c.contrato_id]
+                          if (!lf || !lf.precisa_faturar) return null
+                          const compAtual = lf.competencia_atual ? rotuloMes(lf.competencia_atual.slice(0, 7)) : ''
+                          const ult = lf.ult_comp_faturada ? rotuloMes(lf.ult_comp_faturada.slice(0, 7)) : null
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-lembrete-faturar">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Falta faturar<AjudaCampo chave="pm.fees.lembrete_faturar" /></span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: AMBER, background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', border: `1px solid ${AMBER}`, borderRadius: 999, padding: '3px 10px' }}><AlertTriangle size={13} aria-hidden style={{ flexShrink: 0 }} />{compAtual ? `cobrança de ${compAtual} não lançada` : 'cobrança do mês não lançada'}</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{ult ? `última faturada: ${ult}` : 'nunca faturado'}{lf.fee_mensal ? ` · ${brl(lf.fee_mensal)}/mês` : ''}</span>
+                            </div>
+                          )
+                        })()}
+                        {q && q.n_itens_limite > 0 && (() => {
+                          // Selo read-only da QUEIMA do retainer no mês (tela 113). Cor pelo semáforo (token), sem hex.
+                          const pct = q.pct ?? 0
+                          const cor = q.situacao === 'estouro' ? RED : q.situacao === 'completo' ? GREEN : DOURADO
+                          const larg = Math.min(100, Math.max(0, pct))
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-queima">
+                              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Queima do mês<AjudaCampo chave="pm.contratos.fee_queima" /></span>
+                              <span style={{ position: 'relative', width: 120, height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-texto-suave) 16%, var(--ps-superficie))', overflow: 'hidden', flexShrink: 0 }} aria-hidden>
+                                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${larg}%`, background: cor, borderRadius: 999 }} />
+                              </span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: cor, fontVariantNumeric: 'tabular-nums' }}>{pct}%</span>
+                              <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{q.criados} de {q.contratado} criados{q.n_estouro > 0 ? ` · ${q.n_estouro} ${q.n_estouro === 1 ? 'item' : 'itens'} além do contrato` : ''}</span>
+                            </div>
+                          )
+                        })()}
+                        {rv && rv.tem_rollover && rv.saldo_rollover > 0 && (
+                          // Selo read-only do SALDO QUE ROLOU do período anterior (tela 113 · req 79d9b0b6). Cor pelo
+                          // token de destaque (RD-106, sem hex). Só leitura — informa o saldo não usado que soma ao mês.
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }} data-testid="fee-rollover">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3 }}>Saldo que rolou<AjudaCampo chave="pm.fees.rollover_saldo" /></span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, background: 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 999, padding: '3px 10px', fontVariantNumeric: 'tabular-nums' }}>+{rv.saldo_rollover} {rv.saldo_rollover === 1 ? 'item' : 'itens'}</span>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>do período anterior: {rv.usado_ant} de {rv.contratado_ant} usados</span>
+                          </div>
+                        )}
+                        </>
                       )
                     })()}
 
                     {exp && (
                       <div style={{ marginTop: 10, borderTop: `1px solid ${BORDA}`, paddingTop: 10 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                          <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>Contratado × realizado</div>
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.4, color: TEXTM, fontWeight: 700 }}>Contratado × realizado</div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow}>◀</button>
-                            <span style={{ fontSize: 12, fontWeight: 700, minWidth: 74, textAlign: 'center' }}>{rotuloMes(exp.ref)}</span>
-                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow}>▶</button>
+                            <button onClick={() => mudarMes(c.contrato_id, -1)} style={arrow} aria-label="Mês anterior"><ChevronLeft size={14} /></button>
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, minWidth: 74, textAlign: 'center' }}>{rotuloMes(exp.ref)}</span>
+                            <button onClick={() => mudarMes(c.contrato_id, 1)} style={arrow} aria-label="Próximo mês"><ChevronRight size={14} /></button>
                             <AjudaCampo chave="pm.contratos.acao_navegar_mes" alinhar="fim" />
                           </div>
                         </div>
-                        {exp.loading ? <div style={{ fontSize: 12, color: TEXTM }}>Carregando…</div>
-                          : exp.erro ? <div style={{ fontSize: 12, color: RED }}>Erro: {exp.erro}</div>
-                          : exp.itens.length === 0 ? <div style={{ fontSize: 12, color: TEXTM }}>Escopo não cadastrado. Clique em <b>Editar escopo</b> para cadastrar os itens do contrato.</div>
+                        {exp.loading ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Carregando…</div>
+                          : exp.erro ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED }}>Erro: {exp.erro}</div>
+                          : exp.itens.length === 0 ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Escopo não cadastrado. Clique em <b>Editar escopo</b> para cadastrar os itens do contrato.</div>
                           : (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 70px 70px 130px', gap: 8, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.3, color: TEXTM, fontWeight: 700, padding: '2px 0' }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 70px 70px 130px', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 0.3, color: TEXTM, fontWeight: 700, padding: '2px 0' }}>
                                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>serviço<AjudaCampo chave="pm.contratos.col_servico" /></span><span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>contratado<AjudaCampo chave="pm.contratos.col_contratado" alinhar="fim" /></span><span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>criados<AjudaCampo chave="pm.contratos.col_criados" alinhar="fim" /></span><span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>entregues<AjudaCampo chave="pm.contratos.col_entregues" alinhar="fim" /></span><span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>situação<AjudaCampo chave="pm.contratos.col_situacao" alinhar="fim" /></span>
                               </div>
                               {exp.itens.map((it) => {
                                 const s = SIT[it.situacao] ?? SIT.sem_limite
                                 return (
-                                  <div key={it.item_id} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 70px 70px 130px', gap: 8, fontSize: 12.5, alignItems: 'center', borderTop: `1px solid ${OFFWHITE}`, padding: '5px 0' }}>
-                                    <span>{s.ico} {it.servico_nome}{it.servico_id ? '' : ' ⚠️'}<span style={{ color: TEXTM, fontSize: 10.5 }}>{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
+                                  <div key={it.item_id} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 70px 70px 130px', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', alignItems: 'center', borderTop: `1px solid ${OFFWHITE}`, padding: '5px 0' }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><s.Ico size={13} style={{ color: s.cor, flexShrink: 0 }} /> {it.servico_nome}{it.servico_id ? '' : <AlertTriangle size={12} style={{ color: AMBER, flexShrink: 0 }} aria-label="sem serviço vinculado" />}<span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}>{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: TEXTM }}>{it.sem_limite ? '—' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}</span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{it.criados}</span>
                                     <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: TEXTM }}>{it.entregues}</span>
-                                    <span style={{ textAlign: 'right', color: s.cor, fontWeight: 700, fontSize: 11.5 }}>{s.l(it.saldo)}</span>
+                                    <span style={{ textAlign: 'right', color: s.cor, fontWeight: 700, fontSize: 'var(--ps-fs-xs, 12px)' }}>{s.l(it.saldo)}</span>
                                   </div>
                                 )
                               })}
                               {exp.jobs_sem_servico.length > 0 && (
-                                <div style={{ fontSize: 11, color: AMBER, marginTop: 6, background: '#FFF6E5', border: `1px solid ${AMBER}44`, borderRadius: 8, padding: '6px 8px' }}>
-                                  ⚠️ jobs sem serviço vinculado (não contam no escopo): {exp.jobs_sem_servico.map((n) => `${n.qtd} ${n.tipo}`).join(' · ')}. Vincule o serviço no job para entrar no controle.
+                                <div style={{ fontSize: 'var(--ps-fs-xs)', color: AMBER, marginTop: 6, background: 'color-mix(in srgb, var(--ps-amarelo) 14%, transparent)', border: '1px solid color-mix(in srgb, var(--ps-amarelo) 40%, transparent)', borderRadius: 8, padding: '6px 8px', display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                  <AlertTriangle size={13} strokeWidth={1.75} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} /><span>jobs sem serviço vinculado (não contam no escopo): {exp.jobs_sem_servico.map((n) => `${n.qtd} ${n.tipo}`).join(' · ')}. Vincule o serviço no job para entrar no controle.</span>
                                 </div>
                               )}
                             </div>
@@ -367,13 +540,12 @@ export default function ContratosPage() {
               })}
             </div>
           )}
-        <p style={{ fontSize: 11, color: TEXTM, marginTop: 14, fontStyle: 'italic' }}>Conta o job CRIADO (compromisso contra o contrato); "Entregues" = publicado. Passar do contrato avisa, não bloqueia.</p>
-      </div>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 14, fontStyle: 'italic' }}>Conta o job CRIADO (compromisso contra o contrato); "Entregues" = publicado. Passar do contrato avisa, não bloqueia.</p>
 
       {editEscopo && <EscopoModal contrato={editEscopo} servicos={servicos} onClose={() => setEditEscopo(null)} onChanged={() => { void carregar() }} onToast={setToast} />}
       {vincular && <VincularModal contrato={vincular} geContratos={geContratos} onClose={() => setVincular(null)} onDone={() => { setVincular(null); setToast('Contrato vinculado à GE.'); void carregar() }} onToast={setToast} />}
       {toast && <div style={toastStyle}>{toast}</div>}
-    </div>
+    </PaginaPremium>
   )
 }
 
@@ -413,7 +585,9 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
     const { data, error } = await supabase.rpc('fn_agency_contrato_item_salvar', { p_contrato_id: contrato.contrato_id, p_item, p_user: user?.id ?? null })
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; campo?: string } | null
-    if (error || !r?.ok) { if (error && !r) { onToast('Não foi possível salvar agora.'); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
+    // CEO 01/12: erro do banco diz POR QUE não salvou (campo obrigatório, limite, permissão) via erroAmigavel,
+    // nunca o genérico "Não foi possível salvar agora". Mostra inline (setErro), onde o usuário lê o motivo.
+    if (error || !r?.ok) { if (error && !r) { setErro(erroAmigavel(error, 'Não foi possível salvar o item agora. Tente de novo.')); return } setErro(mensagemDeResultado(r)); setCampo(r?.campo ?? null); return }
     const eraEdicao = editId != null
     setEditId(null); setValorUnit('')
     setNovo({ servico_id: '', tipo_servico: '', quantidade_contratada: '', unidade: '', periodicidade: 'mensal' }); onToast(eraEdicao ? 'Item ALTERADO.' : 'Item adicionado.'); void load(); onChanged()
@@ -461,17 +635,17 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
 
   return (
     <Modal titulo={`Escopo — ${contrato.cliente_nome}`} onClose={onClose}>
-      <div style={{ fontSize: 12, color: TEXTM, marginBottom: 8 }}>Cada item casa com um serviço do catálogo (de-para). Sem quantidade = <b>sem limite contratado</b> (não gera alerta).</div>
-      {loading ? <div style={{ fontSize: 12, color: TEXTM }}>Carregando…</div> : (
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 8 }}>Cada item casa com um serviço do catálogo (de-para). Sem quantidade = <b>sem limite contratado</b> (não gera alerta).</div>
+      {loading ? <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Carregando…</div> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
-          {itens.length === 0 && <div style={{ fontSize: 12, color: TEXTM, fontStyle: 'italic' }}>Nenhum item ainda.</div>}
+          {itens.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, fontStyle: 'italic' }}>Nenhum item ainda.</div>}
           {itens.map((it) => (
-            <div key={it.item_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, borderTop: `1px solid ${OFFWHITE}`, padding: '5px 6px', borderRadius: 6, background: editId === it.item_id ? '#FBF4E4' : 'transparent' }}>
-              <span style={{ flex: 1 }}>{it.servico_id ? '🔗' : '⚠️'} {it.servico_nome} <span style={{ color: TEXTM }}>· {it.sem_limite ? 'sem limite' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
+            <div key={it.item_id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', borderTop: `1px solid ${OFFWHITE}`, padding: '5px 6px', borderRadius: 6, background: editId === it.item_id ? 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))' : 'transparent' }}>
+              <span style={{ flex: 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{it.servico_id ? <Link2 size={13} style={{ color: TEXTM, flexShrink: 0 }} aria-label="serviço vinculado" /> : <AlertTriangle size={13} style={{ color: AMBER, flexShrink: 0 }} aria-label="sem serviço vinculado" />} {it.servico_nome} <span style={{ color: TEXTM }}>· {it.sem_limite ? 'sem limite' : `${it.quantidade_contratada}${it.unidade ? ' ' + it.unidade : ''}`}{it.periodicidade ? ` · ${it.periodicidade}` : ''}</span></span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                <button onClick={() => void iniciarEdicao(it)} style={{ border: 'none', background: 'none', color: DOURADO, cursor: 'pointer', fontSize: 12 }}>editar</button>
+                <button onClick={() => void iniciarEdicao(it)} style={{ border: 'none', background: 'none', color: DOURADO, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }}>editar</button>
                 <AjudaCampo chave="pm.contratos.acao_editar_escopo" />
-                <button onClick={() => void excluir(it.item_id)} style={{ border: 'none', background: 'none', color: RED, cursor: 'pointer', fontSize: 12 }}>excluir</button>
+                <button onClick={() => void excluir(it.item_id)} style={{ border: 'none', background: 'none', color: RED, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }}>excluir</button>
                 <AjudaCampo chave="pm.contratos.escopo_excluir" alinhar="fim" />
               </span>
             </div>
@@ -479,15 +653,15 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
         </div>
       )}
       {desfazer && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: ESPRESSO, background: '#fff', border: `1px solid ${DOURADO}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, background: 'var(--ps-superficie)', border: `1px solid ${DOURADO}`, borderRadius: 8, padding: '7px 10px', marginBottom: 10 }}>
           Item excluído.
           <button onClick={() => void desfazerExclusao()} disabled={restaurando} style={{ border: 'none', background: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>{restaurando ? 'Desfazendo…' : 'Desfazer'}</button>
           <AjudaCampo chave="pm.contratos.escopo_desfazer" />
         </div>
       )}
       <div style={{ borderTop: `1px solid ${BORDA}`, paddingTop: 10 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, color: TEXTM, marginBottom: 6 }}>{editId ? 'Editar item' : 'Adicionar item'}</div>
-        {erro && <div style={{ background: '#F9E4E4', color: RED, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginBottom: 8 }}>{erro}</div>}
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: TEXTM, marginBottom: 6 }}>{editId ? 'Editar item' : 'Adicionar item'}</div>
+        {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 18%, var(--ps-superficie))', color: RED, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{erro}</div>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <label style={{ ...campoLbl, gridColumn: '1 / -1' }}>
             <select value={novo.servico_id} onChange={(e) => pickServico(e.target.value)} style={{ ...inp, flex: 1 }}>
@@ -512,7 +686,7 @@ function EscopoModal({ contrato, servicos, onClose, onChanged, onToast }: { cont
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 10 }}>
           {editId && <button onClick={cancelarEdicao} style={btnSec}>Cancelar edição</button>}
-          <button disabled={busy || !novo.tipo_servico.trim()} onClick={() => void salvar()} style={{ ...btnOk, background: busy || !novo.tipo_servico.trim() ? '#ccc' : DOURADO, color: '#fff', border: 'none', fontWeight: 700 }}>{busy ? 'Salvando…' : editId ? 'Salvar alterações' : '+ Adicionar item'}</button>
+          <button disabled={busy || !novo.tipo_servico.trim()} onClick={() => void salvar()} style={{ ...btnOk, background: busy || !novo.tipo_servico.trim() ? 'color-mix(in srgb, var(--ps-texto) 25%, var(--ps-superficie))' : DOURADO, color: 'var(--ps-superficie)', border: 'none', fontWeight: 700 }}>{busy ? 'Salvando…' : editId ? 'Salvar alterações' : '+ Adicionar item'}</button>
           <AjudaCampo chave="pm.contratos.escopo_adicionar" alinhar="fim" />
         </div>
       </div>
@@ -535,10 +709,10 @@ function VincularModal({ contrato, geContratos, onClose, onDone, onToast }: { co
   }
   return (
     <Modal titulo="Vincular ao contrato da GE" onClose={onClose}>
-      <div style={{ fontSize: 12, color: TEXTM, marginBottom: 10 }}>O contrato oficial (com o PDF, a vigência e o faturamento) vive na Gestão Empresarial. Vincule para o fee vir de lá — uma fonte só.</div>
-      {erro && <div style={{ background: '#F9E4E4', color: RED, padding: '6px 10px', borderRadius: 7, fontSize: 12, marginBottom: 8 }}>{erro}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginBottom: 10 }}>O contrato oficial (com o PDF, a vigência e o faturamento) vive na Gestão Empresarial. Vincule para o fee vir de lá — uma fonte só.</div>
+      {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 18%, var(--ps-superficie))', color: RED, padding: '6px 10px', borderRadius: 7, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>{erro}</div>}
       {geContratos.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: AMBER, background: '#FFF6E5', borderRadius: 8, padding: '10px 12px' }}>Não há contrato da GE para esta empresa ainda. Crie o contrato na Gestão Empresarial primeiro — é ele que carrega o PDF e o faturamento.</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: AMBER, background: 'color-mix(in srgb, var(--ps-amarelo) 16%, var(--ps-superficie))', borderRadius: 8, padding: '10px 12px' }}>Não há contrato da GE para esta empresa ainda. Crie o contrato na Gestão Empresarial primeiro — é ele que carrega o PDF e o faturamento.</div>
       ) : (
         <>
           <label style={campoLbl}>
@@ -549,7 +723,7 @@ function VincularModal({ contrato, geContratos, onClose, onDone, onToast }: { co
           </label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
             <button onClick={onClose} style={btnSec}>Cancelar</button>
-            <button disabled={busy || !sel} onClick={() => void vincular()} style={{ ...btnOk, background: busy || !sel ? '#ccc' : DOURADO, color: '#fff', border: 'none' }}>{busy ? 'Vinculando…' : 'Vincular'}</button>
+            <button disabled={busy || !sel} onClick={() => void vincular()} style={{ ...btnOk, background: busy || !sel ? 'color-mix(in srgb, var(--ps-texto) 25%, var(--ps-superficie))' : DOURADO, color: 'var(--ps-superficie)', border: 'none' }}>{busy ? 'Vinculando…' : 'Vincular'}</button>
           </div>
         </>
       )}
@@ -559,22 +733,16 @@ function VincularModal({ contrato, geContratos, onClose, onDone, onToast }: { co
 
 function Modal({ titulo, children, onClose }: { titulo: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>{titulo}</div>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-texto) 45%, transparent)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 12, padding: 18, width: 'min(560px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
+        <div style={{ fontSize: 'var(--ps-fs-md, 16px)', fontWeight: 700, marginBottom: 12 }}>{titulo}</div>
         {children}
       </div>
     </div>
   )
 }
-function Kpi({ l, v, cor, chave }: { l: string; v: string; cor?: string; chave?: string }) {
-  return <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{chave && <AjudaCampo chave={chave} />}</div>
-    <div style={{ fontSize: 22, fontWeight: 700, color: cor ?? ESPRESSO, marginTop: 2 }}>{v}</div>
-  </div>
-}
 const campoLbl: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', minHeight: 40 }
-const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: '#fff', borderRadius: 8, padding: '6px 12px', fontSize: 12, cursor: 'pointer', fontWeight: 600, minHeight: 40 }
-const arrow: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', color: ESPRESSO, borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontSize: 11 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 90 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 40 }
+const btnOk: CSSProperties = { border: `1px solid ${GREEN}`, color: GREEN, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 12px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600, minHeight: 40 }
+const arrow: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', color: ESPRESSO, borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)' }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-superficie)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 90 }

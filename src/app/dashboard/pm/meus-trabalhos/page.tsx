@@ -1,7 +1,8 @@
 "use client";
-// P&M · Meus Trabalhos (tela 25 do SIGA, blueprint V8): o que é meu, em 3 agrupamentos (Por prazo / Por início / Por situação),
+// P&M · Meus Trabalhos (blueprint V8): o que é meu, em 3 agrupamentos (Por prazo / Por início / Por situação),
 // 6 indicadores, situação na própria linha e agenda semanal. Lê a regra da Pauta (atalho "meus") e minhas tarefas; só leitura.
-// ▶ em cada job (onda 2 da P&M da Pdois, Parte S, atrito 18): apontar hora em 1 toque também na fila pessoal.
+// Play em cada job (onda 2 da P&M da Pdois, Parte S, atrito 18): apontar hora em 1 toque também na fila pessoal.
+// RD-106 (CEO 28/11): casco PaginaPremium + tokens --ps-* (classes Tailwind arbitrárias de cor/tamanho -> var(--ps-*)).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -13,10 +14,11 @@ import { comPrazo } from "@/lib/comPrazo";
 import EmpresaNaoResolvida from "@/components/pm/EmpresaNaoResolvida";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { BotaoPlay } from "@/components/pm/BotaoPlay";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import type { ItemPauta } from "@/lib/pm/pauta";
 import { agendaSemana, agrupar, indicadores, rotuloSituacao, type Agrupamento, type TrabalhoJob, type TrabalhoTarefa } from "@/lib/pm/meusTrabalhos";
 
-const cartao = "rounded-2xl border border-[#3D2314]/10 bg-white p-4";
+const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const ABAS: { id: Agrupamento; rotulo: string }[] = [{ id: "prazo", rotulo: "Por prazo" }, { id: "inicio", rotulo: "Por início" }, { id: "situacao", rotulo: "Por situação" }];
 
 export default function MeusTrabalhosPage() {
@@ -84,19 +86,17 @@ export default function MeusTrabalhosPage() {
     ["Início hoje", ind.inicioHoje, "inicio-hoje", "pm.meus_trabalhos.ind_inicio_hoje"], ["Prazo hoje", ind.prazoHoje, "prazo-hoje", "pm.meus_trabalhos.ind_prazo_hoje"],
   ];
 
+  const acaoMeuDia = (
+    <span className="inline-flex items-center"><Link href="/dashboard/pm/meu-dia" className="rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)]">Meu dia</Link><AjudaCampo chave="pm.meus_trabalhos.meu_dia" /></span>
+  );
+
   return (
-    <div className="min-h-screen bg-[#FAF7F2] p-4 text-[#3D2314] md:p-6" data-testid="meus-trabalhos-page">
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><Briefcase size={13} /> Meus trabalhos<AjudaCampo chave="pm.meus_trabalhos.tela" /></div>
-          <h1 className="text-[24px] font-medium leading-tight">O que é meu, em ordem</h1>
-        </div>
-        <span className="inline-flex items-center"><Link href="/dashboard/pm/meu-dia" className="rounded-lg border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px]">Meu dia</Link><AjudaCampo chave="pm.meus_trabalhos.meu_dia" /></span>
-      </header>
+    <PaginaPremium titulo="Meus trabalhos" subtitulo="O que é meu, em ordem" ajudaChave="pm.meus_trabalhos.tela" acaoPrincipal={acaoMeuDia}>
+      <div data-testid="meus-trabalhos-page">
       {erro && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7E1E1] px-3 py-2 text-[12.5px] text-[#791F1F]" data-testid="mt-erro">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]" data-testid="mt-erro">
           <span>{erro}</span>
-          <button onClick={() => void carregar()} className="shrink-0 rounded-md border border-[#791F1F]/30 bg-white px-2.5 py-1 text-[12px] font-medium text-[#791F1F] hover:bg-[#791F1F]/5" data-testid="mt-tentar-de-novo">Tentar de novo</button>
+          <button onClick={() => void carregar()} className="shrink-0 rounded-md border border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] px-2.5 py-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-vermelho)] hover:opacity-90" data-testid="mt-tentar-de-novo">Tentar de novo</button>
         </div>
       )}
       {carregando && !erro && (
@@ -104,22 +104,22 @@ export default function MeusTrabalhosPage() {
           <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-6">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div key={i} className={cartao}>
-                <div className="mb-2 h-3 w-16 animate-pulse rounded bg-[#3D2314]/10" />
-                <div className="h-5 w-10 animate-pulse rounded bg-[#3D2314]/10" />
+                <div className="mb-2 h-3 w-16 animate-pulse rounded bg-[var(--ps-borda)]" />
+                <div className="h-5 w-10 animate-pulse rounded bg-[var(--ps-borda)]" />
               </div>
             ))}
           </div>
           <div className="grid gap-3 lg:grid-cols-3">
-            <div className={`${cartao} space-y-2 lg:col-span-2`}>{[0, 1, 2, 3].map((i) => <div key={i} className="h-4 w-full animate-pulse rounded bg-[#3D2314]/8" />)}</div>
-            <div className={`${cartao} space-y-2`}>{[0, 1, 2].map((i) => <div key={i} className="h-4 w-full animate-pulse rounded bg-[#3D2314]/8" />)}</div>
+            <div className={`${cartao} space-y-2 lg:col-span-2`}>{[0, 1, 2, 3].map((i) => <div key={i} className="h-4 w-full animate-pulse rounded bg-[var(--ps-borda)]" />)}</div>
+            <div className={`${cartao} space-y-2`}>{[0, 1, 2].map((i) => <div key={i} className="h-4 w-full animate-pulse rounded bg-[var(--ps-borda)]" />)}</div>
           </div>
         </div>
       )}
 
       <div className={`mb-3 grid grid-cols-2 gap-2 md:grid-cols-6 ${carregando && !erro ? "hidden" : ""}`} data-testid="mt-indicadores">
         {cards.map(([rot, n, id, ajuda]) => (
-          <div key={id} className={`${cartao} ${n > 0 && id.includes("atrasad") ? "border-[#791F1F]/30" : ""}`} data-testid={`mt-ind-${id}`}>
-            <div className="flex items-center text-[11px] text-[#3D2314]/60">{rot}<AjudaCampo chave={ajuda} /></div><div className="text-[24px] font-medium">{n}</div>
+          <div key={id} className={`${cartao} ${n > 0 && id.includes("atrasad") ? "border-[color:var(--ps-vermelho)]" : ""}`} data-testid={`mt-ind-${id}`}>
+            <div className="flex items-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{rot}<AjudaCampo chave={ajuda} /></div><div className="text-[length:var(--ps-fs-lg)] font-medium">{n}</div>
           </div>))}
       </div>
 
@@ -128,67 +128,68 @@ export default function MeusTrabalhosPage() {
           <div className="mb-3 flex flex-wrap items-center gap-1" role="tablist">
             {ABAS.map((a) => (
               <button key={a.id} role="tab" aria-selected={modo === a.id} onClick={() => setModo(a.id)} data-testid={`mt-aba-${a.id}`}
-                className={`rounded-lg px-3 py-1.5 text-[12.5px] ${modo === a.id ? "bg-[#3D2314] text-white" : "border border-[#3D2314]/15 bg-white"}`}>{a.rotulo}</button>))}
+                className={`rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] ${modo === a.id ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)]"}`}>{a.rotulo}</button>))}
             <AjudaCampo chave="pm.meus_trabalhos.agrupar" />
-            <span className="inline-flex items-center text-[11.5px] text-[#3D2314]/60">situação<AjudaCampo chave="pm.meus_trabalhos.situacao" /></span>
-            <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-[#3D2314]/60"><Play size={11} fill="currentColor" /> aponta horas <AjudaCampo chave="pm.meus_trabalhos.apontar" /></span>
+            <span className="inline-flex items-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">situação<AjudaCampo chave="pm.meus_trabalhos.situacao" /></span>
+            <span className="ml-auto inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]"><Play size={11} fill="currentColor" /> aponta horas <AjudaCampo chave="pm.meus_trabalhos.apontar" /></span>
           </div>
           {erro && (
             // Critério d (auditoria 19/11): quando a carga falha, o painel central nunca fica em branco — mostra o que
             // aconteceu, como tentar de novo e um caminho para seguir (Ver a Pauta), além do aviso do topo.
-            <div className="rounded-xl border border-dashed border-[#791F1F]/25 bg-[#FAF7F2] px-4 py-6 text-center" data-testid="mt-lista-erro">
-              <Briefcase size={22} className="mx-auto mb-2 text-[#791F1F]" />
-              <div className="text-[13px] font-medium text-[#3D2314]">Não foi possível carregar seus trabalhos agora.</div>
-              <div className="mt-1 text-[12px] text-[#3D2314]/65">Pode ser uma instabilidade momentânea de conexão. Tente de novo ou abra a Pauta.</div>
+            <div className="rounded-xl border border-dashed border-[color:var(--ps-vermelho)] bg-[var(--ps-superficie)] px-4 py-6 text-center" data-testid="mt-lista-erro">
+              <Briefcase size={22} className="mx-auto mb-2 text-[color:var(--ps-vermelho)]" />
+              <div className="text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-texto)]">Não foi possível carregar seus trabalhos agora.</div>
+              <div className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Pode ser uma instabilidade momentânea de conexão. Tente de novo ou abra a Pauta.</div>
               <span className="mt-3 inline-flex items-center justify-center gap-2">
-                <button onClick={() => void carregar()} className="rounded-lg bg-[#3D2314] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#3D2314]/90" data-testid="mt-lista-erro-tentar">Tentar de novo</button>
-                <Link href="/dashboard/pm/pauta" className="rounded-lg border border-[#3D2314]/15 bg-white px-3.5 py-2 text-[12.5px] font-medium hover:bg-[#FAEEDA]" data-testid="mt-lista-erro-pauta">Ver a Pauta</Link>
+                <button onClick={() => void carregar()} className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] hover:opacity-90" data-testid="mt-lista-erro-tentar">Tentar de novo</button>
+                <Link href="/dashboard/pm/pauta" className="rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium hover:opacity-90" data-testid="mt-lista-erro-pauta">Ver a Pauta</Link>
                 <AjudaCampo chave="pm.meus_trabalhos.ver_pauta" />
               </span>
             </div>
           )}
           {!grupos.length && !carregando && !erro && (
-            <div className="rounded-xl border border-dashed border-[#3D2314]/15 bg-[#FAF7F2] px-4 py-6 text-center" data-testid="mt-vazio">
-              <Briefcase size={22} className="mx-auto mb-2 text-[#C8941A]" />
-              <div className="text-[13px] font-medium text-[#3D2314]">Nenhum job em andamento está com você como responsável.</div>
-              <div className="mt-1 text-[12px] text-[#3D2314]/65">
+            <div className="rounded-xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-4 py-6 text-center" data-testid="mt-vazio">
+              <Briefcase size={22} className="mx-auto mb-2 text-[color:var(--ps-destaque)]" />
+              <div className="text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-texto)]">Nenhum job em andamento está com você como responsável.</div>
+              <div className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
                 {totalEmpresa !== null && totalEmpresa > 0 && <>A pauta da empresa tem {totalEmpresa} job(s) com outras pessoas.</>}
                 {totalEmpresa === 0 && <>A empresa ainda não tem jobs na pauta.</>}
               </div>
               <span className="mt-3 inline-flex items-center justify-center">
-                <Link href="/dashboard/pm/pauta" className="rounded-lg bg-[#3D2314] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#3D2314]/90" data-testid="mt-ver-pauta">Ver a Pauta</Link>
+                <Link href="/dashboard/pm/pauta" className="rounded-lg bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-contraste,var(--ps-fundo))] hover:opacity-90" data-testid="mt-ver-pauta">Ver a Pauta</Link>
                 <AjudaCampo chave="pm.meus_trabalhos.ver_pauta" />
               </span>
             </div>
           )}
           {grupos.map((g) => (
             <div key={g.grupo} className="mb-3" data-testid="mt-grupo">
-              <div className={`text-[12px] font-semibold ${g.grupo === "Atrasados" ? "text-[#791F1F]" : "text-[#3D2314]/70"}`}>{g.grupo} · {g.itens.length}</div>
-              <ul className="divide-y divide-[#3D2314]/6">
+              <div className={`text-[length:var(--ps-fs-xs)] font-semibold ${g.grupo === "Atrasados" ? "text-[color:var(--ps-vermelho)]" : "text-[color:var(--ps-texto-suave)]"}`}>{g.grupo} · {g.itens.length}</div>
+              <ul className="divide-y divide-[color:var(--ps-borda)]">
                 {g.itens.map((j) => (
-                  <li key={j.id} className="flex items-center gap-2 py-1.5 text-[13px]" data-testid="mt-job">
+                  <li key={j.id} className="flex items-center gap-2 py-1.5 text-[length:var(--ps-fs-sm)]" data-testid="mt-job">
                     <BotaoPlay empresa={empresa} userId={userId} jobId={j.id} rotulo={j.codigo} />
-                    <Link href={`/dashboard/pm/pauta?job=${j.id}`} className="shrink-0 rounded-md bg-[#3D2314]/8 px-1.5 py-0.5 text-[12px] font-semibold hover:bg-[#C8941A]/20">{j.codigo}</Link>
-                    <span className="min-w-0 flex-1 truncate">{j.titulo}<span className="block truncate text-[11px] text-[#3D2314]/55">{j.cliente ?? ""}</span></span>
-                    <span className="shrink-0 rounded-full bg-[#FAEEDA] px-2 py-0.5 text-[11px]" data-testid="mt-situacao">{rotuloSituacao(j.status)}</span>
+                    <Link href={`/dashboard/pm/pauta?job=${j.id}`} className="shrink-0 rounded-md bg-[var(--ps-borda)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold hover:opacity-80">{j.codigo}</Link>
+                    <span className="min-w-0 flex-1 truncate">{j.titulo}<span className="block truncate text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{j.cliente ?? ""}</span></span>
+                    <span className="shrink-0 rounded-full bg-[var(--ps-superficie)] border border-[color:var(--ps-borda)] px-2 py-0.5 text-[length:var(--ps-fs-xs)]" data-testid="mt-situacao">{rotuloSituacao(j.status)}</span>
                   </li>))}
               </ul>
             </div>))}
         </section>
 
         <section className={cartao} data-testid="mt-agenda">
-          <div className="mb-2 flex items-center text-[12px] font-semibold uppercase tracking-wider text-[#3D2314]/60">Agenda da semana<AjudaCampo chave="pm.meus_trabalhos.agenda" /></div>
+          <div className="mb-2 flex items-center text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">Agenda da semana<AjudaCampo chave="pm.meus_trabalhos.agenda" /></div>
           <ul className="space-y-1.5">
             {agenda.map((d) => (
-              <li key={d.data} className={`rounded-lg px-2.5 py-1.5 text-[12.5px] ${d.data === hoje ? "bg-[#FAEEDA]" : "bg-[#FAF7F2]"}`} data-testid="mt-agenda-dia">
+              <li key={d.data} className={`rounded-lg px-2.5 py-1.5 text-[length:var(--ps-fs-sm)] ${d.data === hoje ? "bg-[var(--ps-superficie)] border border-[color:var(--ps-destaque)]" : "bg-[var(--ps-superficie)]"}`} data-testid="mt-agenda-dia">
                 <div className="font-medium">{d.rotulo}{d.data === hoje ? " · hoje" : ""}</div>
-                {!d.jobs.length && !d.tarefas.length && <div className="text-[11.5px] text-[#3D2314]/45">livre</div>}
-                {d.jobs.map((j) => <div key={j.id} className="truncate text-[11.5px]"><b>{j.codigo}</b> {j.titulo}</div>)}
-                {d.tarefas.map((t) => <div key={t.id} className="truncate text-[11.5px] text-[#3D2314]/70">tarefa · {t.titulo}{cods.get(t.job_id) ? ` (${cods.get(t.job_id)})` : ""}</div>)}
+                {!d.jobs.length && !d.tarefas.length && <div className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">livre</div>}
+                {d.jobs.map((j) => <div key={j.id} className="truncate text-[length:var(--ps-fs-xs)]"><b>{j.codigo}</b> {j.titulo}</div>)}
+                {d.tarefas.map((t) => <div key={t.id} className="truncate text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">tarefa · {t.titulo}{cods.get(t.job_id) ? ` (${cods.get(t.job_id)})` : ""}</div>)}
               </li>))}
           </ul>
         </section>
       </div>
-    </div>
+      </div>
+    </PaginaPremium>
   );
 }

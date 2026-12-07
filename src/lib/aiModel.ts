@@ -39,6 +39,7 @@ export type FinalidadeIA =
   | 'previsao'          // previsão de fluxo
   | 'industrial'        // análise industrial
   | 'dev'               // ferramenta interna de dev
+  | 'documento_longo'   // leitura de documento longo (contrato de permuta, PDF de várias páginas)
   | 'geral'
 
 /**

@@ -34,10 +34,13 @@ on:
     branches: [main]
   workflow_dispatch:
   # Rede de segurança (CEO 10/10): a fila é event-driven e fica QUIETA entre eventos (ninguém clicando → backlog parado).
-  # Um tick periódico a cada 15 min varre o backlog e drena sozinho. Mantém TODOS os gatilhos de evento acima; no tick
-  # por schedule não há github.event.pull_request — o job varre a lista de PRs, não uma PR específica, então roda igual.
+  # Um tick periódico (a cada 5 min desde CEO 05/12 P0 cadência; era 15) varre o backlog e drena sozinho. Mantém TODOS
+  # os gatilhos de evento acima; no tick por schedule não há github.event.pull_request — o job varre a lista de PRs,
+  # não uma PR específica, então roda igual. CEO 05/12: os gatilhos pull_request_target estão em startup_failure
+  # repo-wide (rajada de eventos por-PR excede o limite de criação de runs do GitHub), então o schedule é o dreno
+  # SAUDÁVEL — tick mais frequente recupera a cadência (meta ~1 publicação/4 min). A concurrency já impede rodada dupla.
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read
@@ -60,7 +63,7 @@ jobs:
     # filtros baratos: só acorda quando o evento pode mudar o estado da fila
     if: >-
       (github.event_name != 'pull_request_target' || (!github.event.pull_request.draft && github.event.pull_request.base.ref == 'main')) &&
-      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && contains(github.event.comment.body, 'MERGE AUTORIZADO'))) &&
+      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && (contains(github.event.comment.body, 'MERGE AUTORIZADO') || contains(github.event.comment.body, 'OK DE SÓCIO')))) &&
       (github.event_name != 'status' || (startsWith(github.event.context, 'Vercel') && github.event.state != 'pending'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
