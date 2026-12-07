@@ -10,6 +10,7 @@ import { parseNumBR } from '@/lib/num'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { VisitasObra } from '@/components/hub/VisitasObra'
 
 const ROTA = '/dashboard/projetos/obras/[id]/rdo'
 // RD-95: os campos do formulário de RDO reusam as chaves de ajuda da tela de OS (projetos.os_obra.rdo_*),
@@ -358,6 +359,9 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                     )
                   })}
                 </div>}
+
+            {/* §321: visitas técnicas da obra (card no diário). Banco já na main. */}
+            <VisitasObra obraId={id} companyId={obra.company_id} />
           </>
         )}
       </div>
