@@ -40,6 +40,9 @@ type Lanc = { id: string; contrato_id: string; cliente_id: string | null; compet
 // Portal do cliente). Por contrato recorrente: contratado × entregues no período, % e situação da cota.
 // É o sinal do EXCEDENTE a cobrar além da mensalidade — a tela só mostra, não lança nada aqui.
 type QueimaFee = { fee_id: string; contratado: number; criados: number; n_estouro: number; pct: number | null; situacao: string }
+// Funil leve (tela 124 · fatia 3a): etapa configurável do funil de leads + tempo/semáforo de cada lead.
+type FunilEtapa = { chave: string; rotulo: string; ordem: number; tipo_etapa: string; ativo: boolean }
+type LeadTempo = { lead_id: string; etapa: string; semaforo: string }
 // Horas apontadas no mês por contrato recorrente (fn_pm_fee_horas_periodo, PM-D tela 124 req 04dafa47).
 // A fatura do fee passa a enxergar o ESFORÇO real do período (não só as entregas) — sinal do excedente de
 // horas a cobrar. Leitura: só horas e nº de apontamentos, sem custo. Vazia enquanto a RPC não existir (deploy).
@@ -143,6 +146,12 @@ export default function CobrancaPage() {
   const [etapaValor, setEtapaValor] = useState(''); const [etapaVenc, setEtapaVenc] = useState(''); const [etapaDesc, setEtapaDesc] = useState('')
   const [etapaErro, setEtapaErro] = useState<string | null>(null)
   const [estornoEtapa, setEstornoEtapa] = useState<EtapaCob | null>(null); const [motivoEtapa, setMotivoEtapa] = useState('')
+  // Funil leve de clientes e leads (PM-D · tela 124 · fatia 3a) — SOMENTE LEITURA. Resumo do funil de leads
+  // (fn_crm_leads_tempo + fn_funil_etapas_listar, o MESMO motor da tela de Leads) e dos clientes ativos
+  // (agency_clientes). Nada se cria/edita/exclui aqui: o kanban e o cadastro ficam no funil completo (pm/leads).
+  const [funilEtapas, setFunilEtapas] = useState<FunilEtapa[]>([])
+  const [leadsTempo, setLeadsTempo] = useState<LeadTempo[]>([])
+  const [clientesAtivos, setClientesAtivos] = useState(0)
   // Modelos prontos (req 2f0014b0): catálogo do sistema, mesmo para todas as empresas. Vazio enquanto a RPC
   // não existe (deploy da migration pendente) — sem erro na tela.
   const [modelos, setModelos] = useState<ModeloPronto[]>([])
@@ -226,6 +235,20 @@ export default function CobrancaPage() {
     setLoading(false)
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
+  // Carrega o funil leve à parte (não atrapalha a cobrança): etapas, tempo dos leads e contagem de clientes
+  // ativos. Tudo escopado por empresa; as RPCs já filtram por company_id do usuário (RD-45).
+  const carregarFunil = useCallback(async () => {
+    if (!empresa) { setFunilEtapas([]); setLeadsTempo([]); setClientesAtivos(0); return }
+    const [ep, lt, cl] = await Promise.all([
+      supabase.rpc('fn_funil_etapas_listar', { p_company_id: empresa, p_tipo_funil: 'leads' }),
+      supabase.rpc('fn_crm_leads_tempo', { p_company_id: empresa }),
+      supabase.from('agency_clientes').select('id', { count: 'exact', head: true }).eq('company_id', empresa).is('excluido_em', null).eq('status', 'ativo'),
+    ])
+    setFunilEtapas(((ep.data ?? []) as FunilEtapa[]).filter((e) => e.ativo !== false).slice().sort((a, b) => a.ordem - b.ordem))
+    setLeadsTempo((lt.data ?? []) as LeadTempo[])
+    setClientesAtivos(cl.count ?? 0)
+  }, [empresa])
+  useEffect(() => { void carregarFunil() }, [carregarFunil])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
   // Busca de cliente do onboarding (debounce 300 ms). Só dentro da empresa (RD-45), limite pequeno — nunca a
   // lista inteira. Enquanto o termo é curto (< 2), não busca e limpa as sugestões.
@@ -356,6 +379,16 @@ export default function CobrancaPage() {
   const recebidoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && l.status === 'paga').reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const abertoMes = useMemo(() => lancs.filter((l) => l.competencia?.slice(0, 10) === comp && (l.status === 'lancada' || l.status === 'enviada')).reduce((s, l) => s + Number(l.valor ?? 0), 0), [lancs, comp])
   const mesL = useMemo(() => new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }), [])
+  // Resumo do funil leve: contagem por etapa, leads em aberto (etapas "normal"), leads parados (semáforo
+  // vermelho) e o maior valor por etapa para a barra proporcional. Clientes ativos vêm da contagem exata.
+  const funilResumo = useMemo(() => {
+    const porEtapa = funilEtapas.map((e) => ({ ...e, qtd: leadsTempo.filter((l) => l.etapa === e.chave).length }))
+    const normais = porEtapa.filter((e) => e.tipo_etapa === 'normal')
+    const aberto = normais.reduce((s, e) => s + e.qtd, 0)
+    const parados = leadsTempo.filter((l) => l.semaforo === 'vermelho').length
+    const maxQtd = Math.max(1, ...normais.map((e) => e.qtd))
+    return { normais, aberto, parados, maxQtd }
+  }, [funilEtapas, leadsTempo])
 
   if (!empresa) {
     return (
@@ -469,6 +502,50 @@ export default function CobrancaPage() {
                 )
               })}
             </div>}
+      </section>
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Funil de clientes e leads<AjudaCampo chave="pm.cobranca.funil_tela" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Visão rápida de quem ainda está no funil e de quantos já viraram cliente. Para mover cards, cadastrar ou perder um lead, abra o funil completo.
+        </p>
+        <div style={{ display: 'flex', gap: 'var(--ps-space-3, 12px)', flexWrap: 'wrap', marginBottom: 'var(--ps-space-3, 12px)' }}>
+          <div style={{ ...card, minWidth: 150 }}>
+            <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-lg, 20px)' }}>{funilResumo.aberto}</div>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>Leads em aberto<AjudaCampo chave="pm.cobranca.funil_leads_aberto" rota={ROTA} /></span>
+          </div>
+          <div style={{ ...card, minWidth: 150 }}>
+            <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-lg, 20px)' }}>{clientesAtivos}</div>
+            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>Clientes ativos<AjudaCampo chave="pm.cobranca.funil_clientes" rota={ROTA} /></span>
+          </div>
+          {funilResumo.parados > 0 && (
+            <div style={{ ...card, minWidth: 150 }}>
+              <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-lg, 20px)', color: VERMELHO }}>{funilResumo.parados}</div>
+              <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4 }}>Leads parados<AjudaCampo chave="pm.cobranca.funil_parados" rota={ROTA} /></span>
+            </div>
+          )}
+        </div>
+        {funilResumo.aberto === 0
+          ? <EstadoVazio titulo="Nenhum lead em aberto" descricao="Quando houver leads no funil, o resumo por etapa aparece aqui. Cadastre e mova leads no funil completo." />
+          : <>
+              <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.4, margin: '0 0 6px' }}>Por etapa<AjudaCampo chave="pm.cobranca.funil_etapa" rota={ROTA} /></div>
+              <div style={{ display: 'grid', gap: 'var(--ps-space-2, 8px)' }}>
+                {funilResumo.normais.map((e) => (
+                  <div key={e.chave} style={{ ...card, display: 'flex', gap: 'var(--ps-space-3, 12px)', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)' }}>
+                    <div style={{ minWidth: 150, fontWeight: 600 }}>{e.rotulo}</div>
+                    <div style={{ flex: 1, minWidth: 80 }}>
+                      <div style={{ height: 8, borderRadius: 999, background: 'color-mix(in srgb, var(--ps-destaque) 16%, transparent)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${Math.round((e.qtd / funilResumo.maxQtd) * 100)}%`, background: DESTAQUE, borderRadius: 999 }} />
+                      </div>
+                    </div>
+                    <div style={{ minWidth: 40, textAlign: 'right', fontWeight: 700 }}>{e.qtd}</div>
+                  </div>
+                ))}
+              </div>
+            </>}
+        <div style={{ marginTop: 'var(--ps-space-3, 12px)' }}>
+          <a href="/dashboard/pm/leads" style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: DESTAQUE, textDecoration: 'none' }}>Abrir funil completo →</a>
+        </div>
       </section>
 
       <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
