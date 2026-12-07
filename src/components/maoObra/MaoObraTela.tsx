@@ -19,6 +19,7 @@ import {
   TIPOS_COMPONENTE, VINCULOS, type ChavesIncidencia, type Componente, type Encargos, type FichaCusto, type FormaPagamento, type PadroesFicha, type TipoComponente, type Vinculo,
 } from "@/lib/hub/custoMaoObra";
 import { cpfValido, mascaraCpf } from "@/lib/documentos/cpf";
+import { carregarFolhaPorPessoa, type FolhaMes } from "@/lib/folha/porPessoa";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 
@@ -49,6 +50,7 @@ type PessoaPonto = {
   funcao_id: string | null; funcao_sugerida: string | null; setor: string | null; admissao: string | null;
   jornada_horas_mes: number | null; remuneracao: number | null; folha_competencia: string | null; verbas: VerbaSugerida[];
   alerta_folha: string | null;   // matrícula da folha com outro nome → sem sugestão, só ficha manual
+  custo_hora_folha?: number | null; // custo/hora real da competência mais recente (Folha por pessoa) — custo sugerido
 };
 type PessoasPonto = { pode_ver_individual: boolean; competencia: string | null; pessoas: PessoaPonto[] };
 type PessoaExistente = { funcionario_id: string; nome: string; cpf: string | null; data_admissao: string | null; setor: string | null; selo: string };
@@ -145,7 +147,34 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
     if (!companyId || !industria) return;
     const { data, error } = await supabase.rpc("fn_mao_obra_pessoas_sem_ficha", { p_company_id: companyId });
     if (error) { setErro(erroAmigavel(error, "Não foi possível carregar as pessoas do ponto.")); return; }
-    setPessoas(data as PessoasPonto); setSel2(new Set());
+    const lista = data as PessoasPonto;
+    // CEO 07/12: "Jornada (h/mês)" e "Remuneração (folha)" vêm da competência MAIS RECENTE pela mesma RPC da aba
+    // "Folha por pessoa". A JORNADA (base das horas produtivas da ficha) usa as HORAS NORMAIS da folha — nunca as horas
+    // pagas, que incluem extras do mês e inflariam a base; sem horas normais, cai na jornada do cadastro do ponto. O
+    // custo/hora real (custo_hora_folha) segue vindo das horas pagas. Só sobrepõe quando a matrícula casa E o primeiro
+    // nome bate (mesma regra de segurança do alerta "matrícula da folha com outro nome"). Sem permissão de folha → fica como veio.
+    if (lista?.pode_ver_individual && (lista.pessoas ?? []).length) {
+      const { data: fp, error: efp } = await carregarFolhaPorPessoa(companyId, null, null);
+      const folha = efp ? null : (fp as FolhaMes | null);
+      if (folha?.competencia) {
+        const nm = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").replace(/^0+/, "");
+        const pn = (s: string | null | undefined) => (s ?? "").trim().split(/\s+/)[0]?.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase() ?? "";
+        const porMat = new Map(folha.pessoas.map((f) => [String(f.matricula), f]));
+        lista.pessoas = lista.pessoas.map((p) => {
+          const f = porMat.get(nm(p.matricula));
+          if (!f || p.alerta_folha || pn(f.nome) !== pn(p.nome)) return p;
+          const rem = Number(f.remuneracao ?? f.total_proventos ?? 0);
+          const jornadaFolha = Number(f.horas_normais) > 0 ? Number(f.horas_normais)
+            : Number(f.jornada_cadastro) > 0 ? Number(f.jornada_cadastro) : null;
+          return { ...p,
+            jornada_horas_mes: jornadaFolha != null ? jornadaFolha : p.jornada_horas_mes,
+            remuneracao: rem > 0 ? rem : p.remuneracao,
+            folha_competencia: rem > 0 || jornadaFolha != null ? folha.competencia : p.folha_competencia,
+            custo_hora_folha: f.custo_hora };
+        });
+      }
+    }
+    setPessoas(lista); setSel2(new Set());
   }, [companyId, industria]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carga da lista do ponto ao abrir a aba
   useEffect(() => { if (industria && aba === "pessoas") void carregarPessoas(); }, [industria, aba, carregarPessoas]);
@@ -421,7 +450,7 @@ export function MaoObraTela({ contexto = "hub" }: { contexto?: "hub" | "industri
         <PessoasDoPonto
           pessoas={pessoas} pode={pode} setorFiltro={setorFiltro} setSetorFiltro={setSetorFiltro}
           sel2={sel2} setSel2={setSel2} loteResultado={loteResultado} onLimparLote={() => setLoteResultado(null)}
-          onCriarFicha={(p) => setModal({ tipo: "ficha", modo: "pessoa", item: pessoaPontoParaItem(p), pessoaExistente: { funcionario_id: p.funcionario_id, nome: p.nome, cpf: p.cpf, data_admissao: p.admissao, setor: p.setor, selo: p.folha_competencia ? `sugerido da folha ${compMMAAAA(p.folha_competencia)} — confira` : "sem folha para sugerir — preencha a remuneração" } })}
+          onCriarFicha={(p) => setModal({ tipo: "ficha", modo: "pessoa", item: pessoaPontoParaItem(p), pessoaExistente: { funcionario_id: p.funcionario_id, nome: p.nome, cpf: p.cpf, data_admissao: p.admissao, setor: p.setor, selo: p.folha_competencia ? `sugerido da folha ${compMMAAAA(p.folha_competencia)}${Number(p.custo_hora_folha) > 0 ? ` (custo/hora real ${brl(Number(p.custo_hora_folha))})` : ""} — confira` : "sem folha para sugerir — preencha a remuneração" } })}
           onCriarLote={(ps) => setModal({ tipo: "lote", pessoas: ps })}
         />
       )}
