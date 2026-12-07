@@ -106,7 +106,7 @@ function modeloBullets(m: ModeloPronto): string[] {
 // (marca, objetivos, público, concorrentes, tom de voz, acessos) + a reunião de kickoff. É a base do kit da
 // marca e do contexto que a IA usa nos briefings e nas peças (Z4). PM-owned; backend em fn_pm_onboarding_*.
 type OnbRespostas = { marca?: string; objetivos?: string; publico?: string; concorrentes?: string; tom?: string; acessos?: string }
-type Onb = { id: string; cliente_id: string | null; titulo: string; respostas: OnbRespostas; status: string; reuniao_em: string | null; observacao: string | null; atualizado_em: string }
+type Onb = { id: string; cliente_id: string | null; titulo: string; respostas: OnbRespostas; status: string; reuniao_em: string | null; observacao: string | null; agenda_evento_id?: string | null; atualizado_em: string }
 const ONB_ST: Record<string, { rot: string; fg: string; bg: string }> = {
   rascunho:   { rot: 'Rascunho',   fg: TEXTM,    bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
   enviado:    { rot: 'Enviado',    fg: AMARELO,  bg: 'color-mix(in srgb, var(--ps-amarelo) 12%, transparent)' },
@@ -341,6 +341,12 @@ export default function CobrancaPage() {
     const alvo = onbExcluir; setOnbExcluir(null)
     await chamar('fn_pm_onboarding_excluir', { p_company_id: empresa, p_id: alvo.id }, 'Onboarding excluído.', `onb-del-${alvo.id}`)
   }
+  // Envia (ou reagenda) a reunião de kickoff para a agenda do P&M (origem_modulo=pm). Idempotente no backend:
+  // clicar de novo reagenda o mesmo evento, nunca duplica (fn_pm_onboarding_agendar_kickoff, fatia 3 banco).
+  const enviarKickoffAgenda = (o: Onb) =>
+    chamar('fn_pm_onboarding_agendar_kickoff', { p_company_id: empresa, p_id: o.id },
+      o.agenda_evento_id ? 'Reunião de kickoff reagendada na agenda.' : 'Reunião de kickoff enviada para a agenda.',
+      `onb-ag-${o.id}`)
 
   const jobsComEtapa = useMemo(() => jobs.filter((j) => etapas.some((e) => e.job_id === j.id)), [jobs, etapas])
   const etapasDoJob = useMemo(() => etapas.filter((e) => e.job_id === etapaJob), [etapas, etapaJob])
@@ -625,6 +631,14 @@ export default function CobrancaPage() {
                     </div>
                     <span style={{ minWidth: 96 }}><span style={chipStyle(s)}>{s.rot}</span></span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {o.reuniao_em && (
+                        <>
+                          <button onClick={() => void enviarKickoffAgenda(o)} disabled={busy === `onb-ag-${o.id}`} style={o.agenda_evento_id ? btnGhost(DESTAQUE) : btn(DESTAQUE)}>
+                            {busy === `onb-ag-${o.id}` ? 'Enviando…' : (o.agenda_evento_id ? 'Na agenda · reagendar' : 'Enviar para a agenda')}
+                          </button>
+                          <AjudaCampo chave="pm.cobranca.onboarding_agenda" rota={ROTA} />
+                        </>
+                      )}
                       <button onClick={() => abrirEditarOnb(o)} style={btnGhost(DESTAQUE)}>Editar</button>
                       <AjudaCampo chave="pm.cobranca.onboarding_editar" rota={ROTA} />
                       <button onClick={() => setOnbExcluir(o)} disabled={busy === `onb-del-${o.id}`} style={btnGhost(VERMELHO)}>Excluir</button>
@@ -635,7 +649,7 @@ export default function CobrancaPage() {
               })}
             </div>}
         <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-2, 8px)' }}>
-          Origem do dado: <code>pm_onboarding</code> por <code>fn_pm_onboarding_listar/salvar/excluir</code>. Escopo por empresa; exclusão rastreável (RD-98). A reunião vai para a agenda numa fatia seguinte.
+          Origem do dado: <code>pm_onboarding</code> por <code>fn_pm_onboarding_listar/salvar/excluir</code>. Escopo por empresa; exclusão rastreável (RD-98). A reunião de kickoff vai para a sua agenda (módulo P&M) pelo botão <b>Enviar para a agenda</b> — reaproveita a agenda e nunca duplica.
         </p>
       </section>
 
