@@ -93,7 +93,7 @@ export function QuadroPessoalView() {
     setLoading(true); setErro(null)
     const [q, comps, par, cg, st, jr] = await Promise.all([
       supabase.rpc('fn_rh_quadro_pessoas', { p_company_id: empresa, p_competencia: competencia || null }),
-      supabase.from('folha_competencia').select('competencia').eq('company_id', empresa),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresa }), // agregado no banco (sem corte de 1.000 linhas)
       supabase.from('rh_parametro_custo').select('encargos_pct, horas_mes, fonte_custo, competencia_ref').eq('company_id', empresa).maybeSingle(),
       supabase.from('prod_cargo').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
       supabase.from('prod_setor').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
