@@ -33,6 +33,12 @@ export type DanfeItem = {
   aliqIpi: number | null
   /** chassi (venda de veículo): vai junto da descrição */
   chassi?: string | null
+  /**
+   * cClassTrib — classificação tributária do IBS/CBS do item (NT 2026.010 v1.00 · Projeto NF-e · 01/10/2026).
+   * OPCIONAL: só vem quando a nota traz o grupo IBS/CBS do item; ausente = a descrição sai como antes.
+   * Impresso abaixo da descrição do produto (item 4 da NT). Rótulo/posição finos: a confirmar no PDF oficial.
+   */
+  cClassTrib?: string | null
 }
 
 export type DanfeDados = {
@@ -288,10 +294,14 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
   const chave = so(d.chave)
   const infoTxt = (d.informacoesComplementares ?? '').trim()
   const colDesc = COLS[1].w - 4
+  // NT 2026.010 v1.00 (item 4) · a descrição do item leva, abaixo dela, o chassi (veículo) e o cClassTrib (classif. tributária
+  // IBS/CBS) quando a nota traz o grupo. Uma única função para o cálculo de altura e o desenho não divergirem.
+  const descItem = (it: DanfeItem) =>
+    `${it.descricao}${it.chassi ? ` - CHASSI ${it.chassi}` : ''}${it.cClassTrib ? `  cClassTrib ${it.cClassTrib}` : ''}`
 
   // ---- paginação (alturas conhecidas antes de desenhar, para "Folha x/y") ----
   const alturasLinha = d.itens.map((it) => {
-    const desc = `${it.descricao}${it.chassi ? ` - CHASSI ${it.chassi}` : ''}`
+    const desc = descItem(it)
     const n = Math.min(6, quebra(desc, font, 6.2, colDesc).length)
     return Math.max(11, n * 7 + 4)
   })
@@ -429,7 +439,7 @@ export async function gerarDanfePdf(d: DanfeDados, o: DanfeOpcoes): Promise<Uint
     for (const col of COLS) {
       caixa(c, x, yTop, col.w, h)
       if (col.k === 'desc') {
-        const desc = `${it.descricao}${it.chassi ? ` - CHASSI ${it.chassi}` : ''}`
+        const desc = descItem(it)
         quebra(desc, c.font, 6.2, col.w - 4, 6).forEach((l, i) => texto(c, l, x + 2, yTop + 7.5 + i * 7, 6.2))
       } else {
         const v = ansi(vals[col.k])
