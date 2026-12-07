@@ -5,6 +5,7 @@
 // GE (erp_receber/Asaas) fica wired — post só após régua RD-53. Escopo por company_id (RD-45).
 // RD-106: casco PaginaPremium + tokens --ps-* (0 hex solto, 0 font-size solto), estorno por modal (nada de window.prompt).
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
@@ -76,6 +77,30 @@ const SIT_QUEIMA: Record<string, { rot: string; fg: string; bg: string }> = {
   sem_limite: { rot: 'Sem limite', fg: TEXTM, bg: 'color-mix(in srgb, var(--ps-texto-suave) 10%, transparent)' },
 }
 
+// Modelos prontos para começar rápido (tela 124 · req 2f0014b0). Catálogo de referência do sistema
+// (fn_pm_modelo_pronto_listar): contrato, proposta, escopo e orçamento de PARTIDA. A tela mostra o que o
+// modelo já traz e abre a tela onde o profissional monta a partir dele — nada é enviado ao cliente aqui.
+type ModeloPronto = { id: string; tipo: string; nome: string; descricao: string | null; conteudo: Record<string, unknown>; tags: string[] }
+const MODELO_TIPO: Record<string, { rot: string; destino: string; cta: string }> = {
+  proposta:  { rot: 'Proposta',  destino: '/dashboard/pm/propostas', cta: 'Montar proposta' },
+  orcamento: { rot: 'Orçamento', destino: '/dashboard/pm/propostas', cta: 'Montar orçamento' },
+  escopo:    { rot: 'Escopo',    destino: '/dashboard/pm/propostas', cta: 'Montar escopo' },
+  contrato:  { rot: 'Contrato',  destino: '/dashboard/pm/contratos', cta: 'Montar contrato' },
+}
+const MODELO_ORDEM = ['proposta', 'orcamento', 'escopo', 'contrato'] as const
+// Lê os bullets de partida do modelo (itens de proposta/orçamento, seções de escopo, cláusulas de contrato)
+// só para PRÉ-VISUALIZAR o que ele traz — tolerante a conteúdo ausente (sem quebrar a tela).
+function modeloBullets(m: ModeloPronto): string[] {
+  const c = m.conteudo ?? {}
+  const itens = Array.isArray((c as { itens?: unknown }).itens) ? (c as { itens: Array<{ descricao?: string }> }).itens : null
+  if (itens) return itens.map((i) => String(i?.descricao ?? '')).filter(Boolean)
+  const secoes = Array.isArray((c as { secoes?: unknown }).secoes) ? (c as { secoes: Array<{ titulo?: string }> }).secoes : null
+  if (secoes) return secoes.map((s) => String(s?.titulo ?? '')).filter(Boolean)
+  const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas) ? (c as { clausulas: Array<{ titulo?: string }> }).clausulas : null
+  if (clausulas) return clausulas.map((cl) => String(cl?.titulo ?? '')).filter(Boolean)
+  return []
+}
+
 export default function CobrancaPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
@@ -97,6 +122,9 @@ export default function CobrancaPage() {
   const [etapaValor, setEtapaValor] = useState(''); const [etapaVenc, setEtapaVenc] = useState(''); const [etapaDesc, setEtapaDesc] = useState('')
   const [etapaErro, setEtapaErro] = useState<string | null>(null)
   const [estornoEtapa, setEstornoEtapa] = useState<EtapaCob | null>(null); const [motivoEtapa, setMotivoEtapa] = useState('')
+  // Modelos prontos (req 2f0014b0): catálogo do sistema, mesmo para todas as empresas. Vazio enquanto a RPC
+  // não existe (deploy da migration pendente) — sem erro na tela.
+  const [modelos, setModelos] = useState<ModeloPronto[]>([])
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -141,6 +169,11 @@ export default function CobrancaPage() {
     setJobs((jb.data ?? []) as JobOpt[]); setEtapas((et.data ?? []) as EtapaOpt[])
     const ecr = (ec.data ?? {}) as { ok?: boolean; itens?: EtapaCob[] }
     setEtapaCobs(!ec.error && ecr.ok ? (ecr.itens ?? []) : [])
+    // Modelos prontos do sistema (catálogo de referência). RPC sem argumento obrigatório; lista vazia se ainda
+    // não deployada, sem erro na tela.
+    const mp = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+    const mpr = (mp.data ?? {}) as { ok?: boolean; modelos?: ModeloPronto[] }
+    setModelos(!mp.error && mpr.ok ? (mpr.modelos ?? []) : [])
     setLoading(false)
   }, [empresa])
   useEffect(() => { void carregar() }, [carregar])
@@ -411,6 +444,47 @@ export default function CobrancaPage() {
                 })}
               </div>}
         </div>
+      </section>
+
+      <section style={{ marginTop: 'var(--ps-space-5, 24px)' }}>
+        <h2 style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center' }}>Modelos prontos<AjudaCampo chave="pm.cobranca.modelos_prontos" rota={ROTA} /></h2>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>
+          Pontos de partida profissionais para quem trabalha sozinho — escolha um modelo, veja o que ele já traz e <b>monte a partir dele</b>. Nada é enviado ou cobrado do cliente aqui.
+        </p>
+        {modelos.length === 0
+          ? <EstadoVazio titulo="Modelos prontos chegando" descricao="Os modelos de partida de contrato, proposta, escopo e orçamento aparecem aqui para você começar rápido. Enquanto isso, monte direto em Propostas e Contratos." />
+          : <div style={{ display: 'grid', gap: 'var(--ps-space-4, 16px)' }}>
+              {MODELO_ORDEM.filter((t) => modelos.some((m) => m.tipo === t)).map((tipo) => {
+                const meta = MODELO_TIPO[tipo]
+                const doTipo = modelos.filter((m) => m.tipo === tipo)
+                return (
+                  <div key={tipo}>
+                    <h3 style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, margin: '0 0 8px', color: TEXTO }}>{meta.rot}</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 'var(--ps-space-3, 12px)' }}>
+                      {doTipo.map((m) => { const bullets = modeloBullets(m)
+                        return (
+                          <div key={m.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-2, 8px)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
+                              <span style={chipStyle({ fg: DESTAQUE, bg: 'color-mix(in srgb, var(--ps-destaque) 14%, transparent)' })}>{meta.rot}</span>
+                              <span style={{ fontWeight: 700, color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{m.nome}</span>
+                            </div>
+                            {m.descricao && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{m.descricao}</div>}
+                            {bullets.length > 0 && <ul style={{ margin: 0, paddingLeft: 18, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, display: 'grid', gap: 2 }}>
+                              {bullets.slice(0, 5).map((b, i) => <li key={i}>{b}</li>)}
+                              {bullets.length > 5 && <li style={{ listStyle: 'none', color: TEXTM }}>+{bullets.length - 5} item(ns)</li>}
+                            </ul>}
+                            <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end' }}>
+                              <Link href={meta.destino} style={{ ...btn(DESTAQUE), textDecoration: 'none', display: 'inline-block' }}>{meta.cta}</Link>
+                              <AjudaCampo chave="pm.cobranca.modelo_usar" rota={ROTA} />
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>}
       </section>
 
       <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 'var(--ps-space-4, 16px)', display: 'flex', alignItems: 'flex-start' }}>
