@@ -67,4 +67,30 @@ export const PENDENCIA_TEXTO: Record<string, string> = {
   sem_custo_hora: 'Há cargo sem custo/hora: ligue o cargo à folha ou informe um valor estimado.',
   sem_peso_origem: 'Falta o peso da origem (kg por peça) para dividir os passos comuns pelo peso.',
   sem_kg_peca: 'Falta o kg por peça do produto: informe o peso aproximado no cadastro.',
+  sem_custo_mp: 'Falta o custo da matéria-prima: informe o R$/kg da origem.',
+  sem_utilidades: 'Utilidades sem dado: cadastre energia, frio e água em Utilidades para completar o custo.',
+}
+
+// Custo do produto (P3): a cascata por origem
+export type PassoCustoKg = PassoCusto & { rs_kg: number | null }
+export type CascataOrigem = Omit<CustoOrigem, 'passos'> & {
+  custo_mp_kg_origem: number | null; mp_rs_kg: number | null; utilidades_rs_kg: number | null
+  total_rs_kg: number; total_completo: boolean; passo_mais_caro: PassoCustoKg | null; passos: PassoCustoKg[]
+}
+export type Cascata = {
+  ok: boolean; erro?: string; competencia: string; kg_peca: number | null; kg_peca_fonte: string
+  produto: { id: string; codigo: string; nome: string }
+  cargos: Record<string, CustoHora & { pessoas?: number; horas_pagas?: number; atrasada?: boolean }>
+  nomes_cargos: { id: string; nome: string }[]
+  origens: CascataOrigem[]
+}
+export type FolhaOpcoes = {
+  ok: boolean; competencia: string | null; competencias: string[]
+  grupos: { tipo: 'setor' | 'funcao'; valor: string; pessoas: number; custo_hora: number | null }[]
+  cargos: { id: string; nome: string; setores: string[]; funcoes: string[]; custo_hora: CustoHora & { pessoas?: number } }[]
+}
+export const mesAno = (iso: string | null | undefined) => {
+  if (!iso) return '—'
+  const [a, m] = iso.slice(0, 7).split('-')
+  return `${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][Number(m) - 1]}/${a}`
 }
