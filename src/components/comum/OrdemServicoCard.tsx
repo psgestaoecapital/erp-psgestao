@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-OS-ONDA4-O41-FICHA-GENERICA-v1
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Card de Ordem de Servico GENERICA (zero referencia a vertical).
 // Le erp_os por pedido_id · cria via fn_os_criar_de_pedido · edita via fn_os_salvar.
 // Mobile-first · touch 44px+ · linguagem CRIOU/ALTEROU.
@@ -826,7 +827,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   }
 
   if (loading) {
-    return <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando…</p>
+    return <CarregandoPS tamanho={28} rotulo="Carregando" mostrarRotulo />
   }
 
   if (!os) {
