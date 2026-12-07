@@ -157,9 +157,11 @@ async function enviarAnexo(companyId: string, pasta: string, arquivo: File): Pro
   return path;
 }
 
+// RD-106: sem window.alert cru do navegador. Falha ao gerar o link vira ErroUsuario, que o
+// chamador mostra no bloco de erro da própria tela (erroAmigavel).
 async function abrirAnexo(path: string) {
   const { data, error } = await supabase.storage.from(BUCKET_ANEXOS).createSignedUrl(path, 3600);
-  if (error || !data) { window.alert("Não foi possível abrir o anexo."); return; }
+  if (error || !data) throw new ErroUsuario("Não foi possível abrir o anexo. Tente de novo.");
   window.open(data.signedUrl, "_blank", "noopener");
 }
 
@@ -626,7 +628,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
                   <Campo rotulo="Fornecedor do veículo"><AjudaCampo chave="projetos.frota.fornecedor_veiculo" rota={ROTA} /><input aria-label="Fornecedor do veículo" className={inp} value={x.fornecedor_nome} onChange={(e) => setX({ ...x, fornecedor_nome: e.target.value })} /></Campo>
                   <Campo rotulo="CRLV (arquivo)"><AjudaCampo chave="projetos.frota.crlv" rota={ROTA} />
                     <input aria-label="CRLV (arquivo)" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="text-xs" onChange={(e) => setCrlvArquivo(e.target.files?.[0] ?? null)} />
-                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={() => abrirAnexo(x.crlv_path)} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
+                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={async () => { try { await abrirAnexo(x.crlv_path) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
                   </Campo>
                 </Secao>
                 <Secao titulo="Logística e custo">
@@ -922,7 +924,7 @@ function AbaCustos({ companyId, veiculo }: { companyId: string; veiculo: Veiculo
                     <AjudaCampo chave="projetos.frota.custo_origem" rota={ROTA} />
                   </div>
                 )}
-                {c.anexo_path && <button onClick={() => abrirAnexo(c.anexo_path as string)} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
+                {c.anexo_path && <button onClick={async () => { try { await abrirAnexo(c.anexo_path as string) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
               </div>
               <button onClick={() => excluir(c.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
             </div>
