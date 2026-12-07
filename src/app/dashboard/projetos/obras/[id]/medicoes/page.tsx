@@ -38,6 +38,9 @@ const brl = (n: number | null | undefined) =>
   (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtData = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+// Dias corridos desde uma data (para "há quantos dias a medição está parada" — requisito ead5da04).
+const diasDesde = (iso: string | null): number =>
+  iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)) : 0
 
 const STATUS_LABEL: Record<string, { l: string; cor: string }> = {
   rascunho: { l: 'Rascunho', cor: MUT },
@@ -461,6 +464,12 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                       <span style={{ fontSize: 12, fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px' }}>{st.l}</span>
                       <span style={{ fontSize: 12, color: MUT }}>Competência {fmtData(med.competencia)}</span>
                       <span style={{ fontSize: 12, color: MUT }}>{med.tipo === 'percentual' ? 'Por %' : 'Por quantidade'}</span>
+                      {med.status === 'rascunho' && med.criado_em && (
+                        <span style={{ fontSize: 12, color: GOLD, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`med-dias-${med.numero}`}>
+                          Aguardando há {diasDesde(med.criado_em)} dia{diasDesde(med.criado_em) === 1 ? '' : 's'}
+                          <AjudaCampo chave="projetos.medicao.dias_parada" rota={ROTA} />
+                        </span>
+                      )}
                       <span style={{ flex: 1 }} />
                       <strong style={{ color: ESP, fontSize: 15 }}>{brl(med.valor_total)}</strong>
                     </div>
