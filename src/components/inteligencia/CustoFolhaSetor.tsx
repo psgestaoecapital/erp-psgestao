@@ -4,7 +4,10 @@
 // Fonte: fn_custo_folha_setor / fn_turnover_periodo (folha_competencia × ind_pessoa,
 // security_invoker → escopo por empresa, Pilar 2). 100% agregado, sem nomes.
 // RD-51: ⚠️ SEM SETOR e PRÓ-LABORE sempre visíveis (cor neutra), nunca diluídos.
+// Competência e custo podem ser CONTROLADOS pelo pai (props comp/competencias/custo): quando o pai
+// informa a competência, o seletor interno some — uma única competência manda na tela (RD-52, fonte única).
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Banknote, RefreshCw } from 'lucide-react'
 import SeloFrescor from '@/components/comum/SeloFrescor'
 import { supabase } from '@/lib/supabase'
 
@@ -26,40 +29,52 @@ type LinhaCusto = { setor: string; colaboradores: number; custo_total: number; r
 type Turn = { competencia: string; desligamentos: number; headcount: number; turnover_pct: number; artefato_rebuild: boolean }
 const ESPECIAL = (s: string) => s === '⚠️ SEM SETOR' || s.startsWith('PRÓ-LABORE')
 
-export default function CustoFolhaSetor({ companyId }: { companyId: string | null }) {
-  const [competencias, setCompetencias] = useState<string[]>([])
-  const [comp, setComp] = useState<string | null>(null)
-  const [custo, setCusto] = useState<LinhaCusto[] | null>(null)
+export default function CustoFolhaSetor({ companyId, comp: compProp, competencias: compsProp, custo: custoProp }: {
+  companyId: string | null
+  comp?: string | null            // controlado pelo pai — some o seletor interno
+  competencias?: string[]         // controlado pelo pai
+  custo?: LinhaCusto[] | null     // controlado pelo pai (mesma fonte da faixa) — evita RPC duplicada
+}) {
+  const compControlado = compProp !== undefined
+  const custoControlado = custoProp !== undefined
+  const [competenciasI, setCompetenciasI] = useState<string[]>([])
+  const [compI, setCompI] = useState<string | null>(null)
+  const [custoI, setCustoI] = useState<LinhaCusto[] | null>(null)
   const [turnover, setTurnover] = useState<Turn[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
 
-  // competências disponíveis (RLS escopa por empresa)
+  const competencias = compControlado ? (compsProp ?? []) : competenciasI
+  const comp = compControlado ? (compProp ?? null) : compI
+  const custo = custoControlado ? (custoProp ?? null) : custoI
+
+  // competências disponíveis (RLS escopa por empresa) — só quando NÃO é controlado pelo pai
   useEffect(() => {
-    if (!companyId) return
+    if (compControlado || !companyId) return
     void (async () => {
       const { data, error } = await supabase.from('folha_competencia').select('competencia').eq('company_id', companyId)
       if (error) { setErro(error.message); setLoading(false); return }
       const uniq = [...new Set((data ?? []).map((r) => (r.competencia as string)))].sort().reverse()
-      setCompetencias(uniq)
-      setComp((c) => c ?? uniq[0] ?? null)
+      setCompetenciasI(uniq)
+      setCompI((c) => c ?? uniq[0] ?? null)
       if (uniq.length === 0) setLoading(false)
     })()
-  }, [companyId])
+  }, [companyId, compControlado])
 
   const carregar = useCallback(async () => {
-    if (!companyId || !comp) return
+    if (!companyId || !comp) { if (custoControlado) setLoading(false); return }
     setLoading(true); setErro(null)
+    // custo: usa a fonte do pai (controlado) ou busca a mesma RPC (fn_custo_folha_setor)
     const [c, t] = await Promise.all([
-      supabase.rpc('fn_custo_folha_setor', { p_company_id: companyId, p_competencia: comp }),
+      custoControlado ? Promise.resolve(null) : supabase.rpc('fn_custo_folha_setor', { p_company_id: companyId, p_competencia: comp }),
       Promise.all(competencias.map((k) => supabase.rpc('fn_turnover_periodo', { p_company_id: companyId, p_competencia: k }))),
     ])
-    if (c.error) { setErro(c.error.message); setCusto(null); setLoading(false); return }
-    setCusto((c.data as LinhaCusto[]) ?? [])
+    if (c && c.error) { setErro(c.error.message); setCustoI(null); setLoading(false); return }
+    if (c) setCustoI((c.data as LinhaCusto[]) ?? [])
     const linhas = t.map((r) => ((r.data as Turn[]) ?? [])[0]).filter(Boolean) as Turn[]
     setTurnover(linhas.sort((a, b) => a.competencia.localeCompare(b.competencia)))
     setLoading(false)
-  }, [companyId, comp, competencias])
+  }, [companyId, comp, competencias, custoControlado])
 
   useEffect(() => { void carregar() }, [carregar])
 
@@ -73,21 +88,26 @@ export default function CustoFolhaSetor({ companyId }: { companyId: string | nul
       {/* ═══ Card A · Custo de Folha por Setor ═══ */}
       <section style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>💵 Custo de Folha por Setor</span>
-          {comp && <SeloFrescor icone="🧾" fonte="folha" competencia={comp} />}
-          <select value={comp ?? ''} onChange={(e) => setComp(e.target.value)} style={{ ...inp, marginLeft: 'auto' }}>
-            {competencias.map((k) => <option key={k} value={k}>competência {compLabel(k)}</option>)}
-          </select>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 700, color: ESP }}>
+            <Banknote size={15} aria-hidden /> Custo de Folha por Setor
+          </span>
+          {comp && <SeloFrescor fonte="folha" competencia={comp} />}
+          {/* Seletor só quando NÃO controlado pelo pai (RD-52: uma competência manda na tela toda). */}
+          {!compControlado && (
+            <select value={comp ?? ''} onChange={(e) => setCompI(e.target.value)} style={{ ...inp, marginLeft: 'auto' }}>
+              {competencias.map((k) => <option key={k} value={k}>competência {compLabel(k)}</option>)}
+            </select>
+          )}
         </div>
         <div style={{ fontSize: 11, color: MUT, marginBottom: 12, fontStyle: 'italic' }}>
           Folha do provedor (folha_competencia) cruzada com o setor de cada matrícula (ind_pessoa). Base do custo: <b>total_geral</b> (com encargos). Pró-labore de sócios e sem-setor ficam separados, nunca diluídos.
         </div>
 
-        {loading ? (
+        {loading || custo === null ? (
           <div style={{ padding: 36, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
         ) : erro ? (
           <div style={{ fontSize: 13, color: 'var(--ps-vermelho)' }}>Não foi possível carregar: {erro}</div>
-        ) : !custo || custo.length === 0 ? (
+        ) : custo.length === 0 ? (
           <div style={{ padding: 36, textAlign: 'center', color: MUT, fontSize: 13, border: `1px dashed ${LINE}`, borderRadius: 10 }}>Sem folha para a competência.</div>
         ) : (
           <>
@@ -119,8 +139,10 @@ export default function CustoFolhaSetor({ companyId }: { companyId: string | nul
       {/* ═══ Card B · Turnover ═══ */}
       <section style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 700, color: ESP }}>🔄 Turnover</span>
-          <SeloFrescor icone="👥" fonte="ind_pessoa" temDados={turnover.length > 0} semDadosTexto="sem base de desligamento" dataAte={turnover.length ? turnover[turnover.length - 1].competencia : null} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 700, color: ESP }}>
+            <RefreshCw size={15} aria-hidden /> Turnover
+          </span>
+          <SeloFrescor fonte="ind_pessoa" temDados={turnover.length > 0} semDadosTexto="sem base de desligamento" dataAte={turnover.length ? turnover[turnover.length - 1].competencia : null} />
         </div>
         <div style={{ fontSize: 11, color: MUT, marginBottom: 12, fontStyle: 'italic' }}>
           Base: <b>desligamento</b> ÷ headcount da competência (ind_pessoa, sem pró-labore). Não usa "entrada" — admissão pode vir de rebuild da base.
