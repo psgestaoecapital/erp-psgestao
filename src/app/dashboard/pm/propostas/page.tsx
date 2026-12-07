@@ -155,6 +155,8 @@ export default function PropostasPage() {
   const prefill = useRef<{ cliente_id?: string; briefing_id?: string; titulo?: string }>({})
   // Hand-off de "Preço sugerido" (ia-preco): abre a proposta já com 1 item do serviço e o valor sugerido (?preco&?servico_id)
   const precoPrefill = useRef<{ preco: number; servico_id?: string } | null>(null)
+  // tela 124 · req 2f0014b0 · id do Modelo pronto (catálogo) a aplicar na proposta nova vinda da Cobrança.
+  const modeloProntoPrefill = useRef<string | null>(null)
   const anexosRef = useRef<AnexosCardHandle>(null)   // ANEXO-2 · confirmar/limpar o staging da proposta nova
 
   // formulário da nova proposta (com editor de itens)
@@ -382,11 +384,55 @@ export default function PropostasPage() {
     const pre = num(q.get('preco'))
     const sid = q.get('servico_id') || undefined
     if (pre > 0) precoPrefill.current = { preco: pre, servico_id: sid }
-    if (!(cli || brf || tit || pre > 0)) return
+    // tela 124 · req 2f0014b0 · Modelo pronto do catálogo → abre a proposta nova já pré-preenchida (o dado carrega).
+    const mp = q.get('modelo_pronto') || undefined
+    if (mp) modeloProntoPrefill.current = mp
+    if (!(cli || brf || tit || pre > 0 || mp)) return
     prefill.current = { cliente_id: cli, briefing_id: brf, titulo: tit }
     const t = setTimeout(() => abrirNovo(cli, tit), 0) // fora do ciclo do effect (evita setState síncrono)
     return () => clearTimeout(t)
   }, [])
+
+  // Aplica o Modelo pronto (catálogo do sistema) assim que o modal da proposta nova estiver aberto e os dados carregados.
+  // Mapeia conteudo.itens → linhas da proposta; secoes/clausulas (escopo/contrato) viram um esboço nas observações.
+  useEffect(() => {
+    if (!novo || loading || !modeloProntoPrefill.current) return
+    const id = modeloProntoPrefill.current
+    modeloProntoPrefill.current = null
+    let cancelado = false
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id)
+      if (!m || cancelado) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      setFTitulo((t) => t || m.nome)
+      const its = Array.isArray((c as { itens?: unknown }).itens) ? (c as { itens: Array<Record<string, unknown>> }).itens : null
+      if (its && its.length) {
+        setItens(its.map((it) => {
+          const qtd = num(it.quantidade) || 1
+          const vu = num(it.valor_unitario)
+          return {
+            ...itemVazio(),
+            tipo_servico: String(it.tipo_servico ?? ''),
+            descricao: String(it.descricao ?? ''),
+            unidade: String(it.unidade ?? 'un'),
+            quantidade: qtd,
+            valor_unitario: vu,
+            valor_total: num(it.valor_total) || qtd * vu,
+          }
+        }))
+      } else {
+        const secoes = Array.isArray((c as { secoes?: unknown }).secoes) ? (c as { secoes: Array<{ titulo?: string }> }).secoes : null
+        const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas) ? (c as { clausulas: Array<{ titulo?: string }> }).clausulas : null
+        const linhas = (secoes ?? clausulas ?? []).map((s) => String(s?.titulo ?? '').trim()).filter(Boolean)
+        if (linhas.length) setFObs((o) => o || linhas.map((l) => `• ${l}`).join('\n'))
+      }
+      setToast(`Modelo "${m.nome}" aplicado. Ajuste o que precisar antes de criar.`)
+    })()
+    return () => { cancelado = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [novo, loading])
 
   // Aplica o item do Preço sugerido assim que o catálogo terminar de carregar (resolve serviço → item; senão, item avulso)
   useEffect(() => {
