@@ -71,6 +71,7 @@ export default function FichaTemposPage() {
   const [medirPosto, setMedirPosto] = useState<Posto | null>(null)
   const [fluxoParaLigar, setFluxoParaLigar] = useState('')
   const [fluxosLivres, setFluxosLivres] = useState<FluxoLivre[]>([])
+  const [trocandoRota, setTrocandoRota] = useState(false)
   const [cargos, setCargos] = useState<Cargo[]>([])
   const [funcoes, setFuncoes] = useState<Funcao[]>([])
   const [familia, setFamilia] = useState<CodigoFamilia[]>([])
@@ -117,12 +118,12 @@ export default function FichaTemposPage() {
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      if (!companyId || !plantId || !produto || ficha?.fluxo) { setFluxosLivres([]); return }
+      if (!companyId || !plantId || !produto || (ficha?.fluxo && !trocandoRota)) { setFluxosLivres([]); return }
       const { data } = await supabase.from('prod_fluxo').select('id, nome').eq('company_id', companyId).eq('plant_id', plantId).is('deleted_at', null).eq('ativo', true).order('nome')
       if (vivo) setFluxosLivres((data as FluxoLivre[] | null) ?? [])
     })()
     return () => { vivo = false }
-  }, [companyId, plantId, produto, ficha?.fluxo])
+  }, [companyId, plantId, produto, ficha?.fluxo, trocandoRota])
 
   // cargos e funções do RH da planta (para escolher o cargo do posto e ligá-lo à função que tem o custo/hora)
   useEffect(() => {
@@ -148,7 +149,9 @@ export default function FichaTemposPage() {
       if (!companyId || !plantId || !produto) { setFamilia([]); return }
       const { data, error } = await supabase.rpc('fn_prod_produto_codigos_listar', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id })
       if (!vivo) return
-      setFamilia(error ? [] : ((data as CodigoFamilia[] | null) ?? []))
+      // a RPC devolve { ok, primario, codigos: [...] } (não a lista): lê o campo certo
+      const r = data as { codigos?: CodigoFamilia[] } | null
+      setFamilia(error ? [] : (r?.codigos ?? []))
     })()
     return () => { vivo = false }
   }, [companyId, plantId, produto])
@@ -160,7 +163,8 @@ export default function FichaTemposPage() {
     const { data, error } = await supabase.rpc('fn_prod_produto_ligar_fluxo', { p_company_id: companyId, p_plant_id: plantId, p_produto_id: produto.id, p_fluxo_id: fluxoParaLigar, p_origem_produto_id: origemSel })
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || !r || r.ok === false) { setErro(error ? erroAmigavel(error, 'Não foi possível ligar a rota ao produto.') : traduzErroLigar(r?.erro)); return }
-    setErro(null); setAviso('Rota ligada ao produto (a raia segue compartilhada com os outros cortes da bola).'); setFluxoParaLigar(''); void carregarFicha()
+    setErro(null); setAviso(trocandoRota ? 'Rota trocada para este produto (nesta origem).' : 'Rota ligada ao produto (a raia segue compartilhada com os outros cortes da bola).')
+    setFluxoParaLigar(''); setTrocandoRota(false); void carregarFicha()
   }
 
   async function aprovarPadrao(p: Posto) {
@@ -297,7 +301,28 @@ export default function FichaTemposPage() {
             </section>
           ) : (
             <section style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, marginBottom: 8 }}>Rota: <b style={{ color: C.esp }}>{ficha.fluxo.nome}</b> · {ficha.postos.length} posto(s)</div>
+              <div style={{ fontSize: 'var(--ps-fs-sm)', color: C.espM, marginBottom: 8, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span>Rota: <b style={{ color: C.esp }}>{ficha.fluxo.nome}</b> · {ficha.postos.length} posto(s)</span>
+                {!trocandoRota && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <button style={btnSec} onClick={() => setTrocandoRota(true)} data-testid="ficha-tempos-trocar-rota">Trocar rota</button>
+                    <AjudaCampo chave="produtividade.ficha_tempos.trocar_rota" rota={ROTA} />
+                  </span>
+                )}
+              </div>
+              {trocandoRota && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }} data-testid="ficha-tempos-trocar-rota-form">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <select style={{ ...inp, maxWidth: 360 }} value={fluxoParaLigar} onChange={(e) => setFluxoParaLigar(e.target.value)} data-testid="ficha-tempos-fluxo-trocar">
+                      <option value="">— escolha a nova rota —</option>
+                      {fluxosLivres.filter((f) => f.id !== ficha.fluxo?.id).map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                    </select>
+                    <AjudaCampo chave="produtividade.ficha_tempos.trocar_rota" rota={ROTA} />
+                  </label>
+                  <button style={btn(!!fluxoParaLigar)} disabled={!fluxoParaLigar} onClick={() => void ligarFluxo()} data-testid="ficha-tempos-fluxo-trocar-salvar">Trocar</button>
+                  <button style={btnSec} onClick={() => { setTrocandoRota(false); setFluxoParaLigar('') }}>Cancelar</button>
+                </div>
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {ficha.postos.map((p) => (
                   <div key={p.etapa_id} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }} data-testid={`ficha-tempos-posto-${p.posto_numero}`}>
