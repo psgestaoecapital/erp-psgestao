@@ -6,21 +6,29 @@
 --   Saída: coxão mole e patinho = 283 + 284 (uma peça por bola); filé mignon = 284.
 -- Conta à mão de nov/2026 (no PR): 21 passos com gente e tempo × 220 h = 4.620 h; carga 1.372,2 h; gargalo da 284 = pistão
 -- (45 s, 91%), da 283 = tirar da câmara (18,3 s).
-DO $demo$
+-- DURÁVEL: é a função fn_demo_seed_producao_bi, que o despachante fn_demo_seed_producao (#8082) chama a cada reset da DEMO
+-- (o reset apaga a montagem e os passos). Sem a #8082 ela roda só aqui, uma vez.
+
+-- ci-sem-guarda: fn_demo_seed_producao_bi — seed da DEMO; trava is_demo=true + company 005; dado 100% fictício da própria empresa DEMO.
+CREATE OR REPLACE FUNCTION public.fn_demo_seed_producao_bi(p_company_id uuid)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE
-  c uuid := 'b0700000-0000-4000-a000-000000000005';
+  c constant uuid := 'b0700000-0000-4000-a000-000000000005';
   v_plant uuid; v_desossador uuid; v_283 uuid; v_284 uuid; v_47 uuid; v_53 uuid; v_61 uuid; v_o uuid; r record; n int; f numeric;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM companies WHERE id = c AND is_demo IS TRUE) THEN RAISE NOTICE 'DEMO Indústria ausente'; RETURN; END IF;
+  IF p_company_id IS DISTINCT FROM c THEN RETURN jsonb_build_object('ok', false, 'erro', 'so_empresa_demo_005'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM companies WHERE id = c AND is_demo IS TRUE) THEN RETURN jsonb_build_object('ok', false, 'erro', 'nao_e_demo'); END IF;
   SELECT id INTO v_plant FROM industrial_plants WHERE company_id = c ORDER BY created_at LIMIT 1;
-  IF v_plant IS NULL THEN RETURN; END IF;
+  IF v_plant IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'demo_sem_planta'); END IF;
   SELECT id INTO v_283 FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = '283';
   SELECT id INTO v_284 FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = '284';
   SELECT id INTO v_47 FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = '47';
   SELECT id INTO v_53 FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = '53';
   SELECT id INTO v_61 FROM prod_produto WHERE company_id = c AND plant_id = v_plant AND codigo = '61';
   SELECT id INTO v_desossador FROM prod_cargo WHERE company_id = c AND plant_id = v_plant AND nome = 'Desossador';
-  IF v_283 IS NULL OR v_284 IS NULL OR v_61 IS NULL THEN RAISE NOTICE 'Piloto do P1 ausente na DEMO'; RETURN; END IF;
+  IF v_283 IS NULL OR v_284 IS NULL OR v_61 IS NULL OR NOT EXISTS (SELECT 1 FROM prod_passo WHERE company_id = c AND origem_produto_id = v_283 AND excluido_em IS NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'piloto_do_p1_ausente');
+  END IF;
 
   -- passos próprios do patinho nas duas origens (só se ainda não tem)
   IF NOT EXISTS (SELECT 1 FROM prod_passo WHERE produto_id = v_61 AND excluido_em IS NULL) THEN
@@ -42,4 +50,10 @@ BEGIN
                    (v_53, 'saida', round(16000 * f))) AS x(pid, tipo, pc)
     ON CONFLICT (company_id, plant_id, produto_id, competencia, tipo) DO NOTHING;
   END LOOP;
-END $demo$;
+  RETURN jsonb_build_object('ok', true, 'bloco', 'producao_bi',
+    'volumes', (SELECT count(*) FROM prod_volume_mes WHERE company_id = c), 'passos_patinho', (SELECT count(*) FROM prod_passo WHERE produto_id = v_61 AND excluido_em IS NULL));
+END $fn$;
+REVOKE ALL ON FUNCTION public.fn_demo_seed_producao_bi(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_demo_seed_producao_bi(uuid) TO service_role;
+
+SELECT public.fn_demo_seed_producao_bi('b0700000-0000-4000-a000-000000000005'::uuid);
