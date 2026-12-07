@@ -39,6 +39,9 @@ type Norma = {
   modulos: string[] | null
   prioridade: string
   situacao: string
+  proxima_acao: string | null
+  responsavel: string | null
+  bloqueio: string | null
 }
 type Evento = {
   id: string
@@ -283,6 +286,31 @@ export default function ConformidadeLegalPage() {
           }
         >
           <div id="dossie-conformidade" style={{ display: 'grid', gap: 'var(--ps-space-4)' }}>
+            {(sel.proxima_acao || sel.responsavel || sel.bloqueio) && (
+              <section style={{ background: SUP, border: `1px solid ${sel.responsavel === 'CEO' ? RED : BORDA}`, borderLeft: `4px solid ${sel.responsavel === 'CEO' ? RED : 'var(--ps-destaque)'}`, borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-3)', display: 'grid', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: 'var(--ps-fs-md)' }}>Para resolver</strong>
+                  {sel.responsavel === 'CEO' && (
+                    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: RED, border: `1px solid ${RED}`, borderRadius: 'var(--ps-raio-campo)', padding: '1px 8px' }}>AÇÃO SUA</span>
+                  )}
+                  <AjudaCampo chave="conformidade.ficha.para_resolver" rota={ROTA} />
+                </div>
+                {sel.proxima_acao && (
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)', whiteSpace: 'pre-wrap' }}>
+                    <span style={{ color: TEXTM }}>Próxima ação: </span>{sel.proxima_acao}
+                    {sel.responsavel && <span style={{ color: TEXTM }}> · com {sel.responsavel}</span>}
+                  </div>
+                )}
+                {!sel.proxima_acao && sel.responsavel && (
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>Responsável: {sel.responsavel}</div>
+                )}
+                {sel.bloqueio && (
+                  <div style={{ fontSize: 'var(--ps-fs-sm)', color: RED, whiteSpace: 'pre-wrap' }}>
+                    <span style={{ fontWeight: 600 }}>Bloqueio: </span>{sel.bloqueio}
+                  </div>
+                )}
+              </section>
+            )}
             <section style={{ display: 'grid', gap: 6 }}>
               <Linha rot="Situação" val={SIT[sel.situacao] || sel.situacao} />
               <Linha rot="Prioridade" val={PRIO[sel.prioridade] || sel.prioridade} />
