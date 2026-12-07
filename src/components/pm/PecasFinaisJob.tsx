@@ -196,7 +196,7 @@ export function PecasFinaisJob({ jobId, clienteId, companyId }: { jobId: string;
                         ))}
                       </ul>
                     )
-                    : <span className="text-[#1F6B3B]">Nada a corrigir: logo e cores dentro do kit.</span>)}
+                    : <span className="text-[#1F6B3B]">Nada a corrigir: logo e cores dentro do kit; nenhuma pessoa a autorizar.</span>)}
                 </div>
               )}
             </li>
