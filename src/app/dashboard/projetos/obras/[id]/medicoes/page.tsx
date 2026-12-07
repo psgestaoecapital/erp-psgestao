@@ -173,6 +173,20 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     return m
   }, [medicoes])
 
+  // Resumo das medições (painel) — só leitura, dos dados já carregados. Requisito blueprint ead5da04.
+  // Aprovado = o que já pode virar faturamento; Rascunho = o que está parado esperando aprovação;
+  // A receber = títulos na GE já gerados pelas medições aprovadas (ponte com o financeiro).
+  const resumo = useMemo(() => {
+    let nAprov = 0, vAprov = 0, nRasc = 0, vRasc = 0
+    for (const m of medicoes) {
+      if (m.status === 'aprovada') { nAprov += 1; vAprov += Number(m.valor_total) || 0 }
+      else if (m.status === 'rascunho') { nRasc += 1; vRasc += Number(m.valor_total) || 0 }
+    }
+    let nReceber = 0, vReceber = 0
+    for (const id of Object.keys(recebiveis)) { nReceber += 1; vReceber += recebiveis[id]?.valor || 0 }
+    return { nAprov, vAprov, nRasc, vRasc, nReceber, vReceber }
+  }, [medicoes, recebiveis])
+
   const previaValor = useMemo(() => {
     let total = 0
     for (const it of itens) {
@@ -306,6 +320,31 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Obra não encontrada ou sem acesso.</div>
         ) : (
           <>
+            {/* Resumo das medições (painel, só leitura) — requisito ead5da04. Sempre o total da OBRA,
+                independente do filtro da lista. Degrada para nada quando ainda não há medição. */}
+            {medicoes.length > 0 && (
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 16 }}
+                data-testid="med-resumo"
+              >
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aprovadas <AjudaCampo chave="projetos.medicao.resumo_aprovado" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} medição{resumo.nAprov === 1 ? '' : 'ões'} aprovada{resumo.nAprov === 1 ? '' : 's'}</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aguardando aprovação <AjudaCampo chave="projetos.medicao.resumo_rascunho" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: resumo.nRasc > 0 ? GOLD : MUT, marginTop: 6 }}>{brl(resumo.vRasc)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nRasc} em rascunho</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Conta a receber gerada <AjudaCampo chave="projetos.medicao.resumo_receber" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: ESP, marginTop: 6 }}>{brl(resumo.vReceber)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nReceber} título{resumo.nReceber === 1 ? '' : 's'} na Gestão Empresarial</div>
+                </div>
+              </div>
+            )}
+
             {/* Barra de ações + filtro */}
             <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               <button onClick={() => novaMedicao()} style={btn(GOLD, ESP)} data-testid="med-nova">
