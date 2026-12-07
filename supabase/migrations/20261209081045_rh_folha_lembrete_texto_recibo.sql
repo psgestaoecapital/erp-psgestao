@@ -46,3 +46,8 @@ BEGIN
   );
 END
 $function$;
+
+-- RD-52/guarda de funções: CREATE OR REPLACE de função SECURITY DEFINER revalida o acesso nesta migration.
+-- A função só pode ser chamada por usuário logado; o anon não enxerga lembrete de folha (custo/pessoal).
+REVOKE ALL ON FUNCTION public.fn_rh_folha_lembrete_pendente(uuid) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_rh_folha_lembrete_pendente(uuid) TO authenticated;
