@@ -108,6 +108,54 @@ export default function AprovacaoPage() {
   // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
   // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
   const [iaJob, setIaJob] = useState<Job | null>(null)
+  // Conferência DETERMINÍSTICA do texto da peça (tela 131 · req 6ba6fc1f, fatia 2): roda já, SEM credencial de IA e
+  // SEM custo (RD-42), contra o kit da marca do cliente (termos proibidos/obrigatórios, dado pessoal) via a rota
+  // /api/pm/conferir-texto. Devolve a LISTA do que corrigir, sem bloquear — é o coração do requisito e independe de a
+  // IA de visão/ortografia estar conectada. confTexto: null (ainda não conferiu) ou a lista de apontamentos.
+  const [confTexto, setConfTexto] = useState<{ tipo: string; mensagem: string }[] | null>(null)
+  const [conferindo, setConferindo] = useState(false)
+  const [avisoConf, setAvisoConf] = useState<string | null>(null)
+  // Aviso da ORTOGRAFIA (fatia 2b): a revisão de escrita usa IA (custo, RD-42/RD-57) e pode estar pausada/desativada
+  // pelo teto de custo da empresa — nesse caso a conferência determinística segue valendo e este aviso explica por quê.
+  const [avisoOrto, setAvisoOrto] = useState<string | null>(null)
+  // Abre o painel limpando o resultado anterior, para não mostrar a conferência de outra peça.
+  const abrirIa = (j: Job) => { setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setIaJob(j) }
+  const fecharIa = () => { setIaJob(null); setConfTexto(null); setAvisoConf(null); setAvisoOrto(null) }
+  // Confere o texto da peça (descrição/legenda do job) contra o kit da marca do cliente. Estados honestos: sem cliente
+  // ou sem texto, diz exatamente o que falta (regra do CEO 01/12: todo aviso diz POR QUE não deu).
+  const conferirTextoDaPeca = async () => {
+    const j = iaJob
+    if (!j || conferindo) return
+    const texto = (j.descricao ?? '').trim()
+    if (!empresa || !j.cliente_id) { setConfTexto(null); setAvisoConf('Defina o cliente do job para conferir contra o kit da marca dele.'); return }
+    if (!texto) { setConfTexto(null); setAvisoConf('Este job ainda não tem texto/legenda para conferir — adicione a descrição da peça.'); return }
+    setConferindo(true); setAvisoConf(null); setAvisoOrto(null); setConfTexto(null)
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const token = sess.session?.access_token
+      if (!token) { setAvisoConf('Sessão expirada — entre de novo para conferir a peça.'); return }
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+      // Determinístico (sem custo) + ortografia (IA, fatia 2b) em paralelo. A ortografia pode estar pausada/desativada
+      // pelo teto de custo — não bloqueia: a lista determinística segue valendo e o aviso explica por quê (CEO 01/12).
+      const [detRes, ortRes] = await Promise.all([
+        fetch('/api/pm/conferir-texto', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, clienteId: j.cliente_id, texto }) }),
+        fetch('/api/pm/conferir-texto/ortografia', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, texto }) }),
+      ])
+      const d = await detRes.json().catch(() => ({ ok: false }))
+      if (!d?.ok) { setAvisoConf(d?.erro || 'Não consegui conferir a peça agora. Tente de novo.'); return }
+      const lista = [...((d.apontamentos ?? []) as { tipo: string; mensagem: string }[])]
+      const o = await ortRes.json().catch(() => ({ ok: false }))
+      if (o?.ok) lista.push(...((o.apontamentos ?? []) as { tipo: string; mensagem: string }[]))
+      else if (o?.aviso) setAvisoOrto(o.aviso)
+      setConfTexto(lista)
+    } catch {
+      setAvisoConf('Não consegui conferir a peça agora. Tente de novo.')
+    } finally {
+      setConferindo(false)
+    }
+  }
+  // Rótulo curto do tipo de apontamento, na língua do usuário.
+  const rotuloApontamento = (t: string) => t === 'termo_proibido' ? 'termo' : t === 'termo_obrigatorio' ? 'falta' : t === 'dado_pessoal' ? 'dado pessoal' : t === 'preco' ? 'preço' : t === 'condicao' ? 'condição' : t === 'ortografia' ? 'escrita' : t
   // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
   // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
   // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
@@ -451,7 +499,7 @@ export default function AprovacaoPage() {
                             <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
-                            <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                            <button onClick={() => abrirIa(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
                             <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
@@ -538,7 +586,7 @@ export default function AprovacaoPage() {
         />
       )}
       {iaJob && (
-        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={() => setIaJob(null)}>
+        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={fecharIa}>
           <div style={modal} onClick={(e) => e.stopPropagation()} data-testid="aprovacao-ia-painel">
             <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>
               <Sparkles size={18} strokeWidth={1.75} aria-hidden /> Revisão por IA
@@ -556,6 +604,43 @@ export default function AprovacaoPage() {
                 </li>
               ))}
             </ul>
+            {/* Conferência do texto (tela 131 · req 6ba6fc1f, fatia 2+2b): o determinístico roda já, sem custo e sem a
+                credencial do cliente — termos proibidos/obrigatórios da marca, preço/condição e dado pessoal — e a
+                ortografia (IA, custo gated por aiGuardedCall) roda em paralelo quando ligada. Devolve a lista do que
+                corrigir. Só a revisão por IMAGEM (logo/cores por visão) continua no caminho de conectar a IA do cliente. */}
+            <div style={{ marginTop: 'var(--ps-space-4)', paddingTop: 'var(--ps-space-3)', borderTop: `1px solid ${BORDA}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={() => void conferirTextoDaPeca()} disabled={conferindo} style={{ ...btnLink, opacity: conferindo ? 0.6 : 1, cursor: conferindo ? 'wait' : 'pointer' }} data-testid="aprovacao-conferir-texto">
+                  <SpellCheck size={15} strokeWidth={2} aria-hidden /> {conferindo ? 'Conferindo…' : 'Conferir o texto agora'}
+                </button>
+                <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>termos, dado pessoal e preço sem custo; ortografia usa a IA (se ligada)</span>
+              </div>
+              {avisoConf && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-sm)', color: AMARELO, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={15} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoConf}</span>
+                </p>
+              )}
+              {avisoOrto && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>Ortografia (IA): {avisoOrto}</span>
+                </p>
+              )}
+              {confTexto && (confTexto.length === 0 ? (
+                <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: VERDE, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-ok">
+                  <CheckCircle2 size={15} strokeWidth={2} aria-hidden /> Nada a corrigir no texto contra o kit da marca.
+                </p>
+              ) : (
+                <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid="aprovacao-conferir-lista">
+                  {confTexto.map((a, i) => (
+                    <li key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                      <AlertTriangle size={14} strokeWidth={2} aria-hidden style={{ color: AMARELO, flexShrink: 0, marginTop: 3 }} />
+                      <span><strong style={{ textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', color: TEXTM, letterSpacing: 0.4 }}>{rotuloApontamento(a.tipo)}</strong> · {a.mensagem}</span>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </div>
             {iaConectado ? (
               <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
                 IA de revisão conectada{iaConta ? <> (<strong>{iaConta}</strong>)</> : null}. A revisão automática desta peça entra em etapa própria.
@@ -568,7 +653,7 @@ export default function AprovacaoPage() {
               </p>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)', flexWrap: 'wrap' }}>
-              <button onClick={() => setIaJob(null)} style={btnLimpar}>Fechar</button>
+              <button onClick={fecharIa} style={btnLimpar}>Fechar</button>
               {!iaConectado && (
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <Link href="/dashboard/pm/integracoes" style={btnLink} data-testid="aprovacao-ia-conectar">
