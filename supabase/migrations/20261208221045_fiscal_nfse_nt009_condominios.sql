@@ -32,7 +32,7 @@ INSERT INTO public.fiscal_nfse_rtc_leiaute
 VALUES
  ('cTribNac_990501','2.15 Condomínios','cTribNac','NFSe/infNFSe/DPS/infDPS/serv/cServ/','cServ','E','C','1-1','6',
   'Código de tributação nacional 99.05.01 - Operações Condominiais.',
-  '99.05.01 - Operações Condominiais (taxas e demais valores cobrados pelo condomínio edilício, desde que não caracterizem operações enquadradas em outros códigos de tributação nacional da NFS-e)',
+  '{"99.05.01":"Operações Condominiais (taxas e demais valores cobrados pelo condomínio edilício, desde que não caracterizem operações enquadradas em outros códigos de tributação nacional da NFS-e)"}',
   'Código NOVO na tabela de classificação de operações da NFS-e (fatos geradores do IBS/CBS, mas não do ISSQN). Emissão exclusiva pelos emissores públicos nacionais e demais pessoas jurídicas autorizadas (NT SE/CGNFS-e nº 007, tópico 3.a).',
   'Seção 2.15. Novo código de operação para rateios condominiais (art. 26, §2º, I, LC 214/2025).',
   DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false),
@@ -57,7 +57,7 @@ VALUES
 
  ('tpCobranca','2.15 Condomínios','tpCobranca','NFSe/infNFSe/DPS/infDPS/IBSCBS/condominios/gCobranca/','gCobranca','E','N','1-1','2',
   'Tipo da cobrança condominial.',
-  '01 - Condomínio Ordinário; 02 - Condomínio Privativo; 03 - Fundo de Promoção e Propaganda (FPP); 04 - Impostos e Taxas; 05 - Fundo de Reserva; 99 - Outra Cobrança',
+  '{"01":"Condomínio Ordinário","02":"Condomínio Privativo","03":"Fundo de Promoção e Propaganda (FPP)","04":"Impostos e Taxas","05":"Fundo de Reserva","99":"Outra Cobrança"}',
   NULL,
   'Seção 2.15. Campo novo no grupo gCobranca.',
   DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false),
@@ -82,7 +82,7 @@ VALUES
 
  ('tpDetCobranca','2.15 Condomínios','tpDetCobranca','NFSe/infNFSe/DPS/infDPS/IBSCBS/condominios/gCobranca/gDetCobranca/','gDetCobranca','E','N','1-1','3',
   'Tipo do detalhamento da cobrança condominial.',
-  '001 - Cond. Comum CRD; 002 - Cond. Comum M2; 003 - Cond. Comum Fixo; 004 - Cond. Comum Fração; 005 - Cond. Comum Percentual; 006 - Condomínio CMM; 007 - Energia Elétrica; 008 - Água; 009 - Ar Condicionado; 010 - Telefone; 011 - Internet; 012 - Controle de Pragas; 013 - Exaustão; 014 - Gás; 015 - IPTU; 016 - Taxa Área; 017 - Manutenção; 018 - Multa; 019 - Seguro; 020 - Taxa Bombeiro; 021 - Taxa Administração; 022 - Taxa Foro; 023 - Limpeza; 024 - Taxa de Lixo; 025 - Tapume; 026 - Instalação Alarme; 027 - Segurança; 028 - Fundo de Promoção e Propaganda; 029 - Análise de Projeto; 030 - Fundo de Reserva; 031 - Laudos e Vistorias; 032 - Detecção de Fumaça; 033 - Reanálise de Projeto; 034 - Taxa Extra; 035 - Área Vaga; 036 - Condomínio Irrecuperável; 999 - Outro',
+  '{"001":"Cond. Comum CRD","002":"Cond. Comum M2","003":"Cond. Comum Fixo","004":"Cond. Comum Fração","005":"Cond. Comum Percentual","006":"Condomínio CMM","007":"Energia Elétrica","008":"Água","009":"Ar Condicionado","010":"Telefone","011":"Internet","012":"Controle de Pragas","013":"Exaustão","014":"Gás","015":"IPTU","016":"Taxa Área","017":"Manutenção","018":"Multa","019":"Seguro","020":"Taxa Bombeiro","021":"Taxa Administração","022":"Taxa Foro","023":"Limpeza","024":"Taxa de Lixo","025":"Tapume","026":"Instalação Alarme","027":"Segurança","028":"Fundo de Promoção e Propaganda","029":"Análise de Projeto","030":"Fundo de Reserva","031":"Laudos e Vistorias","032":"Detecção de Fumaça","033":"Reanálise de Projeto","034":"Taxa Extra","035":"Área Vaga","036":"Condomínio Irrecuperável","999":"Outro"}',
   NULL,
   'Seção 2.15. Campo novo no grupo gDetCobranca.',
   DATE '2026-12-07',DATE '2027-01-01','https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica',false),
