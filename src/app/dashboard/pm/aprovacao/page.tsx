@@ -9,6 +9,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
+import { conferirPecaContraBriefing, type BriefingPeca } from '@/lib/pm/conferePeca'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
@@ -118,9 +119,12 @@ export default function AprovacaoPage() {
   // Aviso da ORTOGRAFIA (fatia 2b): a revisão de escrita usa IA (custo, RD-42/RD-57) e pode estar pausada/desativada
   // pelo teto de custo da empresa — nesse caso a conferência determinística segue valendo e este aviso explica por quê.
   const [avisoOrto, setAvisoOrto] = useState<string | null>(null)
+  // Aviso do BRIEFING (fatia 3): estado honesto quando o job não tem briefing para conferir contra (CEO 01/12 — todo
+  // aviso diz POR QUE): a conferência contra o briefing fica de fora, só a do kit da marca vale.
+  const [avisoBrief, setAvisoBrief] = useState<string | null>(null)
   // Abre o painel limpando o resultado anterior, para não mostrar a conferência de outra peça.
-  const abrirIa = (j: Job) => { setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setIaJob(j) }
-  const fecharIa = () => { setIaJob(null); setConfTexto(null); setAvisoConf(null); setAvisoOrto(null) }
+  const abrirIa = (j: Job) => { setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setIaJob(j) }
+  const fecharIa = () => { setIaJob(null); setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null) }
   // Confere o texto da peça (descrição/legenda do job) contra o kit da marca do cliente. Estados honestos: sem cliente
   // ou sem texto, diz exatamente o que falta (regra do CEO 01/12: todo aviso diz POR QUE não deu).
   const conferirTextoDaPeca = async () => {
@@ -129,17 +133,22 @@ export default function AprovacaoPage() {
     const texto = (j.descricao ?? '').trim()
     if (!empresa || !j.cliente_id) { setConfTexto(null); setAvisoConf('Defina o cliente do job para conferir contra o kit da marca dele.'); return }
     if (!texto) { setConfTexto(null); setAvisoConf('Este job ainda não tem texto/legenda para conferir — adicione a descrição da peça.'); return }
-    setConferindo(true); setAvisoConf(null); setAvisoOrto(null); setConfTexto(null)
+    setConferindo(true); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setConfTexto(null)
     try {
       const { data: sess } = await supabase.auth.getSession()
       const token = sess.session?.access_token
       if (!token) { setAvisoConf('Sessão expirada — entre de novo para conferir a peça.'); return }
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
-      // Determinístico (sem custo) + ortografia (IA, fatia 2b) em paralelo. A ortografia pode estar pausada/desativada
-      // pelo teto de custo — não bloqueia: a lista determinística segue valendo e o aviso explica por quê (CEO 01/12).
-      const [detRes, ortRes] = await Promise.all([
+      // Determinístico (sem custo) + ortografia (IA, fatia 2b) + briefing (fatia 3, sem custo) em paralelo. A ortografia
+      // pode estar pausada/desativada pelo teto de custo — não bloqueia: a lista determinística segue valendo e o aviso
+      // explica por quê (CEO 01/12). O briefing é lido direto da tabela (RLS por empresa, RD-45) — sem RPC nova.
+      const briefProm = j.briefing_id
+        ? supabase.from('agency_briefings').select('titulo, objetivo, publico_alvo, descricao').eq('id', j.briefing_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null } as { data: BriefingPeca | null; error: unknown })
+      const [detRes, ortRes, briefRes] = await Promise.all([
         fetch('/api/pm/conferir-texto', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, clienteId: j.cliente_id, texto }) }),
         fetch('/api/pm/conferir-texto/ortografia', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, texto }) }),
+        briefProm,
       ])
       const d = await detRes.json().catch(() => ({ ok: false }))
       if (!d?.ok) { setAvisoConf(d?.erro || 'Não consegui conferir a peça agora. Tente de novo.'); return }
@@ -147,6 +156,14 @@ export default function AprovacaoPage() {
       const o = await ortRes.json().catch(() => ({ ok: false }))
       if (o?.ok) lista.push(...((o.apontamentos ?? []) as { tipo: string; mensagem: string }[]))
       else if (o?.aviso) setAvisoOrto(o.aviso)
+      // Fatia 3: conferir a peça contra o briefing do job (determinístico, sem custo). Entra na MESMA lista do que
+      // corrigir. Estado honesto quando o job não tem briefing: a conferência contra o briefing fica de fora.
+      const brief = (briefRes?.data ?? null) as BriefingPeca | null
+      if (!j.briefing_id || !brief) {
+        setAvisoBrief('Este job não tem briefing — a conferência da peça contra o briefing fica de fora; vale só a do kit da marca.')
+      } else {
+        lista.push(...conferirPecaContraBriefing(texto, brief))
+      }
       setConfTexto(lista)
     } catch {
       setAvisoConf('Não consegui conferir a peça agora. Tente de novo.')
@@ -155,7 +172,8 @@ export default function AprovacaoPage() {
     }
   }
   // Rótulo curto do tipo de apontamento, na língua do usuário.
-  const rotuloApontamento = (t: string) => t === 'termo_proibido' ? 'termo' : t === 'termo_obrigatorio' ? 'falta' : t === 'dado_pessoal' ? 'dado pessoal' : t === 'preco' ? 'preço' : t === 'condicao' ? 'condição' : t === 'ortografia' ? 'escrita' : t
+  const rotuloApontamento = (t: string) => t === 'termo_proibido' ? 'termo' : t === 'termo_obrigatorio' ? 'falta' : t === 'dado_pessoal' ? 'dado pessoal' : t === 'preco' ? 'preço' : t === 'condicao' ? 'condição' : t === 'ortografia' ? 'escrita'
+    : t === 'briefing_termo' ? 'briefing' : t === 'briefing_publico' ? 'público' : t === 'briefing_cta' ? 'ação' : t === 'briefing_prazo' ? 'período' : t === 'briefing_preco' ? 'preço do briefing' : t
   // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
   // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
   // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
@@ -614,7 +632,7 @@ export default function AprovacaoPage() {
                   <SpellCheck size={15} strokeWidth={2} aria-hidden /> {conferindo ? 'Conferindo…' : 'Conferir o texto agora'}
                 </button>
                 <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
-                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>termos, dado pessoal e preço sem custo; ortografia usa a IA (se ligada)</span>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>kit da marca e briefing sem custo; ortografia usa a IA (se ligada)</span>
               </div>
               {avisoConf && (
                 <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-sm)', color: AMARELO, margin: 'var(--ps-space-2) 0 0' }}>
@@ -626,9 +644,14 @@ export default function AprovacaoPage() {
                   <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>Ortografia (IA): {avisoOrto}</span>
                 </p>
               )}
+              {avisoBrief && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-sem-briefing">
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoBrief}</span>
+                </p>
+              )}
               {confTexto && (confTexto.length === 0 ? (
                 <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: VERDE, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-ok">
-                  <CheckCircle2 size={15} strokeWidth={2} aria-hidden /> Nada a corrigir no texto contra o kit da marca.
+                  <CheckCircle2 size={15} strokeWidth={2} aria-hidden /> Nada a corrigir no texto contra o kit da marca{avisoBrief ? '' : ' e o briefing'}.
                 </p>
               ) : (
                 <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid="aprovacao-conferir-lista">
