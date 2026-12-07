@@ -155,6 +155,8 @@ export default function PropostasPage() {
   const prefill = useRef<{ cliente_id?: string; briefing_id?: string; titulo?: string }>({})
   // Hand-off de "Preço sugerido" (ia-preco): abre a proposta já com 1 item do serviço e o valor sugerido (?preco&?servico_id)
   const precoPrefill = useRef<{ preco: number; servico_id?: string } | null>(null)
+  // tela 124 · req 2f0014b0 · id do Modelo pronto (catálogo) a aplicar na proposta nova vinda da Cobrança.
+  const modeloProntoPrefill = useRef<string | null>(null)
   const anexosRef = useRef<AnexosCardHandle>(null)   // ANEXO-2 · confirmar/limpar o staging da proposta nova
 
   // formulário da nova proposta (com editor de itens)
@@ -177,6 +179,13 @@ export default function PropostasPage() {
   const [destaque, setDestaque] = useState<string | null>(null)
   // CEO 14/10 (Pdois) · pedido de contrato por proposta (criado na aprovação). O botão vira "Ver pedido de contrato".
   const [feeMap, setFeeMap] = useState<Record<string, { id: string; numero: string | null; status: string | null; paradoDias: number | null }>>({})
+  // req 3b85b6cb · follow-up da proposta (fatia 2b): estado honesto de "enviada e ainda não aceita" parada
+  // há mais de N dias, lido de fn_pm_proposta_lembrete_followup (só leitura; não envia nada — RD-42).
+  const [followupMap, setFollowupMap] = useState<Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }>>({})
+  // req 3b85b6cb · follow-up (fatia 2b · UI): "lembrar agora" registra que o gestor cobrou a resposta (sem
+  // envio pago — RD-42) e o HISTÓRICO desses registros, lidos/gravados por fn_pm_proposta_lembrete_*.
+  const [lembretes, setLembretes] = useState<{ id: string; criado_em: string; canal: string; observacao: string | null }[]>([])
+  const [regLembrete, setRegLembrete] = useState(false)
   // PM-2 · veio do CRM (?from=leads): abre a proposta DIRETO no editor e, ao salvar, volta ao kanban
   const [voltarCrm, setVoltarCrm] = useState(false)
   const abriuDestaque = useRef(false)
@@ -231,6 +240,12 @@ export default function PropostasPage() {
       }
     }
     setFeeMap(fm)
+    // req 3b85b6cb · follow-up: propostas enviadas e ainda não aceitas, paradas há mais de N dias (padrão 5).
+    const { data: fu } = await supabase.rpc('fn_pm_proposta_lembrete_followup', { p_company_id: empresa })
+    const fuj = fu as { ok?: boolean; propostas?: { proposta_id: string; dias_parada: number; precisa_followup: boolean; validade_vencida: boolean }[] } | null
+    const fmap: Record<string, { diasParada: number; precisaFollowup: boolean; validadeVencida: boolean }> = {}
+    if (fuj?.ok) for (const r of (fuj.propostas ?? [])) fmap[r.proposta_id] = { diasParada: r.dias_parada, precisaFollowup: r.precisa_followup, validadeVencida: r.validade_vencida }
+    setFollowupMap(fmap)
     setClientes((c.data ?? []) as ClienteOpt[])
     setCatalogo(((cat.data as { servicos?: ServicoOpt[] } | null)?.servicos ?? []) as ServicoOpt[])
     setTempos(new Map(((tp.data ?? []) as TempoPadrao[]).filter((t) => t.servico_id && t.suficiente).map((t) => [t.servico_id as string, t])))
@@ -264,6 +279,36 @@ export default function PropostasPage() {
     setRealizado({ nJobs: jobIds.size, horas, custo, nSemCusto })
   }
 
+  // req 3b85b6cb · follow-up (fatia 2b): histórico dos follow-ups manuais feitos nesta proposta (só leitura).
+  async function carregarLembretes(propostaId: string) {
+    setLembretes([])
+    if (!empresa) return
+    const { data } = await supabase.rpc('fn_pm_proposta_lembrete_historico', { p_company_id: empresa, p_proposta_id: propostaId })
+    const j = data as { ok?: boolean; lembretes?: { id: string; criado_em: string; canal: string; observacao: string | null }[] } | null
+    if (j?.ok) setLembretes(j.lembretes ?? [])
+  }
+
+  // "Lembrar agora": registra que o gestor cobrou a resposta do cliente. Sem envio automático (RD-42).
+  // Em erro, o aviso diz POR QUE não registrou (CEO 01/12) — nunca "erro" cru.
+  async function registrarLembrete(prop: Proposta) {
+    if (!empresa || regLembrete) return
+    setRegLembrete(true)
+    const { data, error } = await supabase.rpc('fn_pm_proposta_lembrete_registrar', { p_company_id: empresa, p_proposta_id: prop.id })
+    setRegLembrete(false)
+    const j = data as { ok?: boolean; erro?: string } | null
+    if (error || !j?.ok) {
+      const motivos: Record<string, string> = {
+        proposta_invalida_ou_nao_pendente: 'Só dá para registrar follow-up de proposta enviada e ainda sem resposta do cliente.',
+        parametros_obrigatorios: 'Faltam dados da proposta para registrar o follow-up.',
+      }
+      setToast(error ? erroAmigavel(error, 'Não foi possível registrar o follow-up.') : (motivos[j?.erro ?? ''] ?? codigoAmigavel(j?.erro, 'Não foi possível registrar o follow-up.')))
+      return
+    }
+    setToast('Follow-up registrado.')
+    void carregarLembretes(prop.id)
+    void carregar()
+  }
+
   function abrirNovo(cliId?: string, tit?: string) {
     setEditId(null)
     setRealizado(null)   // proposta nova ainda não tem job ligado
@@ -292,6 +337,8 @@ export default function PropostasPage() {
     setFObs(p.observacoes ?? '')
     setNovo(true)
     void carregarRealizado(p.id)
+    // follow-up (fatia 2b): carrega o histórico só para proposta enviada e ainda sem aceite (onde o botão aparece)
+    if (p.status === 'enviada' && !p.aceite_em) void carregarLembretes(p.id); else setLembretes([])
     // PM-1 PR-D · itens vêm da TABELA (a fonte), com id estável — é o que permite editar/soft-delete
     const { data: its } = await supabase.from('agency_proposta_itens')
       .select('id, servico_id, descricao, tipo_servico, unidade, periodicidade, quantidade, valor_unitario, valor_total, horas_estimadas, entregaveis')
@@ -382,11 +429,55 @@ export default function PropostasPage() {
     const pre = num(q.get('preco'))
     const sid = q.get('servico_id') || undefined
     if (pre > 0) precoPrefill.current = { preco: pre, servico_id: sid }
-    if (!(cli || brf || tit || pre > 0)) return
+    // tela 124 · req 2f0014b0 · Modelo pronto do catálogo → abre a proposta nova já pré-preenchida (o dado carrega).
+    const mp = q.get('modelo_pronto') || undefined
+    if (mp) modeloProntoPrefill.current = mp
+    if (!(cli || brf || tit || pre > 0 || mp)) return
     prefill.current = { cliente_id: cli, briefing_id: brf, titulo: tit }
     const t = setTimeout(() => abrirNovo(cli, tit), 0) // fora do ciclo do effect (evita setState síncrono)
     return () => clearTimeout(t)
   }, [])
+
+  // Aplica o Modelo pronto (catálogo do sistema) assim que o modal da proposta nova estiver aberto e os dados carregados.
+  // Mapeia conteudo.itens → linhas da proposta; secoes/clausulas (escopo/contrato) viram um esboço nas observações.
+  useEffect(() => {
+    if (!novo || loading || !modeloProntoPrefill.current) return
+    const id = modeloProntoPrefill.current
+    modeloProntoPrefill.current = null
+    let cancelado = false
+    void (async () => {
+      const { data } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id)
+      if (!m || cancelado) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      setFTitulo((t) => t || m.nome)
+      const its = Array.isArray((c as { itens?: unknown }).itens) ? (c as { itens: Array<Record<string, unknown>> }).itens : null
+      if (its && its.length) {
+        setItens(its.map((it) => {
+          const qtd = num(it.quantidade) || 1
+          const vu = num(it.valor_unitario)
+          return {
+            ...itemVazio(),
+            tipo_servico: String(it.tipo_servico ?? ''),
+            descricao: String(it.descricao ?? ''),
+            unidade: String(it.unidade ?? 'un'),
+            quantidade: qtd,
+            valor_unitario: vu,
+            valor_total: num(it.valor_total) || qtd * vu,
+          }
+        }))
+      } else {
+        const secoes = Array.isArray((c as { secoes?: unknown }).secoes) ? (c as { secoes: Array<{ titulo?: string }> }).secoes : null
+        const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas) ? (c as { clausulas: Array<{ titulo?: string }> }).clausulas : null
+        const linhas = (secoes ?? clausulas ?? []).map((s) => String(s?.titulo ?? '').trim()).filter(Boolean)
+        if (linhas.length) setFObs((o) => o || linhas.map((l) => `• ${l}`).join('\n'))
+      }
+      setToast(`Modelo "${m.nome}" aplicado. Ajuste o que precisar antes de criar.`)
+    })()
+    return () => { cancelado = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [novo, loading])
 
   // Aplica o item do Preço sugerido assim que o catálogo terminar de carregar (resolve serviço → item; senão, item avulso)
   useEffect(() => {
@@ -704,6 +795,18 @@ export default function PropostasPage() {
                         <Check size={13} strokeWidth={2} aria-hidden />aceita pelo cliente
                       </span>
                     )}
+                    {/* req 3b85b6cb · follow-up: proposta enviada e ainda não aceita, parada há mais de N dias.
+                        Estado honesto de leitura (sem envio automático pago — RD-42); o gestor cobra a resposta. */}
+                    {p.status === 'enviada' && !p.aceite_em && followupMap[p.id]?.precisaFollowup && (
+                      <span style={{ alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span title="Proposta enviada e ainda sem resposta do cliente — faça o follow-up (cobre uma decisão)."
+                          style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: AMBER, background: AMBER_SOFT, border: `1px solid ${AMBER_BD}`, borderRadius: 999, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Clock size={13} strokeWidth={1.75} aria-hidden />aguardando o cliente há {followupMap[p.id]!.diasParada} dias
+                          {followupMap[p.id]!.validadeVencida ? ' · validade vencida' : ''}
+                        </span>
+                        <AjudaCampo chave="pm.propostas.lembrete_followup" />
+                      </span>
+                    )}
                     {/* PM-QW #15 · pedido do Luzardo: card só com Editar + Excluir. As demais ações
                         (Enviar/WhatsApp/Aprovar/Recusar) ficam no detalhe = a modal de edição. */}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -752,9 +855,33 @@ export default function PropostasPage() {
                     <AjudaCampo chave="pm.propostas.link_aceite_cliente" />
                   </span>
                 )}
+                {/* req 3b85b6cb · follow-up (fatia 2b): registra que o gestor cobrou a resposta (sem envio pago — RD-42). */}
+                {propEdit.status === 'enviada' && !propEdit.aceite_em && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button disabled={regLembrete} onClick={() => void registrarLembrete(propEdit)} style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={14} strokeWidth={1.75} aria-hidden />{regLembrete ? 'Registrando…' : 'Lembrar agora'}</button>
+                    <AjudaCampo chave="pm.propostas.lembrar_agora" />
+                  </span>
+                )}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button disabled={busy} onClick={() => { setNovo(false); abrirAprovar(propEdit) }} style={{ ...btnGanhar, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Check size={14} strokeWidth={2} aria-hidden />Aprovar</button>}
                 {['rascunho', 'enviada'].includes(propEdit.status) && <button onClick={() => { void mudarStatus(propEdit, 'recusada'); setNovo(false) }} style={{ ...btnPerder, display: 'inline-flex', alignItems: 'center', gap: 4 }}><X size={14} strokeWidth={2} aria-hidden />Recusar</button>}
                 {propEdit.status === 'aprovada' && propEdit.contrato_id && <a href="/dashboard/pm/contratos" style={{ ...btnGanhar, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}><ArrowRight size={14} strokeWidth={1.75} aria-hidden />Ver pedido de contrato</a>}
+              </div>
+            )}
+
+            {/* req 3b85b6cb · follow-up (fatia 2b): histórico dos follow-ups manuais já feitos nesta proposta. */}
+            {propEdit && propEdit.status === 'enviada' && !propEdit.aceite_em && lembretes.length > 0 && (
+              <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)' }}>
+                <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Clock size={13} strokeWidth={1.75} aria-hidden />Follow-ups feitos ({lembretes.length})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {lembretes.slice(0, 8).map((l) => (
+                    <div key={l.id} style={{ color: TEXTM }}>
+                      {new Date(l.criado_em).toLocaleString('pt-BR')}{l.observacao ? ` · ${l.observacao}` : ''}
+                    </div>
+                  ))}
+                  {lembretes.length > 8 && <div style={{ color: TEXTM }}>… e mais {lembretes.length - 8}</div>}
+                </div>
               </div>
             )}
 
