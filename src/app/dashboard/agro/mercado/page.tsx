@@ -8,7 +8,7 @@
 // 2ª entrega (CEO 07/12): categoria de VENDA (o preço de venda nunca herda a categoria de compra), arroba nas 3
 // convenções (tudo convertido para R$/kg vivo), manual na tela (Como usar, ajuda fixa sob cada campo, convenções,
 // legenda, Cuidados) e a memória de cálculo "Como chegamos a este preço" com cascata e "O que mais mexe".
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useEmpresaSelecionada } from '@/lib/empresa/useEmpresaSelecionada'
 import { parseNumBR } from '@/lib/num'
@@ -22,11 +22,13 @@ import {
   type EntradasSimulacao, type ModoCusto, type UnidadePreco, type ConvencaoArroba, type UnidadeVenda,
 } from '@/lib/agro/simuladorCompra'
 import { exportarSimulacaoExcel } from '@/lib/agro/simuladorCompraExcel'
+import { SimuladorCria, PASSOS_COMO_USAR_CRIA, type BaseCria, type CriaInicial, type CriaSalvar } from '@/components/agro/SimuladorCria'
+import { SITUACOES_CRIA } from '@/lib/agro/simuladorCria'
 
 // ───────────────────────── tipos da base (fn_agro_simulador_base) ─────────────────────────
 type CategoriaFin = { codigo: string; descricao: string; classe: string; total: number; lancamentos: number }
 type MesRebanho = { mes: string; fim: string; cabecas: number; estimadas?: number }
-type Venda = { categoria: string; vendas: number; cabecas: number; preco_kg: number | null; kg_medio: number | null; valor_total: number; kg_total: number }
+type Venda = { categoria: string; vendas: number; cabecas: number; preco_kg: number | null; kg_medio: number | null; valor_total: number; kg_total: number; valor_cab?: number | null }
 type GmdLinha = { categoria: string; animais: number; gmd: number | null; lote?: string; lote_id?: string | null }
 type Alerta = { codigo: string; mensagem: string; detalhe?: string; nivel?: string }
 type Base = {
@@ -38,13 +40,16 @@ type Base = {
     alimentacao: number; rebanho_medio: number; rebanho_mensal: MesRebanho[]
     carga_inicial: { data: string; animais: number; estimou_meses_anteriores: boolean } | null
     custo_cab_dia_direto: number | null; custo_cab_dia_total: number | null; categorias: CategoriaFin[]
+    ua_media?: number; custo_ua_dia_direto?: number | null; custo_ua_dia_total?: number | null
   }
+  cria?: BaseCria['cria']
   vendas: Venda[]
   gmd: { geral: { animais: number; gmd: number } | null; por_categoria: GmdLinha[]; por_lote_categoria: GmdLinha[]; motivo: string | null }
   alertas: Alerta[]
 }
+type Objetivo = 'engorda' | 'cria'
 type Salva = {
-  id: string; categoria: string | null; fornecedor: string | null; observacao: string | null
+  id: string; objetivo?: Objetivo; categoria: string | null; fornecedor: string | null; observacao: string | null
   entradas: EntradasSimulacao; resultado: { preco_max_kg?: number; preco_max_cabeca?: number; veredito?: string }
   criado_em: string; criado_por_nome: string | null
 }
@@ -65,87 +70,8 @@ const CLASSE_ROTULO: Record<string, string> = {
 }
 const PAGINA = 10
 
-// ───────────────────────── formatação pt-BR ─────────────────────────
-const num = (v: number, casas = 2) => (Number.isFinite(v) ? v : 0).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
-const txt = (v: number | null | undefined, casas = 2) => (v == null || !Number.isFinite(v) ? '' : num(v, casas))
-const dataBR = (iso: string | null | undefined) => { const [y, m, d] = (iso || '').slice(0, 10).split('-'); return y && m && d ? `${d}/${m}/${y}` : '' }
-const mesBR = (ym: string) => { const [y, m] = ym.split('-'); return `${m}/${y}` }
+import { num, txt, dataBR, mesBR, S, Selo, Campo, Indicador, PassoConta } from '@/components/agro/simuladorUi'
 
-// ───────────────────────── estilos (só tokens) ─────────────────────────
-const S = {
-  cartao: { background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-5)' } as CSSProperties,
-  titulo: { fontSize: 'var(--ps-fs-md)', fontWeight: 600, color: 'var(--ps-texto)', margin: 0 } as CSSProperties,
-  rotulo: { fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-texto-suave)', textTransform: 'uppercase', letterSpacing: '0.04em' } as CSSProperties,
-  corpo: { fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)' } as CSSProperties,
-  suave: { fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' } as CSSProperties,
-  campo: {
-    height: 'var(--ps-campo-altura)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)',
-    padding: '0 var(--ps-space-3)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)', background: 'var(--ps-fundo)', width: '100%',
-  } as CSSProperties,
-  botao: {
-    height: 'var(--ps-campo-altura)', borderRadius: 'var(--ps-raio-botao)', padding: '0 var(--ps-space-4)', fontSize: 'var(--ps-fs-sm)',
-    fontWeight: 600, border: '1px solid var(--ps-borda)', background: 'var(--ps-superficie)', color: 'var(--ps-texto)', cursor: 'pointer',
-  } as CSSProperties,
-  botaoPrincipal: {
-    height: 'var(--ps-campo-altura)', borderRadius: 'var(--ps-raio-botao)', padding: '0 var(--ps-space-5)', fontSize: 'var(--ps-fs-sm)',
-    fontWeight: 600, border: '1px solid var(--ps-destaque)', background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste, var(--ps-fundo))', cursor: 'pointer',
-  } as CSSProperties,
-  th: { fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: 'var(--ps-texto-suave)', textAlign: 'left', padding: 'var(--ps-space-2) var(--ps-space-3)', borderBottom: '1px solid var(--ps-borda)' } as CSSProperties,
-  td: { fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto)', padding: 'var(--ps-space-2) var(--ps-space-3)', borderBottom: '1px solid var(--ps-borda)' } as CSSProperties,
-}
-
-function Selo({ children, tom = 'neutro' }: { children: ReactNode; tom?: 'neutro' | 'aviso' | 'ok' }) {
-  const cor = tom === 'aviso' ? 'var(--ps-amarelo)' : tom === 'ok' ? 'var(--ps-verde)' : 'var(--ps-texto-suave)'
-  return (
-    <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 600, color: cor, border: `1px solid ${cor}`, borderRadius: 'var(--ps-raio-pilula, 999px)', padding: '0 var(--ps-space-2)', whiteSpace: 'nowrap' }}>
-      {children}
-    </span>
-  )
-}
-
-function Campo({ rotulo, chave, children, selo, erro, dica }: { rotulo: string; chave: string; children: ReactNode; selo?: ReactNode; erro?: string; dica?: ReactNode }) {
-  return (
-    <label className="flex flex-col" style={{ gap: 'var(--ps-space-1)' }}>
-      <span className="flex items-center flex-wrap" style={{ gap: 'var(--ps-space-2)' }}>
-        <span style={S.rotulo}>{rotulo}</span>
-        <AjudaCampo chave={chave} />
-        {selo}
-      </span>
-      {children}
-      {dica ? <span style={S.suave} data-testid="simulador-dica">{dica}</span> : null}
-      {erro ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-vermelho)' }}>{erro}</span> : null}
-    </label>
-  )
-}
-
-function Indicador({ rotulo, chave, valor, apoio, tom }: { rotulo: string; chave: string; valor: ReactNode; apoio?: ReactNode; tom?: string }) {
-  return (
-    <div style={{ ...S.cartao, padding: 'var(--ps-space-4)' }}>
-      <div className="flex items-center" style={{ gap: 'var(--ps-space-2)' }}>
-        <span style={S.rotulo}>{rotulo}</span>
-        <AjudaCampo chave={chave} />
-      </div>
-      <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 600, color: tom ?? 'var(--ps-texto)', marginTop: 'var(--ps-space-1)' }}>{valor}</div>
-      {apoio ? <div style={S.suave}>{apoio}</div> : null}
-    </div>
-  )
-}
-
-function PassoConta({ n, titulo, chave, children }: { n: number; titulo: string; chave: string; children: ReactNode }) {
-  return (
-    <li className="flex" style={{ gap: 'var(--ps-space-3)', alignItems: 'flex-start' }}>
-      <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-destaque)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-pilula, 999px)', minWidth: 'var(--ps-space-6, 1.75rem)', textAlign: 'center' }}>{n}</span>
-      <div className="flex flex-col" style={{ gap: 'var(--ps-space-1)', minWidth: 0 }}>
-        <span className="flex items-center" style={{ gap: 'var(--ps-space-2)', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>
-          {titulo}<AjudaCampo chave={chave} />
-        </span>
-        <div className="flex flex-col" style={{ gap: 'var(--ps-space-1)', fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontVariantNumeric: 'tabular-nums' }}>{children}</div>
-      </div>
-    </li>
-  )
-}
-
-/** Cascata horizontal: da receita esperada ao preço máximo por cabeça (R$ por cabeça em cada barra). */
 function Cascata({ r, frete, dinheiro }: { r: ReturnType<typeof calcular>; frete: number; dinheiro: (v: number) => string }) {
   const comissao = r.sobra_animal - r.preco_max_cabeca
   const etapas: { rotulo: string; de: number; ate: number; valor: number; cor: string }[] = [
@@ -228,6 +154,9 @@ export default function SimuladorCompraPage() {
   const [f, setF] = useState<Form>(FORM_INICIAL)
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
   const [salvando, setSalvando] = useState(false)
+  // Objetivo da compra (CEO 07/12 15:57): Engorda (recria/terminação) ou Cria (novilha/matriz)
+  const [objetivo, setObjetivo] = useState<Objetivo>('engorda')
+  const [criaInicial, setCriaInicial] = useState<CriaInicial | null>(null)
   const [salvas, setSalvas] = useState<Salva[]>([])
   const [totalSalvas, setTotalSalvas] = useState(0)
   const [confirmarExcluir, setConfirmarExcluir] = useState<string | null>(null)
@@ -377,7 +306,26 @@ export default function SimuladorCompraPage() {
     setMsg({ tipo: 'ok', texto: 'Simulação salva.' })
     void carregarSalvas(0)
   }
+  async function salvarCria(c: CriaSalvar) {
+    if (!empresa) return
+    setSalvando(true); setMsg(null)
+    const { error } = await supabase.rpc('fn_agro_simulacao_salvar', {
+      p_company_id: empresa, p_entradas: c.entradas, p_resultado: c.resultado, p_fornecedor: c.fornecedor || null, p_observacao: c.observacao || null,
+    })
+    setSalvando(false)
+    if (error) { setMsg({ tipo: 'erro', texto: erroAmigavel(error, 'Não foi possível salvar a simulação.') }); return }
+    setMsg({ tipo: 'ok', texto: 'Simulação de cria salva.' })
+    void carregarSalvas(0)
+  }
   function reabrir(s: Salva) {
+    if (s.objetivo === 'cria') {
+      setObjetivo('cria')
+      setCriaInicial({ entradas: s.entradas as unknown as CriaInicial['entradas'], fornecedor: s.fornecedor, observacao: s.observacao, nonce: Date.now() })
+      setMsg({ tipo: 'ok', texto: 'Simulação de cria reaberta com os números salvos. Salvar de novo cria uma nova simulação.' })
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    setObjetivo('engorda')
     const e = s.entradas
     setF({
       categoria: e.categoria, pesoCompra: txt(e.peso_compra, 1), precoPedido: txt(e.preco_pedido), unidade: e.preco_unidade,
@@ -432,7 +380,7 @@ export default function SimuladorCompraPage() {
       titulo="Simulador de compra"
       subtitulo={`Compra e venda › Simulador de compra${base ? ` · base de ${dataBR(base.periodo.inicio)} a ${dataBR(base.periodo.fim)}` : ''}`}
       ajudaChave="agro.mercado.tela"
-      acaoPrincipal={
+      acaoPrincipal={objetivo === 'cria' ? undefined :
         <span className="flex items-center" style={{ gap: 'var(--ps-space-1)' }}>
           <button type="button" style={{ ...S.botaoPrincipal, opacity: pronto && !salvando ? 1 : 0.5 }} disabled={!pronto || salvando} onClick={() => void salvar()} data-testid="simulador-salvar">
             {salvando ? 'Salvando…' : 'Salvar simulação'}
@@ -445,6 +393,23 @@ export default function SimuladorCompraPage() {
         <div role="status" style={{ ...S.corpo, marginBottom: 'var(--ps-space-4)', color: msg.tipo === 'ok' ? 'var(--ps-verde)' : 'var(--ps-vermelho)' }}>{msg.texto}</div>
       ) : null}
       {erroBase ? <div style={{ ...S.corpo, color: 'var(--ps-vermelho)', marginBottom: 'var(--ps-space-4)' }}>{erroBase}</div> : null}
+
+      {/* ───────────── Objetivo da compra ───────────── */}
+      <section className="flex items-center flex-wrap" style={{ ...S.cartao, gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-5)', padding: 'var(--ps-space-4)' }} aria-label="Objetivo da compra" data-testid="simulador-objetivo">
+        <span className="flex items-center" style={{ gap: 'var(--ps-space-2)' }}>
+          <span style={S.rotulo}>Objetivo da compra</span>
+          <AjudaCampo chave="agro.mercado.objetivo" />
+        </span>
+        <div className="flex flex-wrap" style={{ gap: 'var(--ps-space-2)' }} role="group">
+          {([['engorda', 'Engorda', 'recria e terminação'], ['cria', 'Cria', 'novilha e matriz']] as [Objetivo, string, string][]).map(([id, rot, sub]) => (
+            <button key={id} type="button" aria-pressed={objetivo === id} onClick={() => setObjetivo(id)} data-testid={`simulador-objetivo-${id}`}
+              style={{ ...S.botao, height: 'auto', padding: 'var(--ps-space-2) var(--ps-space-4)', textAlign: 'left', ...(objetivo === id ? { borderColor: 'var(--ps-destaque)', color: 'var(--ps-destaque)' } : {}) }}>
+              <span style={{ display: 'block' }}>{rot}</span>
+              <span style={{ display: 'block', fontSize: 'var(--ps-fs-xs)', fontWeight: 400 }}>{sub}</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       {/* ───────────── Como usar (manual na tela) ───────────── */}
       <section style={{ ...S.cartao, marginBottom: 'var(--ps-space-5)' }} aria-label="Como usar" data-testid="simulador-como-usar">
@@ -459,7 +424,7 @@ export default function SimuladorCompraPage() {
         </div>
         {comoUsarAberto ? (
           <ol className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" style={{ gap: 'var(--ps-space-3)', margin: 'var(--ps-space-4) 0 0', padding: 0, listStyle: 'none' }}>
-            {PASSOS_COMO_USAR.map((p, i) => (
+            {(objetivo === 'cria' ? PASSOS_COMO_USAR_CRIA : PASSOS_COMO_USAR).map((p, i) => (
               <li key={p.titulo} className="flex" style={{ gap: 'var(--ps-space-3)', alignItems: 'flex-start' }}>
                 <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-destaque)', border: '1px solid var(--ps-destaque)', borderRadius: 'var(--ps-raio-pilula, 999px)', minWidth: 'var(--ps-space-6, 1.75rem)', textAlign: 'center' }}>{i + 1}</span>
                 <span style={S.corpo}><strong>{p.titulo}.</strong> {p.texto}</span>
@@ -469,6 +434,9 @@ export default function SimuladorCompraPage() {
         ) : null}
       </section>
 
+      {objetivo === 'cria' ? (
+        <SimuladorCria base={base} engorda={entradas} inicial={criaInicial} salvando={salvando} onSalvar={(c) => void salvarCria(c)} />
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-12" style={{ gap: 'var(--ps-space-5)' }}>
         {/* ───────────── Entradas ───────────── */}
         <section className="xl:col-span-5 flex flex-col" style={{ ...S.cartao, gap: 'var(--ps-space-4)' }} aria-label="Entradas">
@@ -827,6 +795,7 @@ export default function SimuladorCompraPage() {
           </div>
         </section>
       </div>
+      )}
 
       {/* ───────────── De onde vêm os números ───────────── */}
       <section style={{ ...S.cartao, marginTop: 'var(--ps-space-5)' }} aria-label="De onde vêm os números" data-testid="simulador-origem">
@@ -944,7 +913,7 @@ export default function SimuladorCompraPage() {
             <table className="w-full" style={{ borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={S.th}>Data</th><th style={S.th}>Categoria</th><th style={S.th}>Fornecedor</th>
+                  <th style={S.th}>Data</th><th style={S.th}>Objetivo</th><th style={S.th}>Categoria</th><th style={S.th}>Fornecedor</th>
                   <th style={{ ...S.th, textAlign: 'right' }}>Pedido</th><th style={{ ...S.th, textAlign: 'right' }}>Máximo</th>
                   <th style={S.th}>Por</th>
                   <th style={S.th}>
@@ -956,11 +925,15 @@ export default function SimuladorCompraPage() {
               </thead>
               <tbody>
                 {salvas.map((s) => {
-                  const pedidoKg = s.entradas?.preco_unidade === 'cabeca' && s.entradas.peso_compra ? s.entradas.preco_pedido / s.entradas.peso_compra : s.entradas?.preco_pedido
+                  const ehCria = s.objetivo === 'cria'
+                  const pedidoKg = ehCria
+                    ? (s.resultado as { preco_kg?: number })?.preco_kg
+                    : s.entradas?.preco_unidade === 'cabeca' && s.entradas.peso_compra ? s.entradas.preco_pedido / s.entradas.peso_compra : s.entradas?.preco_pedido
                   return (
                     <tr key={s.id}>
                       <td style={S.td}>{dataBR(s.criado_em)}</td>
-                      <td style={S.td}>{nomeCat(s.categoria ?? s.entradas?.categoria ?? '')}</td>
+                      <td style={S.td}>{ehCria ? 'Cria' : 'Engorda'}</td>
+                      <td style={S.td}>{ehCria ? (SITUACOES_CRIA.find((x) => x.id === s.categoria)?.rotulo ?? s.categoria ?? '') : nomeCat(s.categoria ?? s.entradas?.categoria ?? '')}</td>
                       <td style={S.td}>{s.fornecedor ?? ''}{s.observacao ? <span style={{ ...S.suave, display: 'block' }}>{s.observacao}</span> : null}</td>
                       <td style={{ ...S.td, textAlign: 'right' }}>{pedidoKg != null ? porKg(pedidoKg) : ''}</td>
                       <td style={{ ...S.td, textAlign: 'right' }}>{s.resultado?.preco_max_kg != null ? porKg(s.resultado.preco_max_kg) : ''}</td>
