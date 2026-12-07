@@ -19,7 +19,8 @@ SELECT
   3,
   false,  -- inserido como NÃO vigente; a troca de vigência acontece abaixo, numa transação só
   'UP-A1 (CEO 07/12): estrutura (sidebar) vira verde PS (#14532D) + chaves novas cores.estrutura_texto (#F0FDF4) e '
-  || 'cores.estrutura_hover (#166534). Ativo segue no dourado (cores.destaque). Nenhum outro token foi alterado.',
+  || 'cores.estrutura_hover (#166534); paleta default cores.graficos premium com verde PS na 1a serie. '
+  || 'Ativo segue no dourado (cores.destaque) e o semaforo nao muda. Nenhum outro token foi alterado.',
   (atual.tokens
     || jsonb_build_object(
          'cores',
@@ -27,7 +28,9 @@ SELECT
            || jsonb_build_object(
                 'estrutura',       '#14532D',
                 'estrutura_texto', '#F0FDF4',
-                'estrutura_hover', '#166534'
+                'estrutura_hover', '#166534',
+                -- UP-A1 parte 3: paleta default dos gráficos premium com verde PS na 1ª série (semáforo não muda).
+                'graficos',        jsonb_build_array('#14532D','#C8941A','#4A6FA5','#A65A3C','#4F7A68','#6B5B73','#8B6914','#5A3A24')
               )
        )
   )

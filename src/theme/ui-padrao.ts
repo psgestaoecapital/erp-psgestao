@@ -47,7 +47,9 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
     estrutura_hover: '#166534',
     destaque: '#C8941A',
     icone: '#C8941A',
-    graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
+    // UP-A1 (CEO 07/12): paleta default premium com o VERDE PS na 1ª série (antes era marrom). 8 cores de marca,
+    // todas com contraste AA sobre #FFFFFF e diferença visível entre vizinhas (hues alternados). Semáforo NÃO entra aqui.
+    graficos: ['#14532D', '#C8941A', '#4A6FA5', '#A65A3C', '#4F7A68', '#6B5B73', '#8B6914', '#5A3A24'],
     // RD-106 (Eng. Chefe 30/11): azul informativo + 6 séries categóricas. Valores CLAROS, contraste AA sobre #FFFFFF
     // (a superfície real do --ps). Paleta escura fica registrada na migration (cores.serie_escuro) para quando a
     // superfície --ps trocar com o modo. Espelha o seed v2 (migration 20261203130045).
