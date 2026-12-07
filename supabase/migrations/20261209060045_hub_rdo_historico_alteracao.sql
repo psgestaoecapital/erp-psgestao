@@ -103,6 +103,10 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+-- Função de gatilho SECURITY DEFINER: fecha a chamada direta por anon (RD-94/segurança;
+-- gatilho só dispara pelo UPDATE no projetos_obra_rdo, nunca por RPC do cliente).
+REVOKE ALL ON FUNCTION public.fn_obra_rdo_historico_registrar() FROM PUBLIC, anon;
+
 DROP TRIGGER IF EXISTS trg_obra_rdo_historico ON public.projetos_obra_rdo;
 CREATE TRIGGER trg_obra_rdo_historico
   AFTER UPDATE ON public.projetos_obra_rdo
