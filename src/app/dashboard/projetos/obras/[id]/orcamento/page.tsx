@@ -73,6 +73,8 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   // Itens individuais do orçamento (para editar/excluir). A árvore só devolve nós agregados por EAP.
   const [itens, setItens] = useState<ItemEap[]>([])
   const [excluindoId, setExcluindoId] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador)
+  const [confirmarExcluir, setConfirmarExcluir] = useState<ItemEap | null>(null)
   // Criar o orçamento da própria obra quando ela ainda não tem um (fluxo rápido deixa orcamento_id NULL).
   const [criandoOrc, setCriandoOrc] = useState(false)
   // Total cheio do orçamento e nº de itens vivos — para avisar quando a EAP é só uma fatia do orçamento.
@@ -111,6 +113,12 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
   const [bdiSalvando, setBdiSalvando] = useState(false)
   const [bdiErro, setBdiErro] = useState<string | null>(null)
   const [bdiMsg, setBdiMsg] = useState<string | null>(null)
+  // §315 (essencial, req ecd5fc8b): CUB de referência do mês (R$/m²) para comparar com o custo/m² da obra.
+  const [cubM2, setCubM2] = useState('')
+  const [cubComp, setCubComp] = useState('')
+  const [cubSalvando, setCubSalvando] = useState(false)
+  const [cubErro, setCubErro] = useState<string | null>(null)
+  const [cubMsg, setCubMsg] = useState<string | null>(null)
   // §315 MODOS: modo do Hub da empresa e prefixos EAP do(s) ramo(s) da prestadora.
   const [modoHub, setModoHub] = useState<ModoHub>('construtora')
   const [prefixosRamo, setPrefixosRamo] = useState<string[]>([])
@@ -157,6 +165,12 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     const b = bd as { bdi_pct?: number } | null
     setBdiPct(b?.bdi_pct != null && b.bdi_pct > 0 ? String(b.bdi_pct) : '')
     setBdiMsg(null); setBdiErro(null)
+    // §315 CUB de referência do orçamento — leitura por RLS (escrita por RPC), mesmo padrão do BDI.
+    const { data: cb } = await supabase.from('projetos_orcamento_cub').select('cub_m2,competencia').eq('orcamento_id', info.orcamento_id).maybeSingle()
+    const c = cb as { cub_m2?: number; competencia?: string | null } | null
+    setCubM2(c?.cub_m2 != null && c.cub_m2 > 0 ? String(c.cub_m2) : '')
+    setCubComp(c?.competencia ? String(c.competencia).slice(0, 7) : '')
+    setCubMsg(null); setCubErro(null)
     // Total cheio do orçamento e nº de itens vivos — para distinguir a fatia EAP do total do orçamento.
     const { data: orc } = await supabase.from('erp_orcamentos').select('total,status').eq('id', info.orcamento_id).maybeSingle()
     setOrcTotal((orc as { total?: number } | null)?.total ?? null)
@@ -260,6 +274,22 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
     setBdiMsg('BDI salvo.')
   }
 
+  // §315: salva o CUB de referência (R$/m²) e a competência do orçamento, com a mesma guarda de empresa do BDI.
+  const salvarCub = async () => {
+    if (!obra?.orcamento_id) return
+    const cub = num(cubM2) ?? 0
+    if (cub < 0) { setCubErro('O CUB de referência não pode ser negativo.'); return }
+    setCubSalvando(true); setCubErro(null); setCubMsg(null)
+    const { data, error } = await supabase.rpc('fn_projetos_orcamento_cub_salvar', {
+      p_orcamento_id: obra.orcamento_id, p_cub_m2: cub,
+      p_competencia: cubComp ? `${cubComp}-01` : null,
+    })
+    setCubSalvando(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setCubErro(erroAmigavel(error, 'Não foi possível salvar o CUB de referência.')); return }
+    setCubMsg('CUB de referência salvo.')
+  }
+
   // Abre o formulário em branco para um item novo.
   const abrirNovo = () => { fecharForm(); setFormAberto(true) }
 
@@ -279,17 +309,18 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
 
   // Exclui o item por fn_projetos_orcamento_item_eap_excluir (#5814): apaga o complemento EAP
   // (sai da árvore) e marca o item compartilhado como excluído (recalcula o total). Com confirmação.
-  const excluirItem = async (it: ItemEap) => {
-    if (!obra?.orcamento_id) return
-    const rot = `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'item'}`
-    if (!window.confirm(`Excluir "${rot}" do orçamento? Esta ação remove o item (com rastro) e recalcula o total.`)) return
+  const confirmarExclusaoItem = async () => {
+    const it = confirmarExcluir
+    if (!it || !obra?.orcamento_id || excluindoId) return
     setExcluindoId(it.item_id); setErro(null)
     const { data, error } = await supabase.rpc('fn_projetos_orcamento_item_eap_excluir', { p_item_id: it.item_id, p_orcamento_id: obra.orcamento_id })
     setExcluindoId(null)
     const res = data as { ok?: boolean } | null
     if (error || (res && res.ok === false)) { setErro(erroAmigavel(error, 'Não foi possível excluir o item.')); return }
+    setConfirmarExcluir(null)
     await carregar()
   }
+  const rotuloItem = (it: ItemEap) => `${it.servico_codigo ? it.servico_codigo + ' · ' : ''}${it.servico_descricao ?? 'item'}`
 
   // Cria e vincula um orçamento vazio para a obra que ainda não tem um (fluxo rápido de obra deixa orcamento_id NULL).
   // Idempotente no banco (fn_projetos_orcamento_garantir): se já houver, devolve o mesmo. Recarrega já com "+ Item"/Importar.
@@ -679,13 +710,23 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
               </div>
               </>)}
               {/* KPI Custo por m² (blueprint §315 essencial): total estruturado ÷ área construída da obra. */}
-              {obra?.area_construida_m2 != null && obra.area_construida_m2 > 0 && (
+              {obra?.area_construida_m2 != null && obra.area_construida_m2 > 0 && (() => {
+                const custoM2 = arvore.total_geral / obra.area_construida_m2
+                const cubRef = num(cubM2) ?? 0
+                const pctCub = cubRef > 0 ? (custoM2 / cubRef) * 100 : null
+                return (
                 <div data-testid="orc-custo-m2">
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700 }}>Custo por m² <AjudaCampo chave="projetos.orcamento_eap.custo_m2" rota={ROTA} /></div>
-                  <div style={{ fontSize: 18, color: ESP, fontWeight: 600 }}>{brl(arvore.total_geral / obra.area_construida_m2)}<span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> /m²</span></div>
+                  <div style={{ fontSize: 18, color: ESP, fontWeight: 600 }}>{brl(custoM2)}<span style={{ fontSize: 12, color: MUT, fontWeight: 500 }}> /m²</span></div>
                   <div style={{ fontSize: 11, color: MUT }}>{obra.area_construida_m2.toLocaleString('pt-BR')} m² construídos</div>
+                  {pctCub != null && (
+                    <div data-testid="orc-custo-m2-vs-cub" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: MUT, marginTop: 2 }}>
+                      {pct(pctCub)} do CUB de referência <AjudaCampo chave="projetos.orcamento_eap.custo_m2_vs_cub" rota={ROTA} />
+                    </div>
+                  )}
                 </div>
-              )}
+                )
+              })()}
             </div>
 
             {/* §315 (essencial): Reserva e projeção do custo — riscos/imprevistos e pós-obra como % do custo da EAP. */}
@@ -752,6 +793,41 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                     <button data-testid="orc-bdi-salvar" onClick={() => void salvarBdi()} disabled={bdiSalvando}
                       style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: bdiSalvando ? MUT : ESP, color: '#fff', fontSize: 13, fontWeight: 700, cursor: bdiSalvando ? 'default' : 'pointer' }}>
                       {bdiSalvando ? 'Salvando…' : 'Salvar BDI'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })()}
+
+            {/* §315 (essencial, req ecd5fc8b): CUB de referência do mês — régua de mercado para o custo/m² da obra. */}
+            {(() => {
+              const custoM2 = obra?.area_construida_m2 != null && obra.area_construida_m2 > 0 ? arvore.total_geral / obra.area_construida_m2 : null
+              const cubRef = num(cubM2) ?? 0
+              const pctCub = custoM2 != null && cubRef > 0 ? (custoM2 / cubRef) * 100 : null
+              return (
+                <div data-testid="orc-cub" style={{ background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16, display: 'grid', gap: 12 }}>
+                  <div style={{ fontSize: 15, color: ESP, fontWeight: 700 }}>CUB de referência</div>
+                  {cubErro && <div role="alert" data-testid="orc-cub-erro" style={{ background: '#FBEAEA', color: VERM, borderRadius: 8, padding: 9, fontSize: 13 }}>{cubErro}</div>}
+                  {cubMsg && <div data-testid="orc-cub-ok" style={{ background: '#E8F3EC', color: '#166534', borderRadius: 8, padding: 9, fontSize: 13 }}>{cubMsg}</div>}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                    <label style={{ display: 'block' }}>
+                      <span style={rotuloCampo}>CUB de referência (R$/m²) <AjudaCampo chave="projetos.orcamento_eap.cub_referencia" rota={ROTA} /></span>
+                      <input data-testid="orc-cub-m2" inputMode="decimal" value={cubM2} onChange={(e) => { setCubM2(e.target.value); setCubMsg(null) }} placeholder="0,00" style={campo} />
+                    </label>
+                    <label style={{ display: 'block' }}>
+                      <span style={rotuloCampo}>Competência <AjudaCampo chave="projetos.orcamento_eap.cub_competencia" rota={ROTA} /></span>
+                      <input data-testid="orc-cub-competencia" type="month" value={cubComp} onChange={(e) => { setCubComp(e.target.value); setCubMsg(null) }} style={campo} />
+                    </label>
+                    <div>
+                      <span style={rotuloCampo}>Custo/m² sobre o CUB <AjudaCampo chave="projetos.orcamento_eap.custo_m2_vs_cub" rota={ROTA} /></span>
+                      <div data-testid="orc-cub-pct" style={{ fontSize: 20, color: ESP, fontWeight: 700 }}>{pctCub != null ? pct(pctCub) : '—'}</div>
+                      <div style={{ fontSize: 11, color: MUT }}>{custoM2 != null ? `Custo ${brl(custoM2)}/m²` : 'Informe a área construída da obra'}</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button data-testid="orc-cub-salvar" onClick={() => void salvarCub()} disabled={cubSalvando}
+                      style={{ padding: '9px 16px', borderRadius: 999, border: `1px solid ${ESP}`, background: cubSalvando ? MUT : ESP, color: '#fff', fontSize: 13, fontWeight: 700, cursor: cubSalvando ? 'default' : 'pointer' }}>
+                      {cubSalvando ? 'Salvando…' : 'Salvar CUB'}
                     </button>
                   </div>
                 </div>
@@ -883,7 +959,7 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button data-testid={`orc-item-editar-${it.item_id}`} onClick={() => abrirEdicao(it)} disabled={excluindo}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Editar</button>
-                        <button data-testid={`orc-item-excluir-${it.item_id}`} onClick={() => void excluirItem(it)} disabled={excluindo}
+                        <button data-testid={`orc-item-excluir-${it.item_id}`} onClick={() => setConfirmarExcluir(it)} disabled={excluindo}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${VERM}`, background: '#fff', color: VERM, fontSize: 12, fontWeight: 700, cursor: excluindo ? 'default' : 'pointer' }}>{excluindo ? 'Excluindo…' : 'Excluir'}</button>
                         <button data-testid={`orc-item-memorial-${it.item_id}`} onClick={() => (memOpen ? setMemAberto(null) : abrirMemorial(it))}
                           style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${temMem ? GOLD : LINE}`, background: temMem ? '#FBF3E0' : '#fff', color: temMem ? GOLD : ESP, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{temMem ? '✓ Memorial' : 'Memorial'}</button>
@@ -918,6 +994,36 @@ export default function OrcamentoEapPage({ params }: { params: Promise<{ id: str
           </div>
         )}
       </div>
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => { if (!excluindoId) setConfirmarExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="orc-item-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir &ldquo;{rotuloItem(confirmarExcluir)}&rdquo; do orçamento?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              O item sai da árvore da EAP e o <b style={{ color: ESP }}>total é recalculado</b>. A exclusão fica com rastro (quem e quando). <b style={{ color: ESP }}>Não dá para desfazer.</b>
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindoId}
+                style={{ padding: '9px 16px', minHeight: 40, borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 14, fontWeight: 600, cursor: excluindoId ? 'default' : 'pointer' }}
+                data-testid="orc-item-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusaoItem()} disabled={!!excluindoId}
+                style={{ padding: '9px 18px', minHeight: 40, borderRadius: 10, border: 'none', background: VERM, color: '#fff', fontSize: 14, fontWeight: 700, cursor: excluindoId ? 'default' : 'pointer' }}
+                data-testid="orc-item-excluir-confirmar">{excluindoId ? 'Excluindo…' : 'Excluir item'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
