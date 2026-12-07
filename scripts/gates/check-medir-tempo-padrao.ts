@@ -8,7 +8,7 @@ import { fmtCronometro, situacaoTexto, previa, lerNumero, MINIMO_APROVAR } from 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (!c) { falhas++; console.error('✗', m) } else console.log('✓', m) }
 
-const mig = readFileSync('supabase/migrations/20261209190545_prod_medir_tempo_padrao.sql', 'utf8')
+const mig = readFileSync('supabase/migrations/20261209190845_prod_medir_tempo_padrao.sql', 'utf8')
 ok(/folga_pct +numeric NOT NULL DEFAULT 12/.test(mig) && /COALESCE\(v_folga, 12\)/.test(mig), 'folga padrão de 12% por sala')
 ok(/WHEN v_n >= 10 THEN floor\(v_n \* 0\.1\)/.test(mig) && /WHEN v_n >= 5 THEN 1/.test(mig), 'média aparada: 1 de cada ponta com 5 a 9, 10% com 10+')
 ok(/v_aparada \* \(1 \+ v_folga \/ 100\.0\)/.test(mig), 'padrão = média aparada × (1 + folga)')
