@@ -15,6 +15,8 @@ export type UiPadraoTokens = {
     texto: string
     texto_suave: string
     estrutura: string
+    estrutura_texto: string // texto sobre a estrutura (sidebar/lateral) — --ps-estrutura-texto
+    estrutura_hover: string // hover dos itens da estrutura — --ps-estrutura-hover
     destaque: string
     icone: string
     graficos: string[] // 8 séries
@@ -40,7 +42,9 @@ export const UI_PADRAO_DEFAULT: UiPadraoTokens = {
     borda: '#ECE7E1',
     texto: '#2A1E16',
     texto_suave: '#6B5D50',
-    estrutura: '#3D2314',
+    estrutura: '#14532D',
+    estrutura_texto: '#F0FDF4',
+    estrutura_hover: '#166534',
     destaque: '#C8941A',
     icone: '#C8941A',
     graficos: ['#5A3A24', '#C8941A', '#8B6914', '#A8865A', '#6B5D50', '#3D2314', '#B0916A', '#9A8F80'],
@@ -116,6 +120,8 @@ export function aplicarPadraoUi(parcial?: UiPadraoOverride | null): void {
   s('--ps-texto', t.cores.texto)
   s('--ps-texto-suave', t.cores.texto_suave)
   s('--ps-estrutura', t.cores.estrutura)
+  s('--ps-estrutura-texto', t.cores.estrutura_texto)
+  s('--ps-estrutura-hover', t.cores.estrutura_hover)
   s('--ps-destaque', t.cores.destaque)
   s('--ps-icone', t.cores.icone)
   t.cores.graficos.forEach((cor, i) => s(`--ps-grafico-${i + 1}`, cor))
@@ -171,7 +177,7 @@ export function sanitizarCoresUsuario(raw: unknown): Partial<UiPadraoTokens['cor
   if (!raw || typeof raw !== 'object') return null
   const src = raw as Record<string, unknown>
   const out: Partial<UiPadraoTokens['cores']> = {}
-  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura'] as const) {
+  for (const k of ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura', 'estrutura_texto', 'estrutura_hover'] as const) {
     if (ehHex(src[k])) out[k] = (src[k] as string).trim()
   }
   if (Array.isArray(src.graficos)) {
