@@ -57,3 +57,23 @@ xmllint --noout --schema docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/e211122_v1.00.
 Ambos retornam `... validates`. O gate da PR do emissor (núcleo) monta o `detEvento` a partir de uma nota
 de débito tipo 09 da DEMO GE (`b0700000-…`) e confere o XML real contra o mesmo XSD e contra estes
 fragmentos.
+
+## Validação executável (`validar.sh`)
+
+A conformidade estrutural dos fragmentos contra o schema oficial agora é um script, não só uma afirmação:
+
+```
+bash docs/fiscal/testes/nfe-eventos-rtc/validar.sh
+```
+
+Cada `detEvento` valida (`xmllint --schema`) contra o XSD do seu `tpEvento` em
+`docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/` (root `detEvento`, namespace `http://www.portalfiscal.inf.br/nfe`).
+Saída atual (ambos conformes ao PL_010i v1.02):
+
+```
+OK     211122 Aprop. crédito CBS devolução (AN)  (e211122-cred-cbs-devolucao.xml -> e211122_v1.00.xsd)
+OK     211134 Aceite de crédito na apuração (SVRS)  (e211134-aceite-credito.xml -> e211134_v1.00.xsd)
+```
+
+Os 412150/412154 seguem **A CONFIRMAR** (sem fragmento fechado) até o texto da NT 2026.011 ser anexado.
+Valores ilustrativos; a prova é só de estrutura/tipos do schema oficial, nunca de valor legal (RD-107).
