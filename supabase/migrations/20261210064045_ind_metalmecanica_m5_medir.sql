@@ -168,7 +168,7 @@ INSERT INTO public.system_screens
   (id, rota, area, titulo, descricao_funcional, modulo, estado_real, prioridade_monitoramento, rpcs_chamadas, auditavel_robo, motivo_nao_auditavel)
 VALUES
   ('mm_medir_passos', '/dashboard/industrial/metalmecanica/medir', 'industria', 'Metal-mecânica · Medir passos',
-   'Os passos da ficha do modelo viram a rota de medição da produtividade (uma etapa por passo). Cronômetro iniciar/parar + peças grava pela função da Ficha de tempos; aprovar o tempo padrão (média por peça) leva o tempo para a ficha com folga (padrão 12%) e recalcula o custo de mão de obra.',
+   'Tela 214 (parte de produtividade): os passos da ficha do modelo viram a rota de medição da produtividade (uma etapa por passo). Cronômetro iniciar/parar + peças grava pela função da Ficha de tempos; aprovar o tempo padrão (média por peça) leva o tempo para a ficha com folga (padrão 12%) e recalcula o custo de mão de obra.',
    'metalmecanica', 'pronto', 'alta', ARRAY['fn_mm_modelos','fn_mm_medicao_preparar','fn_mm_medicao_resumo','fn_prod_tarefa_cronometro_salvar','fn_mm_tempo_padrao_aprovar_montagem']::text[], true, NULL)
 ON CONFLICT (id) DO UPDATE SET rota = EXCLUDED.rota, titulo = EXCLUDED.titulo, descricao_funcional = EXCLUDED.descricao_funcional,
   modulo = EXCLUDED.modulo, estado_real = EXCLUDED.estado_real, rpcs_chamadas = EXCLUDED.rpcs_chamadas, atualizado_em = now();
