@@ -44,6 +44,9 @@ BEGIN
   );
 END; $function$;
 
+REVOKE ALL ON FUNCTION public.fn_obra_ficha_ler(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_obra_ficha_ler(uuid) TO authenticated, service_role;
+
 -- 3) Gravação: a def viva tem 6 args. Para não deixar overload ambíguo no PostgREST, removemos a
 --    versão de 6 args e recriamos UMA função com os 3 novos parâmetros default NULL (o front chama
 --    com 9 nomeados; chamadas de 6 args continuam válidas pelos defaults). Grants restaurados.
