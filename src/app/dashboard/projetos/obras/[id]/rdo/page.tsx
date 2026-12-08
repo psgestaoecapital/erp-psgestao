@@ -10,6 +10,7 @@ import { parseNumBR } from '@/lib/num'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { VisitasObra } from '@/components/hub/VisitasObra'
 
 const ROTA = '/dashboard/projetos/obras/[id]/rdo'
 // RD-95: os campos do formulário de RDO reusam as chaves de ajuda da tela de OS (projetos.os_obra.rdo_*),
@@ -189,9 +190,14 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       <div style={{ maxWidth: 820, margin: '0 auto' }}>
         <Link href="/dashboard/projetos/obras?area=hub" style={{ color: GOLD, fontSize: 13 }}>← Obras</Link>
         <h1 style={{ fontSize: 24, margin: '8px 0 4px', fontWeight: 700 }}>Diário de Obra (RDO)</h1>
-        <p style={{ fontSize: 14, color: MUT, margin: '0 0 16px', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: MUT, margin: '0 0 10px', lineHeight: 1.5 }}>
           O Livro de Ordem da obra: um diário por dia e por OS — clima, equipe, o que foi feito, ocorrências e fotos.
         </p>
+        {/* §321 req 676771d5: relatório consolidado do diário por período, pronto para imprimir/PDF ao cliente. */}
+        <Link href={`/dashboard/projetos/obras/${id}/rdo/consolidado`} data-testid="obra-rdo-consolidado-link"
+          style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: GOLD, fontWeight: 600, textDecoration: 'none' }}>
+          Relatório consolidado por período →
+        </Link>
 
         {/* §321 cabeçalho do diário (Livro de Ordem): organização, obra, cliente, endereço e responsável. */}
         {obra && (
@@ -358,6 +364,9 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                     )
                   })}
                 </div>}
+
+            {/* §321: visitas técnicas da obra (card no diário). Banco já na main. */}
+            <VisitasObra obraId={id} companyId={obra.company_id} />
           </>
         )}
       </div>

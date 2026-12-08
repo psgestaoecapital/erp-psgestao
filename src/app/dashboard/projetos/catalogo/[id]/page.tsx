@@ -527,6 +527,17 @@ export default function ServicoEditorPage({
                 <label className="mb-1 flex items-center text-xs uppercase tracking-wider text-[#3D2314]/60">
                   Produtividade /dia
                   <AjudaCampo chave="projetos.catalogo.servico.produtividade" rota={ROTA_AJUDA} />
+                  {/* F2 (CEO 03/12, Tryo): produtividade no valor padrão (8) ou não informada é premissa
+                      a confirmar — o CPU calculado sobre ela ainda não é confiável. Selo "a confirmar" (amarelo). */}
+                  {(valorAtual("produtividade_unidade_dia") == null ||
+                    Number(valorAtual("produtividade_unidade_dia")) === 8) && (
+                    <span
+                      className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium normal-case text-amber-700"
+                      title="Produtividade no valor padrão (8) ou não informada — confirme a produção real antes de usar no custo da mão de obra."
+                    >
+                      a confirmar
+                    </span>
+                  )}
                 </label>
                 <CampoDecimal
                   step="0.01"

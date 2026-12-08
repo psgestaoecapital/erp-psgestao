@@ -2,6 +2,8 @@ import { FiscalError } from '../errors'
 import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
+import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
+import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -660,6 +662,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das notas de antecipação (raiz: único lugar que o provedor aceita hoje).
+      ...camposAntecipacaoFocus({ modelo: 55, chaves: req.chavesAntecipacao }),
       cnpj_destinatario: req.destinatario.cnpj,
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.razaoSocial,
@@ -769,6 +773,8 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.cProdANP != null ? { combustivel_codigo_anp: item.comb.cProdANP } : {}),
         ...(item.comb?.descANP ? { combustivel_descricao_anp: item.comb.descANP } : {}),
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
+        // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
+        ...camposValorLiquidoFocus(item),
         // FIX-NFE-FRETE-RATEIO-v1 · frete/seguro/outras rateados por item (soma = total da nota)
         ...(freteItem ? { valor_frete: freteItem[idx] } : {}),
         ...(seguroItem ? { valor_seguro: seguroItem[idx] } : {}),
@@ -850,6 +856,8 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.cProdANP != null ? { combustivel_codigo_anp: item.comb.cProdANP } : {}),
         ...(item.comb?.descANP ? { combustivel_descricao_anp: item.comb.descANP } : {}),
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
+        // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
+        ...camposValorLiquidoFocus(item),
       })),
       formas_pagamento: [{ forma_pagamento: formaPag, valor_pagamento: req.pagamento?.valor ?? totalNota }],
     }
