@@ -222,6 +222,8 @@ GRANT SELECT ON TABLE public.erp_mutuo_ciencia, public.erp_mutuo_texto_legal, pu
 --     Como fn_psgc_recalcular_dre_mes já faz DELETE das linhas do mês antes de
 --     reconstruir, aqui é só INSERT (sem conflito).
 -- ============================================================================
+-- ci-sem-guarda: fn_psgc_mutuo_recalcular — helper de ETL da DRE (mesma classe de fn_psgc_recalcular_dre_mes, que a chama):
+-- só recomputa agregados de psgc_dre para a empresa/mês já escopados pelo chamador; não é ação de usuário e não grava dado de cliente.
 CREATE OR REPLACE FUNCTION public.fn_psgc_mutuo_recalcular(p_company_id uuid, p_ano integer, p_mes integer)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
 DECLARE v_ini date; v_fim date;
@@ -592,6 +594,9 @@ $function$;
 
 -- Helper: garante (on-demand, ADITIVO) a categoria de plano de contas do mútuo
 -- para uma empresa e devolve o código. NUNCA altera categoria existente.
+-- ci-sem-guarda: fn_mutuo_categoria — só garante (on-demand, aditivo) uma categoria de plano de contas (dado de
+-- referência, não financeiro) para empresa do MESMO mútuo; o acesso já é conferido nas RPCs chamadoras
+-- (fn_mutuo_registrar/fn_mutuo_converter), e o mútuo pode legitimamente tocar a empresa que o usuário ainda não acessa.
 CREATE OR REPLACE FUNCTION public.fn_mutuo_categoria(p_company_id uuid, p_lado text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fc$
 DECLARE v_codigo text; v_desc text;
@@ -1071,6 +1076,8 @@ BEGIN
   RETURN jsonb_build_object('ok',true,'transferencia_id',v_transf_id,
     'origem',v_origem,'destino',v_destino,'valor',abs(v_mov.valor));
 END $ftr$;
+REVOKE ALL ON FUNCTION public.fn_conciliacao_transferir(uuid,uuid,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_conciliacao_transferir(uuid,uuid,text) TO authenticated, service_role;
 
 -- ============================================================================
 -- PARTE 4 — Menu, system_screens e ajuda (RD-95) da tela do mútuo
