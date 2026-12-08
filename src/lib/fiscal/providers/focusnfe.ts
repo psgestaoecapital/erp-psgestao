@@ -5,6 +5,7 @@ import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian 
 import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
 import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
 import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
+import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -665,6 +666,8 @@ export class FocusNFeProvider implements FiscalProvider {
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
       // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
       ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
+      // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das notas de antecipação (raiz: único lugar que o provedor aceita hoje).
+      ...camposAntecipacaoFocus({ modelo: 55, chaves: req.chavesAntecipacao }),
       cnpj_destinatario: req.destinatario.cnpj,
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.razaoSocial,

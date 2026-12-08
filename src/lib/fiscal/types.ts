@@ -189,6 +189,9 @@ export interface NFeRequest {
   // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS, 1..4): declarado pela empresa; ausente = a tag não vai.
   // Montado por src/lib/fiscal/rtcTpRegimeIbsCbs.ts.
   regimeApuracaoIbsCbs?: 1 | 2 | 3 | 4
+  // RD-107 · NT 2025.002 v1.60 grupo VD (VD01/VD03): chaves das NF-e de antecipação de pagamento abatidas por esta nota.
+  // O provedor só aceita hoje na raiz (grupo do cabeçalho, aceito até BC01-10 em 26/04/2027). Ausente = não vai.
+  chavesAntecipacao?: string[]
   emitente: {
     cnpj: string
     razaoSocial: string
