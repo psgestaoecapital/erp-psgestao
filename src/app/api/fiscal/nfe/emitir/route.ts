@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/withAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
+import { conferirAntecipacaoNota } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
@@ -61,6 +62,8 @@ interface EmitirNFeBody {
   // (não emite, não grava). informacoesComplementares = texto editado na tela; substitui o composto por inteiro.
   apenasPrevia?: boolean
   informacoesComplementares?: string | null
+  // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento que esta nota abate.
+  chavesAntecipacao?: string[]
 }
 
 export const POST = withAuth(async (req: NextRequest, { userId }) => {
@@ -150,8 +153,17 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       devolucaoVendaVeic = await carregarDevolucaoVenda(body.companyId, body.devolucaoVendaId)
     }
 
+    // RD-107 · grupo VD: confere as chaves de antecipação ANTES de montar (VD01-10/VD03-05/10/20 da NT 2025.002 v1.60).
+    if (body.chavesAntecipacao?.length) {
+      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: body.chavesAntecipacao })
+      if (falhasAnt.length) {
+        return NextResponse.json({ ok: false, mensagem: falhasAnt.map((f) => f.mensagem).join(' '), regras: falhasAnt }, { status: 400 })
+      }
+    }
+
     const nfeReq = await buildNFeRequest({
       companyId: body.companyId,
+      chavesAntecipacao: body.chavesAntecipacao,
       vendaVeiculo: vendaVeic,
       onVeiculoMontado: (m) => { veicMontado = m },
       entradaVeiculo: entradaVeic,
