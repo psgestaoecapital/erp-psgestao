@@ -577,3 +577,497 @@ BEGIN
 END;
 $function$;
 
+
+
+-- ============================================================================
+-- PARTE 3 — RPCs do mútuo + mensagem da transferência
+--   fn_mutuo_categoria (helper) · fn_mutuo_registrar · fn_mutuo_devolver ·
+--   fn_mutuo_converter · fn_mutuo_iof_confirmar · fn_mutuo_saldo (leitura) +
+--   fn_conciliacao_transferir (MESMA trava cross-CNPJ; mensagem que oferece mútuo)
+-- Todas SECURITY DEFINER, search_path=public. Acesso por QUALQUER um dos dois lados
+-- (quem registra precisa de acesso a pelo menos um lado; sem acesso aos dois, o
+-- mútuo nasce 'aguardando_confirmacao'). Card de ciência legal é OBRIGATÓRIO.
+-- Nenhuma cria/altera conta bancária nem muda COMO o dinheiro se move fora do mútuo.
+-- ============================================================================
+
+-- Helper: garante (on-demand, ADITIVO) a categoria de plano de contas do mútuo
+-- para uma empresa e devolve o código. NUNCA altera categoria existente.
+CREATE OR REPLACE FUNCTION public.fn_mutuo_categoria(p_company_id uuid, p_lado text)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fc$
+DECLARE v_codigo text; v_desc text;
+BEGIN
+  IF p_lado = 'receber' THEN
+    v_codigo := 'MUT.REC'; v_desc := 'Empréstimo a empresas do grupo (a receber)';
+  ELSE
+    v_codigo := 'MUT.PAG'; v_desc := 'Empréstimo de empresas do grupo (a pagar)';
+  END IF;
+  INSERT INTO public.erp_plano_contas (company_id, codigo, descricao, grupo, tipo, nivel, ativo, sugerida_global)
+  SELECT p_company_id, v_codigo, v_desc, 'financeiro', 'financeiro', 1, true, true
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.erp_plano_contas WHERE company_id = p_company_id AND codigo = v_codigo
+  );
+  RETURN v_codigo;
+END; $fc$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_categoria(uuid,text) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_categoria(uuid,text) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- REGISTRAR: cria o mútuo, as parcelas e os dois títulos (a receber no mutuante,
+-- a pagar na mutuária), grava a ciência legal e a auditoria, e recalcula a DRE.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_registrar(p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f1$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_mutuante uuid := (p_input->>'empresa_mutuante_id')::uuid;
+  v_mutuaria uuid := (p_input->>'empresa_mutuaria_id')::uuid;
+  v_valor numeric := (p_input->>'valor')::numeric;
+  v_data_contrato date := COALESCE((p_input->>'data_contrato')::date, CURRENT_DATE);
+  v_juros numeric := COALESCE((p_input->>'juros_percent_mes')::numeric, 0);
+  v_sem_juros boolean := COALESCE((p_input->>'sem_juros')::boolean, false);
+  v_grp_mut uuid; v_grp_mur uuid;
+  v_acesso_mut boolean; v_acesso_mur boolean;
+  v_status text;
+  v_versao int := (p_input->'ciencia'->>'texto_legal_versao')::int;
+  v_hash text := p_input->'ciencia'->>'texto_legal_hash';
+  v_mutuo_id uuid;
+  v_cat_rec text; v_cat_pag text;
+  v_nome_mut text; v_nome_mur text;
+  v_parcelas jsonb := COALESCE(p_input->'parcelas', '[]'::jsonb);
+  v_total int; v_i int := 0;
+  v_par jsonb; v_pvenc date; v_pval numeric; v_ptipo text;
+  v_par_id uuid; v_rec_id uuid; v_pag_id uuid;
+  v_first_rec uuid; v_first_pag uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF v_mutuante IS NULL OR v_mutuaria IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','empresas_obrigatorias'); END IF;
+  IF v_mutuante = v_mutuaria THEN RETURN jsonb_build_object('ok',false,'erro','empresas_iguais'); END IF;
+  IF v_valor IS NULL OR v_valor <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
+
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_mut, v_nome_mut FROM companies WHERE id=v_mutuante;
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_mur, v_nome_mur FROM companies WHERE id=v_mutuaria;
+  IF v_grp_mut IS NULL OR v_grp_mur IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','empresa_sem_grupo'); END IF;
+  IF v_grp_mut <> v_grp_mur THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
+
+  v_acesso_mut := (v_mutuante IN (SELECT get_user_company_ids())) OR is_admin();
+  v_acesso_mur := (v_mutuaria IN (SELECT get_user_company_ids())) OR is_admin();
+  IF NOT (v_acesso_mut OR v_acesso_mur) THEN RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  v_status := CASE WHEN v_acesso_mut AND v_acesso_mur THEN 'ativo' ELSE 'aguardando_confirmacao' END;
+
+  -- Ciência legal OBRIGATÓRIA: versão vigente e hash conferem (prova do texto exibido).
+  IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM erp_mutuo_texto_legal WHERE versao=v_versao AND hash=v_hash AND vigente) THEN
+    RETURN jsonb_build_object('ok',false,'erro','ciencia_invalida');
+  END IF;
+
+  -- Parcelas informadas; se vazio, uma parcela principal com o total (venc. em +30d por padrão).
+  IF jsonb_array_length(v_parcelas) = 0 THEN
+    v_parcelas := jsonb_build_array(jsonb_build_object(
+      'vencimento', COALESCE(p_input->>'vencimento', (v_data_contrato + 30)::text),
+      'valor', v_valor, 'tipo','principal'));
+  END IF;
+  v_total := jsonb_array_length(v_parcelas);
+
+  v_cat_rec := fn_mutuo_categoria(v_mutuante,'receber');
+  v_cat_pag := fn_mutuo_categoria(v_mutuaria,'pagar');
+
+  INSERT INTO erp_mutuo (group_id, empresa_mutuante_id, empresa_mutuaria_id, valor, data_contrato,
+      juros_percent_mes, sem_juros, finalidade, contrato_anexo_path, contrato_anexo_nome,
+      status, texto_legal_versao, iof_a_confirmar, criado_por)
+  VALUES (v_grp_mut, v_mutuante, v_mutuaria, v_valor, v_data_contrato,
+      v_juros, v_sem_juros, NULLIF(p_input->>'finalidade',''), NULLIF(p_input->>'contrato_anexo_path',''),
+      NULLIF(p_input->>'contrato_anexo_nome',''), v_status, v_versao, true, v_uid)
+  RETURNING id INTO v_mutuo_id;
+
+  FOR v_par IN SELECT * FROM jsonb_array_elements(v_parcelas) LOOP
+    v_i := v_i + 1;
+    v_pvenc := COALESCE((v_par->>'vencimento')::date, v_data_contrato + 30);
+    v_pval  := COALESCE((v_par->>'valor')::numeric, 0);
+    v_ptipo := COALESCE(v_par->>'tipo','principal');
+    IF v_pval <= 0 THEN CONTINUE; END IF;
+
+    INSERT INTO erp_mutuo_parcela (mutuo_id, numero, vencimento, valor, tipo)
+    VALUES (v_mutuo_id, v_i, v_pvenc, v_pval, v_ptipo) RETURNING id INTO v_par_id;
+
+    -- título A RECEBER no mutuante (quem emprestou recebe de volta)
+    INSERT INTO erp_receber (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuante,
+        'Empréstimo ao grupo (mútuo) — '||v_nome_mur||' • '||v_i||'/'||v_total,
+        v_cat_rec, v_pval, v_data_contrato, v_data_contrato, v_pvenc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_rec_id;
+
+    -- título A PAGAR na mutuária (quem pegou devolve)
+    INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuaria,
+        'Empréstimo do grupo (mútuo) — '||v_nome_mut||' • '||v_i||'/'||v_total,
+        v_cat_pag, v_pval, v_data_contrato, v_data_contrato, v_pvenc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_pag_id;
+
+    UPDATE erp_mutuo_parcela SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_par_id;
+    IF v_first_rec IS NULL THEN v_first_rec := v_rec_id; v_first_pag := v_pag_id; END IF;
+  END LOOP;
+
+  UPDATE erp_mutuo SET receber_id=v_first_rec, pagar_id=v_first_pag WHERE id=v_mutuo_id;
+
+  -- ciência (append-only) + auditoria global
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO erp_mutuo_ciencia (mutuo_id, empresa_mutuante_id, empresa_mutuaria_id, valor,
+      usuario_id, usuario_email, ip, user_agent, texto_legal_versao, texto_legal_hash, opcao)
+  VALUES (v_mutuo_id, v_mutuante, v_mutuaria, v_valor, v_uid,
+      COALESCE(p_input->'ciencia'->>'usuario_email', v_email),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent',
+      v_versao, v_hash, COALESCE(p_input->'ciencia'->>'opcao','ciente_e_prosseguir'));
+
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo, ip, user_agent)
+  VALUES (v_mutuante, v_uid, v_email, 'erp_mutuo', v_mutuo_id::text, 'registrar',
+      jsonb_build_object('mutuante',v_mutuante,'mutuaria',v_mutuaria,'valor',v_valor,
+        'status',v_status,'parcelas',v_total,'texto_legal_versao',v_versao,'sem_juros',v_sem_juros,'juros_percent_mes',v_juros),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent');
+
+  -- DRE imediata (bloco MUT) nos dois lados; não falha o registro se a recalc falhar.
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuante, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuaria, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'mutuo_id',v_mutuo_id,'status',v_status,
+    'aguardando_confirmacao', v_status='aguardando_confirmacao',
+    'receber_id',v_first_rec,'pagar_id',v_first_pag,'parcelas',v_total);
+END; $f1$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_registrar(jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_registrar(jsonb) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- DEVOLVER: quita os dois lados (baixa no "a receber" do mutuante e no "a pagar"
+-- da mutuária) das parcelas em aberto; quando todas quitam, o mútuo vira 'quitado'.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_devolver(p_mutuo_id uuid, p_data date DEFAULT CURRENT_DATE, p_ciencia jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f2$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_m RECORD; v_email text;
+  v_par RECORD; v_qtd int := 0; v_restante int;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  SELECT * INTO v_m FROM erp_mutuo WHERE id=p_mutuo_id;
+  IF v_m.id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_nao_encontrado'); END IF;
+  IF NOT ((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) OR (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  IF v_m.status = 'quitado' THEN RETURN jsonb_build_object('ok',true,'ja_quitado',true); END IF;
+  IF v_m.status = 'cancelado' THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_cancelado'); END IF;
+
+  FOR v_par IN SELECT * FROM erp_mutuo_parcela WHERE mutuo_id=p_mutuo_id AND NOT quitada LOOP
+    IF v_par.receber_id IS NOT NULL THEN
+      INSERT INTO erp_receber_baixa (receber_id, company_id, valor, data, origem, sem_caixa)
+      VALUES (v_par.receber_id, v_m.empresa_mutuante_id, v_par.valor, p_data, 'mutuo_devolucao', false);
+    END IF;
+    IF v_par.pagar_id IS NOT NULL THEN
+      INSERT INTO erp_pagar_baixa (pagar_id, company_id, valor, data, origem)
+      VALUES (v_par.pagar_id, v_m.empresa_mutuaria_id, v_par.valor, p_data, 'mutuo_devolucao');
+    END IF;
+    UPDATE erp_mutuo_parcela SET quitada=true, quitada_em=p_data WHERE id=v_par.id;
+    v_qtd := v_qtd + 1;
+  END LOOP;
+
+  SELECT count(*) INTO v_restante FROM erp_mutuo_parcela WHERE mutuo_id=p_mutuo_id AND NOT quitada;
+  IF v_restante = 0 THEN UPDATE erp_mutuo SET status='quitado', updated_at=now() WHERE id=p_mutuo_id; END IF;
+
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo, ip, user_agent)
+  VALUES (v_m.empresa_mutuaria_id, v_uid, v_email, 'erp_mutuo', p_mutuo_id::text, 'devolver',
+    jsonb_build_object('parcelas_baixadas',v_qtd,'data',p_data,'quitado', v_restante=0),
+    p_ciencia->>'ip', p_ciencia->>'user_agent');
+
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_m.empresa_mutuante_id, EXTRACT(YEAR FROM p_data)::int, EXTRACT(MONTH FROM p_data)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_m.empresa_mutuaria_id, EXTRACT(YEAR FROM p_data)::int, EXTRACT(MONTH FROM p_data)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'parcelas_baixadas',v_qtd,'quitado', v_restante=0);
+END; $f2$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_devolver(uuid,date,jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_devolver(uuid,date,jsonb) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- CONVERTER: a partir de um título histórico lançado como receita/despesa que, na
+-- verdade, é movimento entre empresas do grupo, cria o mútuo e LIGA o título a ele
+-- (sai de receita/despesa, entra no bloco MUT), criando a contrapartida do outro
+-- lado. O papel do título precisa bater com a tabela (a receber→mutuante,
+-- a pagar→mutuária); caso contrário, oriente a usar "registrar" (evita inverter sinal).
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_converter(p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f3$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_tab text := p_input->>'titulo_tabela';           -- 'erp_receber' | 'erp_pagar'
+  v_tit uuid := (p_input->>'titulo_id')::uuid;
+  v_papel text := p_input->>'papel_do_titulo';       -- 'mutuante' | 'mutuaria'
+  v_contra uuid := (p_input->>'empresa_contraparte_id')::uuid;
+  v_juros numeric := COALESCE((p_input->>'juros_percent_mes')::numeric, 0);
+  v_sem_juros boolean := COALESCE((p_input->>'sem_juros')::boolean, false);
+  v_versao int := (p_input->'ciencia'->>'texto_legal_versao')::int;
+  v_hash text := p_input->'ciencia'->>'texto_legal_hash';
+  v_lado_company uuid; v_valor numeric; v_venc date; v_emis date;
+  v_mutuante uuid; v_mutuaria uuid;
+  v_grp_a uuid; v_grp_b uuid;
+  v_nome_mut text; v_nome_mur text;
+  v_data_contrato date; v_cat_rec text; v_cat_pag text;
+  v_mutuo_id uuid; v_par_id uuid; v_rec_id uuid; v_pag_id uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF v_tab NOT IN ('erp_receber','erp_pagar') THEN RETURN jsonb_build_object('ok',false,'erro','titulo_tabela_invalida'); END IF;
+  IF v_tit IS NULL OR v_contra IS NULL OR v_papel IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','parametros_obrigatorios'); END IF;
+  -- papel precisa bater com a tabela (senão o sinal no consolidado ficaria errado)
+  IF (v_papel='mutuante' AND v_tab<>'erp_receber') OR (v_papel='mutuaria' AND v_tab<>'erp_pagar') THEN
+    RETURN jsonb_build_object('ok',false,'erro','titulo_incompativel_com_papel',
+      'mensagem','Este título não combina com o papel escolhido. Um título "a receber" é do lado que empresta; um "a pagar", do lado que pega emprestado. Se o histórico estiver no lado trocado, registre um novo mútuo em vez de converter.');
+  END IF;
+
+  IF v_tab='erp_receber' THEN
+    SELECT company_id, valor, data_vencimento, COALESCE(data_emissao,CURRENT_DATE) INTO v_lado_company, v_valor, v_venc, v_emis
+      FROM erp_receber WHERE id=v_tit AND deleted_at IS NULL;
+  ELSE
+    SELECT company_id, valor, data_vencimento, COALESCE(data_emissao,CURRENT_DATE) INTO v_lado_company, v_valor, v_venc, v_emis
+      FROM erp_pagar WHERE id=v_tit AND deleted_at IS NULL;
+  END IF;
+  IF v_lado_company IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','titulo_nao_encontrado'); END IF;
+  IF v_valor IS NULL OR v_valor <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
+
+  IF v_papel='mutuante' THEN v_mutuante := v_lado_company; v_mutuaria := v_contra;
+  ELSE v_mutuaria := v_lado_company; v_mutuante := v_contra; END IF;
+  IF v_mutuante = v_mutuaria THEN RETURN jsonb_build_object('ok',false,'erro','empresas_iguais'); END IF;
+
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_a, v_nome_mut FROM companies WHERE id=v_mutuante;
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_b, v_nome_mur FROM companies WHERE id=v_mutuaria;
+  IF v_grp_a IS NULL OR v_grp_b IS NULL OR v_grp_a <> v_grp_b THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
+
+  IF NOT ((v_mutuante IN (SELECT get_user_company_ids())) OR (v_mutuaria IN (SELECT get_user_company_ids())) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+
+  IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM erp_mutuo_texto_legal WHERE versao=v_versao AND hash=v_hash AND vigente) THEN
+    RETURN jsonb_build_object('ok',false,'erro','ciencia_invalida'); END IF;
+
+  v_data_contrato := COALESCE((p_input->>'data_contrato')::date, v_emis);
+  v_cat_rec := fn_mutuo_categoria(v_mutuante,'receber');
+  v_cat_pag := fn_mutuo_categoria(v_mutuaria,'pagar');
+
+  INSERT INTO erp_mutuo (group_id, empresa_mutuante_id, empresa_mutuaria_id, valor, data_contrato,
+      juros_percent_mes, sem_juros, finalidade, status, texto_legal_versao, iof_a_confirmar, criado_por, observacoes)
+  VALUES (v_grp_a, v_mutuante, v_mutuaria, v_valor, v_data_contrato, v_juros, v_sem_juros,
+      NULLIF(p_input->>'finalidade',''), 'ativo', v_versao, true, v_uid,
+      'Convertido de histórico lançado como receita/despesa ('||v_tab||' '||v_tit||').')
+  RETURNING id INTO v_mutuo_id;
+
+  INSERT INTO erp_mutuo_parcela (mutuo_id, numero, vencimento, valor, tipo)
+  VALUES (v_mutuo_id, 1, v_venc, v_valor, 'principal') RETURNING id INTO v_par_id;
+
+  IF v_papel='mutuante' THEN
+    -- reaproveita o "a receber" existente (liga ao mútuo) e cria o "a pagar" na mutuária
+    UPDATE erp_receber SET mutuo_id=v_mutuo_id, mutuo_parcela_id=v_par_id WHERE id=v_tit;
+    v_rec_id := v_tit;
+    INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuaria, 'Empréstimo do grupo (mútuo) — '||v_nome_mut||' • 1/1', v_cat_pag, v_valor,
+        v_data_contrato, v_data_contrato, v_venc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_pag_id;
+  ELSE
+    -- reaproveita o "a pagar" existente e cria o "a receber" no mutuante
+    UPDATE erp_pagar SET mutuo_id=v_mutuo_id, mutuo_parcela_id=v_par_id WHERE id=v_tit;
+    v_pag_id := v_tit;
+    INSERT INTO erp_receber (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuante, 'Empréstimo ao grupo (mútuo) — '||v_nome_mur||' • 1/1', v_cat_rec, v_valor,
+        v_data_contrato, v_data_contrato, v_venc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_rec_id;
+  END IF;
+
+  UPDATE erp_mutuo_parcela SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_par_id;
+  UPDATE erp_mutuo SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_mutuo_id;
+
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO erp_mutuo_ciencia (mutuo_id, empresa_mutuante_id, empresa_mutuaria_id, valor,
+      usuario_id, usuario_email, ip, user_agent, texto_legal_versao, texto_legal_hash, opcao)
+  VALUES (v_mutuo_id, v_mutuante, v_mutuaria, v_valor, v_uid,
+      COALESCE(p_input->'ciencia'->>'usuario_email', v_email),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent',
+      v_versao, v_hash, COALESCE(p_input->'ciencia'->>'opcao','ciente_e_prosseguir'));
+
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo, ip, user_agent)
+  VALUES (v_lado_company, v_uid, v_email, 'erp_mutuo', v_mutuo_id::text, 'converter',
+      jsonb_build_object('de_tabela',v_tab,'de_titulo',v_tit,'mutuante',v_mutuante,'mutuaria',v_mutuaria,'valor',v_valor),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent');
+
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuante, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuaria, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'mutuo_id',v_mutuo_id,'receber_id',v_rec_id,'pagar_id',v_pag_id);
+END; $f3$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_converter(jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_converter(jsonb) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- IOF CONFIRMADO: quando o contador confirma o IOF, vira um título A PAGAR na
+-- empresa que emprestou (mutuante). NÃO entra no bloco MUT (é despesa real do
+-- grupo, não principal do empréstimo), então o título NÃO leva mutuo_id.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_iof_confirmar(p_mutuo_id uuid, p_valor_iof numeric,
+    p_vencimento date DEFAULT NULL, p_observacao text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f4$
+DECLARE
+  v_uid uuid := auth.uid(); v_email text; v_m RECORD; v_pag_id uuid; v_venc date;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF p_valor_iof IS NULL OR p_valor_iof <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
+  SELECT * INTO v_m FROM erp_mutuo WHERE id=p_mutuo_id;
+  IF v_m.id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','mutuo_nao_encontrado'); END IF;
+  IF NOT ((v_m.empresa_mutuante_id IN (SELECT get_user_company_ids())) OR (v_m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+
+  v_venc := COALESCE(p_vencimento, v_m.data_contrato + 30);
+  INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia, data_vencimento, status)
+  VALUES (v_m.empresa_mutuante_id,
+      'IOF do empréstimo entre empresas do grupo (mútuo '||p_mutuo_id||')', NULL, p_valor_iof,
+      v_m.data_contrato, v_m.data_contrato, v_venc, 'aberto')
+  RETURNING id INTO v_pag_id;
+
+  UPDATE erp_mutuo SET iof_a_confirmar=false,
+      observacoes = COALESCE(observacoes,'')||' IOF confirmado: título a pagar '||v_pag_id||COALESCE(' — '||p_observacao,''),
+      updated_at=now()
+    WHERE id=p_mutuo_id;
+
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo)
+  VALUES (v_m.empresa_mutuante_id, v_uid, v_email, 'erp_mutuo', p_mutuo_id::text, 'iof_confirmar',
+      jsonb_build_object('valor_iof',p_valor_iof,'pagar_id',v_pag_id,'vencimento',v_venc));
+
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_m.empresa_mutuante_id, EXTRACT(YEAR FROM v_m.data_contrato)::int, EXTRACT(MONTH FROM v_m.data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'pagar_id',v_pag_id,'valor_iof',p_valor_iof);
+END; $f4$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_iof_confirmar(uuid,numeric,date,text) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_iof_confirmar(uuid,numeric,date,text) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- SALDO (leitura): quadro "Saldo de empréstimos entre empresas do grupo".
+-- Só mútuos que o usuário enxerga (acesso a um dos lados ou admin); saldo em
+-- aberto = soma das parcelas não quitadas.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_saldo(p_group_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f5$
+DECLARE v_rows jsonb; v_total numeric;
+BEGIN
+  WITH visiveis AS (
+    SELECT m.*, (m.empresa_mutuante_id IN (SELECT get_user_company_ids())) AS sou_mutuante,
+                (m.empresa_mutuaria_id IN (SELECT get_user_company_ids())) AS sou_mutuaria
+    FROM erp_mutuo m
+    WHERE (p_group_id IS NULL OR m.group_id = p_group_id)
+      AND (is_admin() OR m.empresa_mutuante_id IN (SELECT get_user_company_ids())
+                      OR m.empresa_mutuaria_id IN (SELECT get_user_company_ids()))
+  ), saldos AS (
+    SELECT v.id, v.group_id, v.empresa_mutuante_id, v.empresa_mutuaria_id, v.valor, v.status,
+           v.data_contrato, v.sem_juros, v.juros_percent_mes, v.iof_a_confirmar,
+           (v.contrato_anexo_path IS NOT NULL) AS tem_contrato,
+           COALESCE((SELECT SUM(pa.valor) FROM erp_mutuo_parcela pa WHERE pa.mutuo_id=v.id AND NOT pa.quitada),0) AS saldo_aberto,
+           cm.nome AS nome_mutuante, cr.nome AS nome_mutuaria
+    FROM visiveis v
+    LEFT JOIN LATERAL (SELECT COALESCE(nome_fantasia,razao_social,'empresa') AS nome FROM companies WHERE id=v.empresa_mutuante_id) cm ON true
+    LEFT JOIN LATERAL (SELECT COALESCE(nome_fantasia,razao_social,'empresa') AS nome FROM companies WHERE id=v.empresa_mutuaria_id) cr ON true
+  )
+  SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY s.data_contrato DESC),'[]'::jsonb),
+         COALESCE(SUM(s.saldo_aberto) FILTER (WHERE s.status='ativo'),0)
+    INTO v_rows, v_total FROM saldos s;
+  RETURN jsonb_build_object('ok',true,'itens',v_rows,'saldo_aberto_total',v_total);
+END; $f5$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_saldo(uuid) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_saldo(uuid) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- fn_conciliacao_transferir: MESMA trava (transferência só dentro do MESMO CNPJ);
+-- quando a conta contraparte é de OUTRA empresa do MESMO grupo, explica e oferece
+-- registrar como empréstimo entre empresas (mútuo). Corpo reproduzido da produção;
+-- única mudança é o bloco de validação da conta contraparte.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_conciliacao_transferir(p_movimento_id uuid, p_conta_contraparte_id uuid, p_descricao text DEFAULT NULL::text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $ftr$
+DECLARE v_mov RECORD; v_conta_mov uuid; v_origem uuid; v_destino uuid; v_transf_id uuid; v_existente uuid;
+        v_contra_company uuid; v_mov_grp uuid; v_contra_grp uuid; v_nome_contra text;
+BEGIN
+  SELECT cm.company_id, cm.natureza, cm.valor, cm.data_transacao, cm.descricao, cm.status,
+         l.conta_bancaria_id AS conta_mov
+    INTO v_mov
+  FROM conciliacao_movimento cm JOIN conciliacao_lote l ON l.id = cm.lote_id
+  WHERE cm.id = p_movimento_id;
+  IF v_mov.company_id IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','movimento nao encontrado'); END IF;
+  IF v_mov.company_id NOT IN (SELECT get_user_company_ids()) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso'); END IF;
+  IF v_mov.status NOT IN ('pendente','divergente') THEN
+    RETURN jsonb_build_object('ok',false,'erro','movimento ja processado: '||v_mov.status); END IF;
+
+  v_conta_mov := v_mov.conta_mov;
+  IF v_conta_mov IS NULL OR p_conta_contraparte_id IS NULL THEN
+    RETURN jsonb_build_object('ok',false,'erro','conta indefinida'); END IF;
+  IF v_conta_mov = p_conta_contraparte_id THEN
+    RETURN jsonb_build_object('ok',false,'erro','origem e destino iguais'); END IF;
+
+  -- Validação da conta contraparte (MANTÉM a trava do mesmo CNPJ).
+  SELECT company_id INTO v_contra_company FROM erp_banco_contas WHERE id = p_conta_contraparte_id;
+  IF v_contra_company IS NULL THEN
+    RETURN jsonb_build_object('ok',false,'erro','conta contraparte invalida'); END IF;
+  IF v_contra_company <> v_mov.company_id THEN
+    -- conta de OUTRA empresa: se for do mesmo grupo, oferece o mútuo.
+    SELECT group_id INTO v_mov_grp    FROM companies WHERE id = v_mov.company_id;
+    SELECT group_id INTO v_contra_grp FROM companies WHERE id = v_contra_company;
+    SELECT COALESCE(nome_fantasia,razao_social,'a outra empresa') INTO v_nome_contra FROM companies WHERE id = v_contra_company;
+    IF v_mov_grp IS NOT NULL AND v_mov_grp = v_contra_grp THEN
+      RETURN jsonb_build_object('ok',false,'erro','conta_de_outra_empresa_do_grupo','sugerir_mutuo',true,
+        'empresa_contraparte_id',v_contra_company,
+        'mensagem','Esta conta é de outra empresa do mesmo grupo ('||v_nome_contra||'). Transferência entre contas vale só dentro da mesma empresa (mesmo CNPJ). Dinheiro que passa de uma empresa do grupo para outra é um empréstimo entre empresas (mútuo) — registre como mútuo para ficar certo nos dois lados, com os pontos legais, e conciliar automaticamente a outra empresa.');
+    END IF;
+    RETURN jsonb_build_object('ok',false,'erro','conta contraparte invalida');
+  END IF;
+
+  IF lower(coalesce(v_mov.natureza,'')) IN ('credito','c') THEN
+    v_destino := v_conta_mov; v_origem := p_conta_contraparte_id;
+  ELSIF lower(coalesce(v_mov.natureza,'')) IN ('debito','d') THEN
+    v_origem := v_conta_mov; v_destino := p_conta_contraparte_id;
+  ELSE
+    RETURN jsonb_build_object('ok',false,'erro','natureza do movimento desconhecida: '||coalesce(v_mov.natureza,'(vazia)'));
+  END IF;
+
+  SELECT t.id INTO v_existente
+    FROM erp_transferencia t
+   WHERE t.company_id = v_mov.company_id AND t.conta_origem_id = v_origem AND t.conta_destino_id = v_destino
+     AND t.valor = abs(v_mov.valor) AND t.data = v_mov.data_transacao
+     AND t.movimento_id IS DISTINCT FROM p_movimento_id
+     AND EXISTS (SELECT 1 FROM conciliacao_movimento o WHERE o.lancamento_id = t.id
+                  AND o.lancamento_tabela = 'erp_transferencia' AND o.status = 'conciliado')
+     AND NOT EXISTS (SELECT 1 FROM conciliacao_movimento p WHERE p.lancamento_id = t.id
+                      AND p.lancamento_tabela = 'erp_transferencia' AND p.id <> t.movimento_id)
+   ORDER BY t.created_at LIMIT 1;
+
+  IF v_existente IS NOT NULL THEN
+    UPDATE conciliacao_movimento
+       SET status='conciliado', lancamento_tabela='erp_transferencia', lancamento_id=v_existente,
+           match_origem='transferencia', match_aplicado_em=now(), match_aplicado_por=auth.uid(),
+           updated_at=now()
+     WHERE id = p_movimento_id;
+    RETURN jsonb_build_object('ok',true,'transferencia_id',v_existente,'reaproveitada',true,
+      'origem',v_origem,'destino',v_destino,'valor',abs(v_mov.valor));
+  END IF;
+
+  INSERT INTO erp_transferencia(company_id, conta_origem_id, conta_destino_id, valor, data, descricao, movimento_id)
+  VALUES (v_mov.company_id, v_origem, v_destino, abs(v_mov.valor), v_mov.data_transacao,
+          COALESCE(p_descricao, v_mov.descricao), p_movimento_id)
+  RETURNING id INTO v_transf_id;
+
+  UPDATE conciliacao_movimento
+     SET status='conciliado', lancamento_tabela='erp_transferencia', lancamento_id=v_transf_id,
+         match_origem='transferencia', match_aplicado_em=now(), match_aplicado_por=auth.uid(),
+         updated_at=now()
+   WHERE id = p_movimento_id;
+
+  RETURN jsonb_build_object('ok',true,'transferencia_id',v_transf_id,
+    'origem',v_origem,'destino',v_destino,'valor',abs(v_mov.valor));
+END $ftr$;
