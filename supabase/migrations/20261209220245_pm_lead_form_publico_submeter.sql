@@ -1,6 +1,6 @@
 -- P&M · tela 126 (Leads) · req e4923987 · fatia 2 (BANCO) — FORMULÁRIO PÚBLICO DE LEAD: submissão ANÔNIMA
 --
--- Depende da fatia 1 (20261209200345_pm_lead_form_publico_token_banco): o ciclo de vida do token por empresa.
+-- Depende da fatia 1 (20261209210345_pm_lead_form_publico_token_banco): o ciclo de vida do token por empresa.
 -- Esta fatia cria o acesso ANÔNIMO (RD-42, formulário público sem custo): quem tem o link com o token ATIVO
 -- de uma empresa pode criar 1 lead no funil daquela empresa, com origem fixa 'formulario'. Nenhum dado é
 -- devolvido ao anônimo além de ok/erro; o company_id vem SEMPRE do token (o anônimo nunca o escolhe).
