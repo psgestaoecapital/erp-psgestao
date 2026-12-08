@@ -69,13 +69,32 @@ function mesesEntre(a: string, b: string): string[] {
   return out
 }
 
+// LIMITE DA VERCEL: o corpo da função é limitado (~4,5 MB) e o Recibo real passa disso.
+// Arquivo grande é comprimido com gzip aqui no navegador (o .xls do Domínio é OLE não
+// comprimido e encolhe ~90%, cabendo no limite); a rota infla com encoding='gzip'.
+// Arquivo pequeno vai direto (sem custo de compressão). Navegador sem CompressionStream
+// também vai direto (e o 413 avisa, como antes).
+const LIMITE_ENVIO_DIRETO = 3.5 * 1024 * 1024
+async function anexarArquivo(fd: FormData, f: File): Promise<void> {
+  if (f.size <= LIMITE_ENVIO_DIRETO || typeof CompressionStream === 'undefined') { fd.append('file', f); return }
+  try {
+    const gz = await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+    if (gz.size < f.size) {
+      fd.append('file', new File([gz], f.name, { type: 'application/gzip' }))
+      fd.append('encoding', 'gzip')
+      return
+    }
+  } catch { /* se a compressão falhar, manda direto */ }
+  fd.append('file', f)
+}
+
 async function postar(fd: FormData): Promise<Record<string, unknown>> {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) throw new Error('Sessão expirada. Entre de novo.')
   const r = await fetch('/api/industrial/folha/upload', { method: 'POST', credentials: 'include', headers: { authorization: `Bearer ${session.access_token}` }, body: fd })
   let j: Record<string, unknown> = {}
   try { j = await r.json() } catch { /* corpo vazio (ex.: arquivo acima do limite) */ }
-  if (r.status === 413) throw new Error('Arquivo grande demais para subir de uma vez. Salve em .xlsx (menor) e tente de novo.')
+  if (r.status === 413) throw new Error('Arquivo grande demais mesmo compactado. Separe a folha em menos meses por arquivo e tente de novo.')
   if (!r.ok || !j.ok) throw new Error(String(j.erro || `HTTP ${r.status}`))
   return j
 }
@@ -87,6 +106,9 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
   const [ok, setOk] = useState<string | null>(null)
   const [resumo, setResumo] = useState<{ competencia: string; r: Resumo } | null>(null)
   const [detalhe, setDetalhe] = useState<string | null>(null)
+  // Depois de "Confirmar", a prévia some: vira um resumo de 1 linha por mês. "Ver detalhe"
+  // reabre a tabela completa (CEO 07/12 09:59 — a prévia aberta depois de gravar confundia).
+  const [verDetalhe, setVerDetalhe] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const busy = prog !== null
 
@@ -99,7 +121,7 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
       const it: Item = { id: k, file: f, nomeArquivo: f.name }
       try {
         const fd = new FormData()
-        fd.append('company_id', companyId); fd.append('file', f); fd.append('confirmar', 'false')
+        fd.append('company_id', companyId); fd.append('confirmar', 'false'); await anexarArquivo(fd, f)
         const j = await postar(fd)
         Object.assign(it, {
           tipo: j.tipo, competencia: j.competencia, secoes: j.secoes, funcionarios: j.funcionarios, totais: j.totais,
@@ -161,7 +183,7 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
     try {
       for (const it of fila) {
         const fd = new FormData()
-        fd.append('company_id', companyId); fd.append('file', it.file); fd.append('confirmar', 'true'); fd.append('aplicar', 'false')
+        fd.append('company_id', companyId); fd.append('confirmar', 'true'); fd.append('aplicar', 'false'); await anexarArquivo(fd, it.file)
         await postar(fd)
         it.gravado = true; gravados.push(it)
         feitos++; setProg({ fase: `Gravando ${fmtComp(it.competencia!)}`, feito: feitos, total })
@@ -179,6 +201,9 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
       setOk(`GRAVOU ${gravados.length} arquivo(s): ${[...new Set(gravados.map((x) => fmtComp(x.competencia!)))].join(', ')}.`
         + (ultimoRecibo ? ` Cadastro e fichas pela folha de ${fmtComp(ultimoRecibo)}.` : ''))
       await onGravado(fila[fila.length - 1].competencia ?? null)
+      // prévia some depois de gravar: recolhe o detalhe e limpa o campo de arquivo.
+      setVerDetalhe(false)
+      if (fileRef.current) fileRef.current.value = ''
     } catch (e) {
       setErro(`Parou em ${feitos} de ${total}: ${(e as Error).message}. Os meses já gravados ficaram; confirme de novo para continuar.`)
     } finally {
@@ -187,6 +212,11 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
   }
 
   const mesDetalhe = meses.find((m) => m.competencia === detalhe)?.recibo
+  // Tudo gravado → mostra o resumo recolhido no lugar da tabela de prévia.
+  const tudoGravado = meses.length > 0 && meses.every((m) => m.itens.every((x) => x.gravado))
+  const pendencias = resumo
+    ? (resumo.r.sem_funcao?.length ?? 0) + (resumo.r.mascarados?.length ?? 0) + (resumo.r.falhas?.length ?? 0) + (resumo.r.nao_casados?.length ?? 0)
+    : 0
 
   return (
     <section style={card}>
@@ -219,11 +249,37 @@ export function CargaAno({ companyId, onGravado }: { companyId: string; onGravad
         </div>
       )}
 
-      {meses.length > 0 && (
+      {/* Resumo recolhido: tudo gravado e sem "ver detalhe" aberto (a prévia some após Confirmar). */}
+      {tudoGravado && !verDetalhe && (
+        <div style={{ marginTop: 12, background: CREAM, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <Check size={15} aria-hidden style={{ color: GREEN }} />
+            <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Folha gravada</span>
+            <AjudaCampo chave="industrial.folha.lote.previa" rota={ROTA} />
+          </div>
+          {meses.map((m) => (
+            <div key={m.competencia} style={{ fontSize: 12, color: ESP }}>
+              <b>{fmtComp(m.competencia)}</b> gravado · {Math.max(m.recibo?.funcionarios ?? 0, m.encargos?.funcionarios ?? 0)} func
+              {(m.encargos?.total_geral ?? m.recibo?.totais?.vencimentos) != null && <> · custo {brl(m.encargos?.total_geral ?? m.recibo!.totais!.vencimentos)}</>}
+            </div>
+          ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            {pendencias > 0 && <span style={{ fontSize: 12, fontWeight: 700, color: GOLD_D }}>{pendencias} pendência{pendencias === 1 ? '' : 's'}</span>}
+            <button onClick={() => setVerDetalhe(true)} style={{ ...btnOutline, padding: '5px 10px', fontSize: 12 }}>
+              {pendencias > 0 ? 'Ver pendências e detalhe' : 'Ver detalhe'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {meses.length > 0 && (!tudoGravado || verDetalhe) && (
         <div style={{ marginTop: 12, background: CREAM, borderRadius: 10, padding: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Prévia por mês</span>
             <AjudaCampo chave="industrial.folha.lote.previa" rota={ROTA} />
+            {tudoGravado && verDetalhe && (
+              <button onClick={() => setVerDetalhe(false)} style={{ ...btnOutline, padding: '4px 10px', fontSize: 12, marginLeft: 'auto' }}>Recolher</button>
+            )}
           </div>
           {faltando.length > 0 && (
             <div style={{ ...aviso(GOLD_D, AMB_BG), display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>

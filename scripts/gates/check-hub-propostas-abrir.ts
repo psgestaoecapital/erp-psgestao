@@ -7,8 +7,8 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 
 const lista = readFileSync('src/app/dashboard/projetos/propostas/page.tsx', 'utf8')
 const editor = readFileSync('src/app/dashboard/orcamentos/page.tsx', 'utf8')
-ok(/href=\{`\/dashboard\/orcamentos\?id=\$\{l\.id\}`\}[^>]*>Abrir<\/Link>/.test(lista), 'propostas: "Abrir" leva o ?id= da linha')
-ok(!/<Link href="\/dashboard\/orcamentos"[^>]*>Abrir<\/Link>/.test(lista), 'propostas: nenhum "Abrir" sem id')
+ok(/href=\{`\/dashboard\/projetos\/orcamentos\?id=\$\{l\.id\}`\}[^>]*>Abrir<\/Link>/.test(lista), 'propostas: "Abrir" leva o ?id= da linha (dentro do Hub)')
+ok(!/<Link href="\/dashboard\/(projetos\/)?orcamentos"[^>]*>Abrir<\/Link>/.test(lista), 'propostas: nenhum "Abrir" sem id')
 ok(/get\('id'\)/.test(editor) && /abrirEdicao\(o\)/.test(editor), 'editor: abre o orçamento do ?id= ao carregar')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }
