@@ -20,12 +20,14 @@ Catálogo nacional na main: `public.fiscal_nfe_evento_rtc` (PR #8121).
 |---|---|---|---|---|---|
 | **211122** | Apropriação de crédito de CBS sobre bens devolvidos (vendas anteriores a 2027) | destinatário | **AN** | sim | `e211122_v1.00.xsd` |
 | **211134** | Aceite de crédito na apuração (nota de débito tipo 09) | destinatário | SVRS | não | `e211134_v1.00.xsd` |
-| 412150 | Evento RTC onda 1 | A CONFIRMAR | SVRS | A CONFIRMAR | `e412150_v1.00.xsd` |
-| 412154 | Evento RTC onda 1 | A CONFIRMAR | SVRS | A CONFIRMAR | `e412154_v1.00.xsd` |
+| **412150** | Apresentação para Desembaraço Fiscal em área incentivada | **Fisco** (tpAutor=5) | SVRS | A CONFIRMAR | `e412150_v1.00.xsd` |
+| **412154** | Conclusão do Desembaraço Fiscal em área incentivada | **Fisco** (tpAutor=5) | SVRS | A CONFIRMAR | `e412154_v1.00.xsd` |
 
-> 412150/412154: o schema está no repo, mas o detalhamento dos campos (autor/ocorrências) depende do texto
-> da NT ainda não anexado — **`A CONFIRMAR`**, sem fragmento fechado aqui. 211122 e 211134 têm o `detEvento`
-> inteiramente definido no XSD, por isso vêm com fragmento esperado.
+> 412150/412154: o **XSD define inteiramente o `detEvento`** (`descEvento` enum fixo, `tpAutor`=5=Fisco
+> enum fixo, `verAplic`, `xObs` opcional). O fragmento de referência é montado **só a partir do schema**
+> (citável, no repo), por isso agora vem com arquivo esperado. O que continua **`A CONFIRMAR`** é a
+> semântica de negócio da NT (cancelabilidade, obrigatoriedade/gatilho) — que não altera a estrutura
+> validada. Como `tpAutor`=5=Fisco, são eventos **autorados pelo Fisco**, não emitidos pelo ERP.
 
 ## Estrutura (schema `e211134_v1.00.xsd`)
 
@@ -44,6 +46,8 @@ Atributo `versao="1.00"`. Cancelável; só uma ocorrência ativa (rejeição 825
 
 - `e211134-aceite-credito.xml` — `detEvento` do 211134 (tpAutor=2, indAceitacao=1).
 - `e211122-cred-cbs-devolucao.xml` — `detEvento` do 211122 (tpAutor=2, 1 item com `vCredCBS` ilustrativo).
+- `e412150-desembaraco-apresentacao.xml` — `detEvento` do 412150 (tpAutor=5=Fisco; `descEvento` enum fixo; `xObs` omitido).
+- `e412154-desembaraco-conclusao.xml` — `detEvento` do 412154 (tpAutor=5=Fisco; `descEvento` enum fixo; `xObs` omitido).
 
 ## Como validar (RD-38)
 
@@ -57,3 +61,23 @@ xmllint --noout --schema docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/e211122_v1.00.
 Ambos retornam `... validates`. O gate da PR do emissor (núcleo) monta o `detEvento` a partir de uma nota
 de débito tipo 09 da DEMO GE (`b0700000-…`) e confere o XML real contra o mesmo XSD e contra estes
 fragmentos.
+
+## Validação executável (`validar.sh`)
+
+A conformidade estrutural dos fragmentos contra o schema oficial agora é um script, não só uma afirmação:
+
+```
+bash docs/fiscal/testes/nfe-eventos-rtc/validar.sh
+```
+
+Cada `detEvento` valida (`xmllint --schema`) contra o XSD do seu `tpEvento` em
+`docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/` (root `detEvento`, namespace `http://www.portalfiscal.inf.br/nfe`).
+Saída atual (ambos conformes ao PL_010i v1.02):
+
+```
+OK     211122 Aprop. crédito CBS devolução (AN)  (e211122-cred-cbs-devolucao.xml -> e211122_v1.00.xsd)
+OK     211134 Aceite de crédito na apuração (SVRS)  (e211134-aceite-credito.xml -> e211134_v1.00.xsd)
+```
+
+Os 412150/412154 seguem **A CONFIRMAR** (sem fragmento fechado) até o texto da NT 2026.011 ser anexado.
+Valores ilustrativos; a prova é só de estrutura/tipos do schema oficial, nunca de valor legal (RD-107).
