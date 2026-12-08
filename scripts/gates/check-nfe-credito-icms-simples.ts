@@ -50,7 +50,11 @@ ok(/csosnDoItem\(cstIcmsProd, condCreditoSN\)/.test(builder), 'builder aplica a 
 ok(/it\.icmsOverride\s*\n?\s*\?\s*\{\s*\n\s*cst: it\.icmsOverride\.csosn/.test(builder), 'devolução (icmsOverride) segue intocada')
 ok(/observacoes: ehSimples\s*\n\s*\? observacoesComSimples\(/.test(builder), 'frase do Simples em TODA nota do Simples, com ou sem alíquota (ajuste 20/10, NF-e nº 2 FCR)')
 ok(/aliqCreditoSN \?\? 0,/.test(builder) && observacoesComSimples(undefined, null, 0) === TEXTO_SIMPLES, 'sem alíquota: só a frase do Simples, nunca a do crédito')
-ok(/select\('serie_nfe_padrao, aliquota_credito_icms_sn'\)/.test(builder), 'alíquota vem da configuração fiscal da empresa')
+// A configuração fiscal pode ganhar colunas no mesmo select (ex.: opcao_simples_nacional); o que o gate exige é que a
+// alíquota saia de erp_fiscal_provider_config da empresa e nunca de número fixo no código (RD-107).
+ok(/from\('erp_fiscal_provider_config'\)\s*\n\s*\.select\('serie_nfe_padrao, aliquota_credito_icms_sn(, [a-z_]+)*'\)/.test(builder)
+  && /flatCreditoSN = cfg\?\.aliquota_credito_icms_sn != null \? Number\(cfg\.aliquota_credito_icms_sn\) : null/.test(builder)
+  && !/aliqCreditoSN\s*=\s*\d/.test(builder), 'alíquota vem da configuração fiscal da empresa')
 ok(/icms_aliquota_credito_simples: item\.icms\.creditoSN\.aliquota/.test(focus) && /icms_valor_credito_simples: item\.icms\.creditoSN\.valor/.test(focus), 'payload Focus: pCredSN e vCredICMSSN')
 
 // #11424 · a emissão passa a LER o crédito da COMPETÊNCIA da nota; opt-in (flag) separado do valor do mês; alerta.
