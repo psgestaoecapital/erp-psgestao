@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { conferirAntecipacaoNota, chavesAntecipacaoUnicas } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
+import { PRE_REQUISITOS_ANTECIPACAO, chavesAntecipacaoDoPedido, pendenciasEmissaoAntecipacao, type NotaEmitidaResumo } from '@/lib/fiscal/rtcNotaDebitoAntecipacao'
 import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import ProdutoForm, { type Produto as ProdutoCad } from '@/components/cadastros/ProdutoForm'
 
@@ -98,18 +99,23 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento (adiantamento) deste pedido,
   // para abater as parcelas já faturadas (art. 10 § 4º). Uma por linha; vazio = a nota sai sem o grupo, como hoje.
   const [textoAntecipacao, setTextoAntecipacao] = useState('')
+  // RD-107 · notas de adiantamento (débito 06) AUTORIZADAS deste pedido: a nota de entrega cita sozinha (o servidor também
+  // junta, não depende da tela). Sem a coluna tipo_nota_debito ainda (migration pendente) a lista fica vazia.
+  const [chavesAutomaticas, setChavesAutomaticas] = useState<string[]>([])
+  const pendenciasAdiantamento = pendenciasEmissaoAntecipacao(PRE_REQUISITOS_ANTECIPACAO)
   const chavesAntecipacao = chavesAntecipacaoUnicas(textoAntecipacao.split(/[\n,;]+/))
   const falhasAntecipacao = conferirAntecipacaoNota({ modelo: 55, chaves: textoAntecipacao.split(/[\n,;]+/) })
 
   const carregar = useCallback(async () => {
     setCarregando(true)
     setErro(null)
-    const [dadosRes, ultRes, avRes] = await Promise.all([
+    const [dadosRes, ultRes, avRes, debRes] = await Promise.all([
       supabase.rpc('fn_pedido_nfe_dados', { p_pedido_id: pedidoId }),
       supabase
         .from('erp_nfe_emitidas')
         .select('id,numero,status,danfe_url,xml_url,motivo_rejeicao,provider_reference')
         .eq('pedido_id', pedidoId)
+        .neq('finalidade', 'debito')   // RD-107 · a nota de adiantamento do pedido não é a "última nota" da entrega
         .order('criado_em', { ascending: false })
         .limit(1)
         .maybeSingle(),
@@ -118,7 +124,12 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
         .select('id,produto_nome,unidade,preco_unitario')
         .eq('pedido_id', pedidoId).eq('tipo_item', 'produto').eq('avulso', true).is('produto_id', null)
         .order('ordem', { ascending: true }),
+      supabase
+        .from('erp_nfe_emitidas')
+        .select('chave,status,finalidade,tipo_nota_debito,modelo')
+        .eq('pedido_id', pedidoId).eq('finalidade', 'debito').eq('tipo_nota_debito', '06').eq('status', 'autorizada'),
     ])
+    setChavesAutomaticas(debRes.error ? [] : chavesAntecipacaoDoPedido((debRes.data ?? []) as NotaEmitidaResumo[]))
     setDados(dadosRes.data as NFeDados | null)
     setUltima(ultRes.data as NFeUltima | null)
     setAvulsoItens((avRes.data as AvulsoItem[] | null) ?? [])
@@ -328,6 +339,31 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
           style={{ width: '100%', fontSize: 12, padding: 8, borderRadius: 6, border: `1px solid ${C.border}`, fontFamily: 'monospace', resize: 'vertical' }}
         />
       </label>
+      {chavesAutomaticas.length > 0 && (
+        <p data-testid="nfe-pedido-antecipacao-automaticas" style={{ fontSize: 11, color: C.espressoM, margin: 0, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+          Já citadas sozinhas (notas de adiantamento autorizadas deste pedido): {chavesAutomaticas.join(', ')}
+        </p>
+      )}
+      <div data-testid="nfe-pedido-nota-adiantamento" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 8, borderRadius: 8, border: `1px dashed ${C.border}` }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: C.espresso }}>
+          Nota de adiantamento
+          <AjudaCampo chave="otc.nfe.nota_adiantamento" rota="/dashboard/commerce/otc" />
+        </span>
+        <button
+          type="button"
+          disabled={pendenciasAdiantamento.length > 0}
+          data-testid="nfe-pedido-emitir-adiantamento"
+          title={pendenciasAdiantamento.join(' ')}
+          style={{ fontSize: 12, padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.border}`, background: 'transparent', color: C.espressoM, cursor: 'not-allowed', alignSelf: 'flex-start', opacity: 0.6 }}
+        >
+          Emitir nota de adiantamento
+        </button>
+        {pendenciasAdiantamento.length > 0 && (
+          <ul data-testid="nfe-pedido-adiantamento-pendencias" style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: C.espressoM }}>
+            {pendenciasAdiantamento.map((p) => <li key={p}>{p}</li>)}
+          </ul>
+        )}
+      </div>
       {falhasAntecipacao.length > 0 && (
         <p data-testid="nfe-pedido-antecipacao-erro" style={{ fontSize: 11, color: C.red, margin: 0 }}>
           {falhasAntecipacao.map((f) => f.mensagem).join(' ')}
