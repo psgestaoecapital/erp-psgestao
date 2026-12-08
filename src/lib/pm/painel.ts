@@ -1,6 +1,11 @@
 // PM-K · Painel de Jobs — regras puras (sem banco), testadas no build (scripts/gates/check-pm-k-painel-jobs.ts).
 // Blueprint P&M v8, tela 15: 6 indicadores, 8 gráficos, filtro de 13 campos, opções salvas por usuário, PDF/Excel.
 // Decisão CEO 05/10: job sem movimento há mais de 180 dias e não concluído = "Encerrado (legado)", fora dos indicadores.
+//
+// req 4b99c6da — VOCABULÁRIO ÚNICO: o filtro de situação e os rótulos do Painel falam o MESMO vocabulário
+// canônico da P&M (src/lib/pmStatus), não mais um mapa local só desta tela. Assim "Em produção/Em andamento",
+// "Aguardando/Em aprovação" e "Concluída/Publicado" deixam de ser nomes diferentes para a mesma situação.
+import { statusCanonicoPm, statusPm, type StatusCanonicoPm } from '../pmStatus'
 
 export const DIAS_LEGADO = 180
 export const SITUACOES_FIM = ['concluida', 'publicado']
@@ -24,11 +29,13 @@ export interface FiltroPainel {
 }
 export const CAMPOS_FILTRO = ['clientes', 'grupos', 'campanhas', 'responsaveis', 'servicos', 'status', 'prioridades', 'titulo', 'codigo', 'data_tipo', 'data_de', 'data_ate', 'atrasados'] as const
 
-export const SITUACOES: { v: string; l: string }[] = [
-  { v: 'nao_iniciada', l: 'Não iniciada' }, { v: 'em_producao', l: 'Em produção' }, { v: 'aguardando', l: 'Aguardando' },
-  { v: 'em_aprovacao', l: 'Em aprovação' }, { v: 'concluida', l: 'Concluída' }, { v: 'publicado', l: 'Publicado' },
-]
-export const rotuloSituacao = (s: string) => SITUACOES.find((x) => x.v === s)?.l ?? s
+// Situações oferecidas no filtro = as CANÔNICAS que um job pode ter (rascunho/sem-situação não se aplicam
+// a jobs). O valor (`v`) é a chave canônica e o rótulo (`l`) sai do vocabulário único — o mesmo texto que
+// o resto da P&M exibe. Filtrar por 'concluido' acha tanto 'concluida' quanto 'publicado' (ver filtrarJobs).
+const SITUACOES_FILTRO_PM: StatusCanonicoPm[] = ['novo', 'em_andamento', 'aguardando_aprovacao', 'aprovado', 'concluido', 'recusado', 'cancelado']
+export const SITUACOES: { v: string; l: string }[] = SITUACOES_FILTRO_PM.map((c) => ({ v: c, l: statusPm(c).rotulo }))
+// Rótulo da situação no vocabulário único (canônico) — vale para o gráfico de classificação e o Excel.
+export const rotuloSituacao = (s: string) => statusPm(s).rotulo
 
 export const hojeISO = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 export const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate.slice(0, 10)) - Date.parse(de.slice(0, 10))) / 86400000)
@@ -41,6 +48,40 @@ export function legado(j: Pick<JobPainel, 'status' | 'updated_at' | 'created_at'
   if (concluido(j)) return false
   return diasEntre((j.updated_at ?? j.created_at).slice(0, 10), hoje) > DIAS_LEGADO
 }
+// Saúde do portfólio (tela 116 · e62bc8b6): a entrega AINDA ABERTA, classificada pelo prazo.
+// Concluída/publicada ou sem prazo fica fora da saúde (não há prazo a honrar) — a sem prazo é contada à parte.
+export const DIAS_RISCO = 3
+export type SaudeChave = 'no_prazo' | 'em_risco' | 'estourado'
+export const SAUDE: { v: SaudeChave; l: string }[] = [
+  { v: 'no_prazo', l: 'No prazo' }, { v: 'em_risco', l: 'Em risco' }, { v: 'estourado', l: 'Estourado' },
+]
+export function saudeDoJob(j: Pick<JobPainel, 'status' | 'data_prazo'>, hoje = hojeISO()): SaudeChave | null {
+  if (concluido(j) || !j.data_prazo) return null
+  if (j.data_prazo < hoje) return 'estourado'
+  if (diasEntre(hoje, j.data_prazo) <= DIAS_RISCO) return 'em_risco'
+  return 'no_prazo'
+}
+export interface SaudeLinha { chave: string | null; nome: string; no_prazo: number; em_risco: number; estourado: number; total: number }
+export interface SaudePortfolio { total: { no_prazo: number; em_risco: number; estourado: number; total: number; sem_prazo: number }; porCliente: SaudeLinha[] }
+// Consolida a saúde das entregas abertas por cliente (e o total), ordenando quem tem mais estourado/em risco no topo.
+export function saudePortfolio(jobs: JobPainel[], nomes: Nomes, hoje = hojeISO()): SaudePortfolio {
+  const total = { no_prazo: 0, em_risco: 0, estourado: 0, total: 0, sem_prazo: 0 }
+  const mapa = new Map<string, SaudeLinha>()
+  for (const j of jobs) {
+    const s = saudeDoJob(j, hoje)
+    if (s === null) { if (!concluido(j) && !j.data_prazo) total.sem_prazo++; continue }
+    total[s]++; total.total++
+    const chave = j.cliente_id ?? '—'
+    const nome = (j.cliente_id && nomes.clientes[j.cliente_id]) || 'Sem cliente'
+    const linha = mapa.get(chave) ?? { chave: j.cliente_id, nome, no_prazo: 0, em_risco: 0, estourado: 0, total: 0 }
+    linha[s]++; linha.total++
+    mapa.set(chave, linha)
+  }
+  const porCliente = [...mapa.values()].sort((a, b) =>
+    b.estourado - a.estourado || b.em_risco - a.em_risco || b.total - a.total || a.nome.localeCompare(b.nome, 'pt-BR'))
+  return { total, porCliente }
+}
+
 export const codigoPainel = (j: Pick<JobPainel, 'numero' | 'rodada_ajuste'>) => {
   const r = Number(j.rodada_ajuste ?? 0)
   return `${j.numero ?? ''}${r > 0 ? String.fromCharCode(64 + Math.min(r, 26)) : ''}`
@@ -71,7 +112,9 @@ export function filtrarJobs(jobs: JobPainel[], f: FiltroPainel, nomes: Nomes, ho
     if (L.campanhas && !(j.campanha_id && L.campanhas.includes(j.campanha_id))) return false
     if (L.responsaveis && !(j.responsavel_id && L.responsaveis.includes(j.responsavel_id))) return false
     if (L.servicos && !(j.servico_id && L.servicos.includes(j.servico_id))) return false
-    if (L.status && !L.status.includes(j.status)) return false
+    // Vocabulário único: canoniza os dois lados, então o filtro casa por SITUAÇÃO (não pelo texto cru).
+    // Isto mantém compatível quem salvou opções com o valor cru antigo (ex.: 'em_producao' ≡ 'em_andamento').
+    if (L.status && !L.status.map(statusCanonicoPm).includes(statusCanonicoPm(j.status))) return false
     if (L.prioridades && !(j.prioridade && L.prioridades.includes(j.prioridade))) return false
     if (titulo && !(j.titulo ?? '').toLowerCase().includes(titulo)) return false
     if (codigo && !codigoPainel(j).toLowerCase().includes(codigo)) return false
@@ -170,20 +213,51 @@ export function graficos(jobs: JobPainel[], rodadas: Rodada[], horas: Hora[], no
 }
 
 // ── lista "Fluxo de trabalho" e exportação ─────────────────────────────────────────────────────────
+// Tempo padrão por tipo de entrega (fn_pm_tempo_padrao_entrega): mediana + faixa P25–P75 das horas confirmadas das
+// últimas 4 semanas. Abaixo de 5 entregas, suficiente=false → "dados insuficientes" (nunca um padrão inventado).
+export interface TempoPadrao {
+  servico_id: string | null; tipo: string; n_entregas: number
+  mediana_horas: number | null; p25_horas: number | null; p75_horas: number | null; suficiente: boolean
+}
+// Horas decimais → "3h10" (3,1667 h). Zero minuto mostra só "3h". Negativo/NaN → "—".
+export function horasHM(h: number | null | undefined): string {
+  if (h === null || h === undefined || !Number.isFinite(h) || h < 0) return '—'
+  let hh = Math.floor(h)
+  let mm = Math.round((h - hh) * 60)
+  if (mm === 60) { hh += 1; mm = 0 }
+  return mm === 0 ? `${hh}h` : `${hh}h${String(mm).padStart(2, '0')}`
+}
+// "3h10 (2h40–3h50)" quando há amostra suficiente; "—" (dados insuficientes) abaixo de 5 entregas.
+export function rotuloTempoPadrao(tp?: TempoPadrao | null): string {
+  if (!tp || !tp.suficiente || tp.mediana_horas === null) return '—'
+  return `${horasHM(tp.mediana_horas)} (${horasHM(tp.p25_horas)}–${horasHM(tp.p75_horas)})`
+}
+// Alerta: as horas apontadas no job já passam de 80% do tempo padrão (mediana) do tipo. Só com padrão suficiente.
+export function jobEmAlertaTempo(realizado: number, tp?: TempoPadrao | null): boolean {
+  if (!tp || !tp.suficiente || !tp.mediana_horas || tp.mediana_horas <= 0) return false
+  return realizado >= tp.mediana_horas * 0.8
+}
+
 export interface LinhaFluxo {
   codigo: string; titulo: string; cliente: string; responsavel: string; situacao: string
   prazo: string; atraso: number; alteracoes: number; horas: string
+  tempoPadrao: string; alertaTempo: boolean
 }
-export function linhasFluxo(jobs: JobPainel[], rodadas: Rodada[], nomes: Nomes, horas: Hora[] = [], hoje = hojeISO()): LinhaFluxo[] {
+export function linhasFluxo(jobs: JobPainel[], rodadas: Rodada[], nomes: Nomes, horas: Hora[] = [], hoje = hojeISO(), tempos?: Map<string, TempoPadrao>): LinhaFluxo[] {
   const alt = new Map<string, number>()
   for (const r of rodadas) alt.set(r.job_id, (alt.get(r.job_id) ?? 0) + 1)
   const tsJob = horasRealizadasPorJob(horas)
-  return [...jobs].sort((a, b) => (a.data_prazo ?? '9999').localeCompare(b.data_prazo ?? '9999')).map((j) => ({
-    codigo: codigoPainel(j), titulo: j.titulo ?? '', cliente: (j.cliente_id && nomes.clientes[j.cliente_id]) || '',
-    responsavel: (j.responsavel_id && nomes.responsaveis[j.responsavel_id]) || '', situacao: rotuloSituacao(j.status),
-    prazo: j.data_prazo ?? '', atraso: atrasado(j, hoje) ? diasEntre(j.data_prazo as string, hoje) : 0, alteracoes: alt.get(j.id) ?? 0,
-    horas: `${r1(tsJob.get(j.id) ?? Number(j.horas_realizadas ?? 0))}/${r1(Number(j.horas_estimadas ?? 0))}`,
-  }))
+  return [...jobs].sort((a, b) => (a.data_prazo ?? '9999').localeCompare(b.data_prazo ?? '9999')).map((j) => {
+    const tp = (j.servico_id && tempos?.get(j.servico_id)) || null
+    const realizado = tsJob.get(j.id) ?? Number(j.horas_realizadas ?? 0)
+    return {
+      codigo: codigoPainel(j), titulo: j.titulo ?? '', cliente: (j.cliente_id && nomes.clientes[j.cliente_id]) || '',
+      responsavel: (j.responsavel_id && nomes.responsaveis[j.responsavel_id]) || '', situacao: rotuloSituacao(j.status),
+      prazo: j.data_prazo ?? '', atraso: atrasado(j, hoje) ? diasEntre(j.data_prazo as string, hoje) : 0, alteracoes: alt.get(j.id) ?? 0,
+      horas: `${r1(realizado)}/${r1(Number(j.horas_estimadas ?? 0))}`,
+      tempoPadrao: rotuloTempoPadrao(tp), alertaTempo: jobEmAlertaTempo(realizado, tp),
+    }
+  })
 }
 export const CABECALHO_FLUXO = ['Código', 'Título', 'Cliente', 'Responsável', 'Situação', 'Prazo', 'Dias de atraso', 'Alterações', 'Horas real/estim.']
 export const linhaParaArray = (l: LinhaFluxo) => [l.codigo, l.titulo, l.cliente, l.responsavel, l.situacao, l.prazo, l.atraso, l.alteracoes, l.horas]

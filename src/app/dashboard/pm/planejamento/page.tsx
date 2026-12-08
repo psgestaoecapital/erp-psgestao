@@ -8,13 +8,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarRange, Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase } from "lucide-react";
+import { Plus, ChevronRight, X, Trash2, CheckCheck, Send, Megaphone, Undo2, Pencil, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { ClienteErpBusca } from "@/components/pm/social/ClienteErpBusca";
 import { SocialNav } from "@/components/pm/social/SocialNav";
+import { FaixaKpi } from "@/components/comum/FaixaKpi";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import { PostForm, postVazio, type Opcao, type Peca, type Post, type PostRascunho, type Usuario } from "@/components/pm/social/PostForm";
+import { RascunhoProximoMes } from "@/components/pm/social/RascunhoProximoMes";
 import {
   STATUS_PLANEJAMENTO, dataBR, hojeSP, inicioDoMes, mensagemErro, quandoBR, rotuloMes, siglaRede, statusPlanejamento, statusPost,
   type StatusPlanejamento,
@@ -28,9 +31,9 @@ type Job = { id: string; numero: string | null; data_prazo: string | null; statu
 type Contagem = { posts: number; aprovados: number; emAprovacao: number };
 type FormPlan = { id?: string; cliente_id: string; cliente_nome: string; mes: string; campanha: string; titulo: string; status: StatusPlanejamento; responsavel_id: string; observacoes: string };
 
-const inp = "w-full rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2.5 text-[14px] text-[#3D2314] focus:border-[#C8941A] focus:outline-none";
-const rot = "mb-1 flex items-center text-[12px] font-semibold text-[#3D2314]";
-const btnSec = "inline-flex items-center gap-1.5 rounded-xl border border-[#3D2314]/15 bg-white px-3 py-2 text-[12.5px] font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40";
+const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
+const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto)]";
+const btnSec = "inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto)] hover:opacity-90 disabled:opacity-40";
 
 function Campo({ texto, ajuda, children }: { texto: string; ajuda: string; children: React.ReactNode }) {
   return (
@@ -50,6 +53,21 @@ function mensagemGerarJob(erro?: string): string {
     case "post_nao_encontrado": return "Post não encontrado. Recarregue a tela.";
     case "post_ja_em_andamento": return "Este post já está em produção. O job só é gerado antes de o designer começar.";
     default: return "Não foi possível gerar o job. Tente de novo.";
+  }
+}
+
+// Fee para "nascer do fee" (Z1 · e65d58a6): fee ativo do cliente escolhido.
+type FeeOpc = { id: string; rotulo: string };
+const brl = (v: number | null) => (v == null ? "" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v));
+// Mensagens da RPC fn_pm_planejamento_do_fee — RD-104/CEO 01/12: o aviso diz POR QUE não deu.
+function mensagemFeePlan(erro?: string): string {
+  switch (erro) {
+    case "fee_nao_encontrado": return "Fee não encontrado. Recarregue a tela e escolha de novo.";
+    case "fee_nao_ativo": return "Este fee não está ativo; só fee ativo gera o mês.";
+    case "fee_sem_cliente": return "Este fee ainda não está ligado a um cliente do cadastro. Ligue o cliente ao fee antes de gerar o mês.";
+    case "mes_obrigatorio": return "Escolha o mês antes de gerar o planejamento do fee.";
+    case "planejamento_de_outro_fee": return "Já existe um planejamento deste cliente e mês ligado a outro fee. Use outra campanha ou abra o planejamento existente.";
+    default: return "Não foi possível gerar o mês a partir do fee. Tente de novo.";
   }
 }
 
@@ -75,8 +93,16 @@ export default function PlanejamentoPage() {
   const [postEdit, setPostEdit] = useState<PostRascunho | null>(null);
   const [postErro, setPostErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Tela 132 · publicação honesta (req b287bdb1): ao marcar "Publicado", o usuário cola o link ao vivo do post
+  // (RD-42: colado à mão enquanto não há conexão oficial com a rede). A gravação passa pela RPC guardada
+  // fn_agency_post_publicar (#7263), que valida login + empresa e grava link_publicado/publicado_em.
+  const [publicando, setPublicando] = useState<string | null>(null);
+  const [linkPub, setLinkPub] = useState("");
   const [erroPlan, setErroPlan] = useState<string | null>(null);
   const [toast, setToast] = useState<{ texto: string; jobId?: string } | null>(null);
+  // Nascer do fee (Z1 · e65d58a6): fees ativos do cliente escolhido no novo planejamento.
+  const [feesCliente, setFeesCliente] = useState<FeeOpc[]>([]);
+  const [feeSel, setFeeSel] = useState("");
 
   // listas da empresa: redes (semeadas no 1º uso), peças do catálogo, usuários ativos
   useEffect(() => {
@@ -160,7 +186,40 @@ export default function PlanejamentoPage() {
   }
   function novo() {
     setAberto(null); setPosts([]); setJobs({}); setErroPlan(null);
+    setFeesCliente([]); setFeeSel("");
     setForm({ cliente_id: "", cliente_nome: "", mes, campanha: "", titulo: "", status: "rascunho", responsavel_id: "", observacoes: "" });
+  }
+
+  // Fees ativos do cliente escolhido (filtro pelo cliente, Z1 · e65d58a6). RLS já limita à empresa.
+  const carregarFeesCliente = useCallback(async (erpClienteId: string) => {
+    setFeesCliente([]); setFeeSel("");
+    if (!empresa || !erpClienteId) return;
+    const { data } = await supabase.from("agency_contratos")
+      .select("id, tipo, fee_mensal, valor_projeto, data_inicio")
+      .eq("company_id", empresa).eq("erp_cliente_id", erpClienteId).eq("status", "ativo");
+    const opcoes = ((data ?? []) as { id: string; tipo: string | null; fee_mensal: number | null; valor_projeto: number | null; data_inicio: string | null }[])
+      .map((f) => {
+        const valor = f.fee_mensal != null ? `${brl(f.fee_mensal)}/mês` : f.valor_projeto != null ? brl(f.valor_projeto) : "";
+        const tipo = f.tipo === "recorrente" ? "Fee recorrente" : f.tipo === "projeto" ? "Projeto" : "Fee";
+        return { id: f.id, rotulo: [tipo, valor].filter(Boolean).join(" · ") };
+      });
+    setFeesCliente(opcoes);
+  }, [empresa]);
+
+  // Gera o mês a partir do fee: nasce pré-preenchido com a quantidade contratada em linhas (fn_pm_planejamento_do_fee).
+  async function gerarMesDoFee() {
+    if (!empresa || !form || !feeSel) return;
+    setBusy(true); setErroPlan(null);
+    const { data, error } = await supabase.rpc("fn_pm_planejamento_do_fee", {
+      p_fee_id: feeSel, p_mes: `${form.mes}-01`, p_campanha: form.campanha.trim() || null,
+    });
+    setBusy(false);
+    const r = data as { ok?: boolean; erro?: string; planejamento_id?: string; itens?: number; ja_existia?: boolean } | null;
+    if (error || !r?.ok || !r.planejamento_id) { setErroPlan(error ? mensagemErro(error) : mensagemFeePlan(r?.erro)); return; }
+    const { data: pd } = await supabase.from("agency_planejamentos").select("*").eq("id", r.planejamento_id).is("excluido_em", null).maybeSingle();
+    const p = pd as Planejamento | null;
+    setToast({ texto: r.ja_existia ? "Já havia um planejamento deste cliente e mês — abrindo o existente." : `Mês gerado a partir do fee — ${r.itens ?? 0} item(ns) nas linhas. Ajuste e aprove.` });
+    if (p) { if (p.mes.slice(0, 7) !== mes) setMes(p.mes.slice(0, 7)); else void carregar(); void abrir(p); }
   }
 
   async function salvarPlano() {
@@ -196,7 +255,7 @@ export default function PlanejamentoPage() {
   async function salvarPost(p: PostRascunho) {
     if (!empresa || !aberto) return;
     setBusy(true); setPostErro(null);
-    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status };
+    const campos = { assunto: p.assunto, publicar_em: p.publicar_em, redes: p.redes, servico_id: p.servico_id, arte: p.arte || null, texto_arte: p.texto_arte || null, legenda: p.legenda || null, hashtags: p.hashtags || null, responsavel_id: p.responsavel_id, status: p.status, legendas_por_rede: p.legendas_por_rede ?? {} };
     const r = p.id
       ? await supabase.from("agency_posts").update(campos).eq("id", p.id).select("*").single()
       : await supabase.from("agency_posts").insert({ ...campos, company_id: empresa, planejamento_id: aberto.id, cliente_id: aberto.cliente_id, ordem: posts.length + 1 }).select("*").single();
@@ -213,6 +272,30 @@ export default function PlanejamentoPage() {
     setBusy(false);
     if (error) { setToast({ texto: mensagemErro(error) }); return; }
     await aposMudarPost(data as Post, !post.job_id && !!(data as Post).job_id);
+  }
+
+  // Marca o post como publicado pela RPC honesta (#7263), guardando o link ao vivo quando informado. Enquanto a
+  // migração #7263 não está na main, a RPC ainda não existe: caímos no update de status de sempre (sem link), sem
+  // regressão. A validação do http(s) espelha a da RPC, para dar o erro em linguagem do usuário antes de ir ao banco.
+  async function publicarPost(post: Post, link: string) {
+    const url = link.trim();
+    if (url && !/^https?:\/\//i.test(url)) { setToast({ texto: "O link da publicação precisa começar com http:// ou https://." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_agency_post_publicar", { p_post_id: post.id, p_link: url || null });
+    const rpcAusente = !!error && (error.code === "PGRST202" || /Could not find the function|does not exist/i.test(error.message ?? ""));
+    if (rpcAusente) {
+      const r2 = await supabase.from("agency_posts").update({ status: "publicado" }).eq("id", post.id);
+      if (r2.error) { setBusy(false); setToast({ texto: mensagemErro(r2.error) }); return; }
+    } else if (error) {
+      setBusy(false); setToast({ texto: mensagemErro(error) }); return;
+    } else {
+      const r = data as { ok?: boolean; erro?: string } | null;
+      if (!r?.ok) { setBusy(false); setToast({ texto: r?.erro || "Não foi possível publicar o post." }); return; }
+    }
+    setBusy(false);
+    setPublicando(null);
+    setLinkPub("");
+    await aposMudarPost(post, false);
   }
 
   // Gerar job (Fase 2, CEO 09/11): a RPC liga a flag do gatilho e o post fica em Não Iniciada; o banco cria o job (um só).
@@ -273,24 +356,28 @@ export default function PlanejamentoPage() {
   const nomeRede = (v: string) => redes.find((r) => r.valor === v)?.rotulo ?? v;
   const nomePeca = (id: string | null) => pecas.find((p) => p.id === id)?.nome ?? "sem peça";
 
-  if (!empresa) return <div className="min-h-screen bg-[#FAF7F2] p-8 text-[13px] text-[#3D2314]/70">Selecione uma empresa no topo.</div>;
+  if (!empresa) return (
+    <PaginaPremium titulo="Planejamento">
+      <div className="p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+    </PaginaPremium>
+  );
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] px-4 pb-24 pt-4 text-[#3D2314] md:px-6 md:pt-6" data-testid="planejamento-page">
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]"><CalendarRange size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[26px] font-medium leading-tight">Planejamento</h1>
-            <p className="max-w-xl text-[13px] text-[#3D2314]/60">O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SocialNav ativo="planejamento" />
-            <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D2314] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-sm hover:bg-[#3D2314]/90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
-          </div>
-        </header>
+    <>
+    <PaginaPremium
+      titulo="Planejamento"
+      subtitulo="O mês de cada cliente em posts com briefing completo. Cada post ganha o seu job com o botão Gerar job, com prazo antes da publicação."
+      acaoPrincipal={
+        <button onClick={novo} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white shadow-sm hover:opacity-90" data-testid="planejamento-novo"><Plus size={15} /> Novo planejamento</button>
+      }
+    >
+      <div className="pb-20" data-testid="planejamento-page">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <SocialNav ativo="planejamento" />
+          <RascunhoProximoMes empresa={empresa} onCriado={() => void carregar()} />
+        </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#3D2314]/10 bg-white p-3 sm:flex sm:flex-wrap sm:items-end">
+        <div className="mb-4 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 sm:flex sm:flex-wrap sm:items-end">
           <Campo texto="Mês" ajuda="pm.planejamento.filtro_mes">
             <input type="month" className={`${inp} sm:w-48`} value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} data-testid="planejamento-filtro-mes" />
           </Campo>
@@ -300,24 +387,25 @@ export default function PlanejamentoPage() {
               {STATUS_PLANEJAMENTO.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
             </select>
           </Campo>
-          <div className="col-span-2 self-center text-[12.5px] capitalize text-[#3D2314]/55 sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
+          <div className="col-span-2 self-center text-[length:var(--ps-fs-xs)] capitalize text-[color:var(--ps-texto-suave)] sm:ml-auto">{rotuloMes(`${mes}-01`)}</div>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([["Planejamentos", kpis.planos, "pm.planejamento.kpi_planejamentos"], ["Posts", kpis.posts, "pm.planejamento.kpi_posts"], ["Em aprovação", kpis.aprov, "pm.planejamento.kpi_em_aprovacao"], ["Viraram job", kpis.jobs, "pm.planejamento.kpi_viraram_job"]] as [string, number, string][]).map(([l, v, chave]) => (
-            <div key={l} className="rounded-2xl border border-[#3D2314]/10 bg-white px-4 py-3">
-              <div className="flex items-center text-[10.5px] font-semibold uppercase tracking-wider text-[#3D2314]/55">{l}<AjudaCampo chave={chave} /></div>
-              <div className="text-[22px] font-medium">{v}</div>
-            </div>
-          ))}
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: "Planejamentos", valor: String(kpis.planos), ajudaChave: "pm.planejamento.kpi_planejamentos" },
+            { rotulo: "Posts", valor: String(kpis.posts), ajudaChave: "pm.planejamento.kpi_posts" },
+            { rotulo: "Em aprovação", valor: String(kpis.aprov), ajudaChave: "pm.planejamento.kpi_em_aprovacao" },
+            { rotulo: "Viraram job", valor: String(kpis.jobs), ajudaChave: "pm.planejamento.kpi_viraram_job" },
+          ]}
+        />
 
-        {loading ? <div className="p-10 text-center text-[13px] text-[#3D2314]/55">Carregando…</div>
+        {loading ? <div className="p-10 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Carregando…</div>
           : planos.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-10 text-center" data-testid="planejamento-vazio">
-              <div className="text-[15px] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
-              <p className="mt-1 text-[13px] text-[#3D2314]/60">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
-              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#C8941A] px-4 py-2 text-[13px] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
+            <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-10 text-center" data-testid="planejamento-vazio">
+              <div className="text-[length:var(--ps-fs-md)] font-medium">Nenhum planejamento em {rotuloMes(`${mes}-01`)}</div>
+              <p className="mt-1 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Monte o mês do cliente: os posts, as redes e o briefing de cada peça.</p>
+              <button onClick={novo} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2 text-[length:var(--ps-fs-sm)] font-medium text-white"><Plus size={14} /> Novo planejamento</button>
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
@@ -326,21 +414,21 @@ export default function PlanejamentoPage() {
                 const st = statusPlanejamento(p.status);
                 const pct = c.posts ? Math.round((c.aprovados / c.posts) * 100) : 0;
                 return (
-                  <button key={p.id} onClick={() => void abrir(p)} className="group rounded-2xl border border-[#3D2314]/10 bg-white p-4 text-left shadow-[0_1px_0_rgba(61,35,20,0.04)] transition hover:border-[#C8941A]/50 hover:shadow-md" data-testid="planejamento-card">
+                  <button key={p.id} onClick={() => void abrir(p)} className="group rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4 text-left shadow-[var(--ps-sombra)] transition hover:border-[color:var(--ps-destaque)] hover:shadow-md" data-testid="planejamento-card">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="truncate text-[11.5px] font-semibold uppercase tracking-wide text-[#C8941A]">{nomesCli[p.cliente_id] ?? "Cliente"}</div>
-                        <div className="truncate text-[15.5px] font-medium">{p.titulo}</div>
+                        <div className="truncate text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wide text-[color:var(--ps-destaque)]">{nomesCli[p.cliente_id] ?? "Cliente"}</div>
+                        <div className="truncate text-[length:var(--ps-fs-md)] font-medium">{p.titulo}</div>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.l}</span>
+                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-[#3D2314]/60">
-                      {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[#6B4A0E]"><Megaphone size={11} /> {p.campanha}</span>}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">
+                      {p.campanha && <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-destaque)_18%,var(--ps-superficie))] px-2 py-0.5 text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]"><Megaphone size={11} /> {p.campanha}</span>}
                       <span>{c.posts} post(s)</span><span>·</span><span>{c.emAprovacao} em aprovação</span><span>·</span><span>{c.aprovados} job(s)</span>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#3D2314]/8"><div className="h-full rounded-full bg-[#C8941A]" style={{ width: `${pct}%` }} /></div>
-                      <ChevronRight size={16} className="text-[#3D2314]/35 transition group-hover:translate-x-0.5 group-hover:text-[#C8941A]" />
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--ps-texto)_8%,transparent)]"><div className="h-full rounded-full bg-[var(--ps-estrutura)]" style={{ width: `${pct}%` }} /></div>
+                      <ChevronRight size={16} className="text-[color-mix(in_srgb,var(--ps-texto)_35%,transparent)] transition group-hover:translate-x-0.5 group-hover:text-[color:var(--ps-destaque)]" />
                     </div>
                   </button>
                 );
@@ -348,27 +436,43 @@ export default function PlanejamentoPage() {
             </div>
           )}
       </div>
+    </PaginaPremium>
 
       {form && (
         <div className="fixed inset-0 z-40 flex justify-end bg-black/35" onClick={fechar}>
-          <div className="flex h-full w-full flex-col bg-[#FAF7F2] shadow-2xl md:max-w-3xl" onClick={(e) => e.stopPropagation()} data-testid="planejamento-editor">
-            <div className="flex items-center justify-between gap-2 border-b border-[#3D2314]/10 bg-white px-5 py-3.5">
+          <div className="flex h-full w-full flex-col bg-[var(--ps-fundo)] shadow-2xl md:max-w-3xl" onClick={(e) => e.stopPropagation()} data-testid="planejamento-editor">
+            <div className="flex items-center justify-between gap-2 border-b border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-5 py-3.5">
               <div className="min-w-0">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-[#C8941A]">{form.id ? "Planejamento" : "Novo planejamento"}</div>
-                <h2 className="truncate text-[18px] font-medium">{form.titulo || "Sem título"}</h2>
+                <div className="text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]">{form.id ? "Planejamento" : "Novo planejamento"}</div>
+                <h2 className="truncate text-[length:var(--ps-fs-lg)] font-medium">{form.titulo || "Sem título"}</h2>
               </div>
               <div className="flex items-center gap-1">
-                {form.id && <button onClick={() => void lixeiraPlano()} disabled={busy} className="rounded-full p-2 text-[#791F1F]/80 hover:bg-[#791F1F]/8" aria-label="mandar para a lixeira" data-testid="planejamento-lixeira"><Trash2 size={17} /></button>}
-                <button onClick={fechar} aria-label="fechar" className="rounded-full p-2 text-[#3D2314]/60 hover:bg-[#3D2314]/6"><X size={18} /></button>
+                {form.id && <button onClick={() => void lixeiraPlano()} disabled={busy} className="rounded-full p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="mandar para a lixeira" data-testid="planejamento-lixeira"><Trash2 size={17} /></button>}
+                <button onClick={fechar} aria-label="fechar" className="rounded-full p-2 text-[color:var(--ps-texto-suave)] hover:bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)]"><X size={18} /></button>
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4">
-              <section className="rounded-2xl border border-[#3D2314]/10 bg-white p-4">
+              <section className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4">
                 <div className="space-y-3">
                   <ClienteErpBusca empresa={empresa} valorNome={form.cliente_nome} ajuda="pm.planejamento.cliente" testId="planejamento-cliente"
-                    onEscolher={(id, nome) => setForm({ ...form, cliente_id: id, cliente_nome: nome, titulo: form.titulo || `${nome} · redes sociais de ${rotuloMes(`${form.mes}-01`).split(" de ")[0]}` })}
-                    onLimpar={() => setForm({ ...form, cliente_id: "", cliente_nome: "" })} />
+                    onEscolher={(id, nome) => { setForm({ ...form, cliente_id: id, cliente_nome: nome, titulo: form.titulo || `${nome} · redes sociais de ${rotuloMes(`${form.mes}-01`).split(" de ")[0]}` }); if (!form.id) void carregarFeesCliente(id); }}
+                    onLimpar={() => { setForm({ ...form, cliente_id: "", cliente_nome: "" }); setFeesCliente([]); setFeeSel(""); }} />
+                  {!form.id && form.cliente_id && feesCliente.length > 0 && (
+                    <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-destaque)_40%,transparent)] bg-[color-mix(in_srgb,var(--ps-destaque)_10%,var(--ps-superficie))] p-3" data-testid="planejamento-do-fee">
+                      <div className="mb-2 text-[length:var(--ps-fs-xs)] font-semibold text-[color-mix(in_srgb,var(--ps-destaque)_60%,var(--ps-texto))]">Gerar o mês a partir de um fee do cliente — nasce pré-preenchido com a quantidade contratada.</div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="block min-w-0 flex-1">
+                          <span className={rot}>Fee do cliente<AjudaCampo chave="pm.fee.planejar" /></span>
+                          <select className={inp} value={feeSel} onChange={(e) => setFeeSel(e.target.value)} data-testid="planejamento-fee-select">
+                            <option value="">Escolha um fee…</option>
+                            {feesCliente.map((f) => <option key={f.id} value={f.id}>{f.rotulo}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" disabled={busy || !feeSel} onClick={() => void gerarMesDoFee()} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" data-testid="planejamento-gerar-fee"><Megaphone size={15} /> {busy ? "Gerando…" : "Gerar o mês do fee"}</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Campo texto="Mês *" ajuda="pm.planejamento.mes">
                       <input type="month" className={inp} value={form.mes} onChange={(e) => e.target.value && setForm({ ...form, mes: e.target.value })} data-testid="planejamento-mes" />
@@ -396,9 +500,9 @@ export default function PlanejamentoPage() {
                   <Campo texto="Observações" ajuda="pm.planejamento.observacoes">
                     <textarea rows={3} className={`${inp} resize-y`} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} placeholder="Combinados do mês, datas importantes, o que evitar" data-testid="planejamento-observacoes" />
                   </Campo>
-                  {erroPlan && <div className="rounded-xl border border-[#791F1F]/25 bg-[#FBEAEA] px-3 py-2 text-[13px] text-[#791F1F]" data-testid="planejamento-erro">{erroPlan}</div>}
+                  {erroPlan && <div className="rounded-xl border border-[color-mix(in_srgb,var(--ps-vermelho)_25%,transparent)] bg-[color-mix(in_srgb,var(--ps-vermelho)_12%,var(--ps-superficie))] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-vermelho)]" data-testid="planejamento-erro">{erroPlan}</div>}
                   <div className="flex justify-end">
-                    <button disabled={busy} onClick={() => void salvarPlano()} className="rounded-xl bg-[#3D2314] px-5 py-2.5 text-[13.5px] font-medium text-white disabled:opacity-40" data-testid="planejamento-salvar">{busy ? "Salvando…" : form.id ? "Salvar planejamento" : "Criar planejamento"}</button>
+                    <button disabled={busy} onClick={() => void salvarPlano()} className="rounded-xl bg-[var(--ps-texto)] px-5 py-2.5 text-[length:var(--ps-fs-sm)] font-medium text-white disabled:opacity-40" data-testid="planejamento-salvar">{busy ? "Salvando…" : form.id ? "Salvar planejamento" : "Criar planejamento"}</button>
                   </div>
                 </div>
               </section>
@@ -406,30 +510,30 @@ export default function PlanejamentoPage() {
               {form.id && aberto && (
                 <section className="mt-5" data-testid="planejamento-posts">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[15px] font-medium">Posts <span className="text-[#3D2314]/50">({posts.length})</span></h3>
+                    <h3 className="text-[length:var(--ps-fs-md)] font-medium">Posts <span className="text-[color:var(--ps-texto-suave)]">({posts.length})</span></h3>
                     <div className="flex flex-wrap gap-2">
                       <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJobsProntos()} className={btnSec} data-testid="planejamento-aprovar-prontos"><CheckCheck size={14} /> Gerar jobs dos prontos</button><AjudaCampo chave="pm.planejamento.acao_gerar_prontos" /></span>
-                      <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8941A] px-3.5 py-2 text-[12.5px] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
+                      <button onClick={() => { setPostErro(null); setPostEdit(postVazio()); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ps-estrutura)] px-3.5 py-2 text-[length:var(--ps-fs-xs)] font-medium text-white" data-testid="post-novo"><Plus size={14} /> Novo post</button>
                     </div>
                   </div>
-                  {!posts.length && <div className="rounded-2xl border border-dashed border-[#3D2314]/20 bg-white p-6 text-center text-[13px] text-[#3D2314]/60">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
+                  {!posts.length && <div className="rounded-2xl border border-dashed border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-6 text-center text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhum post ainda. Comece pelo primeiro post do mês.</div>}
                   <div className="space-y-2">
                     {posts.map((p) => {
                       const st = statusPost(p.status);
                       const job = p.job_id ? jobs[p.job_id] : null;
                       return (
-                        <article key={p.id} className="rounded-2xl border border-[#3D2314]/10 bg-white p-3.5" data-testid="post-item" data-status={p.status}>
+                        <article key={p.id} className="rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3.5" data-testid="post-item" data-status={p.status}>
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-[11.5px] font-medium text-[#3D2314]/55">{quandoBR(p.publicar_em)} · {nomePeca(p.servico_id)}</div>
-                              <div className="text-[14.5px] font-medium">{p.assunto}</div>
+                              <div className="text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-texto-suave)]">{quandoBR(p.publicar_em)} · {nomePeca(p.servico_id)}</div>
+                              <div className="text-[length:var(--ps-fs-sm)] font-medium">{p.assunto}</div>
                             </div>
-                            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.l}</span>
+                            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                            {p.redes.map((r) => <span key={r} title={nomeRede(r)} className="rounded-md bg-[#3D2314]/6 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-[#3D2314]/75">{siglaRede(r)} <span className="hidden font-normal sm:inline">{nomeRede(r)}</span></span>)}
+                            {p.redes.map((r) => <span key={r} title={nomeRede(r)} className="rounded-md bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1.5 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color-mix(in_srgb,var(--ps-texto)_75%,transparent)]">{siglaRede(r)} <span className="hidden font-normal sm:inline">{nomeRede(r)}</span></span>)}
                             {job && (
-                              <Link href={`/dashboard/pm/pauta?job=${job.id}`} className="ml-auto inline-flex items-center gap-1 rounded-full bg-[#DCEFD7] px-2.5 py-0.5 text-[11.5px] font-medium text-[#2F5A1F]" data-testid="post-job">
+                              <Link href={`/dashboard/pm/pauta?job=${job.id}`} className="ml-auto inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--ps-verde)_22%,var(--ps-superficie))] px-2.5 py-0.5 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))]" data-testid="post-job">
                                 <Briefcase size={12} /> job {job.numero} · prazo {dataBR(job.data_prazo)}
                               </Link>
                             )}
@@ -437,13 +541,34 @@ export default function PlanejamentoPage() {
                           <div className="mt-2.5 flex flex-wrap gap-1.5">
                             <button onClick={() => { setPostErro(null); setPostEdit({ ...p }); }} className={btnSec} data-testid="post-editar"><Pencil size={13} /> Editar</button>
                             {!p.job_id && p.status !== "publicado" && (
-                              <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#2F5A1F] bg-white px-3 py-2 text-[12.5px] font-medium text-[#2F5A1F] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
+                              <span className="inline-flex items-center"><button disabled={busy} onClick={() => void gerarJob(p)} className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-verde)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-xs)] font-medium text-[color-mix(in_srgb,var(--ps-verde)_55%,var(--ps-texto))] disabled:opacity-40" data-testid="post-gerar-job"><Briefcase size={13} /> Gerar job</button><AjudaCampo chave="pm.planejamento.acao_gerar_job" /></span>
                             )}
                             {p.status === "nao_iniciada" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "em_aprovacao")} className={btnSec} data-testid="post-enviar"><Send size={13} /> Enviar para aprovação</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
-                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "publicado")} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
+                            {p.status === "concluida" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => { setPublicando(p.id); setLinkPub(p.link_publicado ?? ""); }} className={btnSec} data-testid="post-publicado"><Megaphone size={13} /> Publicado</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
                             {p.status === "em_aprovacao" && <span className="inline-flex items-center"><button disabled={busy} onClick={() => void mudarStatus(p, "nao_iniciada")} className={btnSec}><Undo2 size={13} /> Não iniciada</button><AjudaCampo chave="pm.planejamento.acao_mudar_status" /></span>}
-                            <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[#791F1F]/70 hover:bg-[#791F1F]/8" aria-label="post para a lixeira"><Trash2 size={14} /></button>
+                            <button onClick={() => void lixeiraPost(p)} className="ml-auto rounded-xl p-2 text-[color-mix(in_srgb,var(--ps-vermelho)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,transparent)]" aria-label="post para a lixeira"><Trash2 size={14} /></button>
                           </div>
+                          {publicando === p.id && (
+                            <div className="mt-2 rounded-xl border border-[color:var(--ps-borda)] bg-[color-mix(in_srgb,var(--ps-texto)_3%,transparent)] p-3" data-testid="post-publicar-painel">
+                              <label className="block">
+                                <span className={rot}>Link da publicação ao vivo<AjudaCampo chave="pm.planejamento.link_publicado" /></span>
+                                <input type="url" inputMode="url" placeholder="https://..." className={inp} value={linkPub} onChange={(e) => setLinkPub(e.target.value)} data-testid="post-link-input" />
+                              </label>
+                              <p className="mt-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Cole o endereço do post já no ar (opcional). Enquanto não há conexão oficial com a rede, o link é colado à mão.</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <button disabled={busy} onClick={() => void publicarPost(p, linkPub)} className={btnSec} data-testid="post-confirmar-publicacao"><Megaphone size={13} /> Confirmar publicação</button>
+                                <button disabled={busy} onClick={() => { setPublicando(null); setLinkPub(""); }} className={btnSec} data-testid="post-cancelar-publicacao"><X size={13} /> Cancelar</button>
+                              </div>
+                            </div>
+                          )}
+                          {p.status === "publicado" && (p.link_publicado || p.publicado_em) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" data-testid="post-publicacao">
+                              {p.publicado_em && <span>Publicado em {quandoBR(p.publicado_em)}</span>}
+                              {p.link_publicado && (
+                                <a href={p.link_publicado} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-[color:var(--ps-destaque)] hover:underline" data-testid="post-link-publicado"><ExternalLink size={12} /> Ver publicação ao vivo</a>
+                              )}
+                            </div>
+                          )}
                         </article>
                       );
                     })}
@@ -457,16 +582,17 @@ export default function PlanejamentoPage() {
 
       {postEdit && (
         <PostForm key={postEdit.id ?? "novo"} inicial={postEdit} redes={redes} pecas={pecas} usuarios={usuarios} busy={busy} erro={postErro}
+          companyId={empresa} clienteId={aberto?.cliente_id ?? null}
           onCancelar={() => setPostEdit(null)} onSalvar={(p) => void salvarPost(p)}
           onGerarJob={() => { const alvo = posts.find((x) => x.id === postEdit.id); if (alvo) void gerarJob(alvo, true); }} />
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[#3D2314] px-4 py-2.5 text-[13px] text-white shadow-lg" data-testid="planejamento-toast">
+        <div className="fixed bottom-5 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl bg-[var(--ps-texto)] px-4 py-2.5 text-[length:var(--ps-fs-sm)] text-white shadow-lg" data-testid="planejamento-toast">
           <span>{toast.texto}</span>
-          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[#E8C474] underline">abrir o job</Link>}
+          {toast.jobId && <Link href={`/dashboard/pm/pauta?job=${toast.jobId}`} className="shrink-0 font-semibold text-[color:var(--ps-destaque)] underline">abrir o job</Link>}
         </div>
       )}
-    </div>
+    </>
   );
 }

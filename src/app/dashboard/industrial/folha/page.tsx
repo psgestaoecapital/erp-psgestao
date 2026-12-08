@@ -10,6 +10,8 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { AbasRH, useAbaRH, type AbaRH } from '@/components/rh/AbasRH'
 import { EncargosTab } from './EncargosTab'
+import { CargaAno } from './CargaAno'
+import { Lock, CheckCircle2, Upload } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/folha'
 // Abas da Folha (CEO 25/11, RH em 5 itens) — a aba vive no ?aba= da URL; "?" por aba (RD-95).
@@ -18,41 +20,43 @@ const ABAS_FOLHA: AbaRH[] = [
   { chave: 'encargos', rotulo: 'Encargos', ajuda: 'industrial.rh.folha.aba.encargos' },
 ]
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', GOLD_D = '#A57A15'
-const LINE = '#E7DECF', CREAM = '#F2EBDF', MUT = 'rgba(61,35,20,0.55)'
-const RED = '#A32D2D', RED_BG = '#FCEBEB', GREEN = '#166534', GREEN_BG = '#DCFCE7'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', GOLD_D = 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))'
+const LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const RED = 'var(--ps-vermelho)', RED_BG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREEN_BG = 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))'
 
 const brl = (n: number) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtComp = (d: string) => { const [y, m] = d.split('-'); return `${m}/${y}` }
 
-type CompRow = { matricula: number; nome: string | null; competencia: string; total_geral: number; remuneracao: number; secoes: string | null }
-type VerbaRow = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null }
-type Preview = { competencia: string; cnpj: string | null; funcionarios: number; total_geral: number; secoes?: string[]; via?: string }
-
+// P0 corte de 1.000 linhas (CEO 07/12): a lista e os KPIs vêm de fn_folha_competencias_resumo (1 linha por mês,
+// agregada no banco) e o "Por verba" de fn_folha_verbas_resumo. Nada de select solto em folha_competencia/folha_verba
+// aqui: o PostgREST corta em 1.000 linhas e a tela perdia meses e errava os totais.
+type ResumoMes = {
+  competencia: string; n_func: number; total_geral: number; remuneracao: number; salario_base: number
+  total_vencimentos: number | null; liquido: number | null; estimados: number; n_com_recibo: number; n_com_encargos: number; secoes: string | null
+}
+type VerbaResumo = { codigo_verba: string; descricao: string | null; valor: number; tipo: string | null; pessoas: number }
 function FolhaInner() {
   const { selInfo, sel } = useCompanyIds()
   const empresaUnica = selInfo.tipo === 'empresa' && sel ? sel : null
 
-  const [rows, setRows] = useState<CompRow[]>([])
+  const [resumo, setResumo] = useState<ResumoMes[]>([])
   const [compSel, setCompSel] = useState<string | null>(null)
-  const [verbas, setVerbas] = useState<VerbaRow[]>([])
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const [fileSel, setFileSel] = useState<File | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [verbas, setVerbas] = useState<VerbaResumo[]>([])
   const [erro, setErro] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const [podeVer, setPodeVer] = useState<boolean | null>(null)
+  // Lembrete do mês (passo 8): a competência do mês fechado anterior ainda não foi importada.
+  const [lembrete, setLembrete] = useState<{ exibir: boolean; mensagem: string | null } | null>(null)
+  const cargaRef = useRef<HTMLDivElement>(null) // o banner do lembrete leva à carga do ano (CargaAno), sem fluxo próprio
   const [confirmExcluir, setConfirmExcluir] = useState(false)
   const [excluindo, setExcluindo] = useState(false)
   const aba = useAbaRH(ABAS_FOLHA, 'folha')
 
   const carregar = useCallback(async () => {
     if (!empresaUnica) return
-    const { data } = await supabase.from('folha_competencia')
-      .select('matricula, nome, competencia, total_geral, remuneracao, secoes')
-      .eq('company_id', empresaUnica).order('competencia', { ascending: false })
-    setRows((data ?? []) as CompRow[])
+    const { data, error } = await supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica })
+    if (error) { setResumo([]); if (error.code !== '42501') setErro(erroAmigavel(error, 'Não foi possível carregar as competências da folha.')); return }
+    setResumo(((data ?? []) as ResumoMes[]).map((r) => ({ ...r, total_geral: Number(r.total_geral) || 0, remuneracao: Number(r.remuneracao) || 0, salario_base: Number(r.salario_base) || 0 })))
   }, [empresaUnica])
   useEffect(() => { void carregar() }, [carregar])
 
@@ -64,29 +68,37 @@ function FolhaInner() {
     return () => { alive = false }
   }, [empresaUnica])
 
-  const competencias = useMemo(() => {
-    const m = new Map<string, { n: number; total: number; secoes: string | null }>()
-    for (const r of rows) { const e = m.get(r.competencia) ?? { n: 0, total: 0, secoes: r.secoes }; e.n++; e.total += Number(r.total_geral) || 0; if (r.secoes) e.secoes = r.secoes; m.set(r.competencia, e) }
-    return [...m.entries()].map(([competencia, v]) => ({ competencia, ...v })).sort((a, b) => b.competencia.localeCompare(a.competencia))
-  }, [rows])
+  // Lembrete mensal (passo 8): sem salário, só estado. Falha/função ausente → sem banner (tela honesta).
+  useEffect(() => {
+    if (!empresaUnica) { setLembrete(null); return }
+    let alive = true
+    void supabase.rpc('fn_rh_folha_lembrete_pendente', { p_company_id: empresaUnica }).then(({ data, error }) => {
+      if (!alive) return
+      if (error || !data) { setLembrete(null); return }
+      const d = data as { exibir?: boolean; mensagem?: string | null }
+      setLembrete({ exibir: d.exibir === true, mensagem: d.mensagem ?? null })
+    })
+    return () => { alive = false }
+  }, [empresaUnica, resumo])
+
+  // a lista já vem ordenada (mais recente primeiro) e agregada do banco
+  const competencias = useMemo(() => resumo.map((r) => ({ competencia: r.competencia, n: r.n_func, total: r.total_geral, secoes: r.secoes, estimados: r.estimados })), [resumo])
 
   useEffect(() => {
     if (!compSel || !empresaUnica) { setVerbas([]); return }
     let alive = true
-    void supabase.from('folha_verba').select('codigo_verba, descricao, valor, tipo')
-      .eq('company_id', empresaUnica).eq('competencia', compSel)
-      .then(({ data }) => { if (alive) setVerbas((data ?? []) as VerbaRow[]) })
+    void supabase.rpc('fn_folha_verbas_resumo', { p_company_id: empresaUnica, p_competencia: compSel })
+      .then(({ data }) => { if (alive) setVerbas((data ?? []) as VerbaResumo[]) })
     return () => { alive = false }
   }, [compSel, empresaUnica])
 
-  const verbasResumo = useMemo(() => {
-    const m = new Map<string, { descricao: string; valor: number; tipo: string }>()
-    for (const v of verbas) { const e = m.get(v.codigo_verba) ?? { descricao: v.descricao ?? v.codigo_verba, valor: 0, tipo: v.tipo ?? '' }; e.valor += Number(v.valor) || 0; m.set(v.codigo_verba, e) }
-    return [...m.entries()].map(([codigo, v]) => ({ codigo, ...v })).sort((a, b) => b.valor - a.valor)
-  }, [verbas])
+  const verbasResumo = useMemo(() => verbas.map((v) => ({ codigo: v.codigo_verba, descricao: v.descricao ?? v.codigo_verba, valor: Number(v.valor) || 0, tipo: v.tipo ?? '' })), [verbas])
 
-  const compRowsSel = useMemo(() => rows.filter((r) => r.competencia === compSel), [rows, compSel])
-  const totalSel = compRowsSel.reduce((s, r) => s + (Number(r.total_geral) || 0), 0)
+  const mesSel = useMemo(() => resumo.find((r) => r.competencia === compSel) ?? null, [resumo, compSel])
+  const nFuncSel = mesSel?.n_func ?? 0
+  const totalSel = mesSel?.total_geral ?? 0
+  const salarioBaseSel = mesSel?.salario_base ?? 0
+  const remuneracaoSel = mesSel?.remuneracao ?? 0
 
   async function excluirCompetencia() {
     if (!empresaUnica || !compSel) return
@@ -99,26 +111,6 @@ function FolhaInner() {
       setConfirmExcluir(false); setCompSel(null)
       await carregar()
     } catch (e) { setErro((e as Error).message) } finally { setExcluindo(false) }
-  }
-
-  async function enviar(confirmar: boolean) {
-    if (!empresaUnica || !fileSel) { setErro('Selecione o arquivo da folha.'); return }
-    setBusy(true); setErro(null); setOk(null)
-    try {
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) { setErro('Sessão expirada.'); return }
-      const fd = new FormData()
-      fd.append('company_id', empresaUnica); fd.append('file', fileSel); fd.append('confirmar', confirmar ? 'true' : 'false')
-      const r = await fetch('/api/industrial/folha/upload', { method: 'POST', credentials: 'include', headers: { authorization: `Bearer ${session.access_token}` }, body: fd })
-      const j = await r.json()
-      if (!r.ok || !j.ok) { setErro(j.erro || `HTTP ${r.status}`); return }
-      if (j.preview) { setPreview({ competencia: j.competencia, cnpj: j.cnpj, funcionarios: j.funcionarios, total_geral: j.total_geral, secoes: j.secoes, via: j.via }) }
-      else {
-        setOk(`IMPORTOU folha ${fmtComp(j.competencia)} · ${j.funcionarios} funcionários · ${brl(j.total_geral)} · ${j.verbas} verbas.`)
-        setPreview(null); setFileSel(null); if (fileRef.current) fileRef.current.value = ''
-        await carregar(); setCompSel(j.competencia)
-      }
-    } catch (e) { setErro((e as Error).message) } finally { setBusy(false) }
   }
 
   if (!empresaUnica) {
@@ -136,35 +128,30 @@ function FolhaInner() {
       {aba === 'encargos' && empresaUnica && <EncargosTab companyId={empresaUnica} podeVer={podeVer === true} />}
 
       {aba === 'folha' && <>
+      {lembrete?.exibir && lembrete.mensagem && (
+        <button
+          type="button"
+          onClick={() => cargaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          aria-label="Ir para a carga do ano e importar a competência pendente"
+          style={{ ...aviso(GOLD_D, 'color-mix(in srgb, var(--ps-destaque) 12%, var(--ps-superficie))'), display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer', font: 'inherit' }}
+        >
+          <Upload size={15} aria-hidden /> {lembrete.mensagem}
+        </button>
+      )}
       {erro && <div style={aviso(RED, RED_BG)}>{erro}</div>}
-      {ok && <div style={aviso(GREEN, GREEN_BG)}>✓ {ok}</div>}
+      {ok && <div style={{ ...aviso(GREEN, GREEN_BG), display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={15} aria-hidden /> {ok}</div>}
 
-      {/* Upload */}
-      <section style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: ESP, marginBottom: 8 }}>📤 Subir folha de pagamento</div>
-        <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>Planilha "Encargos da Empresa" — .xls ou .xlsx. Uma competência por arquivo (re-upload regrava).</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <AjudaCampo chave="industrial.folha.upload" rota={ROTA} />
-          <input ref={fileRef} type="file" accept=".xls,.xlsx" onChange={(e) => { setFileSel(e.target.files?.[0] ?? null); setPreview(null) }} style={{ fontSize: 12 }} />
-          <button onClick={() => enviar(false)} disabled={busy || !fileSel} style={{ ...btnOutline, opacity: busy || !fileSel ? 0.5 : 1 }}>{busy ? 'Lendo…' : 'Pré-visualizar'}</button>
-        </div>
-        {preview && (
-          <div style={{ marginTop: 12, background: CREAM, borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 13, color: ESP }}>
-              Competência <b>{fmtComp(preview.competencia)}</b> · <b>{preview.funcionarios}</b> funcionários · total <b>{brl(preview.total_geral)}</b>{preview.cnpj ? ` · CNPJ ${preview.cnpj}` : ''}
-              {preview.secoes && preview.secoes.length > 0 && <> · seções: <b>{preview.secoes.join(' + ')}</b></>}
-              {preview.via === 'reparado' && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: '#854F0B', background: '#FAEEDA', padding: '1px 6px', borderRadius: 5 }}>arquivo reparado</span>}
-            </div>
-            <button onClick={() => enviar(true)} disabled={busy} style={{ ...btnGold, marginTop: 10, opacity: busy ? 0.6 : 1 }}>{busy ? 'Importando…' : '✓ Confirmar importação'}</button>
-          </div>
-        )}
-      </section>
+      {/* Upload — um ou vários arquivos (carga do ano) */}
+      <div ref={cargaRef}>
+        <CargaAno companyId={empresaUnica} onGravado={async (comp) => { await carregar(); if (comp) setCompSel(comp) }} />
+      </div>
 
       {/* Competências importadas */}
       <section style={card}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: ESP }}>Competências importadas</span>
           <AjudaCampo chave="industrial.folha.competencias" rota={ROTA} />
+          {competencias.some((c) => c.estimados > 0) && <AjudaCampo chave="industrial.folha.custo_estimado" rota={ROTA} />}
         </div>
         {competencias.length === 0 ? (
           <div style={{ fontSize: 12, color: MUT }}>Nenhuma folha importada ainda.</div>
@@ -172,10 +159,11 @@ function FolhaInner() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {competencias.map((c) => (
               <button key={c.competencia} onClick={() => { setConfirmExcluir(false); setCompSel(compSel === c.competencia ? null : c.competencia) }}
-                style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'rgba(200,148,26,0.10)' : '#FFF' }}>
+                style={{ textAlign: 'left', cursor: 'pointer', borderRadius: 10, padding: '10px 12px', border: `1px solid ${compSel === c.competencia ? GOLD : LINE}`, background: compSel === c.competencia ? 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)' : 'var(--ps-superficie)' }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: ESP }}>{fmtComp(c.competencia)}</div>
-                <div style={{ fontSize: 11, color: MUT }}>{c.n} func · {brl(c.total)}</div>
-                {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? '#854F0B' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
+                <div style={{ fontSize: 11, color: MUT }}>{c.n.toLocaleString('pt-BR')} func · {brl(c.total)}</div>
+                {c.estimados > 0 && <div style={{ fontSize: 10, fontWeight: 700, color: GOLD_D, marginTop: 2 }}>custo estimado{c.estimados < c.n ? ` (${c.estimados})` : ''}</div>}
+                {c.secoes && <div style={{ fontSize: 10, color: c.secoes.includes('13') ? 'color-mix(in srgb, var(--ps-destaque) 80%, var(--ps-estrutura))' : MUT, fontWeight: c.secoes.includes('13') ? 700 : 400, marginTop: 2 }}>{c.secoes}</div>}
               </button>
             ))}
           </div>
@@ -191,29 +179,31 @@ function FolhaInner() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <AjudaCampo chave="industrial.folha.excluir" rota={ROTA} />
                 <button onClick={() => setConfirmExcluir(true)} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${RED}`, background: '#FFF', color: RED, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${RED}`, background: 'var(--ps-superficie)', color: RED, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
                   Excluir competência
                 </button>
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: RED_BG, borderRadius: 8, padding: '8px 10px' }}>
-                <span style={{ fontSize: 12, color: RED, fontWeight: 600 }}>Excluir a folha {fmtComp(compSel)} ({compRowsSel.length} func · {brl(totalSel)})? É rastreável; reimporte para corrigir.</span>
+                <span style={{ fontSize: 12, color: RED, fontWeight: 600 }}>Excluir a folha {fmtComp(compSel)} ({nFuncSel} func · {brl(totalSel)})? É rastreável; reimporte para corrigir.</span>
                 <button onClick={() => void excluirCompetencia()} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: RED, color: '#FFF', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: RED, color: 'var(--ps-superficie)', fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>
                   {excluindo ? 'Excluindo…' : 'Sim, excluir'}
                 </button>
                 <button onClick={() => setConfirmExcluir(false)} disabled={excluindo}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                  style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
                   Cancelar
                 </button>
               </div>
             )}
           </div>
-          <div style={{ fontSize: 11, color: MUT, marginBottom: 12 }}>🔒 Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
+          <div style={{ fontSize: 11, color: MUT, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={14} aria-hidden /> Dado sensível (RH). O BI de Gente expõe só agregado por setor, sem salário individual.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
-            <Kpi t="Funcionários" v={String(compRowsSel.length)} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Funcionários" v={nFuncSel.toLocaleString('pt-BR')} ajuda="industrial.folha.funcionarios" />
+            <Kpi t="Σ Salário base" v={brl(salarioBaseSel)} ajuda="industrial.folha.custo.remuneracao" />
+            <Kpi t="Σ Remuneração" v={brl(remuneracaoSel || totalSel)} ajuda="industrial.folha.custo.remuneracao" />
             <Kpi t="Custo total" v={brl(totalSel)} destaque ajuda="industrial.folha.custo_total" />
-            <Kpi t="Custo médio/func" v={brl(compRowsSel.length ? totalSel / compRowsSel.length : 0)} ajuda="industrial.folha.custo_medio" />
+            <Kpi t="Custo médio/func" v={brl(nFuncSel ? totalSel / nFuncSel : 0)} ajuda="industrial.folha.custo_medio" />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
             <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>Por verba</span>
@@ -255,10 +245,10 @@ export default function FolhaPage() {
 function Casca({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px' }}>
-      <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gap: 14 }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
           <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Industrial · RH</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Folha de Pagamento</h1>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 28, fontWeight: 700, color: ESP, margin: '4px 0 0' }}>Folha de Pagamento</h1>
         </header>
         {children}
       </div>
@@ -267,7 +257,7 @@ function Casca({ children }: { children: React.ReactNode }) {
 }
 function Box({ children }: { children: React.ReactNode }) { return <div style={{ ...card, textAlign: 'center', padding: 28 }}>{children}</div> }
 function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boolean; ajuda?: string }) {
-  return <div style={{ background: destaque ? 'rgba(200,148,26,0.08)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
+  return <div style={{ background: destaque ? 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)' : BG, border: `0.5px solid ${LINE}`, borderRadius: 10, padding: '10px 12px' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
       <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{t}</span>
       {ajuda && <AjudaCampo chave={ajuda} rota={ROTA} />}
@@ -278,7 +268,5 @@ function Kpi({ t, v, destaque, ajuda }: { t: string; v: string; destaque?: boole
 function Th({ children }: { children?: React.ReactNode }) { return <th style={{ padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT }}>{children}</th> }
 function Td({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) { return <td style={{ padding: '10px 14px', color: ESP, fontVariantNumeric: 'tabular-nums', ...style }}>{children}</td> }
 const thAjuda: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 }
-const card: React.CSSProperties = { background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
 const aviso = (fg: string, bg: string): React.CSSProperties => ({ background: bg, color: fg, padding: '10px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600 })
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOutline: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: ESP, fontSize: 13, fontWeight: 600, cursor: 'pointer' }

@@ -1,7 +1,8 @@
 'use client'
 // Aba Codes · "Pronto e validado por vertical ao longo dos dias" (CEO 22/11, caixa e7cf025c).
 // É um gráfico NOVO, LOGO ABAIXO do de colunas (BarrasQualidadeVertical) — não o substitui (complemento CEO 22/11 11:18).
-// Linha por vertical: X = dias, Y = % de requisitos ESSENCIAIS que um AUDITOR já validou (não o construído do dev).
+// Linha por vertical: X = dias, Y = % de requisitos ESSENCIAIS já VALIDADOS (gate medido + Eng. Chefe, via
+// blueprint_tela_requisito.validado_em; os ex-auditores viraram devs em 29/11), não o construído do dev.
 // Abaixo, a tabela "Qual priorizar": % hoje, ritmo de 7 dias, previsão de 100% e essenciais faltando; a vertical que
 // mais precisa de reforço (muitos faltando, pouco ritmo) vai em dourado. Fonte: fn_vertical_progresso_serie. Só leitura.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
@@ -142,7 +143,7 @@ export default function ProgressoValidadoVertical() {
         </div>
       </div>
       <div style={{ fontSize: 12, color: TXM, marginBottom: 8 }}>
-        % de {medida === 'ess' ? 'requisitos essenciais' : 'requisitos'} que um AUDITOR já validou (não o construído do dev). Toque na legenda para esconder uma vertical.
+        % de {medida === 'ess' ? 'requisitos essenciais' : 'requisitos'} já <b>validados</b> (não o construído do dev). Fonte da validação: o <b>gate medido</b> e o <b>Eng. Chefe</b> (campo <code>validado_em</code> do blueprint). Os ex-auditores viraram devs em 29/11 — a validação deixou de depender deles. Toque na legenda para esconder uma vertical.
       </div>
 
       {erro && <div role="alert" style={{ fontSize: 12 }}>Não consegui ler o progresso validado: {erro}</div>}
@@ -247,7 +248,7 @@ function Dica({ active, label, payload, serie, medida }: {
           </div>
         )
       })}
-      <div style={{ color: TXM, marginTop: 2 }}>validado pelo auditor</div>
+      <div style={{ color: TXM, marginTop: 2 }}>validado pelo gate medido + Eng. Chefe</div>
     </div>
   )
 }

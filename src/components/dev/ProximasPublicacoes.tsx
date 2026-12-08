@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ordenarPelaFila } from '@/lib/dev/painelCodes'
 
 const ESP = '#3D2314', BRANCO = '#FFFFFF', BD = '#E7DED3', TXM = '#6B5D4F', TRK = '#EDE7DF'
 const REPO_URL = 'https://github.com/psgestaoecapital/erp-psgestao', ROTA = '/dashboard/dev/codes'
@@ -34,7 +35,12 @@ function progresso(e: PrEstado): { pct: number; etapa: string; sem: Sem } {
 export default function ProximasPublicacoes() {
   const [prs, setPrs] = useState<PrEstado[] | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  const [ordem, setOrdem] = useState<number[] | null>(null)
   const carregar = useCallback(async () => {
+    // Ordem REAL da fila (CEO 03/12): a fila-merge.sh grava a ordem da rodada (FILA_FRENTE primeiro). Sem a tabela
+    // (antes da migration) ou sem rodada gravada, cai na ordem pelo número da PR.
+    const o = await supabase.from('erp_esteira_fila_ordem').select('ordem').eq('id', 1).maybeSingle()
+    setOrdem(!o.error && Array.isArray((o.data as { ordem?: unknown } | null)?.ordem) ? ((o.data as { ordem: number[] }).ordem) : null)
     // 'fora' = tem label nao-publicar (intencional) → não entra na fila de "próximas".
     const { data, error } = await supabase
       .from('erp_esteira_pr_estado')
@@ -50,28 +56,30 @@ export default function ProximasPublicacoes() {
     return () => clearInterval(i)
   }, [carregar])
 
-  // Da MAIS PRÓXIMA (maior %) à MAIS LONGE; desempate pelo nº da PR.
-  const lista = (prs ?? [])
-    .map((e) => ({ e, p: progresso(e) }))
-    .sort((a, b) => b.p.pct - a.p.pct || a.e.pr_numero - b.e.pr_numero)
+  // Na ORDEM REAL da fila (FILA_FRENTE, hub, prioridade, depois a entrada) — não pelo número da PR nem pela barra.
+  // Sem a ordem gravada: da MAIS PRÓXIMA (maior %) à MAIS LONGE, como antes.
+  const lista = ordem
+    ? ordenarPelaFila(prs ?? [], ordem).map(({ e, naVez }) => ({ e, naVez, p: progresso(e) }))
+    : (prs ?? []).map((e) => ({ e, naVez: null as number | null, p: progresso(e) })).sort((a, b) => b.p.pct - a.p.pct || a.e.pr_numero - b.e.pr_numero)
 
   return (
     <section data-testid="codes-proximas-publicacoes" style={{ background: BRANCO, border: `1px solid ${BD}`, borderRadius: 12, padding: 14, marginBottom: 12, color: ESP }}>
       <h3 style={{ margin: '0 0 2px', fontSize: 14, fontWeight: 700 }}>
         Próximas publicações <AjudaCampo chave="dev.codes.proximas_publicacoes" rota={ROTA} />
       </h3>
-      <div style={{ fontSize: 12, color: TXM, marginBottom: 10 }}>Toda PR na fila, da mais próxima de publicar à mais longe · a barra enche até publicar · ao publicar, vai para “Publicações do dia” · ao vivo</div>
+      <div style={{ fontSize: 12, color: TXM, marginBottom: 10 }}>Toda PR na fila, {ordem ? 'na ordem real da fila de merge' : 'da mais próxima de publicar à mais longe'} · a barra enche até publicar · ao publicar, vai para “Publicações do dia” · ao vivo</div>
       {erro && <div role="alert" style={{ fontSize: 12 }}>Não consegui ler a fila: {erro}</div>}
       {!prs && !erro && <div style={{ fontSize: 12, color: TXM }}>Carregando…</div>}
       {prs && lista.length === 0 && !erro && <div style={{ fontSize: 12, color: TXM }}>Nada na fila agora — tudo publicado. 🎉</div>}
       <div style={{ display: 'grid', gap: 8 }}>
-        {lista.map(({ e, p }) => (
+        {lista.map(({ e, p, naVez }) => (
           <div key={e.pr_numero} data-testid={`proxima-pr-${e.pr_numero}`} style={{ display: 'grid', gap: 3 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
               <a href={`${REPO_URL}/pull/${e.pr_numero}`} target="_blank" rel="noreferrer" style={{ fontWeight: 700, color: ESP, whiteSpace: 'nowrap' }}>#{e.pr_numero}</a>
               {e.tem_migration && <span style={{ fontSize: 10, fontWeight: 700, background: '#EDE7DF', color: ESP, borderRadius: 999, padding: '0 6px' }}>migration</span>}
               {e.via && <span style={{ fontSize: 10, color: TXM }}>via {e.via}</span>}
               <span style={{ color: TXM, flex: 1, minWidth: 140 }}>{p.etapa}</span>
+              {naVez !== null && <span data-testid={`proxima-vez-${e.pr_numero}`} style={{ fontSize: 11, fontWeight: 700, color: ESP, whiteSpace: 'nowrap' }}>na vez: {naVez}</span>}
               <span style={{ fontWeight: 700, color: COR[p.sem], whiteSpace: 'nowrap' }}>{p.pct}%</span>
               {e.run_url && <a href={e.run_url} target="_blank" rel="noreferrer" style={{ color: TXM, whiteSpace: 'nowrap' }}>run ↗</a>}
             </div>

@@ -22,6 +22,8 @@ export interface Produto {
   cfop_venda_interestadual?: string | null
   origem?: string | null
   cst_icms?: string | null
+  iat?: string | null
+  ippt?: string | null
   aliquota_icms?: number | null
   aliquota_ipi?: number | null
   cst_pis?: string | null
@@ -53,6 +55,9 @@ export interface Produto {
   uso_producao?: boolean | null
   controla_lote?: boolean | null
   controla_validade?: boolean | null
+  // Classificação do produto para o BOM da Hub (material/equipamento/ferramenta/epi). Filtra as abas do
+  // "Adicionar item ao BOM" (P0 FC Pisos · CEO 01/12). Coluna aditiva com default 'material'.
+  classificacao_bom?: string | null
   // marca da edição fiscal em massa (ex.: "regra provisória 30/09 — confirmar com o contador")
   fiscal_observacao?: string | null
 }
@@ -64,7 +69,8 @@ interface Props {
   // `produto` é null; o save segue o caminho de insert (POST), nunca de update (PATCH).
   clonarDe?: Produto | null
   onClose: () => void
-  onSalvo: (cadastrarOutro?: boolean) => void
+  // novoId: id do produto salvo — usado pelo "Salvar no catálogo" do orçamento p/ ligar a linha ao cadastro.
+  onSalvo: (cadastrarOutro?: boolean, novoId?: string) => void
   // Botão "Clonar" na ficha (modo edição): devolve o produto aberto pra a página reabrir em modo clone.
   onClonar?: (produto: Produto) => void
 }
@@ -102,6 +108,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   const [fatorConv, setFatorConv] = useState(base?.fator_conversao != null ? String(base.fator_conversao) : '')
   const [controlaLote, setControlaLote] = useState(!!base?.controla_lote)
   const [controlaValidade, setControlaValidade] = useState(!!base?.controla_validade)
+  const [classificacaoBom, setClassificacaoBom] = useState(base?.classificacao_bom ?? 'material')
   // Tipo de uso · default: todo produto é vendido e comprado (não some de nenhuma tela), não é produzido.
   const [usoVenda, setUsoVenda] = useState(base?.uso_venda ?? true)
   const [usoCompra, setUsoCompra] = useState(base?.uso_compra ?? true)
@@ -133,6 +140,11 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // COFINS 01 / alíquotas 18-1,65-7,6 e GRAVAVA isso em qualquer produto sem cadastro fiscal só por salvar a ficha.
   // Produto sem CSOSN/CST não emite NF-e (nfe-validator) — preencha aqui ou em "Edição fiscal em massa".
   const [cstIcms, setCstIcms] = useState(base?.cst_icms ?? '')
+  // PAF-NFC-e SC · F2 (Req VII/IX): IAT (arredondamento/truncamento) e IPPT (produção própria/terceiros).
+  // `A` só é SUGERIDO no produto NOVO (não clone, não edição). Em edição/clone, produto com iat NULL fica em
+  // branco — nunca gravamos 'A' em silêncio só porque a ficha foi aberta e salva (fn_produto_paf_incompleto cobra).
+  const [iat, setIat] = useState(base?.iat ?? (!produto && !clonarDe ? 'A' : ''))
+  const [ippt, setIppt] = useState(base?.ippt ?? '')
   const [aliquotaIcms, setAliquotaIcms] = useState(base?.aliquota_icms != null ? String(base.aliquota_icms) : '')
   const [aliquotaIpi, setAliquotaIpi] = useState(String(base?.aliquota_ipi ?? '0'))
   const [cstPis, setCstPis] = useState(base?.cst_pis ?? '')
@@ -197,6 +209,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         cfop_venda_interestadual: cfopVendaFora.trim() || null,
         origem,
         cst_icms: cstIcms.trim() || null,
+        iat: iat || null,
+        ippt: ippt || null,
         aliquota_icms: numOuNulo(aliquotaIcms),
         aliquota_ipi: parseFloat(aliquotaIpi) || 0,
         cst_pis: cstPis.trim() || null,
@@ -216,12 +230,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
       // Defesa: na edição, campo que NÃO veio carregado no produto e continua vazio não vai no PATCH — senão o salvar
       // apagaria no banco um valor que a ficha nem chegou a ver (CST, alíquotas, ST retido…).
       const enviado: Record<string, unknown> = { ...payload }
+      // classificacao_bom (BOM da Hub · #7208) é coluna aditiva que pode ainda não existir em produção.
+      // Só mando quando o registro carregado já a traz (`base?.classificacao_bom` definido) — sinal de que a
+      // coluna existe neste inquilino. Assim a ordem de publicação (#7208 antes desta) deixa de ser crítica:
+      // sem a coluna, o salvar não manda o campo e o PostgREST não quebra. Quando a #7208 estiver em produção,
+      // os registros voltam com a coluna e o campo passa a persistir.
+      if (base?.classificacao_bom !== undefined) {
+        enviado.classificacao_bom = classificacaoBom || 'material'
+      }
       if (produto) {
         for (const k of Object.keys(enviado)) {
           if (!(k in produto) && (enviado[k] === null || enviado[k] === '' || enviado[k] === false)) delete enviado[k]
         }
       }
-      const body = produto ? { ...enviado, id: produto.id } : payload
+      const body = produto ? { ...enviado, id: produto.id } : enviado
 
       const r = await authFetch('/api/cadastros/produtos', {
         method: produto ? 'PATCH' : 'POST',
@@ -239,7 +261,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
           throw new Error(`O produto foi cadastrado, mas o saldo inicial não foi lançado (${eAj?.message ?? aj?.erro ?? 'erro'}). Feche e lance o saldo pela tela de Estoque.`)
         }
       }
-      onSalvo(cadastrarOutro)
+      onSalvo(cadastrarOutro, json.id as string | undefined)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro')
     } finally {
@@ -322,6 +344,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoProducao} onChange={(e) => setUsoProducao(e.target.checked)} data-testid="produto-uso-producao" /> É produzido internamente <AjudaCampo chave="cadastros.produtos.uso_producao" /></label>
                 </div>
               </div>
+              <div data-testid="produto-classificacao-bom">
+                <Select
+                  label="Classificação para o BOM"
+                  value={classificacaoBom}
+                  onChange={setClassificacaoBom}
+                  options={[
+                    ['material', 'Material'],
+                    ['equipamento', 'Equipamento'],
+                    ['ferramenta', 'Ferramenta'],
+                    ['epi', 'EPI'],
+                  ]}
+                  ajuda="cadastros.produtos.classificacao_bom"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" ajuda="cadastros.produtos.localizacao" />
                 <Campo label="Codigo de barras (EAN)" value={codigoBarras} onChange={setCodigoBarras} placeholder="vazio = etiqueta usa o codigo interno" mono ajuda="cadastros.produtos.codigo_barras" />
@@ -374,6 +410,13 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
               )}
               <Campo label="NCM * (8 digitos)" value={ncm} onChange={setNcm} placeholder="ex: 32091010" maxLength={8} mono ajuda="cadastros.produtos.ncm" />
               <Campo label="CEST" value={cest} onChange={setCest} placeholder="opcional (substituicao tributaria)" ajuda="cadastros.produtos.cest" />
+              {/* PAF-NFC-e SC · F2 (Req VII/IX): IAT e IPPT — obrigatórios para vender no cupom fiscal. */}
+              <div className="grid grid-cols-2 gap-3">
+                <Select label={!produto && !clonarDe ? 'IAT (fecho do imposto) · sugerido A' : 'IAT (fecho do imposto)'} value={iat} onChange={setIat}
+                  options={[['', '— escolher —'], ['A', 'A · Arredondamento'], ['T', 'T · Truncamento']]} ajuda="cadastros.produtos.iat" />
+                <Select label="IPPT (origem da produção)" value={ippt} onChange={setIppt}
+                  options={[['', '— escolher —'], ['P', 'P · Produção própria'], ['T', 'T · De terceiros']]} ajuda="cadastros.produtos.ippt" />
+              </div>
               <Campo label="CFOP venda dentro do estado" value={cfopVenda} onChange={setCfopVenda} placeholder="ex.: 5102 · 5405 (com ST)" ajuda="cadastros.produtos.cfop_dentro" />
               <Campo label="CFOP venda fora do estado" value={cfopVendaFora} onChange={setCfopVendaFora} placeholder="ex.: 6102 · 6404 (com ST)" ajuda="cadastros.produtos.cfop_fora" />
               <Select

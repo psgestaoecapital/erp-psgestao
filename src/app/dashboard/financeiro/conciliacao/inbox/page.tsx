@@ -148,7 +148,7 @@ function fmt(n: number | null | undefined): string {
 function formatarValorMovimento(valor: number | null | undefined, natureza: string | null | undefined): { texto: string; cor: string } {
   const ehDebito = natureza === 'debito'
   const sinal = ehDebito ? '−' : '+'
-  const cor = ehDebito ? '#A32D2D' : '#3B6D11'
+  const cor = ehDebito ? 'var(--ps-vermelho,#A32D2D)' : '#3B6D11'
   return { texto: `${sinal} R$ ${fmt(Math.abs(Number(valor) || 0))}`, cor }
 }
 
@@ -998,6 +998,21 @@ export default function InboxPage() {
     }
   }
 
+  // Item 6 (Jordana): o desvincular NÃO apaga a baixa feita à mão (fn_conciliacao_desvincular só limpa o vínculo e
+  // o flag conciliado do título). Quando sobra uma baixa manual ativa (fora do extrato), o pagamento continua lançado
+  // — avisa onde desfazer, SEM mudar o comportamento.
+  async function avisarSePagamentoManualMantido(tabela: string | null, lancamentoId: string | null) {
+    if (!tabela || !lancamentoId) return
+    const tb = tabela === 'erp_pagar' ? 'erp_pagar_baixa' : tabela === 'erp_receber' ? 'erp_receber_baixa' : null
+    if (!tb) return
+    const fk = tabela === 'erp_pagar' ? 'pagar_id' : 'receber_id'
+    const { count } = await supabase.from(tb).select('id', { count: 'exact', head: true })
+      .eq(fk, lancamentoId).is('deleted_at', null).is('movimento_banco_id', null)
+    if ((count ?? 0) > 0) {
+      setAvisoOk('O pagamento registrado à mão foi mantido. Para desfazer, estorne pelo Histórico de pagamentos do título.')
+    }
+  }
+
   async function desvincularConciliado(c: Conciliado) {
     // #3963: a caixa de erro fica no topo da página, longe do botão — a recusa também abre um aviso na hora.
     const falhou = (msg: string) => { setErro(msg); alert(msg) }
@@ -1031,6 +1046,7 @@ export default function InboxPage() {
     if (r.sucesso === false) { falhou('Não desvinculou: ' + (r.erro ?? 'erro desconhecido')); return }
     await carregarConciliados()
     await carregar()
+    await avisarSePagamentoManualMantido(c.lancamento_tabela, c.lancamento_id)
   }
 
   // #6731: desvincular UM título de uma fatura agrupada, sem desfazer os demais.
@@ -1057,6 +1073,7 @@ export default function InboxPage() {
     await carregarConciliados()
     await carregar()
     if (r.aviso) setErro(r.aviso) // aviso não-bloqueante: título com ajuste — confira o valor manualmente
+    await avisarSePagamentoManualMantido(it.tabela, it.lancamento_id)
   }
 
   if (!empresaUnica) {
@@ -1104,7 +1121,7 @@ export default function InboxPage() {
     : conciliadosLote
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '24px 16px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '24px 16px' }}>
       <div style={{ maxWidth: 1000, margin: '0 auto' }}>
         <button onClick={() => router.push('/dashboard/financeiro/conciliacao')} style={backLink}>
           ← Conciliação
@@ -1112,10 +1129,10 @@ export default function InboxPage() {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 16, marginBottom: 16 }}>
           <div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
+            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: 'var(--ps-estrutura,#3D2314)', margin: '0 0 6px' }}>
               Conciliação
             </h1>
-            <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0 }}>
+            <p style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', fontSize: 13, margin: 0 }}>
               {modo === 'extrato'
                 ? `${totPend} pendentes · ${qtdOuro} com match OURO (score ≥ 0.8)`
                 : `${pendenciasSistema.length}${temProxSistema || pgSistema > 0 ? ` nesta página · página ${pgSistema + 1}` : ''} pendência${pendenciasSistema.length === 1 ? '' : 's'} no sistema (não vinculadas ao extrato)`}
@@ -1133,7 +1150,7 @@ export default function InboxPage() {
           const c = contas.find((x) => x.id === deepLink.conta)
           const nomeConta = c ? (c.nome || [c.banco, c.agencia, c.conta].filter(Boolean).join(' · ') || 'conta selecionada') : 'conta selecionada'
           return (
-            <div data-testid="inbox-deeplink-raiox" role="status" style={{ background: '#FBF1DD', border: '1px solid #E6C78A', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: '#3D2314', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div data-testid="inbox-deeplink-raiox" role="status" style={{ background: '#FBF1DD', border: '1px solid #E6C78A', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700 }}>Raio-X financeiro:</span>
               <span>
                 conta <b>{nomeConta}</b> pré-selecionada.
@@ -1163,18 +1180,18 @@ export default function InboxPage() {
               <button
                 onClick={() => trocarTipo('bancario')}
                 style={{
-                  background: tipoExtrato === 'bancario' ? '#3D2314' : '#FAF7F2',
-                  color: tipoExtrato === 'bancario' ? '#FAF7F2' : '#3D2314',
-                  border: '0.5px solid rgba(61,35,20,0.2)', padding: '6px 14px', borderRadius: 20,
+                  background: tipoExtrato === 'bancario' ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: tipoExtrato === 'bancario' ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
+                  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
               >🏦 Banco</button>
               <button
                 onClick={() => trocarTipo('cartao_despesa')}
                 style={{
-                  background: tipoExtrato === 'cartao_despesa' ? '#3D2314' : '#FAF7F2',
-                  color: tipoExtrato === 'cartao_despesa' ? '#FAF7F2' : '#3D2314',
-                  border: '0.5px solid rgba(61,35,20,0.2)', padding: '6px 14px', borderRadius: 20,
+                  background: tipoExtrato === 'cartao_despesa' ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: tipoExtrato === 'cartao_despesa' ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
+                  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
               >💳 Cartão</button>
@@ -1184,7 +1201,7 @@ export default function InboxPage() {
             <select
               value={loteSelId ?? ''}
               onChange={(e) => setLoteSelId(e.target.value || null)}
-              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '0.5px solid #E7DED3', fontSize: 13, background: '#FFF', color: '#3D2314', marginBottom: 12, fontFamily: 'inherit' }}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '0.5px solid #E7DED3', fontSize: 13, background: '#FFF', color: 'var(--ps-estrutura,#3D2314)', marginBottom: 12, fontFamily: 'inherit' }}
             >
               {lotesDoTipo.length === 0 && <option value="">Nenhum lote {tipoExtrato === 'bancario' ? 'bancário' : 'de cartão'} importado</option>}
               {lotesDoTipo.map((l) => (
@@ -1197,22 +1214,22 @@ export default function InboxPage() {
             </label>
 
             {loteSel && (
-              <div style={{ background: '#FAF7F2', border: '0.5px solid #E7DED3', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ background: 'var(--ps-fundo,#FAF7F2)', border: '0.5px solid #E7DED3', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span>Extrato {loteSel.nome ?? '—'}
                   {loteSel.periodo_inicio && <> · {fmtDate(loteSel.periodo_inicio)} a {fmtDate(loteSel.periodo_fim)}</>}</span>
                   <AjudaCampo chave="financeiro.conciliacao.progresso_fechamento" />
                 </div>
-                <div style={{ fontSize: 12, color: '#3D2314', marginTop: 4 }}>
+                <div style={{ fontSize: 12, color: 'var(--ps-estrutura,#3D2314)', marginTop: 4 }}>
                   {/* #60: resolvidos = conciliados + ignorados (ignorado é decisão, não pendência) */}
-                  <b style={{ color: '#C8941A' }}>{totResolv}</b> de {loteSel.total_movimentos ?? 0} resolvidos
+                  <b style={{ color: 'var(--ps-destaque,#C8941A)' }}>{totResolv}</b> de {loteSel.total_movimentos ?? 0} resolvidos
                   {totIgn > 0 && <> ({totConc} conciliados + {totIgn} ignorados)</>}
                   {naoResolv > 0
                     ? <> · faltam <b>{naoResolv}</b></>
                     : <> · ✅ extrato fechado</>}
                 </div>
                 <div style={{ height: 8, borderRadius: 4, marginTop: 8, background: '#E7DED3', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${pctFech}%`, background: '#C8941A', transition: 'width 0.2s' }} />
+                  <div style={{ height: '100%', width: `${pctFech}%`, background: 'var(--ps-destaque,#C8941A)', transition: 'width 0.2s' }} />
                 </div>
                 {orfaosCount > 0 && (
                   <div style={{ background: '#FDF3F3', border: '0.5px solid #E7B4B4', borderRadius: 8, padding: 10, marginTop: 10 }}>
@@ -1225,7 +1242,7 @@ export default function InboxPage() {
                     </div>
                     <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {orfaosLote.map((o) => (
-                        <div key={o.movimento_id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: '#3D2314', flexWrap: 'wrap' }}>
+                        <div key={o.movimento_id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--ps-estrutura,#3D2314)', flexWrap: 'wrap' }}>
                           <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{fmtDate(o.data_transacao)}</span>
                           <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{(o.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
                           <span style={{ color: '#6B5B4D', flex: 1, minWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.descricao ?? '—'}</span>
@@ -1245,7 +1262,7 @@ export default function InboxPage() {
 
         {modo === 'extrato' && (<>
         {/* Toggles agrupados, alinhados a direita */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', marginBottom: 16, fontSize: 13, color: '#3D2314' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', marginBottom: 16, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', cursor: 'pointer' }}>
             <input type="checkbox" checked={autoGlobal} onChange={(e) => void toggleAutoGlobal(e.target.checked)} />
             Auto-conciliar OURO desta empresa (perfeitos 1:1 entram sozinhos)
@@ -1279,8 +1296,8 @@ export default function InboxPage() {
               disabled={sincExtratoBusy || !empresaUnica}
               style={{
                 marginLeft: 'auto', padding: '6px 12px',
-                background: sincExtratoBusy || !empresaUnica ? 'rgba(200,148,26,0.4)' : '#C8941A',
-                color: '#3D2314', border: 'none', borderRadius: 6,
+                background: sincExtratoBusy || !empresaUnica ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 40%, transparent)' : 'var(--ps-destaque,#C8941A)',
+                color: 'var(--ps-estrutura,#3D2314)', border: 'none', borderRadius: 6,
                 fontSize: 12, fontWeight: 700,
                 cursor: sincExtratoBusy ? 'wait' : !empresaUnica ? 'not-allowed' : 'pointer',
                 whiteSpace: 'nowrap',
@@ -1315,14 +1332,14 @@ export default function InboxPage() {
         </div>
 
         {/* Camada1/Fatia1: barra de indicadores (item 1 valor pendente + item 3 datas) */}
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '10px 14px', marginBottom: 12 }}>
           <div>
-            <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>Valor pendente de conciliação <AjudaCampo chave="financeiro.conciliacao.valor_pendente" /></div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: valorPendente > 0 ? '#C8941A' : '#3B6D11', fontVariantNumeric: 'tabular-nums' }}>
-              R$ {fmt(valorPendente)} <span style={{ fontSize: 11, fontWeight: 500, color: 'rgba(61,35,20,0.55)' }}>· {totPend} movimento(s)</span>
+            <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 4 }}>Valor pendente de conciliação <AjudaCampo chave="financeiro.conciliacao.valor_pendente" /></div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: valorPendente > 0 ? 'var(--ps-destaque,#C8941A)' : '#3B6D11', fontVariantNumeric: 'tabular-nums' }}>
+              R$ {fmt(valorPendente)} <span style={{ fontSize: 11, fontWeight: 500, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>· {totPend} movimento(s)</span>
             </div>
           </div>
-          <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: 11, color: 'rgba(61,35,20,0.6)' }}>
+          <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, justifyContent: 'flex-end' }}>
               <span>Última atualização: <b>{ultimaAtualizacao ? fmtBR(ultimaAtualizacao) : '—'}</b></span>
               <AjudaCampo chave="financeiro.conciliacao.datas_referencia" alinhar="fim" />
@@ -1338,7 +1355,7 @@ export default function InboxPage() {
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
           placeholder="Pesquise descrição ou valor…"
-          style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '0.5px solid #E7DED3', fontSize: 13, background: '#FFF', color: '#3D2314', fontFamily: 'inherit' }}
+          style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: '0.5px solid #E7DED3', fontSize: 13, background: '#FFF', color: 'var(--ps-estrutura,#3D2314)', fontFamily: 'inherit' }}
           data-testid="inbox-busca"
         />
         <AjudaCampo chave="financeiro.conciliacao.busca" />
@@ -1356,9 +1373,9 @@ export default function InboxPage() {
                 key={n}
                 onClick={() => setFiltroNatExtrato(n)}
                 style={{
-                  background: filtroNatExtrato === n ? '#3D2314' : '#FAF7F2',
-                  color: filtroNatExtrato === n ? '#FAF7F2' : '#3D2314',
-                  border: '0.5px solid rgba(61,35,20,0.2)', padding: '6px 14px', borderRadius: 20,
+                  background: filtroNatExtrato === n ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: filtroNatExtrato === n ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
+                  border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
               >{label}</button>
@@ -1369,16 +1386,16 @@ export default function InboxPage() {
 
         {/* Painel: Importar OFX */}
         {showImport && (
-          <div style={{ border: '1px solid #E3D9CC', borderRadius: 8, padding: 16, marginBottom: 16, background: '#FAF7F2' }}>
-            <div style={{ fontWeight: 600, marginBottom: 8, color: '#3D2314' }}>Importar extrato bancário (.ofx)</div>
+          <div style={{ border: '1px solid #E3D9CC', borderRadius: 8, padding: 16, marginBottom: 16, background: 'var(--ps-fundo,#FAF7F2)' }}>
+            <div style={{ fontWeight: 600, marginBottom: 8, color: 'var(--ps-estrutura,#3D2314)' }}>Importar extrato bancário (.ofx)</div>
             <div data-ajuda="financeiro.conciliacao.import_conta" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#3D2314' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>
                 Conta bancária do extrato<AjudaCampo chave="financeiro.conciliacao.import_conta" />
               </div>
               <select
                 value={contaImportId}
                 onChange={(e) => setContaImportId(e.target.value)}
-                style={{ padding: '8px 10px', border: '1px solid #E3D9CC', borderRadius: 6, fontSize: 13, background: '#FFF', color: '#3D2314' }}
+                style={{ padding: '8px 10px', border: '1px solid #E3D9CC', borderRadius: 6, fontSize: 13, background: '#FFF', color: 'var(--ps-estrutura,#3D2314)' }}
               >
                 <option value="">Selecione a conta bancária…</option>
                 {contas.map((c) => (
@@ -1387,7 +1404,7 @@ export default function InboxPage() {
                   </option>
                 ))}
               </select>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#3D2314', marginTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginTop: 4 }}>
                 Arquivo .OFX do banco<AjudaCampo chave="financeiro.conciliacao.import_arquivo" />
               </div>
               <input
@@ -1418,7 +1435,7 @@ export default function InboxPage() {
         )}
 
         {erro && (
-          <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 12 }}>
+          <div style={{ background: '#FCEBEB', color: 'var(--ps-vermelho,#A32D2D)', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 12 }}>
             {erro}
           </div>
         )}
@@ -1431,22 +1448,22 @@ export default function InboxPage() {
         {aba === 'ignorados' ? (
           ignorados.length === 0 ? (
             <div style={emptyBox}>
-              <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600, marginBottom: 6 }}>Nenhum movimento ignorado</div>
-              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Saldo informativo e lançamentos futuros do extrato caem aqui automaticamente.</div>
+              <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, marginBottom: 6 }}>Nenhum movimento ignorado</div>
+              <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Saldo informativo e lançamentos futuros do extrato caem aqui automaticamente.</div>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {ignorados.map((ig) => {
                 const v = formatarValorMovimento(ig.valor, ig.natureza)
                 return (
-                  <div key={ig.id} style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: '14px 16px' }}>
+                  <div key={ig.id} style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '14px 16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 200 }}>
-                        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 4 }}>{ig.data_transacao ? fmtBR(ig.data_transacao) : '—'}</div>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', marginBottom: 6, wordBreak: 'break-word' }}>{ig.descricao ?? '(sem descrição)'}</div>
+                        <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 4 }}>{ig.data_transacao ? fmtBR(ig.data_transacao) : '—'}</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, wordBreak: 'break-word' }}>{ig.descricao ?? '(sem descrição)'}</div>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 18, fontWeight: 600, color: v.cor, fontVariantNumeric: 'tabular-nums' }}>{v.texto}</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(61,35,20,0.07)', color: 'rgba(61,35,20,0.7)' }}>
+                          <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 7%, transparent)', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 70%, transparent)' }}>
                             {motivoIgnoradoLabel(ig.motivo_status)}
                           </span>
                         </div>
@@ -1463,17 +1480,17 @@ export default function InboxPage() {
             <div style={emptyBox}>Carregando…</div>
           ) : filtrados.length === 0 ? (
             <div style={emptyBox}>
-              <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600, marginBottom: 6 }}>
+              <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, marginBottom: 6 }}>
                 {items.length === 0 ? 'Inbox vazia · todos movimentos conciliados' : 'Nenhum match OURO no momento'}
               </div>
-              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>
+              <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>
                 {items.length === 0 ? 'Importe um novo lote para começar.' : 'Desmarque o filtro pra ver outros.'}
               </div>
               {items.length === 0 && (
                 <button
                   onClick={() => setShowImport(true)}
                   data-testid="inbox-empty-importar-ofx"
-                  style={{ marginTop: 14, padding: '9px 18px', borderRadius: 8, border: 'none', background: '#3D2314', color: '#FFFFFF', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                  style={{ marginTop: 14, padding: '9px 18px', borderRadius: 8, border: 'none', background: 'var(--ps-estrutura,#3D2314)', color: '#FFFFFF', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
                 >+ Importar extrato (OFX)</button>
               )}
             </div>
@@ -1484,13 +1501,13 @@ export default function InboxPage() {
                 const temSugestao = !!it.sugestao_lancamento_id
                 const selo = seloPrecisao(scoreParaPercent(it.sugestao_score))
                 return (
-                  <div key={it.movimento_id} style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: '14px 16px' }}>
+                  <div key={it.movimento_id} style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '14px 16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 200 }}>
-                        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 4 }}>
+                        <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 4 }}>
                           {fmtDate(it.data_transacao)} · {it.lote_nome ?? '—'} · {it.natureza ?? '—'}
                         </div>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', marginBottom: 6, wordBreak: 'break-word' }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, wordBreak: 'break-word' }}>
                           {it.descricao ?? '(sem descrição)'}
                         </div>
                         {(() => {
@@ -1503,7 +1520,7 @@ export default function InboxPage() {
                         })()}
                       </div>
 
-                      <div style={{ flex: 1, minWidth: 200, borderLeft: '1px solid rgba(61,35,20,0.08)', paddingLeft: 16 }}>
+                      <div style={{ flex: 1, minWidth: 200, borderLeft: '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)', paddingLeft: 16 }}>
                         {temSugestao && (
                           <span style={{ display: 'inline-block', background: selo.bg, color: selo.cor, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
                             {selo.emoji} {selo.label} · {scoreParaPercent(it.sugestao_score)}%
@@ -1520,13 +1537,13 @@ export default function InboxPage() {
                         })()}
                         {temSugestao ? (
                           <>
-                            <div style={{ fontSize: 13, color: '#3D2314', marginBottom: 2 }}>
+                            <div style={{ fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 2 }}>
                               {it.sugestao_contraparte ?? '(sem contraparte)'}
                             </div>
-                            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)' }}>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                               {it.sugestao_categoria ?? '—'} · {fmtDate(it.sugestao_data)} · R$ {fmt(it.sugestao_valor)}
                             </div>
-                            <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>
+                            <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
                               origem: {it.sugestao_lancamento_tabela}
                             </div>
                           </>
@@ -1575,13 +1592,13 @@ export default function InboxPage() {
 
                     {/* conciliacao-tela-sugestoes-acoes-v1: painel expand · top-N sugestoes + acoes */}
                     {expandidos.has(it.movimento_id) && (
-                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px dashed rgba(61,35,20,0.15)' }}>
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px dashed color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)' }}>
                         {carregandoSug.has(it.movimento_id) ? (
-                          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)', padding: 8 }}>Buscando sugestões…</div>
+                          <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', padding: 8 }}>Buscando sugestões…</div>
                         ) : (
                           <>
                             {(sugestoesPorMov[it.movimento_id] ?? []).length > 0 && (
-                              <div style={{ fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.65)', marginBottom: 8 }}>
+                              <div style={{ fontSize: 11, fontWeight: 600, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', marginBottom: 8 }}>
                                 Opções rankeadas:
                               </div>
                             )}
@@ -1590,22 +1607,22 @@ export default function InboxPage() {
                               return (
                                 <div key={`${sug.lancamento_tabela}:${sug.lancamento_id}`} style={{
                                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                                  gap: 10, padding: '8px 10px', background: '#FAF7F2', borderRadius: 6, marginBottom: 6, flexWrap: 'wrap',
+                                  gap: 10, padding: '8px 10px', background: 'var(--ps-fundo,#FAF7F2)', borderRadius: 6, marginBottom: 6, flexWrap: 'wrap',
                                 }}>
                                   <div style={{ flex: 1, minWidth: 200 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                                       <span style={{ background: seloSug.bg, color: seloSug.cor, padding: '1px 6px', borderRadius: 4, fontSize: 10, fontWeight: 700 }}>
                                         {seloSug.emoji} {seloSug.label} · {Math.round(Number(sug.match_score ?? 0))}
                                       </span>
-                                      <span style={{ fontSize: 13, fontWeight: 600, color: '#3D2314' }}>
+                                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>
                                         {sug.contraparte ?? sug.descricao_lancamento ?? '(sem nome)'}
                                       </span>
                                     </div>
-                                    <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)' }}>
+                                    <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                                       {sug.lancamento_tabela} · venc {fmtDate(sug.data_lancamento)} · R$ {fmt(sug.valor_lancamento)}
                                     </div>
                                     {sug.descricao_lancamento && (
-                                      <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.5)', marginTop: 2, wordBreak: 'break-word' }}>
+                                      <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)', marginTop: 2, wordBreak: 'break-word' }}>
                                         {sug.descricao_lancamento}
                                       </div>
                                     )}
@@ -1626,7 +1643,7 @@ export default function InboxPage() {
                               )
                             })}
                             {(sugestoesPorMov[it.movimento_id] ?? []).length === 0 && (
-                              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', padding: 8 }}>
+                              <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', padding: 8 }}>
                                 Sem sugestões automáticas pra este movimento. Use os botões abaixo:
                               </div>
                             )}
@@ -1658,10 +1675,10 @@ export default function InboxPage() {
           /* Aba CONCILIADOS */
           conciliadosView.length === 0 ? (
             <div style={emptyBox}>
-              <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600, marginBottom: 6 }}>
+              <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, marginBottom: 6 }}>
                 {qBusca ? 'Nenhum conciliado bate com a busca' : 'Nenhum movimento conciliado ainda'}
               </div>
-              <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>
+              <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>
                 {qBusca ? 'Ajuste o termo pesquisado.' : 'Concilie pendentes da aba anterior para popular aqui.'}
               </div>
             </div>
@@ -1671,13 +1688,13 @@ export default function InboxPage() {
                 const selo = seloPrecisao(c.precisao)
                 const v = formatarValorMovimento(c.valor, c.natureza)
                 return (
-                  <div key={c.movimento_id} style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: '14px 16px' }}>
+                  <div key={c.movimento_id} style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '14px 16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 200 }}>
-                        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 4 }}>
+                        <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 4 }}>
                           {fmtBR(c.data_transacao)} · {c.lote_nome ?? '—'}
                         </div>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', marginBottom: 6, wordBreak: 'break-word' }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 6, wordBreak: 'break-word' }}>
                           {c.descricao ?? '(sem descrição)'}
                         </div>
                         <div style={{ fontSize: 18, fontWeight: 600, color: v.cor, fontVariantNumeric: 'tabular-nums' }}>
@@ -1685,47 +1702,47 @@ export default function InboxPage() {
                         </div>
                       </div>
 
-                      <div style={{ flex: 1, minWidth: 200, borderLeft: '1px solid rgba(61,35,20,0.08)', paddingLeft: 16 }}>
+                      <div style={{ flex: 1, minWidth: 200, borderLeft: '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)', paddingLeft: 16 }}>
                         <span style={{ display: 'inline-block', background: selo.bg, color: selo.cor, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
                           {selo.emoji} {selo.label} · {Math.round(Number(c.precisao ?? 0))}%
                         </span>
-                        <div style={{ fontSize: 13, color: '#3D2314', marginBottom: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
                           {c.lancamento_id === null && (
                             <button onClick={() => void toggleVinculos(c.movimento_id)}
                               title="Ver títulos da fatura" aria-label="Ver títulos"
-                              style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#C8941A', fontSize: 12, padding: '0 2px', lineHeight: 1 }}>
+                              style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--ps-destaque,#C8941A)', fontSize: 12, padding: '0 2px', lineHeight: 1 }}>
                               {vinculosExp[c.movimento_id] ? '▾' : '▸'}
                             </button>
                           )}
                           {c.contraparte ?? '(sem contraparte)'}
                         </div>
-                        <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)' }}>
+                        <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)' }}>
                           {c.lancamento_tabela ?? '—'} · {fmtBR(c.data_lancamento)} · R$ {fmt(c.valor_lancamento)}
                         </div>
-                        <div style={{ fontSize: 10, color: 'rgba(61,35,20,0.45)', marginTop: 4 }}>
+                        <div style={{ fontSize: 10, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 45%, transparent)', marginTop: 4 }}>
                           {iconeOrigem(c.match_origem)} · conciliado em {fmtBR(c.conciliado_em)}
                         </div>
                       </div>
                     </div>
 
                     {c.lancamento_id === null && vinculosExp[c.movimento_id] && (
-                      <div style={{ marginTop: 12, borderTop: '1px solid rgba(61,35,20,0.08)', paddingTop: 10 }}>
+                      <div style={{ marginTop: 12, borderTop: '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)', paddingTop: 10 }}>
                         {vinculosExp[c.movimento_id].loading ? (
-                          <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Carregando títulos…</div>
+                          <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Carregando títulos…</div>
                         ) : vinculosExp[c.movimento_id].erro ? (
                           <div style={{ fontSize: 12, color: '#7A1F1F' }}>Erro: {vinculosExp[c.movimento_id].erro}</div>
                         ) : (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
                               Títulos da fatura ({vinculosExp[c.movimento_id].itens.length})
                             </div>
                             {vinculosExp[c.movimento_id].itens.map((it) => (
                               <div key={it.vinculo_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 12.5 }}>
-                                <span style={{ color: '#3D2314', wordBreak: 'break-word', flex: 1 }}>
+                                <span style={{ color: 'var(--ps-estrutura,#3D2314)', wordBreak: 'break-word', flex: 1 }}>
                                   {it.contraparte ?? it.descricao ?? '(título)'}
-                                  {it.vencimento ? <span style={{ color: 'rgba(61,35,20,0.5)' }}> · venc {fmtBR(it.vencimento)}</span> : null}
+                                  {it.vencimento ? <span style={{ color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 50%, transparent)' }}> · venc {fmtBR(it.vencimento)}</span> : null}
                                 </span>
-                                <span style={{ fontVariantNumeric: 'tabular-nums', color: '#3D2314', whiteSpace: 'nowrap' }}>R$ {fmt(it.valor)}</span>
+                                <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap' }}>R$ {fmt(it.valor)}</span>
                                 <button
                                   type="button"
                                   onClick={() => void desvincularTitulo(c, it)}
@@ -1737,7 +1754,7 @@ export default function InboxPage() {
                                 <AjudaCampo chave="conc.inbox.acao_desvincular_titulo" rota="/dashboard/financeiro/conciliacao/inbox" />
                               </div>
                             ))}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, borderTop: '1px dashed rgba(61,35,20,0.15)', paddingTop: 6 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, borderTop: '1px dashed color-mix(in srgb, var(--ps-estrutura,#3D2314) 15%, transparent)', paddingTop: 6 }}>
                               <span>Soma dos títulos</span>
                               <span style={{ fontVariantNumeric: 'tabular-nums' }}>R$ {fmt(vinculosExp[c.movimento_id].itens.reduce((s, i) => s + Number(i.valor ?? 0), 0))}</span>
                             </div>
@@ -1768,9 +1785,9 @@ export default function InboxPage() {
                   key={n}
                   onClick={() => setFiltroNat(n)}
                   style={{
-                    background: filtroNat === n ? '#3D2314' : '#FAF7F2',
-                    color: filtroNat === n ? '#FAF7F2' : '#3D2314',
-                    border: '0.5px solid rgba(61,35,20,0.2)', padding: '6px 14px', borderRadius: 20,
+                    background: filtroNat === n ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                    color: filtroNat === n ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
+                    border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                     fontSize: 12, fontWeight: 600, cursor: 'pointer',
                   }}
                 >{n === 'todos' ? 'Todos' : n === 'debito' ? 'A pagar' : 'A receber'}</button>
@@ -1791,7 +1808,7 @@ export default function InboxPage() {
               )}
             </div>
 
-            <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 12 }}>
+            <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 12 }}>
               {loteSel?.periodo_inicio
                 ? <>Período do lote selecionado: <b>{fmtDate(loteSel.periodo_inicio)}</b> a <b>{fmtDate(loteSel.periodo_fim)}</b></>
                 : <>Últimos 90 dias · selecione um lote no modo Extrato para fixar o período.</>}
@@ -1801,10 +1818,10 @@ export default function InboxPage() {
               <div style={emptyBox}>Carregando…</div>
             ) : pendenciasSistema.length === 0 ? (
               <div style={emptyBox}>
-                <div style={{ fontSize: 14, color: '#3D2314', fontWeight: 600, marginBottom: 6 }}>
+                <div style={{ fontSize: 14, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, marginBottom: 6 }}>
                   Nenhuma pendência no período
                 </div>
-                <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>
+                <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>
                   Todas as contas a {filtroNat === 'credito' ? 'receber' : filtroNat === 'debito' ? 'pagar' : 'pagar/receber'} foram conciliadas ou vinculadas.
                 </div>
               </div>
@@ -1814,25 +1831,25 @@ export default function InboxPage() {
                   const v = formatarValorMovimento(p.valor, p.natureza)
                   const ehReceber = p.natureza === 'credito'
                   return (
-                    <div key={`${p.tabela}:${p.id}`} style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, padding: '14px 16px' }}>
+                    <div key={`${p.tabela}:${p.id}`} style={{ background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8, padding: '14px 16px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                         <div style={{ flex: 1, minWidth: 200 }}>
-                          <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div style={{ fontSize: 11, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span style={{
                               display: 'inline-block',
                               background: ehReceber ? '#EAF3DE' : '#FCEBEB',
-                              color: ehReceber ? '#3B6D11' : '#A32D2D',
+                              color: ehReceber ? '#3B6D11' : 'var(--ps-vermelho,#A32D2D)',
                               padding: '1px 8px', borderRadius: 8, fontSize: 10, fontWeight: 700,
                             }}>{ehReceber ? 'A receber' : 'A pagar'}</span>
                             {p.data_vencimento && <span>venc {fmtDate(p.data_vencimento)}</span>}
                             {p.categoria && <span>· {p.categoria}</span>}
                             {p.status && <span>· {p.status}</span>}
                           </div>
-                          <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', marginBottom: 2, wordBreak: 'break-word' }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 2, wordBreak: 'break-word' }}>
                             {p.nome ?? '(sem contraparte)'}
                           </div>
                           {p.descricao && (
-                            <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', wordBreak: 'break-word' }}>
+                            <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', wordBreak: 'break-word' }}>
                               {p.descricao}
                             </div>
                           )}
@@ -1864,7 +1881,7 @@ export default function InboxPage() {
                   style={{ ...secondaryBtn(false), opacity: pgSistema === 0 ? 0.4 : 1, cursor: pgSistema === 0 ? 'not-allowed' : 'pointer' }}
                   data-testid="conc-sistema-anterior"
                 >← Anterior</button>
-                <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   Página {pgSistema + 1}
                   <AjudaCampo chave="financeiro.conciliacao.paginacao_sistema" />
                 </span>
@@ -1964,14 +1981,14 @@ export default function InboxPage() {
 }
 
 const primaryBtn: React.CSSProperties = {
-  background: '#C8941A', color: '#3D2314', border: 'none',
+  background: 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', border: 'none',
   padding: '10px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer',
 }
 
 function primaryBtnLoad(loading: boolean): React.CSSProperties {
   return {
     ...primaryBtn,
-    background: loading ? 'rgba(200,148,26,0.5)' : '#C8941A',
+    background: loading ? 'color-mix(in srgb, var(--ps-destaque,#C8941A) 50%, transparent)' : 'var(--ps-destaque,#C8941A)',
     cursor: loading ? 'wait' : 'pointer',
   }
 }
@@ -1979,35 +1996,35 @@ function primaryBtnLoad(loading: boolean): React.CSSProperties {
 function secondaryBtn(disabled: boolean): React.CSSProperties {
   return {
     background: 'transparent',
-    color: disabled ? 'rgba(61,35,20,0.3)' : '#3D2314',
-    border: '0.5px solid rgba(61,35,20,0.2)',
+    color: disabled ? 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 30%, transparent)' : 'var(--ps-estrutura,#3D2314)',
+    border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
     padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600,
     cursor: disabled ? 'not-allowed' : 'pointer',
   }
 }
 
 const tabActive: React.CSSProperties = {
-  background: '#3D2314', color: '#FAF7F2', border: 'none',
+  background: 'var(--ps-estrutura,#3D2314)', color: 'var(--ps-fundo,#FAF7F2)', border: 'none',
   padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer',
 }
 
 const tabInactive: React.CSSProperties = {
-  background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.2)',
+  background: 'transparent', color: 'var(--ps-estrutura,#3D2314)', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)',
   padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 400, cursor: 'pointer',
 }
 
 const backLink: React.CSSProperties = {
-  background: 'transparent', border: 'none', color: 'rgba(61,35,20,0.55)',
+  background: 'transparent', border: 'none', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)',
   fontSize: 12, cursor: 'pointer', padding: 0, marginBottom: 16,
 }
 
 const infoBox: React.CSSProperties = {
-  padding: 40, background: '#FAF7F2', minHeight: '100vh', color: '#3D2314', textAlign: 'center',
+  padding: 40, background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', color: 'var(--ps-estrutura,#3D2314)', textAlign: 'center',
 }
 
 const emptyBox: React.CSSProperties = {
-  background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8,
-  padding: 48, textAlign: 'center', color: 'rgba(61,35,20,0.65)',
+  background: '#FFFFFF', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 12%, transparent)', borderRadius: 8,
+  padding: 48, textAlign: 'center', color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 65%, transparent)',
 }
 
 // RD-41 · Melhoria 2: débito de cobrança eletrônica de remessa (DEB.COB.ELETR-NN) sugere o LOTE de
@@ -2076,12 +2093,12 @@ function LoteRemessaCard({ mov, onConciliado }: { mov: Item; onConciliado: () =>
     onConciliado()
   }
 
-  if (!ehDeb || fase === 'na') return <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Sem sugestão automática. Conciliar manualmente.</div>
-  if (fase === 'idle' || fase === 'load') return <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Verificando lote da remessa…</div>
+  if (!ehDeb || fase === 'na') return <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Sem sugestão automática. Conciliar manualmente.</div>
+  if (fase === 'idle' || fase === 'load') return <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Verificando lote da remessa…</div>
   return (
     <div style={{ border: '1px solid #0D9488', borderRadius: 8, padding: 10, background: '#F0FDFA' }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0D9488' }}>Remessa Nº {rem} — {itens.length} título(s) pago(s) neste lote</div>
-      <div style={{ fontSize: 11.5, color: 'rgba(61,35,20,0.6)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <div style={{ fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         Marque os títulos deste débito · selecionado {brl(somaSel)} · débito {brl(alvo)}{bate ? ' ✓ bate' : ' — ainda não bate'}<AjudaCampo chave="financeiro.conciliacao.match_titulo" />
       </div>
       <div style={{ maxHeight: 168, overflowY: 'auto', marginTop: 6 }}>
@@ -2090,19 +2107,19 @@ function LoteRemessaCard({ mov, onConciliado }: { mov: Item; onConciliado: () =>
           return (
             // RD-41 · 3 colunas ALINHADAS: [checkbox extrema-esquerda] · [favorecido flex] · [valor à direita],
             // cores escuras de alto contraste (o valor herdava cinza-claro e sumia). align-items:center.
-            <label key={i.lancamento_id} data-ajuda="financeiro.conciliacao.match_titulo" style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', columnGap: 10, alignItems: 'center', padding: '8px 4px', fontSize: 12.5, cursor: 'pointer', borderTop: idx ? '1px solid rgba(61,35,20,0.08)' : 'none' }}>
-              <input type="checkbox" checked={on} aria-label="Marcar este título" style={{ width: 16, height: 16, margin: 0, accentColor: '#C8941A' }}
+            <label key={i.lancamento_id} data-ajuda="financeiro.conciliacao.match_titulo" style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', columnGap: 10, alignItems: 'center', padding: '8px 4px', fontSize: 12.5, cursor: 'pointer', borderTop: idx ? '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' : 'none' }}>
+              <input type="checkbox" checked={on} aria-label="Marcar este título" style={{ width: 16, height: 16, margin: 0, accentColor: 'var(--ps-destaque,#C8941A)' }}
                 onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.lancamento_id)) n.delete(i.lancamento_id); else n.add(i.lancamento_id); return n })} />
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, color: '#3D2314', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.fornecedor || i.descricao || 'título'}</div>
-                {i.vencimento && <div style={{ fontSize: 10.5, color: 'rgba(61,35,20,0.55)' }}>venc {fmtDate(i.vencimento)}</div>}
+                <div style={{ fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.fornecedor || i.descricao || 'título'}</div>
+                {i.vencimento && <div style={{ fontSize: 10.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>venc {fmtDate(i.vencimento)}</div>}
               </div>
-              <span style={{ fontWeight: 800, color: '#3D2314', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+              <span style={{ fontWeight: 800, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
             </label>
           )
         })}
       </div>
-      {erroL && <div style={{ fontSize: 11.5, color: '#A32D2D', marginTop: 4 }}>{erroL}</div>}
+      {erroL && <div style={{ fontSize: 11.5, color: 'var(--ps-vermelho,#A32D2D)', marginTop: 4 }}>{erroL}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
         <button onClick={() => void conciliar()} disabled={fase === 'busy' || !bate}
           style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: bate ? '#0D9488' : 'rgba(13,148,136,0.4)', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: bate ? 'pointer' : 'not-allowed' }}>
@@ -2167,31 +2184,31 @@ function LoteLiquidacaoCard({ mov, onConciliado }: { mov: Item; onConciliado: ()
     onConciliado()
   }
 
-  if (!ehLiq || fase === 'na') return <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Sem sugestão automática. Conciliar manualmente.</div>
-  if (fase === 'idle' || fase === 'load') return <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Verificando boletos liquidados…</div>
+  if (!ehLiq || fase === 'na') return <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Sem sugestão automática. Conciliar manualmente.</div>
+  if (fase === 'idle' || fase === 'load') return <div style={{ fontSize: 12, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>Verificando boletos liquidados…</div>
   return (
     <div style={{ border: '1px solid #0D9488', borderRadius: 8, padding: 10, background: '#F0FDFA' }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0D9488' }}>Crédito de cobrança liquidada{nn ? ` — ${nn} boleto(s) neste crédito` : ''}</div>
-      <div style={{ fontSize: 11.5, color: 'rgba(61,35,20,0.6)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <div style={{ fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 60%, transparent)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
         Marque os boletos deste crédito · selecionado {brl(somaSel)} · crédito {brl(alvo)}{bate ? ' ✓ bate' : ' — ainda não bate'}<AjudaCampo chave="financeiro.conciliacao.match_titulo" />
       </div>
       <div style={{ maxHeight: 168, overflowY: 'auto', marginTop: 6 }}>
         {itens.map((i, idx) => {
           const on = sel.has(i.lancamento_id)
           return (
-            <label key={i.lancamento_id} data-ajuda="financeiro.conciliacao.match_titulo" style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', columnGap: 10, alignItems: 'center', padding: '8px 4px', fontSize: 12.5, cursor: 'pointer', borderTop: idx ? '1px solid rgba(61,35,20,0.08)' : 'none' }}>
-              <input type="checkbox" checked={on} aria-label="Marcar este boleto" style={{ width: 16, height: 16, margin: 0, accentColor: '#C8941A' }}
+            <label key={i.lancamento_id} data-ajuda="financeiro.conciliacao.match_titulo" style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', columnGap: 10, alignItems: 'center', padding: '8px 4px', fontSize: 12.5, cursor: 'pointer', borderTop: idx ? '1px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 8%, transparent)' : 'none' }}>
+              <input type="checkbox" checked={on} aria-label="Marcar este boleto" style={{ width: 16, height: 16, margin: 0, accentColor: 'var(--ps-destaque,#C8941A)' }}
                 onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.lancamento_id)) n.delete(i.lancamento_id); else n.add(i.lancamento_id); return n })} />
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, color: '#3D2314', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.cliente || 'boleto'}</div>
-                <div style={{ fontSize: 10.5, color: 'rgba(61,35,20,0.55)' }}>{i.pago_em ? `pago ${fmtDate(i.pago_em)}` : ''}{i.pago_em && i.vencimento ? ' · ' : ''}{i.vencimento ? `venc ${fmtDate(i.vencimento)}` : ''}</div>
+                <div style={{ fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.cliente || 'boleto'}</div>
+                <div style={{ fontSize: 10.5, color: 'color-mix(in srgb, var(--ps-estrutura,#3D2314) 55%, transparent)' }}>{i.pago_em ? `pago ${fmtDate(i.pago_em)}` : ''}{i.pago_em && i.vencimento ? ' · ' : ''}{i.vencimento ? `venc ${fmtDate(i.vencimento)}` : ''}</div>
               </div>
-              <span style={{ fontWeight: 800, color: '#3D2314', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+              <span style={{ fontWeight: 800, color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(i.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
             </label>
           )
         })}
       </div>
-      {erroL && <div style={{ fontSize: 11.5, color: '#A32D2D', marginTop: 4 }}>{erroL}</div>}
+      {erroL && <div style={{ fontSize: 11.5, color: 'var(--ps-vermelho,#A32D2D)', marginTop: 4 }}>{erroL}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
         <button onClick={() => void conciliar()} disabled={fase === 'busy' || !bate}
           style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: bate ? '#0D9488' : 'rgba(13,148,136,0.4)', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: bate ? 'pointer' : 'not-allowed' }}>

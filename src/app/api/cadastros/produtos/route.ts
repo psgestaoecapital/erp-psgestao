@@ -31,6 +31,8 @@ interface ProdutoPayload {
   cst_cofins?: string | null
   aliquota_cofins?: number | null
   aliquota_ipi?: number | null
+  // Classificação do produto para o BOM da Hub (material/equipamento/ferramenta/epi). CHECK no banco.
+  classificacao_bom?: string | null
   ativo?: boolean
 }
 

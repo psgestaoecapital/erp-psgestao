@@ -87,7 +87,7 @@ function statusBadge(status: string, tipoLinha?: string): { bg: string; tx: stri
 
 export default function TitulosPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#FAF7F2] p-8 text-[#3D2314]">Carregando…</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#FAF7F2] p-8 text-[var(--ps-estrutura,#3D2314)]">Carregando…</div>}>
       <TitulosInner />
     </Suspense>
   )
@@ -206,17 +206,17 @@ function TitulosInner() {
         {/* Header */}
         <header className="mb-8">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#3D2314]">
-              <CalendarClock className="h-6 w-6 text-[#C8941A]" />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--ps-estrutura,#3D2314)]">
+              <CalendarClock className="h-6 w-6 text-[var(--ps-destaque,#C8941A)]" />
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+              <p className="text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
                 Financeiro · Visão Consolidada
               </p>
-              <h1 className="mt-1 text-2xl font-semibold text-[#3D2314] md:text-3xl">
+              <h1 className="mt-1 text-2xl font-semibold text-[var(--ps-estrutura,#3D2314)] md:text-3xl">
                 Títulos a pagar e a receber
               </h1>
-              <p className="mt-1 text-sm text-[#3D2314]/60">
+              <p className="mt-1 text-sm text-[var(--ps-estrutura,#3D2314)]/60">
                 Todos os títulos registrados no sistema, em uma única tela.
               </p>
             </div>
@@ -241,8 +241,8 @@ function TitulosInner() {
         </section>
 
         {/* Filtros */}
-        <section className="mb-6 rounded-2xl border border-[#3D2314]/10 bg-white p-4 md:p-5">
-          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+        <section className="mb-6 rounded-2xl border border-[var(--ps-estrutura,#3D2314)]/10 bg-white p-4 md:p-5">
+          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
             <Filter className="h-3.5 w-3.5" /> Filtros
           </div>
           <div className="flex flex-wrap gap-2">
@@ -278,14 +278,14 @@ function TitulosInner() {
           </div>
           {companies && companies.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+              <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
                 Empresa:
                 <AjudaCampo chave="financeiro.titulos.filtro_empresa" />
               </span>
               <Link
                 href={urlComFiltro({ empresa: 'todas' })}
                 className={`rounded-full px-3 py-1 text-xs font-medium ${
-                  empresa === 'todas' ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                  empresa === 'todas' ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                 }`}
               >
                 Todas ({selInfo.tipo === 'consolidado' ? selInfo.count : companies.length})
@@ -295,7 +295,7 @@ function TitulosInner() {
                   key={c.id}
                   href={urlComFiltro({ empresa: c.id })}
                   className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    empresa === c.id ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    empresa === c.id ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                   }`}
                 >
                   {c.nome_fantasia || c.razao_social || c.id.slice(0, 8)}
@@ -306,21 +306,21 @@ function TitulosInner() {
         </section>
 
         {/* Tabela */}
-        <section className="overflow-hidden rounded-2xl border border-[#3D2314]/10 bg-white">
-          <div className="border-b border-[#3D2314]/10 px-4 py-3 text-xs font-medium uppercase tracking-wider text-[#3D2314]/50 md:px-5">
+        <section className="overflow-hidden rounded-2xl border border-[var(--ps-estrutura,#3D2314)]/10 bg-white">
+          <div className="border-b border-[var(--ps-estrutura,#3D2314)]/10 px-4 py-3 text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50 md:px-5">
             {total.toLocaleString('pt-BR')} título{total !== 1 ? 's' : ''}
           </div>
           {loading ? (
-            <div className="px-5 py-12 text-center text-sm text-[#3D2314]/60">Carregando…</div>
+            <div className="px-5 py-12 text-center text-sm text-[var(--ps-estrutura,#3D2314)]/60">Carregando…</div>
           ) : titulos.length === 0 ? (
-            <div className="px-5 py-12 text-center text-sm text-[#3D2314]/60">
-              <Search className="mx-auto mb-3 h-8 w-8 text-[#3D2314]/30" />
+            <div className="px-5 py-12 text-center text-sm text-[var(--ps-estrutura,#3D2314)]/60">
+              <Search className="mx-auto mb-3 h-8 w-8 text-[var(--ps-estrutura,#3D2314)]/30" />
               Nenhum título encontrado com esses filtros.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
-                <thead className="bg-[#FAF7F2] text-left text-xs font-medium uppercase tracking-wider text-[#3D2314]/60">
+                <thead className="bg-[#FAF7F2] text-left text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/60">
                   <tr>
                     <th className="px-4 py-3 md:px-5">Tipo</th>
                     <th className="px-4 py-3">Contraparte</th>
@@ -330,7 +330,7 @@ function TitulosInner() {
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#3D2314]/5">
+                <tbody className="divide-y divide-[var(--ps-estrutura,#3D2314)]/5">
                   {titulos.map((t) => {
                     const sb = statusBadge(t.status_calculado, t.tipo)
                     return (
@@ -344,15 +344,15 @@ function TitulosInner() {
                             {t.tipo === 'pagar' ? 'P' : 'R'}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-[#3D2314]">{t.contraparte_nome || '—'}</td>
-                        <td className="px-4 py-3 text-[#3D2314]/70">
+                        <td className="px-4 py-3 text-[var(--ps-estrutura,#3D2314)]">{t.contraparte_nome || '—'}</td>
+                        <td className="px-4 py-3 text-[var(--ps-estrutura,#3D2314)]/70">
                           {t.descricao || '—'}
                           {t.numero_nf && (
-                            <span className="ml-1 text-xs text-[#3D2314]/40">· NF {t.numero_nf}</span>
+                            <span className="ml-1 text-xs text-[var(--ps-estrutura,#3D2314)]/40">· NF {t.numero_nf}</span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-[#3D2314]/70">{fmtDate(t.data_vencimento)}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-[#3D2314]">
+                        <td className="whitespace-nowrap px-4 py-3 text-[var(--ps-estrutura,#3D2314)]/70">{fmtDate(t.data_vencimento)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-[var(--ps-estrutura,#3D2314)]">
                           {fmtBRL(Number(t.valor))}
                         </td>
                         <td className="px-4 py-3">
@@ -368,15 +368,15 @@ function TitulosInner() {
             </div>
           )}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#3D2314]/10 px-4 py-3 md:px-5">
-              <span className="text-xs text-[#3D2314]/50">
+            <div className="flex items-center justify-between border-t border-[var(--ps-estrutura,#3D2314)]/10 px-4 py-3 md:px-5">
+              <span className="text-xs text-[var(--ps-estrutura,#3D2314)]/50">
                 Página {page} de {totalPages}
               </span>
               <div className="flex gap-2">
                 {page > 1 && (
                   <Link
                     href={urlComFiltro({ page: String(page - 1) })}
-                    className="rounded-md border border-[#3D2314]/15 px-3 py-1 text-xs font-medium text-[#3D2314] hover:bg-[#FAF7F2]"
+                    className="rounded-md border border-[var(--ps-estrutura,#3D2314)]/15 px-3 py-1 text-xs font-medium text-[var(--ps-estrutura,#3D2314)] hover:bg-[#FAF7F2]"
                   >
                     ← Anterior
                   </Link>
@@ -384,7 +384,7 @@ function TitulosInner() {
                 {page < totalPages && (
                   <Link
                     href={urlComFiltro({ page: String(page + 1) })}
-                    className="rounded-md bg-[#3D2314] px-3 py-1 text-xs font-medium text-white hover:bg-[#3D2314]/90"
+                    className="rounded-md bg-[var(--ps-estrutura,#3D2314)] px-3 py-1 text-xs font-medium text-white hover:bg-[var(--ps-estrutura,#3D2314)]/90"
                   >
                     Próxima →
                   </Link>
@@ -394,7 +394,7 @@ function TitulosInner() {
           )}
         </section>
 
-        <footer className="mt-6 text-xs text-[#3D2314]/40">
+        <footer className="mt-6 text-xs text-[var(--ps-estrutura,#3D2314)]/40">
           PS Gestão · Financeiro · view v_titulos_consolidados · Estrela Polar V1.2
         </footer>
       </div>
@@ -429,14 +429,14 @@ function KpiCard({
         <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tones[tone]}`}>
           <Icon className="h-4 w-4" />
         </div>
-        <p className="inline-flex items-center text-xs text-[#3D2314]/60">
+        <p className="inline-flex items-center text-xs text-[var(--ps-estrutura,#3D2314)]/60">
           {label}
           <AjudaCampo chave={chave} />
         </p>
       </div>
-      <p className="mt-3 text-2xl font-semibold text-[#3D2314]">{valorFmt}</p>
+      <p className="mt-3 text-2xl font-semibold text-[var(--ps-estrutura,#3D2314)]">{valorFmt}</p>
       {filtroHref && (
-        <p className="mt-1 text-[11px] font-medium text-[#C8941A]">
+        <p className="mt-1 text-[11px] font-medium text-[var(--ps-destaque,#C8941A)]">
           {filtroAtivo ? '✓ filtrando por este indicador' : 'clique para filtrar a lista'}
         </p>
       )}
@@ -448,13 +448,13 @@ function KpiCard({
       <Link
         href={filtroHref}
         aria-pressed={filtroAtivo}
-        className={`${base} ${filtroAtivo ? 'border-[#C8941A] ring-1 ring-[#C8941A]/40' : 'border-[#3D2314]/10 hover:border-[#C8941A]/60 hover:shadow-sm'}`}
+        className={`${base} ${filtroAtivo ? 'border-[var(--ps-destaque,#C8941A)] ring-1 ring-[var(--ps-destaque,#C8941A)]/40' : 'border-[var(--ps-estrutura,#3D2314)]/10 hover:border-[var(--ps-destaque,#C8941A)]/60 hover:shadow-sm'}`}
       >
         {conteudo}
       </Link>
     )
   }
-  return <div className={`${base} border-[#3D2314]/10`}>{conteudo}</div>
+  return <div className={`${base} border-[var(--ps-estrutura,#3D2314)]/10`}>{conteudo}</div>
 }
 
 function FiltroGrupo({
@@ -469,7 +469,7 @@ function FiltroGrupo({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[#3D2314]/50">
+      <span className="inline-flex items-center text-xs font-medium uppercase tracking-wider text-[var(--ps-estrutura,#3D2314)]/50">
         {label}:
         <AjudaCampo chave={chave} />
       </span>
@@ -478,7 +478,7 @@ function FiltroGrupo({
           key={o.v}
           href={urlBuilder({ [campo]: o.v })}
           className={`rounded-full px-3 py-1 text-xs font-medium ${
-            atual === o.v ? 'bg-[#3D2314] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+            atual === o.v ? 'bg-[var(--ps-estrutura,#3D2314)] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
           }`}
         >
           {o.l}

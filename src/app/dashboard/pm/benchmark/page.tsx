@@ -159,7 +159,7 @@ export default function BenchmarkPage() {
                     const melhor = l.id != null && l.id === melhorId
                     const pior = l.id != null && l.id === piorId
                     return (
-                      <tr key={l.id ?? l.nome} style={{ borderTop: '1px solid var(--ps-fundo)', background: melhor ? 'rgba(31,90,31,0.06)' : pior ? 'rgba(179,38,30,0.06)' : 'var(--ps-superficie)' }}>
+                      <tr key={l.id ?? l.nome} style={{ borderTop: '1px solid var(--ps-fundo)', background: melhor ? 'color-mix(in srgb, var(--ps-verde) 6%, transparent)' : pior ? 'color-mix(in srgb, var(--ps-vermelho) 6%, transparent)' : 'var(--ps-superficie)' }}>
                         <td style={{ ...td, position: 'sticky', left: 0, background: 'inherit', fontWeight: 700 }}>
                           <span className="inline-flex items-center" style={{ gap: 4 }}>
                             {melhor && <Trophy size={14} strokeWidth={1.75} aria-label="Melhor do período" style={{ color: VERDE }} />}
@@ -198,7 +198,7 @@ function Kpi({ rot, val, cor }: { rot: string; val: string; cor?: string }) {
   )
 }
 function chip(ativo: boolean): CSSProperties {
-  return { background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'white' : TEXTM, border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, borderRadius: 999, padding: '5px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
+  return { background: ativo ? 'var(--ps-estrutura)' : 'var(--ps-superficie)', color: ativo ? 'var(--ps-contraste, var(--ps-fundo))' : TEXTM, border: `1px solid ${ativo ? 'var(--ps-estrutura)' : 'var(--ps-borda)'}`, borderRadius: 999, padding: '5px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
 }
 const th: CSSProperties = { padding: '10px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM, textTransform: 'uppercase', letterSpacing: 0.3, whiteSpace: 'nowrap' }
 const td: CSSProperties = { padding: '10px 12px', whiteSpace: 'nowrap' }

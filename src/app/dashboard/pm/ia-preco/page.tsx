@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 
@@ -23,7 +24,12 @@ type Margem = { id: string; servico_id: string | null; servico_nome: string; mar
 type Resultado = {
   ok: boolean; margem_pct: number; fonte_margem: 'parametro' | 'servico' | 'geral' | 'padrao'
   custo_base: number | null; fonte_custo: 'real' | 'estimado' | 'sem_custo'
+  custo_direto: number | null; custo_indireto: number | null; custo_indireto_hora: number | null
+  indiretas_periodo: number | null; horas_periodo: number | null
   n_jobs_real: number; n_jobs_estimado: number; horas_media: number | null
+  // tela 135 item 5 (req de05cacd): quando não há horas de jobs, a base de horas do rateio é o
+  // tempo padrão aprendido nas últimas 4 semanas. Campos opcionais: só vêm quando a função nova está no banco.
+  horas_padrao?: number | null; fonte_horas?: 'jobs' | 'tempo_padrao' | 'sem_dado'
   valor_medio_praticado: number | null; n_jobs_valor: number
   preco_sugerido: number | null; lucro_estimado: number | null; markup_pct: number | null
 }
@@ -45,6 +51,8 @@ export default function IaPrecoPage() {
   const [calculando, setCalculando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  // RD-106: exclusão por MODAL de confirmação (sem window.confirm).
+  const [excluirAlvo, setExcluirAlvo] = useState<Margem | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setLoading(false); return }
@@ -94,14 +102,16 @@ export default function IaPrecoPage() {
     setSalvando(false)
   }, [empresa, servicoSel, margemInput, carregar])
 
-  const excluirMargem = useCallback(async (m: Margem) => {
-    if (!empresa) return
-    if (!window.confirm(`Excluir a margem-alvo de "${m.servico_nome}"? A tela volta a usar a margem geral ou o padrão.`)) return
+  // RD-106: abre o modal de confirmação (sem window.confirm); a exclusão real é confirmarExcluirMargem().
+  const excluirMargem = useCallback((m: Margem) => { setExcluirAlvo(m) }, [])
+  const confirmarExcluirMargem = useCallback(async () => {
+    const m = excluirAlvo
+    if (!empresa || !m) return
     const { data, error } = await supabase.rpc('fn_pm_margem_alvo_excluir', { p_id: m.id })
     const r = data as { ok?: boolean; erro?: string } | null
     if (error || !r?.ok) { setMsg({ tipo: 'erro', texto: error ? erroAmigavel(error, 'Não foi possível excluir a margem-alvo. Tente de novo.') : codigoAmigavel(r?.erro, 'Não foi possível excluir a margem-alvo. Tente de novo.') }) }
-    else { setMsg({ tipo: 'ok', texto: 'Margem-alvo excluída.' }); await carregar() }
-  }, [empresa, carregar])
+    else { setExcluirAlvo(null); setMsg({ tipo: 'ok', texto: 'Margem-alvo excluída.' }); await carregar() }
+  }, [empresa, excluirAlvo, carregar])
 
   const usarNaProposta = useCallback(() => {
     if (!resultado?.preco_sugerido) return
@@ -122,6 +132,11 @@ export default function IaPrecoPage() {
       subtitulo="O preço sai do custo real de jobs parecidos (horas × custo/hora) e da margem que você quer — com base em dado, não em achismo."
       ajudaChave="pm.ia_preco.tela"
     >
+        {/* Rótulo honesto (RD-96): o nome da tela ("IA") não engana — o número vem do histórico de custo, não de IA. */}
+        <div data-testid="iapreco-rotulo-historico" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: SURF, border: `1px solid ${BORDA}`, borderRadius: 999, padding: '5px 12px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: TEXTM }}>
+          Calculado pelo histórico de custo — não é IA
+        </div>
+
         {/* Simular preço */}
         <section style={{ background: SURF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '16px 16px', marginBottom: 16 }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -140,7 +155,7 @@ export default function IaPrecoPage() {
                 style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
             </label>
             <button type="button" onClick={() => void sugerir()} disabled={calculando} data-testid="iapreco-sugerir"
-              style={{ background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
+              style={{ background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 20px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: calculando ? 'default' : 'pointer', opacity: calculando ? 0.6 : 1 }}>
               {calculando ? 'Calculando…' : 'Sugerir preço'}
             </button>
           </div>
@@ -158,16 +173,28 @@ export default function IaPrecoPage() {
           ) : (
             <section style={{ marginBottom: 16 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10 }}>
+                {/* Preço mínimo = custo apurado (break-even): abaixo dele o job dá prejuízo. Junto com o sugerido, é o
+                    "preço mínimo e sugerido por serviço" do requisito (tela 107). Mesma base de custo da tela, antes da
+                    margem-alvo (RD-38). Substitui o antigo KPI "Custo base" (mesmo número, rótulo mais claro p/ decisão). */}
+                <Kpi l="Preço mínimo" v={brl(resultado.custo_base)} cor={RED} ajuda="pm.ia_preco.preco_minimo" testid="iapreco-preco-minimo" />
                 <Kpi l="Preço sugerido" v={brl(resultado.preco_sugerido)} cor={DOURADO} grande ajuda="pm.ia_preco.preco_sugerido" testid="iapreco-preco" />
-                <Kpi l="Custo base" v={brl(resultado.custo_base)} ajuda="pm.ia_preco.custo_base" testid="iapreco-custo" />
                 <Kpi l="Lucro estimado" v={brl(resultado.lucro_estimado)} cor={GREEN} ajuda="pm.ia_preco.lucro" testid="iapreco-lucro" />
                 <Kpi l="Markup" v={resultado.markup_pct == null ? '—' : `${resultado.markup_pct.toFixed(1)}%`} ajuda="pm.ia_preco.markup" testid="iapreco-markup" />
               </div>
               <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas médias: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_media == null ? '—' : `${resultado.horas_media.toLocaleString('pt-BR')} h`}</b><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                {resultado.fonte_horas === 'tempo_padrao' ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas (tempo padrão aprendido): <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_padrao == null ? '—' : `${resultado.horas_padrao.toLocaleString('pt-BR')} h`}</b> <span style={{ marginLeft: 3 }}>(sem jobs semelhantes: base aprendida em 4 semanas)</span><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                ) : (
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Horas médias: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.horas_media == null ? '—' : `${resultado.horas_media.toLocaleString('pt-BR')} h`}</b><AjudaCampo chave="pm.ia_preco.horas" /></span>
+                )}
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Valor médio praticado: <b style={{ color: ESTRUT, marginLeft: 4 }}>{brl(resultado.valor_medio_praticado)}</b> <span style={{ marginLeft: 3 }}>({resultado.n_jobs_valor} job{resultado.n_jobs_valor === 1 ? '' : 's'})</span><AjudaCampo chave="pm.ia_preco.valor_praticado" /></span>
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>Base histórica: <b style={{ color: ESTRUT, marginLeft: 4 }}>{resultado.n_jobs_real} com custo real · {resultado.n_jobs_estimado} estimado</b><AjudaCampo chave="pm.ia_preco.n_jobs" /></span>
               </div>
+              {resultado.custo_direto != null && (
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>Composição do custo mínimo: <b style={{ color: ESTRUT, marginLeft: 4 }}>direto {brl(resultado.custo_direto)}</b> + <b style={{ color: ESTRUT }}>indireto {brl(resultado.custo_indireto)}</b>{resultado.custo_indireto_hora != null && <span style={{ marginLeft: 3 }}>(rateio {brl(resultado.custo_indireto_hora)}/h)</span>}<AjudaCampo chave="pm.ia_preco.composicao_custo" /></span>
+                </div>
+              )}
               <div style={{ marginTop: 8, fontSize: 'var(--ps-fs-xs)', color: resultado.fonte_custo === 'estimado' ? DOURADO : TEXTM }}>
                 Margem {resultado.margem_pct.toLocaleString('pt-BR')}% ({FONTE_MARGEM[resultado.fonte_margem]}) · base de {FONTE_CUSTO[resultado.fonte_custo]}.
               </div>
@@ -203,7 +230,7 @@ export default function IaPrecoPage() {
                   style={{ width: '100%', minHeight: 42, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', padding: '6px 10px', fontSize: 'var(--ps-fs-sm)', marginTop: 4 }} />
               </label>
               <button type="button" onClick={() => void salvarMargem()} disabled={salvando} data-testid="iapreco-salvar-margem"
-                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'white', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
+                style={{ display: 'inline-flex', alignItems: 'center', background: ESTRUT, color: 'var(--ps-superficie)', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '0 16px', minHeight: 42, fontWeight: 700, fontSize: 'var(--ps-fs-sm)', cursor: salvando ? 'default' : 'pointer', opacity: salvando ? 0.6 : 1 }}>
                 {salvando ? 'Salvando…' : margemEmEdicao ? 'Salvar alteração' : (servicoSel ? 'Incluir margem do serviço' : 'Incluir margem geral')}<AjudaCampo chave="pm.ia_preco.margem_alvo_salvar" />
               </button>
               {margemEmEdicao && (
@@ -237,6 +264,22 @@ export default function IaPrecoPage() {
               </div>
             )}
         </section>
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir a margem-alvo de "${excluirAlvo?.servico_nome ?? ''}"?`}
+        subtitle="A tela volta a usar a margem geral ou o padrão."
+        footer={<>
+          <button type="button" onClick={() => setExcluirAlvo(null)}
+            style={{ border: `1px solid ${BORDA}`, background: SURF, color: ESTRUT, borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 600, cursor: 'pointer', minHeight: 40 }}>Cancelar</button>
+          <button type="button" onClick={() => void confirmarExcluirMargem()} data-testid="iapreco-excluir-confirmar"
+            style={{ border: 'none', background: RED, color: 'var(--ps-superficie)', borderRadius: 'var(--ps-raio-botao)', padding: '8px 14px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Excluir margem-alvo</button>
+        </>}
+      >
+        <p style={{ margin: 0, fontSize: 'var(--ps-fs-sm)', color: TEXTM }}>
+          Esta margem-alvo deixa de valer. Você pode incluí-la de novo depois, a qualquer momento.
+        </p>
+      </Modal>
     </PaginaPremium>
   )
 }

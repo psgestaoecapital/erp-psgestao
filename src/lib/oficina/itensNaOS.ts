@@ -11,13 +11,14 @@ export type ItemDiagOS = {
   id?: string | null; tipo?: string | null; servico_id?: string | null; produto_id?: string | null
   servico_fiscal_id?: string | null   // #centralizado · vínculo fiscal (erp_servicos) do item de serviço
   descricao?: string | null; quantidade?: number | string | null; preco?: number | string | null
+  custo_unitario?: number | string | null   // #ajuste-custo-edicao · custo interno (estoque), só p/ exibir na edição
   tempo_estimado_h?: number | string | null; severidade?: string | null; observacao?: string | null
   status_item?: string | null
 }
 
 // Linha da edição na ficha: item gravado (id) ou novo (sem id). Texto como o usuário digita ("1,5").
 // #centralizado: serviço pode ter vínculo fiscal (servico_fiscal_id + nome só p/ exibir). Texto livre = sem vínculo.
-export type EdicaoItemOS = { id?: string | null; chave: string; tipo: 'peca' | 'servico'; descricao: string; quantidade: string; preco: string; servico_fiscal_id?: string | null; servico_fiscal_nome?: string | null }
+export type EdicaoItemOS = { id?: string | null; chave: string; tipo: 'peca' | 'servico'; descricao: string; quantidade: string; preco: string; servico_fiscal_id?: string | null; servico_fiscal_nome?: string | null; produto_id?: string | null; produto_nome?: string | null; unidade?: string | null; custo_unitario?: number | null }
 
 export type DiagnosticoAtualOS = { diagnostico?: string | null; km?: number | string | null; itens: ItemDiagOS[] }
 
@@ -39,17 +40,21 @@ export function motivoItensBloqueadosOS(modelo: ModeloAtendimento, status: strin
   return null
 }
 
-// Só item sem decisão do cliente muda. Aprovado/recusado fica como está (RD-55).
-export function itemEditavelNaOS(it: ItemDiagOS): boolean {
+// Com aprovação: só item sem decisão do cliente muda (aprovado/recusado fica, RD-55).
+// SEM aprovação (centralizado, caso 163 — pedido Jordana): a "aprovação" é automática, não é decisão do cliente,
+// então o item aprovado CONTINUA editável (só o recusado fica travado). É por isso que a edição abria vazia na 163.
+export function itemEditavelNaOS(it: ItemDiagOS, semAprovacao = false): boolean {
+  if (semAprovacao) return (it.status_item ?? 'pendente') !== 'recusado'
   return (it.status_item ?? 'pendente') === 'pendente'
 }
 
 // Abre a edição a partir dos itens gravados (preço = unitário; o banco calcula subtotal = preço × quantidade).
-export function edicaoInicialOS(itens: ItemDiagOS[]): EdicaoItemOS[] {
-  return itens.filter((it) => !!it.id && itemEditavelNaOS(it)).map((it) => ({
+export function edicaoInicialOS(itens: ItemDiagOS[], semAprovacao = false): EdicaoItemOS[] {
+  return itens.filter((it) => !!it.id && itemEditavelNaOS(it, semAprovacao)).map((it) => ({
     id: it.id, chave: String(it.id), tipo: it.tipo === 'servico' ? 'servico' : 'peca',
     descricao: txt(it.descricao), quantidade: txt(it.quantidade ?? 1), preco: txt(it.preco).replace('.', ','),
-    servico_fiscal_id: it.servico_fiscal_id ?? null,
+    servico_fiscal_id: it.servico_fiscal_id ?? null, produto_id: it.produto_id ?? null,
+    custo_unitario: it.custo_unitario != null && it.custo_unitario !== '' ? Number(it.custo_unitario) : null,   // #ajuste-custo-edicao
   }))
 }
 
@@ -69,19 +74,20 @@ export function validarEdicaoOS(edicoes: EdicaoItemOS[]): string | null {
 
 // Monta o p_dados da fn_oficina_diagnostico_salvar sem perder nada do que já está gravado.
 // `removidos` = ids de itens pendentes que o usuário excluiu na edição (a RPC apaga o que não vier; aprovado/recusado nunca sai).
-export function idsRemovidosNaEdicao(itensAbertos: ItemDiagOS[], edicoes: EdicaoItemOS[]): string[] {
+export function idsRemovidosNaEdicao(itensAbertos: ItemDiagOS[], edicoes: EdicaoItemOS[], semAprovacao = false): string[] {
   const mantidos = new Set(edicoes.filter((e) => e.id).map((e) => String(e.id)))
-  return itensAbertos.filter((it) => !!it.id && itemEditavelNaOS(it) && !mantidos.has(String(it.id))).map((it) => String(it.id))
+  return itensAbertos.filter((it) => !!it.id && itemEditavelNaOS(it, semAprovacao) && !mantidos.has(String(it.id))).map((it) => String(it.id))
 }
 
-export function montarDadosDiagnosticoOS(atual: DiagnosticoAtualOS, edicoes: EdicaoItemOS[], removidos: string[] = []) {
+export function montarDadosDiagnosticoOS(atual: DiagnosticoAtualOS, edicoes: EdicaoItemOS[], removidos: string[] = [], semAprovacao = false) {
   const fora = new Set(removidos)
   const porId = new Map(edicoes.filter((e) => e.id).map((e) => [String(e.id), e]))
-  const itens = atual.itens.filter((it) => !!it.id && !(fora.has(String(it.id)) && itemEditavelNaOS(it))).map((it) => {
-    const e = itemEditavelNaOS(it) ? porId.get(String(it.id)) : undefined
+  const itens = atual.itens.filter((it) => !!it.id && !(fora.has(String(it.id)) && itemEditavelNaOS(it, semAprovacao))).map((it) => {
+    const e = itemEditavelNaOS(it, semAprovacao) ? porId.get(String(it.id)) : undefined
     return {
-      id: it.id, tipo: it.tipo ?? null, servico_id: it.servico_id ?? null, produto_id: it.produto_id ?? null,
-      // #centralizado: vínculo fiscal vai no round-trip (editável usa o da linha; não-editável mantém o gravado).
+      id: it.id, tipo: it.tipo ?? null, servico_id: it.servico_id ?? null,
+      // #centralizado: peça vinculada ao estoque e vínculo fiscal do serviço viajam no round-trip (editável usa a linha; não-editável mantém o gravado).
+      produto_id: e ? (e.produto_id ?? null) : (it.produto_id ?? null),
       servico_fiscal_id: e ? (e.servico_fiscal_id ?? null) : (it.servico_fiscal_id ?? null),
       descricao: e && e.descricao.trim() ? e.descricao.trim() : txt(it.descricao),
       quantidade: e ? decimalBanco(e.quantidade || '1') : txt(it.quantidade),
@@ -91,7 +97,7 @@ export function montarDadosDiagnosticoOS(atual: DiagnosticoAtualOS, edicoes: Edi
   })
   // Item novo: só com descrição (a linha vazia é ignorada). Entra pendente, como no Diagnóstico.
   const novos = edicoes.filter((e) => !e.id && e.descricao.trim()).map((e) => ({
-    id: null, tipo: e.tipo, servico_id: null, produto_id: null, servico_fiscal_id: e.servico_fiscal_id ?? null,
+    id: null, tipo: e.tipo, servico_id: null, produto_id: e.produto_id ?? null, servico_fiscal_id: e.servico_fiscal_id ?? null,
     descricao: e.descricao.trim(),
     quantidade: decimalBanco(e.quantidade || '1'), tempo_estimado_h: '', severidade: null, observacao: null,
     preco: decimalBanco(e.preco),

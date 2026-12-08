@@ -25,9 +25,9 @@ import { usePathname, useSearchParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { comPrazo } from '@/lib/comPrazo'
 import { useUsuario } from '@/lib/AuthProvider'
+import { lerAreaDaAba, lerUltimaAreaEscolhida } from '@/lib/menu/area-ativa'
 
 const EMPRESA_STORAGE_KEY = 'ps_empresa_sel'
-const AREA_STORAGE_KEY = 'ps_area_sel'
 
 function resolveCompanyId(): string | null {
   if (typeof window === 'undefined') return null
@@ -39,8 +39,8 @@ function resolveCompanyId(): string | null {
 
 function resolveArea(searchArea: string | null): string | null {
   if (searchArea) return searchArea
-  if (typeof window === 'undefined') return null
-  try { return localStorage.getItem(AREA_STORAGE_KEY) } catch { return null }
+  // Área DESTA aba (sessionStorage); cai na última escolha salva se a aba ainda não tem uma.
+  return lerAreaDaAba() ?? lerUltimaAreaEscolhida()
 }
 
 // Cache por (usuário|empresa|área|rota) — evita repetir a RPC a cada re-render ou ao voltar numa rota já vista.

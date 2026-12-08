@@ -10,13 +10,19 @@ const nextConfig: NextConfig = {
   },
   // playwright-core + chromium-min sao binarios nativos —
   // nao podem ser bundlados pelo Turbopack (PR M.A.7.5.2)
-  serverExternalPackages: ['playwright-core', '@sparticuz/chromium-min'],
+  // Consultor IA (sqlGuard): o parser SQL (pgsql-parser → libpg-query) carrega libpg-query.wasm por __dirname.
+  // Bundlado pelo Turbopack, o __dirname vira /ROOT/... e o .wasm não existe → TODA consulta caía em "SQL inválido".
+  serverExternalPackages: ['playwright-core', '@sparticuz/chromium-min', 'pgsql-parser', 'libpg-query'],
   // FIX 28/05: @vercel/nft nao detecta browsers.json (leitura dinamica do
   // playwright-core registry) · forcar inclusao no deployment das rotas Playwright.
   // Sem isso: "Cannot find module .../playwright-core/browsers.json" no boot.
   outputFileTracingIncludes: {
     '/api/screen-watcher/playwright': ['./node_modules/playwright-core/**/*'],
     '/api/gold/auditar-rota': ['./node_modules/playwright-core/**/*'],
+    // o .wasm é lido em runtime (fs), o nft não enxerga sozinho
+    '/api/consultor-ia': ['./node_modules/libpg-query/wasm/**/*'],
+    // manuais (.md) lidos por fs na rota — só edita o .md para atualizar o manual
+    '/api/manuais/[slug]': ['./src/content/manuais/**/*'],
   },
   async headers() {
     return [{

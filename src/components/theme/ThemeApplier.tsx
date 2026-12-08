@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { aplicarTema } from '@/theme/aplicar-tema'
 import { MODO_DEFAULT, type ModoTema, TEMA_DEFAULT } from '@/theme/theme-presets'
-import { aplicarPadraoUi, buscarPadraoUi } from '@/theme/ui-padrao'
+import { aplicarPadraoUi, buscarPadraoUi, sanitizarCoresUsuario, type UiPadraoOverride } from '@/theme/ui-padrao'
 
 export default function ThemeApplier() {
   useEffect(() => {
@@ -15,13 +15,24 @@ export default function ThemeApplier() {
     aplicarTema(TEMA_DEFAULT, MODO_DEFAULT)
     let vivo = true
     ;(async () => {
+      let padrao: UiPadraoOverride | null = null
       try {
-        const padrao = await buscarPadraoUi()
+        padrao = await buscarPadraoUi()
         if (vivo && padrao) aplicarPadraoUi(padrao)
       } catch { /* RPC ausente (pré-migration) → segue nos defaults */ }
       try {
-        const { data } = await supabase.from('erp_usuario_preferencia').select('tema, modo').maybeSingle()
-        if (vivo && data) aplicarTema(data.tema ?? TEMA_DEFAULT, (data.modo as ModoTema) ?? MODO_DEFAULT)
+        const { data } = await supabase.from('erp_usuario_preferencia').select('tema, modo, cores').maybeSingle()
+        if (vivo && data) {
+          aplicarTema(data.tema ?? TEMA_DEFAULT, (data.modo as ModoTema) ?? MODO_DEFAULT)
+          // RD-106: cores do usuário por cima do padrão de tela (fundo/superfície/ícone/destaque/gráficos e, no
+          // conjunto Escuro, texto/texto_suave/borda/estrutura — fatia 3b). Sem preferência de cores → segue no
+          // padrão do banco (fundo branco). Semáforo/marca ficam fixos.
+          const coresUsuario = sanitizarCoresUsuario(data.cores)
+          if (coresUsuario) {
+            const base = padrao ?? {}
+            aplicarPadraoUi({ ...base, cores: { ...(base.cores ?? {}), ...coresUsuario } })
+          }
+        }
       } catch { /* sem preferência → segue no default */ }
     })()
     return () => { vivo = false }

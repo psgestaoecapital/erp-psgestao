@@ -10,14 +10,18 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { nomeUsuario } from '@/lib/usuarioLabel'
 import SolicitarContratoModal from '@/components/ge/SolicitarContratoModal'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import Modal from '@/components/ui/Modal'
 import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
+import { FaixaKpi } from '@/components/comum/FaixaKpi'
+import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin, Link2 } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
-import { TarefasLeadModal, MinhasTarefasModal, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import FormularioPublicoLeadModal from '@/components/pm/FormularioPublicoLeadModal'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -27,7 +31,16 @@ const DOURADO = 'var(--ps-destaque)'
 const BORDA = 'var(--ps-borda)'
 const TEXTM = 'var(--ps-texto-suave)'
 const GREEN = 'var(--ps-verde)'
+const GREEN_TINT = 'color-mix(in srgb, var(--ps-verde) 18%, var(--ps-superficie))'
 const RED = 'var(--ps-vermelho)'
+const RED_TINT = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
+const DOURADO_TINT = 'color-mix(in srgb, var(--ps-destaque) 8%, transparent)'
+const SUP = 'var(--ps-superficie)'
+const CREMA = 'color-mix(in srgb, var(--ps-destaque) 6%, var(--ps-superficie))' // tinta dourada clara (hover/selecionado)
+const CREMA_MUTE = 'color-mix(in srgb, var(--ps-texto-suave) 8%, var(--ps-superficie))' // linha inativa
+const OVERLAY = 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)'
+// Ações secundárias (entrar na reunião / ver na agenda / editar) usam o token de destaque da marca
+// (--ps-destaque, DOURADO). A marca PS não tem token azul; RD-106 exige cor só por token.
 const TIPO_FUNIL = 'leads'
 
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -67,6 +80,42 @@ function tempoCurto(iso: string | null): string {
 function diasDesde(iso: string | null): number { return iso ? (Date.now() - new Date(iso).getTime()) / 86400000 : 0 }
 // Data relevante do lead p/ o filtro de período: entrada/movimento (etapa_desde) ou, se vazia, criação.
 function dataLead(l: { etapa_desde: string | null; criado_em: string }): string { return (l.etapa_desde ?? l.criado_em ?? '').slice(0, 10) }
+
+// req 4313d344 (tela 126) · LEAD SCORING determinístico — SEM IA paga. Pontua de 0 a 100 a chance de o lead
+// avançar, só com o dado do próprio funil: ETAPA (quanto mais fundo, mais pontos), INTERAÇÃO (reunião agendada,
+// contato e valor informados), ORIGEM (intenção) e TEMPO PARADO na etapa (quanto mais parado, mais esfria).
+// A regra inteira fica aqui e é explicada no "?" (pm.leads.score). Pesos de origem com fallback neutro para
+// origens configuradas por empresa (agency_lead_origem) que não estejam na lista built-in.
+const ORIGEM_PESO: Record<string, number> = {
+  indicacao: 12, 'indicação': 12, recomendacao: 12, 'recomendação': 12, cliente: 12,
+  evento: 8, inbound: 8, parceiro: 8,
+  site: 6, formulario: 6, 'formulário': 6, landing: 6,
+  redes_sociais: 4, trafego_pago: 4, 'tráfego_pago': 4, anuncio: 4, 'anúncio': 4,
+  prospeccao: 2, 'prospecção': 2, outbound: 2, lista: 2, lista_fria: 0,
+}
+type LeadScore = { pontos: number; nivel: 'quente' | 'morno' | 'frio'; fatores: string[] }
+function scoreLead(
+  l: { origem: string; etapa: string; etapa_desde: string | null; criado_em: string; reuniao_agendada_em: string | null; valor_estimado: number | null; contato_email: string | null; contato_telefone: string | null },
+  idxEtapa: number, nAbertas: number,
+): LeadScore {
+  const fatores: string[] = []
+  const etapaPts = nAbertas > 0 && idxEtapa >= 0 ? Math.round(((idxEtapa + 1) / nAbertas) * 38) : 0 // 0..38
+  if (etapaPts > 0) fatores.push(`etapa do funil +${etapaPts}`)
+  const reuniaoPts = l.reuniao_agendada_em ? 22 : 0
+  if (reuniaoPts) fatores.push('reunião agendada +22')
+  const valorPts = l.valor_estimado && Number(l.valor_estimado) > 0 ? 10 : 0
+  if (valorPts) fatores.push('valor estimado +10')
+  const contatoPts = (l.contato_email || l.contato_telefone) ? 8 : 0
+  if (contatoPts) fatores.push('contato informado +8')
+  const origemPts = ORIGEM_PESO[l.origem] ?? 3 // neutro p/ origem custom
+  if (origemPts) fatores.push(`origem +${origemPts}`)
+  const diasParado = Math.floor(diasDesde(l.etapa_desde ?? l.criado_em))
+  const paradoPts = -Math.min(25, Math.max(0, diasParado)) // −1/dia na etapa, até −25
+  if (paradoPts < 0) fatores.push(`parado há ${diasParado} dias ${paradoPts}`)
+  const pontos = Math.max(0, Math.min(100, etapaPts + reuniaoPts + valorPts + contatoPts + origemPts + paradoPts))
+  const nivel: LeadScore['nivel'] = pontos >= 70 ? 'quente' : pontos >= 40 ? 'morno' : 'frio'
+  return { pontos, nivel, fatores }
+}
 type FormLead = {
   empresa: string; nome: string; contato_email: string; contato_telefone: string
   canal_contato: string; origem: string; valor_estimado: string; erp_cliente_id: string | null
@@ -124,8 +173,12 @@ export default function LeadsPage() {
   const cliTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // RD-106: exclusão por MODAL com motivo (nada de window.prompt).
+  const [excluirAlvo, setExcluirAlvo] = useState<Lead | null>(null)
+  const [motivoExcl, setMotivoExcl] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
+  const [formPublicoOpen, setFormPublicoOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
   // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id → 'verde'|'amarelo'|'vermelho'
   const [semaforoMap, setSemaforoMap] = useState<Record<string, string>>({})
@@ -237,6 +290,13 @@ export default function LeadsPage() {
 
   const etapaCfg = useCallback((chave: string) => etapas.find((e) => e.chave === chave) ?? { id: chave, chave, rotulo: chave, ordem: 999, cor: OFFWHITE, tipo_etapa: 'normal', ativo: true }, [etapas])
   const fechadas = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave)), [etapas])
+  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave → posição), base do peso de etapa.
+  const etapasAbertasOrdem = useMemo(() => {
+    const abertas = etapas.filter((e) => e.tipo_etapa === 'normal' && e.ativo).sort((a, b) => a.ordem - b.ordem)
+    const idx: Record<string, number> = {}
+    abertas.forEach((e, i) => { idx[e.chave] = i })
+    return { idx, total: abertas.length }
+  }, [etapas])
   const ganhoChaves = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa === 'ganho').map((e) => e.chave)), [etapas])
   const perdaChave = useMemo(() => etapas.find((e) => e.tipo_etapa === 'perda')?.chave ?? 'perdido', [etapas])
 
@@ -260,18 +320,26 @@ export default function LeadsPage() {
       (!q || [l.nome, l.empresa, l.contato_email, l.contato_telefone].some((x) => (x ?? '').toLowerCase().includes(q))))
   }, [leads, fOrigem, fResp, busca, periodoRange])
   // KPIs recalculados sobre os leads FILTRADOS (responsável + período + origem/busca) — Luzardo #2/#3 (RD-51).
-  const kpis = useMemo(() => ({
-    total: filtrados.length,
-    emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
-    ganhos: filtrados.filter((l) => ganhoChaves.has(l.etapa)).length,
-    // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
-    pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
-      const est = Number(l.valor_estimado ?? 0)
-      if (est > 0) return s + est
-      const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
-      return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
-    }, 0),
-  }), [filtrados, fechadas, ganhoChaves, propMap])
+  const kpis = useMemo(() => {
+    const total = filtrados.length
+    const ganhos = filtrados.filter((l) => ganhoChaves.has(l.etapa)).length
+    return {
+      total,
+      emAberto: filtrados.filter((l) => !fechadas.has(l.etapa)).length,
+      ganhos,
+      // Conversão = ganhos / total do filtro atual (inteiro %). Sem leads, 0% (nunca divide por zero).
+      conversao: total > 0 ? Math.round((ganhos / total) * 100) : 0,
+      // Parados +7 dias = leads ABERTOS sem movimento (etapa_desde, ou criação) há mais de 7 dias.
+      parados7: filtrados.filter((l) => !fechadas.has(l.etapa) && diasDesde(l.etapa_desde ?? l.criado_em) > 7).length,
+      // Valor do lead = estimado; sem estimado, cai no maior valor de proposta viva (não recusada) ligada a ele.
+      pipeline: filtrados.filter((l) => !fechadas.has(l.etapa)).reduce((s, l) => {
+        const est = Number(l.valor_estimado ?? 0)
+        if (est > 0) return s + est
+        const props = (propMap[l.id] ?? []).filter((p) => p.status !== 'recusada' && p.status !== 'rejeitada' && p.status !== 'cancelada')
+        return s + props.reduce((m, p) => Math.max(m, Number(p.valor_total ?? 0)), 0)
+      }, 0),
+    }
+  }, [filtrados, fechadas, ganhoChaves, propMap])
 
   // ── autocomplete de cliente (GE) ────────────────────────────────────────────
   const buscarClientes = useCallback(async (t: string) => {
@@ -423,14 +491,18 @@ export default function LeadsPage() {
 
   // Excluir lead = soft-delete (RD-54/55: não some do banco). Gate no servidor
   // (responsável/criador/admin) — mensagem clara se não puder.
-  async function excluirLead(l: Lead) {
-    if (typeof window === 'undefined') return
-    // RD-98 p4: a exclusão fica rastreável (quem/quando/motivo + audit_log). O motivo é opcional, mas registrado.
-    const motivo = window.prompt(`Excluir o lead "${l.empresa || l.nome}"?\nEle sai do Kanban (pode ser recuperado depois).\n\nMotivo da exclusão (opcional, fica registrado na auditoria):`, '')
-    if (motivo === null) return
+  // RD-106: abre o MODAL de confirmação (sem window.prompt); a exclusão real é confirmarExcluir().
+  function excluirLead(l: Lead) {
+    setMotivoExcl('')
+    setExcluirAlvo(l)
+  }
+  async function confirmarExcluir() {
+    const l = excluirAlvo
+    if (!l) return
     setBusy(true)
     try {
-      const { data, error } = await supabase.rpc('fn_crm_lead_excluir', { p_lead_id: l.id, p_motivo: motivo.trim() || null })
+      // RD-98 p4: a exclusão fica rastreável (quem/quando/motivo + audit_log). O motivo é opcional, mas registrado.
+      const { data, error } = await supabase.rpc('fn_crm_lead_excluir', { p_lead_id: l.id, p_motivo: motivoExcl.trim() || null })
       const r = data as { ok?: boolean; erro?: string; orientacao?: string } | null
       if (error || !r?.ok) {
         setToast(r?.orientacao ?? (r?.erro === 'sem_permissao'
@@ -438,6 +510,7 @@ export default function LeadsPage() {
           : erroAmigavel(error, 'Não foi possível excluir o lead. Tente de novo.')))
         return
       }
+      setExcluirAlvo(null)
       setToast('Lead excluído.')
       await carregar()
     } finally { setBusy(false) }
@@ -447,29 +520,33 @@ export default function LeadsPage() {
 
   return (
     <div style={{ background: OFFWHITE, minHeight: '100vh', padding: '24px 18px', color: ESPRESSO }}>
-      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           <div>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>🎯 P&amp;M · Comercial</div>
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: '2px 0 0' }}>Leads · CRM de entrada</h1>
-            <p style={{ fontSize: 13, color: TEXTM, margin: '4px 0 0' }}>Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas.</p>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: DOURADO, fontWeight: 700 }}>P&amp;M · Comercial</div>
+            <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, margin: '2px 0 0' }}>Leads · CRM de entrada</h1>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: TEXTM, margin: '4px 0 0' }}>Funil da agência: da prospecção ao ganho. Arraste o card entre as etapas.</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={() => setMinhasOpen(true)} style={{ ...btnGhost, borderColor: minhas.some(atrasada) ? RED : BORDA }} data-testid="minhas-tarefas-abrir" title="Tarefas a fazer que estão com você">
-              ✅ Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
+              <ListChecks size={15} aria-hidden /> Minhas tarefas{minhas.length ? ` (${minhas.length})` : ''}
             </button>
-            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil">⚙️ Configurar funil</button>
-            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead">⚙️ Origens</button>
+            <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
+            <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
+            <button onClick={() => setFormPublicoOpen(true)} style={btnGhost} data-testid="form-publico-abrir" title="Link público para captar leads sem login"><Link2 size={15} aria-hidden /> Formulário público</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
-          <Kpi l="Leads" v={String(kpis.total)} ajuda="pm.leads.kpi_total" />
-          <Kpi l="Em aberto" v={String(kpis.emAberto)} ajuda="pm.leads.kpi_em_aberto" />
-          <Kpi l="Ganhos" v={String(kpis.ganhos)} ajuda="pm.leads.kpi_ganhos" />
-          <Kpi l="Pipeline" v={brl(kpis.pipeline)} ajuda="pm.leads.kpi_pipeline" />
-        </div>
+        <FaixaKpi
+          carregando={loading}
+          itens={[
+            { rotulo: 'Leads no funil', valor: String(kpis.emAberto), ajudaChave: 'pm.leads.kpi_em_aberto' },
+            { rotulo: 'Valor em pipeline', valor: brl(kpis.pipeline), ajudaChave: 'pm.leads.kpi_pipeline' },
+            { rotulo: 'Conversão', valor: `${kpis.conversao}%`, ajudaChave: 'pm.leads.kpi_conversao' },
+            { rotulo: 'Parados +7 dias', valor: String(kpis.parados7), quedaEhBoa: true, ajudaChave: 'pm.leads.kpi_parados7' },
+          ]}
+        />
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -512,14 +589,14 @@ export default function LeadsPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : etapas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: '#fff', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
+            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
               Nenhuma etapa configurada. <button onClick={() => setCfgOpen(true)} style={{ ...btnSec, display: 'inline-block', marginLeft: 6 }}>Configurar funil</button>
             </div>
           ) : (
           <>
           {/* RD-95: o quadro é dinâmico (colunas = etapas do funil) e os cards repetem as mesmas ações — o "?"
               fica no cabeçalho do quadro (explica colunas e ações uma vez), em vez de poluir cada card (RD-99). */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '0 2px 8px', fontSize: 11.5, color: TEXTM }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '0 2px 8px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>Colunas = etapas do funil<AjudaCampo chave="pm.leads.kanban_colunas" /></span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>Ações do card<AjudaCampo chave="pm.leads.kanban_acoes" /></span>
           </div>
@@ -543,32 +620,47 @@ export default function LeadsPage() {
               const dEtapa = Math.floor(diasDesde(l.etapa_desde))
               const sem = fim ? 'verde' : (semaforoMap[l.id] ?? 'verde')
               const corEtapa = sem === 'vermelho' ? RED : sem === 'amarelo' ? DOURADO : TEXTM
+              // req 4313d344 · lead scoring determinístico (só no lead ABERTO; lead ganho/perdido não pontua).
+              const score = fim ? null : scoreLead(l, etapasAbertasOrdem.idx[l.etapa] ?? -1, etapasAbertasOrdem.total)
+              const scoreCor = score?.nivel === 'quente' ? GREEN : score?.nivel === 'morno' ? DOURADO : TEXTM
+              const scoreBg = score?.nivel === 'quente' ? GREEN_TINT
+                : score?.nivel === 'morno' ? 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))'
+                : 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))'
               return (
                 <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <strong style={{ fontSize: 13 }}>{l.empresa || l.nome}</strong>
-                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ fontSize: 9.5, fontWeight: 700, color: GREEN, background: '#DCEFD7', borderRadius: 999, padding: '1px 6px' }}>✓ cliente</span>}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{l.empresa || l.nome}</strong>
+                            {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GREEN, background: GREEN_TINT, borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
+                            {score && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                <span data-testid="lead-score" title={`Chance de avançar: ${score.pontos}/100 (${score.nivel}). ${score.fatores.join(' · ')}`}
+                                  style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: scoreCor, background: scoreBg, borderRadius: 999, padding: '1px 7px' }}>
+                                  {score.pontos} · {score.nivel}
+                                </span>
+                                <AjudaCampo chave="pm.leads.score" />
+                              </span>
+                            )}
                           </div>
-                          {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 11.5, color: TEXTM }}>{l.nome}</div>}
-                          <div style={{ fontSize: 11, color: TEXTM, marginTop: 3 }}>
+                          {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{l.nome}</div>}
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3 }}>
                             {origemLabel(l.origem)}{l.canal_contato ? ` · ${l.canal_contato}` : ''}{l.valor_estimado ? ` · ${brl(Number(l.valor_estimado))}` : ''}
                           </div>
-                          {(l.contato_email || l.contato_telefone) && <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 2 }}>{[l.contato_telefone, l.contato_email].filter(Boolean).join(' · ')}</div>}
-                          {l.responsavel_id && respMap[l.responsavel_id] && <div style={{ fontSize: 10.5, color: TEXTM, marginTop: 2 }}>resp: {respMap[l.responsavel_id]}</div>}
-                          {l.criado_por && l.criado_por !== l.responsavel_id && respMap[l.criado_por] && <div style={{ fontSize: 10.5, color: TEXTM }}>criado por: {respMap[l.criado_por]}</div>}
-                          <div style={{ fontSize: 10, color: TEXTM, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <span title={new Date(l.criado_em).toLocaleString('pt-BR')}>🕒 criado há {tempoCurto(l.criado_em)}</span>
-                            {!fim && <span style={{ color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}>⏱ {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
+                          {(l.contato_email || l.contato_telefone) && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>{[l.contato_telefone, l.contato_email].filter(Boolean).join(' · ')}</div>}
+                          {l.responsavel_id && respMap[l.responsavel_id] && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>resp: {respMap[l.responsavel_id]}</div>}
+                          {l.criado_por && l.criado_por !== l.responsavel_id && respMap[l.criado_por] && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>criado por: {respMap[l.criado_por]}</div>}
+                          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={new Date(l.criado_em).toLocaleString('pt-BR')}><Clock size={11} aria-hidden /> criado há {tempoCurto(l.criado_em)}</span>
+                            {!fim && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: corEtapa, fontWeight: sem === 'verde' ? 400 : 700 }} title={sem === 'vermelho' ? 'Lead parado além do limite (config. em Configurações → Alertas)' : sem === 'amarelo' ? 'Atenção: tempo elevado nesta etapa' : undefined}><Timer size={11} aria-hidden /> {dEtapa} {dEtapa === 1 ? 'dia' : 'dias'} nesta etapa</span>}
                           </div>
                           {l.reuniao_agendada_em && (
-                            <div style={{ fontSize: 10.5, color: DOURADO, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: DOURADO, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <button onClick={(e) => { e.stopPropagation(); setDetalheLead(l) }} title="Ver detalhes da reunião"
-                                style={{ background: 'none', border: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: 10.5 }}>
-                                📅 {new Date(l.reuniao_agendada_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: DOURADO, fontWeight: 700, cursor: 'pointer', padding: 0, fontSize: 'var(--ps-fs-xs, 12px)' }}>
+                                <Calendar size={12} aria-hidden /> {new Date(l.reuniao_agendada_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
                               </button>
                               {reunioesMap[l.id]?.link && (
                                 <a href={reunioesMap[l.id]!.link!} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#2F5AA8', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}>▶ entrar</a>
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: DOURADO, borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><Play size={10} aria-hidden /> entrar</a>
                               )}
                               {reunioesMap[l.id]?.local && <span style={{ color: TEXTM }}>· {reunioesMap[l.id]!.local}</span>}
                             </div>
@@ -582,25 +674,26 @@ export default function LeadsPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                                 {prox && (
                                   <button onClick={(e) => { e.stopPropagation(); setTarefasLead(l) }} data-testid="lead-tarefa-proxima"
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 10.5, fontWeight: 700, color: atrasada(prox) ? RED : DOURADO }}>
-                                    {tipoTarefa(prox.tipo).i} {tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}
-                                    {prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}
+                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', textAlign: 'left' }}>
+                                    <IconeTarefa tipo={prox.tipo} size={12} />
+                                    <span>{tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}{prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}</span>
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
-                                  style={{ fontSize: 10, fontWeight: 700, color: '#fff', background: '#1F7A3A', borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}>💬 WhatsApp</a>}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: 'var(--ps-contraste)', background: GREEN, borderRadius: 6, padding: '1px 7px', textDecoration: 'none' }}><MessageCircle size={11} aria-hidden /> WhatsApp</a>}
                               </div>
                             )
                           })()}
-                          {fim && l.motivo_perda && <div style={{ fontSize: 10.5, color: RED, marginTop: 2 }}>motivo: {l.motivo_perda}</div>}
+                          {fim && l.motivo_perda && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: RED, marginTop: 2 }}>motivo: {l.motivo_perda}</div>}
                           {/* PM-2 · chip da proposta ligada (abre direto). Vê antes de clicar. */}
                           {(propMap[l.id]?.length ?? 0) > 0 && (() => {
                             const p0 = propMap[l.id]![0]; const n = propMap[l.id]!.length
                             const aprovada = propMap[l.id]!.some((p) => p.status === 'aprovada')
                             return (
                               <button onClick={(e) => { e.stopPropagation(); void proposta(l) }} disabled={busy} title="Abrir proposta vinculada"
-                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? '#DCEFD7' : '#FBF6EA', cursor: 'pointer', color: ESPRESSO, fontSize: 11 }}>
-                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
+                                style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, width: '100%', textAlign: 'left', border: `1px solid ${aprovada ? GREEN : BORDA}`, borderRadius: 8, padding: '5px 8px', background: aprovada ? GREEN_TINT : CREMA, cursor: 'pointer', color: ESPRESSO, fontSize: 'var(--ps-fs-xs, 12px)' }}>
+                                <FileText size={13} aria-hidden style={{ flexShrink: 0 }} />
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p0.titulo} <span style={{ color: TEXTM }}>· {p0.status}</span></span>
                                 <span style={{ color: aprovada ? GREEN : DOURADO, fontWeight: 700, marginLeft: 'auto', whiteSpace: 'nowrap' }}>{n > 1 ? `+${n - 1}` : brl(Number(p0.valor_total ?? 0))}</span>
                               </button>
                             )
@@ -609,9 +702,9 @@ export default function LeadsPage() {
                             // #59 PDOIS · no fechamento (Ganho/Perda) o contrato é a AÇÃO PRINCIPAL, ao lado de Excluir.
                             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
                               {ct
-                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}>🧾 Ver contrato{ct.numero ? ` nº ${ct.numero}` : ''} · {situacaoContrato(ct.status)}</button>
-                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}>🧾 Solicitar contrato</button>}
-                              <button disabled={busy} onClick={() => void excluirLead(l)} style={chip(RED)}>🗑 Excluir</button>
+                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={13} aria-hidden /> Ver contrato{ct.numero ? ` nº ${ct.numero}` : ''} · {situacaoContrato(ct.status)}</button>
+                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={13} aria-hidden /> Solicitar contrato</button>}
+                              <button disabled={busy} onClick={() => void excluirLead(l)} style={chip(RED)}><Trash2 size={13} aria-hidden /> Excluir</button>
                             </div>
                           )}
                           {!fim && (
@@ -619,21 +712,21 @@ export default function LeadsPage() {
                               {/* Demanda 1: ações do estágio no rodapé = Reunião + Proposta. Demanda 2: Editar. */}
                               {/* #97/#98 · Tarefas no lugar de "Reunião" (reunião virou um tipo de tarefa) */}
                               <button onClick={() => setTarefasLead(l)} style={chip(DOURADO)} data-testid="lead-tarefas">
-                                ✅ Tarefas{(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length ? ` (${(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length})` : ''}
+                                <ListChecks size={13} aria-hidden /> Tarefas{(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length ? ` (${(tarefasPorLead[l.id] ?? []).filter((t) => t.situacao === 'a_fazer').length})` : ''}
                               </button>
-                              <button disabled={busy} onClick={() => void proposta(l)} style={chip(ESPRESSO)}>📄 Proposta</button>
+                              <button disabled={busy} onClick={() => void proposta(l)} style={chip(ESPRESSO)}><FileText size={13} aria-hidden /> Proposta</button>
                               {/* #59 PDOIS · botão de contrato VISÍVEL no rodapé (não mais escondido no ⋯). */}
                               {ct
-                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}>🧾 Ver contrato · {situacaoContrato(ct.status)}</button>
-                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}>🧾 Solicitar contrato</button>}
-                              <button onClick={() => setEditando(l)} style={chip('#2F5AA8')}>✏️ Editar</button>
+                                ? <button onClick={() => verContrato(ct.id)} title="Abrir a solicitação/contrato na aba Fee" style={chip(GREEN)}><Receipt size={13} aria-hidden /> Ver contrato · {situacaoContrato(ct.status)}</button>
+                                : <button disabled={busy} onClick={() => setSolicitarCli({ cliId: l.erp_cliente_id })} style={chip(DOURADO)}><Receipt size={13} aria-hidden /> Solicitar contrato</button>}
+                              <button onClick={() => setEditando(l)} style={chip(DOURADO)}><Pencil size={13} aria-hidden /> Editar</button>
                               <button onClick={() => setMenuLead(menuLead === l.id ? null : l.id)} title="Mais ações" style={{ ...chip(TEXTM), fontWeight: 700 }}>⋯</button>
                               {menuLead === l.id && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', width: '100%', marginTop: 2 }}>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); ganhar(l) }} style={chip(GREEN)}>✓ Ganhar</button>
-                                  <button onClick={() => { setMenuLead(null); perder(l) }} style={chip(RED)}>✕ Perder</button>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); void converter(l) }} style={chip(ESPRESSO)}>→ Converter</button>
-                                  <button disabled={busy} onClick={() => { setMenuLead(null); void excluirLead(l) }} style={chip(RED)}>🗑 Excluir</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); ganhar(l) }} style={chip(GREEN)}><Check size={13} aria-hidden /> Ganhar</button>
+                                  <button onClick={() => { setMenuLead(null); perder(l) }} style={chip(RED)}><X size={13} aria-hidden /> Perder</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); void converter(l) }} style={chip(ESPRESSO)}><ArrowRight size={13} aria-hidden /> Converter</button>
+                                  <button disabled={busy} onClick={() => { setMenuLead(null); void excluirLead(l) }} style={chip(RED)}><Trash2 size={13} aria-hidden /> Excluir</button>
                                 </div>
                               )}
                             </div>
@@ -649,38 +742,38 @@ export default function LeadsPage() {
       {novo && (
         <div style={overlay} onClick={() => setNovo(false)}>
           <div style={modal} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px' }}>Novo lead</h2>
-            <p style={{ fontSize: 12, color: TEXTM, margin: '0 0 10px' }}>Busque um cliente cadastrado (preenche sozinho) ou digite um novo.</p>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '0 0 4px' }}>Novo lead</h2>
+            <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>Busque um cliente cadastrado (preenche sozinho) ou digite um novo.</p>
 
-            <label style={lbl}>Empresa / cliente
+            <label style={lbl}>Empresa / cliente<AjudaCampo chave="pm.leads.novo_empresa" />
               <div style={{ position: 'relative' }}>
                 <input style={{ ...inp, width: '100%' }} value={cliTermo || form.empresa} onChange={(e) => onCliTermo(e.target.value)} placeholder="Buscar cliente da GE ou digitar novo" data-testid="lead-cliente-busca" />
                 {(cliSug.length > 0 || cliBuscando || (cliTermo.trim().length >= 2 && !form.erp_cliente_id)) && (
-                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: '0 6px 16px rgba(61,35,20,.12)', maxHeight: 200, overflowY: 'auto' }}>
-                    {cliBuscando && <div style={{ padding: '8px 10px', fontSize: 12, color: TEXTM }}>Buscando…</div>}
+                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
+                    {cliBuscando && <div style={{ padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Buscando…</div>}
                     {cliSug.map((c) => (
                       <button key={c.id} type="button" onMouseDown={(e) => { e.preventDefault(); void escolherCliente(c) }}
-                        style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: ESPRESSO }}>
-                        {c.nome}{c.doc ? <span style={{ color: TEXTM, fontSize: 11, marginLeft: 6 }}>· {c.doc}</span> : null}
+                        style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer', color: ESPRESSO }}>
+                        {c.nome}{c.doc ? <span style={{ color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', marginLeft: 6 }}>· {c.doc}</span> : null}
                       </button>
                     ))}
                     <button type="button" disabled={busy} data-testid="lead-cadastrar-cliente" onMouseDown={(e) => { e.preventDefault(); setCadCliente(true) }}
-                      style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderTop: `1px solid ${BORDA}`, background: 'rgba(200,148,26,.08)', padding: '8px 10px', fontSize: 12.5, cursor: 'pointer', color: DOURADO, fontWeight: 700 }}>
+                      style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', borderTop: `1px solid ${BORDA}`, background: DOURADO_TINT, padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', color: DOURADO, fontWeight: 700 }}>
                       + Cadastrar cliente &quot;{(cliTermo || form.empresa).trim()}&quot; na GE (cadastro completo)
                     </button>
                   </div>
                 )}
               </div>
             </label>
-            {form.erp_cliente_id && <div style={{ fontSize: 11, color: GREEN, marginTop: 4 }}>✓ vinculado a um cliente cadastrado</div>}
+            {form.erp_cliente_id && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: GREEN, marginTop: 4 }}><Check size={12} aria-hidden /> vinculado a um cliente cadastrado</div>}
 
-            <label style={lbl}>Contato (nome)<input style={inp} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Pessoa de contato" /></label>
+            <label style={lbl}>Contato (nome)<AjudaCampo chave="pm.leads.novo_contato_nome" /><input style={inp} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Pessoa de contato" /></label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label style={lbl}>Email<input style={inp} value={form.contato_email} onChange={(e) => setForm({ ...form, contato_email: e.target.value })} /></label>
-              <label style={lbl}>Telefone<input style={inp} value={form.contato_telefone} onChange={(e) => setForm({ ...form, contato_telefone: e.target.value })} /></label>
+              <label style={lbl}>Email<AjudaCampo chave="pm.leads.novo_contato_email" /><input style={inp} value={form.contato_email} onChange={(e) => setForm({ ...form, contato_email: e.target.value })} /></label>
+              <label style={lbl}>Telefone<AjudaCampo chave="pm.leads.novo_contato_telefone" /><input style={inp} value={form.contato_telefone} onChange={(e) => setForm({ ...form, contato_telefone: e.target.value })} /></label>
             </div>
             {/* QW6 (#19a): "Canal" removido — o banco tem só `origem`. Um campo só, sem duplicar conceito. */}
-            <label style={lbl}>Origem do Lead
+            <label style={lbl}>Origem do Lead<AjudaCampo chave="pm.leads.novo_origem" />
               <select style={inp} value={form.origem} onChange={(e) => setForm({ ...form, origem: e.target.value })}>
                 {!origens.some((o) => o.chave === form.origem) && form.origem && (
                   <option value={form.origem}>{origemLabel(form.origem)}</option>
@@ -688,13 +781,13 @@ export default function LeadsPage() {
                 {origens.map((o) => <option key={o.chave} value={o.chave}>{o.nome}</option>)}
               </select>
               <button type="button" onClick={() => { setNovo(false); setOrigemCfgOpen(true) }}
-                style={{ background: 'none', border: 'none', color: DOURADO, fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: '4px 0 0', textAlign: 'left' }}>
-                ⚙️ Gerenciar origens
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: DOURADO, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, cursor: 'pointer', padding: '4px 0 0', textAlign: 'left' }}>
+                <Settings size={13} aria-hidden /> Gerenciar origens
               </button>
             </label>
-            <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={form.valor_estimado} onChange={(v) => setForm({ ...form, valor_estimado: v })} placeholder="R$ 0,00" /></label>
+            <label style={lbl}>Valor Total Estimado do Contrato (R$)<AjudaCampo chave="pm.leads.novo_valor_estimado" /><CampoMoeda style={inp} value={form.valor_estimado} onChange={(v) => setForm({ ...form, valor_estimado: v })} placeholder="R$ 0,00" /></label>
             {/* #912 Pdois: observação já na criação (antes só dava para pôr editando o lead depois) */}
-            <label style={lbl}>Observações<textarea style={{ ...inp, minHeight: 64, resize: 'vertical', fontFamily: 'inherit' }} rows={3} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} data-testid="lead-observacoes" /></label>
+            <label style={lbl}>Observações<AjudaCampo chave="pm.leads.novo_observacoes" /><textarea style={{ ...inp, minHeight: 64, resize: 'vertical', fontFamily: 'inherit' }} rows={3} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} data-testid="lead-observacoes" /></label>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
               <button onClick={() => setNovo(false)} style={btnGhost}>Cancelar</button>
@@ -749,21 +842,21 @@ export default function LeadsPage() {
       {seletor && (
         <div style={overlay} onClick={() => setSeletor(null)}>
           <div style={modal} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px' }}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '0 0 4px' }}>
               {seletor.fraco ? 'Propostas com nome parecido' : `Este cliente tem ${seletor.propostas.length} propostas`}
             </h2>
-            <p style={{ fontSize: 12, color: TEXTM, margin: '0 0 12px' }}>
+            <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>
               {seletor.fraco ? 'Encontramos propostas com nome parecido — confira qual é antes de abrir.' : 'Escolha qual abrir ou crie uma nova.'}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
               {seletor.propostas.map((p) => (
                 <button key={p.id} onClick={() => { const id = p.id; setSeletor(null); abrirProposta(id) }}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: '#fff', cursor: 'pointer' }}>
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'var(--ps-superficie)', cursor: 'pointer' }}>
                   <span style={{ overflow: 'hidden' }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: ESPRESSO }}>📄 {p.titulo}</span>
-                    <span style={{ fontSize: 11, color: TEXTM, marginLeft: 8 }}>{p.status}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}><FileText size={13} aria-hidden /> {p.titulo}</span>
+                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginLeft: 8 }}>{p.status}</span>
                   </span>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: DOURADO, whiteSpace: 'nowrap' }}>{brl(Number(p.valor_total ?? 0))}</span>
+                  <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, whiteSpace: 'nowrap' }}>{brl(Number(p.valor_total ?? 0))}</span>
                 </button>
               ))}
             </div>
@@ -799,6 +892,34 @@ export default function LeadsPage() {
           }}
         />
       )}
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => setExcluirAlvo(null)}
+        title={`Excluir o lead "${excluirAlvo?.empresa || excluirAlvo?.nome || ''}"?`}
+        subtitle="Ele sai do Kanban (pode ser recuperado depois)."
+        footer={<>
+          <button disabled={busy} onClick={() => setExcluirAlvo(null)} style={btnGhost}>Cancelar</button>
+          <button disabled={busy} onClick={() => void confirmarExcluir()} style={{ ...btnPri, background: RED }} data-testid="lead-excluir-confirmar">Excluir lead</button>
+        </>}
+      >
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+            Motivo da exclusão (opcional)<AjudaCampo chave="pm.leads.excluir" />
+          </span>
+          <textarea
+            value={motivoExcl}
+            onChange={(e) => setMotivoExcl(e.target.value)}
+            rows={3}
+            autoFocus
+            placeholder="Ex.: duplicado, desistiu, virou cliente por outro canal…"
+            style={{ ...inp, resize: 'vertical', minHeight: 72 }}
+            data-testid="lead-excluir-motivo"
+          />
+          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
+        </label>
+      </Modal>
+      <FormularioPublicoLeadModal open={formPublicoOpen} onClose={() => setFormPublicoOpen(false)} companyId={empresa} />
 
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
@@ -886,10 +1007,10 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
     <div style={overlay} onClick={onClose}>
       <div style={{ ...modal, maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Configurar funil</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Configurar funil</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <p style={{ fontSize: 12, color: TEXTM, margin: '0 0 12px' }}>Arraste para reordenar. Etapas “Ganho”/“Perda” fecham o lead. Não dá para excluir etapa com leads.</p>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>Arraste para reordenar. Etapas “Ganho”/“Perda” fecham o lead. Não dá para excluir etapa com leads.</p>
 
         <div style={{ display: 'grid', gap: 6, marginBottom: 14 }}>
           {rows.map((e) => {
@@ -897,24 +1018,24 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
             return (
               <div key={e.id} draggable onDragStart={() => setDrag(e.id)} onDragEnd={() => setDrag(null)}
                 onDragOver={(ev) => ev.preventDefault()} onDrop={() => void soltarSobre(e)}
-                style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? '#FBF6EA' : '#fff' }}>
-                <span title="Arraste para reordenar" style={{ cursor: 'grab', color: TEXTM, fontSize: 14 }}>⋮⋮</span>
-                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: '#fff', padding: 0, cursor: 'pointer' }} title="Cor" />
+                style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? CREMA : SUP }}>
+                <span title="Arraste para reordenar" style={{ cursor: 'grab', color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)' }}>⋮⋮</span>
+                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
                 <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }} />
                 <select value={e.tipo_etapa} onChange={(ev) => { patch(e.id, { tipo_etapa: ev.target.value }); }} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }}>
                   {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
                 </select>
-                <span style={{ fontSize: 11, color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
-                <button disabled={busy} onClick={() => void excluir(e)} title={n > 0 ? `Mova os ${n} leads antes` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
+                <button disabled={busy} onClick={() => void excluir(e)} title={n > 0 ? `Mova os ${n} leads antes` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}><X size={15} aria-hidden /></button>
               </div>
             )
           })}
-          {rows.length === 0 && <div style={{ fontSize: 12, color: TEXTM, padding: 8 }}>Sem etapas — adicione a primeira abaixo.</div>}
+          {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, padding: 8 }}>Sem etapas — adicione a primeira abaixo.</div>}
         </div>
 
-        <div style={{ fontSize: 11, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar etapa</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar etapa</div>
         <div style={{ display: 'grid', gridTemplateColumns: '30px 1fr 120px auto', gap: 6, alignItems: 'center' }}>
-          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: '#fff', padding: 0, cursor: 'pointer' }} title="Cor" />
+          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
           <input value={novoRot} onChange={(e) => setNovoRot(e.target.value)} placeholder="Rótulo da etapa (ex.: Qualificação)" style={{ ...inp, minHeight: 34 }} />
           <select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value)} style={{ ...inp, minHeight: 34 }}>
             {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
@@ -989,27 +1110,27 @@ function ConfigOrigens({ empresa, origens, leads, onClose, onChange, setToast }:
     <div style={overlay} onClick={onClose}>
       <div style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Origens do lead</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Origens do lead</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <p style={{ fontSize: 12, color: TEXTM, margin: '0 0 12px' }}>De onde os leads chegam. Desative uma origem para escondê-la sem apagar histórico. Origem em uso não pode ser excluída.</p>
+        <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 12px' }}>De onde os leads chegam. Desative uma origem para escondê-la sem apagar histórico. Origem em uso não pode ser excluída.</p>
 
         <div style={{ display: 'grid', gap: 6, marginBottom: 14 }}>
           {rows.map((o) => {
             const n = contagem(o.chave)
             return (
-              <div key={o.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: o.ativo ? '#fff' : '#F6F1E8' }}>
+              <div key={o.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto auto auto', gap: 8, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: o.ativo ? SUP : CREMA_MUTE }}>
                 <input value={o.nome} onChange={(ev) => patch(o.id, { nome: ev.target.value })} onBlur={() => void salvar(o)} style={{ ...inp, minHeight: 34 }} />
-                <span style={{ fontSize: 11, color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
+                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, textAlign: 'right', minWidth: 44 }}>{n} lead{n === 1 ? '' : 's'}</span>
                 <button disabled={busy} onClick={() => void salvar({ ...o, ativo: !o.ativo })} title={o.ativo ? 'Desativar' : 'Ativar'} style={{ ...btnSec, minHeight: 34, color: o.ativo ? GREEN : TEXTM }}>{o.ativo ? 'Ativa' : 'Inativa'}</button>
-                <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} leads usam` : 'Excluir'} style={{ ...btnSec, borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}>✕</button>
+                <button disabled={busy} onClick={() => void excluir(o)} title={n > 0 ? `${n} leads usam` : 'Excluir'} aria-label="Excluir" style={{ ...btnSec, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderColor: RED, color: RED, minHeight: 34, opacity: n > 0 ? 0.5 : 1 }}><X size={15} aria-hidden /></button>
               </div>
             )
           })}
-          {rows.length === 0 && <div style={{ fontSize: 12, color: TEXTM, padding: 8 }}>Sem origens — adicione a primeira abaixo.</div>}
+          {rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, padding: 8 }}>Sem origens — adicione a primeira abaixo.</div>}
         </div>
 
-        <div style={{ fontSize: 11, fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar origem</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar origem</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6, alignItems: 'center' }}>
           <input value={novo} onChange={(e) => setNovo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} placeholder="Nome da origem (ex.: Feira, LinkedIn)" style={{ ...inp, minHeight: 34 }} />
           <button disabled={busy} onClick={() => void adicionar()} style={{ ...btnPri, minHeight: 34, padding: '6px 12px' }}>+ Add</button>
@@ -1030,20 +1151,20 @@ function ReuniaoDetalheModal({ lead, info, onClose, onVerAgenda, onReagendar }: 
     <div style={overlay} onClick={onClose}>
       <div style={{ ...modal, maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>📅 Reunião</h2>
+          <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
-        <div style={{ fontSize: 13.5, fontWeight: 700, color: ESPRESSO }}>{lead.empresa || lead.nome}</div>
-        <div style={{ fontSize: 12.5, color: TEXTM, marginTop: 4 }}>🕒 {quando}</div>
-        {info?.local && <div style={{ fontSize: 12.5, color: TEXTM, marginTop: 2 }}>📍 {info.local}</div>}
+        <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>{lead.empresa || lead.nome}</div>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 4 }}><Clock size={13} aria-hidden /> {quando}</div>
+        {info?.local && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}><MapPin size={13} aria-hidden /> {info.local}</div>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
           {info?.link && (
-            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ background: '#166534', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>▶ Entrar na reunião</a>
+            <a href={info.link} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: GREEN, color: 'var(--ps-contraste)', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, textDecoration: 'none' }}><Play size={13} aria-hidden /> Entrar na reunião</a>
           )}
-          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ background: '#2F5AA8', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>📆 Ver na Agenda</button>}
+          {dataAgenda && <button onClick={() => onVerAgenda(dataAgenda)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: DOURADO, color: 'var(--ps-contraste)', border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, cursor: 'pointer' }}><CalendarDays size={14} aria-hidden /> Ver na Agenda</button>}
           <button onClick={onReagendar} style={btnGhost}>Reagendar</button>
         </div>
-        {!info?.link && <div style={{ fontSize: 11, color: TEXTM, marginTop: 10 }}>Sem link de reunião. Use &quot;Reagendar&quot; para adicionar o link do Meet/Zoom.</div>}
+        {!info?.link && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 10 }}>Sem link de reunião. Use &quot;Reagendar&quot; para adicionar o link do Meet/Zoom.</div>}
       </div>
     </div>
   )
@@ -1097,7 +1218,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
     <div style={overlay} onClick={onClose}>
       <div style={modal} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>📅 Agendar reunião</h2>
+          <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}><Calendar size={18} aria-hidden /> Agendar reunião</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <label style={lbl}>Título<input style={inp} value={titulo} onChange={(e) => setTitulo(e.target.value)} /></label>
@@ -1111,7 +1232,7 @@ function ReuniaoModal({ lead, empresa, uid, reuniaoChave, onClose, onSaved, setT
           <input style={{ ...inp, borderColor: linkOk ? BORDA : RED }} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://meet.google.com/..." />
         </label>
         <label style={lbl}>Observação<input style={inp} value={obs} onChange={(e) => setObs(e.target.value)} /></label>
-        {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginTop: 8 }}>{erro}</div>}
+        {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
           <button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : 'Agendar'}</button>
@@ -1149,7 +1270,7 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
     <div style={overlay} onClick={onClose}>
       <div style={modal} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Editar lead</h2>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: 0 }}>Editar lead</h2>
           <button onClick={onClose} style={btnSec}>Fechar</button>
         </div>
         <label style={lbl}>Empresa<input style={inp} value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></label>
@@ -1166,7 +1287,7 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
         </label>
         <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={f.valor_estimado} onChange={(v) => setF({ ...f, valor_estimado: v })} placeholder="R$ 0,00" /></label>
         <label style={lbl}>Observações<input style={inp} value={f.observacoes} onChange={(e) => setF({ ...f, observacoes: e.target.value })} /></label>
-        {erro && <div style={{ background: '#FCEBEB', color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 12, marginTop: 8 }}>{erro}</div>}
+        {erro && <div style={{ background: RED_TINT, color: RED, padding: '7px 10px', borderRadius: 6, fontSize: 'var(--ps-fs-xs, 12px)', marginTop: 8 }}>{erro}</div>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
           <button onClick={onClose} style={btnGhost}>Cancelar</button>
           <button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : 'Salvar'}</button>
@@ -1176,23 +1297,12 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
   )
 }
 
-function Kpi({ l, v, ajuda }: { l: string; v: string; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${BORDA}`, borderRadius: 12, padding: '12px 14px' }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-        {l}{ajuda && <AjudaCampo chave={ajuda} />}
-      </div>
-      <div style={{ fontSize: 22, fontWeight: 700, color: ESPRESSO, marginTop: 2 }}>{v}</div>
-    </div>
-  )
-}
-
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, minHeight: 40, background: '#fff', color: ESPRESSO, boxSizing: 'border-box' }
-const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXTM, marginTop: 8 }
-const btnPri: CSSProperties = { border: 'none', background: DOURADO, color: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { border: `1px solid ${BORDA}`, background: '#fff', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: '#fff', borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer', minHeight: 36 }
-const chip = (cor: string): CSSProperties => ({ border: `1px solid ${cor}`, color: cor, background: '#fff', borderRadius: 7, padding: '4px 7px', fontSize: 11, cursor: 'pointer', fontWeight: 600 })
-const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
-const modal: CSSProperties = { background: '#fff', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
-const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: '#fff', padding: '10px 18px', borderRadius: 999, fontSize: 13, zIndex: 60 }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', minHeight: 40, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
+const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 8 }
+const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
+const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
+const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
+const overlay: CSSProperties = { position: 'fixed', inset: 0, background: OVERLAY, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
+const modal: CSSProperties = { background: 'var(--ps-superficie)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
+const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }

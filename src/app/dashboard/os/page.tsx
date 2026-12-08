@@ -12,11 +12,13 @@ import { supabase } from '@/lib/supabase'
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import OrdemServicoCard from '@/components/comum/OrdemServicoCard'
+import { useOficinaModelo } from '@/lib/oficina/modelo'   // #ajuste1 · gating do modal por modelo de atendimento
 import ConfirmarExclusaoOS from '@/components/comum/ConfirmarExclusaoOS'
 import { useOficinaRamo } from '@/lib/oficina/ramo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import OSNotaEtiquetas from '@/components/comum/OSNotaEtiquetas'
 import { mapaSituacaoNF, passaFiltroNF, etiquetasNF, type SituacaoNFItem, type FiltroNFLista } from '@/lib/oficina/osNotaLista'
+import { passaFiltroFin, etiquetasFin, type FiltroFinLista } from '@/lib/oficina/osFinLista'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,6 +102,7 @@ export default function OSMecanicoPage() {
   const [filtroStatus, setFiltroStatus] = useState<string>('todas')
   // Chamados #3242 / #2167: situação da NF de cada OS (etiquetas + filtro "NF pendente") e data de corte da empresa.
   const [filtroNota, setFiltroNota] = useState<FiltroNFLista>('todas')
+  const [filtroFin, setFiltroFin] = useState<FiltroFinLista>('todas')
   const [situacaoNF, setSituacaoNF] = useState<Map<string, SituacaoNFItem>>(new Map())
   const [corteNF, setCorteNF] = useState<string | null>(null)
   const [busca, setBusca] = useState('')
@@ -119,6 +122,8 @@ export default function OSMecanicoPage() {
 
   const [verExcluidas, setVerExcluidas] = useState(false)
   const [restaurandoId, setRestaurandoId] = useState<string | null>(null)
+  // #ajuste1 · no centralizado o modal da OS não fecha por clique fora/ESC; só por Fechar (com confirmação) ou Salvar.
+  const { modelo: modeloOficina } = useOficinaModelo(companyIdAtiva)
 
   const carregar = useCallback(async () => {
     if (!companyIdAtiva) { setOss([]); setLoading(false); return }
@@ -145,6 +150,11 @@ export default function OSMecanicoPage() {
     setSituacaoNF(mapaSituacaoNF(rnf?.ok ? rnf.itens : []))
     setCorteNF(rnf?.ok ? (rnf.data_corte ?? null) : null)
   }, [companyIdAtiva, verExcluidas])
+
+  const fecharOS = useCallback(() => {
+    if (modeloOficina === 'centralizado' && !window.confirm('Descartar o que foi digitado? Alterações não salvas serão perdidas.')) return
+    setOsAberta(null); void carregar()
+  }, [modeloOficina, carregar])
 
   // #2167 · data de corte do controle de NF (OS concluída antes dela = "anterior ao controle", sem alerta)
   const definirCorteNF = useCallback(async (data: string | null) => {
@@ -179,6 +189,7 @@ export default function OSMecanicoPage() {
     let r = oss
     if (filtroStatus !== 'todas') r = r.filter((o) => o.status === filtroStatus)
     if (filtroNota !== 'todas') r = r.filter((o) => passaFiltroNF(filtroNota, o.status, situacaoNF.get(o.id), corteNF))
+    if (filtroFin !== 'todas') r = r.filter((o) => passaFiltroFin(filtroFin, o.status, situacaoNF.get(o.id), corteNF))
     if (busca.trim()) {
       const b = busca.toLowerCase()
       const bPlaca = b.replace(/[^a-z0-9]/g, '')
@@ -191,7 +202,7 @@ export default function OSMecanicoPage() {
       )
     }
     return r
-  }, [oss, filtroStatus, filtroNota, situacaoNF, corteNF, busca])
+  }, [oss, filtroStatus, filtroNota, filtroFin, situacaoNF, corteNF, busca])
 
   const contagens = useMemo(() => {
     const c: Record<string, number> = {}
@@ -337,6 +348,29 @@ export default function OSMecanicoPage() {
             <AjudaCampo chave="os.nf_corte" rota="/dashboard/os" />
           </label>
         </div>
+        {/* #financeiro-por-fora · filtro de Financeiro, no mesmo padrão do de Nota fiscal (combinável) */}
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="os-filtro-financeiro">
+          <span style={{ fontSize: 11, color: C.espressoM, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>
+            Financeiro<AjudaCampo chave="os.filtro.financeiro" rota="/dashboard/os" />
+          </span>
+          {([['todas', 'Todas'], ['pendente', 'Financeiro pendente'], ['gerado', 'Financeiro gerado'], ['fora', 'Por fora']] as const).map(([k, rot]) => {
+            let base = filtroStatus === 'todas' ? oss : oss.filter((o) => o.status === filtroStatus)
+            if (filtroNota !== 'todas') base = base.filter((o) => passaFiltroNF(filtroNota, o.status, situacaoNF.get(o.id), corteNF))
+            const n = base.filter((o) => passaFiltroFin(k, o.status, situacaoNF.get(o.id), corteNF)).length
+            const ativo = filtroFin === k
+            return (
+              <button key={k} onClick={() => setFiltroFin(k)} data-testid={`os-filtro-fin-${k}`}
+                style={{
+                  minHeight: 36, padding: '6px 12px', borderRadius: 999,
+                  border: `1px solid ${ativo ? (k === 'pendente' ? C.amber : k === 'fora' ? '#1D4ED8' : C.greenD) : C.border}`,
+                  background: ativo ? (k === 'pendente' ? C.amberBg : k === 'fora' ? '#EFF6FF' : C.greenBg) : C.white,
+                  color: ativo ? (k === 'pendente' ? C.amber : k === 'fora' ? '#1D4ED8' : C.greenD) : C.espressoM,
+                  fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
+                }}
+              >{rot} ({n})</button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Lista */}
@@ -411,6 +445,13 @@ export default function OSMecanicoPage() {
                 </div>
               )}
 
+              {/* #financeiro-por-fora · situação do financeiro (verde = gerado; azul = por fora; amarelo = pendente) */}
+              {!verExcluidas && etiquetasFin(o.status, situacaoNF.get(o.id), corteNF).length > 0 && (
+                <div style={{ padding: '0 12px 12px 16px', marginTop: -6 }}>
+                  <OSNotaEtiquetas etiquetas={etiquetasFin(o.status, situacaoNF.get(o.id), corteNF)} companyId={o.company_id} ajudaChave="os.lista.financeiro" testid="os-fin-etiquetas" />
+                </div>
+              )}
+
               {/* AÇÕES · canto direito, discretas (nada escondido em menu 3-pontos) */}
               <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', gap: 6 }}>
                 {verExcluidas ? (
@@ -472,15 +513,16 @@ export default function OSMecanicoPage() {
 
       {/* Modal: Ficha de OS (reusa OrdemServicoCard) */}
       {osAberta && (
-        <div onClick={() => { setOsAberta(null); void carregar() }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 200, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 12, overflowY: 'auto' }}>
+        <div onClick={() => { if (modeloOficina !== 'centralizado') { setOsAberta(null); void carregar() } }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 200, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 12, overflowY: 'auto' }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: C.white, borderRadius: 12, width: '100%', maxWidth: 720, padding: 16, marginTop: 12, marginBottom: 12, border: `1px solid ${C.border}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: C.espresso }}>Ficha de OS</div>
-              <button onClick={() => { setOsAberta(null); void carregar() }} style={{ background: 'transparent', border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 10px', cursor: 'pointer', color: C.espressoM, minHeight: 36 }}>Fechar ✕</button>
+              <button onClick={fecharOS} data-testid="os-modal-fechar" style={{ background: 'transparent', border: `1px solid ${C.border}`, borderRadius: 8, padding: '6px 10px', cursor: 'pointer', color: C.espressoM, minHeight: 36 }}>Fechar ✕</button>
             </div>
             <OrdemServicoCard
               osId={osAberta}
               podeExcluir
+              onSalvoFecha={() => { setOsAberta(null); void carregar() }}
               onExcluida={(acao, numero) => {
                 setOsAberta(null)
                 setOkMsg(`OS ${numero ?? ''} ${acao === 'cancelada' ? 'CANCELADA' : 'EXCLUÍDA'}`.trim())
@@ -534,10 +576,21 @@ function ModalNovaOS({
   const [avisoPlaca, setAvisoPlaca] = useState<{ id: string; numero: string; status?: string } | null>(null)
   // RD-41 · ramo dirige labels/campos (automotiva pede placa/veículo; retífica etc. não).
   const { config: ramo } = useOficinaRamo(companyIdAtiva)
+  // SPEC3 (163) · OS simplificada: esconde "Defeito relatado" no Nova OS. Por empresa, RLS.
+  const [osSimplificada, setOsSimplificada] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    void supabase.from('erp_oficina_parametros').select('os_campos_simplificados').eq('company_id', companyIdAtiva).maybeSingle()
+      .then(({ data }) => { if (vivo) setOsSimplificada(!!(data as { os_campos_simplificados?: boolean | null } | null)?.os_campos_simplificados) })
+    return () => { vivo = false }
+  }, [companyIdAtiva])
   // cliente
   const [busca, setBusca] = useState('')
   const [resultados, setResultados] = useState<Cliente[]>([])
   const [cliente, setCliente] = useState<Cliente | null>(null)
+  // #jordana · veículos do cliente (escolher da lista ou informar nova placa) + aviso de placa em outro cliente
+  const [veicCliente, setVeicCliente] = useState<Array<{ id: string; placa: string; marca: string | null; modelo: string | null; ano: number | null; km: number | null }>>([])
+  const [avisoDono, setAvisoDono] = useState<string | null>(null)
   // cadastro inline (#2260): mesmo fluxo da recepção — fn_cliente_criar_inline
   const [cadAberto, setCadAberto] = useState(false)
   const [cadNome, setCadNome] = useState('')
@@ -609,9 +662,34 @@ function ModalNovaOS({
     return () => window.clearTimeout(t)
   }, [busca, companyIdAtiva, cliente])
 
+  // #jordana · carrega os veículos do cliente escolhido (para a lista no campo de placa)
+  useEffect(() => {
+    if (!companyIdAtiva || !cliente?.id) { setVeicCliente([]); return }
+    let vivo = true
+    void supabase.rpc('fn_oficina_veiculos_cliente_listar', { p_company_id: companyIdAtiva, p_cliente_id: cliente.id }).then(({ data }) => {
+      if (!vivo) return
+      const r = data as { ok?: boolean; veiculos?: Array<{ id: string; placa: string; marca: string | null; modelo: string | null; ano: number | null; km_atual: number | null; ativo: boolean }> } | null
+      setVeicCliente(r?.ok ? (r.veiculos ?? []).filter((v) => v.ativo).map((v) => ({ id: v.id, placa: v.placa, marca: v.marca, modelo: v.modelo, ano: v.ano, km: v.km_atual })) : [])
+    })
+    return () => { vivo = false }
+  }, [companyIdAtiva, cliente])
+
+  // #jordana · avisa quando a placa digitada já é de OUTRO cliente (não move sozinha — o usuário decide)
+  useEffect(() => {
+    setAvisoDono(null)
+    if (!companyIdAtiva || !cliente?.id || placa.trim().length < 7) return
+    let vivo = true
+    const t = window.setTimeout(async () => {
+      const { data } = await supabase.rpc('fn_oficina_placa_status', { p_company_id: companyIdAtiva, p_placa: placa, p_cliente_id: cliente.id })
+      const r = data as { status?: string; dono_nome?: string } | null
+      if (vivo && r?.status === 'outro_cliente') setAvisoDono(r.dono_nome ?? 'outro cliente')
+    }, 400)
+    return () => { vivo = false; window.clearTimeout(t) }
+  }, [placa, companyIdAtiva, cliente])
+
   async function salvar(forcar = false) {
     setErroLocal(null)
-    if (!descricao.trim()) { setErroLocal('Descrição do serviço é obrigatória.'); return }
+    // #jordana · descrição do serviço é OPCIONAL (o banco usa os nomes dos serviços dos itens quando vazia)
     if (!companyIdAtiva) { setErroLocal('Selecione uma empresa antes de criar a OS.'); return }
     // Aviso (não bloqueio): já existe OS não-finalizada pra esta placa? Genérico: sem placa, pula.
     const placaTrim = placa.trim()
@@ -670,11 +748,11 @@ function ModalNovaOS({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
-            <label style={lbl}>Descrição do serviço *</label>
+            <label style={lbl}>Descrição do serviço (opcional)<AjudaCampo chave="oficina.os.descricao_servico" rota="/dashboard/os" /></label>
             <textarea
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              placeholder="Ex.: Troca de pastilhas dianteiras"
+              placeholder="Opcional · ex.: Troca de pastilhas dianteiras"
               style={{ ...inp, minHeight: 70, resize: 'vertical' }}
               data-testid="os-nova-descricao"
             />
@@ -748,6 +826,28 @@ function ModalNovaOS({
 
           {ramo.automotivo ? (
             <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 8 }}>
+              {/* #jordana · veículos do cliente: escolher da lista ou informar nova placa */}
+              {cliente && veicCliente.length > 0 && (
+                <label style={{ gridColumn: '1 / -1', display: 'block' }}>
+                  <span style={lbl}>Veículo do cliente<AjudaCampo chave="oficina.os.veiculo" rota="/dashboard/os" /></span>
+                  <select
+                    data-testid="os-nova-veiculo-lista"
+                    onChange={(e) => {
+                      const v = veicCliente.find((x) => x.id === e.target.value)
+                      if (!v) { return }
+                      setPlaca(v.placa)
+                      setVeiculo([v.marca, v.modelo, v.ano].filter(Boolean).join(' '))
+                    }}
+                    defaultValue=""
+                    style={{ ...inp, cursor: 'pointer' }}
+                  >
+                    <option value="">Informar nova placa</option>
+                    {veicCliente.map((v) => (
+                      <option key={v.id} value={v.id}>{v.placa} · {[v.marca, v.modelo, v.ano].filter(Boolean).join(' ') || 'veículo'}{v.km != null ? ` · ${v.km} km` : ''}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div>
                 <label style={lbl}>Placa</label>
                 <input
@@ -758,6 +858,11 @@ function ModalNovaOS({
                   style={{ ...inp, fontFamily: 'ui-monospace, Menlo, monospace', fontWeight: 700, letterSpacing: 1 }}
                   data-testid="os-nova-placa"
                 />
+                {avisoDono && (
+                  <div data-testid="os-nova-placa-aviso" style={{ gridColumn: '1 / -1', fontSize: 11, color: '#92400E', marginTop: 4 }}>
+                    ⚠ Esta placa já é do cliente <strong>{avisoDono}</strong>. Não será movida sozinha — confira o cliente antes de salvar.
+                  </div>
+                )}
               </div>
               <div>
                 <label style={lbl}>Modelo / veículo (opcional)</label>
@@ -784,6 +889,8 @@ function ModalNovaOS({
             </div>
           )}
 
+          {/* SPEC3 · OS simplificada (163): esconde "Defeito relatado" também no Nova OS. */}
+          {!osSimplificada && (
           <div>
             <label style={lbl}>Defeito relatado (opcional)</label>
             <textarea
@@ -793,6 +900,7 @@ function ModalNovaOS({
               style={{ ...inp, minHeight: 60, resize: 'vertical' }}
             />
           </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
@@ -825,7 +933,7 @@ function ModalNovaOS({
 
           <button
             onClick={() => void salvar()}
-            disabled={salvando || !descricao.trim()}
+            disabled={salvando}
             style={{
               minHeight: 48, padding: '12px 18px', borderRadius: 10,
               background: salvando || !descricao.trim() ? C.cream : C.gold,

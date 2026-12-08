@@ -27,6 +27,8 @@ export function MedicaoContrato({ tabelaId, servicos, regimes, podeGravar }: { t
   const [fim, setFim] = useState('')
   const [msg, setMsg] = useState('')
   const [versao, setVersao] = useState(0)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarMedicao, setConfirmarMedicao] = useState<string | null>(null)
   const [salvas, setSalvas] = useState<{ id: string; descricao: string; periodo_inicio: string | null; periodo_fim: string | null; total: number }[]>([])
   const carregarSalvas = useCallback(async () => {
     const { data } = await supabase.from('erp_medicao_cliente').select('id,descricao,periodo_inicio,periodo_fim,total').eq('tabela_id', tabelaId).is('deleted_at', null).order('criado_em', { ascending: false }).limit(20)
@@ -60,10 +62,12 @@ export function MedicaoContrato({ tabelaId, servicos, regimes, podeGravar }: { t
     const dif = Math.round((novo - m.total) * 100) / 100
     setAberta({ ...aberta, confere: dif === 0 ? `Bate com o contrato: ${fmtR(novo)}.` : `O contrato hoje dá ${fmtR(novo)} (diferença de ${fmtR(dif)} em relação à medição salva).` })
   }
-  const excluir = async (id: string) => {
-    if (!window.confirm('Excluir esta medição salva?')) return
+  const excluir = async () => {
+    const id = confirmarMedicao
+    if (!id) return
     const { error } = await supabase.rpc('fn_medicao_cliente_excluir', { p_id: id })
     if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
+    setConfirmarMedicao(null)
     carregarSalvas(); setVersao(v => v + 1)
   }
 
@@ -176,7 +180,7 @@ export function MedicaoContrato({ tabelaId, servicos, regimes, podeGravar }: { t
               <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><b>{fmtR(m.total)}</b>
                 <button type="button" data-testid="med-ver" onClick={() => ver(m)} style={{ background: 'none', border: 'none', cursor: 'pointer', minHeight: 44, color: GOLD, fontWeight: 600 }}>{aberta?.id === m.id ? 'Fechar' : 'Ver itens'}</button>
                 <AjudaCampo chave="hub.tabela_preco.medicao_ver" />
-                {podeGravar && <button type="button" onClick={() => excluir(m.id)} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44 }}>Excluir</button>}</span>
+                {podeGravar && <button type="button" onClick={() => setConfirmarMedicao(m.id)} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44 }}>Excluir</button>}</span>
             </div>
             {aberta?.id === m.id && (
               <div data-testid="med-detalhe" style={{ padding: '8px 0', overflowX: 'auto' }}>
@@ -199,6 +203,18 @@ export function MedicaoContrato({ tabelaId, servicos, regimes, podeGravar }: { t
       )}
     </section>
     <SaldoContrato tabelaId={tabelaId} servicos={servicos} podeGravar={podeGravar} recarregar={versao} />
+    {confirmarMedicao && (
+      <div onClick={() => setConfirmarMedicao(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="med-excluir-modal">
+        <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 420, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir esta medição salva?</div>
+          <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>A medição sai da lista de medições salvas deste contrato. O saldo do contrato é recalculado.</div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" onClick={() => setConfirmarMedicao(null)} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="med-excluir-voltar">Voltar</button>
+            <button type="button" onClick={() => void excluir()} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: '#B91C1C', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="med-excluir-confirmar">Excluir medição</button>
+          </div>
+        </div>
+      </div>
+    )}
     </>
   )
 }

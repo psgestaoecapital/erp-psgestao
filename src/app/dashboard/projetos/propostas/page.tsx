@@ -33,7 +33,9 @@ const STATUS: Record<string, { cor: string; label: string }> = {
   convertido: { cor: GOLD, label: 'Virou pedido' },
 }
 
-type Proposta = { id: string; company_id: string; numero: string | null; cliente_nome: string | null; status: string; total: number | null; data_emissao: string | null; data_validade: string | null; obra_id: string | null; eh_obra: boolean | null; versao: number | null; orcamento_origem_id: string | null; pdf_anexo_path: string | null; orcamentista_id: string | null; orcamentista_nome: string | null; updated_at: string | null }
+type Proposta = { id: string; company_id: string; numero: string | null; cliente_id: string | null; cliente_nome: string | null; status: string; total: number | null; data_emissao: string | null; data_validade: string | null; obra_id: string | null; eh_obra: boolean | null; versao: number | null; orcamento_origem_id: string | null; pdf_anexo_path: string | null; orcamentista_id: string | null; orcamentista_nome: string | null; updated_at: string | null }
+// P0 FC Pisos (item 4) — obra do cliente para "Ligar a obra existente" na proposta aprovada sem obra.
+type ObraCliente = { id: string; numero: string | null; nome: string | null; status: string | null; orcamento_id: string | null }
 // Situação visível (#3271): rascunho com orçamentista atribuído entra em "Em elaboração"; sem orçamentista volta a rascunho.
 // O status persistido segue 'rascunho' (sem risco na máquina de estados); a derivação vale na lista, no filtro e nos contadores.
 const vstatus = (l: Pick<Proposta, 'status' | 'orcamentista_id'>) => (l.status === 'rascunho' && !!l.orcamentista_id ? 'em_elaboracao' : l.status)
@@ -69,6 +71,16 @@ export default function PropostasHubPage() {
   const [excluir, setExcluir] = useState<Proposta | null>(null)
   const [motivo, setMotivo] = useState('')
   const [excluindo, setExcluindo] = useState(false)
+  const [criandoObra, setCriandoObra] = useState<string | null>(null)
+  // P0 FC Pisos (item 4) — "Ligar a obra existente": proposta escolhida, obras do cliente, seleção e confirmação.
+  const [ligar, setLigar] = useState<Proposta | null>(null)
+  const [obrasCli, setObrasCli] = useState<ObraCliente[]>([])
+  const [obrasCliErro, setObrasCliErro] = useState('')
+  const [carregObras, setCarregObras] = useState(false)
+  const [obraSel, setObraSel] = useState('')
+  const [ligando, setLigando] = useState(false)
+  // Confirmação do banco (cliente diferente / troca de proposta): guarda a mensagem e o id da obra para reenviar com p_confirmar=true.
+  const [confLigar, setConfLigar] = useState<{ obraId: string; mensagem: string } | null>(null)
   const [totalBanco, setTotalBanco] = useState(0)
   const [mostrar, setMostrar] = useState(POR_PAGINA)
   const [msg, setMsg] = useState('')
@@ -113,7 +125,7 @@ export default function PropostasHubPage() {
     try {
       const { data, error, count } = await comPrazo(
         async () => {
-          let q = supabase.from('erp_orcamentos').select('id,company_id,numero,cliente_nome,status,total,data_emissao,data_validade,obra_id,eh_obra,versao,orcamento_origem_id,pdf_anexo_path,orcamentista_id,orcamentista_nome,updated_at', { count: 'exact' })
+          let q = supabase.from('erp_orcamentos').select('id,company_id,numero,cliente_id,cliente_nome,status,total,data_emissao,data_validade,obra_id,eh_obra,versao,orcamento_origem_id,pdf_anexo_path,orcamentista_id,orcamentista_nome,updated_at', { count: 'exact' })
             .in('company_id', companyIds).is('deleted_at', null)
           // Filtro por número: consulta o banco inteiro (acha além das 100 carregadas), não só a lista client-side.
           if (buscaNum) q = q.ilike('numero', `%${buscaNum}%`)
@@ -188,11 +200,13 @@ export default function PropostasHubPage() {
     return () => { vivo = false }
   }, [linhas])
   // #3270/#3271 — orçamentistas da empresa, para ATRIBUIR na própria linha da lista do Hub (mesma fonte/update de /dashboard/orcamentos, sem sair do Hub)
+  // P0 FC Pisos (item 2): fn_pessoas_do_cliente em vez de fn_usuarios_da_empresa — tira a equipe PS (system_role PS_*)
+  // do seletor de pessoa do cliente, salvo quem tem papel ativo (user_scope) na própria empresa.
   useEffect(() => {
     if (!companyIds?.length) return
     let vivo = true
     Promise.all(companyIds.map(async cid => {
-      const { data } = await supabase.rpc('fn_usuarios_da_empresa', { p_company_id: cid })
+      const { data } = await supabase.rpc('fn_pessoas_do_cliente', { p_company_id: cid })
       return [cid, ((data || []) as { id: string; full_name: string | null; email: string | null; is_active?: boolean }[]).filter(u => u.is_active !== false)] as const
     })).then(r => { if (vivo) setUsuariosPorEmpresa(Object.fromEntries(r)) }).catch(() => {})
     return () => { vivo = false }
@@ -211,8 +225,9 @@ export default function PropostasHubPage() {
     setMsg(uid ? `${nome ?? 'Orçamentista'} agora é o orçamentista de ${l.numero ?? 'proposta'}.` : `Orçamentista removido de ${l.numero ?? 'proposta'}.`); setMsgErro(''); setTimeout(() => setMsg(''), 3000)
   }
 
-  // Só proposta que não virou negócio pode sair (o banco confere de novo)
-  const podeExcluir = (l: Proposta) => ['rascunho', 'enviado', 'visualizado', 'recusado', 'expirado'].includes(l.status) && !l.obra_id
+  // Pode tentar excluir toda proposta sem obra (inclui cancelada e a que virou pedido): o banco decide e, se o pedido
+  // ligado ainda estiver aberto ou com nota/título, devolve a mensagem exata do que fazer (CEO 01/12: tudo pelo sistema).
+  const podeExcluir = (l: Proposta) => !l.obra_id
   async function confirmarExclusao() {
     if (!excluir) return
     if (motivo.trim().length < 3) { setMsgErro('Informe o motivo da exclusão.'); return }
@@ -222,6 +237,49 @@ export default function PropostasHubPage() {
     if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível excluir a proposta.')); return }
     setMsg(`Proposta ${excluir.numero ?? ''} excluída (fica guardada na auditoria).`)
     setExcluir(null); setMotivo(''); void carregar()
+  }
+
+  // P0 FC Pisos (item 4) — proposta "aprovada sem obra": cria a obra a partir do orçamento.
+  // fn_obra_criar_de_orcamento é idempotente (herda cliente, valor_previsto e os itens do escopo) e só roda com o clique.
+  async function criarObra(l: Proposta) {
+    if (criandoObra) return
+    setCriandoObra(l.id); setMsgErro('')
+    const { data, error } = await supabase.rpc('fn_obra_criar_de_orcamento', { p_orcamento_id: l.id })
+    setCriandoObra(null)
+    if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível criar a obra desta proposta.')); return }
+    const obra = data as { numero?: string | null } | null
+    setMsg(`Obra ${obra?.numero ?? ''} criada a partir de ${l.numero ?? 'proposta'}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    void carregar()
+  }
+
+  // P0 FC Pisos (item 4) — abre o seletor de "Ligar a obra existente" e carrega as obras do MESMO cliente da proposta.
+  async function abrirLigar(l: Proposta) {
+    setLigar(l); setObraSel(''); setConfLigar(null); setObrasCli([]); setObrasCliErro(''); setMsgErro('')
+    if (!l.cliente_id) { setObrasCliErro('Esta proposta não tem cliente definido; informe o cliente no orçamento para ligar a uma obra.'); return }
+    setCarregObras(true)
+    const { data, error } = await supabase.from('projetos_obras')
+      .select('id,numero,nome,status,orcamento_id')
+      .eq('company_id', l.company_id).eq('cliente_id', l.cliente_id).is('deleted_at', null)
+      .order('created_at', { ascending: false }).limit(200)
+    setCarregObras(false)
+    if (error) { setObrasCliErro(erroAmigavel(error, 'Não foi possível carregar as obras do cliente.')); return }
+    setObrasCli((data ?? []) as ObraCliente[])
+  }
+
+  // Liga a proposta à obra escolhida. Sem p_confirmar na 1ª chamada: se o banco pedir confirmação
+  // (cliente diferente ou a obra já tem outra proposta), mostra a mensagem e reenvia com p_confirmar=true no clique.
+  async function ligarObra(obraId: string, confirmar: boolean) {
+    if (!ligar || ligando) return
+    setLigando(true); setMsgErro('')
+    const { data, error } = await supabase.rpc('fn_obra_ligar_orcamento', { p_obra_id: obraId, p_orcamento_id: ligar.id, p_confirmar: confirmar })
+    setLigando(false)
+    if (error) { setMsgErro(erroAmigavel(error, 'Não foi possível ligar a proposta a esta obra.')); return }
+    const res = data as { ok?: boolean; requer_confirmacao?: boolean; mensagem?: string | null; ja_ligado?: boolean } | null
+    if (res?.requer_confirmacao) { setConfLigar({ obraId, mensagem: res.mensagem ?? 'Confirmar a ligação?' }); return }
+    const alvo = obrasCli.find(o => o.id === obraId)
+    setLigar(null); setConfLigar(null)
+    setMsg(`Proposta ${ligar.numero ?? ''} ligada à obra ${alvo?.numero ?? ''}.`.trim()); setTimeout(() => setMsg(''), 4000)
+    void carregar()
   }
 
   // Editar o número do orçamento (auto-gerado no nascimento, editável depois) via RPC guardada com rastro.
@@ -298,7 +356,7 @@ export default function PropostasHubPage() {
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Propostas</h1>
           <div style={{ fontSize: 12, color: MUT }}>Propostas (orçamentos) enviadas aos clientes — do rascunho ao pedido.</div>
         </div>
-        <Link href="/dashboard/orcamentos" style={{ background: GOLD, color: '#fff', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>+ Nova proposta</Link>
+        <Link href="/dashboard/projetos/orcamentos" style={{ background: GOLD, color: '#fff', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>+ Nova proposta</Link>
       </div>
 
       {msg && <div role="status" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: '#EAF5EE', color: '#16A34A', border: `0.5px solid ${LINE}` }}>{msg}</div>}
@@ -309,12 +367,47 @@ export default function PropostasHubPage() {
             <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>Sai da lista, mas não é apagada: ficam registrados quem excluiu, quando e o motivo.</div>
             <label style={{ display: 'block', marginTop: 10 }}>
               <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2, marginBottom: 3 }}>Motivo da exclusão<AjudaCampo chave="projetos.propostas.motivo_exclusao" /></span>
-              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
+              <input data-testid="hub-proposta-excluir-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: era um teste · proposta em duplicidade" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8 }} />
             </label>
             {msgErro && <div role="alert" style={{ color: '#B91C1C', fontSize: 12.5, marginTop: 8 }}>{msgErro}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
               <button onClick={() => setExcluir(null)} style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', fontSize: 12.5, cursor: 'pointer' }}>Cancelar</button>
               <button data-testid="hub-proposta-excluir-confirmar" onClick={() => void confirmarExclusao()} disabled={excluindo} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#B91C1C', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', opacity: excluindo ? 0.6 : 1 }}>{excluindo ? 'Excluindo…' : 'Excluir proposta'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {ligar && (
+        <div onClick={() => { if (!ligando) setLigar(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '8vh 12px' }}>
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Ligar proposta a obra existente" style={{ background: BG, borderRadius: 14, width: '100%', maxWidth: 480, padding: 18 }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>Ligar {ligar.numero ?? 'proposta'} a uma obra</div>
+            <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.5, color: MUT }}>A obra passa a herdar o valor e o escopo desta proposta{ligar.cliente_nome ? ` do cliente ${ligar.cliente_nome}` : ''}. Só obras deste cliente aparecem.</div>
+            {carregObras ? (
+              <div style={{ fontSize: 13, marginTop: 12, color: MUT }}>Carregando obras do cliente…</div>
+            ) : obrasCliErro ? (
+              <div role="alert" style={{ color: '#B91C1C', fontSize: 12.5, marginTop: 12 }}>{obrasCliErro}</div>
+            ) : obrasCli.length === 0 ? (
+              <div style={{ fontSize: 13, marginTop: 12, color: MUT }}>Este cliente ainda não tem obras. Use <strong>Criar obra</strong> para abrir uma a partir desta proposta.</div>
+            ) : (
+              <label style={{ display: 'block', marginTop: 12 }}>
+                <span style={{ fontSize: 11, color: MUT, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2, marginBottom: 3 }}>Obra do cliente<AjudaCampo chave="projetos.propostas.ligar_obra" /></span>
+                <select data-testid="hub-proposta-ligar-obra-sel" value={obraSel} onChange={(e) => { setObraSel(e.target.value); setConfLigar(null) }} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 8, background: '#fff', color: ESP }}>
+                  <option value="">Escolha uma obra…</option>
+                  {obrasCli.map(o => (
+                    <option key={o.id} value={o.id}>{o.numero ?? '(sem número)'}{o.nome ? ` · ${o.nome}` : ''}{o.orcamento_id ? ' — já tem proposta' : ''}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {confLigar && <div data-testid="hub-proposta-ligar-obra-confirmacao" role="alert" style={{ marginTop: 12, padding: 10, border: `1px solid ${GOLD}`, borderRadius: 8, fontSize: 12.5, lineHeight: 1.5, color: ESP, background: '#FFFBF2' }}>{confLigar.mensagem}</div>}
+            {msgErro && <div role="alert" style={{ color: '#B91C1C', fontSize: 12.5, marginTop: 8 }}>{msgErro}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <button onClick={() => { if (!ligando) setLigar(null) }} style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', fontSize: 12.5, cursor: 'pointer', color: ESP }}>Cancelar</button>
+              {confLigar ? (
+                <button data-testid="hub-proposta-ligar-obra-confirmar" onClick={() => void ligarObra(confLigar.obraId, true)} disabled={ligando} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: ligando ? 'default' : 'pointer', opacity: ligando ? 0.6 : 1 }}>{ligando ? 'Ligando…' : 'Confirmar a ligação'}</button>
+              ) : (
+                <button data-testid="hub-proposta-ligar-obra-ligar" onClick={() => void ligarObra(obraSel, false)} disabled={ligando || !obraSel} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: ESP, color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: (ligando || !obraSel) ? 'default' : 'pointer', opacity: (ligando || !obraSel) ? 0.6 : 1 }}>{ligando ? 'Ligando…' : 'Ligar a esta obra'}</button>
+              )}
             </div>
           </div>
         </div>
@@ -328,7 +421,7 @@ export default function PropostasHubPage() {
       ) : linhas.length === 0 ? (
         <div style={{ marginTop: 16, padding: 20, border: `1px dashed ${LINE}`, borderRadius: 12, fontSize: 13 }}>
           Nenhuma proposta ainda. Escolha serviços do catálogo, o preço sai do custo real e a proposta vai ao cliente por link.{' '}
-          <Link href="/dashboard/orcamentos" style={{ color: GOLD, fontWeight: 600 }}>Criar a primeira proposta</Link>
+          <Link href="/dashboard/projetos/orcamentos" style={{ color: GOLD, fontWeight: 600 }}>Criar a primeira proposta</Link>
         </div>
       ) : (
         <>
@@ -344,7 +437,7 @@ export default function PropostasHubPage() {
             <div style={card}>
               <div style={{ fontSize: 11, color: MUT, display: 'flex', alignItems: 'center', gap: 4 }}>Taxa de aprovação <AjudaCampo chave="projetos.propostas.taxa_aprovacao" /></div>
               <div data-testid="hub-propostas-taxa" style={{ fontSize: 18, fontWeight: 700 }}>{r.taxaAprovacao === null ? '—' : `${r.taxaAprovacao}%`}</div>
-              <div style={{ fontSize: 12, color: MUT }}>{r.taxaAprovacao === null ? 'nenhum cliente respondeu ainda' : 'das propostas já respondidas'}</div>
+              <div style={{ fontSize: 12, color: MUT }}>{r.taxaAprovacao === null ? 'nenhum cliente respondeu ainda' : `${r.ganhas} de ${r.decididas} respondida${r.decididas === 1 ? '' : 's'}`}</div>
             </div>
             <div style={{ ...card, borderColor: r.aVencer ? '#F59E0B' : LINE }}>
               <div style={{ fontSize: 11, color: MUT, display: 'flex', alignItems: 'center', gap: 4 }}>Vencem em 7 dias <AjudaCampo chave="projetos.propostas.a_vencer" /></div>
@@ -558,12 +651,23 @@ export default function PropostasHubPage() {
                             <span style={{ fontWeight: 600 }}>{so.obra.numero}{so.obra.nome ? ` · ${so.obra.nome}` : ''}</span>
                             {so.obra.status && <span style={{ color: MUT }}>{OBRA_STATUS[so.obra.status] ?? so.obra.status}</span>}
                           </Link>
-                        ) : so.tipo === 'sem_obra' ? <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                        ) : so.tipo === 'sem_obra' ? (
+                          <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span data-testid="hub-proposta-sem-obra" style={{ color: '#B45309', fontWeight: 600 }}>aprovada sem obra</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                              <button data-testid="hub-proposta-criar-obra" disabled={criandoObra === l.id} onClick={() => criarObra(l)} style={{ color: ESP, fontWeight: 600, fontSize: 12, background: 'none', border: 0, cursor: criandoObra === l.id ? 'default' : 'pointer', padding: 0, opacity: criandoObra === l.id ? 0.6 : 1 }}>{criandoObra === l.id ? 'Criando…' : 'Criar obra'}</button>
+                              <AjudaCampo chave="projetos.propostas.criar_obra" />
+                              <span style={{ color: MUT, margin: '0 6px' }}>·</span>
+                              <button data-testid="hub-proposta-ligar-obra" onClick={() => void abrirLigar(l)} style={{ color: ESP, fontWeight: 600, fontSize: 12, background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>Ligar a obra existente</button>
+                              <AjudaCampo chave="projetos.propostas.ligar_obra" />
+                            </span>
+                          </span>
+                        )
                           : so.tipo === 'nao_e_obra' ? <span style={{ color: MUT }}>não é obra</span>
                           : <span style={{ color: MUT }}>vira obra ao aprovar</span>}
                       </td>
                       <td style={{ padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0, background: '#fff', boxShadow: `-1px 0 0 ${LINE}` }}>
-                        <Link href={`/dashboard/orcamentos?id=${l.id}`} data-testid="hub-proposta-abrir" style={{ color: GOLD, fontWeight: 600, fontSize: 12 }}>Abrir</Link>
+                        <Link href={`/dashboard/projetos/orcamentos?id=${l.id}`} data-testid="hub-proposta-abrir" style={{ color: GOLD, fontWeight: 600, fontSize: 12 }}>Abrir</Link>
                         <AjudaCampo chave="projetos.propostas.editar" />
                         <Link href="/dashboard/projetos/calculadora" data-testid="hub-proposta-calculadora" style={{ marginLeft: 10, color: ESP, fontWeight: 600, fontSize: 12 }}>Calculadora</Link>
                         <AjudaCampo chave="projetos.propostas.calculadora" />

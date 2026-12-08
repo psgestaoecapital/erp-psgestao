@@ -23,6 +23,9 @@ export interface ProdResultado {
   produtividade_base: "hora" | "dia";
   equipe_pessoas: number | null;
   jornada_horas_dia: number | null;
+  // #catalogo-calculo-salvo: inputs estruturados (para reabrir preenchido) + texto livre, gravados NA LINHA do BOM.
+  calculo_params: Record<string, unknown>;
+  memoria: string;
 }
 
 const fmt = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
@@ -30,6 +33,7 @@ const fmt = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 4 
 export function CalcProdutividadeModal({
   open, onClose, itemNome, unidadeServico,
   produtividadePessoa, produtividadeBase, equipePessoas, jornada = 8,
+  calculoParams, memoriaInicial,
   onConfirm,
 }: {
   open: boolean;
@@ -40,14 +44,20 @@ export function CalcProdutividadeModal({
   produtividadeBase?: "hora" | "dia" | null;
   equipePessoas?: number | null;
   jornada?: number | null;
+  // #catalogo-calculo-salvo: inputs salvos NA LINHA (pré-preenche); se vazio, cai no legado do serviço (props acima).
+  calculoParams?: Record<string, unknown> | null;
+  memoriaInicial?: string;
   onConfirm: (r: ProdResultado) => void;
 }) {
   const un = (unidadeServico && unidadeServico.trim()) || "m²";
-  const [prod, setProd] = useState<string>(produtividadePessoa != null && produtividadePessoa > 0 ? String(produtividadePessoa) : "");
-  const [base, setBase] = useState<"hora" | "dia">(produtividadeBase === "hora" ? "hora" : "dia");
-  const [pessoas, setPessoas] = useState<string>(equipePessoas != null && equipePessoas > 0 ? String(equipePessoas) : "");
-  const [jorn, setJorn] = useState<string>(String(jornada && jornada > 0 ? jornada : 8));
-  const [origem, setOrigem] = useState<"propria" | "terceira">("propria");
+  const cp = (calculoParams ?? {}) as Record<string, any>;
+  const numCp = (v: unknown) => (v != null && Number(v) > 0 ? String(v) : "");
+  const [prod, setProd] = useState<string>(numCp(cp.producao_pessoa) || (produtividadePessoa != null && produtividadePessoa > 0 ? String(produtividadePessoa) : ""));
+  const [base, setBase] = useState<"hora" | "dia">((cp.base ?? produtividadeBase) === "hora" ? "hora" : "dia");
+  const [pessoas, setPessoas] = useState<string>(numCp(cp.pessoas) || (equipePessoas != null && equipePessoas > 0 ? String(equipePessoas) : ""));
+  const [jorn, setJorn] = useState<string>(String(Number(cp.jornada) > 0 ? cp.jornada : (jornada && jornada > 0 ? jornada : 8)));
+  const [origem, setOrigem] = useState<"propria" | "terceira">(cp.equipe === "terceira" ? "terceira" : "propria");
+  const [memoria, setMemoria] = useState<string>(memoriaInicial ?? "");
 
   if (!open) return null;
 
@@ -72,6 +82,17 @@ export function CalcProdutividadeModal({
       produtividade_base: base,
       equipe_pessoas: pessoasN ?? null,
       jornada_horas_dia: jornOk,
+      // #catalogo-calculo-salvo: tudo o que foi digitado, para a próxima vez reabrir igual (inclui a origem e o texto)
+      calculo_params: {
+        modo: "produtividade",
+        producao_pessoa: prodN,
+        base,
+        pessoas: pessoasN,
+        jornada: jornOk,
+        equipe: origem,
+        observacao: obs,
+      },
+      memoria: memoria.trim(),
     });
   }
 
@@ -137,6 +158,15 @@ export function CalcProdutividadeModal({
             <div className="mt-1 flex justify-between"><span className="text-[#3D2314]/60">Detalhe (h por {un})</span>
               <span className="font-mono text-[#3D2314]/70" data-testid="mo-produtividade-resultado">{q === null ? "—" : `${fmt(q)} h`}</span></div>
           </div>
+
+          {/* #catalogo-calculo-salvo: texto livre para explicar de onde saiu o número (RD-95) */}
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="flex items-center text-[#3D2314]/70">Memória do cálculo / observações
+              <AjudaCampo chave="projetos.catalogo.bom.memoria_calculo" rota={ROTA} /></span>
+            <textarea value={memoria} onChange={(e) => setMemoria(e.target.value)} rows={2} data-testid="mo-produtividade-memoria"
+              placeholder="ex.: medido na obra Vossko em nov/26; equipe do Vanderlei rendeu 25 m²/h"
+              className="rounded border border-[#3D2314]/12 bg-white px-2 py-1.5 text-sm text-[#3D2314] focus:border-[#C8941A] focus:outline-none" />
+          </label>
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-[#3D2314]/8 p-4">

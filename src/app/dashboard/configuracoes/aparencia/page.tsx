@@ -1,147 +1,280 @@
 'use client'
-// Configurações › Aparência (CEO 10/10) — cada usuário escolhe a cor de destaque (preset curado) e o modo
-// (claro/escuro/automático). Prévia AO VIVO: aplicar reflete no painel inteiro na hora. Só o visual muda; o semáforo
-// e os documentos da marca NÃO mudam (avisado com "?"). Mobile-first, premium (RD-96, sem emoji de IA).
-import { useEffect, useState } from 'react'
-import { Check, Palette } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+// Configurações › Aparência (CEO 28/11, RD-106) — cada usuário escolhe as cores da tela e salva uma vez (edita depois).
+// FATIA 2: 4 conjuntos prontos (Branco PS padrão, Areia, Grafite claro, Escuro) + COR LIVRE por item (fundo, ícones,
+// destaque) com CHECAGEM DE CONTRASTE (texto sobre o fundo ≥ 4,5:1 — abaixo disso avisa e NÃO deixa salvar), prévia
+// AO VIVO (mini BI com KPI, gráfico e tabela) e os botões Salvar / Voltar ao padrão. Grava em
+// erp_usuario_preferencia.cores (RLS: só do próprio usuário). A paleta de gráficos e o modo escuro completo
+// (superfície/borda/texto) entram na fatia 3. Semáforo (verde/amarelo/vermelho) e documentos da marca NÃO mudam.
+import { useEffect, useMemo, useState } from 'react'
+import { Check, RotateCcw, AlertTriangle } from 'lucide-react'
 import { useUsuario } from '@/lib/AuthProvider'
+import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { aplicarTema } from '@/theme/aplicar-tema'
-import { MODOS, MODO_DEFAULT, type ModoTema, TEMA_DEFAULT, TEMA_PRESETS, presetPorId } from '@/theme/theme-presets'
+// Fonte única (sem duplicar): conjuntos, paletas, aplicação ao vivo e gravação por usuário vivem em
+// src/theme/preferencias.ts — reaproveitados aqui e no acesso rápido do topo (UP-B).
+import {
+  type CoresTela, type Paleta,
+  CONJUNTOS, PALETAS, GRAFICOS_PS, BRANCO, TEXTO_PADRAO,
+  mesmaPaleta, mesmoConjunto, aplicarCoresLocais,
+  carregarPreferenciaCores, salvarPreferenciaCores, resetarPreferenciaCores,
+} from '@/theme/preferencias'
+
+// --- Contraste WCAG (texto sobre fundo) ---
+function canalLinear(c: number): number {
+  const s = c / 255
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+}
+function luminancia(hex: string): number | null {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim())
+  if (!m) return null
+  const n = parseInt(m[1], 16)
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255
+  return 0.2126 * canalLinear(r) + 0.7152 * canalLinear(g) + 0.0722 * canalLinear(b)
+}
+function razaoContraste(a: string, b: string): number | null {
+  const la = luminancia(a), lb = luminancia(b)
+  if (la == null || lb == null) return null
+  const [hi, lo] = la >= lb ? [la, lb] : [lb, la]
+  return (hi + 0.05) / (lo + 0.05)
+}
 
 export default function AparenciaPage() {
   const { userId } = useUsuario()
-  const [tema, setTema] = useState(TEMA_DEFAULT)
-  const [modo, setModo] = useState<ModoTema>(MODO_DEFAULT)
+  const [selId, setSelId] = useState<string>('branco')
+  const [livre, setLivre] = useState<{ fundo: string; icone: string; destaque: string }>({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' })
+  const [graficos, setGraficos] = useState<string[]>([...GRAFICOS_PS])
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [sujo, setSujo] = useState(false)
   const [salvo, setSalvo] = useState(false)
 
+  // cores efetivas: conjunto pronto, ou cor livre (fundo/ícones/destaque sobre superfície branca); sempre com os gráficos
+  const cores: CoresTela = useMemo(() => {
+    const base = selId === 'custom'
+      ? { fundo: livre.fundo, superficie: '#FFFFFF', icone: livre.icone, destaque: livre.destaque }
+      : (CONJUNTOS.find((c) => c.id === selId) ?? CONJUNTOS[0]).cores
+    return { ...base, graficos }
+  }, [selId, livre, graficos])
+
+  const textoEf = cores.texto ?? TEXTO_PADRAO
+  const razao = razaoContraste(textoEf, cores.fundo)
+  const contrasteOk = razao != null && razao >= 4.5
+
   useEffect(() => {
     let vivo = true
     ;(async () => {
       try {
-        const { data } = await supabase.from('erp_usuario_preferencia').select('tema, modo').maybeSingle()
-        if (vivo && data) { setTema(data.tema ?? TEMA_DEFAULT); setModo((data.modo as ModoTema) ?? MODO_DEFAULT) }
-      } catch { /* sem preferência → default */ } finally { if (vivo) setCarregando(false) }
+        const c = await carregarPreferenciaCores()
+        if (vivo && c) {
+          const achado = CONJUNTOS.find((p) => mesmoConjunto(c, p.cores))
+          if (achado) setSelId(achado.id)
+          else { setSelId('custom'); setLivre({ fundo: c.fundo ?? '#FFFFFF', icone: c.icone ?? '#C8941A', destaque: c.destaque ?? '#C8941A' }) }
+          if (Array.isArray(c.graficos) && c.graficos.length >= 8) setGraficos(c.graficos.slice(0, 8))
+        }
+      } catch { /* sem preferência → Branco PS */ } finally { if (vivo) setCarregando(false) }
     })()
     return () => { vivo = false }
   }, [])
 
-  const escolherTema = (id: string) => { setTema(id); setSujo(true); setSalvo(false); aplicarTema(id, modo) }
-  const escolherModo = (m: ModoTema) => { setModo(m); setSujo(true); setSalvo(false); aplicarTema(tema, m) }
+  // prévia ao vivo sempre que a escolha muda
+  useEffect(() => { if (!carregando) aplicarCoresLocais(cores) }, [cores, carregando])
+
+  const escolherConjunto = (id: string) => { setSelId(id); setSujo(true); setSalvo(false) }
+  const mudarLivre = (campo: 'fundo' | 'icone' | 'destaque', valor: string) => {
+    setLivre((p) => ({ ...p, [campo]: valor })); setSelId('custom'); setSujo(true); setSalvo(false)
+  }
+  const escolherPaleta = (p: Paleta) => { setGraficos([...p.cores]); setSujo(true); setSalvo(false) }
+  const mudarSerie = (i: number, valor: string) => {
+    setGraficos((g) => { const n = [...g]; n[i] = valor; return n }); setSujo(true); setSalvo(false)
+  }
+  const paletaAtual = PALETAS.find((p) => mesmaPaleta(graficos, p.cores))?.id ?? 'custom'
 
   async function salvar() {
-    if (!userId || salvando) return
+    if (!userId || salvando || !contrasteOk) return
     setSalvando(true)
     try {
-      const { error } = await supabase.from('erp_usuario_preferencia')
-        .upsert({ user_id: userId, tema, modo, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
-      if (!error) { setSujo(false); setSalvo(true) }
+      if (await salvarPreferenciaCores(userId, cores)) { setSujo(false); setSalvo(true) }
     } finally { setSalvando(false) }
   }
 
-  const rot = 'text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-secondary)] flex items-center gap-1.5'
-  const atual = presetPorId(tema)
+  async function voltarAoPadrao() {
+    if (!userId || salvando) return
+    setSalvando(true)
+    try {
+      if (await resetarPreferenciaCores(userId)) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...GRAFICOS_PS]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
+    } finally { setSalvando(false) }
+  }
+
+  const rot: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--ps-texto-suave)', display: 'flex', alignItems: 'center', gap: 4 }
+  const cartao: React.CSSProperties = { background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-4)' }
+  const inputCor: React.CSSProperties = { width: 48, height: 'var(--ps-campo-altura)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', background: 'transparent', cursor: 'pointer', padding: 2 }
+  const salvarBloqueado = !sujo || salvando || carregando || !userId || !contrasteOk
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-6">
-      <header className="mb-6">
-        <div className="flex items-center gap-2 text-[var(--gold)]">
-          <Palette size={18} />
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">Aparência</h1>
-        </div>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Deixe o painel com a sua cara. É só para você — não muda nada para os outros nem para a empresa.
-        </p>
-      </header>
-
-      {/* Cor de destaque */}
-      <section className="mb-7">
-        <div className={rot}>Cor de destaque<AjudaCampo chave="configuracoes.aparencia.tema" /></div>
-        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {TEMA_PRESETS.map((p) => {
-            const sel = p.id === tema
+    <PaginaPremium
+      titulo="Aparência"
+      subtitulo="Deixe o painel com a sua cara. É só para você — não muda nada para os outros nem para a empresa."
+      ajudaChave="configuracoes.aparencia.tema"
+      estreito
+    >
+      {/* Conjuntos prontos */}
+      <section style={{ marginBottom: 'var(--ps-space-5)' }}>
+        <div style={rot}>Conjuntos prontos</div>
+        <div style={{ marginTop: 'var(--ps-space-3)', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--ps-space-3)' }}>
+          {CONJUNTOS.map((c) => {
+            const ativo = c.id === selId
             return (
               <button
-                key={p.id}
+                key={c.id}
                 type="button"
-                onClick={() => escolherTema(p.id)}
-                aria-pressed={sel}
-                className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border px-3 py-2.5 text-left transition-colors ${sel ? 'border-[var(--gold)] bg-[var(--gold-subtle)]' : 'border-[var(--border)] hover:border-[var(--border-light)]'}`}
+                onClick={() => escolherConjunto(c.id)}
+                aria-pressed={ativo}
+                style={{
+                  textAlign: 'left', cursor: 'pointer',
+                  border: `1px solid ${ativo ? 'var(--ps-destaque)' : 'var(--ps-borda)'}`,
+                  borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-3)',
+                  background: 'var(--ps-superficie)', display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-2)',
+                  outline: ativo ? '2px solid var(--ps-destaque)' : 'none', outlineOffset: 2,
+                }}
               >
-                <span
-                  className="h-6 w-6 shrink-0 rounded-full ring-1 ring-black/10"
-                  style={{ background: `linear-gradient(135deg, ${p.dia} 0 50%, ${p.noite} 50% 100%)` }}
-                  aria-hidden
-                />
-                <span className="flex-1 text-sm text-[var(--text-primary)]">{p.nome}</span>
-                {sel && <Check size={15} className="text-[var(--gold)]" />}
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: 6, background: c.cores.fundo, border: '1px solid var(--ps-borda)' }} />
+                  <span style={{ width: 22, height: 22, borderRadius: 6, background: c.cores.superficie, border: '1px solid var(--ps-borda)' }} />
+                  <span style={{ width: 22, height: 22, borderRadius: 6, background: c.cores.destaque }} />
+                  <span style={{ width: 22, height: 22, borderRadius: 6, background: c.cores.icone }} />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>{c.nome}</span>
+                  {ativo ? <Check size={15} style={{ color: 'var(--ps-destaque)' }} /> : null}
+                </div>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{c.descricao}</span>
               </button>
             )
           })}
         </div>
       </section>
 
-      {/* Modo */}
-      <section className="mb-7">
-        <div className={rot}>Claro / Escuro / Automático<AjudaCampo chave="configuracoes.aparencia.modo" /></div>
-        <div className="mt-3 inline-flex rounded-[var(--radius-md)] border border-[var(--border)] p-1">
-          {MODOS.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => escolherModo(m.id)}
-              aria-pressed={modo === m.id}
-              className={`rounded-[var(--radius-sm)] px-3.5 py-1.5 text-sm transition-colors ${modo === m.id ? 'bg-[var(--gold)] text-[var(--bg-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
-            >
-              {m.nome}
-            </button>
+      {/* Cor livre por item */}
+      <section style={{ ...cartao, marginBottom: 'var(--ps-space-5)' }}>
+        <div style={rot}>Cor livre</div>
+        <div style={{ marginTop: 'var(--ps-space-3)', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 'var(--ps-space-4)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={rot}>Cores da tela<AjudaCampo chave="configuracoes.aparencia.cores" /></span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input type="color" value={livre.fundo} onChange={(e) => mudarLivre('fundo', e.target.value)} style={inputCor} aria-label="Cor de fundo da tela" />
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.fundo}</span>
+            </span>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={rot}>Cor dos ícones<AjudaCampo chave="configuracoes.aparencia.cores" /></span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input type="color" value={livre.icone} onChange={(e) => mudarLivre('icone', e.target.value)} style={inputCor} aria-label="Cor dos ícones" />
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.icone}</span>
+            </span>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={rot}>Cor de destaque<AjudaCampo chave="configuracoes.aparencia.tema" /></span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input type="color" value={livre.destaque} onChange={(e) => mudarLivre('destaque', e.target.value)} style={inputCor} aria-label="Cor de destaque" />
+              <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)', fontFamily: 'monospace' }}>{livre.destaque}</span>
+            </span>
+          </label>
+        </div>
+        {/* Aviso de contraste */}
+        {!contrasteOk ? (
+          <div role="alert" style={{ marginTop: 'var(--ps-space-3)', display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ps-vermelho)', fontSize: 'var(--ps-fs-sm)' }}>
+            <AlertTriangle size={16} />
+            Contraste baixo entre o texto e o fundo{razao != null ? ` (${razao.toFixed(1)}:1, mínimo 4,5:1)` : ''}. Clareie o fundo para poder salvar.
+          </div>
+        ) : null}
+      </section>
+
+      {/* Cores dos gráficos */}
+      <section style={{ ...cartao, marginBottom: 'var(--ps-space-5)' }}>
+        <div style={rot}>Cores dos gráficos<AjudaCampo chave="configuracoes.aparencia.cores" /></div>
+        <div style={{ marginTop: 'var(--ps-space-3)', display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+          {PALETAS.map((p) => {
+            const ativo = p.id === paletaAtual
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => escolherPaleta(p)}
+                aria-pressed={ativo}
+                style={{ cursor: 'pointer', border: `1px solid ${ativo ? 'var(--ps-destaque)' : 'var(--ps-borda)'}`, borderRadius: 'var(--ps-raio-botao)', padding: '8px 10px', background: 'var(--ps-superficie)', display: 'flex', alignItems: 'center', gap: 8, outline: ativo ? '2px solid var(--ps-destaque)' : 'none', outlineOffset: 2 }}
+              >
+                <span style={{ display: 'flex', gap: 2 }}>{p.cores.slice(0, 5).map((c, i) => <span key={i} style={{ width: 12, height: 12, borderRadius: 3, background: c }} />)}</span>
+                <span style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 600, color: 'var(--ps-texto)' }}>{p.nome}</span>
+                {ativo ? <Check size={14} style={{ color: 'var(--ps-destaque)' }} /> : null}
+              </button>
+            )
+          })}
+        </div>
+        {/* cor livre por série (até 8) — coberto pelo "?" do cabeçalho via data-ajuda */}
+        <div data-ajuda="configuracoes.aparencia.cores" style={{ marginTop: 'var(--ps-space-4)', display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+          {graficos.slice(0, 8).map((cor, i) => (
+            <span key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+              <input type="color" value={cor} onChange={(e) => mudarSerie(i, e.target.value)} style={inputCor} aria-label={`Cor da série ${i + 1} dos gráficos`} />
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>Série {i + 1}</span>
+            </span>
           ))}
         </div>
       </section>
 
-      {/* Prévia ao vivo */}
-      <section className="mb-7 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--bg-card)] p-4">
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">Prévia</div>
-        <div className="flex items-center gap-2">
-          <Palette size={16} className="text-[var(--gold)]" />
-          <span className="font-semibold text-[var(--gold)]">{atual.nome}</span>
-        </div>
-        {/* mini gráfico: séries na cor de destaque */}
-        <div className="mt-3 flex h-16 items-end gap-1.5">
-          {[40, 70, 55, 90, 65].map((h, i) => (
-            <span key={i} className="w-6 rounded-t bg-[var(--gold)]" style={{ height: `${h}%`, opacity: 0.55 + i * 0.09 }} />
-          ))}
-        </div>
-        {/* semáforo FIXO — não muda com o tema */}
-        <div className="mt-4 flex items-center gap-3">
-          <span className={rot}>Status<AjudaCampo chave="configuracoes.aparencia.semaforo" /></span>
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]"><i className="h-2.5 w-2.5 rounded-full bg-[var(--green)]" /> ok</span>
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]"><i className="h-2.5 w-2.5 rounded-full bg-[var(--yellow)]" /> atenção</span>
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]"><i className="h-2.5 w-2.5 rounded-full bg-[var(--red)]" /> problema</span>
-        </div>
-        {/* documento: sempre na marca PS */}
-        <div className="mt-4 flex items-center gap-2">
-          <span className={rot}>Documentos<AjudaCampo chave="configuracoes.aparencia.documentos" /></span>
-          <span className="rounded px-2 py-0.5 text-xs font-medium" style={{ background: '#C6973F', color: '#1A120B' }}>Marca PS (fixo)</span>
+      {/* Prévia ao vivo: mini BI */}
+      <section style={{ ...cartao, marginBottom: 'var(--ps-space-5)' }}>
+        <div style={{ ...rot, marginBottom: 'var(--ps-space-3)' }}>Prévia</div>
+        <div style={{ background: 'var(--ps-fundo)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', padding: 'var(--ps-space-4)', color: 'var(--ps-texto)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--ps-space-2)' }}>
+            {[{ r: 'Receita', v: 'R$ 128k' }, { r: 'Margem', v: '32%' }, { r: 'Clientes', v: '24' }].map((k) => (
+              <div key={k.r} style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: 'var(--ps-space-3)' }}>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{k.r}</div>
+                <div style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, color: 'var(--ps-destaque)' }}>{k.v}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 'var(--ps-space-4)', display: 'flex', alignItems: 'flex-end', gap: 6, height: 72 }}>
+            {[42, 68, 54, 90, 63, 78].map((h, i) => (
+              <span key={i} style={{ flex: 1, height: `${h}%`, borderRadius: '4px 4px 0 0', background: `var(--ps-grafico-${i + 1})` }} />
+            ))}
+          </div>
+          <div style={{ marginTop: 'var(--ps-space-4)' }}>
+            {['Cliente A · R$ 42k', 'Cliente B · R$ 31k', 'Cliente C · R$ 18k'].map((l, i) => (
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: i === 0 ? 'none' : '1px solid var(--ps-borda)', fontSize: 'var(--ps-fs-sm)' }}>
+                <span>{l.split(' · ')[0]}</span><span style={{ color: 'var(--ps-texto-suave)' }}>{l.split(' · ')[1]}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 'var(--ps-space-4)', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)' }}>
+            <span style={rot}>Status fixo</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)' }}><i style={{ width: 10, height: 10, borderRadius: 999, background: 'var(--ps-verde)' }} /> ok</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)' }}><i style={{ width: 10, height: 10, borderRadius: 999, background: 'var(--ps-amarelo)' }} /> atenção</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)' }}><i style={{ width: 10, height: 10, borderRadius: 999, background: 'var(--ps-vermelho)' }} /> problema</span>
+          </div>
         </div>
       </section>
 
-      <div className="flex items-center gap-3">
+      {/* Ações */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
         <button
           type="button"
           onClick={salvar}
-          disabled={!sujo || salvando || carregando || !userId}
-          className="rounded-[var(--radius-md)] bg-[var(--gold)] px-4 py-2 text-sm font-semibold text-[var(--bg-primary)] transition-opacity disabled:opacity-40"
+          disabled={salvarBloqueado}
+          style={{ background: 'var(--ps-destaque)', color: '#fff', border: 'none', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, minHeight: 'var(--ps-campo-altura)', cursor: salvarBloqueado ? 'not-allowed' : 'pointer', opacity: salvarBloqueado ? 0.4 : 1 }}
         >
           {salvando ? 'Salvando…' : 'Salvar'}
         </button>
-        {salvo && <span className="inline-flex items-center gap-1 text-sm text-[var(--green)]"><Check size={15} /> Salvo</span>}
-        {sujo && !salvo && <span className="text-sm text-[var(--text-muted)]">Prévia aplicada — salve para manter.</span>}
+        <button
+          type="button"
+          onClick={voltarAoPadrao}
+          disabled={salvando || carregando || !userId}
+          style={{ background: 'var(--ps-superficie)', color: 'var(--ps-texto)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-botao)', padding: '10px 16px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, minHeight: 'var(--ps-campo-altura)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, opacity: salvando || carregando || !userId ? 0.4 : 1 }}
+        >
+          <RotateCcw size={15} /> Voltar ao padrão
+        </button>
+        {salvo ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-verde)' }}><Check size={15} /> Salvo</span> : null}
+        {sujo && !salvo && contrasteOk ? <span style={{ fontSize: 'var(--ps-fs-sm)', color: 'var(--ps-texto-suave)' }}>Prévia aplicada — salve para manter.</span> : null}
       </div>
-    </div>
+    </PaginaPremium>
   )
 }

@@ -16,8 +16,10 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 
 const ROTA = '/dashboard/produtividade/rendimento'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', RED = '#B42318', REDBG = '#FCEBEB', AMBER = '#92400E', AMBERBG = '#FEF6E7'
+// RD-106: paleta por token do design system PS (fallback só para ambiente sem o token carregado).
+const ESP = 'var(--ps-estrutura, #3D2314)', BG = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 4%, var(--ps-superficie))', GOLD = 'var(--ps-destaque, #C8941A)', LINE = 'var(--ps-borda, #E7DECF)', MUT = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 55%, transparent)'
+const GREEN = 'var(--ps-verde, #166534)', RED = 'var(--ps-vermelho, #B42318)', REDBG = 'color-mix(in srgb, var(--ps-vermelho, #B42318) 10%, var(--ps-superficie))', AMBER = 'var(--ps-amarelo, #92400E)', AMBERBG = 'color-mix(in srgb, var(--ps-amarelo, #92400E) 10%, var(--ps-superficie))'
+const WHITE = 'var(--ps-superficie, #FFFFFF)', CREAM = 'color-mix(in srgb, var(--ps-estrutura, #3D2314) 5%, var(--ps-superficie))', REDLINE = 'color-mix(in srgb, var(--ps-vermelho, #B42318) 25%, var(--ps-superficie))', GREENBG = 'color-mix(in srgb, var(--ps-verde, #166534) 8%, var(--ps-superficie))'
 const Aj = ({ k }: { k: string }) => <AjudaCampo chave={k} rota={ROTA} />
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -38,8 +40,8 @@ type MixResp = { ok?: boolean; erro?: string; cortes?: Corte[]; origens?: Origem
 type SugOrigem = { origem_produto_id: string; origem_codigo: string | null; origem_nome: string | null; corte_codigo: string | null; corte_nome: string | null; dias: number; pct_atual: number | null; resultado: string; pct_sugerido: number | null; r2: number | null }
 type SugCorte = { corte_produto_id: string; corte_codigo: string | null; corte_nome: string | null; n_origens: number; status: string; origens: SugOrigem[] }
 
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP }
+const card: React.CSSProperties = { background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: WHITE, color: ESP }
 const lab: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block', marginBottom: 3 }
 const th: React.CSSProperties = { textAlign: 'right', fontSize: 11.5, color: MUT, fontWeight: 600, padding: '7px 9px', whiteSpace: 'nowrap' }
 const td: React.CSSProperties = { textAlign: 'right', fontSize: 13, color: ESP, padding: '8px 9px', borderTop: `0.5px solid ${LINE}`, whiteSpace: 'nowrap' }
@@ -138,7 +140,7 @@ export default function RendimentoPage() {
             <h1 style={{ fontSize: 22, fontWeight: 800, color: ESP, margin: '2px 0 0' }}>Rendimento por origem e por corte</h1>
             <div style={{ fontSize: 13, color: MUT, marginTop: 2 }}>O esperado de cada corte sai do mix de entrada que de fato aconteceu; o real é um número só.</div>
           </div>
-          <Link href="/dashboard/produtividade/mapa" style={{ fontSize: 12.5, color: ESP, textDecoration: 'none', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', background: '#fff' }}>Adicionar origens/cortes no Mapa →</Link>
+          <Link href="/dashboard/produtividade/mapa" style={{ fontSize: 12.5, color: ESP, textDecoration: 'none', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', background: WHITE }}>Adicionar origens/cortes no Mapa →</Link>
         </div>
 
         {/* Filtros */}
@@ -162,7 +164,7 @@ export default function RendimentoPage() {
             <input type="date" value={fim} min={ini} onChange={(e) => setFim(e.target.value)} style={inp} data-testid="rend-ate" />
           </label>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <button type="button" onClick={() => setSugAberto(true)} data-testid="rend-sugerir" style={{ background: GOLD, color: '#fff', fontWeight: 700, fontSize: 12.5, padding: '8px 13px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>Sugerir pelo histórico</button>
+            <button type="button" onClick={() => setSugAberto(true)} data-testid="rend-sugerir" style={{ background: GOLD, color: WHITE, fontWeight: 700, fontSize: 12.5, padding: '8px 13px', borderRadius: 8, border: 'none', cursor: 'pointer' }}>Sugerir pelo histórico</button>
             <Aj k="prod.rendimento.sugerir" />
           </span>
           {totalRs != null && (
@@ -173,14 +175,21 @@ export default function RendimentoPage() {
           )}
         </div>
 
-        {erro && <div style={{ ...card, marginTop: 14, background: REDBG, borderColor: '#F3C7C2', color: RED }}>{erro}</div>}
+        {erro && <div style={{ ...card, marginTop: 14, background: REDBG, borderColor: REDLINE, color: RED }}>{erro}</div>}
         {carregando && <div style={{ color: MUT, marginTop: 16, fontSize: 13 }}>Carregando rendimento…</div>}
+
+        {!carregando && empresa && plantId && (
+          <MontarArvore companyId={empresa} plantId={plantId} ini={ini} fim={fim} fluxoId={fluxoId} cortes={cortes} onReload={carregar} />
+        )}
+        {!carregando && empresa && plantId && (
+          <ConciliacaoExtra companyId={empresa} plantId={plantId} ini={ini} fim={fim} />
+        )}
 
         {!carregando && data && cortes.length === 0 && origens.length === 0 && (
           <div style={{ ...card, marginTop: 14, textAlign: 'center', padding: '34px 16px' }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: ESP }}>Nenhuma origem e corte cadastrados nesta planta</div>
             <div style={{ fontSize: 13, color: MUT, margin: '8px auto 16px', maxWidth: 480 }}>Monte as ligações origem→corte na raia do Mapa do fluxo, ou use “Sugerir pelo histórico” para partir do que o sistema vinculado já registrou.</div>
-            <Link href="/dashboard/produtividade/mapa" style={{ display: 'inline-block', background: GOLD, color: '#fff', fontWeight: 700, fontSize: 13, padding: '9px 16px', borderRadius: 8, textDecoration: 'none' }}>Abrir o Mapa do fluxo</Link>
+            <Link href="/dashboard/produtividade/mapa" style={{ display: 'inline-block', background: GOLD, color: WHITE, fontWeight: 700, fontSize: 13, padding: '9px 16px', borderRadius: 8, textDecoration: 'none' }}>Abrir o Mapa do fluxo</Link>
           </div>
         )}
 
@@ -195,8 +204,8 @@ export default function RendimentoPage() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ borderCollapse: 'collapse', minWidth: 640 }}>
                   <thead>
-                    <tr style={{ background: '#FBF8F3' }}>
-                      <th style={{ ...th, textAlign: 'left', position: 'sticky', left: 0, background: '#FBF8F3' }}>Origem \ Corte <Aj k="prod.rendimento.matriz_celula" /></th>
+                    <tr style={{ background: CREAM }}>
+                      <th style={{ ...th, textAlign: 'left', position: 'sticky', left: 0, background: CREAM }}>Origem \ Corte <Aj k="prod.rendimento.matriz_celula" /></th>
                       {cortes.map((c) => <th key={c.corte_produto_id} style={th}>{c.codigo ? `${c.codigo}` : ''}<div style={{ fontWeight: 400, color: MUT, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.nome}</div></th>)}
                       <th style={th}>Soma <Aj k="prod.rendimento.soma" /></th>
                     </tr>
@@ -204,7 +213,7 @@ export default function RendimentoPage() {
                   <tbody>
                     {origens.map((o) => (
                       <tr key={o.origem_produto_id}>
-                        <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: '#fff', fontWeight: 600 }}>
+                        <td style={{ ...td, textAlign: 'left', position: 'sticky', left: 0, background: WHITE, fontWeight: 600 }}>
                           {o.codigo ? `${o.codigo} · ` : ''}{o.nome ?? 'Origem'}
                           <div style={{ fontWeight: 400, fontSize: 11.5, color: MUT }}>entrada {kg(o.kg_entrada)}{o.fonte ? ` · ${rotuloFonte(o.fonte)}` : ''}</div>
                         </td>
@@ -225,11 +234,11 @@ export default function RendimentoPage() {
                   </tbody>
                 </table>
               </div>
-              {origens.some((o) => o.soma_fora) && (
-                <div style={{ background: AMBERBG, color: AMBER, fontSize: 12.5, padding: '8px 16px', borderTop: `0.5px solid ${LINE}` }}>
-                  Uma ou mais origens têm a soma dos cortes fora de 97–103%. Revise os padrões ou cadastre as saídas que faltam no Mapa.
+              {origens.filter((o) => o.soma_padrao_pct != null && (o.soma_padrao_pct < 97 || o.soma_padrao_pct > 102)).map((o) => (
+                <div key={o.origem_produto_id} data-testid={`rend-fechamento-${o.codigo}`} style={{ background: REDBG, color: RED, fontSize: 12.5, padding: '8px 16px', borderTop: `0.5px solid ${LINE}` }}>
+                  As saídas da bola {o.codigo ? `${o.codigo} · ` : ''}{o.nome} somam {pct(o.soma_padrao_pct)}: {(o.soma_padrao_pct ?? 0) < 97 ? 'falta cadastrar algum corte, osso ou quebra.' : 'há corte a mais ou rendimento acima do real — revise os padrões.'}
                 </div>
-              )}
+              ))}
             </div>
 
             {/* Esperado × real por corte */}
@@ -240,7 +249,7 @@ export default function RendimentoPage() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
                   <thead>
-                    <tr style={{ background: '#FBF8F3' }}>
+                    <tr style={{ background: CREAM }}>
                       <th style={{ ...th, textAlign: 'left' }}>Corte</th>
                       <th style={th}>Esperado <Aj k="prod.rendimento.esperado_kg" /></th>
                       <th style={th}>Real <Aj k="prod.rendimento.real_kg" /></th>
@@ -354,7 +363,7 @@ function SugerirModal({ companyId, plantId, cortes, onFechar, onAplicou }: {
 
   return (
     <div onClick={onFechar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 80, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '28px 16px', overflowY: 'auto' }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 18, width: 'min(760px,100%)' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: WHITE, borderRadius: 12, padding: 18, width: 'min(760px,100%)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: ESP, display: 'inline-flex', alignItems: 'center', gap: 5 }}>Sugerir padrão pelo histórico<Aj k="prod.rendimento.sugerir" /></div>
           <button onClick={onFechar} style={{ border: 'none', background: 'none', color: MUT, cursor: 'pointer', fontSize: 22, lineHeight: 1 }}>×</button>
@@ -366,13 +375,13 @@ function SugerirModal({ companyId, plantId, cortes, onFechar, onAplicou }: {
             {[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} dias</option>)}
           </select>
         </label>
-        {msg && <div style={{ background: '#ECFDF5', color: GREEN, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{msg}</div>}
+        {msg && <div style={{ background: GREENBG, color: GREEN, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{msg}</div>}
         {erro && <div style={{ background: REDBG, color: RED, padding: '8px 11px', borderRadius: 7, fontSize: 12.5, marginBottom: 10 }}>{erro}</div>}
         {carregando ? <div style={{ color: MUT, fontSize: 13, padding: 10 }}>Calculando sugestões…</div>
           : cs.length === 0 ? <div style={{ color: MUT, fontSize: 13, padding: 10 }}>Nenhum corte com ligação cadastrada. Crie origem→corte no Mapa primeiro.</div>
           : cs.map((c) => (
             <div key={c.corte_produto_id} style={{ border: `0.5px solid ${LINE}`, borderRadius: 10, marginBottom: 10, overflow: 'hidden' }}>
-              <div style={{ background: '#FBF8F3', padding: '8px 12px', fontWeight: 700, fontSize: 13.5, color: ESP }}>
+              <div style={{ background: CREAM, padding: '8px 12px', fontWeight: 700, fontSize: 13.5, color: ESP }}>
                 {c.corte_codigo ? `${c.corte_codigo} · ` : ''}{c.corte_nome}
                 {c.status === 'muitas_origens' && <span style={{ marginLeft: 8, fontSize: 11.5, color: MUT, fontWeight: 400 }}>3+ origens — sem sugestão automática (ajuste no Mapa)</span>}
               </div>
@@ -412,10 +421,169 @@ function LinhaSug({ s, corteId, aplicando, onAprovar }: { s: SugOrigem; corteId:
           <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }} data-ajuda="prod.rendimento.aprovar">
             <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" style={{ ...inp, width: 64, padding: '4px 6px', textAlign: 'right' }} data-testid={`sug-valor-${s.origem_codigo}`} />
             <button type="button" disabled={!!aplicando} onClick={() => onAprovar(s, corteId, valor)} data-testid={`sug-aprovar-${s.origem_codigo}`}
-              style={{ background: GOLD, color: '#fff', border: 'none', borderRadius: 7, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: aplicando ? 'default' : 'pointer' }}>Aprovar</button>
+              style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 7, padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: aplicando ? 'default' : 'pointer' }}>Aprovar</button>
           </span>
         ) : <span style={{ color: MUT, fontSize: 12 }}>—</span>}
       </td>
     </tr>
+  )
+}
+
+// ─────────── Montar a árvore da bola em lote (Frioeste PR2) ───────────
+type OrigemBusca = { id: string; codigo: string | null; nome: string }
+type SugCorteArvore = { produto_id: string; codigo: string | null; nome: string; kg: number; ja_ligado: boolean }
+function MontarArvore({ companyId, plantId, ini, fim, fluxoId, cortes, onReload }: {
+  companyId: string; plantId: string; ini: string; fim: string; fluxoId: string; cortes: Corte[]; onReload: () => Promise<void>
+}) {
+  const [aberto, setAberto] = useState(false)
+  const [termo, setTermo] = useState('')
+  const [origens, setOrigens] = useState<OrigemBusca[]>([])
+  const [origemSel, setOrigemSel] = useState<OrigemBusca | null>(null)
+  const [sug, setSug] = useState<{ dias: number; produtos: SugCorteArvore[]; nao_mapeados: { codigo: string; descricao: string; kg: number }[] } | null>(null)
+  const [marcados, setMarcados] = useState<Record<string, string>>({})
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [testeLig, setTesteLig] = useState(''); const [kgE, setKgE] = useState(''); const [kgS, setKgS] = useState('')
+  useEffect(() => {
+    let v = true
+    void (async () => {
+      if (!termo.trim() || origemSel) { setOrigens([]); return }
+      const { data } = await supabase.from('prod_produto').select('id, codigo, nome').eq('company_id', companyId).eq('plant_id', plantId).in('papel', ['origem', 'intermediario']).or(`codigo.ilike.%${termo}%,nome.ilike.%${termo}%`).limit(12)
+      if (v) setOrigens((data ?? []) as OrigemBusca[])
+    })()
+    return () => { v = false }
+  }, [termo, origemSel, companyId, plantId])
+  async function buscarCortes() {
+    if (!origemSel) return
+    setBusy(true); setMsg(null)
+    const { data } = await supabase.rpc('fn_prod_arvore_sugerir_cortes', { p_company_id: companyId, p_plant_id: plantId, p_origem_produto_id: origemSel.id, p_data_ini: ini, p_data_fim: fim })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; dias?: number; produtos?: SugCorteArvore[]; nao_mapeados?: { codigo: string; descricao: string; kg: number }[] } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível buscar os cortes.'); return }
+    setSug({ dias: r.dias ?? 0, produtos: r.produtos ?? [], nao_mapeados: r.nao_mapeados ?? [] })
+    const pre: Record<string, string> = {}
+    ;(r.produtos ?? []).forEach((p) => { if (p.ja_ligado) pre[p.produto_id] = 'coproduto' })
+    setMarcados(pre)
+  }
+  function toggle(id: string, tipo?: string) { setMarcados((m) => { const n = { ...m }; if (tipo === undefined) { if (n[id]) delete n[id]; else n[id] = 'coproduto' } else n[id] = tipo; return n }) }
+  async function gravarLote() {
+    if (!origemSel) return
+    const itens = Object.entries(marcados).map(([produto_id, tipo_saida]) => ({ produto_id, tipo_saida }))
+    if (!itens.length) { setMsg('Marque pelo menos um corte que sai desta bola.'); return }
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_arvore_salvar_lote', { p_company_id: companyId, p_plant_id: plantId, p_origem_produto_id: origemSel.id, p_fluxo_id: fluxoId || null, p_itens: itens })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; criadas?: number; existentes?: number } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível gravar as ligações.'); return }
+    setMsg(`${r.criadas ?? 0} ligação(ões) criada(s)${r.existentes ? `; ${r.existentes} já existiam` : ''}. Agora defina o rendimento de cada corte na matriz acima.`)
+    setSug(null); setOrigemSel(null); setTermo(''); void onReload()
+  }
+  async function gravarTeste() {
+    if (!testeLig) { setMsg('Escolha a ligação (bola → corte) do teste.'); return }
+    setBusy(true)
+    const { data } = await supabase.rpc('fn_prod_rendimento_teste_salvar', { p_company_id: companyId, p_plant_id: plantId, p_estrutura_id: testeLig, p_kg_entrada: parseNumBR(kgE), p_kg_saida: parseNumBR(kgS), p_obs: null })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; pct?: number } | null
+    if (!r?.ok) { setMsg(r?.erro ?? 'Não foi possível salvar o teste.'); return }
+    setMsg(`Teste salvo: rendimento ${r.pct}% (fonte "teste").`); setKgE(''); setKgS(''); setTesteLig(''); void onReload()
+  }
+  const ligacoes = cortes.flatMap((c) => c.origens.map((o) => ({ id: o.estrutura_id, label: `${o.origem_codigo ? `${o.origem_codigo} · ` : ''}${o.origem_nome ?? ''} → ${c.codigo ? `${c.codigo} · ` : ''}${c.nome ?? ''}` })))
+  const TIPOS = [['principal', 'Principal'], ['coproduto', 'Coproduto'], ['subproduto', 'Subproduto (osso, sebo, aparas, quebra)']] as const
+  return (
+    <div style={{ ...card, marginTop: 14 }} data-testid="rend-montar-arvore">
+      <button type="button" onClick={() => setAberto((a) => !a)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: ESP, fontSize: 15, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0 }}>
+        {aberto ? '▾' : '▸'} Montar a árvore da bola em lote<Aj k="prod.rend.montar_arvore" />
+      </button>
+      {aberto && (
+        <div style={{ marginTop: 10, display: 'grid', gap: 10 }}>
+          {msg && <div style={{ background: GREENBG, color: GREEN, fontSize: 12.5, padding: '7px 10px', borderRadius: 7 }}>{msg}</div>}
+          {!origemSel ? (
+            <div data-ajuda="prod.rend.montar_arvore">
+              <span style={lab}>Bola (origem)<Aj k="prod.rend.montar_arvore" /></span>
+              <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Buscar a bola por código ou nome (ex.: 283)…" style={{ ...inp, width: '100%', maxWidth: 360 }} data-testid="rend-arvore-busca" />
+              {origens.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4, maxWidth: 360 }}>
+                  {origens.map((o) => <button key={o.id} type="button" onClick={() => { setOrigemSel(o); setTermo('') }} style={{ textAlign: 'left', background: WHITE, border: `1px solid ${LINE}`, borderRadius: 7, padding: '5px 8px', cursor: 'pointer', color: ESP, fontSize: 12.5 }}><b style={{ color: GOLD }}>{o.codigo}</b> · {o.nome}</button>)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13 }}>Bola: <b style={{ color: GOLD }}>{origemSel.codigo}</b> · {origemSel.nome}</span>
+              <button type="button" onClick={() => { setOrigemSel(null); setSug(null) }} style={{ ...inp, cursor: 'pointer' }}>trocar</button>
+              <button type="button" disabled={busy} onClick={() => void buscarCortes()} data-testid="rend-arvore-buscar-cortes" style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 8, padding: '7px 12px', fontWeight: 700, cursor: 'pointer' }}>Buscar cortes do período</button>
+            </div>
+          )}
+          {sug && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ fontSize: 12.5, color: MUT }}>Cortes que saíram nos {sug.dias} dia(s) em que a bola entrou. Marque os que saem desta bola (inclusive osso, sebo, aparas e quebra):</div>
+              <div style={{ display: 'grid', gap: 4, maxHeight: 280, overflowY: 'auto' }} data-testid="rend-arvore-cortes">
+                {sug.produtos.map((p) => (
+                  <div key={p.produto_id} data-ajuda="prod.rend.montar_arvore" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 6px', borderRadius: 6, background: marcados[p.produto_id] ? GREENBG : WHITE, border: `1px solid ${LINE}` }}>
+                    <label data-ajuda="prod.rend.montar_arvore" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={!!marcados[p.produto_id]} onChange={() => toggle(p.produto_id)} data-testid={`rend-arvore-marca-${p.codigo}`} />
+                      <span><b style={{ color: GOLD }}>{p.codigo}</b> · {p.nome} <span style={{ color: MUT }}>· {kg(p.kg)}</span>{p.ja_ligado ? <span style={{ color: GREEN }}> · já ligado</span> : ''}</span>
+                    </label>
+                    {marcados[p.produto_id] && (
+                      <select value={marcados[p.produto_id]} onChange={(e) => toggle(p.produto_id, e.target.value)} style={{ ...inp, fontSize: 12 }}>
+                        {TIPOS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    )}
+                  </div>
+                ))}
+                {sug.produtos.length === 0 && <div style={{ color: MUT, fontSize: 12.5 }}>Nenhum corte com código cadastrado saiu nesses dias. Cadastre os códigos do ATAK na tela Produtos primeiro.</div>}
+              </div>
+              {sug.nao_mapeados.length > 0 && (
+                <div style={{ background: AMBERBG, color: AMBER, fontSize: 12, padding: '7px 10px', borderRadius: 7 }} data-testid="rend-arvore-nao-mapeados">
+                  {sug.nao_mapeados.length} código(s) saíram sem produto cadastrado (não aparecem acima). Cadastre-os na tela Produtos para entrarem na árvore — ex.: {sug.nao_mapeados.slice(0, 3).map((n) => `${n.codigo} ${n.descricao}`).join('; ')}…
+                </div>
+              )}
+              <div><button type="button" disabled={busy} onClick={() => void gravarLote()} data-testid="rend-arvore-gravar" style={{ background: GOLD, color: WHITE, border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 700, cursor: 'pointer' }}>Gravar as ligações marcadas</button></div>
+            </div>
+          )}
+          {ligacoes.length > 0 && (
+            <div style={{ borderTop: `0.5px solid ${LINE}`, paddingTop: 8, display: 'grid', gap: 6 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: ESP, display: 'inline-flex', alignItems: 'center' }}>Teste de rendimento (pesagem)<Aj k="prod.rend.teste" /></span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>Ligação (bola → corte)</span><select value={testeLig} onChange={(e) => setTesteLig(e.target.value)} style={{ ...inp, maxWidth: 320 }} data-testid="rend-teste-ligacao"><option value="">— escolher —</option>{ligacoes.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select></label>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>kg da bola (entrada)</span><input value={kgE} onChange={(e) => setKgE(e.target.value)} inputMode="decimal" style={{ ...inp, width: 120 }} data-testid="rend-teste-entrada" /></label>
+                <label data-ajuda="prod.rend.teste"><span style={lab}>kg do corte (saída)</span><input value={kgS} onChange={(e) => setKgS(e.target.value)} inputMode="decimal" style={{ ...inp, width: 120 }} data-testid="rend-teste-saida" /></label>
+                <button type="button" disabled={busy} onClick={() => void gravarTeste()} data-testid="rend-teste-gravar" style={{ ...inp, cursor: 'pointer', fontWeight: 700 }}>Salvar teste</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─────────── Conciliação: saídas fora da árvore + tolerância (Frioeste PR2) ───────────
+function ConciliacaoExtra({ companyId, plantId, ini, fim }: { companyId: string; plantId: string; ini: string; fim: string }) {
+  const [fora, setFora] = useState<{ codigo: string; descricao: string; kg: number }[] | null>(null)
+  const [tol, setTol] = useState('3')
+  useEffect(() => {
+    let v = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_prod_saidas_fora_arvore', { p_company_id: companyId, p_plant_id: plantId, p_data_ini: ini, p_data_fim: fim })
+      const r = data as { ok?: boolean; fora?: { codigo: string; descricao: string; kg: number }[] } | null
+      if (v) setFora(r?.ok ? (r.fora ?? []) : [])
+    })()
+    return () => { v = false }
+  }, [companyId, plantId, ini, fim])
+  return (
+    <div style={{ ...card, marginTop: 14 }} data-testid="rend-conciliacao-extra">
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <span style={{ fontSize: 15, fontWeight: 800, color: ESP, display: 'inline-flex', alignItems: 'center' }}>Saídas do ATAK fora da árvore<Aj k="prod.rend.fora_arvore" /></span>
+        <label data-ajuda="prod.rend.tolerancia" style={{ fontSize: 12, color: MUT, display: 'inline-flex', alignItems: 'center', gap: 6 }}>Tolerância ± p.p.<Aj k="prod.rend.tolerancia" /><input value={tol} onChange={(e) => setTol(e.target.value)} inputMode="decimal" style={{ ...inp, width: 60 }} data-testid="rend-tolerancia" /></label>
+      </div>
+      <div style={{ fontSize: 12, color: MUT, margin: '4px 0 8px' }}>Semáforo de desempenho usa ±{tol} p.p. entre esperado e real (não bloqueia).</div>
+      {fora === null ? <div style={{ color: MUT, fontSize: 12.5 }}>Carregando…</div>
+        : fora.length === 0 ? <div style={{ background: GREENBG, color: GREEN, fontSize: 12.5, padding: '8px 10px', borderRadius: 7 }} data-testid="rend-fora-vazio">✓ Nenhuma saída fora da árvore no período — nada some em silêncio.</div>
+        : <div style={{ display: 'grid', gap: 3, maxHeight: 240, overflowY: 'auto' }} data-testid="rend-fora-lista">
+            <div style={{ fontSize: 12, color: RED }}>{fora.length} código(s) saíram da desossa e não estão em nenhuma família/estrutura. Cadastre a família (tela Produtos) ou a ligação (acima) para entrarem na conciliação:</div>
+            {fora.map((x) => <div key={x.codigo} style={{ fontSize: 12.5, color: ESP, padding: '4px 6px', border: `1px solid ${LINE}`, borderRadius: 6 }}><b style={{ color: GOLD }}>{x.codigo}</b> · {x.descricao} <span style={{ color: MUT }}>· {kg(x.kg)}</span></div>)}
+          </div>}
+    </div>
   )
 }

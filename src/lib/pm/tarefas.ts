@@ -9,13 +9,14 @@ export type Tarefa = {
 }
 export type LeadRef = { id: string; nome: string; empresa: string | null; contato_telefone: string | null }
 
-export const TIPOS_TAREFA: Array<{ v: TarefaTipo; l: string; i: string }> = [
-  { v: 'ligar', l: 'Ligar', i: '📞' },
-  { v: 'whatsapp', l: 'WhatsApp', i: '💬' },
-  { v: 'reuniao', l: 'Reunião', i: '🤝' },
-  { v: 'visita', l: 'Agendar visita', i: '📍' },
-  { v: 'email', l: 'E-mail', i: '✉️' },
-  { v: 'outro', l: 'Outro', i: '📌' },
+// Sem emoji como ícone (RD-95/96/106): o glifo do tipo vem do componente IconeTarefa (lucide) na tela.
+export const TIPOS_TAREFA: Array<{ v: TarefaTipo; l: string }> = [
+  { v: 'ligar', l: 'Ligar' },
+  { v: 'whatsapp', l: 'WhatsApp' },
+  { v: 'reuniao', l: 'Reunião' },
+  { v: 'visita', l: 'Agendar visita' },
+  { v: 'email', l: 'E-mail' },
+  { v: 'outro', l: 'Outro' },
 ]
 export const tipoTarefa = (t: string) => TIPOS_TAREFA.find((x) => x.v === t) ?? TIPOS_TAREFA[TIPOS_TAREFA.length - 1]
 export const SELECT_TAREFA = 'id, company_id, lead_id, cliente_id, tipo, titulo, data, hora, responsavel_id, responsavel_nome, situacao, resultado, origem'

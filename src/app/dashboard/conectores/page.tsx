@@ -62,7 +62,15 @@ const CONNECTORS = [
   { id: 'iopoint', nome: 'IO Point', cat: 'rh_ponto', status: 'ativo', cor: '#2563EB', campos: [{ k: 'iopoint_api_key', l: 'API Key', p: 'Token IO Point' }], pontoProvider: true },
   { id: 'pontotel', nome: 'Pontotel', cat: 'rh_ponto', status: 'planejado', cor: '#7C3AED', campos: [] },
   { id: 'dominio', nome: 'Dominio Sistemas', cat: 'rh_ponto', status: 'planejado', cor: '#0369A1', campos: [] },
-  { id: 'produttivo', nome: 'Produttivo', cat: 'manutencao', status: 'em_breve', cor: '#2DD4BF', campos: [{ k: 'produttivo_api_key', l: 'API Key', p: 'Token Produttivo' }] },
+  // Sistema de manutenção (CEO 30/11, FRIOESTE): 3 campos da API (login + 2 tokens). O salvar() corta o prefixo
+  // 'produttivo_' → chaves 'login', 'device_token', 'auth_token' no Vault via fn_credencial_salvar (escopo empresa).
+  // A PS nunca grava o token fora do Vault. O nome do fornecedor fica só neste id interno; o texto visível do
+  // cliente (BIs/listas) diz "sistema de manutenção" (RD-100).
+  { id: 'produttivo', nome: 'Produttivo', cat: 'manutencao', status: 'ativo', cor: '#2DD4BF', manutConector: true, campos: [
+    { k: 'produttivo_login', l: 'E-mail de login (usuário administrador)', p: 'E-mail do usuário administrador', ajuda: 'conectores.produttivo_login' },
+    { k: 'produttivo_device_token', l: 'Device Token', p: 'Device Token da API', secret: true, ajuda: 'conectores.produttivo_device_token' },
+    { k: 'produttivo_auth_token', l: 'Authentication Token', p: 'Authentication Token da API', secret: true, ajuda: 'conectores.produttivo_auth_token' },
+  ] },
   { id: 'engeman', nome: 'Engeman', cat: 'manutencao', status: 'planejado', cor: '#0891B2', campos: [] },
   { id: 'manusis', nome: 'Manusis', cat: 'manutencao', status: 'planejado', cor: '#4338CA', campos: [] },
   { id: 'checklistfacil', nome: 'Checklist Facil', cat: 'manutencao', status: 'planejado', cor: '#059669', campos: [] },
@@ -98,6 +106,7 @@ const CONECTOR_PROVIDER: Record<string, string> = {
   contaazul: 'contaazul',
   nibo: 'nibo',
   brasilsat: 'brasilsat',
+  produttivo: 'produttivo',
 }
 
 // Status do Agente ATAK por LEITURA (Parte D.2): mesmas fontes da rota direta — fn_atak_conexao_listar
@@ -112,6 +121,15 @@ const atakConectado = (a: AtakStatus | null) => {
 // Credencial cadastrada no Vault (Cofre B.9) por provider.
 // Mantida indexada por provider pra habilitar editar/excluir sem re-fetch.
 type VaultCred = { id: string; nome_secret_vault: string; label: string | null; chave: string }
+
+// Status do conector do sistema de manutenção (fn_manut_conector_status): leitura pura, guardada por empresa.
+// `totais` (count por tabela) chega quando a migration de totais estiver na main; antes disso fica indefinido (a
+// tela mostra só a última leitura e o status, sem quebrar).
+type ManutStatus = {
+  tem_credencial: boolean; ultimo_status: string | null; ultimo_erro: string | null
+  ultima_sync_em: string | null; ultima_sync_ok_em: string | null
+  contagens?: Record<string, number>; totais?: Record<string, number>
+}
 
 export default function ConectoresPage() {
   // FIX-FONTE-UNICA-EMPRESA (07/07 · CEO):
@@ -139,6 +157,14 @@ export default function ConectoresPage() {
   const [nfseBusy, setNfseBusy] = useState(false)
   const [nfseResumo, setNfseResumo] = useState('')
   const [atak, setAtak] = useState<AtakStatus | null>(null)
+  const [manutStatus, setManutStatus] = useState<ManutStatus | null>(null)
+  const [manutBusy, setManutBusy] = useState(false)
+
+  // Status do conector de manutenção da empresa (última leitura + totais + erro). Sem acesso → a RPC falha e fica null.
+  const carregarManutStatus = async (companyId: string) => {
+    const { data, error } = await supabase.rpc('fn_manut_conector_status', { p_company_id: companyId })
+    setManutStatus(error ? null : (data as ManutStatus | null))
+  }
 
   const carregarAtak = async (companyId: string) => {
     const [lst, ag] = await Promise.all([
@@ -157,6 +183,7 @@ export default function ConectoresPage() {
     let alive = true
     ;(async () => {
       void carregarAtak(empresaUnica)
+      void carregarManutStatus(empresaUnica)
       const { data: emp } = await supabase.from('companies').select('*').eq('id', empresaUnica).maybeSingle()
       if (!alive) return
       setEmpresa(emp)
@@ -395,6 +422,22 @@ export default function ConectoresPage() {
     setSyncing(false); setTimeout(() => setMsg(''), 8000)
   }
 
+  // "Atualizar agora" do conector de manutenção: dispara uma leitura fora da agenda (modo sync na edge
+  // manut-conector-sync, como o usuário logado; a edge limita a 1×/min). Recarrega o status ao fim.
+  const atualizarManut = async () => {
+    if (!empresa) return
+    setManutBusy(true); setMsg('Atualizando do sistema de manutenção...')
+    try {
+      const { data, error } = await supabase.functions.invoke('manut-conector-sync', { body: { modo: 'sync', company_id: empresa.id } })
+      if (error) setMsg('Erro ao atualizar: ' + error.message)
+      else if ((data as { pulado?: boolean } | null)?.pulado) setMsg('Já atualizado há menos de 1 minuto — aguarde a próxima leitura.')
+      else setMsg('Leitura do sistema de manutenção concluída.')
+    } catch (e: unknown) { setMsg('Erro: ' + (e instanceof Error ? e.message : String(e))) }
+    await carregarManutStatus(empresa.id)
+    setManutBusy(false)
+    setTimeout(() => setMsg(''), 6000)
+  }
+
   // Prévia da NFS-e do Omie (dry_run=true): consulta quantas notas de serviço existem SEM gravar nada.
   // Prova no dado antes de importar o histórico fiscal (desligamento do Omie).
   const previewNfse = async () => {
@@ -613,7 +656,7 @@ export default function ConectoresPage() {
                           {deleting === con.id ? '...' : '🗑 Excluir'}
                         </button>
                       )}
-                      {con.status === 'ativo' && !(con as { pontoProvider?: boolean }).pontoProvider && !(con as { syncExterno?: string }).syncExterno && (
+                      {con.status === 'ativo' && !(con as { pontoProvider?: boolean }).pontoProvider && !(con as { syncExterno?: string }).syncExterno && !(con as { manutConector?: boolean }).manutConector && (
                         <>
                           {(con as any).oauth && <button onClick={() => conectarOAuth(con.id)} style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#0EA5E9', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>🔗 Conectar</button>}
                           <button onClick={() => testar(con.id)} style={{ padding: '8px 16px', borderRadius: 6, border: '1px solid ' + C.b, background: 'transparent', color: C.b, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>Testar</button>
@@ -642,6 +685,36 @@ export default function ConectoresPage() {
                         </a>
                       )}
                     </div>
+                    {/* Conector de manutenção: linha de status (última leitura + totais + erro) + "Atualizar agora". */}
+                    {(con as { manutConector?: boolean }).manutConector && (() => {
+                      const s = manutStatus
+                      const t = s?.totais ?? {}
+                      const fmt = (n?: number) => (n ?? 0).toLocaleString('pt-BR')
+                      const semCred = !s?.tem_credencial
+                      const corPonto = semCred ? C.txd : s?.ultimo_status === 'ok' ? C.g : (s?.ultimo_status && s.ultimo_status !== 'ok') ? C.r : C.y
+                      const temTotais = s?.totais && Object.keys(s.totais).length > 0
+                      let linha: string
+                      if (semCred) linha = 'Cadastre o e-mail de login e os 2 tokens acima para conectar o sistema de manutenção.'
+                      else if (s?.ultima_sync_em) {
+                        const quando = new Date(s.ultima_sync_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                        linha = temTotais
+                          ? `Última leitura ${quando} · ${fmt(t.ordem)} ordens · ${fmt(t.execucao)} checklists · ${fmt(t.ativo)} locais`
+                          : `Última leitura ${quando}`
+                      } else linha = 'Ainda sem leitura — toque em "Atualizar agora" ou aguarde a próxima (a cada 30 min).'
+                      return (
+                        <div style={{ marginTop: 10 }}>
+                          <div title="A leitura do sistema de manutenção acontece sozinha a cada 30 min. 'Atualizar agora' força uma leitura imediata." style={{ fontSize: 11, color: C.txm, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span style={{ color: corPonto, fontSize: 10 }}>●</span> {linha}
+                          </div>
+                          {s?.ultimo_erro && s.ultimo_status && s.ultimo_status !== 'ok' && (
+                            <div style={{ marginTop: 6, padding: '6px 10px', background: C.r + '10', border: '1px solid ' + C.r + '30', borderRadius: 6, fontSize: 10, color: C.r }}>{s.ultimo_erro}</div>
+                          )}
+                          <button onClick={atualizarManut} disabled={manutBusy || semCred} title="Buscar agora as ordens, checklists e locais no sistema de manutenção (no máximo 1 vez por minuto)." style={{ marginTop: 8, padding: '8px 16px', borderRadius: 6, border: 'none', background: (manutBusy || semCred) ? C.bd : C.g, color: '#fff', fontSize: 11, fontWeight: 700, cursor: (manutBusy || semCred) ? 'not-allowed' : 'pointer' }}>
+                            {manutBusy ? 'Atualizando...' : '⟳ Atualizar agora'}
+                          </button>
+                        </div>
+                      )
+                    })()}
                     {con.id === 'omie' && con.status === 'ativo' && (
                       <div style={{ marginTop: 8, fontSize: 9, color: C.txd, lineHeight: 1.5 }}>
                         📄 <b style={{ color: C.txm }}>NFS-e</b>: traz o histórico de notas de serviço emitidas do Omie para o PS (para desligar o Omie). Comece pela <b>prévia</b> (não grava) e depois <b>Gravar</b> — reimportar não duplica.
