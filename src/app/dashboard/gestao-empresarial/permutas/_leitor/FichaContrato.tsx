@@ -18,6 +18,12 @@ const SIT: Record<string, { l: string; cor: string }> = {
 const dataBR = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '—')
 const aba = (ativa: boolean) => ({ ...btnSecundario, minHeight: 34, background: ativa ? tom(T.destaque, 18) : T.sup, borderColor: ativa ? T.destaque : T.borda })
 
+// HUB-2 (CEO 03/12): mensagem de erro do botão liga/desliga em linguagem do usuário (nunca o código cru do banco).
+const ERRO_FLUXO: Record<string, string> = {
+  parametros_invalidos: 'Não foi possível salvar a opção do fluxo previsto. Tente de novo.',
+  permuta_nao_encontrada: 'Este contrato de permuta não foi encontrado ou não é da sua empresa.',
+}
+
 export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMudou: () => void }) {
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [vista, setVista] = useState<'obrigacoes' | 'alertas' | 'documentos' | null>(null)
@@ -27,11 +33,15 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
   const [aditivo, setAditivo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [nota, setNota] = useState<Record<string, string>>({})
+  const [incluirFluxo, setIncluirFluxo] = useState<boolean | null>(null) // flag "incluir no fluxo previsto" deste contrato
+  const [salvandoFluxo, setSalvandoFluxo] = useState(false)
 
   const carregar = useCallback(async () => {
-    const { data: p } = await supabase.from('hub_permuta').select('company_id').eq('id', permutaId).maybeSingle()
-    const cid = (p as { company_id: string } | null)?.company_id ?? null
+    const { data: p } = await supabase.from('hub_permuta').select('company_id, incluir_fluxo_previsto').eq('id', permutaId).maybeSingle()
+    const linha = p as { company_id: string; incluir_fluxo_previsto: boolean | null } | null
+    const cid = linha?.company_id ?? null
     setCompanyId(cid)
+    setIncluirFluxo(linha?.incluir_fluxo_previsto ?? false)
     if (!cid) return
     const [o, a, d] = await Promise.all([
       listarObrigacoes([cid], permutaId),
@@ -58,6 +68,18 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
     if (e) { setErro(e); return }
     await carregar()
   }
+  // HUB-2 fatia 2: liga/desliga por contrato "incluir no fluxo de caixa previsto da GE". Só marca a intenção —
+  // nunca lança conta a pagar nem move dinheiro (o efeito no fluxo previsto é do núcleo financeiro, RD-35).
+  async function alternarFluxoPrevisto() {
+    if (incluirFluxo == null || salvandoFluxo) return
+    const alvo = !incluirFluxo
+    setErro(null); setSalvandoFluxo(true)
+    const { data, error } = await supabase.rpc('fn_permuta_fluxo_previsto_set', { p_permuta_id: permutaId, p_incluir: alvo })
+    setSalvandoFluxo(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setErro(ERRO_FLUXO[r?.erro ?? ''] ?? 'Não foi possível salvar a opção do fluxo previsto. Tente de novo.'); return }
+    setIncluirFluxo(alvo); onMudou()
+  }
 
   return (
     <div style={{ margin: `${T.s2} 0 ${T.s3}`, display: 'grid', gap: T.s2 }}>
@@ -72,6 +94,18 @@ export function FichaContrato({ permutaId, onMudou }: { permutaId: string; onMud
           Documentos ({docs.length})<AjudaCampo chave="ge.permutas.leitor.documentos" rota={ROTA} />
         </button>
         <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={incluirFluxo === true}
+          disabled={incluirFluxo == null || salvandoFluxo}
+          onClick={alternarFluxoPrevisto}
+          style={{ ...btnSecundario, minHeight: 34, borderColor: incluirFluxo ? T.destaque : T.borda, background: incluirFluxo ? tom(T.destaque, 18) : T.sup }}
+        >
+          <span style={selo(incluirFluxo ? T.destaque : T.suave)}>{incluirFluxo ? 'Ligado' : 'Desligado'}</span>
+          {salvandoFluxo ? 'Salvando…' : 'Incluir no fluxo previsto'}
+          <AjudaCampo chave="permutas.fluxo_previsto.incluir" rota={ROTA} />
+        </button>
         <button type="button" disabled={!companyId} onClick={() => setAditivo(true)} style={{ ...btnSecundario, minHeight: 34 }}>Subir aditivo/anexo<AjudaCampo chave="ge.permutas.leitor.aditivo_subir" rota={ROTA} /></button>
       </div>
       {erro && <div role="alert" style={{ fontSize: T.sm, color: T.texto, background: tom(T.vermelho, 12), padding: T.s2, borderRadius: T.raioCampo }}>{erro}</div>}
