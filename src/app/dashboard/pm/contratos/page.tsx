@@ -11,7 +11,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, MinusCircle, Square, Link2, Circle, ChevronLeft, ChevronRight, FileText, X, type LucideIcon } from 'lucide-react'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do padrão de tela no banco (tokens --ps-*, publicados pelo ThemeApplier).
 // Fundo branco é o padrão; semáforo (verde/amarelo/vermelho) é FIXO. Nada de hex solto no chrome.
@@ -74,6 +74,21 @@ type QueimaFee = { contratado: number; criados: number; pct: number | null; n_es
 // Rollover do retainer (tela 113 · req 79d9b0b6): saldo do período ANTERIOR que rolou para o mês, lido de
 // fn_pm_fee_rollover (uma chamada). saldo_rollover = contratado_ant − usado_ant do período fechado.
 type RolloverFee = { saldo_rollover: number; tem_rollover: boolean; contratado_ant: number; usado_ant: number; periodo_ini: string | null; periodo_fim: string | null }
+// Assinatura eletrônica do contrato (tela 124 · req 3b85b6cb · estado honesto): a assinatura oficial acontece no
+// contrato da Gestão Empresarial (erp_contrato_assinatura_envio). Aqui a tela só LÊ o estado real do último envio do
+// contrato vinculado — sem iniciar assinatura (isso é a tela do contrato oficial). Sem envio = "assinatura não iniciada".
+type AssinaturaContrato = { status: string; criado_em: string | null; concluido_em: string | null }
+// Estado honesto por situação do envio: rótulo em linguagem do usuário + token do semáforo (nada cravado).
+const ASSINATURA: Record<string, { l: string; cor: string }> = {
+  _sem: { l: 'Assinatura não iniciada', cor: 'var(--ps-texto-suave)' },
+  aguardando: { l: 'Aguardando assinaturas', cor: 'var(--ps-amarelo)' },
+  visualizado: { l: 'Cliente abriu o contrato', cor: 'var(--ps-amarelo)' },
+  pendente: { l: 'Enviado — ainda não aberto', cor: 'var(--ps-amarelo)' },
+  assinado: { l: 'Assinado por todos', cor: 'var(--ps-verde)' },
+  cancelado: { l: 'Assinatura cancelada', cor: 'var(--ps-vermelho)' },
+  expirado: { l: 'Assinatura vencida', cor: 'var(--ps-vermelho)' },
+}
+const sigCfg = (v: string | null) => ASSINATURA[v ?? '_sem'] ?? ASSINATURA._sem
 
 export default function ContratosPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -91,6 +106,12 @@ export default function ContratosPage() {
   const [rollover, setRollover] = useState<Record<string, RolloverFee>>({})
   const [planejando, setPlanejando] = useState<string | null>(null)
   const [enviando, setEnviando] = useState<string | null>(null)
+  const [assinaturas, setAssinaturas] = useState<Record<string, AssinaturaContrato>>({})
+  // tela 124 · req 2f0014b0 · Modelo pronto de CONTRATO escolhido na Cobrança ("Montar contrato" → ?modelo_pronto=<id>).
+  // O contrato de fee nasce na Gestão Empresarial, então aqui o modelo não "cria" nada: ele aparece como PONTO DE
+  // PARTIDA (cláusulas prontas) para o usuário copiar ao elaborar o contrato na GE — assim o dado escolhido CARREGA
+  // para a tela de destino (critério b) em vez de a tela abrir sem o modelo. Catálogo do sistema (sem dado de empresa).
+  const [modeloPartida, setModeloPartida] = useState<{ id: string; nome: string; descricao: string | null; clausulas: { titulo: string; texto?: string }[] } | null>(null)
 
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
@@ -109,6 +130,25 @@ export default function ContratosPage() {
     void carregarLembrete()
     void carregarQueima()
     void carregarRollover()
+    void carregarAssinaturas(lista.map((x) => x.erp_contrato_id).filter((x): x is string => !!x))
+  }
+
+  // Estado da assinatura eletrônica (tela 124 · req 3b85b6cb): só leitura do ÚLTIMO envio de cada contrato oficial
+  // vinculado (erp_contrato_assinatura_envio, RLS por empresa). Uma chamada só. Sem envio = assinatura não iniciada.
+  async function carregarAssinaturas(erpIds: string[]) {
+    if (!empresa || erpIds.length === 0) { setAssinaturas({}); return }
+    const { data, error } = await supabase
+      .from('erp_contrato_assinatura_envio')
+      .select('contrato_id, status, criado_em, concluido_em')
+      .eq('company_id', empresa)
+      .in('contrato_id', erpIds)
+      .order('criado_em', { ascending: false })
+    if (error || !data) { setAssinaturas({}); return }
+    const map: Record<string, AssinaturaContrato> = {}
+    for (const r of data as (AssinaturaContrato & { contrato_id: string })[]) {
+      if (!map[r.contrato_id]) map[r.contrato_id] = { status: r.status, criado_em: r.criado_em, concluido_em: r.concluido_em }
+    }
+    setAssinaturas(map)
   }
 
   // Queima do mês por fee (tela 113 · retainer): uma chamada só (padrão BI). Se a RPC ainda não estiver no
@@ -170,6 +210,30 @@ export default function ContratosPage() {
   }
   useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
+  // tela 124 · req 2f0014b0 · Lê ?modelo_pronto=<id> (vindo do "Montar contrato" da Cobrança) e carrega as cláusulas
+  // do modelo de CONTRATO do catálogo do sistema para exibir como ponto de partida. Catálogo global (RPC sem
+  // argumento de empresa); se a RPC ainda não existe ou o id não é um modelo de contrato, apenas não mostra o banner.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const id = new URLSearchParams(window.location.search).get('modelo_pronto')
+    if (!id) return
+    let cancelado = false
+    void (async () => {
+      const { data, error } = await supabase.rpc('fn_pm_modelo_pronto_listar', {})
+      if (error || cancelado) return
+      const j = (data ?? {}) as { ok?: boolean; modelos?: Array<{ id: string; tipo: string; nome: string; descricao?: string | null; conteudo?: Record<string, unknown> }> }
+      const m = (j.modelos ?? []).find((x) => x.id === id && x.tipo === 'contrato')
+      if (!m) return
+      const c = (m.conteudo ?? {}) as Record<string, unknown>
+      const clausulas = Array.isArray((c as { clausulas?: unknown }).clausulas)
+        ? (c as { clausulas: Array<{ titulo?: string; texto?: string }> }).clausulas
+            .map((x) => ({ titulo: String(x?.titulo ?? '').trim(), texto: x?.texto ? String(x.texto) : undefined }))
+            .filter((x) => x.titulo)
+        : []
+      setModeloPartida({ id: m.id, nome: m.nome, descricao: m.descricao ?? null, clausulas })
+    })()
+    return () => { cancelado = true }
+  }, [])
 
   const ymNow = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01` }
 
@@ -295,6 +359,38 @@ export default function ContratosPage() {
           ]}
         />
 
+        {/* tela 124 · req 2f0014b0 · Modelo pronto de contrato escolhido na Cobrança: ponto de partida read-only com as
+            cláusulas prontas (o dado CARREGA para cá) + atalho para elaborar o contrato na Gestão Empresarial. Como o
+            contrato de fee nasce na GE, o modelo não cria nada aqui — ele mostra o que copiar. Dispensável (X). RD-106:
+            tinta do token destaque sobre a superfície, ícone do kit (sem emoji), sem hex. RD-95: "?" com texto do banco. */}
+        {modeloPartida && (
+          <div data-testid="contrato-modelo-partida" role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, margin: '0 0 12px', padding: '12px 14px', background: 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))', border: `1px solid ${DOURADO}`, borderRadius: 12 }}>
+            <FileText size={18} strokeWidth={1.9} color={DOURADO} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}>
+                Modelo de contrato escolhido: {modeloPartida.nome}
+                <AjudaCampo chave="pm.contratos.modelo_partida" />
+              </div>
+              <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 2 }}>
+                {modeloPartida.descricao || 'Ponto de partida pronto. Use estas cláusulas ao elaborar o contrato de fee na Gestão Empresarial.'}
+              </div>
+              {modeloPartida.clausulas.length > 0 && (
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-xs, 12px)', color: ESPRESSO, display: 'grid', gap: 4 }}>
+                  {modeloPartida.clausulas.map((cl, i) => (
+                    <li key={i}><b>{cl.titulo}</b>{cl.texto ? <span style={{ color: TEXTM }}>: {cl.texto}</span> : null}</li>
+                  ))}
+                </ul>
+              )}
+              <a href="/dashboard/contratos?tab=fee" style={{ display: 'inline-block', marginTop: 10, background: DOURADO, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, textDecoration: 'none', padding: '8px 14px', borderRadius: 8 }}>
+                Elaborar contrato de fee com este modelo →
+              </a>
+            </div>
+            <button type="button" onClick={() => setModeloPartida(null)} aria-label="Dispensar o modelo de partida" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: TEXTM, padding: 2, lineHeight: 0 }}>
+              <X size={16} strokeWidth={2} aria-hidden />
+            </button>
+          </div>
+        )}
+
         {/* Alerta de estouro do retainer no mês (tela 113 · retainer) — destaque read-only acima da lista: quais fees já
             passaram do contratado, para o gestor renegociar/cobrar o excedente antes de fechar o mês. Cor do token
             vermelho sobre a superfície (RD-106, sem hex). Avisa, não bloqueia. Reusa a ajuda da Queima do mês. */}
@@ -414,6 +510,20 @@ export default function ContratosPage() {
                       </span>
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}><button onClick={() => setEditEscopo(c)} style={btnSec}>Editar escopo</button><AjudaCampo chave="pm.contratos.acao_editar_escopo" /></span>
                       <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: ESPRESSO, background: stCfg(c.status).cor, padding: '3px 10px', borderRadius: 999 }}>{stCfg(c.status).l}</span>
+                      {c.erp_contrato_id && (() => {
+                        const a = assinaturas[c.erp_contrato_id] ?? null
+                        const cfg = sigCfg(a?.status ?? null)
+                        const quando = a?.status === 'assinado' ? a?.concluido_em : a?.criado_em
+                        return (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} data-testid="contrato-assinatura">
+                            <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: cfg.cor, background: `color-mix(in srgb, ${cfg.cor} 16%, var(--ps-superficie))`, border: `1px solid ${cfg.cor}`, borderRadius: 999, padding: '3px 10px' }}>
+                              {a?.status === 'assinado' ? <CheckCircle2 size={12} strokeWidth={1.75} aria-hidden style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} /> : null}
+                              {cfg.l}{quando ? ` · ${dmy(quando)}` : ''}
+                            </span>
+                            <AjudaCampo chave="pm.contratos.assinatura_status" />
+                          </span>
+                        )
+                      })()}
                       <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                         {c.status === 'ativo' ? <button onClick={() => mudarStatus(c, 'suspenso')} style={btnSec}>Suspender</button>
                           : c.status === 'suspenso' ? <button onClick={() => mudarStatus(c, 'ativo')} style={btnOk}>Reativar</button>

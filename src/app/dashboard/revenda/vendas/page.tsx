@@ -76,6 +76,8 @@ function Inner() {
   const [chkVenda, setChkVenda] = useState<Venda | null>(null)
   const [chkItens, setChkItens] = useState<ChkItem[]>([])
   const [chkKm, setChkKm] = useState('')
+  // RD-107 (Res. CONTRAN 1.026/2026) · a entrega só avança com a saída RENAVE registrada. null = ainda carregando.
+  const [chkRenaveOk, setChkRenaveOk] = useState<boolean | null>(null)
   const [termoVenda, setTermoVenda] = useState<Venda | null>(null)
   const [termoMd, setTermoMd] = useState('')
   const [assinaNome, setAssinaNome] = useState('')
@@ -226,6 +228,11 @@ function Inner() {
     setBusy(false)
     const r = data as { ok?: boolean; erro?: string; itens?: ChkItem[] } | null
     if (error || !r?.ok) { setErro((error ? msgAmigavel(error.message) : null) || r?.erro || 'Falha ao abrir checklist'); return }
+    // RD-107 · a saída RENAVE precisa estar registrada para a venda poder ser entregue (Res. CONTRAN 1.026/2026).
+    setChkRenaveOk(null)
+    const { data: rv } = await supabase.rpc('fn_veic_renave_listar', { p_veiculo_id: v.veiculo_id })
+    const evs = (rv as { eventos?: RenaveEv[] } | null)?.eventos ?? []
+    setChkRenaveOk(evs.some((e) => e.direcao === 'saida' && e.situacao === 'registrado'))
     setChkVenda(v); setChkItens(r.itens ?? []); setChkKm(v.km_entrega ? String(v.km_entrega) : '')
   }
   async function marcarItem(it: ChkItem, feito: boolean) {
@@ -236,6 +243,11 @@ function Inner() {
   }
   async function concluirEntrega() {
     if (!chkVenda) return
+    // RD-107 (Res. CONTRAN 1.026/2026): bloqueia a entrega sem a saída RENAVE registrada.
+    if (chkRenaveOk === false) {
+      setErro('A entrega exige a saída RENAVE registrada (Res. CONTRAN 1.026/2026). Registre a saída RENAVE no card da venda antes de concluir a entrega.')
+      return
+    }
     setErro(null); setBusy(true)
     const km = chkKm.trim() ? Number(chkKm.replace(/\D/g, '')) : null
     const { data, error } = await supabase.rpc('fn_veic_venda_entregar', { p_venda_id: chkVenda.id, p_user: await userId(), p_obs: null, p_forcar: false, p_km_entrega: km })
@@ -451,6 +463,11 @@ function Inner() {
                 {v.situacao === 'devolvida' && v.devolucao_motivo ? (
                   <div style={{ marginTop: 8, fontSize: 12, color: C.amber, background: C.amberBg, borderRadius: 8, padding: '6px 10px' }}>Devolvida{v.devolvido_em ? ` em ${brDate(v.devolvido_em)}` : ''}: {v.devolucao_motivo}</div>
                 ) : null}
+
+                {/* RD-107 (Res. CONTRAN 1.026/2026) · saída RENAVE na venda: baixa eletrônica obrigatória; a entrega deve ocorrer com a saída registrada. */}
+                {(v.situacao === 'faturada' || v.situacao === 'entregue') && (
+                  <RenaveSaidaBloco veiculoId={v.veiculo_id} onMsg={setMsg} onErro={setErro} />
+                )}
 
                 <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button onClick={() => router.push(`/dashboard/revenda/veiculo/${v.veiculo_id}`)} style={btnGhost}>ver veículo</button>
@@ -691,8 +708,15 @@ function Inner() {
 
       {/* ── Modal checklist ── */}
       {chkVenda && (
-        <Modal onClose={() => setChkVenda(null)} titulo={`Entrega — ${chkVenda.modelo || ''} ${chkVenda.placa || ''}`}>
+        <Modal onClose={() => { setChkVenda(null); setChkRenaveOk(null) }} titulo={`Entrega — ${chkVenda.modelo || ''} ${chkVenda.placa || ''}`}>
           <p style={{ fontSize: 12.5, color: C.espM, margin: '0 0 10px' }}>Marque os itens conferidos. Os <b>obrigatórios</b> precisam estar marcados para concluir a entrega.</p>
+          {/* RD-107 (Res. CONTRAN 1.026/2026): a entrega só avança com a saída RENAVE registrada. */}
+          {chkRenaveOk === false && (
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, background: C.amberBg, color: '#8A4B08', borderRadius: 8, padding: '9px 11px', fontSize: 12.5, fontWeight: 600, margin: '0 0 12px' }}>
+              <span style={{ flex: 1 }}>Registre a <b>saída RENAVE</b> no card da venda antes de concluir a entrega — é o meio eletrônico obrigatório para escriturar a venda (Res. CONTRAN 1.026/2026).</span>
+              <AjudaCampo chave="revenda.vendas.renave" rota="/dashboard/revenda/vendas" />
+            </div>
+          )}
           <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
             {chkItens.map((it) => (
               <label key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: it.feito ? C.greenBg : C.white, cursor: 'pointer', fontSize: 13.5 }}>
@@ -706,8 +730,8 @@ function Inner() {
             <input value={chkKm} onChange={(e) => setChkKm(e.target.value)} inputMode="numeric" placeholder="ex.: 71000" style={{ ...inp, display: 'block', width: '100%', marginTop: 4 }} />
           </label>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button onClick={() => setChkVenda(null)} style={btnGhost}>fechar</button>
-            <button disabled={busy} onClick={() => void concluirEntrega()} style={btnGold}>Concluir entrega</button>
+            <button onClick={() => { setChkVenda(null); setChkRenaveOk(null) }} style={btnGhost}>fechar</button>
+            <button disabled={busy || chkRenaveOk === false} onClick={() => void concluirEntrega()} style={{ ...btnGold, ...(chkRenaveOk === false ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }}>Concluir entrega</button>
           </div>
         </Modal>
       )}
@@ -772,6 +796,105 @@ function Passos({ v }: { v: Venda }) {
         </span>
       ))}
       <AjudaCampo chave="revenda.vendas.passos" rota="/dashboard/revenda/vendas" />
+    </div>
+  )
+}
+
+// RD-107 (Res. CONTRAN 1.026/2026) · Registro RENAVE de SAÍDA do veículo na venda (§tela 10). A saída no RENAVE
+// é o meio eletrônico obrigatório para escriturar a venda; a entrega só deve ocorrer com a saída registrada.
+// Dado por fn_veic_renave_salvar(direcao='saida')/_listar (produção). Carrega a saída ativa (não cancelada) e
+// deixa registrar/atualizar; avisa quando a entrada ainda não está registrada. Vazio = "ainda não registrada".
+type RenaveEv = { id: string; direcao: string; protocolo: string | null; data_evento: string | null; situacao: string; observacao: string | null }
+const RENAVE_SAIDA_BADGE: Record<string, { bg: string; cor: string }> = {
+  pendente: { bg: C.amberBg, cor: C.amber },
+  registrado: { bg: C.greenBg, cor: C.green },
+  cancelado: { bg: C.redBg, cor: C.red },
+}
+function RenaveSaidaBloco({ veiculoId, onMsg, onErro }: { veiculoId: string; onMsg: (m: string) => void; onErro: (m: string) => void }) {
+  const [saida, setSaida] = useState<RenaveEv | null>(null)
+  const [entradaRegistrada, setEntradaRegistrada] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [aberto, setAberto] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+  const [f, setF] = useState({ protocolo: '', data_evento: '', situacao: 'pendente', observacao: '' })
+
+  useEffect(() => {
+    let vivo = true
+    void (async () => {
+      setLoading(true)
+      const { data } = await supabase.rpc('fn_veic_renave_listar', { p_veiculo_id: veiculoId })
+      if (!vivo) return
+      const r = data as { ok?: boolean; eventos?: RenaveEv[] } | null
+      const evs = r?.eventos ?? []
+      const sd = evs.find((e) => e.direcao === 'saida' && e.situacao !== 'cancelado') ?? null
+      setSaida(sd)
+      setEntradaRegistrada(evs.some((e) => e.direcao === 'entrada' && e.situacao === 'registrado'))
+      if (sd) setF({ protocolo: sd.protocolo ?? '', data_evento: sd.data_evento ? String(sd.data_evento).slice(0, 10) : '', situacao: sd.situacao ?? 'pendente', observacao: sd.observacao ?? '' })
+      setLoading(false)
+    })()
+    return () => { vivo = false }
+  }, [veiculoId, tick])
+
+  async function salvar() {
+    setBusy(true)
+    const { data: { session } } = await supabase.auth.getSession()
+    const { data, error } = await supabase.rpc('fn_veic_renave_salvar', {
+      p_veiculo_id: veiculoId,
+      p_dados: { direcao: 'saida', protocolo: f.protocolo.trim() || null, data_evento: f.data_evento || null, situacao: f.situacao, observacao: f.observacao.trim() || null },
+      p_user: session?.user?.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { onErro(error ? msgAmigavel(error.message) : (r?.erro === 'direcao_invalida' ? 'Não foi possível registrar a saída RENAVE: direção inválida.' : 'Falha ao salvar a saída RENAVE. Verifique os dados e tente novamente.')); return }
+    onMsg(saida ? 'Saída RENAVE atualizada.' : 'Saída RENAVE registrada.')
+    setAberto(false); setTick((t) => t + 1)
+  }
+
+  if (loading) return null
+  const b = RENAVE_SAIDA_BADGE[saida?.situacao ?? 'pendente'] ?? RENAVE_SAIDA_BADGE.pendente
+  const lbl: React.CSSProperties = { fontSize: 12, color: C.espM, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }
+  return (
+    <div style={{ marginTop: 8, borderTop: `1px solid ${C.cream}`, paddingTop: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12 }}>
+        <span style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.6, color: C.espL, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>Registro RENAVE de saída<AjudaCampo chave="revenda.vendas.renave" rota="/dashboard/revenda/vendas" /></span>
+        {saida
+          ? <span style={{ fontSize: 10.5, padding: '2px 8px', borderRadius: 999, background: b.bg, color: b.cor, fontWeight: 700 }}>{saida.situacao}{saida.protocolo ? ` · ${saida.protocolo}` : ''}</span>
+          : <span style={{ color: C.amber, fontWeight: 600 }}>saída ainda não registrada</span>}
+        <button disabled={busy} onClick={() => setAberto((a) => !a)} style={{ ...btnGhost, padding: '4px 10px', fontSize: 11.5 }}>{aberto ? 'Fechar' : saida ? 'Atualizar saída RENAVE' : 'Registrar saída RENAVE'}</button>
+      </div>
+      {!entradaRegistrada && (
+        <div style={{ marginTop: 6, fontSize: 11.5, color: C.amber }}>A entrada no RENAVE deve estar registrada antes da saída — registre a entrada na ficha do veículo.</div>
+      )}
+      {aberto && (
+        <div style={{ display: 'grid', gap: 10, maxWidth: 480, marginTop: 10 }}>
+          <label>
+            <span style={lbl}>Protocolo da saída <AjudaCampo chave="revenda.vendas.renave.protocolo" rota="/dashboard/revenda/vendas" /></span>
+            <input value={f.protocolo} onChange={(e) => setF({ ...f, protocolo: e.target.value })} placeholder="número do protocolo gerado na escrituração" style={{ ...inp, width: '100%' }} />
+          </label>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ flex: '1 1 160px' }}>
+              <span style={lbl}>Data do registro <AjudaCampo chave="revenda.vendas.renave.data" rota="/dashboard/revenda/vendas" /></span>
+              <input type="date" value={f.data_evento} onChange={(e) => setF({ ...f, data_evento: e.target.value })} style={{ ...inp, width: '100%' }} />
+            </label>
+            <label style={{ flex: '1 1 160px' }}>
+              <span style={lbl}>Situação <AjudaCampo chave="revenda.vendas.renave.situacao" rota="/dashboard/revenda/vendas" /></span>
+              <select value={f.situacao} onChange={(e) => setF({ ...f, situacao: e.target.value })} style={{ ...inp, width: '100%' }}>
+                <option value="pendente">pendente</option>
+                <option value="registrado">registrado</option>
+                <option value="cancelado">cancelado</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            <span style={lbl}>Observação <AjudaCampo chave="revenda.vendas.renave.observacao" rota="/dashboard/revenda/vendas" /></span>
+            <textarea value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} rows={2} placeholder="opcional" style={{ ...inp, width: '100%', resize: 'vertical' }} />
+          </label>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button disabled={busy} onClick={() => void salvar()} style={btnGold}>{busy ? 'Salvando…' : (saida ? 'Atualizar saída RENAVE' : 'Registrar saída RENAVE')}</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

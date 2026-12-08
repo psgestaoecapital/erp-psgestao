@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuth } from '@/lib/withAuth'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createFiscalService } from '@/lib/fiscal/service'
+import { conferirAntecipacaoNota } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
 import { buildNFeRequest, type NFeBuilderItemInput } from '@/lib/fiscal/nfe-builder'
 import { validateNFeRequest } from '@/lib/fiscal/nfe-validator'
 import { isFiscalError, FiscalError } from '@/lib/fiscal/errors'
@@ -11,6 +12,7 @@ import { guardaEmpresaFiscal } from '@/lib/auth/assertAcessoEmpresa'
 import { guardarXmlNota } from '@/lib/fiscal/guardarXmlNota'
 import { registrarFalhaEmissaoNFe, registrarTentativaEmissaoNFe, type ContextoEmissaoNFe } from '@/lib/fiscal/nfeRecusa'
 import { carregarVendaVeiculo, carregarEntradaVeiculo, carregarConsignacaoRetorno, carregarConsignacaoEntrada, carregarDevolucaoVenda, camposFaltandoRemetenteEntrada, mensagemRemetenteEntradaIncompleto, type ItemVeiculoMontado, type ItemVeiculoEntradaMontado, type OperacaoEntrada } from '@/lib/fiscal/nfe-veiculo'
+import { conferirOperacaoFornecimento, normalizarCodigoIndOp, type LocalRetirada, type OperacaoFornecimento } from '@/lib/fiscal/rtcIndOp'
 import { LIMITE_INF_CPL, excedeLimiteInfCpl, mensagemLimiteInfCpl, textoInformacoesComplementares } from '@/lib/fiscal/informacoesComplementares'
 
 export const dynamic = 'force-dynamic'
@@ -61,6 +63,11 @@ interface EmitirNFeBody {
   // (não emite, não grava). informacoesComplementares = texto editado na tela; substitui o composto por inteiro.
   apenasPrevia?: boolean
   informacoesComplementares?: string | null
+  // RD-107 · NT 2025.002 v1.60 B25d/F01: escolha MANUAL do código 010104/010105 + local de retirada (NF-e 55).
+  // Ausente = nota como antes. Conferido aqui (B25d-20/B25d-30/leiaute) antes de montar a nota.
+  operacaoFornecimento?: { codigo?: string | null; retirada?: LocalRetirada | null } | null
+  // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento que esta nota abate.
+  chavesAntecipacao?: string[]
 }
 
 export const POST = withAuth(async (req: NextRequest, { userId }) => {
@@ -79,6 +86,18 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
 
     const negado = await guardaEmpresaFiscal({ userId, companyId: body.companyId, papelMinimo: 'membro', log: { notaTipo: 'nfe', operacao: 'emissao', endpoint: 'nfe/emitir' } })
     if (negado) return negado
+
+    // RD-107 · cIndOp (B25d) + retirada (F01): só a escolha manual dos códigos 010104/010105 na NF-e 55 (decisão do CEO
+    // 08/12). Falhou a conferência → 400 com o motivo, a nota não é montada nem transmitida.
+    const codigoIndOp = String(body.operacaoFornecimento?.codigo ?? '').trim()
+    let operacaoFornecimento: OperacaoFornecimento | undefined
+    if (codigoIndOp) {
+      const falhasIndOp = conferirOperacaoFornecimento({ modelo: 55, codigo: codigoIndOp, retirada: body.operacaoFornecimento?.retirada })
+      if (falhasIndOp.length) {
+        return NextResponse.json({ ok: false, mensagem: falhasIndOp.map((x) => x.mensagem).join(' '), falhas: falhasIndOp }, { status: 400 })
+      }
+      operacaoFornecimento = { codigo: normalizarCodigoIndOp(codigoIndOp)!, retirada: body.operacaoFornecimento?.retirada ?? {} }
+    }
 
     // #9726 · NF-e de peças da OS em empresa que baixa estoque pela OS (modo 'baixar_estoque'): item de
     // faturamento tipo_item_sped '99 - Outras' (frio) NÃO pode ser faturado. Validação do SERVIDOR (não só
@@ -150,8 +169,17 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       devolucaoVendaVeic = await carregarDevolucaoVenda(body.companyId, body.devolucaoVendaId)
     }
 
+    // RD-107 · grupo VD: confere as chaves de antecipação ANTES de montar (VD01-10/VD03-05/10/20 da NT 2025.002 v1.60).
+    if (body.chavesAntecipacao?.length) {
+      const falhasAnt = conferirAntecipacaoNota({ modelo: 55, chaves: body.chavesAntecipacao })
+      if (falhasAnt.length) {
+        return NextResponse.json({ ok: false, mensagem: falhasAnt.map((f) => f.mensagem).join(' '), regras: falhasAnt }, { status: 400 })
+      }
+    }
+
     const nfeReq = await buildNFeRequest({
       companyId: body.companyId,
+      chavesAntecipacao: body.chavesAntecipacao,
       vendaVeiculo: vendaVeic,
       onVeiculoMontado: (m) => { veicMontado = m },
       entradaVeiculo: entradaVeic,
@@ -336,6 +364,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     // pedido + Simples/crédito + Lei 12.741) é o que a tela mostra; o editado substitui por inteiro. Acima do limite do
     // campo a nota NÃO sai (o provedor cortaria calado) — a tela avisa antes.
     nfeReq.observacoes = textoInformacoesComplementares(nfeReq.observacoes, body.informacoesComplementares)
+    if (operacaoFornecimento) nfeReq.operacaoFornecimento = operacaoFornecimento
     const tamanhoInfCpl = (nfeReq.observacoes ?? '').length
     if (body.apenasPrevia) {
       // #7641 etapa 2 · card de conferência: além do texto das Informações Complementares, devolve um
