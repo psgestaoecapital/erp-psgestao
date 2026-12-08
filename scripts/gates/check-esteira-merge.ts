@@ -24,7 +24,8 @@ ok(/aceitacao-pr\.yml/.test(vigia) && /aceitacao-pos-migration\.yml/.test(vigia)
 ok(/LIMITE_RUN_MIN: '90'/.test(vigia) && /Cancelar aceitação em andamento há mais de 90 min/.test(vigia) && /run_started_at/.test(vigia),
   'vigia: run de aceitação em andamento há > 90 min (idade do run) é cancelado com aviso')
 ok(/ACEITACOES: aceitacao-pr\.yml aceitacao-pos-migration\.yml aceitacao-main\.yml/.test(vigia), 'vigia: zumbi cobre aceitação do preview, pós-migration e da main')
-ok(/VIGIADOS:[^\n]*aceitacao-main\.yml/.test(vigia), 'vigia: job executando há > 45 min também vale para a aceitação da main')
+// CEO 08/12 (bancos de teste desligados): aceitacao-main.yml e montar-banco-testes.yml saíram do VIGIADOS (religáveis).
+ok(/VIGIADOS:[^\n]*aceitacao-pr\.yml/.test(vigia) && !/VIGIADOS:[^\n]*(aceitacao-main|montar-banco-testes)\.yml/.test(vigia), 'vigia: job executando há > 45 min vale para a aceitação de PR; aceitação da main e montar fora (banco de testes desligado)')
 for (const [f, step] of [['aceitacao-pr.yml', 'Jornadas de aceitação contra o preview'], ['aceitacao-pos-migration.yml', 'Aceitação @pos-migration contra produção'], ['aceitacao-main.yml', 'Suíte de aceitação contra a main']]) {
   const wf = ler(`.github/workflows/${f}`)
   const i = wf.indexOf(`- name: ${step}`)
