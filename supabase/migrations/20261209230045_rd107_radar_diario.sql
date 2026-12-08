@@ -1,6 +1,7 @@
 -- RD-107 (CEO 05/12/2026) · item 5 — RADAR DIÁRIO com histórico completo
--- erp_contexto_projeto 2965e4a6. DEPENDE de #7851 (cria erp_conformidade_legal e a trilha);
--- a versão 20261207170445 fica ACIMA da 20261207170345 da #7851, então no mesmo push roda depois dela.
+-- erp_contexto_projeto 2965e4a6. DEPENDE de #7851 (cria erp_conformidade_legal e a trilha), JÁ EM PRODUÇÃO
+-- (erp_conformidade_legal, _evento e a coluna radar_contexto_id existem). Renumerada para 20261209230045
+-- (acima da última da main) — aditiva, idempotente; a tabela erp_conformidade_radar_varredura ainda não existe.
 --
 -- O que esta migration faz (ADITIVA, tabela de PLATAFORMA, não por empresa):
 --  1) erp_conformidade_radar_varredura: 1 linha por varredura do radar, INCLUSIVE dia sem novidade
