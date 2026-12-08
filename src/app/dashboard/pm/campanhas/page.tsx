@@ -43,6 +43,12 @@ type Campanha = {
   n_jobs: number; n_pis: number; pi_comissao: number; receita: number; custo: number; resultado: number
 }
 type Cliente = { id: string; nome: string }
+// req 4313d344 (tela 126 · fatia 2) · planejamento de campanha por objetivo — só leitura, sem IA paga.
+type PlanCampanha = {
+  id: string; nome: string; objetivo: string | null; status: string
+  inicio: string | null; fim: string | null; orcamento: number
+  dias_total: number | null; dias_restantes: number | null; leads_janela: number; custo_por_lead: number | null
+}
 type Job = { id: string; titulo: string; valor_job: number | null; campanha_id: string | null }
 type FormState = { id: string | null; nome: string; cliente_id: string; inicio: string; fim: string; status: string; orcamento: string; objetivo: string }
 
@@ -52,6 +58,7 @@ export default function CampanhasPage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [campanhas, setCampanhas] = useState<Campanha[]>([])
+  const [planejamento, setPlanejamento] = useState<PlanCampanha[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [toast, setToast] = useState<string | null>(null)
   const [form, setForm] = useState<FormState | null>(null)
@@ -61,12 +68,16 @@ export default function CampanhasPage() {
   const carregar = async () => {
     if (!empresa) { setLoading(false); return }
     setLoading(true)
-    const [r, c] = await Promise.all([
+    const [r, c, pl] = await Promise.all([
       supabase.rpc('fn_agency_campanhas_rollup', { p_company_id: empresa }),
       supabase.from('agency_clientes').select('id, nome').eq('company_id', empresa).order('nome'),
+      // req 4313d344 fatia 2 · planejamento por objetivo (orçamento, dias restantes, leads na janela, custo/lead)
+      supabase.rpc('fn_pm_campanha_planejamento', { p_company_id: empresa }),
     ])
     const j = r.data as { ok?: boolean; campanhas?: Campanha[] } | null
     setCampanhas((j?.campanhas ?? []) as Campanha[])
+    const pj = pl.data as { ok?: boolean; campanhas?: PlanCampanha[] } | null
+    setPlanejamento((pj?.campanhas ?? []) as PlanCampanha[])
     setClientes((c.data ?? []) as Cliente[])
     setLoading(false)
   }
@@ -78,6 +89,18 @@ export default function CampanhasPage() {
     receita: campanhas.reduce((s, c) => s + Number(c.receita ?? 0), 0),
     resultado: campanhas.reduce((s, c) => s + Number(c.resultado ?? 0), 0),
   }), [campanhas])
+
+  // req 4313d344 fatia 2 · agrupa as campanhas por OBJETIVO para o painel de planejamento (só leitura).
+  const gruposObjetivo = useMemo(() => {
+    const map = new Map<string, { objetivo: string; itens: PlanCampanha[]; orcamento: number; leads: number }>()
+    for (const p of planejamento) {
+      const chave = (p.objetivo && p.objetivo.trim()) || '—sem—'
+      const g = map.get(chave) ?? { objetivo: chave === '—sem—' ? 'Sem objetivo definido' : chave, itens: [], orcamento: 0, leads: 0 }
+      g.itens.push(p); g.orcamento += Number(p.orcamento ?? 0); g.leads += Number(p.leads_janela ?? 0)
+      map.set(chave, g)
+    }
+    return Array.from(map.values()).sort((a, b) => b.orcamento - a.orcamento)
+  }, [planejamento])
 
   function abrirNovo() { setForm({ ...FORM_VAZIO }) }
   function abrirEditar(c: Campanha) {
@@ -162,6 +185,48 @@ export default function CampanhasPage() {
           { rotulo: 'Resultado', valor: brl(kpis.resultado), ajudaChave: 'pm.campanhas.kpi_resultado' },
         ]} carregando={loading} />
       </div>
+
+      {/* req 4313d344 fatia 2 · Planejamento por objetivo: agrupa as campanhas pelo objetivo e mostra orçamento,
+          dias restantes, leads gerados na janela e custo por lead — determinístico, sem IA paga. */}
+      {!loading && gruposObjetivo.length > 0 && (
+        <div style={{ marginBottom: 'var(--ps-space-4)', border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, overflow: 'hidden' }}>
+          <div style={{ padding: '10px 12px', background: FUNDO, borderBottom: `1px solid ${BORDA}`, display: 'inline-flex', alignItems: 'center', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: TEXTO }}>
+            Planejamento por objetivo<AjudaCampo chave="pm.campanhas.planejamento" rota={ROTA} />
+          </div>
+          <div style={{ padding: 'var(--ps-space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--ps-space-3)' }}>
+            {gruposObjetivo.map((g) => (
+              <div key={g.objetivo} style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)' }}>
+                <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>
+                  <strong style={{ color: TEXTO, fontSize: 'var(--ps-fs-sm)' }}>{g.objetivo}</strong>
+                  <span>{g.itens.length} campanha(s) · orçamento {brl(g.orcamento)} · {g.leads} lead(s) · custo/lead {g.leads > 0 ? brl(g.orcamento / g.leads) : '—'}</span>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ps-fs-xs)', minWidth: 640 }}>
+                    <thead style={{ background: FUNDO }}><tr>
+                      <Th chave="pm.campanhas.plan_col_campanha">Campanha</Th>
+                      <Th chave="pm.campanhas.plan_col_dias">Dias restantes</Th>
+                      <Th chave="pm.campanhas.plan_col_orcamento">Orçamento</Th>
+                      <Th chave="pm.campanhas.plan_col_leads">Leads na janela</Th>
+                      <Th chave="pm.campanhas.plan_col_cpl">Custo por lead</Th>
+                    </tr></thead>
+                    <tbody>
+                      {g.itens.map((p) => (
+                        <tr key={p.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`plan-${p.id}`}>
+                          <Td><strong style={{ color: TEXTO }}>{p.nome}</strong><div style={{ color: TEXTM }}>{dataL(p.inicio)} → {dataL(p.fim)}</div></Td>
+                          <Td>{p.dias_restantes == null ? '—' : `${p.dias_restantes} dia(s)`}</Td>
+                          <Td>{brl(Number(p.orcamento ?? 0))}</Td>
+                          <Td>{p.leads_janela}</Td>
+                          <Td>{p.custo_por_lead == null ? '—' : brl(Number(p.custo_por_lead))}</Td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : campanhas.length === 0 ? <EstadoVazio titulo="Nenhuma campanha ainda" descricao="Crie a primeira campanha e ligue os jobs dela para ver custo e resultado." acao={<button onClick={abrirNovo} style={btnPri} data-testid="campanha-vazio-novo"><Plus size={16} strokeWidth={2} aria-hidden /> Nova campanha</button>} />

@@ -13,6 +13,10 @@ import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
+import ProdutoForm, { type Produto as ProdutoCad } from '@/components/cadastros/ProdutoForm'
+
+// CEO 01/12 (ajuste #7254) · item avulso do pedido p/ cadastrar e vincular direto do card de emissão.
+type AvulsoItem = { id: string; produto_nome: string | null; unidade: string | null; preco_unitario: number | null }
 
 interface Props {
   companyId: string
@@ -28,6 +32,8 @@ interface NFeDados {
   valor_produtos?: number
   ja_emitida?: boolean
   nfe_existente?: { id: string; numero: string | null; status: string; danfe_url: string | null } | null
+  // CEO 01/12 · itens do pedido (fn_pedido_nfe_dados já os devolve): o item AVULSO vem com produto_id null e ncm vazio.
+  itens?: Array<{ produto_id?: string | null; descricao?: string | null; ncm?: string | null }>
   erro?: string
 }
 
@@ -85,11 +91,14 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   const [textoInfCpl, setTextoInfCpl] = useState('')
   const [previaErro, setPreviaErro] = useState<string | null>(null)
   const previaPedida = useRef(false)
+  // itens avulsos (produto sem cadastro) do pedido — para o "Cadastrar e vincular"; e o item em cadastro agora.
+  const [avulsoItens, setAvulsoItens] = useState<AvulsoItem[]>([])
+  const [cadastrarItem, setCadastrarItem] = useState<AvulsoItem | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true)
     setErro(null)
-    const [dadosRes, ultRes] = await Promise.all([
+    const [dadosRes, ultRes, avRes] = await Promise.all([
       supabase.rpc('fn_pedido_nfe_dados', { p_pedido_id: pedidoId }),
       supabase
         .from('erp_nfe_emitidas')
@@ -98,11 +107,26 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
         .order('criado_em', { ascending: false })
         .limit(1)
         .maybeSingle(),
+      supabase
+        .from('erp_pedidos_itens')
+        .select('id,produto_nome,unidade,preco_unitario')
+        .eq('pedido_id', pedidoId).eq('tipo_item', 'produto').eq('avulso', true).is('produto_id', null)
+        .order('ordem', { ascending: true }),
     ])
     setDados(dadosRes.data as NFeDados | null)
     setUltima(ultRes.data as NFeUltima | null)
+    setAvulsoItens((avRes.data as AvulsoItem[] | null) ?? [])
     setCarregando(false)
   }, [pedidoId])
+
+  // CEO 01/12 (ajuste #7254) · liga o item avulso ao produto recém-cadastrado e recarrega (o NCM passa a vir do cadastro).
+  async function vincularItem(itemId: string, produtoId: string) {
+    const { data, error } = await supabase.rpc('fn_pedido_item_vincular_cadastro', { p_item_id: itemId, p_produto_id: produtoId, p_servico_id: null })
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r || r.ok === false) { setErro(error?.message ?? r?.erro ?? 'Não foi possível vincular o item ao cadastro.'); return }
+    setCadastrarItem(null)
+    await carregar()
+  }
 
   useEffect(() => { void carregar() }, [carregar])
 
@@ -153,6 +177,13 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   async function emitir() {
     if (excedeInfCpl) {
       setErro(`As informações complementares passam do limite de ${previa?.limite} caracteres. Encurte o texto antes de emitir.`)
+      return
+    }
+    // CEO 01/12 · item avulso (sem cadastro) não tem NCM: a SEFAZ rejeita. Pede o cadastro ANTES de transmitir —
+    // não bloqueia o pedido, só a emissão da nota. O caminho é "Salvar no catálogo" no orçamento (NCM + CFOP).
+    const semNcm = (dados?.itens ?? []).filter((i) => !i.produto_id && !String(i.ncm ?? '').trim())
+    if (semNcm.length > 0) {
+      setErro(`Item avulso sem NCM: ${semNcm.map((i) => i.descricao || 'item').join(', ')}. Cadastre-o pelo botão "Salvar no catálogo" no orçamento, informando o NCM e o CFOP, e emita a NF-e depois.`)
       return
     }
     // FEAT-NFE-PRODUTO-3-PRODUCAO-v1
@@ -212,6 +243,9 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   }
 
   if (!dados || !dados.tem_produto) return null
+
+  // CEO 01/12 · itens avulsos (sem cadastro) sem NCM — a NF-e pede o NCM/CFOP antes de emitir.
+  const avulsoSemFiscal = (dados.itens ?? []).filter((i) => !i.produto_id && !String(i.ncm ?? '').trim())
 
   const status = ultima?.status
   const eAutorizada = status === 'autorizada'
@@ -334,6 +368,22 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
     </div>
   )
 
+  // CEO 01/12 · aviso + "?" quando há item avulso sem NCM (pede o cadastro via "Salvar no catálogo"; não bloqueia o pedido).
+  const avisoAvulso = avulsoSemFiscal.length > 0 ? (
+    <div data-testid="nfe-pedido-avulso-sem-ncm" style={{ padding: '8px 10px', borderRadius: 6, background: C.goldBg, color: C.goldD, fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+        <span>Item avulso sem NCM: <strong>{avulsoSemFiscal.map((i) => i.descricao || 'item').join(', ')}</strong>. Cadastre o produto (com NCM e CFOP) para emitir a NF-e — aqui mesmo (botão abaixo) ou pelo “Salvar no catálogo” no orçamento. O pedido não é bloqueado.</span>
+        <AjudaCampo chave="otc.nfe.produto_avulso" rota="/dashboard/commerce/otc" />
+      </div>
+      {avulsoItens.length > 0 && (
+        <button type="button" data-testid="nfe-pedido-cadastrar-vincular" onClick={() => setCadastrarItem(avulsoItens[0])}
+          style={{ alignSelf: 'flex-start', fontSize: 11, padding: '5px 12px', borderRadius: 6, border: `1px solid ${C.gold}`, background: '#fff', color: C.goldD, fontWeight: 600, cursor: 'pointer' }}>
+          Cadastrar e vincular{avulsoItens[0]?.produto_nome ? ` “${avulsoItens[0].produto_nome}”` : ''}
+        </button>
+      )}
+    </div>
+  ) : null
+
   const linkArq = (href: string, rotulo: string, tid: string) => (
     <a
       href={href}
@@ -417,11 +467,12 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
               {ultima.motivo_rejeicao}
             </p>
           )}
+          {avisoAvulso}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
             data-testid="nfe-pedido-reemitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
@@ -442,11 +493,12 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
           <p style={{ fontSize: 12, color: C.espressoM, margin: 0 }}>
             Valor: <strong style={{ color: C.gold }}>{fmtBRL(dados.valor_produtos)}</strong>
           </p>
+          {avisoAvulso}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
             data-testid="nfe-pedido-emitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
@@ -459,6 +511,18 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
           {btnEspelho}
           {espelhoErro && <p style={{ fontSize: 11, color: C.red, margin: 0 }}>{espelhoErro}</p>}
         </div>
+      )}
+
+      {/* CEO 01/12 (ajuste #7254) · "Cadastrar e vincular": abre o ProdutoForm pré-preenchido (NCM/CFOP ficam por conta
+          do usuário); ao salvar, liga o item avulso ao produto via fn_pedido_item_vincular_cadastro e recarrega. */}
+      {cadastrarItem && (
+        <ProdutoForm
+          companyId={companyId}
+          produto={null}
+          clonarDe={{ nome: cadastrarItem.produto_nome ?? '', unidade: cadastrarItem.unidade ?? 'UN', preco_venda: cadastrarItem.preco_unitario ?? 0 } as unknown as ProdutoCad}
+          onClose={() => setCadastrarItem(null)}
+          onSalvo={(_outro, novoId) => { if (novoId) void vincularItem(cadastrarItem.id, novoId) }}
+        />
       )}
     </div>
   )

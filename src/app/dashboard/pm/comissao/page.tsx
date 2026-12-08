@@ -42,13 +42,17 @@ const compL = (d: string | null) => { if (!d) return '—'; const [y, m] = d.sli
 const toMonth = (d: string | null) => (d ? d.slice(0, 7) : '')
 const fromMonth = (m: string) => (m ? `${m}-01` : null)
 
-type Comissao = { id: string; job_id: string | null; vendedor_id: string | null; base_valor: number | null; percentual: number | null; valor_comissao: number | null; competencia: string | null; status: string; lancamento_id: string | null }
+type Comissao = { id: string; job_id: string | null; vendedor_id: string | null; base_valor: number | null; percentual: number | null; valor_comissao: number | null; competencia: string | null; status: string; lancamento_id: string | null; papel: string | null; tipo: string | null; base_tipo: string | null }
 type JobOpt = { id: string; titulo: string }
 type Pessoa = { id: string; nome: string }
-type FormState = { id: string | null; vendedor_id: string; job_id: string; base_valor: string; percentual: string; competencia: string }
+type FormState = { id: string | null; vendedor_id: string; job_id: string; base_valor: string; percentual: string; competencia: string; papel: string; tipo: string; base_tipo: string }
 type Confirmacao = { titulo: string; corpo: string; rotulo: string; destrutiva?: boolean; onConfirm: () => void | Promise<void> }
 
-const FORM_VAZIO: FormState = { id: null, vendedor_id: '', job_id: '', base_valor: '', percentual: '', competencia: '' }
+// Classificação da comissão (req 14fdb9ae/37ecb681): por papel, recorrente × única, base contrato ou fee.
+const TIPO_L: Record<string, string> = { recorrente: 'Recorrente', unica: 'Única' }
+const BASE_L: Record<string, string> = { contrato: 'Contrato', fee: 'Fee' }
+
+const FORM_VAZIO: FormState = { id: null, vendedor_id: '', job_id: '', base_valor: '', percentual: '', competencia: '', papel: '', tipo: '', base_tipo: '' }
 
 export default function ComissaoPage() {
   const { selInfo, companyIds } = useCompanyIds()
@@ -139,7 +143,7 @@ export default function ComissaoPage() {
 
   function abrirNovo() { setForm({ ...FORM_VAZIO, competencia: toMonth(new Date().toISOString()) }) }
   function abrirEditar(c: Comissao) {
-    setForm({ id: c.id, vendedor_id: c.vendedor_id ?? '', job_id: c.job_id ?? '', base_valor: numeroParaMoeda(c.base_valor), percentual: String(c.percentual ?? ''), competencia: toMonth(c.competencia) })
+    setForm({ id: c.id, vendedor_id: c.vendedor_id ?? '', job_id: c.job_id ?? '', base_valor: numeroParaMoeda(c.base_valor), percentual: String(c.percentual ?? ''), competencia: toMonth(c.competencia), papel: c.papel ?? '', tipo: c.tipo ?? '', base_tipo: c.base_tipo ?? '' })
   }
   async function salvar() {
     if (!empresa || !form) return
@@ -151,6 +155,7 @@ export default function ComissaoPage() {
     const args = {
       p_vendedor_id: form.vendedor_id, p_base_valor: base, p_percentual: pct,
       p_competencia: fromMonth(form.competencia), p_job_id: form.job_id || null,
+      p_papel: form.papel.trim() || null, p_tipo: form.tipo || null, p_base_tipo: form.base_tipo || null,
     }
     const { data, error } = form.id
       ? await supabase.rpc('fn_agency_comissao_editar', { p_id: form.id, ...args })
@@ -210,7 +215,14 @@ export default function ComissaoPage() {
                     <tr key={c.id} style={{ borderTop: `1px solid ${BORDA}` }} data-testid={`comissao-${c.id}`}>
                       <Td>{compL(c.competencia)}</Td>
                       <Td>{jobTit(c.job_id)}</Td>
-                      <Td>{vendNome(c.vendedor_id)}</Td>
+                      <Td>
+                        {vendNome(c.vendedor_id)}
+                        {(c.papel || c.tipo || c.base_tipo) && (
+                          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+                            {[c.papel, c.tipo ? TIPO_L[c.tipo] ?? c.tipo : null, c.base_tipo ? `base ${BASE_L[c.base_tipo] ?? c.base_tipo}` : null].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </Td>
                       <Td>{brl(Number(c.base_valor ?? 0))}</Td>
                       <Td>{Number(c.percentual ?? 0)}%</Td>
                       <Td style={{ fontWeight: 700 }}>{brl(Number(c.valor_comissao ?? 0))}</Td>
@@ -251,6 +263,25 @@ export default function ComissaoPage() {
                 {jobs.map((j) => <option key={j.id} value={j.id}>{j.titulo}</option>)}
               </select>
             </Campo>
+            <Campo label="Papel (opcional)" ajuda="pm.comissao.campo_papel">
+              <input type="text" value={form.papel} onChange={(e) => setForm({ ...form, papel: e.target.value })} placeholder="Ex.: novos negócios, atendimento…" style={inp} data-testid="comissao-f-papel" maxLength={60} />
+            </Campo>
+            <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+              <Campo label="Tipo" ajuda="pm.comissao.campo_tipo" flex>
+                <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })} style={inp} data-testid="comissao-f-tipo">
+                  <option value="">— Não classificado —</option>
+                  <option value="unica">Única (paga uma vez)</option>
+                  <option value="recorrente">Recorrente (repete)</option>
+                </select>
+              </Campo>
+              <Campo label="Base de cálculo" ajuda="pm.comissao.campo_base_tipo" flex>
+                <select value={form.base_tipo} onChange={(e) => setForm({ ...form, base_tipo: e.target.value })} style={inp} data-testid="comissao-f-base-tipo">
+                  <option value="">— Não informada —</option>
+                  <option value="contrato">Contrato</option>
+                  <option value="fee">Fee</option>
+                </select>
+              </Campo>
+            </div>
             <div style={{ display: 'flex', gap: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
               <Campo label="Base (R$)" ajuda="pm.comissao.campo_base" flex>
                 <CampoMoeda value={form.base_valor} onChange={(v) => setForm({ ...form, base_valor: v })} placeholder="R$ 0,00" style={inp} testId="comissao-f-base" />

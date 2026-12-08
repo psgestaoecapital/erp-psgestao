@@ -85,7 +85,7 @@ export function CampoComprovantePagar({
         </label>
       )}
       {enviando && <span style={{ fontSize: 12, opacity: 0.6 }}>Enviando…</span>}
-      {erro && <span role="alert" style={{ fontSize: 12, color: '#b91c1c' }}>{erro}</span>}
+      {erro && <span role="alert" style={{ fontSize: 12, color: 'var(--ps-vermelho, #b91c1c)' }}>{erro}</span>}
     </div>
   )
 }
@@ -106,11 +106,11 @@ export function VerComprovantePagar({ path, nome }: { path: string; nome?: strin
         data-testid="despesa-comprovante-ver"
         aria-label="Ver comprovante anexado"
         onClick={abrir}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', padding: 0, color: '#1f6f3f', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', padding: 0, color: 'var(--ps-verde, #1f6f3f)', fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}
       >
         <FileText size={14} aria-hidden />{nome ? nome : 'Ver comprovante'}
       </button>
-      {erro && <span role="alert" style={{ marginLeft: 6, color: '#b91c1c' }}>não abriu — tente de novo</span>}
+      {erro && <span role="alert" style={{ marginLeft: 6, color: 'var(--ps-vermelho, #b91c1c)' }}>não abriu — tente de novo</span>}
     </span>
   )
 }
