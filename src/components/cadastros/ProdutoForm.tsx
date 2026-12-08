@@ -5,6 +5,12 @@ import { authFetch } from '@/lib/authFetch'
 import { X, Save, Loader2, Copy } from 'lucide-react'
 import MarkupProdutoCampo from '@/components/precificacao/MarkupProdutoCampo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { CODIGOS_ATIVIDADE_SIMPLES } from '@/lib/fiscal/rtcAtividadeSimples'
+
+// RD-107 · NT 2026.005 (cAtivSN): as opções vêm do domínio do XSD oficial (PL_010i v1.02).
+const OPCOES_ATIVIDADE_SIMPLES: Array<[string, string]> = Object.entries(CODIGOS_ATIVIDADE_SIMPLES).map(
+  ([c, t]) => [c, `${c} · ${t}`],
+)
 import { supabase } from '@/lib/supabase'
 import { sugerirProximoCodigo, validarProdutoNovo } from '@/lib/produtos/proximoCodigo'
 
@@ -38,6 +44,8 @@ export interface Produto {
   // Grupo comb (NT 2016/002) · combustível/lubrificante (NCM 2710...). Da tabela SIMP da ANP.
   combustivel_codigo_anp?: number | null
   combustivel_descricao_anp?: string | null
+  // RD-107 · NT 2026.005 (cAtivSN): código de atividade do Simples Nacional do item ('01','02','03','04','90').
+  codigo_atividade_simples?: string | null
   ativo?: boolean | null
   // Local de armazenagem (sai na etiqueta A4) e código de barras (EAN) do produto
   localizacao?: string | null
@@ -159,6 +167,8 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   // Grupo comb (NCM 2710) · ANP. '' = não informado (mantém NULL no banco).
   const [combAnpCodigo, setCombAnpCodigo] = useState(base?.combustivel_codigo_anp != null ? String(base.combustivel_codigo_anp) : '')
   const [combAnpDescricao, setCombAnpDescricao] = useState(base?.combustivel_descricao_anp ?? '')
+  // RD-107 · NT 2026.005 · cAtivSN. '' = não informado (NULL). O ERP não deduz o código: a empresa escolhe.
+  const [atividadeSimples, setAtividadeSimples] = useState(base?.codigo_atividade_simples ?? '')
   // Saldo inicial (só produto novo): vira UMA movimentação de estoque com o custo unitário informado.
   const [saldoInicial, setSaldoInicial] = useState('')
   const ncmEhCombustivel = ncm.replace(/\D/g, '').startsWith('2710')
@@ -226,6 +236,11 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
         combustivel_codigo_anp: combAnpCodigo.trim() === '' ? null : parseInt(combAnpCodigo.replace(/\D/g, ''), 10),
         combustivel_descricao_anp: combAnpDescricao.trim() === '' ? null : combAnpDescricao.trim(),
         ativo: true,
+        // cAtivSN (coluna aditiva): vazio só vai quando o registro já traz a coluna — assim o salvar não quebra
+        // se o código chegar antes da migration.
+        ...(atividadeSimples
+          ? { codigo_atividade_simples: atividadeSimples }
+          : base && 'codigo_atividade_simples' in base ? { codigo_atividade_simples: null } : {}),
       }
       // Defesa: na edição, campo que NÃO veio carregado no produto e continua vazio não vai no PATCH — senão o salvar
       // apagaria no banco um valor que a ficha nem chegou a ver (CST, alíquotas, ST retido…).
@@ -430,6 +445,16 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   ['3', '3 · Nacional com importacao > 40%'],
                 ]}
                 ajuda="cadastros.produtos.origem"
+              />
+              <Select
+                label="Atividade no Simples Nacional (só empresa do Simples)"
+                value={atividadeSimples}
+                onChange={setAtividadeSimples}
+                options={[
+                  ['', '— não informado —'],
+                  ...OPCOES_ATIVIDADE_SIMPLES,
+                ]}
+                ajuda="cadastros.produtos.atividade_simples"
               />
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="CST / CSOSN ICMS" value={cstIcms} onChange={setCstIcms} placeholder="Simples: 102, 500… · normal: 00, 60…" ajuda="cadastros.produtos.cst_icms" />
