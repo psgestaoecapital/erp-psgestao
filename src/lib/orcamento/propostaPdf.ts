@@ -14,6 +14,7 @@
 //  3) Números alinhados à direita; quantidade em pt-BR (1.500). Campo vazio = linha omitida (nunca "—" solto).
 //  4) RD-100: nenhum nome de sistema de terceiro no documento.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { rotuloUnidade } from "@/lib/projetos/unidades";
 
 export type OrcPdf = {
   numero?: string | null;
@@ -402,7 +403,8 @@ export async function gerarPropostaPdf(args: {
     if (it.produto_codigo) extras.push(S(`Cód. ${it.produto_codigo}`));
     const linhasCod = extras.length ? quebrarPorLargura(extras.join(" "), font, 7, col.descW) : [];
     const linhasObs = (it.observacoes || "").trim() ? quebrarPorLargura(S(it.observacoes || ""), ital, 7.5, col.descW) : [];
-    const linhasUn = quebrarPorLargura(S(it.unidade || ""), font, SZ, col.preR - 64 - col.un - 4);
+    // Unidade pelo SÍMBOLO do catálogo do Hub (m2 → m², m3 → m³), nunca o código cru/texto livre.
+    const linhasUn = quebrarPorLargura(S(rotuloUnidade(it.unidade)), font, SZ, col.preR - 64 - col.un - 4);
     const temDesc = num(it.desconto_percentual) > 0;
     const hDesc = linhasNome.length * LH + linhasCod.length * 9 + linhasObs.length * 10;
     const hNum = Math.max(linhasUn.length * LH, (temDesc ? 2 : 1) * LH);
