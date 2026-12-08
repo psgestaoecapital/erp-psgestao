@@ -4,7 +4,9 @@
 // observado, próximos passos e fotos). É DISTINTA da visita comercial de oportunidade (funil).
 // Backend já na main: fn_obra_visita_listar / fn_obra_visita_salvar / fn_obra_visita_excluir
 // (RLS por empresa; empresa vem da obra; exclusão lógica). Fotos no bucket privado com URL assinada.
-import { useCallback, useEffect, useState } from 'react'
+// Cronômetro da visita (iniciar/pausar/encerrar → duração) e localização SÓ com consentimento do
+// titular (LGPD): a RPC calcula a duração no servidor e só grava geo com geo_consentimento=true.
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
@@ -18,11 +20,38 @@ const BUCKET = 'projetos-plantas'
 const hoje = () => new Date().toISOString().slice(0, 10)
 const dataBR = (d: string | null) => (d ? d.split('-').reverse().join('/') : '')
 
+type Pausa = { inicio: string; fim?: string | null }
+type Cron = { inicio_em: string | null; fim_em: string | null; pausas: Pausa[] }
+type Geo = { consentimento: boolean; lat: number | null; lng: number | null; precisao: number | null }
+
 type Visita = {
   id: string; data: string; responsavel: string; participantes: string | null; objetivo: string | null
   observacoes: string | null; proximos_passos: string | null; fotos: string[]
+  inicio_em?: string | null; fim_em?: string | null; pausas?: Pausa[] | null; duracao_minutos?: number | null
+  geo_lat?: number | null; geo_lng?: number | null; geo_consentimento_em?: string | null
 }
 const VAZIO = { data: '', responsavel: '', participantes: '', objetivo: '', observacoes: '', proximos_passos: '', fotos: [] as string[] }
+const CRON_VAZIO: Cron = { inicio_em: null, fim_em: null, pausas: [] }
+const GEO_VAZIO: Geo = { consentimento: false, lat: null, lng: null, precisao: null }
+
+// Duração efetiva em minutos: (fim|agora − início) menos o tempo pausado. null se ainda não iniciou.
+function calcMinutos(c: Cron, agora: number): number | null {
+  if (!c.inicio_em) return null
+  const ini = new Date(c.inicio_em).getTime()
+  const fim = c.fim_em ? new Date(c.fim_em).getTime() : agora
+  let ms = fim - ini
+  for (const p of c.pausas) {
+    const pIni = new Date(p.inicio).getTime()
+    const pFim = p.fim ? new Date(p.fim).getTime() : (c.fim_em ? fim : agora)
+    ms -= Math.max(0, pFim - pIni)
+  }
+  return Math.max(0, Math.round(ms / 60000))
+}
+function fmtDur(min: number | null): string {
+  if (min == null) return '—'
+  const h = Math.floor(min / 60), m = min % 60
+  return h > 0 ? `${h}h ${m}min` : `${m}min`
+}
 
 export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: string }) {
   const [visitas, setVisitas] = useState<Visita[]>([])
@@ -34,6 +63,25 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
   const [ocupado, setOcupado] = useState(false)
   const [excluindo, setExcluindo] = useState<string | null>(null)
   const [confirmar, setConfirmar] = useState<string | null>(null) // id aguardando confirmação de exclusão
+  // Cronômetro + localização (LGPD)
+  const [cron, setCron] = useState<Cron>({ ...CRON_VAZIO })
+  const [geo, setGeo] = useState<Geo>({ ...GEO_VAZIO })
+  const [geoMsg, setGeoMsg] = useState<string | null>(null)
+  const [geoPedindo, setGeoPedindo] = useState(false)
+  const [agora, setAgora] = useState<number>(() => Date.now())
+
+  const rodando = !!cron.inicio_em && !cron.fim_em
+  const pausado = rodando && cron.pausas.length > 0 && !cron.pausas[cron.pausas.length - 1].fim
+  // Relógio vivo: só enquanto a visita está em andamento e não pausada.
+  const intervalo = useRef<ReturnType<typeof setInterval> | null>(null)
+  useEffect(() => {
+    if (rodando && !pausado) {
+      setAgora(Date.now())
+      intervalo.current = setInterval(() => setAgora(Date.now()), 1000)
+      return () => { if (intervalo.current) clearInterval(intervalo.current) }
+    }
+    if (intervalo.current) clearInterval(intervalo.current)
+  }, [rodando, pausado])
 
   const carregar = useCallback(async () => {
     setLoading(true); setErro(null)
@@ -48,14 +96,53 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
   }, [obraId])
   useEffect(() => { void carregar() }, [carregar]) // eslint-disable-line react-hooks/set-state-in-effect
 
-  const abrirNovo = () => { setErro(null); setNovasFotos([]); setFr({ ...VAZIO, data: hoje() }); setEditando('novo') }
+  const resetExtras = () => { setCron({ ...CRON_VAZIO }); setGeo({ ...GEO_VAZIO }); setGeoMsg(null); setGeoPedindo(false) }
+  const abrirNovo = () => { setErro(null); setNovasFotos([]); setFr({ ...VAZIO, data: hoje() }); resetExtras(); setEditando('novo') }
   const abrirEdicao = (v: Visita) => {
     setErro(null); setNovasFotos([])
     setFr({ data: v.data, responsavel: v.responsavel, participantes: v.participantes ?? '', objetivo: v.objetivo ?? '',
       observacoes: v.observacoes ?? '', proximos_passos: v.proximos_passos ?? '', fotos: v.fotos })
+    setCron({ inicio_em: v.inicio_em ?? null, fim_em: v.fim_em ?? null, pausas: (v.pausas ?? []) as Pausa[] })
+    setGeo(v.geo_consentimento_em
+      ? { consentimento: true, lat: v.geo_lat ?? null, lng: v.geo_lng ?? null, precisao: null }
+      : { ...GEO_VAZIO })
+    setGeoMsg(v.geo_consentimento_em ? 'Localização registrada nesta visita.' : null); setGeoPedindo(false)
     setEditando(v.id)
   }
-  const fechar = () => { setEditando(null); setFr({ ...VAZIO }); setNovasFotos([]) }
+  const fechar = () => { setEditando(null); setFr({ ...VAZIO }); setNovasFotos([]); resetExtras() }
+
+  // Cronômetro
+  const iniciarCron = () => setCron({ inicio_em: new Date().toISOString(), fim_em: null, pausas: [] })
+  const pausarCron = () => setCron((c: Cron) => ({ ...c, pausas: [...c.pausas, { inicio: new Date().toISOString() }] }))
+  const retomarCron = () => setCron((c: Cron) => {
+    const ps = [...c.pausas]; const u = ps[ps.length - 1]
+    if (u && !u.fim) ps[ps.length - 1] = { ...u, fim: new Date().toISOString() }
+    return { ...c, pausas: ps }
+  })
+  const encerrarCron = () => setCron((c: Cron) => {
+    const agoraISO = new Date().toISOString()
+    const ps = c.pausas.map((p: Pausa) => (p.fim ? p : { ...p, fim: agoraISO })) // fecha pausa aberta
+    return { ...c, pausas: ps, fim_em: agoraISO }
+  })
+  const reabrirCron = () => setCron((c: Cron) => ({ ...c, fim_em: null }))
+
+  // Localização — SÓ com consentimento do próprio titular (LGPD). Só pede ao clicar.
+  const pedirLocalizacao = () => {
+    setGeoMsg(null)
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoMsg('Este aparelho não permite registrar a localização.'); return
+    }
+    setGeoPedindo(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeo({ consentimento: true, lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)), precisao: pos.coords.accuracy ?? null })
+        setGeoMsg('Localização registrada com o seu consentimento.'); setGeoPedindo(false)
+      },
+      () => { setGeoMsg('Não foi possível obter a localização (permissão negada ou indisponível).'); setGeoPedindo(false) },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    )
+  }
+  const limparLocalizacao = () => { setGeo({ ...GEO_VAZIO }); setGeoMsg(null) }
 
   const verFoto = async (path: string) => {
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 600)
@@ -82,6 +169,13 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
     const dados: Record<string, unknown> = {
       data: fr.data, responsavel: fr.responsavel, participantes: fr.participantes, objetivo: fr.objetivo,
       observacoes: fr.observacoes, proximos_passos: fr.proximos_passos, fotos: [...fr.fotos, ...enviadas],
+      // Cronômetro: a duração é calculada no servidor a partir de início/fim/pausas.
+      inicio_em: cron.inicio_em, fim_em: cron.fim_em, pausas: cron.pausas,
+      // Localização só vai quando o titular consentiu (LGPD).
+      geo_consentimento: geo.consentimento,
+      geo_lat: geo.consentimento ? geo.lat : null,
+      geo_lng: geo.consentimento ? geo.lng : null,
+      geo_precisao_m: geo.consentimento ? geo.precisao : null,
     }
     if (editando && editando !== 'novo') dados.id = editando
     const { error } = await supabase.rpc('fn_obra_visita_salvar', { p_obra_id: obraId, p_dados: dados })
@@ -105,6 +199,8 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
   const rot: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
   const btn = (fundo: string, cor: string): React.CSSProperties => ({ padding: '9px 14px', minHeight: 40, background: fundo, color: cor, border: fundo === '#fff' ? `1px solid ${LINE}` : 0, borderRadius: 10, fontWeight: 600, fontSize: 14, cursor: 'pointer' })
   const card: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 12, background: '#fff', padding: 14 }
+
+  const minutos = calcMinutos(cron, agora)
 
   return (
     <section data-testid="obra-visitas" style={{ marginTop: 24 }}>
@@ -132,6 +228,54 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
             <span style={rot}>Quem fez a visita <AjudaCampo chave="projetos.obra_visita.responsavel" rota={ROTA} /></span>
             <input value={fr.responsavel} onChange={(e) => setFr({ ...fr, responsavel: e.target.value })} placeholder="Ex.: engenheiro responsável" style={inp} data-testid="obra-visita-responsavel" />
           </label>
+
+          {/* Cronômetro da visita + localização (LGPD) */}
+          <div style={{ ...card, gridColumn: '1 / -1', borderColor: GOLD, display: 'grid', gap: 10 }} data-testid="obra-visita-cronometro">
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ ...rot, fontSize: 13, color: MUT, fontWeight: 600 }}>
+                Cronômetro da visita <AjudaCampo chave="projetos.obra_visita.cronometro" rota={ROTA} />
+              </span>
+              <span style={rot}>
+                <strong style={{ fontSize: 20, color: rodando && !pausado ? GOLD : ESP, fontVariantNumeric: 'tabular-nums' }} data-testid="obra-visita-cron-tempo">
+                  {fmtDur(minutos)}{pausado ? ' (pausado)' : cron.fim_em ? ' (encerrada)' : rodando ? ' (em andamento)' : ''}
+                </strong>
+                <AjudaCampo chave="projetos.obra_visita.duracao" rota={ROTA} />
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {!cron.inicio_em && (
+                <button type="button" onClick={iniciarCron} style={btn(ESP, '#fff')} data-testid="obra-visita-cron-iniciar">Iniciar visita</button>
+              )}
+              {rodando && !pausado && (
+                <button type="button" onClick={pausarCron} style={btn('#fff', ESP)} data-testid="obra-visita-cron-pausar">Pausar</button>
+              )}
+              {rodando && pausado && (
+                <button type="button" onClick={retomarCron} style={btn(GOLD, '#fff')} data-testid="obra-visita-cron-retomar">Retomar</button>
+              )}
+              {rodando && (
+                <button type="button" onClick={encerrarCron} style={btn('#fff', VERM)} data-testid="obra-visita-cron-encerrar">Encerrar visita</button>
+              )}
+              {cron.fim_em && (
+                <button type="button" onClick={reabrirCron} style={btn('#fff', ESP)} data-testid="obra-visita-cron-reabrir">Reabrir</button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ ...rot, fontSize: 13, color: MUT, fontWeight: 600 }}>
+                Localização <AjudaCampo chave="projetos.obra_visita.localizacao" rota={ROTA} />
+              </span>
+              {geo.consentimento && geo.lat != null && geo.lng != null
+                ? <>
+                    <span style={{ fontSize: 13, color: ESP, fontVariantNumeric: 'tabular-nums' }} data-testid="obra-visita-geo-valor">{geo.lat}, {geo.lng}</span>
+                    <button type="button" onClick={limparLocalizacao} style={{ ...btn('#fff', ESP), fontSize: 12 }}>Remover</button>
+                  </>
+                : <button type="button" onClick={pedirLocalizacao} disabled={geoPedindo} style={{ ...btn('#fff', ESP), fontSize: 13 }} data-testid="obra-visita-geo">
+                    {geoPedindo ? 'Pedindo permissão…' : 'Registrar a minha localização'}
+                  </button>}
+            </div>
+            {geoMsg && <p style={{ margin: 0, fontSize: 12, color: MUT }} data-testid="obra-visita-geo-msg">{geoMsg}</p>}
+            <p style={{ margin: 0, fontSize: 12, color: MUT }}>A localização só é registrada quando você mesmo autoriza, no aparelho (LGPD).</p>
+          </div>
+
           <label style={{ ...lab, gridColumn: '1 / -1' }}>
             <span style={rot}>Quem mais participou <AjudaCampo chave="projetos.obra_visita.participantes" rota={ROTA} /></span>
             <input value={fr.participantes} onChange={(e) => setFr({ ...fr, participantes: e.target.value })} placeholder="Ex.: cliente e mestre de obras" style={inp} data-testid="obra-visita-participantes" />
@@ -176,6 +320,7 @@ export function VisitasObra({ obraId, companyId }: { obraId: string; companyId: 
                     <strong style={{ fontSize: 15 }}>{dataBR(v.data)}</strong>
                     <span style={{ fontSize: 12, color: MUT }}>{v.responsavel}</span>
                   </div>
+                  {v.duracao_minutos != null && <p style={{ margin: '4px 0', fontSize: 13, color: MUT }}>Duração: {fmtDur(v.duracao_minutos)}</p>}
                   {v.participantes && <p style={{ margin: '4px 0', fontSize: 13, color: MUT }}>Com: {v.participantes}</p>}
                   {v.objetivo && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Objetivo: </span>{v.objetivo}</p>}
                   {v.observacoes && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Observado: </span>{v.observacoes}</p>}
