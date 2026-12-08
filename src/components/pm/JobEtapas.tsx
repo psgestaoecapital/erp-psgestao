@@ -9,8 +9,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, PlayCircle, RotateCcw, Clock, ListChecks } from "lucide-react";
+import { CheckCircle2, PlayCircle, RotateCcw, Clock, ListChecks, Workflow } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
 type Etapa = {
@@ -24,14 +25,16 @@ type Etapa = {
   concluida_em: string | null;
 };
 type Resp = { ok?: boolean; etapas?: Etapa[]; erro?: string; mensagem?: string };
+// Modelo de processo reutilizável = serviço que tem etapas-modelo (req 3fb74697, fatia 3b).
+type Modelo = { id: string; nome: string; qtd_etapas: number };
 
-const cartao = "rounded-xl border border-[#3D2314]/10 bg-gradient-to-b from-white to-[#FAF7F2] p-3";
+const cartao = "rounded-xl border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_10%,transparent)] bg-gradient-to-b from-white to-[#FAF7F2] p-3";
 const btn =
-  "inline-flex items-center gap-1 rounded-lg border border-[#3D2314]/15 bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-40";
+  "inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_15%,transparent)] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[color:var(--ps-estrutura,#3D2314)] hover:bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_5%,transparent)] disabled:opacity-40";
 
 const SITUACAO: Record<Etapa["situacao"], { rotulo: string; cor: string }> = {
-  nao_iniciada: { rotulo: "Não iniciada", cor: "bg-[#3D2314]/8 text-[#3D2314]/70" },
-  em_andamento: { rotulo: "Em andamento", cor: "bg-[#C8941A]/15 text-[#8A6A12]" },
+  nao_iniciada: { rotulo: "Não iniciada", cor: "bg-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_70%,transparent)]" },
+  em_andamento: { rotulo: "Em andamento", cor: "bg-[color-mix(in_srgb,var(--ps-destaque,#C8941A)_15%,transparent)] text-[#8A6A12]" },
   concluida: { rotulo: "Concluída", cor: "bg-[#1F6B3B]/12 text-[#1F6B3B]" },
 };
 
@@ -54,12 +57,16 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
   const [etapas, setEtapas] = useState<Etapa[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [modeloSel, setModeloSel] = useState("");
+  const [aplicando, setAplicando] = useState(false);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("fn_agency_job_etapas_listar", { p_company_id: empresa, p_job_id: jobId });
     const r = data as Resp | null;
     if (error || !r?.ok) {
-      setErro(r?.mensagem || error?.message || r?.erro || "Não foi possível carregar as etapas.");
+      // CEO 01/12: nunca a mensagem crua do banco — prefere o texto da nossa RPC, senão erroAmigavel.
+      setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível carregar as etapas."));
       setEtapas([]);
       return;
     }
@@ -70,6 +77,31 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
   // eslint-disable-next-line react-hooks/set-state-in-effect -- carrega as etapas quando o job abre
   useEffect(() => { void carregar(); }, [carregar]);
 
+  // Modelos de processo disponíveis (serviços com etapas-modelo) — para aplicar a um job sem etapas.
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      const { data } = await supabase.rpc("fn_agency_processo_modelos_listar", { p_company_id: empresa });
+      const r = data as { ok?: boolean; modelos?: Modelo[] } | null;
+      if (vivo && r?.ok) setModelos(r.modelos ?? []);
+    })();
+    return () => { vivo = false; };
+  }, [empresa]);
+
+  async function aplicarModelo() {
+    if (!modeloSel) return;
+    setAplicando(true);
+    const { data, error } = await supabase.rpc("fn_agency_job_etapas_aplicar_modelo", {
+      p_company_id: empresa, p_job_id: jobId, p_servico_id: modeloSel,
+    });
+    setAplicando(false);
+    const r = data as { ok?: boolean; mensagem?: string; erro?: string } | null;
+    if (error || !r?.ok) { setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível aplicar o modelo de processo.")); return; }
+    setErro(null);
+    setModeloSel("");
+    void carregar();
+  }
+
   async function mudar(etapaId: string, situacao: Etapa["situacao"]) {
     setOcupado(etapaId);
     const { data, error } = await supabase.rpc("fn_agency_job_etapa_situacao", {
@@ -77,7 +109,7 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
     });
     setOcupado(null);
     const r = data as { ok?: boolean; mensagem?: string; erro?: string } | null;
-    if (error || !r?.ok) { setErro(r?.mensagem || error?.message || r?.erro || "Não foi possível mudar a etapa."); return; }
+    if (error || !r?.ok) { setErro(r?.mensagem || erroAmigavel(error, r?.erro || "Não foi possível mudar a etapa.")); return; }
     setErro(null);
     void carregar();
   }
@@ -86,7 +118,7 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
 
   return (
     <div className={`${cartao} mt-3`} data-testid="job-etapas">
-      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[#3D2314]">
+      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">
         <ListChecks size={15} /> Etapas do job
         <AjudaCampo chave="pm.pauta.job_etapas" />
       </div>
@@ -94,30 +126,61 @@ export function JobEtapas({ empresa, jobId }: { empresa: string; jobId: string }
       {erro && <p className="mb-2 text-[12px] text-[#791F1F]">{erro}</p>}
 
       {etapas.length === 0 ? (
-        <p className="text-[12.5px] text-[#3D2314]/65">
-          Este serviço ainda não tem etapas-modelo. Defina as etapas do serviço no{" "}
-          <Link href="/dashboard/pm/servicos" className="font-medium text-[#8A6A12] underline-offset-2 hover:underline">
-            Catálogo de Serviços
-          </Link>{" "}
-          — depois todo job desse serviço nasce com elas e mede o tempo sozinho.
-        </p>
+        <div className="flex flex-col gap-2">
+          <p className="text-[12.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_65%,transparent)]">
+            Este job ainda não tem etapas. Você pode aplicar um modelo de processo (as etapas de um serviço já
+            cadastrado) ou definir as etapas do serviço no{" "}
+            <Link href="/dashboard/pm/servicos" className="font-medium text-[#8A6A12] underline-offset-2 hover:underline">
+              Catálogo de Serviços
+            </Link>{" "}
+            — depois todo job desse serviço nasce com elas e mede o tempo sozinho.
+          </p>
+          {modelos.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="job-etapas-aplicar-modelo">
+              <label className="inline-flex items-center gap-1 text-[12px] text-[color:var(--ps-estrutura,#3D2314)]">
+                <Workflow size={14} /> Aplicar modelo de processo
+                <AjudaCampo chave="pm.pauta.job_etapas_modelo" />
+                <select
+                  className={`${btn} ml-1`}
+                  value={modeloSel}
+                  onChange={(ev) => setModeloSel(ev.target.value)}
+                  aria-label="Modelo de processo"
+                >
+                  <option value="">Escolha um modelo…</option>
+                  {modelos.map((m) => (
+                    <option key={m.id} value={m.id}>{m.nome} ({m.qtd_etapas} {m.qtd_etapas === 1 ? "etapa" : "etapas"})</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={btn}
+                disabled={!modeloSel || aplicando}
+                onClick={() => void aplicarModelo()}
+                data-testid="job-etapas-aplicar-btn"
+              >
+                <CheckCircle2 size={13} /> Aplicar
+              </button>
+              <AjudaCampo chave="pm.pauta.job_etapas_aplicar" />
+            </div>
+          )}
+        </div>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {etapas.map((e) => {
             const st = SITUACAO[e.situacao];
             const dur = e.situacao !== "nao_iniciada" ? duracao(e.iniciada_em, e.concluida_em) : null;
             return (
-              <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[#3D2314]/8 bg-white px-2.5 py-1.5">
-                <span className="text-[12.5px] font-medium text-[#3D2314]">{e.nome}</span>
+              <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_8%,transparent)] bg-white px-2.5 py-1.5">
+                <span className="text-[12.5px] font-medium text-[color:var(--ps-estrutura,#3D2314)]">{e.nome}</span>
                 <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${st.cor}`}>{st.rotulo}</span>
                 {e.medir_tempo && dur && (
-                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[#3D2314]/55">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_55%,transparent)]">
                     <Clock size={12} /> {dur}
                     {e.situacao === "em_andamento" ? " (em curso)" : ""}
                   </span>
                 )}
                 {e.iniciada_em && (
-                  <span className="text-[11px] text-[#3D2314]/45">
+                  <span className="text-[11px] text-[color-mix(in_srgb,var(--ps-estrutura,#3D2314)_45%,transparent)]">
                     início {dataHora(e.iniciada_em)}{e.concluida_em ? ` · fim ${dataHora(e.concluida_em)}` : ""}
                   </span>
                 )}

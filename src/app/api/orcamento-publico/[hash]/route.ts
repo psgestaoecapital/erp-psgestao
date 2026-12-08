@@ -36,6 +36,7 @@ export async function GET(
       .from('erp_orcamentos_itens')
       .select('*')
       .eq('orcamento_id', orc.id)
+      .is('excluido_em', null) // item excluído (soft-delete) não aparece para o cliente — igual ao PDF
       .order('ordem');
 
     const { data: empresa } = await sbAdmin

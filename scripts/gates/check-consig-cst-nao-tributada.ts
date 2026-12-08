@@ -29,8 +29,12 @@ const vendaBase: DadosVendaVeiculo = {
     operacao: { cfopDentroUf: '5949', cfopForaUf: '6949', cstOuCsosn: '041', cbenef: 'SC820019', reducaoBasePct: 95,
       ibsCbsCst: null, ibsCbsCClassTrib: null, naturezaOperacao: 'Venda de veículo em consignação', infComplementar: null } },
 }
-const mv = montarItemVeiculo(vendaBase, 'SC', 'SC', false)
-ok(mv.item.icms?.cst === '41' && mv.item.icms?.cBenef === undefined && mv.item.icms?.reducaoBase === undefined && mv.item.icms?.base === undefined, 'consignacao_venda (CST 041): item sai sem cBenef nem redução')
+// FASE 2d (contadora 03/12): a SAÍDA de consignado (consignacao_venda, CST 41) LEVA o cBenef SC999999 (genérico) —
+// nunca o SC820019 (específico → "incompatível com CST e UF"). Sem redução/base (CST não tributada).
+const mv = montarItemVeiculo({ ...vendaBase, perfil: { ...vendaBase.perfil, operacao: { ...vendaBase.perfil.operacao, cbenef: 'SC999999' } } }, 'SC', 'SC', false)
+ok(mv.item.icms?.cst === '41' && mv.item.icms?.cBenef === 'SC999999' && mv.item.icms?.reducaoBase === undefined && mv.item.icms?.base === undefined, 'consignacao_venda (CST 041 saída): item leva cBenef SC999999, sem redução/base')
+// Proibir SC820019 na CST 41 é papel do PERFIL (migration 2d põe SC999999), não do código: o anexo da saída usa o
+// cBenef do perfil tal como está. O helper icmsVeiculoPorCst, porém, segue descartando cBenef/redução (teste acima).
 
 const entradaBase: DadosEntradaVeiculo = {
   veiculoId: 'v1', operacao: 'compra_pf', valor: 50000,
@@ -42,8 +46,16 @@ const entradaBase: DadosEntradaVeiculo = {
       ibsCbsCst: null, ibsCbsCClassTrib: null, naturezaOperacao: 'Retorno de consignação', infComplementar: null } },
   avisos: [],
 }
+// ENTRADA (compra PF/PJ, troca, consignacao_entrada): sai SEM cBenef — autoriza assim (nº 511).
 const me = montarItemVeiculoEntrada(entradaBase, 'SC', 'SC')
-ok(me.item.icms?.cst === '41' && me.item.icms?.cBenef === undefined && me.item.icms?.reducaoBase === undefined && me.item.icms?.base === undefined, 'consignacao_retorno/entrada (CST 041): item sai sem cBenef nem redução')
+ok(me.item.icms?.cst === '41' && me.item.icms?.cBenef === undefined && me.item.icms?.reducaoBase === undefined && me.item.icms?.base === undefined, 'entrada (compra PF, CST 041): item sai sem cBenef nem redução')
+// FASE 2d · SAÍDA (consignacao_retorno, CST 41) LEVA o cBenef do perfil (SC999999), sem redução/base.
+const meRetorno = montarItemVeiculoEntrada({ ...entradaBase, operacao: 'consignacao_retorno', perfil: { ...entradaBase.perfil, operacao: { ...entradaBase.perfil.operacao, cfopDentroUf: '5949', cfopForaUf: '6949', cbenef: 'SC999999' } } }, 'SC', 'SC')
+ok(meRetorno.item.icms?.cst === '41' && meRetorno.item.icms?.cBenef === 'SC999999' && meRetorno.item.icms?.reducaoBase === undefined && meRetorno.item.icms?.base === undefined, 'consignacao_retorno (CST 041 saída): item leva cBenef SC999999, sem redução/base')
+// DEVOLUÇÃO DE VENDA · nota de ENTRADA (CFOP 1202, CST 41) — ao contrário da compra PF, LEVA o cBenef do perfil
+// (SC999999), sem redução/base. A SEFAZ exige o cBenef na devolução (mesma família da saída benefíciada).
+const meDevol = montarItemVeiculoEntrada({ ...entradaBase, operacao: 'devolucao_venda', perfil: { ...entradaBase.perfil, operacao: { ...entradaBase.perfil.operacao, cfopDentroUf: '1202', cfopForaUf: '2202', cbenef: 'SC999999' } } }, 'SC', 'SC')
+ok(meDevol.item.icms?.cst === '41' && meDevol.item.icms?.cBenef === 'SC999999' && meDevol.item.icms?.reducaoBase === undefined && meDevol.item.icms?.base === undefined, 'devolucao_venda (CST 041 entrada): item leva cBenef SC999999, sem redução/base')
 
 // não regride: CST 20 continua com cBenef + redução
 const venda20 = montarItemVeiculo({ ...vendaBase, operacaoNome: 'venda', perfil: { ...vendaBase.perfil, operacao: { ...vendaBase.perfil.operacao, cfopDentroUf: '5102', cfopForaUf: '6102', cstOuCsosn: '020' } } }, 'SC', 'SC', false)
@@ -56,6 +68,12 @@ ok(/cst_nao_tributada_com_reducao/.test(mig) && /reducao_base_icms_pct, 0\) <> 0
 // decisão do sócio: nenhuma alteração de cadastro/dado de perfil nesta PR.
 ok(!/UPDATE public\.veic_perfil_fiscal_operacao/.test(mig) && !/SET cbenef = NULL/.test(mig) && !/perfil_fiscal_op_corrigida_cst41/.test(mig), 'migration: NÃO limpa/altera dado de perfil (só a guarda na aprovação)')
 ok(!/9e012009-2058-4fff-b1c8-0f0cefa23db8/.test(mig), 'migration: não referencia o perfil de nenhuma empresa específica')
+
+// ── FASE 2d · migration que troca o cBenef das SAÍDAS de consignado SC820019 → SC999999 (definição da contadora) ──
+const mig2 = read('supabase/migrations/20261205121330_revenda_consig_saida_cbenef_sc999999.sql')
+ok(/UPDATE public\.veic_perfil_fiscal_operacao/.test(mig2) && /SET cbenef = 'SC999999'/.test(mig2) && /cbenef = 'SC820019'/.test(mig2), 'migration 2d: perfil das saídas vai de SC820019 para SC999999 (idempotente)')
+ok(/consignacao_retorno/.test(mig2) && /consignacao_venda/.test(mig2) && !/consignacao_entrada/.test(mig2.replace(/--[^\n]*/g, '')), 'migration 2d: só as saídas (retorno/venda); entrada já está em SC999999')
+ok(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/.test(mig2), 'migration 2d: global por operação, sem UUID de empresa específica')
 
 if (falhas) { console.error(`\n${falhas} falha(s)`); process.exit(1) }
 console.log('\nOK')

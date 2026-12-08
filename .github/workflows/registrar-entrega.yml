@@ -4,15 +4,29 @@ name: Registrar entrega (aba Codes)
 # linha em erp_dev_entrega (o painel atualiza sozinho pelo Realtime). Regras em scripts/dev/registrar-entrega.mjs.
 # Seguro: pull_request_target roda o código da MAIN; o checkout é só da main (scripts/dev), nunca do código da PR.
 # workflow_dispatch = carga inicial (PRs publicadas e abertas dos últimos N dias, pela API REST do GitHub).
+# schedule (CEO 03/12): a publicação NÃO depende mais só do pull_request_target (que voltou a dar 100% startup_failure e
+# deixou o /dashboard/dev cego desde 02/12 21:22). A cada 20 min roda a mesma carga com DIAS=1 — idempotente pelo upsert
+# on_conflict=pr_numero,evento,sha do script. A fila-merge.sh também grava a 'publicada' logo após cada merge.
 on:
   pull_request_target:
     types: [opened, ready_for_review, closed]
+  schedule:
+    - cron: '*/20 * * * *'
+  # CEO 03/12 (achado pós-#7578): a agenda do GitHub descarta runs sob carga neste repositório (o */20 não disparou em 40 min)
+  # e os merges feitos fora da fila não passam pelo registrar_publicada da fila-merge.sh. O push na main é o evento mais
+  # confiável: cada merge na main roda a mesma carga com DIAS=1 (idempotente pelo upsert). Só código da main, sem PR.
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dias:
         description: 'Carga inicial: quantos dias para trás'
         required: false
         default: '7'
+
+concurrency:
+  group: registrar-entrega-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || 'carga' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -37,5 +51,5 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          DIAS: ${{ inputs.dias }}
+          DIAS: ${{ inputs.dias || '1' }}
         run: node scripts/dev/registrar-entrega.mjs

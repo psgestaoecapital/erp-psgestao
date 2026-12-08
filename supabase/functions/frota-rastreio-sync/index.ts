@@ -322,11 +322,55 @@ async function rodarDiario() {
       if (!sem) erros++
     }
   }
+  // Km retroativo (só o km oficial, 1 chamada por dia para todos os rastreadores): fecha o km do mês anterior e do
+  // começo do mês para o custo por km valer. Usa a sobra do orçamento; o cron da hora seguinte continua.
+  let kmDias = 0
+  if (Date.now() - t0 <= DIARIO_ORCAMENTO_MS) {
+    const { data: falt } = await admin.rpc("fn_frota_rastreio_km_faltando", { p_limite: 120 })
+    for (const f of (falt ?? []) as { company_id: string; dia: string; imeis: string[] | null }[]) {
+      if (Date.now() - t0 > DIARIO_ORCAMENTO_MS) break
+      if (!sessoes.has(f.company_id)) {
+        await usarApiDaEmpresa(f.company_id)
+        const cred = await lerCredencial(f.company_id)
+        if (!cred) { sessoes.set(f.company_id, null); continue }
+        try {
+          const comToken = await sessao(f.company_id, cred)
+          sessoes.set(f.company_id, { comToken, cercas: [], base: apiBase })
+        } catch { sessoes.set(f.company_id, null) }
+      }
+      const s = sessoes.get(f.company_id)
+      if (!s || !f.imeis?.length) continue
+      apiBase = s.base
+      const { data: ant } = await admin.from("frota_km_retroativo").select("tentativas").eq("company_id", f.company_id).eq("dia", f.dia).maybeSingle()
+      const tentativas = (ant?.tentativas ?? 0) + 1
+      try {
+        const { ini, fim } = janelaDia(f.dia)
+        const kms: { imei: string; km: number }[] = []
+        for (const lote of lotes(f.imeis, IMEIS_POR_CHAMADA)) {
+          kms.push(...converterMileage(await s.comToken("/api/device/mileage", { imeis: lote.join(","), begintime: ini, endtime: fim })))
+        }
+        const doDia = kms.filter((k) => f.imeis!.includes(k.imei))
+        if (doDia.length) {
+          const { error: e } = await admin.from("frota_km_dia").upsert(doDia.map((k) => ({
+            company_id: f.company_id, imei: k.imei, dia: f.dia, km: k.km, atualizado_em: new Date().toISOString(),
+          })), { onConflict: "company_id,imei,dia" })
+          if (e) throw new ErroApi(null, "Falha ao gravar o km copiado do rastreador.")
+        }
+        await admin.from("frota_km_retroativo").upsert({ company_id: f.company_id, dia: f.dia, status: doDia.length ? "ok" : "sem_dado",
+          veiculos: doDia.length, tentativas, erro: null, em: new Date().toISOString() }, { onConflict: "company_id,dia" })
+        kmDias++
+      } catch (e) {
+        const sem = e instanceof ErroApi && e.codigo === 20023
+        await admin.from("frota_km_retroativo").upsert({ company_id: f.company_id, dia: f.dia, status: sem ? "sem_dado" : "erro", veiculos: 0, tentativas,
+          erro: e instanceof ErroApi ? e.amigavel : mensagemErro(null), em: new Date().toISOString() }, { onConflict: "company_id,dia" })
+      }
+    }
+  }
   for (const [companyId, s] of sessoes) {
     if (s) await admin.from("frota_rastreio_config").update({ ultima_copia_em: new Date().toISOString() }).eq("company_id", companyId)
   }
   const purga = await admin.rpc("fn_frota_rastreio_purgar")
-  return { ok: true, pendentes: pend.length, feitos, erros, purga: purga.data ?? null }
+  return { ok: true, pendentes: pend.length, feitos, erros, km_retroativo_dias: kmDias, purga: purga.data ?? null }
 }
 
 function papelDoToken(authHeader: string): string | null {

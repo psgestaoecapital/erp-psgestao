@@ -12,6 +12,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import AjudaWidget from '@/components/ajuda/AjudaWidget'
 import ChatWidget from '@/components/chat/ChatWidget'
 import ThemeApplier from '@/components/theme/ThemeApplier'
+import BarraProgressoRota from '@/components/comum/BarraProgressoRota'
 
 // P0 · Camada 2 (16bc8561): AuthProvider lê a sessão UMA vez (getSession) e expõe useUsuario()
 // para todas as telas — fim do getUser() por tela disputando a trava de sessão do mobile.
@@ -21,6 +22,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <SelectedCompanyProvider>
       {/* Tema por usuário (CEO 10/10): aplica a cor de destaque + claro/escuro da preferência do usuário */}
       <ThemeApplier />
+      {/* UP-A2b (CEO 07/12): barra fina de progresso no topo em toda troca de rota (via usePathname, sem lib paga). */}
+      <BarraProgressoRota />
       {/* Deep-link ?company=<id> troca a empresa ativa para a empresa do link (CEO 25/11). */}
       <Suspense fallback={null}><SyncEmpresaUrl /></Suspense>
       <Suspense fallback={null}><AreaRedirectGuard /></Suspense>
@@ -28,7 +31,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* GATE LGPD (P0): restaura a chamada que sumiu no #126. Redireciona pra ROTA /aceite
           quem está pendente na versão vigente — nunca modal no root (evita a causa do #126). */}
       <Suspense fallback={null}><ConsentGuard /></Suspense>
-      <div className="min-h-screen bg-[#FAF7F2]">
+      {/* RD-106 · PP1 causa2 (fundo único): o casco do dashboard lê o token --ps-fundo (branco por padrão)
+          em vez do bege cravado #FAF7F2, para a tela ser uma superfície só — sem borda/topo bege em volta
+          do cartão branco do PaginaPremium. Fallback #FFFFFF garante o fundo antes do ThemeApplier publicar. */}
+      <div className="min-h-screen" style={{ background: 'var(--ps-fundo, #FFFFFF)' }}>
         <Sidebar />
         <div className="md:ml-[220px] min-h-screen flex flex-col">
           <TopNav />

@@ -28,6 +28,12 @@ ok(soCatalogo(`UPDATE erp_ajuda_campo SET o_que_preencher = 'novo texto' WHERE c
 ok(soCatalogo(`INSERT INTO public.erp_ajuda_campo (chave, rotulo) SELECT v.chave, v.rotulo FROM (VALUES ('a','x; y'),('b','z')) AS v(chave, rotulo) ON CONFLICT (chave) DO NOTHING;
 UPDATE public.system_screens SET views_consumidas = ARRAY['erp_clientes','erp_gov_nfse_municipios']::text[], rpcs_chamadas = ARRAY['fn_hub_criar_obra_rapida']::text[] WHERE rota = '/dashboard/projetos/obras/nova';`).catalogo === true, 'padrão #3614 (INSERT ajuda + UPDATE system_screens) = catálogo')
 
+// Catálogo APPEND-ONLY do blueprint vivo (CEO 05/12, f8eaa389): INSERT … WHERE NOT EXISTS de cobertura/requisito é
+// aditivo → não serializa. UPDATE/DELETE nelas muda linha existente → serializa (fica FORA do conjunto só-INSERT).
+ok(soCatalogo(`INSERT INTO blueprint_tela_cobertura (requisito_id, status, evidencia) SELECT v.rid::uuid, v.st, v.ev FROM (VALUES ('a','parcial','rota /x; consulta select count=3')) AS v(rid, st, ev) WHERE NOT EXISTS (SELECT 1 FROM blueprint_tela_cobertura c WHERE c.requisito_id = v.rid::uuid);`).catalogo === true, 'INSERT append-only em blueprint_tela_cobertura (WHERE NOT EXISTS) = catálogo')
+ok(soCatalogo(`INSERT INTO public.blueprint_tela_requisito (vertical, requisito) SELECT v.vertical, v.requisito FROM (VALUES ('hub_projetos','faz a conta')) AS v(vertical, requisito) WHERE NOT EXISTS (SELECT 1 FROM public.blueprint_tela_requisito b WHERE b.requisito = v.requisito);`).catalogo === true, 'INSERT append-only em blueprint_tela_requisito = catálogo')
+ok(soCatalogo(`UPDATE blueprint_tela_cobertura SET status = 'atendido' WHERE requisito_id = 'a';`).catalogo === false, 'UPDATE em blueprint_tela_cobertura (muda linha) NÃO é catálogo (só INSERT escapa)')
+
 // NÃO-catálogo (viés de segurança → serializa como crítica):
 ok(soCatalogo('select 1;').catalogo === false, 'select 1 não é catálogo')
 ok(soCatalogo('ALTER TABLE erp_clientes ADD COLUMN x int;').catalogo === false, 'ALTER em tabela existente não é catálogo')

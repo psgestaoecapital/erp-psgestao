@@ -16,7 +16,21 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { PainelAmbito } from '@/components/inteligencia/PainelAmbito'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', verde: '#3f7d4e', amarelo: '#B7791F', vermelho: '#C0392B', bd: '#E7DED3', bg2: '#F0ECE3', m: '#6B5D4F', d: '#9C8E80' }
+// RD-106: cores do design system (tokens --ps-*, fonte única ui_padrao_tela). Tons intermediários via color-mix
+// sobre os tokens da marca (destaque/estrutura) e do semáforo; sem hex cravado.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  gold2: 'color-mix(in srgb, var(--ps-destaque) 68%, var(--ps-superficie))',
+  verde: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))',
+  amarelo: 'color-mix(in srgb, var(--ps-amarelo) 70%, var(--ps-estrutura))',
+  vermelho: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))',
+  bd: 'var(--ps-borda)',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  m: 'var(--ps-texto-suave)',
+  d: 'color-mix(in srgb, var(--ps-texto-suave) 78%, var(--ps-superficie))',
+}
 
 const nf = (o: Intl.NumberFormatOptions) => new Intl.NumberFormat('pt-BR', o)
 const int = (v: number | null | undefined) => v == null ? '—' : nf({ maximumFractionDigits: 0 }).format(v)
@@ -73,10 +87,10 @@ const COR_SIT: Record<Exclude<Situacao, null>, { cor: string; rot: string; icone
   abaixo: { cor: C.vermelho, rot: 'Mais de 15% abaixo', icone: '▼' },
 }
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16 }
-const chip = (ativo: boolean): CSSProperties => ({ padding: '6px 14px', minHeight: 34, borderRadius: 999, fontSize: 13, cursor: 'pointer', border: `1px solid ${ativo ? C.gold : C.bd}`, background: ativo ? C.gold : '#fff', color: ativo ? '#fff' : C.esp, fontWeight: ativo ? 600 : 400, whiteSpace: 'nowrap' })
-const th: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 12, color: C.m, fontWeight: 600, borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap' }
-const td: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 13, color: C.esp, borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16 }
+const chip = (ativo: boolean): CSSProperties => ({ padding: '6px 14px', minHeight: 34, borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', cursor: 'pointer', border: `1px solid ${ativo ? C.gold : C.bd}`, background: ativo ? C.gold : 'var(--ps-superficie)', color: ativo ? 'var(--ps-superficie)' : C.esp, fontWeight: ativo ? 600 : 400, whiteSpace: 'nowrap' })
+const th: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, fontWeight: 600, borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap' }
+const td: CSSProperties = { textAlign: 'right', padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', color: C.esp, borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }
 
 // ───────────── leitura determinística (frase-resumo + achados) ─────────────
 function leitura(p: Painel): { frase: string; achados: string[] } {
@@ -113,24 +127,24 @@ function Kpi({ titulo, chave, valor, sub, situacao, delta }: { titulo: string; c
   const s = situacao ? COR_SIT[situacao] : null
   return (
     <div style={{ ...card, display: 'flex', flexDirection: 'column', gap: 6, borderTop: `3px solid ${s ? s.cor : C.gold}` }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.m, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
         {titulo}<AjudaCampo chave={chave} />
       </div>
-      <div style={{ fontSize: 26, fontWeight: 700, color: C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
-      {s && <div style={{ fontSize: 12, color: s.cor, fontWeight: 600 }}>{s.icone} {s.rot}</div>}
-      {delta != null && <div style={{ fontSize: 12, color: C.m }}>{pct(delta)} vs período anterior <AjudaCampo chave="industria.bi_abate.comparativo" /></div>}
-      {sub && <div style={{ fontSize: 12, color: C.d }}>{sub}</div>}
+      <div style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 700, color: C.esp, fontVariantNumeric: 'tabular-nums' }}>{valor}</div>
+      {s && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: s.cor, fontWeight: 600 }}>{s.icone} {s.rot}</div>}
+      {delta != null && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>{pct(delta)} vs período anterior <AjudaCampo chave="industria.bi_abate.comparativo" /></div>}
+      {sub && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.d }}>{sub}</div>}
     </div>
   )
 }
 
 function Titulo({ children, chave }: { children: ReactNode; chave: string }) {
-  return <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 12px', fontSize: 15, color: C.esp, fontWeight: 700 }}>{children}<AjudaCampo chave={chave} /></h3>
+  return <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 12px', fontSize: 'var(--ps-fs-base, 16px)', color: C.esp, fontWeight: 700 }}>{children}<AjudaCampo chave={chave} /></h3>
 }
 
 function Legenda() {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12, color: C.m, marginTop: 8 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, marginTop: 8 }}>
       {(Object.keys(COR_SIT) as Exclude<Situacao, null>[]).map((k) => (
         <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span style={{ width: 10, height: 10, borderRadius: 3, background: COR_SIT[k].cor }} />{COR_SIT[k].icone} {COR_SIT[k].rot}
@@ -144,7 +158,7 @@ function DicaGrafico({ active, payload, label, linhas }: { active?: boolean; pay
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
-    <div style={{ background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 12, color: C.esp, boxShadow: '0 4px 14px rgba(61,35,20,.12)' }}>
+    <div style={{ background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 10, padding: '8px 12px', fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp, boxShadow: '0 4px 14px color-mix(in srgb, var(--ps-estrutura) 12%, transparent)' }}>
       <div style={{ fontWeight: 700, marginBottom: 4 }}>{label}</div>
       {linhas(d).map((l) => <div key={l}>{l}</div>)}
     </div>
@@ -172,12 +186,12 @@ function VisaoHora({ p }: { p: Painel }) {
           <ResponsiveContainer>
             <BarChart data={dadosAb} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={C.bg2} />
-              <XAxis dataKey="rot" tick={{ fontSize: 12, fill: C.m }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: C.m }} axisLine={false} tickLine={false} />
+              <XAxis dataKey="rot" tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} />
               <Tooltip cursor={{ fill: C.bg2 }} content={(t) => <DicaGrafico {...(t as object)} linhas={(d) => [
                 `${dec1(d.cab_media as number)} cab/h em média`, `${int(d.cabecas as number)} cabeças em ${d.dias} dia(s)`,
                 `${d.ritmo_pct ?? '—'}% da régua`, ...(d.gargalo ? ['Gargalo do abate'] : [])]} />} />
-              {ref != null && <ReferenceLine y={ref} stroke={C.esp} strokeDasharray="4 4" label={{ value: `${p.meta.cab_hora != null ? 'meta' : 'média'} ${dec1(ref)}`, position: 'insideTopRight', fontSize: 11, fill: C.m }} />}
+              {ref != null && <ReferenceLine y={ref} stroke={C.esp} strokeDasharray="4 4" label={{ value: `${p.meta.cab_hora != null ? 'meta' : 'média'} ${dec1(ref)}`, position: 'insideTopRight', fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} />}
               <Bar dataKey="cab_media" radius={[4, 4, 0, 0]} maxBarSize={34}>
                 {dadosAb.map((h) => <Cell key={h.hora} fill={h.situacao ? COR_SIT[h.situacao].cor : C.gold} stroke={h.gargalo ? C.esp : undefined} strokeWidth={h.gargalo ? 2 : 0} />)}
               </Bar>
@@ -193,8 +207,8 @@ function VisaoHora({ p }: { p: Painel }) {
           <ResponsiveContainer>
             <BarChart data={dadosPr} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={C.bg2} />
-              <XAxis dataKey="rot" tick={{ fontSize: 12, fill: C.m }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: C.m }} axisLine={false} tickLine={false} tickFormatter={(v: number) => int(v)} />
+              <XAxis dataKey="rot" tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} tickFormatter={(v: number) => int(v)} />
               <Tooltip cursor={{ fill: C.bg2 }} content={(t) => <DicaGrafico {...(t as object)} linhas={(d) => [
                 `${int(d.kg_media as number)} kg/h em média`, `${int(d.kg as number)} kg em ${d.dias_producao} dia(s)`, ...(d.gargalo_producao ? ['Hora mais fraca da produção'] : [])]} />} />
               <Bar dataKey="kg_media" radius={[4, 4, 0, 0]} maxBarSize={34}>
@@ -214,11 +228,11 @@ function VisaoHora({ p }: { p: Painel }) {
               <tbody>
                 {mapa.dias.map((d) => (
                   <tr key={d}>
-                    <td style={{ ...td, textAlign: 'left', border: 'none', fontSize: 12 }}>{diaSemana(d)} {dataBR(d)}</td>
+                    <td style={{ ...td, textAlign: 'left', border: 'none', fontSize: 'var(--ps-fs-xs, 12px)' }}>{diaSemana(d)} {dataBR(d)}</td>
                     {mapa.horas.map((h) => {
                       const v = mapa.val.get(`${d}|${h}`) ?? 0
                       const a = v ? 0.15 + 0.85 * (v / mapa.max) : 0
-                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 11, background: v ? `rgba(200,148,26,${a.toFixed(2)})` : C.off, color: a > 0.6 ? '#fff' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
+                      return <td key={h} title={`${dataBR(d)} ${hh(h)}: ${int(v)} cabeças`} style={{ width: 34, height: 26, minWidth: 30, borderRadius: 4, textAlign: 'center', fontSize: 'var(--ps-fs-xs, 12px)', background: v ? `color-mix(in srgb, var(--ps-destaque) ${(a * 100).toFixed(1)}%, transparent)` : C.off, color: a > 0.6 ? 'var(--ps-superficie)' : C.esp, fontVariantNumeric: 'tabular-nums' }}>{v ? int(v) : ''}</td>
                     })}
                   </tr>
                 ))}
@@ -238,7 +252,7 @@ function VisaoHora({ p }: { p: Painel }) {
             </tr></thead>
             <tbody>
               {p.horas.map((h) => (
-                <tr key={h.hora} style={{ background: h.gargalo ? '#FBEDEB' : undefined }}>
+                <tr key={h.hora} style={{ background: h.gargalo ? 'color-mix(in srgb, var(--ps-vermelho) 16%, var(--ps-superficie))' : undefined }}>
                   <td style={{ ...td, textAlign: 'left', fontWeight: 600 }}>{hh(h.hora)}{h.gargalo ? ' · gargalo' : ''}</td>
                   <td style={{ ...td, textAlign: 'left', color: C.m }}>{h.turno ?? '—'}</td>
                   <td style={td}>{int(h.cabecas)}</td><td style={td}>{h.dias || '—'}</td><td style={td}>{dec1(h.cab_media)}</td>
@@ -263,9 +277,9 @@ function VisaoDia({ p, gran, setGran }: { p: Painel; gran: Gran; setGran: (g: Gr
       <div style={card}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
           <Titulo chave="industria.bi_abate.cabecas">Cabeças abatidas por {gran === 'dia' ? 'dia' : gran === 'semana' ? 'semana' : 'mês'}</Titulo>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.m }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>
             Agrupar por <AjudaCampo chave="industria.bi_abate.granularidade" />
-            <select value={gran} onChange={(e) => setGran(e.target.value as Gran)} style={{ padding: '6px 10px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp, background: '#fff', fontSize: 13 }}>
+            <select value={gran} onChange={(e) => setGran(e.target.value as Gran)} style={{ padding: '6px 10px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp, background: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm, 14px)' }}>
               <option value="dia">Dia</option><option value="semana">Semana</option><option value="mes">Mês</option>
             </select>
           </label>
@@ -274,8 +288,8 @@ function VisaoDia({ p, gran, setGran }: { p: Painel; gran: Gran; setGran: (g: Gr
           <ResponsiveContainer>
             <BarChart data={serie} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={C.bg2} />
-              <XAxis dataKey="rot" tick={{ fontSize: 11, fill: C.m }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 12, fill: C.m }} axisLine={false} tickLine={false} />
+              <XAxis dataKey="rot" tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+              <YAxis tick={{ fontSize: 'var(--ps-fs-xs, 12px)', fill: C.m }} axisLine={false} tickLine={false} />
               <Tooltip cursor={{ fill: C.bg2 }} content={(t) => <DicaGrafico {...(t as object)} linhas={(d) => [
                 `${int(d.cabecas as number)} cabeças`, `${dec1(d.cab_hora as number)} cab/h`, `${int(d.kg as number)} kg produzidos`]} />} />
               <Bar dataKey="cabecas" fill={C.gold} radius={[4, 4, 0, 0]} maxBarSize={30} />
@@ -318,7 +332,7 @@ function VisaoTurno({ p }: { p: Painel }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {fonte.includes('faixa_hora') && (
-        <div style={{ ...card, background: C.off, fontSize: 13, color: C.m }}>
+        <div style={{ ...card, background: C.off, fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>
           O sistema de origem não envia o turno e o cadastro de turnos não tem horário. A separação abaixo é por faixa de hora (manhã até 12h, tarde até 18h, noite depois). Cadastre o horário dos turnos para ela ficar exata.
         </div>
       )}
@@ -326,14 +340,14 @@ function VisaoTurno({ p }: { p: Painel }) {
         {p.turnos.map((t) => (
           <div key={t.turno} style={card}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 700, color: C.esp, marginBottom: 4 }}>{t.turno}<AjudaCampo chave="industria.bi_abate.turno" /></div>
-            <div style={{ fontSize: 12, color: C.d, marginBottom: 10 }}>{t.hora_ini == null ? '—' : `${hh(t.hora_ini)} a ${hh(t.hora_fim)}`}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 13 }}>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Cabeças</div><b>{int(t.cabecas)}</b> <span style={{ color: C.d }}>({dec1(t.pct_cabecas)}%)</span></div>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Cab/h</div><b>{dec1(t.cab_hora)}</b></div>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Peso médio</div><b>{dec1(t.peso_medio)} kg</b></div>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Kg/h produção</div><b>{int(t.kg_hora)}</b></div>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Kg produzidos</div><b>{ton(t.kg)}</b></div>
-              <div><div style={{ color: C.m, fontSize: 11 }}>Horas com abate</div><b>{int(t.horas)}</b></div>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.d, marginBottom: 10 }}>{t.hora_ini == null ? '—' : `${hh(t.hora_ini)} a ${hh(t.hora_fim)}`}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Cabeças</div><b>{int(t.cabecas)}</b> <span style={{ color: C.d }}>({dec1(t.pct_cabecas)}%)</span></div>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Cab/h</div><b>{dec1(t.cab_hora)}</b></div>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Peso médio</div><b>{dec1(t.peso_medio)} kg</b></div>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Kg/h produção</div><b>{int(t.kg_hora)}</b></div>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Kg produzidos</div><b>{ton(t.kg)}</b></div>
+              <div><div style={{ color: C.m, fontSize: 'var(--ps-fs-xs, 12px)' }}>Horas com abate</div><b>{int(t.horas)}</b></div>
             </div>
           </div>
         ))}
@@ -344,7 +358,7 @@ function VisaoTurno({ p }: { p: Painel }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
             {[...new Set(p.mix_turno.map((m) => m.turno))].map((tn) => (
               <div key={tn}>
-                <div style={{ fontWeight: 700, fontSize: 13, color: C.esp, marginBottom: 6 }}>{tn}</div>
+                <div style={{ fontWeight: 700, fontSize: 'var(--ps-fs-sm, 14px)', color: C.esp, marginBottom: 6 }}>{tn}</div>
                 {p.mix_turno.filter((m) => m.turno === tn).map((m) => <BarraMix key={m.cod} rot={m.produto} pct={m.pct} valor={`${int(m.kg)} kg`} />)}
               </div>
             ))}
@@ -358,7 +372,7 @@ function VisaoTurno({ p }: { p: Painel }) {
 function BarraMix({ rot, pct: v, valor }: { rot: string; pct: number | null; valor: string }) {
   return (
     <div style={{ marginBottom: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: C.esp }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--ps-fs-xs, 12px)', color: C.esp }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={rot}>{rot}</span>
         <span style={{ color: C.m, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{valor} · {dec1(v)}%</span>
       </div>
@@ -372,9 +386,9 @@ function VisaoMix({ p }: { p: Painel }) {
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
       <div style={card}>
         <Titulo chave="industria.bi_abate.mix">Produtos com mais kg produzidos</Titulo>
-        {p.mix.length === 0 ? <div style={{ color: C.d, fontSize: 13 }}>Sem produção registrada no período.</div>
+        {p.mix.length === 0 ? <div style={{ color: C.d, fontSize: 'var(--ps-fs-sm, 14px)' }}>Sem produção registrada no período.</div>
           : p.mix.map((m) => <BarraMix key={m.cod} rot={m.produto} pct={m.pct} valor={`${int(m.kg)} kg`} />)}
-        <div style={{ fontSize: 12, color: C.d, marginTop: 6 }}>{int(p.resumo.produtos)} produtos no período · {ton(p.resumo.kg_produzido)} no total</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.d, marginTop: 6 }}>{int(p.resumo.produtos)} produtos no período · {ton(p.resumo.kg_produzido)} no total</div>
       </div>
       <div style={card}>
         <Titulo chave="industria.bi_abate.peso_medio">Abate por sexo</Titulo>
@@ -446,12 +460,12 @@ export default function AbateBIPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Factory size={22} color={C.gold} />
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Abate e produção · dia e hora a hora</h1>
+            <h1 style={{ margin: 0, fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 800 }}>Abate e produção · dia e hora a hora</h1>
           </div>
-          <div style={{ fontSize: 13, color: C.m, marginTop: 4 }}>Cabeças, ritmo, gargalo, peso médio e mix, direto do sistema de produção (só leitura).</div>
+          <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, marginTop: 4 }}>Cabeças, ritmo, gargalo, peso médio e mix, direto do sistema de produção (só leitura).</div>
         </div>
         {dados && !dados.regra.validado && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, background: '#FFF6E5', border: `1px solid ${C.gold2}`, color: C.amarelo, fontSize: 12, fontWeight: 600 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, background: 'color-mix(in srgb, var(--ps-amarelo) 18%, var(--ps-superficie))', border: `1px solid ${C.gold2}`, color: C.amarelo, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600 }}>
             ● Contagem de cabeças em validação <AjudaCampo chave="industria.bi_abate.conferencia" />
           </div>
         )}
@@ -460,15 +474,15 @@ export default function AbateBIPage() {
       {/* filtros: período e visão numa linha só, acima de tudo */}
       <div style={{ ...card, display: 'grid', gap: 12, marginBottom: 16, padding: 12 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.m, fontWeight: 600, marginRight: 4 }}>Período <AjudaCampo chave="industria.bi_abate.periodo" /></span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, fontWeight: 600, marginRight: 4 }}>Período <AjudaCampo chave="industria.bi_abate.periodo" /></span>
           {PERIODOS.map((x) => <button key={x.k} type="button" onClick={() => setPer(x.k)} style={chip(per === x.k)}>{x.rot}</button>)}
           {per === 'custom' && (
             <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.m }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
                 De <AjudaCampo chave="industria.bi_abate.periodo" />
                 <input type="date" value={deC} max={hojeISO} onChange={(e) => setDeC(e.target.value)} style={{ padding: '5px 8px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp }} />
               </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.m }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>
                 até <AjudaCampo chave="industria.bi_abate.periodo" />
                 <input type="date" value={ateC} max={hojeISO} onChange={(e) => setAteC(e.target.value)} style={{ padding: '5px 8px', minHeight: 34, borderRadius: 8, border: `1px solid ${C.bd}`, color: C.esp }} />
               </label>
@@ -476,7 +490,7 @@ export default function AbateBIPage() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: C.m, fontWeight: 600, marginRight: 4 }}>Visão <AjudaCampo chave="industria.bi_abate.visao" /></span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: C.m, fontWeight: 600, marginRight: 4 }}>Visão <AjudaCampo chave="industria.bi_abate.visao" /></span>
           {VISOES.map((x) => <button key={x.k} type="button" onClick={() => setVisao(x.k)} style={chip(visao === x.k)}>{x.rot}</button>)}
         </div>
       </div>
@@ -504,13 +518,13 @@ export default function AbateBIPage() {
       ) : (
         <div style={{ display: 'grid', gap: 16, opacity: carregando ? 0.55 : 1, transition: 'opacity .2s' }}>
           {/* leitura */}
-          <div style={{ ...card, background: C.esp, color: '#fff', borderColor: C.esp }}>
-            <div style={{ fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase', color: C.gold2, fontWeight: 700, marginBottom: 6 }}>
+          <div style={{ ...card, background: C.esp, color: 'var(--ps-superficie)', borderColor: C.esp }}>
+            <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', letterSpacing: 0.6, textTransform: 'uppercase', color: C.gold2, fontWeight: 700, marginBottom: 6 }}>
               Leitura de {dataBR(dados.periodo.de)} a {dataBR(dados.periodo.ate)}
             </div>
-            <div style={{ fontSize: 17, lineHeight: 1.45, fontWeight: 600 }}>{lr?.frase}</div>
+            <div style={{ fontSize: 'var(--ps-fs-base, 16px)', lineHeight: 1.45, fontWeight: 600 }}>{lr?.frase}</div>
             {!!lr?.achados.length && (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 14, lineHeight: 1.6, color: '#F3E9DA' }}>
+              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 'var(--ps-fs-sm, 14px)', lineHeight: 1.6, color: 'color-mix(in srgb, var(--ps-superficie) 90%, var(--ps-destaque))' }}>
                 {lr.achados.map((a) => <li key={a}>{a}</li>)}
               </ul>
             )}

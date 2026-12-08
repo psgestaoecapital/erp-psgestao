@@ -85,17 +85,25 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-// ISO 8601 com offset -03:00 fixo (gov.br espera horario local Brasilia)
+// ISO 8601 com offset -03:00 fixo (gov.br espera horario local Brasilia).
+// E0008 (CEO 30/11): dhEmi da NFS-e Nacional recuado 60 s — a Sefin Nacional recusa dhEmi igual/posterior ao
+// processamento (relogio dela ~1 s atras). A competencia (dataAtual) NAO muda. Se o recuo cruzar a meia-noite
+// de Brasilia, fixa 00:00:00 do MESMO dia (o da competencia), para nao gerar E0015.
 function isoBrasilia(): string {
   const now = new Date()
-  const sp = new Date(now.getTime() - 3 * 60 * 60 * 1000)
+  const hojeBR = dataAtual()                                     // AAAA-MM-DD do dia em Brasilia (competencia)
+  const sp = new Date(now.getTime() - 3 * 60 * 60 * 1000 - 60 * 1000)  // Brasilia, recuado 60 s
   const y = sp.getUTCFullYear()
   const m = String(sp.getUTCMonth() + 1).padStart(2, "0")
   const d = String(sp.getUTCDate()).padStart(2, "0")
+  const diaRecuado = `${y}-${m}-${d}`
+  if (diaRecuado !== hojeBR) {
+    return `${hojeBR}T00:00:00-03:00`                            // cruzou a meia-noite: inicio do dia de hoje
+  }
   const hh = String(sp.getUTCHours()).padStart(2, "0")
   const mm = String(sp.getUTCMinutes()).padStart(2, "0")
   const ss = String(sp.getUTCSeconds()).padStart(2, "0")
-  return `${y}-${m}-${d}T${hh}:${mm}:${ss}-03:00`
+  return `${diaRecuado}T${hh}:${mm}:${ss}-03:00`
 }
 
 // #1944 · competência = dia de BRASÍLIA (o split do ISO em UTC virava o dia seguinte depois das 21h).

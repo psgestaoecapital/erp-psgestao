@@ -10,18 +10,20 @@ import { supabase } from '@/lib/supabase'
 
 export type ModeloAtendimento = 'tablet' | 'centralizado'
 
-export function useOficinaModelo(companyId: string | null): { modelo: ModeloAtendimento; podePreco: boolean; carregado: boolean } {
-  const [estado, setEstado] = useState<{ companyId: string; modelo: ModeloAtendimento; podePreco: boolean } | null>(null)
+export function useOficinaModelo(companyId: string | null): { modelo: ModeloAtendimento; podePreco: boolean; trabalhaAprovacao: boolean; carregado: boolean } {
+  // #ajuste3 · trabalhaAprovacao: só o centralizado tem a opção (no tablet é sempre true). Vem da mesma RPC.
+  const [estado, setEstado] = useState<{ companyId: string; modelo: ModeloAtendimento; podePreco: boolean; trabalhaAprovacao: boolean } | null>(null)
   useEffect(() => {
     let vivo = true
     if (!companyId) return
     void supabase.rpc('fn_oficina_modelo_atendimento', { p_company_id: companyId }).then(({ data }) => {
       if (!vivo) return
-      const d = data as { modelo?: string; pode_preco?: boolean } | null
-      setEstado({ companyId, modelo: d?.modelo === 'centralizado' ? 'centralizado' : 'tablet', podePreco: d?.pode_preco === true })
+      const d = data as { modelo?: string; pode_preco?: boolean; trabalha_com_aprovacao?: boolean } | null
+      setEstado({ companyId, modelo: d?.modelo === 'centralizado' ? 'centralizado' : 'tablet', podePreco: d?.pode_preco === true,
+        trabalhaAprovacao: d?.trabalha_com_aprovacao !== false })
     })
     return () => { vivo = false }
   }, [companyId])
   const atual = estado && estado.companyId === companyId ? estado : null
-  return { modelo: atual?.modelo ?? 'tablet', podePreco: atual?.podePreco ?? false, carregado: atual !== null }
+  return { modelo: atual?.modelo ?? 'tablet', podePreco: atual?.podePreco ?? false, trabalhaAprovacao: atual?.trabalhaAprovacao ?? true, carregado: atual !== null }
 }

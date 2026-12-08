@@ -144,6 +144,10 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
   const [modoValor, setModoValor] = useState<'total' | 'parcela'>('total')
   const [parcelasEdit, setParcelasEdit] = useState<{ vencimento: string; valor: number }[]>([])
   const [categoriaCodigo, setCategoriaCodigo] = useState('')
+  // SPEC v2 frota 1.3 · veículo da frota (erp_pagar.veiculo_id), só quando a categoria é de frota
+  // (combustível, manutenção de veículos, pneus). Sem veículo, a frota procura a placa na descrição.
+  const [veiculoId, setVeiculoId] = useState('')
+  const [veiculosFrota, setVeiculosFrota] = useState<{ id: string; placa: string; modelo: string | null }[]>([])
   // 01/10 · centro de custo de verdade (erp_pagar.centro_custo_id). Cada obra do Hub tem o seu → liga a despesa à obra.
   const [centros, setCentros] = useState<{ id: string; nome: string }[]>([])
   const [centroCustoId, setCentroCustoId] = useState('')
@@ -436,6 +440,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     setTipoChavePix(v.tipoChavePix); setChavePix(v.chavePix); setContaBancaria(v.contaBancaria)
     setObservacao(v.observacao); setCodigoBarras(v.codigoBarras); setJuros(v.juros); setMulta(v.multa); setDesconto(v.desconto)
     setAnexoPath(String(ed.linha.anexo_path ?? '')); setAnexoNome(String(ed.linha.anexo_nome ?? ''))
+    setVeiculoId(String(ed.linha.veiculo_id ?? ''))
     setVencimentoManual(true)   // código de barras não sobrescreve o vencimento do título
   }, [ed.linha])
 
@@ -457,6 +462,16 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     })()
     return () => { alive = false }
   }, [editarId])
+
+  // veículos da frota da empresa (para o campo "Veículo" das despesas de frota)
+  useEffect(() => {
+    let vivo = true
+    void supabase.from('erp_hub_frota_veiculo').select('id, placa, modelo').eq('company_id', companyId).is('excluido_em', null).order('placa')
+      .then(({ data }) => { if (vivo) setVeiculosFrota((data as { id: string; placa: string; modelo: string | null }[] | null) ?? []) })
+    return () => { vivo = false }
+  }, [companyId])
+  const descCategoria = categorias.find((c) => c.codigo === categoriaCodigo)?.descricao ?? categoriaCodigo
+  const categoriaDeFrota = /combust|diesel|gasolin|etanol|arla|pneu|manuten[cç][aã]o\s+(de\s+)?(ve[ií]cul|frota|caminh|autom|moto)/i.test(descCategoria || '')
 
   async function salvarEdicao() {
     if (!ed.linha || !editarId) return
@@ -494,6 +509,10 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
     const r = await ed.salvarEdicao(camposEdicao(valoresDaLinha(ed.linha)), camposEdicao(atual))
     setSalvandoEdicao(false)
     if (!r.ok) { setFeedback({ tipo: 'erro', texto: r.erro }); return }
+    if (veiculoId !== String(ed.linha.veiculo_id ?? '')) {
+      const { error: eVei } = await supabase.from('erp_pagar').update({ veiculo_id: veiculoId || null }).eq('id', editarId)
+      if (eVei) { setFeedback({ tipo: 'erro', texto: `A despesa foi alterada, mas o veículo não foi gravado: ${erroAmigavel(eVei, 'não foi possível gravar o veículo')}.` }); return }
+    }
     // Rateio (RD-98): sincroniza a divisão deste título após a edição confirmada.
     const eRatSync = await sincronizarRateio([editarId])
     if (eRatSync) { setFeedback({ tipo: 'erro', texto: eRatSync }); return }
@@ -718,6 +737,15 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
       }
     }
 
+    // frota 1.3 · veículo da despesa de frota em todas as parcelas
+    if (ids.length > 0 && veiculoId && categoriaDeFrota) {
+      const { error: eVei } = await supabase.from('erp_pagar').update({ veiculo_id: veiculoId }).in('id', ids)
+      if (eVei) {
+        setFeedback({ tipo: 'erro', texto: `A despesa foi criada, mas o veículo não foi gravado: ${erroAmigavel(eVei, 'não foi possível gravar o veículo')}. Edite a despesa e escolha de novo.` })
+        return
+      }
+    }
+
     // 01/10 · centro de custo / obra em todas as parcelas (o trigger confere a empresa e espelha o nome no texto)
     // Com rateio ligado, o centro único é substituído pela divisão (erp_pagar_rateio) — não grava aqui p/ não duplicar.
     if (ids.length > 0 && centroCustoId && !rateioAtivo) {
@@ -824,7 +852,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
   }
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '32px 28px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '32px 28px' }}>
       <div style={{ marginBottom: 24 }}>
         <div
           style={{
@@ -837,7 +865,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
         >
           Financeiro · Despesas a pagar
         </div>
-        <h1 style={{ fontSize: 24, color: '#3D2314', margin: 0, fontWeight: 500 }}>{editando ? 'Editar despesa' : 'Nova despesa'}</h1>
+        <h1 style={{ fontSize: 24, color: 'var(--ps-estrutura,#3D2314)', margin: 0, fontWeight: 500 }}>{editando ? 'Editar despesa' : 'Nova despesa'}</h1>
         <div style={{ fontSize: 13, color: 'rgba(61,35,20,0.65)', marginTop: 4 }}>
           {editando ? 'Mesma tela da inclusão · as alterações ficam no histórico do lançamento' : 'Cadastre uma despesa nova · simples como uma nota fiscal'}
         </div>
@@ -988,6 +1016,16 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               onChange={setCategoriaCodigo}
             />
           </Campo>
+
+          {categoriaDeFrota && veiculosFrota.length > 0 && (
+            <Campo ajuda="financeiro.despesa.veiculo" ajudaRota={ROTA_AJUDA} label="Veículo (opcional)">
+              <select data-testid="despesa-veiculo" value={veiculoId} onChange={(e) => setVeiculoId(e.target.value)} style={inputStyle}>
+                <option value="">— sem veículo (procura a placa na descrição) —</option>
+                {veiculosFrota.map((v) => <option key={v.id} value={v.id}>{v.placa}{v.modelo ? ` · ${v.modelo}` : ''}</option>)}
+              </select>
+              <small style={helperStyle}>O custo vai direto para este veículo na tela de Frota.</small>
+            </Campo>
+          )}
 
           <Campo ajuda="financeiro.despesa.centro_custo" ajudaRota={ROTA_AJUDA} label="Centro de custo (opcional)">
             <select
@@ -1150,7 +1188,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
                 <div style={{ display: 'inline-flex', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, overflow: 'hidden' }}>
                   {([['total', 'Total da conta'], ['parcela', 'Valor de cada parcela']] as const).map(([m, rot]) => (
                     <button key={m} type="button" onClick={() => setModoValor(m)}
-                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? '#3D2314' : 'transparent', color: modoValor === m ? '#FAF7F2' : '#3D2314' }}>
+                      style={{ padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none', fontFamily: 'inherit', background: modoValor === m ? 'var(--ps-estrutura,#3D2314)' : 'transparent', color: modoValor === m ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)' }}>
                       {rot}
                     </button>
                   ))}
@@ -1174,7 +1212,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
                     </div>
                   </div>
                 ))}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: '#FAF7F2' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderTop: '0.5px solid rgba(61,35,20,0.15)', background: 'var(--ps-fundo,#FAF7F2)' }}>
                   <span style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>Soma das parcelas</span>
                   <b style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{fmtBRL(somaParcelas)}</b>
                 </div>
@@ -1306,7 +1344,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
                 🔴 Este código de barras já foi lançado
               </div>
               {dupContas.slice(0, 3).map((c) => (
-                <div key={c.id} style={{ fontSize: 12, color: '#3D2314', marginBottom: 4 }}>
+                <div key={c.id} style={{ fontSize: 12, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 4 }}>
                   Em <b>{fmtDataBr(c.criado_em)}</b> como “<b>{c.descricao || 'sem descrição'}</b>”, <b>{fmtBRL(c.valor)}</b>, situação <b>{situacaoLabel(c.status)}</b>.
                 </div>
               ))}
@@ -1324,7 +1362,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
                 🟡 Já existe uma despesa parecida (mesmo fornecedor, valor e mês). É a mesma?
               </div>
               {dupLogica.slice(0, 3).map((c) => (
-                <div key={c.id} style={{ fontSize: 12, color: '#3D2314', marginBottom: 4 }}>
+                <div key={c.id} style={{ fontSize: 12, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 4 }}>
                   “<b>{c.descricao || 'sem descrição'}</b>”, vence em <b>{c.vencimento ? fmtDataBr(c.vencimento) : '—'}</b>, doc <b>{c.numero_documento || '—'}</b>{c.codigo_barras ? ` · cód …${c.codigo_barras.slice(-6)}` : ''}, situação <b>{situacaoLabel(c.status)}</b> (lançada em {fmtDataBr(c.criado_em)}).
                 </div>
               ))}
@@ -1374,7 +1412,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               </div>
             ) : (
               <>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#3D2314', cursor: 'pointer', fontWeight: 600 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer', fontWeight: 600 }}>
                   <input
                     type="checkbox"
                     data-testid="despesa-ja-paguei"
@@ -1426,7 +1464,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
             disabled={loading}
             style={{
               background: 'transparent',
-              color: '#3D2314',
+              color: 'var(--ps-estrutura,#3D2314)',
               border: '0.5px solid rgba(61,35,20,0.25)',
               padding: '10px 20px',
               borderRadius: 6,
@@ -1443,7 +1481,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               onClick={() => void salvarEdicao()}
               disabled={salvandoEdicao || !ed.linha}
               style={{
-                background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none',
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
                 padding: '10px 24px', borderRadius: 6, fontSize: 13, fontWeight: 600,
                 cursor: salvandoEdicao ? 'wait' : 'pointer', opacity: salvandoEdicao ? 0.6 : 1,
               }}
@@ -1457,7 +1495,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               onClick={() => void salvar('fechar')}
               disabled={loading}
               style={{
-                background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none',
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
                 padding: '10px 20px', borderRadius: '6px 0 0 6px', fontSize: 13, fontWeight: 500,
                 cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
               }}
@@ -1470,7 +1508,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               onClick={() => setSalvarMenu((v) => !v)}
               disabled={loading}
               style={{
-                background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none',
+                background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none',
                 borderLeft: '1px solid rgba(61,35,20,0.25)', padding: '10px 12px',
                 borderRadius: '0 6px 6px 0', fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1,
               }}
@@ -1525,7 +1563,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               <b style={{ fontSize: 14 }}>Conta já lançada com este código</b>
               <button onClick={() => setDupVer(null)} aria-label="Fechar" style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
             </div>
-            <div style={{ padding: 16, display: 'grid', gap: 8, fontSize: 13, color: '#3D2314' }}>
+            <div style={{ padding: 16, display: 'grid', gap: 8, fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }}>
               <LinhaDet rotulo="Descrição" valor={dupVer.descricao || '—'} />
               <LinhaDet rotulo="Fornecedor" valor={dupVer.fornecedor_nome || '—'} />
               <LinhaDet rotulo="Valor" valor={fmtBRL(dupVer.valor)} />
@@ -1536,7 +1574,7 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
               <LinhaDet rotulo="Lançada em" valor={fmtDataBr(dupVer.created_at)} />
             </div>
             <div style={{ padding: '12px 16px', borderTop: '0.5px solid rgba(61,35,20,0.12)', display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={() => setDupVer(null)} style={{ background: PSGC_COLORS.dourado, color: '#3D2314', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Fechar</button>
+              <button onClick={() => setDupVer(null)} style={{ background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Fechar</button>
             </div>
           </div>
         </div>
@@ -1545,13 +1583,13 @@ export default function NovaDespesaForm({ companyId, onSucesso, onCancelar, edit
       {dupWarn && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 16 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 20, maxWidth: 440, width: '100%', border: '1px solid #E7DED3' }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#3D2314', marginBottom: 8 }}>Já existe um lançamento igual</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ps-estrutura,#3D2314)', marginBottom: 8 }}>Já existe um lançamento igual</div>
             <div style={{ fontSize: 13, color: '#6b5444', lineHeight: 1.5, marginBottom: 16 }}>
-              Já existe uma despesa igual: <strong style={{ color: '#3D2314' }}>{descricao.trim() || montarDescricao() || '—'}</strong> · {fmtBRL(parseFloat(valor || '0') || 0)} · venc {dataVencimento ? dataVencimento.split('-').reverse().join('/') : '—'} (mesma descrição, valor e vencimento). Isso costuma ser duplicidade. Deseja lançar mesmo assim?
+              Já existe uma despesa igual: <strong style={{ color: 'var(--ps-estrutura,#3D2314)' }}>{descricao.trim() || montarDescricao() || '—'}</strong> · {fmtBRL(parseFloat(valor || '0') || 0)} · venc {dataVencimento ? dataVencimento.split('-').reverse().join('/') : '—'} (mesma descrição, valor e vencimento). Isso costuma ser duplicidade. Deseja lançar mesmo assim?
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: '#3D2314', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
-              <button onClick={() => salvar(dupModo, true)} disabled={loading} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: PSGC_COLORS.dourado, color: '#3D2314', fontWeight: 600, fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1 }}>Lançar mesmo assim</button>
+              <button onClick={() => setDupWarn(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #E7DED3', background: '#fff', color: 'var(--ps-estrutura,#3D2314)', fontSize: 13, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => salvar(dupModo, true)} disabled={loading} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: PSGC_COLORS.dourado, color: 'var(--ps-estrutura,#3D2314)', fontWeight: 600, fontSize: 13, cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.6 : 1 }}>Lançar mesmo assim</button>
             </div>
           </div>
         </div>
@@ -1634,10 +1672,10 @@ function CopiarDespesaModal({ open, companyId, onClose, onUsar }: {
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#FAF7F2', borderRadius: 12, maxWidth: 560, width: '100%', maxHeight: '85vh', overflowY: 'auto', border: `1px solid ${PSGC_COLORS.dourado}` }}>
-        <div style={{ background: '#3D2314', color: '#FAF7F2', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-fundo,#FAF7F2)', borderRadius: 12, maxWidth: 560, width: '100%', maxHeight: '85vh', overflowY: 'auto', border: `1px solid ${PSGC_COLORS.dourado}` }}>
+        <div style={{ background: 'var(--ps-estrutura,#3D2314)', color: 'var(--ps-fundo,#FAF7F2)', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTopLeftRadius: 12, borderTopRightRadius: 12, position: 'sticky', top: 0 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Copiar de outra despesa</h2>
-          <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: '#FAF7F2', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
+          <button type="button" onClick={onClose} aria-label="Fechar" style={{ background: 'transparent', color: 'var(--ps-fundo,#FAF7F2)', border: 'none', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>×</button>
         </div>
 
         <div style={{ padding: 16 }}>
@@ -1663,7 +1701,7 @@ function CopiarDespesaModal({ open, companyId, onClose, onUsar }: {
                   style={{ textAlign: 'left', background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.15)', borderRadius: 8, padding: '10px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#3D2314', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {d.descricao || '(sem descrição)'}
                     </div>
                     <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2 }}>
@@ -1685,9 +1723,9 @@ function CopiarDespesaModal({ open, companyId, onClose, onUsar }: {
 
 function atalhoBtn(ativo: boolean): React.CSSProperties {
   return {
-    background: ativo ? '#3D2314' : 'transparent',
-    color: ativo ? '#FAF7F2' : '#3D2314',
-    border: `0.5px solid ${ativo ? '#3D2314' : 'rgba(61,35,20,0.2)'}`,
+    background: ativo ? 'var(--ps-estrutura,#3D2314)' : 'transparent',
+    color: ativo ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
+    border: `0.5px solid ${ativo ? 'var(--ps-estrutura,#3D2314)' : 'rgba(61,35,20,0.2)'}`,
     padding: '6px 12px',
     borderRadius: 6,
     fontSize: 12,
@@ -1709,7 +1747,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 6,
   fontSize: 13,
   background: '#FFFFFF',
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit',
 }
 
@@ -1742,8 +1780,8 @@ function vencDiaFixo(iso: string, i: number, passoMeses: number, dia: number): s
   return new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth(), d)).toISOString().slice(0, 10)
 }
 const cellHead: React.CSSProperties = { padding: '7px 10px', fontSize: 11, fontWeight: 600, color: 'rgba(61,35,20,0.6)' }
-const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: '#3D2314' }
-const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: '#3D2314', fontFamily: 'inherit', boxSizing: 'border-box' }
+const cellBody: React.CSSProperties = { padding: '6px 10px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)' }
+const inputMini: React.CSSProperties = { width: '100%', padding: '6px 8px', border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 5, fontSize: 13, background: '#FFFFFF', color: 'var(--ps-estrutura,#3D2314)', fontFamily: 'inherit', boxSizing: 'border-box' }
 
 // ANTI-DUPLICIDADE — helpers do alerta (linguagem do usuário, não "duplicate/SELECT").
 function fmtDataBr(iso: string | null): string {
@@ -1762,8 +1800,8 @@ function situacaoLabel(status: string | null): string {
 function dupBtnStyle(tipo: 'ver' | 'mesma' | 'diferente'): React.CSSProperties {
   const base: React.CSSProperties = { padding: '7px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', border: '0.5px solid rgba(61,35,20,0.25)' }
   if (tipo === 'mesma') return { ...base, background: PSGC_COLORS.alta, color: '#fff', border: 'none' }
-  if (tipo === 'diferente') return { ...base, background: 'transparent', color: '#3D2314' }
-  return { ...base, background: '#fff', color: '#3D2314' }
+  if (tipo === 'diferente') return { ...base, background: 'transparent', color: 'var(--ps-estrutura,#3D2314)' }
+  return { ...base, background: '#fff', color: 'var(--ps-estrutura,#3D2314)' }
 }
 
 const menuItemStyle: React.CSSProperties = {
@@ -1774,7 +1812,7 @@ const menuItemStyle: React.CSSProperties = {
   border: 'none',
   padding: '10px 14px',
   fontSize: 13,
-  color: '#3D2314',
+  color: 'var(--ps-estrutura,#3D2314)',
   cursor: 'pointer',
 }
 

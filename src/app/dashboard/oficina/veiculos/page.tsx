@@ -1,248 +1,273 @@
 'use client'
-// OFICINA · VEÍCULOS POR PLACA (histórico). Mobile-first.
-// Busca por placa/cliente → dados do veículo + histórico de OS (data, status, serviços, km, mecânico,
-// valor de referência) + evolução do km. 🚫 SEM operação financeira — leitura consolidada de erp_os.
-import React, { useEffect, useState, useCallback, type CSSProperties } from 'react'
+// OFICINA · VEÍCULOS DO CLIENTE (pedido Jordana) — escolher o cliente e ver/incluir/editar/inativar as placas da
+// frota dele (RD-98). O veículo nasce sozinho pela OS; aqui se completa/corrige. Fonte: fn_oficina_veiculos_*.
+import React, { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
-import { Car, ChevronLeft, Search, Gauge, Wrench } from 'lucide-react'
+import { ChevronLeft, Car, Plus, Search, Download, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 
-const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'; const ESP60 = 'rgba(61,35,20,0.55)'
-const OK = '#166534'
-const brl = (n: number | null) => n == null ? null : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(n) || 0)
-const STATUS_LABEL: Record<string, string> = { aberta: 'Recebido', aguardando_aprovacao: 'Aguardando aprovação', aprovada: 'Aprovado', em_execucao: 'Em serviço', aguardando_peca: 'Aguardando peça', pronta: 'Pronto', entregue: 'Entregue', cancelada: 'Cancelada' }
-const fmtData = (d: string | null) => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR') : '—'
-const fmtKm = (k: number | null) => k == null ? '—' : `${new Intl.NumberFormat('pt-BR').format(k)} km`
+const ESP = '#3D2314'; const BG = '#FAF7F2'; const GOLD = '#C8941A'; const LINE = '#E7DECF'; const ESP60 = 'rgba(61,35,20,0.55)'; const OK = '#166534'; const RED = '#B91C1C'
+const ROTA = '/dashboard/oficina/veiculos'
 
-type VeicLinha = { placa: string; cliente_nome: string | null; marca: string | null; modelo: string | null; ano: number | null; ultimo_km: number | null; os_count: number; ultima_data: string | null }
-type OSHist = { id: string; numero: string; status: string; data: string | null; km: number | null; tecnico_nome: string | null; defeito_relatado: string | null; diagnostico: string | null; pecas_utilizadas: string | null; total: number | null; itens_count: number; valor_aprovado: number | null }
-type Veiculo = { placa: string; cliente_nome: string | null; marca: string | null; modelo: string | null; ano: number | null; chassi: string | null; ultimo_km: number | null; os_count: number }
-type KmPt = { data: string | null; km: number }
-type Contato = { id: string; tipo: string; canal: string; mensagem: string | null; resultado: string | null; agendado_para: string | null; criado_em: string }
-const CONTATO_RES: Record<string, string> = { enviado: 'mensagem enviada', respondeu: 'respondeu', agendou: 'agendou retorno', recusou: 'não quis contato', sem_resposta: 'sem resposta' }
-const fmtDataHora = (d: string | null) => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
+type Veiculo = {
+  id: string; placa: string; marca: string | null; modelo: string | null; versao: string | null
+  ano: number | null; ano_modelo: number | null; cor: string | null; combustivel: string | null; motor: string | null
+  chassi: string | null; renavam: string | null; km_atual: number | null; observacoes: string | null
+  fonte_dado: string; ativo: boolean; consulta_em: string | null
+}
+type Cliente = { id: string; nome: string; doc: string | null }
+type OSHist = { id: string; numero: string | null; status: string | null; data_abertura: string | null; total: number | null; km: number | null }
 
 function useCompanyId(): string | null {
   const [id, setId] = useState<string | null>(null)
   useEffect(() => {
-    const read = () => {
-      if (typeof window === 'undefined') return null
-      const v = localStorage.getItem('ps_empresa_sel')
-      if (!v || v === 'consolidado' || v.startsWith('group_')) return null
-      return v
-    }
-    setId(read())
-    const t = setInterval(() => { const v = read(); setId((p) => (p === v ? p : v)) }, 800)
-    return () => clearInterval(t)
+    const read = () => { if (typeof window === 'undefined') return null; const v = localStorage.getItem('ps_empresa_sel'); if (!v || v === 'consolidado' || v.startsWith('group_')) return null; return v }
+    setId(read()); const t = setInterval(() => { const v = read(); setId((p) => (p === v ? p : v)) }, 800); return () => clearInterval(t)
   }, [])
   return id
 }
+const FONTE_ROT: Record<string, string> = { os: 'criado pela OS', consulta: 'consulta de placa', manual: 'digitado' }
+const vazio = (): Veiculo => ({ id: '', placa: '', marca: '', modelo: '', versao: '', ano: null, ano_modelo: null, cor: '', combustivel: '', motor: '', chassi: '', renavam: '', km_atual: null, observacoes: '', fonte_dado: 'manual', ativo: true, consulta_em: null })
 
 export default function VeiculosPage() {
-  const companyId = useCompanyId()
   const router = useRouter()
-  const [termo, setTermo] = useState('')
-  const [lista, setLista] = useState<VeicLinha[]>([])
-  const [sel, setSel] = useState<{ veiculo: Veiculo; os: OSHist[]; km_evolucao: KmPt[] } | null>(null)
-  const [contatos, setContatos] = useState<Contato[]>([])
+  const companyId = useCompanyId()
+  const [buscaCli, setBuscaCli] = useState('')
+  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [cliente, setCliente] = useState<Cliente | null>(null)
+  const [veiculos, setVeiculos] = useState<Veiculo[]>([])
   const [carregando, setCarregando] = useState(false)
-  const [gerandoLink, setGerandoLink] = useState(false)
-  const [linkMsg, setLinkMsg] = useState<string | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [edit, setEdit] = useState<Veiculo | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const [hist, setHist] = useState<{ veicId: string; lista: OSHist[] } | null>(null)
+  const [sugestoes, setSugestoes] = useState<Array<{ placa: string; marca: string | null; modelo: string | null; ano: number | null; km: number | null }> | null>(null)
+  const [consultando, setConsultando] = useState(false)
 
-  const buscar = useCallback(async () => {
+  // busca de clientes (base erp_clientes)
+  useEffect(() => {
     if (!companyId) return
-    setCarregando(true)
-    const { data } = await supabase.rpc('fn_oficina_veiculos_listar', { p_company_id: companyId, p_termo: termo || null })
-    setLista((data as VeicLinha[]) ?? [])
+    const t = window.setTimeout(async () => {
+      const q = buscaCli.trim()
+      let query = supabase.from('erp_clientes').select('id, nome_fantasia, razao_social, cpf_cnpj').eq('company_id', companyId).eq('ativo', true).order('nome_fantasia').limit(30)
+      if (q) query = query.or(`nome_fantasia.ilike.%${q.replace(/[%,()]/g, '')}%,razao_social.ilike.%${q.replace(/[%,()]/g, '')}%`)
+      const { data } = await query
+      setClientes(((data ?? []) as Array<{ id: string; nome_fantasia: string | null; razao_social: string | null; cpf_cnpj: string | null }>).map((c) => ({ id: c.id, nome: c.nome_fantasia || c.razao_social || 'Sem nome', doc: c.cpf_cnpj })))
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [buscaCli, companyId])
+
+  const carregar = useCallback(async () => {
+    if (!companyId || !cliente) { setVeiculos([]); return }
+    setCarregando(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_oficina_veiculos_cliente_listar', { p_company_id: companyId, p_cliente_id: cliente.id })
     setCarregando(false)
-  }, [companyId, termo])
+    if (error) { setErro(error.message); return }
+    const r = data as { ok?: boolean; veiculos?: Veiculo[] } | null
+    setVeiculos(r?.ok ? (r.veiculos ?? []) : [])
+  }, [companyId, cliente])
+  useEffect(() => { void carregar() }, [carregar])
 
-  useEffect(() => { void buscar() }, [companyId]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Onda 10 · D — gera o link público do histórico (sem valores) e abre o WhatsApp p/ enviar ao cliente.
-  const compartilharHistorico = async (placa: string) => {
-    if (!companyId || gerandoLink) return
-    setGerandoLink(true); setLinkMsg(null)
-    const { data } = await supabase.rpc('fn_veiculo_link_publico_gerar', { p_company_id: companyId, p_placa: placa })
-    setGerandoLink(false)
-    const r = data as { ok?: boolean; token?: string; erro?: string } | null
-    if (!r?.ok || !r.token) { setLinkMsg('Não consegui gerar o link agora.'); return }
-    const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const url = `${origin}/veiculo/${r.token}`
-    const texto = `Olá! Aqui está o histórico de serviços do seu veículo ${placa} com a gente:\n${url}`
-    if (typeof window !== 'undefined') window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank')
-    try { await navigator.clipboard?.writeText(url); setLinkMsg('Link gerado e copiado.') } catch { setLinkMsg('Link gerado.') }
+  async function salvar() {
+    if (!companyId || !cliente || !edit) return
+    if (!edit.placa.trim()) { setErro('Informe a placa.'); return }
+    setSalvando(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_oficina_veiculo_salvar', {
+      p_company_id: companyId, p_cliente_id: cliente.id,
+      p_veiculo: { id: edit.id || null, placa: edit.placa, marca: edit.marca, modelo: edit.modelo, versao: edit.versao,
+        ano: edit.ano, ano_modelo: edit.ano_modelo, cor: edit.cor, combustivel: edit.combustivel, motor: edit.motor,
+        chassi: edit.chassi, renavam: edit.renavam, km_atual: edit.km_atual, observacoes: edit.observacoes, fonte_dado: edit.id ? edit.fonte_dado : 'manual' },
+    })
+    setSalvando(false)
+    const r = data as { ok?: boolean; erro?: string; msg?: string } | null
+    if (error || r?.ok === false) { setErro(r?.msg ?? error?.message ?? 'Não foi possível salvar.'); return }
+    setEdit(null); setMsg('Veículo salvo ✓'); await carregar()
   }
-
-  const abrir = async (placa: string) => {
+  async function inativar(v: Veiculo) {
     if (!companyId) return
-    const [{ data }, { data: cts }] = await Promise.all([
-      supabase.rpc('fn_oficina_veiculo_historico', { p_company_id: companyId, p_placa: placa }),
-      supabase.rpc('fn_oficina_veiculo_contatos', { p_company_id: companyId, p_placa: placa }),
-    ])
-    setSel(data as { veiculo: Veiculo; os: OSHist[]; km_evolucao: KmPt[] })
-    setContatos((cts as Contato[]) ?? [])
+    if (!window.confirm(`${v.ativo ? 'Inativar' : 'Reativar'} o veículo ${v.placa}?`)) return
+    const { error } = await supabase.rpc('fn_oficina_veiculo_inativar', { p_company_id: companyId, p_unidade_id: v.id, p_ativo: !v.ativo })
+    if (error) { setErro(error.message); return }
+    await carregar()
+  }
+  async function verHistorico(v: Veiculo) {
+    if (!companyId) return
+    const { data } = await supabase.rpc('fn_oficina_veiculo_historico_os', { p_company_id: companyId, p_unidade_id: v.id })
+    const r = data as { ok?: boolean; historico?: OSHist[] } | null
+    setHist({ veicId: v.id, lista: r?.ok ? (r.historico ?? []) : [] })
+  }
+  async function abrirSugestoes() {
+    if (!companyId || !cliente) return
+    const { data } = await supabase.rpc('fn_oficina_veiculo_importar_sugestoes', { p_company_id: companyId, p_cliente_id: cliente.id })
+    const r = data as { ok?: boolean; sugestoes?: typeof sugestoes } | null
+    setSugestoes(r?.ok ? (r.sugestoes ?? []) : [])
+  }
+  async function importar(s: { placa: string; marca: string | null; modelo: string | null; ano: number | null }) {
+    if (!companyId || !cliente) return
+    await supabase.rpc('fn_oficina_veiculo_salvar', { p_company_id: companyId, p_cliente_id: cliente.id, p_veiculo: { placa: s.placa, marca: s.marca, modelo: s.modelo, ano: s.ano, fonte_dado: 'os' } })
+    setSugestoes((p) => (p ?? []).filter((x) => x.placa !== s.placa)); await carregar()
+  }
+  // consulta de placa (edge) — nunca trava; preenche o que vier
+  async function consultarPlaca() {
+    if (!companyId || !edit?.placa.trim()) return
+    setConsultando(true); setErro(null)
+    try {
+      const { data } = await supabase.functions.invoke('oficina-consulta-placa', { body: { company_id: companyId, placa: edit.placa } })
+      const r = (data ?? {}) as { ok?: boolean; manual?: boolean; motivo?: string; dados?: Record<string, string | number | null> }
+      if (r.ok && r.dados) {
+        const d = r.dados
+        setEdit((e) => e ? { ...e, marca: (d.marca as string) ?? e.marca, modelo: (d.modelo as string) ?? e.modelo, versao: (d.versao as string) ?? e.versao, cor: (d.cor as string) ?? e.cor, combustivel: (d.combustivel as string) ?? e.combustivel, ano: (d.ano as number) ?? e.ano, ano_modelo: (d.ano_modelo as number) ?? e.ano_modelo, chassi: (d.chassi as string) ?? e.chassi, fonte_dado: 'consulta' } : e)
+        setMsg('Dados da placa preenchidos ✓ confira e complete.')
+      } else {
+        setMsg(r.motivo === 'desligada' ? 'Consulta de placa desligada nesta empresa — preencha à mão.'
+          : r.motivo === 'sem_provedor' ? 'Consulta de placa ainda não configurada — preencha à mão.'
+          : 'Não deu para consultar agora — preencha à mão.')
+      }
+    } catch { setMsg('Não deu para consultar agora — preencha à mão.') }
+    finally { setConsultando(false) }
   }
 
-  if (!companyId) return <div style={{ padding: 24, color: ESP60, background: BG, minHeight: '100vh' }}>Selecione uma empresa específica no topo para abrir os Veículos.</div>
+  const inp: CSSProperties = { minHeight: 40, padding: '8px 10px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', width: '100%' }
+  const lbl: CSSProperties = { display: 'flex', alignItems: 'center', fontSize: 11, color: ESP60, fontWeight: 600, marginBottom: 4 }
+  // o input vive DENTRO da label (com o "?") — cobre a RD-95 (o gate confere AjudaCampo no ancestral do campo)
+  const campo = (rot: string, chave: string, props: React.InputHTMLAttributes<HTMLInputElement>, multiline = false) => (
+    <label style={{ display: 'block' }}>
+      <span style={lbl}>{rot}<AjudaCampo chave={chave} rota={ROTA} /></span>
+      {multiline
+        ? <textarea {...(props as unknown as React.TextareaHTMLAttributes<HTMLTextAreaElement>)} style={{ ...inp, resize: 'vertical' }} />
+        : <input {...props} style={inp} />}
+    </label>
+  )
 
-  // DETALHE
-  if (sel) {
-    const v = sel.veiculo
-    const kmMax = Math.max(1, ...sel.km_evolucao.map((p) => p.km))
-    return (
-      <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
-        <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 40px' }}>
-          <button onClick={() => setSel(null)} style={linkBtn}><ChevronLeft size={16} /> Veículos</button>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Veículo</div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 2px', display: 'flex', alignItems: 'center', gap: 8 }}><Car size={22} /> {v.placa}</h1>
-          <div style={{ fontSize: 14, color: ESP60, marginBottom: 12 }}>{[v.marca, v.modelo, v.ano].filter(Boolean).join(' · ') || 'Veículo'}{v.cliente_nome ? ` · ${v.cliente_nome}` : ''}</div>
+  return (
+    <div style={{ minHeight: '100dvh', background: BG, padding: 16, maxWidth: 1040, margin: '0 auto' }}>
+      <button onClick={() => router.push('/dashboard/oficina')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: ESP60, cursor: 'pointer', fontSize: 13, marginBottom: 8 }}><ChevronLeft size={16} /> Oficina</button>
+      <h1 style={{ fontSize: 20, fontWeight: 800, color: ESP, margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 8 }}><Car size={20} /> Veículos do cliente</h1>
 
-          {/* Onda 10 · D — compartilhar o histórico (portal público SEM valores) com o cliente via WhatsApp */}
-          <div style={{ display: 'inline-flex', alignItems: 'center', marginBottom: 12 }}>
-            <button onClick={() => void compartilharHistorico(v.placa)} disabled={gerandoLink}
-              style={{ minHeight: 42, padding: '0 16px', borderRadius: 10, border: 'none', background: '#25D366', color: '#0b3d1f', fontWeight: 800, fontSize: 13.5, cursor: gerandoLink ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              {gerandoLink ? 'Gerando…' : '📲 Enviar histórico ao cliente'}
-            </button>
-            <AjudaCampo chave="oficina.veiculos.compartilhar" />
-          </div>
-          {linkMsg && <div style={{ fontSize: 12, color: OK, marginBottom: 12 }}>{linkMsg}</div>}
-
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-            <Stat l="Passagens" v={String(v.os_count)} ajuda="oficina.veiculos.passagens" />
-            <Stat l="Último KM" v={fmtKm(v.ultimo_km)} ajuda="oficina.veiculos.ultimo_km" />
-            {v.chassi && <Stat l="Chassi" v={v.chassi} ajuda="oficina.veiculos.chassi" />}
-          </div>
-
-          {sel.km_evolucao.length > 1 && (
-            <Sec titulo="Evolução do KM" ajuda="oficina.veiculos.km_evolucao">
-              {sel.km_evolucao.map((p, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <span style={{ fontSize: 11, color: ESP60, width: 74, flexShrink: 0 }}>{fmtData(p.data)}</span>
-                  <div style={{ flex: 1, background: '#F0EADE', borderRadius: 6, height: 14, overflow: 'hidden' }}>
-                    <div style={{ width: `${(p.km / kmMax) * 100}%`, height: '100%', background: GOLD }} />
-                  </div>
-                  <span style={{ fontSize: 11, fontWeight: 700, width: 78, textAlign: 'right', flexShrink: 0 }}>{fmtKm(p.km)}</span>
+      {!companyId ? (
+        <div style={{ textAlign: 'center', padding: 40, color: ESP60, fontSize: 13, background: '#fff', borderRadius: 10, border: `1px solid ${LINE}` }}>Selecione uma empresa específica no menu superior.</div>
+      ) : (
+        <>
+          {/* cliente */}
+          <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 12, marginBottom: 12 }}>
+            <span style={lbl}>Cliente<AjudaCampo chave="oficina.veic.cliente" rota={ROTA} /></span>
+            {cliente ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ color: ESP }}>{cliente.nome}</strong>{cliente.doc && <span style={{ fontSize: 11, color: ESP60 }}>{cliente.doc}</span>}
+                <button onClick={() => { setCliente(null); setVeiculos([]); setSugestoes(null) }} style={{ ...inp, width: 'auto', minHeight: 32, cursor: 'pointer', color: GOLD, fontWeight: 600 }}>trocar</button>
+              </div>
+            ) : (
+              <>
+                <div style={{ position: 'relative' }} data-ajuda="oficina.veic.cliente">
+                  <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: ESP60 }} />
+                  <input value={buscaCli} onChange={(e) => setBuscaCli(e.target.value)} placeholder="Buscar cliente por nome" data-testid="veic-busca-cliente" style={{ ...inp, paddingLeft: 30 }} />
                 </div>
-              ))}
-            </Sec>
+                {buscaCli.trim() && clientes.length > 0 && (
+                  <div style={{ border: `1px solid ${LINE}`, borderRadius: 8, marginTop: 6, maxHeight: 220, overflowY: 'auto' }}>
+                    {clientes.map((c) => (
+                      <button key={c.id} onClick={() => { setCliente(c); setBuscaCli('') }} data-testid={`veic-cliente-${c.id}`} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: `1px solid ${LINE}55`, background: 'none', cursor: 'pointer', fontSize: 12.5, color: ESP }}>
+                        <strong>{c.nome}</strong>{c.doc && <span style={{ marginLeft: 8, fontSize: 10.5, color: ESP60 }}>{c.doc}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {msg && <div style={{ fontSize: 12.5, color: OK, background: '#ECFDF5', border: `1px solid ${LINE}`, borderRadius: 8, padding: 8, marginBottom: 10 }} onClick={() => setMsg(null)}>{msg}</div>}
+          {erro && <div role="alert" style={{ fontSize: 13, color: RED, background: '#FEE2E2', borderRadius: 8, padding: 10, marginBottom: 10 }}>{erro}</div>}
+
+          {cliente && (
+            <>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <button onClick={() => { setErro(null); setEdit(vazio()) }} data-testid="veic-novo" style={{ minHeight: 40, padding: '0 14px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={15} /> Incluir veículo</button>
+                <button onClick={() => void abrirSugestoes()} data-testid="veic-importar" style={{ minHeight: 40, padding: '0 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontWeight: 600, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Download size={14} /> Importar do histórico<AjudaCampo chave="oficina.veic.importar" rota={ROTA} /></button>
+              </div>
+
+              {sugestoes && (
+                <div style={{ background: '#FFF8E1', border: `1px solid ${GOLD}55`, borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: ESP, marginBottom: 6, display: 'flex', justifyContent: 'space-between' }}>Placas usadas em OS deste cliente (confirme para cadastrar)<button onClick={() => setSugestoes(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: ESP60 }}><X size={16} /></button></div>
+                  {sugestoes.length === 0 ? <div style={{ fontSize: 12, color: ESP60 }}>Nada a importar — todas as placas das OS já estão cadastradas.</div> : sugestoes.map((s) => (
+                    <div key={s.placa} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderTop: `1px solid ${LINE}55`, fontSize: 12.5 }}>
+                      <strong style={{ fontFamily: 'monospace' }}>{s.placa}</strong><span style={{ color: ESP60 }}>{[s.marca, s.modelo, s.ano].filter(Boolean).join(' · ') || '—'}</span>
+                      <button onClick={() => void importar(s)} data-testid={`veic-importar-${s.placa}`} style={{ marginLeft: 'auto', minHeight: 32, padding: '0 12px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>Cadastrar</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {carregando ? <div style={{ color: ESP60, fontSize: 13 }}>Carregando…</div> : veiculos.length === 0 ? (
+                <div style={{ background: '#fff', border: `1px dashed ${LINE}`, borderRadius: 10, padding: 28, textAlign: 'center', color: ESP60, fontSize: 13 }}>Nenhum veículo cadastrado para este cliente. Inclua um, ou importe do histórico de OS.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {veiculos.map((v) => (
+                    <div key={v.id} data-testid="veic-linha" style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 12, opacity: v.ativo ? 1 : 0.6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <strong style={{ fontFamily: 'monospace', fontSize: 15, color: ESP }}>{v.placa}</strong>
+                        <span style={{ color: ESP }}>{[v.marca, v.modelo, v.versao].filter(Boolean).join(' ') || '—'}</span>
+                        {v.ano && <span style={{ fontSize: 11, color: ESP60 }}>{v.ano}{v.ano_modelo ? `/${v.ano_modelo}` : ''}</span>}
+                        {v.km_atual != null && <span style={{ fontSize: 11, color: ESP60 }}>{Number(v.km_atual).toLocaleString('pt-BR')} km</span>}
+                        <span style={{ fontSize: 10.5, color: ESP60, background: '#F0ECE3', borderRadius: 999, padding: '2px 8px', display: 'inline-flex', alignItems: 'center' }}>{FONTE_ROT[v.fonte_dado] ?? v.fonte_dado}<AjudaCampo chave="oficina.veic.fonte" rota={ROTA} /></span>
+                        {!v.ativo && <span style={{ fontSize: 10.5, color: RED }}>inativo</span>}
+                        <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
+                          <button onClick={() => void verHistorico(v)} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 11.5, cursor: 'pointer' }}>Histórico</button>
+                          <button onClick={() => { setErro(null); setEdit({ ...v }) }} data-testid={`veic-editar-${v.id}`} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${GOLD}`, background: '#fff', color: GOLD, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>Editar</button>
+                          <button onClick={() => void inativar(v)} style={{ minHeight: 32, padding: '0 10px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 11.5, cursor: 'pointer' }}>{v.ativo ? 'Inativar' : 'Reativar'}</button>
+                        </span>
+                      </div>
+                      {hist?.veicId === v.id && (
+                        <div style={{ marginTop: 8, borderTop: `1px solid ${LINE}`, paddingTop: 8 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: ESP60, marginBottom: 4 }}>Histórico de OS</div>
+                          {hist.lista.length === 0 ? <div style={{ fontSize: 12, color: ESP60 }}>Sem OS para este veículo.</div> : hist.lista.map((o) => (
+                            <div key={o.id} style={{ fontSize: 12, color: ESP, padding: '2px 0' }}>{o.numero} · {o.status} · {o.data_abertura ?? '—'}{o.km != null ? ` · ${o.km} km` : ''}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
-          <Sec titulo={`Histórico de serviços (${sel.os.length})`} ajuda="oficina.veiculos.historico">
-            {sel.os.length === 0 && <div style={{ color: ESP60, fontSize: 13 }}>Sem OS registradas.</div>}
-            {sel.os.map((o) => (
-              <div key={o.id} style={{ border: `1px solid ${LINE}`, borderRadius: 12, padding: 12, marginBottom: 10, background: '#fff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: 14 }}>{fmtData(o.data)}</span>
-                  <span style={{ fontSize: 11, color: ESP60 }}>{o.numero} · {STATUS_LABEL[o.status] ?? o.status}</span>
+          {/* form incluir/editar */}
+          {edit && (
+            <div style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.4)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '24px 12px', zIndex: 60, overflowY: 'auto' }} onClick={() => setEdit(null)}>
+              <div onClick={(e) => e.stopPropagation()} style={{ background: BG, borderRadius: 12, width: '100%', maxWidth: 680, padding: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <h2 style={{ fontSize: 16, fontWeight: 800, color: ESP, margin: 0 }}>{edit.id ? 'Editar veículo' : 'Incluir veículo'}</h2>
+                  <button onClick={() => setEdit(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: ESP60 }}><X size={18} /></button>
                 </div>
-                {o.defeito_relatado && <div style={{ fontSize: 13, color: ESP, marginTop: 4 }}>Queixa: {o.defeito_relatado}</div>}
-                {o.diagnostico && <div style={{ fontSize: 13, color: ESP60, marginTop: 3 }}>Laudo: {o.diagnostico}</div>}
-                {o.pecas_utilizadas && <div style={{ fontSize: 12, color: ESP60, marginTop: 3 }}>Peças: {o.pecas_utilizadas}</div>}
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6, fontSize: 12, color: ESP60 }}>
-                  {o.km != null && <span><Gauge size={12} style={{ verticalAlign: -1 }} /> {fmtKm(o.km)}</span>}
-                  {o.tecnico_nome && <span><Wrench size={12} style={{ verticalAlign: -1 }} /> {o.tecnico_nome}</span>}
-                  {o.itens_count > 0 && <span>{o.itens_count} item(ns) no laudo</span>}
-                  {(o.valor_aprovado != null || o.total != null) && (
-                    <span style={{ color: OK, fontWeight: 700, marginLeft: 'auto' }}>{brl(o.valor_aprovado ?? o.total)}</span>
-                  )}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginBottom: 10 }}>
+                  <div style={{ flex: 1 }}>{campo('Placa', 'oficina.veic.placa', { value: edit.placa, onChange: (e) => setEdit({ ...edit, placa: (e.target as HTMLInputElement).value.toUpperCase() }), 'data-testid': 'veic-f-placa' } as React.InputHTMLAttributes<HTMLInputElement>)}</div>
+                  <button onClick={() => void consultarPlaca()} disabled={consultando || !edit.placa.trim()} data-testid="veic-consultar" style={{ minHeight: 40, padding: '0 12px', borderRadius: 8, border: `1px solid ${GOLD}`, background: '#FDF7E8', color: GOLD, fontWeight: 700, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Search size={14} />{consultando ? 'Buscando…' : 'Buscar placa'}<AjudaCampo chave="oficina.veic.consulta" rota={ROTA} /></button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  {campo('Marca', 'oficina.veic.marca', { value: edit.marca ?? '', onChange: (e) => setEdit({ ...edit, marca: (e.target as HTMLInputElement).value }) })}
+                  {campo('Modelo', 'oficina.veic.modelo', { value: edit.modelo ?? '', onChange: (e) => setEdit({ ...edit, modelo: (e.target as HTMLInputElement).value }) })}
+                  {campo('Versão/características', 'oficina.veic.versao', { value: edit.versao ?? '', onChange: (e) => setEdit({ ...edit, versao: (e.target as HTMLInputElement).value }) })}
+                  {campo('Ano fabricação', 'oficina.veic.ano', { type: 'number', value: edit.ano ?? '', onChange: (e) => setEdit({ ...edit, ano: (e.target as HTMLInputElement).value ? Number((e.target as HTMLInputElement).value) : null }) })}
+                  {campo('Ano modelo', 'oficina.veic.ano_modelo', { type: 'number', value: edit.ano_modelo ?? '', onChange: (e) => setEdit({ ...edit, ano_modelo: (e.target as HTMLInputElement).value ? Number((e.target as HTMLInputElement).value) : null }) })}
+                  {campo('Cor', 'oficina.veic.cor', { value: edit.cor ?? '', onChange: (e) => setEdit({ ...edit, cor: (e.target as HTMLInputElement).value }) })}
+                  {campo('Combustível', 'oficina.veic.combustivel', { value: edit.combustivel ?? '', onChange: (e) => setEdit({ ...edit, combustivel: (e.target as HTMLInputElement).value }) })}
+                  {campo('Motor', 'oficina.veic.motor', { value: edit.motor ?? '', onChange: (e) => setEdit({ ...edit, motor: (e.target as HTMLInputElement).value }) })}
+                  {campo('Chassi', 'oficina.veic.chassi', { value: edit.chassi ?? '', onChange: (e) => setEdit({ ...edit, chassi: (e.target as HTMLInputElement).value }) })}
+                  {campo('Renavam', 'oficina.veic.renavam', { value: edit.renavam ?? '', onChange: (e) => setEdit({ ...edit, renavam: (e.target as HTMLInputElement).value }) })}
+                  {campo('Km atual', 'oficina.veic.km', { type: 'number', value: edit.km_atual ?? '', onChange: (e) => setEdit({ ...edit, km_atual: (e.target as HTMLInputElement).value ? Number((e.target as HTMLInputElement).value) : null }) })}
+                </div>
+                <div style={{ marginTop: 10 }}>{campo('Observações', 'oficina.veic.obs', { value: edit.observacoes ?? '', onChange: (e) => setEdit({ ...edit, observacoes: (e.target as HTMLInputElement).value }), rows: 2 } as React.InputHTMLAttributes<HTMLInputElement>, true)}</div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+                  <button onClick={() => setEdit(null)} style={{ minHeight: 40, padding: '0 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer' }}>Cancelar</button>
+                  <button onClick={() => void salvar()} disabled={salvando} data-testid="veic-salvar" style={{ minHeight: 40, padding: '0 18px', borderRadius: 8, background: GOLD, color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>{salvando ? 'Salvando…' : 'Salvar'}</button>
                 </div>
               </div>
-            ))}
-          </Sec>
-
-          {/* Onda 10 · C — Contatos com o cliente sobre este veículo (pós-venda, retorno). Evita ligar 2× na semana. */}
-          <Sec titulo={`Contatos (${contatos.length})`} ajuda="oficina.veiculos.contatos">
-            {contatos.length === 0 && <div style={{ color: ESP60, fontSize: 13 }}>Nenhum contato registrado ainda.</div>}
-            {contatos.map((c) => (
-              <div key={c.id} style={{ borderLeft: `3px solid ${LINE}`, paddingLeft: 10, marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700 }}>{c.canal === 'whatsapp' ? 'WhatsApp' : c.canal} · {CONTATO_RES[c.resultado ?? ''] ?? c.resultado ?? 'registrado'}</span>
-                  <span style={{ fontSize: 11, color: ESP60 }}>{fmtDataHora(c.criado_em)}</span>
-                </div>
-                {c.agendado_para && <div style={{ fontSize: 11.5, color: OK, marginTop: 2 }}>Retorno agendado: {fmtData(c.agendado_para)}</div>}
-                {c.mensagem && <div style={{ fontSize: 12, color: ESP60, marginTop: 2, whiteSpace: 'pre-wrap' }}>{c.mensagem}</div>}
-              </div>
-            ))}
-          </Sec>
-
-          {/* RD-98 p3 (origem) + p2 (CRUD): o veículo não tem cadastro próprio — é consolidado da OS e editado lá. */}
-          <p style={{ fontSize: 11, color: ESP60, marginTop: 6, lineHeight: 1.5 }}>
-            Origem: consolidado das Ordens de Serviço desta oficina. O cadastro do veículo (placa, marca, modelo, cliente e KM) nasce e é editado na OS, na recepção — esta tela é só de consulta do histórico.
-          </p>
-        </div>
-      </div>
-    )
-  }
-
-  // LISTA / BUSCA
-  return (
-    <div style={{ background: BG, minHeight: '100vh', color: ESP }}>
-      <div style={{ maxWidth: 560, margin: '0 auto', padding: '16px 14px 40px' }}>
-        <button onClick={() => router.push('/dashboard/oficina/patio')} style={linkBtn}><ChevronLeft size={16} /> Pátio</button>
-        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700, marginTop: 6 }}>🔧 Oficina · Veículos</div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 8 }}><Car size={22} /> Veículos <AjudaCampo chave="oficina.veiculos.passagens" /></h1>
-
-        <div style={{ display: 'flex', gap: 8, marginBottom: 14, alignItems: 'center' }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 10, padding: '0 10px', background: '#fff', flex: 1 }}>
-            <Search size={16} color={ESP60} />
-            <input value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void buscar() }}
-              placeholder="Placa ou cliente…" aria-label="Buscar veículo por placa ou cliente" style={{ ...inp, border: 'none', padding: '11px 0' }} />
-            <AjudaCampo chave="oficina.veiculos.busca" />
-          </div>
-          <button onClick={() => void buscar()} disabled={carregando} style={{ ...btnGold, minWidth: 52 }}><Search size={18} /></button>
-        </div>
-
-        {lista.length > 0 && (
-          <div style={{ fontSize: 11, color: ESP60, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 4, lineHeight: 1.5 }}>
-            Cada card mostra a placa, as passagens, o veículo, o cliente e o último KM — toque para ver o histórico completo.<AjudaCampo chave="oficina.veiculos.lista" />
-          </div>
-        )}
-        {lista.length === 0 && (
-          <div style={{ color: ESP60, fontSize: 14, padding: '20px 0', lineHeight: 1.5 }}>
-            {carregando ? 'Buscando…' : (termo.trim()
-              ? 'Nenhum veículo com esse termo. Confira a placa ou o nome — os veículos aparecem aqui conforme você abre OS com a placa preenchida.'
-              : 'Nenhum veículo ainda. Os veículos aparecem aqui conforme você abre OS com a placa preenchida.')}
-          </div>
-        )}
-        {lista.map((veic) => (
-          <button key={veic.placa} onClick={() => void abrir(veic.placa)} style={{ width: '100%', textAlign: 'left', background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: 14, marginBottom: 10, cursor: 'pointer' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 700, fontSize: 16, letterSpacing: 1 }}>{veic.placa}</span>
-              <span style={{ fontSize: 11, color: ESP60 }}>{veic.os_count} passagem(ns)</span>
             </div>
-            <div style={{ fontSize: 13, color: ESP, marginTop: 3 }}>{[veic.marca, veic.modelo, veic.ano].filter(Boolean).join(' · ') || '—'}</div>
-            <div style={{ fontSize: 12, color: ESP60, marginTop: 2 }}>{veic.cliente_nome || 'Cliente não informado'}{veic.ultimo_km != null ? ` · ${fmtKm(veic.ultimo_km)}` : ''}</div>
-          </button>
-        ))}
-
-        {lista.length > 0 && (
-          <p style={{ fontSize: 11, color: ESP60, marginTop: 14, lineHeight: 1.5 }}>
-            Origem: Ordens de Serviço desta oficina. Os veículos não têm cadastro próprio — nascem e são editados na OS, na recepção. Aqui é só a consulta do histórico por placa.
-          </p>
-        )}
-      </div>
+          )}
+        </>
+      )}
     </div>
   )
 }
-
-function Sec({ titulo, children, ajuda }: { titulo: string; children: React.ReactNode; ajuda?: string }) {
-  return (
-    <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 14, marginBottom: 12 }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center' }}>{titulo}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      {children}
-    </div>
-  )
-}
-function Stat({ l, v, ajuda }: { l: string; v: string; ajuda?: string }) {
-  return (
-    <div style={{ flex: 1, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 12, padding: '10px 12px', minWidth: 0 }}>
-      <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.5, color: ESP60, fontWeight: 700, display: 'flex', alignItems: 'center' }}>{l}{ajuda && <AjudaCampo chave={ajuda} />}</div>
-      <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v}</div>
-    </div>
-  )
-}
-const inp: CSSProperties = { width: '100%', padding: '11px 12px', border: `1px solid ${LINE}`, borderRadius: 10, fontSize: 15, background: '#fff', color: ESP, outline: 'none', fontFamily: 'inherit' }
-const btnGold: CSSProperties = { background: GOLD, color: '#3D2314', border: 'none', borderRadius: 10, padding: '11px 16px', fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
-const linkBtn: CSSProperties = { background: 'none', border: 'none', color: ESP60, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }

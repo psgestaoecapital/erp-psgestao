@@ -15,6 +15,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { MedicaoContrato } from './_componentes/MedicaoContrato'
 import { ImportarArquivoIA } from './_componentes/ImportarArquivoIA'
 import { VinculoCatalogo, type VinculoCpu } from './_componentes/VinculoCatalogo'
+import { ReajusteContrato } from './_componentes/ReajusteContrato'
 import { lerPlanilhaFaixas } from '@/lib/hub/tabelaPrecoImportar'
 import { precedenciaPreco } from '@/lib/hub/precedenciaPreco'
 import { escolherFaixa, margemContraCusto, precoUnitario, type Condicao, type ItemFaixa } from '@/lib/hub/tabelaPreco'
@@ -60,6 +61,8 @@ export default function TabelasPrecoPage() {
     supabase.rpc('fn_tabela_preco_pode_gravar', { p_company_id: empresa }).then(({ data }) => setPodeGravar(data === true))
   }, [companyIds])
   const [fm, setFm] = useState({ nomeTab: '', ref: '', nome: '', un: 'm²', de: '', ate: '', preco: '', cond: '', pct: '', cCond: 'normal', cod: '', fixo: '' })
+  // RD-106: confirmação de exclusão/arquivamento em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<{ tipo: 'arquivar' | 'faixa' | 'condicao'; id?: string; cond?: string } | null>(null)
   const setF = (k: keyof typeof fm, v: string) => setFm(f => ({ ...f, [k]: v }))
   const num = (v: string) => parseNumBR(v) // aceita vírgula decimal e ponto de milhar BR (#5660)
   const salvar = async (fn: string, args: Record<string, unknown>, ok: string) => {
@@ -76,7 +79,7 @@ export default function TabelasPrecoPage() {
     if (r?.id) { setFm(f => ({ ...f, nomeTab: '' })); await carregarTabelas(); setTabelaId(r.id) }
   }
   const arquivar = async () => {
-    if (!tabelaId || !window.confirm('Arquivar este contrato? Ele sai da lista, o histórico fica guardado.')) return
+    if (!tabelaId) return
     if (await salvar('fn_tabela_preco_arquivar', { p_tabela: tabelaId }, 'Contrato arquivado.')) { setTabelaId(''); carregarTabelas() }
   }
   const salvarFaixa = () => salvar('fn_tabela_preco_faixa_salvar', { p_tabela_id: tabelaId, p_dados: { servico_ref: fm.ref, servico_nome: fm.nome, unidade: fm.un, faixa_de: num(fm.de) ?? 0, faixa_ate: num(fm.ate), preco_base: num(fm.preco) } }, 'Faixa salva.')
@@ -95,8 +98,16 @@ export default function TabelasPrecoPage() {
     }
     setMsg(`${gravadas} faixa(s) importada(s).`); setPlanilha(''); setRev(r => r + 1)
   }
-  const excluirFaixa = async (id: string) => { if (window.confirm('Excluir esta faixa do contrato? Ela sai do cálculo, do orçamento e do saldo. A exclusão é rastreável (fica o registro de quem excluiu e quando).')) await salvar('fn_tabela_preco_faixa_excluir', { p_id: id }, 'Faixa excluída.') }
-  const excluirCond = async (cond: string) => { if (window.confirm(`Excluir a condição "${cond}" deste contrato? Ela deixa de ser oferecida no cálculo e na medição. A exclusão é rastreável (fica o registro de quem excluiu e quando). Se houver código de cliente ou preço fixo usando esta condição, remova-os antes.`)) await salvar('fn_tabela_preco_condicao_excluir', { p_tabela_id: tabelaId, p_condicao: cond }, 'Condição excluída.') }
+  const excluirFaixa = async (id: string) => { await salvar('fn_tabela_preco_faixa_excluir', { p_id: id }, 'Faixa excluída.') }
+  const excluirCond = async (cond: string) => { await salvar('fn_tabela_preco_condicao_excluir', { p_tabela_id: tabelaId, p_condicao: cond }, 'Condição excluída.') }
+  const confirmarAcao = async () => {
+    if (!confirmar) return
+    const c = confirmar
+    setConfirmar(null)
+    if (c.tipo === 'arquivar') await arquivar()
+    else if (c.tipo === 'faixa' && c.id) await excluirFaixa(c.id)
+    else if (c.tipo === 'condicao' && c.cond) await excluirCond(c.cond)
+  }
 
   const carregarTabelas = useCallback(async () => {
     if (!companyIds?.length) { setLoading(false); return }
@@ -234,7 +245,7 @@ export default function TabelasPrecoPage() {
               </select></label>
             {tabelaSel && podeGravar && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" data-testid="tp-arquivar" onClick={arquivar} style={{ minHeight: 44, padding: '0 16px' }}>Arquivar contrato</button>
+                <button type="button" data-testid="tp-arquivar" onClick={() => setConfirmar({ tipo: 'arquivar' })} style={{ minHeight: 44, padding: '0 16px' }}>Arquivar contrato</button>
                 <AjudaCampo chave="hub.tabela_preco.arquivar" />
               </div>
             )}
@@ -346,7 +357,7 @@ export default function TabelasPrecoPage() {
                             <span>{f.servico_nome}: {f.faixa_de}–{f.faixa_ate ?? 'em diante'} · {fmtPreco(f.preco_base)}</span>
                             <span style={{ display: 'flex', gap: 10 }}>
                               <button type="button" onClick={() => setFm(x => ({ ...x, ref: f.servico_ref, nome: f.servico_nome, un: f.unidade, de: String(f.faixa_de), ate: f.faixa_ate == null ? '' : String(f.faixa_ate), preco: String(f.preco_base).replace('.', ',') }))} style={{ color: GOLD, background: 'none', border: 'none', cursor: 'pointer' }}>Copiar</button>
-                              <button type="button" onClick={() => excluirFaixa(f.id)} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer' }}>Excluir</button>
+                              <button type="button" onClick={() => setConfirmar({ tipo: 'faixa', id: f.id })} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer' }}>Excluir</button>
                               <AjudaCampo chave="hub.tabela_preco.faixa_excluir" />
                             </span>
                           </div>
@@ -398,7 +409,7 @@ export default function TabelasPrecoPage() {
                           <div key={c.condicao} data-testid="tp-cond-linha" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13, borderTop: `1px solid ${LINE}`, paddingTop: 4 }}>
                             <span>{c.condicao}{c.percentual != null ? ` (+${c.percentual}%)` : ''}</span>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                              <button type="button" data-testid="tp-cond-excluir" onClick={() => excluirCond(c.condicao)} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer' }}>Excluir</button>
+                              <button type="button" data-testid="tp-cond-excluir" onClick={() => setConfirmar({ tipo: 'condicao', cond: c.condicao })} style={{ color: '#B91C1C', background: 'none', border: 'none', cursor: 'pointer' }}>Excluir</button>
                               <AjudaCampo chave="hub.tabela_preco.condicao_excluir" />
                             </span>
                           </div>
@@ -477,6 +488,9 @@ export default function TabelasPrecoPage() {
             })}
           </section>
         )}
+        {!loading && !erro && tabelaId && servicos.length > 0 && companyIds?.[0] && (
+          <ReajusteContrato key={`r-${tabelaId}`} tabelaId={tabelaId} companyId={companyIds[0]} podeGravar={podeGravar} onAplicado={() => setRev(r => r + 1)} />
+        )}
         {!loading && !erro && tabelaId && servicos.length > 0 && (
           <>
           {companyIds?.[0] && <VinculoCatalogo key={`v-${tabelaId}`} tabelaId={tabelaId} companyId={companyIds[0]} podeGravar={podeGravar} onCpu={setCpus} servicos={servicos.map(x => ({ ref: x.servico_ref, nome: x.servico_nome, unidade: x.unidade }))} />}
@@ -484,6 +498,26 @@ export default function TabelasPrecoPage() {
           </>
         )}
       </div>
+
+      {confirmar && (() => {
+        const T = {
+          arquivar: { titulo: 'Arquivar este contrato?', texto: 'Ele sai da lista de contratos ativos. O histórico fica guardado e pode ser consultado depois.', acao: 'Arquivar contrato' },
+          faixa: { titulo: 'Excluir esta faixa do contrato?', texto: 'Ela sai do cálculo, do orçamento e do saldo. A exclusão é rastreável (fica o registro de quem excluiu e quando).', acao: 'Excluir faixa' },
+          condicao: { titulo: `Excluir a condição "${confirmar.cond ?? ''}"?`, texto: 'Ela deixa de ser oferecida no cálculo e na medição. A exclusão é rastreável. Se houver código de cliente ou preço fixo usando esta condição, remova-os antes.', acao: 'Excluir condição' },
+        }[confirmar.tipo]
+        return (
+          <div onClick={() => setConfirmar(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="tp-confirmar-modal">
+            <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>{T.titulo}</div>
+              <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>{T.texto}</div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setConfirmar(null)} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="tp-confirmar-voltar">Voltar</button>
+                <button type="button" onClick={() => void confirmarAcao()} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: '#B91C1C', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="tp-confirmar-ok">{T.acao}</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }

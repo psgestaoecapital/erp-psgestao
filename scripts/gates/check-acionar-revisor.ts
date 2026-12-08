@@ -6,7 +6,9 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 
 const y = readFileSync('.github/workflows/acionar-revisor.yml', 'utf8')
 const semComentario = y.replace(/^\s*#.*$/gm, '')
-ok(/on:\s*\n\s*pull_request_target:\s*\n\s*types:\s*\[labeled, synchronize, ready_for_review\]/.test(semComentario), 'pull_request_target [labeled, synchronize, ready_for_review]')
+// CEO/Eng. Chefe 02/12 (startup_failure): `synchronize` saiu — o re-despertar por push de cada PR vira a varredura */15
+// + patch-id (nova versão invalida o MERGE AUTORIZADO; a fila nunca publica conteúdo não revisado). Não afrouxa a via revisada.
+ok(/on:\s*\n\s*pull_request_target:\s*\n\s*types:\s*\[labeled, ready_for_review\]/.test(semComentario), 'pull_request_target [labeled, ready_for_review]')
 ok(!/\n\s+pull_request:/.test(semComentario), 'não usa pull_request (roda o código da main)')
 ok(/!github\.event\.pull_request\.draft/.test(semComentario) && /head\.repo\.full_name == github\.repository/.test(semComentario)
   && /contains\(github\.event\.pull_request\.labels\.\*\.name, 'revisao-eng-chefe'\)/.test(semComentario), 'só PR não draft, do próprio repo, com revisao-eng-chefe')
