@@ -1205,7 +1205,7 @@ function SalarioBase({ ctx }: { ctx: Ctx }) {
     const [{ data: sal }, { data: cg }, { data: fc }] = await Promise.all([
       supabase.from('prod_salario_base').select('*, compliance_funcionarios(nome_completo), prod_cargo(nome)').eq('company_id', ctx.companyId).is('vigencia_fim', null).order('criado_em', { ascending: false }),
       supabase.from('prod_cargo').select('id, nome').eq('company_id', ctx.companyId).eq('plant_id', ctx.plantId).order('nome'),
-      supabase.from('folha_competencia').select('competencia').eq('company_id', ctx.companyId).order('competencia', { ascending: false }),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: ctx.companyId }), // agregado no banco (sem corte de 1.000 linhas)
     ])
     setRows((sal as SalRow[]) ?? [])
     setCargos((cg as Opt[]) ?? [])

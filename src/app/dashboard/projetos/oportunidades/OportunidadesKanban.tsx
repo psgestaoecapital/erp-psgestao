@@ -42,7 +42,7 @@ const PRAZO_ORCAR_DIAS = 5
 const ACAO_LBL: Record<string, string> = { etapa_mudou: 'moveu', criada: 'criou', ganha: 'ganhou', perdida: 'perdeu', retornou_funil: 'retornou' }
 const fmtDiaMes = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}` }
 function linkDaEtapa(etapa: string): { href: string; tip: string } | null {
-  if (etapa === 'orcando' || etapa === 'proposta_enviada') return { href: '/dashboard/orcamentos', tip: 'Ver orçamentos desta empresa' }
+  if (etapa === 'orcando' || etapa === 'proposta_enviada') return { href: '/dashboard/projetos/orcamentos', tip: 'Ver orçamentos desta empresa' }
   if (etapa === 'visita_agendada' || etapa === 'visita_feita') return { href: '/dashboard/projetos/visitas?area=hub', tip: 'Ver visitas desta empresa' }
   if (etapa === 'ganho') return { href: '/dashboard/projetos/obras?area=hub', tip: 'Ver obras desta empresa' }
   return null
@@ -194,6 +194,27 @@ export default function OportunidadesKanban({
   const [perda, setPerda] = useState<{ cardId: string; etapaAtual: string | null } | null>(null)
   const [perdaMotivo, setPerdaMotivo] = useState('')
   const [perdaObs, setPerdaObs] = useState('')
+  // RD-106: a confirmação de gerar orçamento (arrastar para "Orçando") vai pelo modal do padrão PS,
+  // nunca pelo window.confirm do navegador.
+  const [confirmarOrcar, setConfirmarOrcar] = useState<{ cardId: string; etapaAtual: string | null; nome: string } | null>(null)
+
+  async function executarOrcar() {
+    const alvo = confirmarOrcar
+    if (!alvo) return
+    setConfirmarOrcar(null)
+    const { cardId, etapaAtual } = alvo
+    setGerandoId(cardId)
+    const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: cardId })
+    setGerandoId(null)
+    const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
+    if (error || !j?.ok) {
+      onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
+      return
+    }
+    await aplicarMove(cardId, 'orcando', etapaAtual, null)
+    onMoved(j.ja_existia ? `Já existe o orçamento ${j.numero} — abrindo para anexar o PDF.` : `Orçamento ${j.numero} criado (envelope). Anexe o PDF do orçamento.`)
+    if (j.orcamento_id) router.push(`/dashboard/projetos/orcamentos?id=${j.orcamento_id}`)
+  }
 
   async function confirmarPerda() {
     if (!perda || !perdaMotivo) return
@@ -214,7 +235,7 @@ export default function OportunidadesKanban({
       return
     }
     onMoved(j.ja_existia ? `Orçamento ${j.numero} já existia — abrindo.` : `Orçamento ${j.numero} criado da oportunidade.`)
-    if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+    if (j.orcamento_id) router.push(`/dashboard/projetos/orcamentos?id=${j.orcamento_id}`)
   }
 
   async function carregar() {
@@ -331,18 +352,7 @@ export default function OportunidadesKanban({
       // #263 · o card traz o nome em `cliente` (não `cliente_nome`): a confirmação mostrava só o título
       const card = pipe?.etapas?.flatMap((e) => e.cards).find((c) => c.id === cardId)
       const nome = card?.cliente || card?.titulo || 'esta oportunidade'
-      if (!window.confirm(`Gerar orçamento para ${nome}?`)) return
-      setGerandoId(cardId)
-      const { data, error } = await supabase.rpc('fn_oportunidade_gerar_orcamento', { p_oportunidade_id: cardId })
-      setGerandoId(null)
-      const j = data as { ok?: boolean; erro?: string; mensagem?: string; orcamento_id?: string; numero?: string; ja_existia?: boolean } | null
-      if (error || !j?.ok) {
-        onError((j?.mensagem ?? (j?.erro === 'sem_cliente' ? 'Informe o cliente da oportunidade antes de gerar o orçamento.' : erroAmigavel(error, 'Não foi possível gerar o orçamento. Tente de novo.'))))
-        return
-      }
-      await aplicarMove(cardId, 'orcando', etapaAtual, null)
-      onMoved(j.ja_existia ? `Já existe o orçamento ${j.numero} — abrindo para anexar o PDF.` : `Orçamento ${j.numero} criado (envelope). Anexe o PDF do orçamento.`)
-      if (j.orcamento_id) router.push(`/dashboard/orcamentos?id=${j.orcamento_id}`)
+      setConfirmarOrcar({ cardId, etapaAtual, nome })
       return
     }
     await aplicarMove(cardId, novaEtapa, etapaAtual, null)
@@ -630,7 +640,7 @@ export default function OportunidadesKanban({
                       <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                         {orcMap[c.id] ? (
                           <button
-                            onClick={() => router.push(`/dashboard/orcamentos?id=${orcMap[c.id].orcamento_id}`)}
+                            onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${orcMap[c.id].orcamento_id}`)}
                             title="Abrir orçamento vinculado"
                             style={{
                               width: '100%', textAlign: 'left', cursor: 'pointer', fontSize: 11, fontWeight: 600,
@@ -718,6 +728,24 @@ export default function OportunidadesKanban({
         </div>
       )}
 
+      {confirmarOrcar && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }} onClick={() => setConfirmarOrcar(null)} data-testid="oport-orcar-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 12, padding: 20, width: '92%', maxWidth: 400, border: `1px solid ${BORDA}` }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: ESPRESSO, marginBottom: 4 }}>Gerar orçamento?</div>
+            <div style={{ fontSize: 12.5, color: TEXTM, lineHeight: 1.5, marginBottom: 14 }}>
+              Vou criar o orçamento (envelope do PDF) de <b>{confirmarOrcar.nome}</b> e abrir a tela para você anexar o PDF. Se já existir orçamento desta oportunidade, abro o mesmo — não crio um segundo.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button onClick={() => setConfirmarOrcar(null)} style={{ ...cardActBtn, padding: '7px 14px' }} data-testid="oport-orcar-voltar">Voltar</button>
+              <button onClick={() => { void executarOrcar() }}
+                style={{ padding: '7px 16px', borderRadius: 8, border: 'none', background: '#7A1F1F', color: '#fff', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }} data-testid="oport-orcar-confirmar">
+                Gerar orçamento
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* FIX (Angélica): lista de Ganhas/Perdidas — cliente + valor + orçamento */}
       {fechadas && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }} onClick={() => setFechadas(null)}>
@@ -766,7 +794,7 @@ export default function OportunidadesKanban({
                             </span>
                           )}
                           {it.orcamento_id ? (
-                            <button onClick={() => router.push(`/dashboard/orcamentos?id=${it.orcamento_id}`)}
+                            <button onClick={() => router.push(`/dashboard/projetos/orcamentos?id=${it.orcamento_id}`)}
                               style={{ ...cardActBtn, padding: '5px 12px', fontSize: 12 }}>Ver orçamento →</button>
                           ) : (
                             <span style={{ fontSize: 11.5, color: TEXTM, fontStyle: 'italic' }}>sem orçamento vinculado</span>

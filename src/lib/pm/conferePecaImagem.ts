@@ -19,10 +19,13 @@ export type AnaliseImagem = {
   // a visão achou algo que parece um logo na peça? true/false quando sabe; null/undefined = não soube dizer
   logo_detectado?: boolean | null
   cores_dominantes?: CorDetectada[]
+  // tela 131 · req 6ba6fc1f · fatia 4 — USO DE IMAGEM: a visão achou uma PESSOA identificável (rosto/figura humana)
+  // na peça? true/false quando sabe; null/undefined = não soube dizer. Pessoa na arte exige direito de uso de imagem.
+  pessoas_detectadas?: boolean | null
 }
 export type KitVisual = { logos?: unknown[] | null; cores?: CorKit[] | null }
 export type ApontamentoImagem = {
-  tipo: 'logo' | 'cor_fora_paleta'
+  tipo: 'logo' | 'cor_fora_paleta' | 'uso_imagem'
   mensagem: string
   cor?: string // hex da cor apontada (quando tipo = cor_fora_paleta)
 }
@@ -96,6 +99,12 @@ export function conferirImagemPeca(
   const kitTemLogo = Array.isArray(kit?.logos) && (kit!.logos as unknown[]).length > 0
   if (kitTemLogo && analise?.logo_detectado === false) {
     ap.push({ tipo: 'logo', mensagem: 'O logo do cliente não foi identificado na peça. Confira se ele deveria aparecer.' })
+  }
+
+  // USO DE IMAGEM (fatia 4): peça com pessoa identificável precisa de direito de uso de imagem. Só aponta quando a visão
+  // disse explicitamente que HÁ pessoa (true); null/false não gera ruído. Não bloqueia — é um lembrete de compliance.
+  if (analise?.pessoas_detectadas === true) {
+    ap.push({ tipo: 'uso_imagem', mensagem: 'A peça mostra uma pessoa. Confirme o direito de uso de imagem (autorização/termo) antes de publicar.' })
   }
 
   // CORES: compara cada cor dominante (com área relevante) à paleta do kit.
