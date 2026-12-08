@@ -66,7 +66,7 @@ if (!temFerramentas()) {
       [{ n: 1, draft: true, labels: [], autorCode: 'jordana-code' },
        // conteúdo CRÍTICO (ALTER existente): só a migration crítica espera o @pos; após o item A (CEO 25/11) uma migration
        // aditiva de PR autorizada batela sem esperar — por isso o cenário usa conteúdo crítico.
-       { n: 2, migration: true, labels: ['revisao-eng-chefe'], autorizada: true, aceitacao: 'success', sqlMigration: 'alter table erp_clientes add column z int;\n' }],
+       { n: 2, migration: true, labels: ['revisao-eng-chefe'], autorizada: true, aceitacao: 'success', sqlMigration: 'alter table erp_clientes add column z int;\nupdate erp_clientes set z = 0;\n' }],  // SOLO (DEMO-primeiro, CEO 08/12): só a SOLO passa pela serialização do @pos
       false, 5000, naJanela({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'k', FILA_POS_BASELINE: BASE }),
       { conclusion: 'failure', specs: [NOVO], headPr: 1 })
     const ac = acionamentos(x.curl)

@@ -116,7 +116,14 @@ comentar() {
   return 0
 }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
-TMPF=$(mktemp -d); trap 'flush_estado; rm -rf "$TMPF"' EXIT
+# FILA QUE SE REACORDA (CEO 08/12, DEMO-primeiro pós-merge): no fim da rodada grava quantas PRs publicou em
+# $FILA_REDISPARO_ARQ (se definido). O passo seguinte do workflow (scripts/merge/fila-redisparo.sh) usa isso para decidir
+# se dispara a si mesmo — só quando a rodada PUBLICOU (a main andou: as próximas podem estar prontas) e sobrou backlog.
+gravar_redisparo() {
+  [ -n "${FILA_REDISPARO_ARQ:-}" ] || return 0
+  printf 'merges=%s\n' "${merges:-0}" > "$FILA_REDISPARO_ARQ" 2> /dev/null || true
+}
+TMPF=$(mktemp -d); trap 'gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
 comentarios() {
   [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
   cat "$TMPF/c-$1"
@@ -235,6 +242,17 @@ estado_main() {
 
   # Via rápida (Mundo 1): deploy-migrations verde basta — a migration aditiva já está na produção. Não espera o @pos (banco de testes).
   [ "$via" = rapida ] && { echo livre; return; }
+
+  # DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12): a crítica BATELÁVEL não espera o @pos da crítica anterior — o @pos roda depois
+  # do deploy, em produção, na DEMO; esperar não protege o cliente (a migration já está no ar), só isola a culpada, e a
+  # bissecção já faz isso. @pos rodando/cancelado/verde → livre. @pos VERMELHO → "pos_vermelho:<run>": quem chama decide
+  # PR a PR pela área do spec (pos-segura.ts) — vermelho não para a esteira inteira.
+  if [ "$via" = batelavel ]; then
+    r=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+    read -r id st conc <<< "$r"
+    if [ "$st" = completed ] && [ "$conc" = failure ]; then echo "pos_vermelho:$id"; else echo livre; fi
+    return
+  fi
 
   r=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
   read -r id st conc <<< "$r"
@@ -1155,8 +1173,9 @@ for n in $fila; do
         log "#$n: autorizada e migration ADITIVA pelo conteúdo (migracaoCritica) — batela como aditiva, não serializa o @pos (segue via revisada p/ a tela)"
       fi
     fi
-    # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
-    # cliente, RLS/permissão/LGPD) e qualquer conserto-main publicam SOZINHAS (1 por @pos), fora do lote. Classificador
+    # SOLO (DEMO-primeiro pós-merge, CEO 08/12 — fim do SOLO por CATEGORIA): fiscal, financeiro de cliente, RLS/permissão,
+    # NR-36 e LGPD passam a BATELAR no lote de críticas. Continuam SOZINHAS (1 por @pos): (a) conserto-main (etiqueta) e
+    # (b) escrita de nível superior em dado de cliente real (backfill/correção que um revert não desfaz). Classificador
     # puro e testado (critica-solo.ts), viés de segurança: migration ilegível/dúvida → SOLO.
     n_critica_solo=0
     if [ "$n_critica" = 1 ]; then
@@ -1200,10 +1219,12 @@ for n in $fila; do
           log "#$n: label so-demo, mas o conteúdo mantém SOLO (viés de segurança: $(jq -r '.motivo // "risco máximo/DDL/ilegível"' <<< "$sodemo_json" 2> /dev/null))"
         fi
       fi
-      [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
+      [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA SOLO (conserto-main ou escrita de nível superior em dado de cliente real) — publica sozinha (1 por @pos), fora do lote de críticas"
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
-    if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
+    # DEMO-primeiro (CEO 08/12): só a crítica SOLO (conserto-main / escrita em dado real) espera o @pos da anterior; a
+    # crítica batelável não espera (o @pos vermelho é decidido PR a PR pela área do spec — pos-segura.ts).
+    if [ "$critica_na_main" = 1 ] && [ "$n_critica_solo" = 1 ]; then log "#$n tem migration CRÍTICA SOLO: espera o @pos da anterior (bateláveis e aditivas seguem)"; continue; fi
     # SOLO: só começa com o lote de migrations VAZIO (publica sozinha); ao publicar, ENCERRA a rodada (nada batela com ela).
     if [ "$n_critica_solo" = 1 ] && [ "$lote_mig_n" -gt 0 ]; then log "#$n tem migration CRÍTICA SOLO: já há migration(s) no lote desta rodada — publica sozinha, espera a próxima rodada"; continue; fi
     # cautela no crítico (CEO 23/10; lote de críticas CEO 01/11): no MESMO lote, no máximo LOTE_MIG_CRIT_MAX migration(s)
@@ -1322,8 +1343,28 @@ for n in $fila; do
     # o ESTADO DA MAIN depende da criticidade da MIGRATION (n_critica), não da via de AUTORIZAÇÃO: uma migration só de
     # catálogo (n_critica=0) segue Mundo 1 (deploy-migrations verde basta, não espera o @pos) mesmo quando a PR é revisada
     # por causa da TELA. Só a migration crítica (n_critica=1) espera o @pos (Mundo 2). CEO 31/10 · Eng. Chefe.
-    mig_via=$([ "$n_critica" = 1 ] && echo revisada || echo rapida)
+    # DEMO-primeiro (CEO 08/12): crítica SOLO espera o @pos (revisada); crítica BATELÁVEL não espera o @pos da anterior.
+    if [ "$n_critica" = 0 ]; then mig_via=rapida; elif [ "$n_critica_solo" = 1 ]; then mig_via=revisada; else mig_via=batelavel; fi
     m=$(estado_main "$mig_via")
+    # @pos VERMELHO não para a esteira inteira (CEO 08/12, regra 3): segura só a PR da área do spec que falhou (ou, se o
+    # spec é fiscal/financeiro, as PRs fiscais/financeiras). pos-segura.ts, puro e testado; viés de segurança: saída
+    # ilegível → segura.
+    if [ "${m%%:*}" = pos_vermelho ]; then
+      pos_run=${m#pos_vermelho:}
+      [ -n "${POS_FALHOS_CACHE+x}" ] || POS_FALHOS_CACHE=$(pos_specs_falhos "$pos_run")
+      [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
+      seg_json=$(jq -nc --arg a "$arquivos" --arg s "$POS_FALHOS_CACHE" --rawfile q <(cat "$TMPF/mig/$n.sql" 2> /dev/null || true) \
+                   '{arquivos: ($a | split("\n") | map(select(. != ""))), specs: ($s | split("\n") | map(select(. != ""))), sql: $q}' \
+                 | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/pos-segura.ts" 2> /dev/null)
+      if [ "$(jq -r 'if .segura == false then "nao" else "sim" end' <<< "$seg_json" 2> /dev/null)" = nao ]; then
+        log "#$n: @pos da main vermelho (run $pos_run), mas $(jq -r '.motivo' <<< "$seg_json")"
+        m=livre
+      else
+        m="esperar:@pos da main VERMELHO (run $pos_run) — $(jq -r '.motivo // "segura (viés de segurança)"' <<< "$seg_json" 2> /dev/null)"
+        log "#$n (com migration) aguardando: ${m#esperar:}"
+        continue
+      fi
+    fi
     if [ "$m" != livre ]; then
       log "#$n (com migration) aguardando a main: ${m#esperar:} — PRs sem migration atrás dela podem seguir"
       # deploy-migrations não-verde segura TODAS as migrations; @pos (só a via revisada chega nele) segura só as CRÍTICAS.

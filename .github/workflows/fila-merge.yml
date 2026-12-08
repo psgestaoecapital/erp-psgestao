@@ -66,7 +66,8 @@ jobs:
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && (contains(github.event.comment.body, 'MERGE AUTORIZADO') || contains(github.event.comment.body, 'OK DE SÓCIO')))) &&
       (github.event_name != 'status' || (startsWith(github.event.context, 'Vercel') && github.event.state != 'pending'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 8 min da rodada + até 2 min de espera do redisparo (CEO 08/12)
+    timeout-minutes: 13
     steps:
       # checkout da MAIN (código confiável). O código da PR só entra como objeto git para o patch-id — nunca é executado.
       - uses: actions/checkout@v4
@@ -88,4 +89,16 @@ jobs:
           # /dashboard/dev lê). Ausentes → flush_estado é no-op; a fila nunca quebra por causa disto.
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FILA_REDISPARO_ARQ: /tmp/fila-redisparo
         run: scripts/merge/fila-merge.sh
+      # FILA QUE SE REACORDA (CEO 08/12, DEMO-primeiro pós-merge, cadência 5 min): se a rodada publicou e sobrou PR Ready
+      # elegível, sem outra rodada queued/pending e com cota > 1000, espera 60–120 s e dispara a si mesma (1×/rodada)
+      # pelo FILA_MERGE_TOKEN (o GITHUB_TOKEN não acorda workflow). O schedule */5 continua como rede de segurança.
+      - name: Reacordar a fila (redisparo)
+        if: always()
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ secrets.FILA_MERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          FILA_REDISPARO_ARQ: /tmp/fila-redisparo
+        run: scripts/merge/fila-redisparo.sh

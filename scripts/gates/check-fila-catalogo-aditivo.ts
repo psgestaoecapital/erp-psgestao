@@ -3,6 +3,8 @@
 // texto de ajuda/metadado (INSERT em erp_ajuda_*/system_screens). A fila deve: manter a VIA REVISADA (a tela exige
 // MERGE AUTORIZADO) e, ao mesmo tempo, NÃO serializar o @pos como crítica — batelar a migration como ADITIVA.
 // A migration que de fato muta estrutura/dado continua CRÍTICA (serializa). Prova o classificador puro e o comportamento.
+// DEMO-primeiro (CEO 08/12): @pos vermelho segura só a PR da ÁREA do spec — o spec simulado passou de x.spec.ts para
+// clientes.spec.ts (área da migration crítica, que mexe em erp_clientes), para a espera do crítico continuar provada.
 import { readFileSync } from 'node:fs'
 import { soCatalogo } from '../merge/migracao-catalogo'
 import { SCRIPT_FILA, comFilaSimulada, merges, temFerramentas } from '../merge/fila-simulada'
@@ -64,17 +66,17 @@ if (!temFerramentas()) {
     const catalogo = { n: 2, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, sqlMigration: "INSERT INTO public.erp_ajuda_campo (chave, rotulo) VALUES ('x', 'y') ON CONFLICT (chave) DO NOTHING;\n" }
 
     // @pos de uma crítica VERMELHO (deploy verde): a CATÁLOGO publica (aditiva), a CRÍTICA espera.
-    let x = rodar([critica, catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    let x = rodar([critica, catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(2) && !merges(x.escritas).includes(1),
       '1) @pos de crítica vermelho: a migration SÓ DE CATÁLOGO publica (aditiva); a CRÍTICA espera')
     ok(/#2:.*catálogo de ajuda\/metadado.*ADITIVA/.test(x.log), '1) o log registra o downgrade de #2 para aditiva')
 
     // Só a CATÁLOGO, @pos de crítica vermelho: publica (não fica represada pela serialização).
-    x = rodar([catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    x = rodar([catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(2), '2) catálogo sozinha com @pos vermelho: publica (não serializa)')
 
     // Só a CRÍTICA (conteúdo não-catálogo), @pos vermelho: espera — cautela do crítico intacta.
-    x = rodar([critica], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    x = rodar([critica], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0, '3) crítica (ALTER) com @pos vermelho: espera (serialização do crítico intacta)')
   })
 }

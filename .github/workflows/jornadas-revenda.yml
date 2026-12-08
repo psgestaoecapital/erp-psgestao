@@ -10,7 +10,28 @@ on:
     - cron: '0 7 * * 1' # segunda 04h BRT (07h UTC) — varredura semanal
 
 jobs:
+  # @pos TEM PRIORIDADE NO demo-e2e (CEO 08/12, DEMO-primeiro pós-merge): antes de entrar na fila da demo, espera o
+  # @pos-migration que está esperando a vez (até 15 min) ou desiste. Fora do grupo demo-e2e (não ocupa a vez).
+  pos-primeiro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ceder: ${{ steps.p.outputs.ceder }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/merge
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/merge/pos-primeiro.sh
   jornadas:
+    needs: pos-primeiro
+    if: needs.pos-primeiro.outputs.ceder != 'true'
     runs-on: ubuntu-24.04 # Playwright 1.59 não suporta ubuntu-26.04 (latest)
     # Fila única da demo (CEO 30/09): todo workflow que roda Playwright na demonstração entra no MESMO grupo e espera
     # a vez em FIFO (queue: max, até 100), sem ocupar runner e sem estourar tempo. Antes, cada run pegava um runner e

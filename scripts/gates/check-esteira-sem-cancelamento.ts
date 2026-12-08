@@ -20,7 +20,8 @@ for (const f of ['gates.yml', 'aceitacao-main.yml', 'aceitacao-pos-migration.yml
   const s = wf('fila-merge.yml')
   ok(/concurrency:\s*\n(?:\s+#[^\n]*\n)*\s+group: fila-merge\n\s+cancel-in-progress: false\n/.test(s), 'fila-merge.yml: group fila-merge, cancel-in-progress: false')
   ok(!/queue:\s*max/.test(s.replace(/#[^\n]*/g, '')), 'fila-merge.yml: sem queue: max (no máximo 1 rodada pendente)')
-  ok(/timeout-minutes: 10/.test(s) && /name: Processar a fila[^\n]*\n\s+timeout-minutes: 8/.test(s), 'fila-merge.yml: timeout no job (10) e no passo (8)')
+  // CEO 08/12 (fila que se reacorda): job 13 = 8 da rodada + até 2 min da espera do redisparo (passo próprio, 4).
+  ok(/timeout-minutes: 13/.test(s) && /name: Processar a fila[^\n]*\n\s+timeout-minutes: 8/.test(s) && /name: Reacordar a fila[^\n]*\n(\s+if:[^\n]*\n)?\s+timeout-minutes: 4/.test(s), 'fila-merge.yml: timeout no job (13), no passo da rodada (8) e no do redisparo (4)')
 }
 ok(/group: gates-[^\n]*head\.sha/.test(wf('gates.yml')), 'gates.yml: grupo por PR + SHA do head')
 for (const f of ['fila-merge.yml', 'gates.yml', 'aceitacao-main.yml', 'aceitacao-pos-migration.yml', 'aceitacao-pr.yml', 'montar-banco-testes.yml']) {

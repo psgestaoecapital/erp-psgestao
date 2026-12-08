@@ -4,6 +4,8 @@
 //    ADITIVA (via rápida) NÃO espera esse @pos (validada pelo deploy + auditor PDCA pós-publicação).
 // O crítico NUNCA afrouxa: migration crítica (etiqueta SENSIVEL, ou crítica-por-conteúdo que o classificador rotula e
 // pula) nunca publica enquanto o gate não está verde. Este teste prova os dois lados contra o `gh` simulado.
+// DEMO-primeiro (CEO 08/12): @pos vermelho segura só a PR da ÁREA do spec — o spec simulado passou de x.spec.ts para
+// clientes.spec.ts (área da migration crítica, que mexe em erp_clientes), para a espera do crítico continuar provada.
 import { readFileSync } from 'node:fs'
 import { SCRIPT_FILA, comFilaSimulada, merges, temFerramentas } from '../merge/fila-simulada'
 
@@ -14,7 +16,7 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
 ok(/deploy_travado=0; critica_na_main=0/.test(sh), 'dois níveis declarados: deploy_travado + critica_na_main')
 ok(/\*deploy-migrations\*\)\s*deploy_travado=1/.test(sh), 'deploy-migrations não-verde → deploy_travado (segura todas)')
-ok(/\[ "\$critica_na_main" = 1 \] && \[ "\$n_critica" = 1 \]/.test(sh), '@pos de crítica segura só migration CRÍTICA (n_critica pela etiqueta)')
+ok(/\[ "\$critica_na_main" = 1 \] && \[ "\$n_critica_solo" = 1 \]/.test(sh), '@pos de crítica segura só migration CRÍTICA SOLO; a batelável é decidida pela área do spec (DEMO-primeiro, CEO 08/12)')
 ok(/case "\$m" in\s*\n\s*\*deploy-migrations\*\)/.test(sh), 'o resultado do estado_main é separado por tipo de espera')
 
 // ── Parte 2: o comportamento real ──
@@ -28,7 +30,7 @@ if (!temFerramentas()) {
     const aditiva = { n: 2, labels: [] as string[], migration: true }
 
     // 1) deploy VERDE + @pos de crítica VERMELHO: a ADITIVA publica, a CRÍTICA espera.
-    let x = rodar([critica, aditiva], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    let x = rodar([critica, aditiva], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(2) && !merges(x.escritas).includes(1),
       '1) @pos de crítica vermelho (deploy verde): ADITIVA publica, CRÍTICA espera')
 
@@ -37,11 +39,11 @@ if (!temFerramentas()) {
     ok(merges(x.escritas).length === 0, '2) deploy-migrations não-verde: nenhuma migration publica (nem aditiva)')
 
     // 3) CRÍTICA sozinha com @pos vermelho: espera (cautela do crítico intacta).
-    x = rodar([critica], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    x = rodar([critica], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length === 0, '3) crítica sozinha com @pos vermelho: espera (zero regressão no crítico)')
 
     // 4) só ADITIVAS com @pos vermelho de uma crítica anterior: publicam em lote (escala).
-    x = rodar([{ n: 2, labels: [], migration: true }, { n: 3, labels: [], migration: true }], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    x = rodar([{ n: 2, labels: [], migration: true }, { n: 3, labels: [], migration: true }], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/clientes.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).length >= 1, '4) aditivas com @pos de crítica vermelho: publicam (escala, não ficam represadas)')
   })
 }
