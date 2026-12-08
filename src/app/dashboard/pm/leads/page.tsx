@@ -15,12 +15,13 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin } from 'lucide-react'
+import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin, Link2 } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
-import { TarefasLeadModal, MinhasTarefasModal, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import FormularioPublicoLeadModal from '@/components/pm/FormularioPublicoLeadModal'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -79,6 +80,42 @@ function tempoCurto(iso: string | null): string {
 function diasDesde(iso: string | null): number { return iso ? (Date.now() - new Date(iso).getTime()) / 86400000 : 0 }
 // Data relevante do lead p/ o filtro de período: entrada/movimento (etapa_desde) ou, se vazia, criação.
 function dataLead(l: { etapa_desde: string | null; criado_em: string }): string { return (l.etapa_desde ?? l.criado_em ?? '').slice(0, 10) }
+
+// req 4313d344 (tela 126) · LEAD SCORING determinístico — SEM IA paga. Pontua de 0 a 100 a chance de o lead
+// avançar, só com o dado do próprio funil: ETAPA (quanto mais fundo, mais pontos), INTERAÇÃO (reunião agendada,
+// contato e valor informados), ORIGEM (intenção) e TEMPO PARADO na etapa (quanto mais parado, mais esfria).
+// A regra inteira fica aqui e é explicada no "?" (pm.leads.score). Pesos de origem com fallback neutro para
+// origens configuradas por empresa (agency_lead_origem) que não estejam na lista built-in.
+const ORIGEM_PESO: Record<string, number> = {
+  indicacao: 12, 'indicação': 12, recomendacao: 12, 'recomendação': 12, cliente: 12,
+  evento: 8, inbound: 8, parceiro: 8,
+  site: 6, formulario: 6, 'formulário': 6, landing: 6,
+  redes_sociais: 4, trafego_pago: 4, 'tráfego_pago': 4, anuncio: 4, 'anúncio': 4,
+  prospeccao: 2, 'prospecção': 2, outbound: 2, lista: 2, lista_fria: 0,
+}
+type LeadScore = { pontos: number; nivel: 'quente' | 'morno' | 'frio'; fatores: string[] }
+function scoreLead(
+  l: { origem: string; etapa: string; etapa_desde: string | null; criado_em: string; reuniao_agendada_em: string | null; valor_estimado: number | null; contato_email: string | null; contato_telefone: string | null },
+  idxEtapa: number, nAbertas: number,
+): LeadScore {
+  const fatores: string[] = []
+  const etapaPts = nAbertas > 0 && idxEtapa >= 0 ? Math.round(((idxEtapa + 1) / nAbertas) * 38) : 0 // 0..38
+  if (etapaPts > 0) fatores.push(`etapa do funil +${etapaPts}`)
+  const reuniaoPts = l.reuniao_agendada_em ? 22 : 0
+  if (reuniaoPts) fatores.push('reunião agendada +22')
+  const valorPts = l.valor_estimado && Number(l.valor_estimado) > 0 ? 10 : 0
+  if (valorPts) fatores.push('valor estimado +10')
+  const contatoPts = (l.contato_email || l.contato_telefone) ? 8 : 0
+  if (contatoPts) fatores.push('contato informado +8')
+  const origemPts = ORIGEM_PESO[l.origem] ?? 3 // neutro p/ origem custom
+  if (origemPts) fatores.push(`origem +${origemPts}`)
+  const diasParado = Math.floor(diasDesde(l.etapa_desde ?? l.criado_em))
+  const paradoPts = -Math.min(25, Math.max(0, diasParado)) // −1/dia na etapa, até −25
+  if (paradoPts < 0) fatores.push(`parado há ${diasParado} dias ${paradoPts}`)
+  const pontos = Math.max(0, Math.min(100, etapaPts + reuniaoPts + valorPts + contatoPts + origemPts + paradoPts))
+  const nivel: LeadScore['nivel'] = pontos >= 70 ? 'quente' : pontos >= 40 ? 'morno' : 'frio'
+  return { pontos, nivel, fatores }
+}
 type FormLead = {
   empresa: string; nome: string; contato_email: string; contato_telefone: string
   canal_contato: string; origem: string; valor_estimado: string; erp_cliente_id: string | null
@@ -141,6 +178,7 @@ export default function LeadsPage() {
   const [motivoExcl, setMotivoExcl] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
+  const [formPublicoOpen, setFormPublicoOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
   // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id → 'verde'|'amarelo'|'vermelho'
   const [semaforoMap, setSemaforoMap] = useState<Record<string, string>>({})
@@ -252,6 +290,13 @@ export default function LeadsPage() {
 
   const etapaCfg = useCallback((chave: string) => etapas.find((e) => e.chave === chave) ?? { id: chave, chave, rotulo: chave, ordem: 999, cor: OFFWHITE, tipo_etapa: 'normal', ativo: true }, [etapas])
   const fechadas = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa !== 'normal').map((e) => e.chave)), [etapas])
+  // req 4313d344 · lead scoring: ordem das etapas ABERTAS do funil (chave → posição), base do peso de etapa.
+  const etapasAbertasOrdem = useMemo(() => {
+    const abertas = etapas.filter((e) => e.tipo_etapa === 'normal' && e.ativo).sort((a, b) => a.ordem - b.ordem)
+    const idx: Record<string, number> = {}
+    abertas.forEach((e, i) => { idx[e.chave] = i })
+    return { idx, total: abertas.length }
+  }, [etapas])
   const ganhoChaves = useMemo(() => new Set(etapas.filter((e) => e.tipo_etapa === 'ganho').map((e) => e.chave)), [etapas])
   const perdaChave = useMemo(() => etapas.find((e) => e.tipo_etapa === 'perda')?.chave ?? 'perdido', [etapas])
 
@@ -488,6 +533,7 @@ export default function LeadsPage() {
             </button>
             <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
             <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
+            <button onClick={() => setFormPublicoOpen(true)} style={btnGhost} data-testid="form-publico-abrir" title="Link público para captar leads sem login"><Link2 size={15} aria-hidden /> Formulário público</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
@@ -543,7 +589,7 @@ export default function LeadsPage() {
 
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : etapas.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie, #FFFFFF)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
+            <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
               Nenhuma etapa configurada. <button onClick={() => setCfgOpen(true)} style={{ ...btnSec, display: 'inline-block', marginLeft: 6 }}>Configurar funil</button>
             </div>
           ) : (
@@ -574,11 +620,26 @@ export default function LeadsPage() {
               const dEtapa = Math.floor(diasDesde(l.etapa_desde))
               const sem = fim ? 'verde' : (semaforoMap[l.id] ?? 'verde')
               const corEtapa = sem === 'vermelho' ? RED : sem === 'amarelo' ? DOURADO : TEXTM
+              // req 4313d344 · lead scoring determinístico (só no lead ABERTO; lead ganho/perdido não pontua).
+              const score = fim ? null : scoreLead(l, etapasAbertasOrdem.idx[l.etapa] ?? -1, etapasAbertasOrdem.total)
+              const scoreCor = score?.nivel === 'quente' ? GREEN : score?.nivel === 'morno' ? DOURADO : TEXTM
+              const scoreBg = score?.nivel === 'quente' ? GREEN_TINT
+                : score?.nivel === 'morno' ? 'color-mix(in srgb, var(--ps-destaque) 16%, var(--ps-superficie))'
+                : 'color-mix(in srgb, var(--ps-texto-suave) 12%, var(--ps-superficie))'
               return (
                 <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: 'var(--ps-fs-sm, 14px)' }}>{l.empresa || l.nome}</strong>
                             {(l.erp_cliente_id || l.cliente_id) && <span title="Cliente cadastrado na GE" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: GREEN, background: GREEN_TINT, borderRadius: 999, padding: '1px 6px' }}><Check size={11} aria-hidden /> cliente</span>}
+                            {score && (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                                <span data-testid="lead-score" title={`Chance de avançar: ${score.pontos}/100 (${score.nivel}). ${score.fatores.join(' · ')}`}
+                                  style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: scoreCor, background: scoreBg, borderRadius: 999, padding: '1px 7px' }}>
+                                  {score.pontos} · {score.nivel}
+                                </span>
+                                <AjudaCampo chave="pm.leads.score" />
+                              </span>
+                            )}
                           </div>
                           {l.empresa && l.nome && l.nome !== l.empresa && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>{l.nome}</div>}
                           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 3 }}>
@@ -613,9 +674,9 @@ export default function LeadsPage() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                                 {prox && (
                                   <button onClick={(e) => { e.stopPropagation(); setTarefasLead(l) }} data-testid="lead-tarefa-proxima"
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO }}>
-                                    {tipoTarefa(prox.tipo).i} {tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}
-                                    {prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}
+                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: atrasada(prox) ? RED : DOURADO, display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', textAlign: 'left' }}>
+                                    <IconeTarefa tipo={prox.tipo} size={12} />
+                                    <span>{tipoTarefa(prox.tipo).l} · {quando(prox)}{atrasada(prox) ? ' · atrasada' : ''}{prox.responsavel_id && respMap[prox.responsavel_id] ? ` · ${respMap[prox.responsavel_id]}` : ''}</span>
                                   </button>
                                 )}
                                 {wa && <a href={wa} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} data-testid="lead-whatsapp"
@@ -684,11 +745,11 @@ export default function LeadsPage() {
             <h2 style={{ fontSize: 'var(--ps-fs-lg, 20px)', fontWeight: 700, margin: '0 0 4px' }}>Novo lead</h2>
             <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, margin: '0 0 10px' }}>Busque um cliente cadastrado (preenche sozinho) ou digite um novo.</p>
 
-            <label style={lbl}>Empresa / cliente
+            <label style={lbl}>Empresa / cliente<AjudaCampo chave="pm.leads.novo_empresa" />
               <div style={{ position: 'relative' }}>
                 <input style={{ ...inp, width: '100%' }} value={cliTermo || form.empresa} onChange={(e) => onCliTermo(e.target.value)} placeholder="Buscar cliente da GE ou digitar novo" data-testid="lead-cliente-busca" />
                 {(cliSug.length > 0 || cliBuscando || (cliTermo.trim().length >= 2 && !form.erp_cliente_id)) && (
-                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie, #FFFFFF)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
+                  <div style={{ position: 'absolute', zIndex: 5, top: '100%', left: 0, right: 0, marginTop: 2, background: 'var(--ps-superficie)', border: `1px solid ${BORDA}`, borderRadius: 8, boxShadow: 'var(--ps-sombra)', maxHeight: 200, overflowY: 'auto' }}>
                     {cliBuscando && <div style={{ padding: '8px 10px', fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Buscando…</div>}
                     {cliSug.map((c) => (
                       <button key={c.id} type="button" onMouseDown={(e) => { e.preventDefault(); void escolherCliente(c) }}
@@ -706,13 +767,13 @@ export default function LeadsPage() {
             </label>
             {form.erp_cliente_id && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: GREEN, marginTop: 4 }}><Check size={12} aria-hidden /> vinculado a um cliente cadastrado</div>}
 
-            <label style={lbl}>Contato (nome)<input style={inp} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Pessoa de contato" /></label>
+            <label style={lbl}>Contato (nome)<AjudaCampo chave="pm.leads.novo_contato_nome" /><input style={inp} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Pessoa de contato" /></label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label style={lbl}>Email<input style={inp} value={form.contato_email} onChange={(e) => setForm({ ...form, contato_email: e.target.value })} /></label>
-              <label style={lbl}>Telefone<input style={inp} value={form.contato_telefone} onChange={(e) => setForm({ ...form, contato_telefone: e.target.value })} /></label>
+              <label style={lbl}>Email<AjudaCampo chave="pm.leads.novo_contato_email" /><input style={inp} value={form.contato_email} onChange={(e) => setForm({ ...form, contato_email: e.target.value })} /></label>
+              <label style={lbl}>Telefone<AjudaCampo chave="pm.leads.novo_contato_telefone" /><input style={inp} value={form.contato_telefone} onChange={(e) => setForm({ ...form, contato_telefone: e.target.value })} /></label>
             </div>
             {/* QW6 (#19a): "Canal" removido — o banco tem só `origem`. Um campo só, sem duplicar conceito. */}
-            <label style={lbl}>Origem do Lead
+            <label style={lbl}>Origem do Lead<AjudaCampo chave="pm.leads.novo_origem" />
               <select style={inp} value={form.origem} onChange={(e) => setForm({ ...form, origem: e.target.value })}>
                 {!origens.some((o) => o.chave === form.origem) && form.origem && (
                   <option value={form.origem}>{origemLabel(form.origem)}</option>
@@ -724,9 +785,9 @@ export default function LeadsPage() {
                 <Settings size={13} aria-hidden /> Gerenciar origens
               </button>
             </label>
-            <label style={lbl}>Valor Total Estimado do Contrato (R$)<CampoMoeda style={inp} value={form.valor_estimado} onChange={(v) => setForm({ ...form, valor_estimado: v })} placeholder="R$ 0,00" /></label>
+            <label style={lbl}>Valor Total Estimado do Contrato (R$)<AjudaCampo chave="pm.leads.novo_valor_estimado" /><CampoMoeda style={inp} value={form.valor_estimado} onChange={(v) => setForm({ ...form, valor_estimado: v })} placeholder="R$ 0,00" /></label>
             {/* #912 Pdois: observação já na criação (antes só dava para pôr editando o lead depois) */}
-            <label style={lbl}>Observações<textarea style={{ ...inp, minHeight: 64, resize: 'vertical', fontFamily: 'inherit' }} rows={3} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} data-testid="lead-observacoes" /></label>
+            <label style={lbl}>Observações<AjudaCampo chave="pm.leads.novo_observacoes" /><textarea style={{ ...inp, minHeight: 64, resize: 'vertical', fontFamily: 'inherit' }} rows={3} value={form.observacoes} onChange={(e) => setForm({ ...form, observacoes: e.target.value })} data-testid="lead-observacoes" /></label>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
               <button onClick={() => setNovo(false)} style={btnGhost}>Cancelar</button>
@@ -790,7 +851,7 @@ export default function LeadsPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
               {seletor.propostas.map((p) => (
                 <button key={p.id} onClick={() => { const id = p.id; setSeletor(null); abrirProposta(id) }}
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'var(--ps-superficie, #FFFFFF)', cursor: 'pointer' }}>
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', border: `1px solid ${BORDA}`, borderRadius: 10, padding: '10px 12px', background: 'var(--ps-superficie)', cursor: 'pointer' }}>
                   <span style={{ overflow: 'hidden' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, color: ESPRESSO }}><FileText size={13} aria-hidden /> {p.titulo}</span>
                     <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginLeft: 8 }}>{p.status}</span>
@@ -858,6 +919,8 @@ export default function LeadsPage() {
           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
         </label>
       </Modal>
+      <FormularioPublicoLeadModal open={formPublicoOpen} onClose={() => setFormPublicoOpen(false)} companyId={empresa} />
+
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
   )
@@ -957,7 +1020,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
                 onDragOver={(ev) => ev.preventDefault()} onDrop={() => void soltarSobre(e)}
                 style={{ display: 'grid', gridTemplateColumns: '18px 30px 1fr 120px auto auto', gap: 6, alignItems: 'center', border: `1px solid ${BORDA}`, borderRadius: 8, padding: '6px 8px', background: drag === e.id ? CREMA : SUP }}>
                 <span title="Arraste para reordenar" style={{ cursor: 'grab', color: TEXTM, fontSize: 'var(--ps-fs-sm, 14px)' }}>⋮⋮</span>
-                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie, #FFFFFF)', padding: 0, cursor: 'pointer' }} title="Cor" />
+                <input type="color" value={e.cor ?? '#F0E9DE'} onChange={(ev) => patch(e.id, { cor: ev.target.value })} onBlur={() => void salvar(e)} style={{ width: 30, height: 30, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
                 <input value={e.rotulo} onChange={(ev) => patch(e.id, { rotulo: ev.target.value })} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }} />
                 <select value={e.tipo_etapa} onChange={(ev) => { patch(e.id, { tipo_etapa: ev.target.value }); }} onBlur={() => void salvar(e)} style={{ ...inp, minHeight: 34 }}>
                   {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
@@ -972,7 +1035,7 @@ function ConfigFunil({ empresa, etapas, leads, onClose, onChange, setToast }: {
 
         <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: DOURADO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Adicionar etapa</div>
         <div style={{ display: 'grid', gridTemplateColumns: '30px 1fr 120px auto', gap: 6, alignItems: 'center' }}>
-          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie, #FFFFFF)', padding: 0, cursor: 'pointer' }} title="Cor" />
+          <input type="color" value={novoCor} onChange={(e) => setNovoCor(e.target.value)} style={{ width: 30, height: 34, border: `1px solid ${BORDA}`, borderRadius: 6, background: 'var(--ps-superficie)', padding: 0, cursor: 'pointer' }} title="Cor" />
           <input value={novoRot} onChange={(e) => setNovoRot(e.target.value)} placeholder="Rótulo da etapa (ex.: Qualificação)" style={{ ...inp, minHeight: 34 }} />
           <select value={novoTipo} onChange={(e) => setNovoTipo(e.target.value)} style={{ ...inp, minHeight: 34 }}>
             {TIPOS_ETAPA.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}
@@ -1234,12 +1297,12 @@ function EditarLeadModal({ lead, empresa, origens, onClose, onSaved }: {
   )
 }
 
-const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', minHeight: 40, background: 'var(--ps-superficie, #FFFFFF)', color: ESPRESSO, boxSizing: 'border-box' }
+const inp: CSSProperties = { border: `1px solid ${BORDA}`, borderRadius: 8, padding: '8px 10px', fontSize: 'var(--ps-fs-sm, 14px)', minHeight: 40, background: 'var(--ps-superficie)', color: ESPRESSO, boxSizing: 'border-box' }
 const lbl: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM, marginTop: 8 }
 const btnPri: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: DOURADO, color: 'var(--ps-contraste)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontWeight: 700, minHeight: 42 }
-const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
-const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
-const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
+const btnGhost: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${BORDA}`, background: 'var(--ps-superficie)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', minHeight: 42 }
+const btnSec: CSSProperties = { border: `1px solid ${BORDA}`, color: ESPRESSO, background: 'var(--ps-superficie)', borderRadius: 8, padding: '6px 10px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', minHeight: 36 }
+const chip = (cor: string): CSSProperties => ({ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${cor}`, color: cor, background: 'var(--ps-superficie)', borderRadius: 7, padding: '4px 7px', fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer', fontWeight: 600 })
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: OVERLAY, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 16, zIndex: 50, overflow: 'auto' }
-const modal: CSSProperties = { background: 'var(--ps-superficie, #FFFFFF)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
+const modal: CSSProperties = { background: 'var(--ps-superficie)', borderRadius: 16, padding: 20, width: '100%', maxWidth: 480, marginTop: 40 }
 const toastStyle: CSSProperties = { position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: ESPRESSO, color: 'var(--ps-contraste)', padding: '10px 18px', borderRadius: 999, fontSize: 'var(--ps-fs-sm, 14px)', zIndex: 60 }

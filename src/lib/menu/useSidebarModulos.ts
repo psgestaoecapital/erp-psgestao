@@ -23,8 +23,8 @@ import { useAreasVisiveis } from '@/hooks/useAreasVisiveis'
 import { useUsuario } from '@/lib/AuthProvider'
 import { ehEquipePS } from '@/lib/menu/equipe-ps'
 import { ramoConfig, RAMOS, type Ramo } from '@/lib/oficina/ramo'
+import { lerAreaDaAba, lerUltimaAreaEscolhida, resolverAreaAtiva } from '@/lib/menu/area-ativa'
 
-const AREA_STORAGE_KEY = 'ps_area_sel'
 const EMPRESA_STORAGE_KEY = 'ps_empresa_sel'
 const AREA_GE = 'gestao_empresarial'
 
@@ -94,11 +94,6 @@ function resolveCompanyId(): string | null {
   if (!sel || sel === 'consolidado') return null
   if (sel.startsWith('group_')) return null
   return sel
-}
-
-function lerAreaPersistida(): string | null {
-  if (typeof window === 'undefined') return null
-  try { return localStorage.getItem(AREA_STORAGE_KEY) } catch { return null }
 }
 
 function statusFromRpc(s: string | null): SidebarStatus {
@@ -245,7 +240,9 @@ export function useSidebarModulos(): State {
   // supabase.auth.getUser() (eram 4 chamadas por montagem, todas disputando a trava de sessão do mobile).
   const { userId } = useUsuario()
   const [companyId, setCompanyId] = useState<string | null>(null)
+  // area desta aba (sessionStorage) e a ultima escolha salva (localStorage, memoria p/ aba nova)
   const [areaPersistida, setAreaPersistida] = useState<string | null>(null)
+  const [ultimaEscolha, setUltimaEscolha] = useState<string | null>(null)
   const [rpcRows, setRpcRows] = useState<RpcRow[] | null>(null)
   const [rpcErro, setRpcErro] = useState<string | null>(null)
   const [rpcLoading, setRpcLoading] = useState(false)
@@ -263,7 +260,8 @@ export function useSidebarModulos(): State {
       setCompanyId((p) => (p === v ? p : v))
     }
     aplicar(resolveCompanyId())
-    setAreaPersistida(lerAreaPersistida())
+    setAreaPersistida(lerAreaDaAba())
+    setUltimaEscolha(lerUltimaAreaEscolhida())
 
     // Auto-select user_companies se localStorage nao deu (usa o userId da sessão única)
     ;(async () => {
@@ -280,7 +278,9 @@ export function useSidebarModulos(): State {
     const interval = setInterval(() => {
       const atual = resolveCompanyId()
       if (atual) aplicar(atual) // so promove com valor valido — preserva auto-select
-      const areaAtual = lerAreaPersistida()
+      // POR ABA: le o sessionStorage (isolado por aba), nao o localStorage. Assim a troca de
+      // modulo numa aba nao propaga para as outras no ciclo seguinte (era a causa-raiz do bug).
+      const areaAtual = lerAreaDaAba()
       setAreaPersistida((prev) => (prev === areaAtual ? prev : areaAtual))
     }, 800)
     return () => { alive = false; clearInterval(interval) }
@@ -306,6 +306,8 @@ export function useSidebarModulos(): State {
   const [ownerAtalho, setOwnerAtalho] = useState(false)
   // B.3 · dono da OFICINA (papel por empresa) ganha o atalho "Usuários da Oficina".
   const [oficinaDono, setOficinaDono] = useState(false)
+  // Comparativo (custo/margem): só dono, Master ou financeiro veem o item no menu (defesa real é no RPC/página).
+  const [podeVerCustoOficina, setPodeVerCustoOficina] = useState(false)
   // badge-so-ps · o badge de estado (Pronto/Parcial/Previsto) e dado interno da PS.
   // Cliente nunca ve. So a equipe PS (ehEquipePS: PS_ADMIN, PS_ADMIN_CVM, PS_SUPPORT) recebe o badge no menu.
   const [isPS, setIsPS] = useState(false)
@@ -346,6 +348,18 @@ export function useSidebarModulos(): State {
     return () => { alive = false }
   }, [companyId, userId])
 
+  // Comparativo (custo/margem) só aparece no menu para quem pode ver custo (dono/Master/financeiro).
+  // Conveniência de UI; a defesa real é no RPC e na própria página (fn_oficina_pode_ver_custo).
+  useEffect(() => {
+    if (!companyId) { setPodeVerCustoOficina(false); return }
+    let alive = true
+    void (async () => {
+      const { data } = await supabase.rpc('fn_oficina_pode_ver_custo', { p_company_id: companyId })
+      if (alive) setPodeVerCustoOficina(data === true)
+    })()
+    return () => { alive = false }
+  }, [companyId])
+
   // Resolve area atual (cascata: ?area= > persistida > path > primeira permitida > GE)
   const { areas } = useAreasVisiveis(companyId)
   const areaSlugDoPath = useMemo(() => {
@@ -368,8 +382,17 @@ export function useSidebarModulos(): State {
   )
   const primeiraPermitida = areas[0]?.area_slug ?? null
 
-  // Cascata bruta
-  const cascadeBrute = queryArea ?? areaPersistida ?? areaSlugDoPath ?? AREA_GE
+  // Cascata bruta (URL manda): ?area= > rota > escolha desta aba (sessionStorage) >
+  // ultima escolha salva (localStorage, memoria p/ aba nova) > GE. A rota vem ACIMA da
+  // escolha persistida para que abrir/F5/abrir-em-nova-aba numa tela de um modulo abra
+  // naquele modulo, sem depender do que outra aba escolheu.
+  const cascadeBrute = resolverAreaAtiva({
+    queryArea,
+    areaDoPath: areaSlugDoPath,
+    areaDaAba: areaPersistida,
+    ultimaEscolha,
+    fallback: AREA_GE,
+  }) ?? AREA_GE
 
   // Se a area do cascade NAO esta nas permitidas do usuario (caso CLIENT
   // com user_areas_allowed.restricted=true), forca para a 1a permitida.
@@ -498,5 +521,11 @@ export function useSidebarModulos(): State {
     && !modulos.some((m) => m.href === '/dashboard/oficina/usuarios' || m.items?.some((s) => s.href === '/dashboard/oficina/usuarios'))) {
     modulos.push(OFICINA_USUARIOS_DONO_MODULO)
   }
-  return { modulos, loading: false, mode: 'rpc' }
+  // Comparativo da OS: esconde o item de quem não pode ver custo (defesa real é no RPC/página).
+  const modulosVisiveis = podeVerCustoOficina
+    ? modulos
+    : modulos
+        .filter((m) => m.id !== 'oficina_comparativo' && m.href !== '/dashboard/oficina/comparativo')
+        .map((m) => (m.items ? { ...m, items: m.items.filter((s) => s.href !== '/dashboard/oficina/comparativo') } : m))
+  return { modulos: modulosVisiveis, loading: false, mode: 'rpc' }
 }

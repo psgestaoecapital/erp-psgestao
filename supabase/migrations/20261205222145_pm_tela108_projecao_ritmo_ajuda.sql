@@ -1,0 +1,46 @@
+-- Tela 108 (P&M · Margem por Job) · bloco "Projeção pelo ritmo" (UI sobre fn_pm_projecao_ritmo, #7294).
+-- RD-95: todo campo/coluna do bloco novo ganha o "?" com texto em linguagem do usuário.
+-- Aditiva e idempotente (upsert por chave). Sem dado de empresa; só texto de ajuda da interface.
+INSERT INTO public.erp_ajuda_campo (chave, rota, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, vertical, ordem, versao, status)
+VALUES
+  ('pm.margem.proj_tela','/dashboard/pm/margem-job','Margem · Projeção','Projeção pelo ritmo',
+   'Nada a preencher: o quadro lê sozinho os jobs em andamento que têm prazo e estimativa de horas.',
+   'Mostra, pelo ritmo de horas já apontadas, quando cada job deve terminar — para você decidir antes de aceitar mais trabalho.',
+   'Um job com 40h estimadas, 20h feitas e ritmo de 2h/dia projeta terminar em ~10 dias; se o prazo é antes disso, aparece em risco ou "vai estourar".',
+   'Esperar ver todos os jobs: só entram os em andamento com prazo e com estimativa (informada ou aprendida do serviço).',
+   'pm',70,1,'publicado'),
+  ('pm.margem.proj_prazo','/dashboard/pm/margem-job','Margem · Projeção','Prazo',
+   'Nada a preencher: é a data de entrega combinada do job, cadastrada no próprio job.',
+   'É a data contra a qual a previsão é comparada para dizer se o job está no prazo ou vai atrasar.',
+   'Prazo 20/12/2026.',
+   'Confundir com a previsão: o prazo é o combinado; a previsão é o que o ritmo indica.',
+   'pm',71,1,'publicado'),
+  ('pm.margem.proj_prevista','/dashboard/pm/margem-job','Margem · Projeção','Previsão de término',
+   'Nada a preencher: é calculada pelas horas que faltam dividido pelo ritmo de horas por dia.',
+   'Antecipa quando o job termina no ritmo atual, para agir antes de estourar o prazo.',
+   'Faltam 16h e o ritmo é 2h/dia → previsão em ~8 dias. Fica em vermelho quando cai depois do prazo.',
+   'Ler como promessa: é uma estimativa pelo ritmo recente; muda conforme o apontamento de horas avança.',
+   'pm',72,1,'publicado'),
+  ('pm.margem.proj_progresso','/dashboard/pm/margem-job','Margem · Projeção','Progresso',
+   'Nada a preencher: é a razão entre horas realizadas e horas estimadas do job.',
+   'Mostra o quanto do esforço previsto já foi feito, ao lado das horas feitas e estimadas.',
+   '20/40h = 50%.',
+   'Tratar progresso de horas como progresso de entrega: mede esforço apontado, não etapas concluídas.',
+   'pm',73,1,'publicado'),
+  ('pm.margem.proj_ritmo','/dashboard/pm/margem-job','Margem · Projeção','Ritmo',
+   'Nada a preencher: é a média de horas apontadas por dia desde o início do job.',
+   'É o que projeta a data de término; sem ritmo (nenhuma hora apontada ou sem data de início) o job fica como "sem ritmo ainda".',
+   '10h apontadas em 5 dias = 2h/dia.',
+   'Esperar ritmo em job que ainda não começou a apontar horas: ele aparece como "sem ritmo ainda".',
+   'pm',74,1,'publicado'),
+  ('pm.margem.proj_situacao','/dashboard/pm/margem-job','Margem · Projeção','Situação',
+   'Nada a preencher: é classificada a partir da previsão comparada ao prazo.',
+   'Resume num semáforo: no prazo, em risco (previsão dentro de uma pequena folga) ou vai estourar; "sem ritmo ainda" quando não há horas para projetar.',
+   'Previsão depois do prazo por vários dias → "Vai estourar"; o número ao lado mostra os dias de folga (−) ou de atraso (+).',
+   'Olhar só a cor: o número de dias ao lado diz o tamanho do atraso ou da folga.',
+   'pm',75,1,'publicado')
+ON CONFLICT (chave) DO UPDATE SET
+  rota = EXCLUDED.rota, grupo = EXCLUDED.grupo, rotulo = EXCLUDED.rotulo,
+  o_que_preencher = EXCLUDED.o_que_preencher, para_que_serve = EXCLUDED.para_que_serve,
+  exemplo = EXCLUDED.exemplo, erro_comum = EXCLUDED.erro_comum, vertical = EXCLUDED.vertical,
+  ordem = EXCLUDED.ordem, versao = EXCLUDED.versao, status = EXCLUDED.status;

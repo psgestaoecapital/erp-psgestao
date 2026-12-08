@@ -54,7 +54,8 @@ interface Props {
   // gerado novo). Só vale quando `servico` é null; o save segue o caminho de insert, nunca de update.
   clonarDe?: Servico | null
   onClose: () => void
-  onSalvo: () => void
+  // devolve o id do serviço salvo (novo ou editado) — usado pelo "Salvar no catálogo" do orçamento p/ ligar a linha.
+  onSalvo: (novoId?: string) => void
   // Botão "Clonar" na ficha (modo edição): devolve o serviço aberto pra a página reabrir em modo clone.
   onClonar?: (servico: Servico) => void
 }
@@ -254,11 +255,11 @@ export default function ServicoForm({ companyId, servico, clonarDe = null, onClo
         rt_aliquota_cbs: num(rtCbs),
         ativo: true,
       }
-      const { error } = servico
-        ? await supabase.from('erp_servicos').update(payload).eq('id', servico.id)
-        : await supabase.from('erp_servicos').insert(payload)
+      const { data: salvo, error } = servico
+        ? await supabase.from('erp_servicos').update(payload).eq('id', servico.id).select('id').single()
+        : await supabase.from('erp_servicos').insert(payload).select('id').single()
       if (error) throw error
-      onSalvo()
+      onSalvo((salvo as { id?: string } | null)?.id ?? servico?.id)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao salvar')
     } finally {

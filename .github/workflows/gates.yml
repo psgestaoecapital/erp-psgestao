@@ -22,8 +22,22 @@ concurrency:
 permissions:
   contents: read
 
+# SHARDS: a suíte de ~94 gates estourava o timeout de 15 min num job serial único (run cancelado, nem verde nem
+# vermelho) e disputava runner. Roda em fatias PARALELAS (rodar-gates.ts --shard i/N); a UNIÃO das fatias = todos os
+# gates, sem sobreposição. O job agregador `gates` (needs: shards) é o CHECK ÚNICO que vale: só fica verde se TODAS as
+# fatias passarem (qualquer shard vermelho reprova o conjunto). NÃO mexe na decisão do CEO de 22/10: segue só em
+# push:main + workflow_dispatch (sem pull_request).
+# CEO/Eng. Chefe 02/12 (startup_failure): 4 fatias = 5 jobs por push:main × 153 merges/24h saturavam o pool de runners
+# do Actions e cegavam a observabilidade (registrar-entrega 100% startup_failure, pull_request_target não conseguia
+# iniciar). Reduzido para 2 fatias (3 jobs/push:main) — medido ~7-8 min por fatia, folga sobre o timeout de 15 min —
+# sem voltar ao job único de 1 (que reintroduz o timeout de 15 min, motivo original do sharding).
 jobs:
-  gates:
+  shards:
+    name: gate-shard
+    strategy:
+      fail-fast: false # uma fatia vermelha não cancela as outras: o resumo de todas aparece de uma vez
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,8 +49,25 @@ jobs:
           node-version: 22
           cache: 'npm'
       - run: npm ci
-      - name: Gates (scripts/gates/, todos — o mesmo que rodava dentro do build da Vercel)
+      - name: Gates (fatia ${{ matrix.shard }}/2)
         env:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: npm run gates
+        run: npm run gates -- --shard ${{ matrix.shard }}/2
+
+  # Check ÚNICO e estável para a proteção/fila: verde só quando TODAS as fatias passam. needs.shards.result é
+  # 'success' apenas se cada leg da matriz foi success; qualquer vermelha (ou cancelada) torna este job vermelho.
+  gates:
+    name: gates
+    needs: [shards]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir que todas as fatias passaram
+        run: |
+          echo "resultado das fatias: ${{ needs.shards.result }}"
+          if [ "${{ needs.shards.result }}" != "success" ]; then
+            echo "::error::uma ou mais fatias de gates reprovaram (ou foram canceladas) — veja o resumo de cada fatia 'gate-shard'"
+            exit 1
+          fi
+          echo "todas as 4 fatias de gates verdes"

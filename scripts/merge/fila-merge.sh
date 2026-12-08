@@ -73,6 +73,39 @@ flush_estado() {
     -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
     -H 'Content-Type: application/json' -d "$payload" >/dev/null 2>&1 || true
 }
+# Painel enxerga as publicações (CEO 03/12, /dashboard/dev cego desde 02/12 21:22): o registrar-entrega.yml depende do
+# pull_request_target, que voltou a dar 100% startup_failure. A própria fila grava (a) a ORDEM REAL da rodada e (b) cada
+# merge como evento 'publicada' em erp_dev_entrega — mesmo upsert (pr_numero, evento, sha) do registrar-entrega.mjs, então
+# o cron e o webhook não duplicam. Guardado: sem SUPABASE_URL/SERVICE_KEY é no-op; falha só loga (NUNCA derruba o merge).
+supa_upsert() {
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  curl -fsS --max-time 15 -X POST "$SUPABASE_URL/rest/v1/$1" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+    -H 'Content-Type: application/json' -H 'Prefer: resolution=merge-duplicates,return=minimal' -d "$2" > /dev/null 2>&1
+}
+gravar_ordem_fila() {   # $1 = fila na ordem da rodada · $2 = FILA_FRENTE presente
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  local j
+  j=$(jq -cn --arg o "$1" --arg f "$2" --arg r "${RUN_URL:-}" \
+    '{id: 1, ordem: ($o | split(" ") | map(select(test("^[0-9]+$")) | tonumber)), frente: ($f | split(" ") | map(select(test("^[0-9]+$")) | tonumber)),
+      run_url: (if $r == "" then null else $r end), atualizado_em: (now | todate)}' 2> /dev/null) || return 0
+  supa_upsert 'erp_esteira_fila_ordem?on_conflict=id' "$j" || echo "::warning::fila: não gravei a ordem da fila (segue a rodada)"
+  return 0
+}
+registrar_publicada() { # $1 = PR · $2 = sha do merge · $3 = título · $4 = via (rapida|revisada)
+  [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
+  local code linha agora
+  agora=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # Code = o mesmo dos eventos 'aberta'/'pronta' da PR (o registrar-entrega.mjs resolveu pela linha "Code:" ou pela caixa)
+  code=$(curl -fsS --max-time 15 "$SUPABASE_URL/rest/v1/erp_dev_entrega?pr_numero=eq.$1&evento=in.(aberta,pronta)&select=code&order=criado_em.desc&limit=1" \
+    -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" 2> /dev/null | jq -r '.[0].code // empty' 2> /dev/null)
+  linha=$(jq -cn --argjson n "$1" --arg sha "$2" --arg t "$3" --arg via "$4" --arg code "${code:-não identificado}" --arg url "https://github.com/$REPO/pull/$1" --arg em "$agora" \
+    '[{pr_numero: $n, titulo: $t, code: $code, via: (if $via == "revisada" then "revisada" else "rapida" end), url: $url, evento: "publicada", sha: $sha, ocorrido_em: $em}]' 2> /dev/null) || return 0
+  if supa_upsert 'erp_dev_entrega?on_conflict=pr_numero,evento,sha' "$linha"; then echo "#$1 publicada registrada em erp_dev_entrega (${2:0:7})"
+  else echo "::warning::fila: #$1 mergeada, mas não gravei 'publicada' em erp_dev_entrega (o cron do registrar-entrega cobre)"; fi
+  supa_upsert 'erp_esteira_fila_ordem?on_conflict=id' "$(jq -cn --argjson n "$1" --arg em "$agora" '{id: 1, ultimo_merge_em: $em, ultimo_merge_pr: $n}')" || true
+  return 0
+}
 # Comentário é informativo: falha (ex.: rate limit secundário, 403, 12/10) NUNCA derruba a rodada — senão a fila morre no
 # meio e as PRs seguintes não são avaliadas nem publicadas. Sempre retorna 0; COMENTOU=0 sinaliza a falha ao
 # comentar_uma_vez (que então não marca como "já comentado" e tenta de novo na próxima rodada).
@@ -796,6 +829,42 @@ autorizacao() {
   echo "vermelho:o conteúdo mudou depois da autorização do revisor (e sem OK de sócio para o conteúdo atual) — exige nova revisão"
 }
 
+# ITEM 2 (CEO 02/12) — CI QUE NÃO DISPAROU → a fila reacende. Um `git push` de SESSÃO (do Code) NÃO gera o evento
+# `pull_request`, então build-pr/check-migrations podem NUNCA rodar e a PR fica presa em "ainda não rodou" para sempre
+# (hoje 12 PRs). Quando a fila vê a PR Ready SEM o build-pr e o head tem mais de REACENDE_IDADE_MIN (20) min, faz
+# close+reopen pela API (o evento do PAT reacende build-pr E check-migrations — AMBOS rodam em `reopened`). Guardas:
+#  · 1× por SHA PERSISTENTE entre rodadas (marca de comentário <!-- fila:reacende-$sha -->; $TMPF é por-rodada e não serve);
+#  · teto REACENDE_MAX (3) por rodada; · idade >= 20 min (dá tempo de o CI disparar sozinho, se fosse disparar);
+#  · REABRE com retry — NUNCA deixa a PR fechada (se o reopen falhar, erro alto + intervenção, não repete). so_docs não
+#    chega aqui (estado_checks devolve ok antes do build-pr). Ecoa 0 quando reacendeu; 1 em qualquer guarda (segue a fila).
+REACENDE_MAX=${REACENDE_MAX:-3}
+REACENDE_IDADE_MIN=${REACENDE_IDADE_MIN:-20}
+reacendidos=0
+reacender_ci_parado() {
+  local n=$1 sha=$2 criado idade_s tent ok=0 agora
+  # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
+  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+    log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
+  fi
+  [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
+  criado=$(api "repos/$REPO/commits/$sha" --jq '.commit.committer.date' 2> /dev/null || true)
+  [ -n "$criado" ] || { log "#$n: não li a data do head $sha para decidir o reacende — segue"; return 1; }
+  agora=$(date -u +%s)
+  idade_s=$(( agora - $(date -u -d "$criado" +%s 2> /dev/null || echo "$agora") ))
+  if [ "$idade_s" -lt $((REACENDE_IDADE_MIN * 60)) ]; then
+    log "#$n: build-pr ainda não rodou, mas o head tem $((idade_s / 60)) min (< $REACENDE_IDADE_MIN) — ainda pode disparar sozinho, espera"; return 1
+  fi
+  api -X PATCH "repos/$REPO/pulls/$n" -f state=closed > /dev/null 2>&1 || { log "#$n: não consegui fechar para reacender o CI — segue"; return 1; }
+  sleep 2
+  for tent in 1 2 3 4; do api -X PATCH "repos/$REPO/pulls/$n" -f state=open > /dev/null 2>&1 && { ok=1; break; }; sleep $((tent * 2)); done
+  [ "$ok" = 1 ] || { log "::error::#$n: FECHEI mas NÃO consegui REABRIR no reacende do CI — REABRA MANUALMENTE a PR $n"; echo "::error::fila: #$n fechada e não reaberta (reacende) — intervenção humana"; return 1; }
+  reacendidos=$((reacendidos + 1))
+  comentar "$n" "🔄 **Fila de merge:** o CI (build-pr/check-migrations) não havia disparado no commit \`${sha:0:7}\` — um \`git push\` de sessão não gera o evento \`pull_request\`. Reabri a PR (close+reopen) para reacender os checks.
+<!-- fila:reacende-$sha -->"
+  log "#$n: CI não havia disparado (head $((idade_s / 60)) min) — close+reopen reacendeu ($reacendidos/$REACENDE_MAX)"
+  return 0
+}
+
 git fetch -q origin main
 MAIN0=$(git rev-parse origin/main)   # main do INÍCIO da rodada: o `atras` é medido contra ela, não contra a main viva
                                      # (que muda a cada merge do lote). Assim a PR em dia no começo não vira "atrás" sozinha.
@@ -826,17 +895,31 @@ fila=$(while read -r linha; do
 # com a label 'hub' (não só as de hoje; vale para as próximas ondas conforme ficarem prontas). Depois a FILA_PRIORIDADE
 # fixa (FC/FCR #2100) e o resto por ordem de entrada. A label 'hub' também dá via rápida e lote aditivo mais abaixo
 # (CEO: "sem trava nenhuma; reauditamos depois") — só as travas ESTRUTURAIS ficam (gates/build/deploy).
-_hub=''; for hn in $fila; do jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
+# FRIOESTE PRIMEIRO (CEO 03/12 07:19 — cliente Frioeste, reuniões agora; Eng. Chefe a183e9bc): lista fixa de PRs NO
+# CÓDIGO (variável, sem evento de label), ANTES de hub e prioridade. Só REORDENA — a PR continua exigindo MERGE
+# AUTORIZADO (se revisada), gates, build/preview e aceitação; NÃO libera via rápida, NÃO mexe em crítica-solo nem
+# patch-id. PR já publicada some da fila sozinha. Ajuste a lista aqui (ou via env FILA_FRENTE) conforme a ordem do CEO.
+# RD-107 PRIMEIRO (CEO 05/12 INEGOCIÁVEL; P0 CEO 07/12 08:23 "a fila NÃO prioriza PR de lei"): item de legislação/norma
+# vem na FRENTE de TUDO (a0 — só perde para main vermelha). PR cujo TÍTULO ou CORPO contém "RD-107" ou "RADAR". Só
+# REORDENA — continua exigindo MERGE AUTORIZADO (se revisada), gates, build/preview, aceitação e as regras de migration
+# (crítica-solo, patch-id, versão única); NÃO libera via rápida nem lote aditivo. "Regra de prioridade sem código na fila
+# = regra que não existe" (lição da esteira). Desligar: FILA_RD107=0.
+FILA_RD107=${FILA_RD107:-1}
+_rd107=''; [ "$FILA_RD107" = 1 ] && for rn in $fila; do jq -e --argjson rn "$rn" 'select(.number==$rn) | ((.title // "") + " " + (.body // "")) | test("RD-?107|RADAR"; "i")' "$TMPF/lista" >/dev/null 2>&1 && _rd107="$_rd107 $rn"; done
+FILA_FRENTE=${FILA_FRENTE:-'6453 7421 7497 7535 7537 7538 7542'}
+_frente=''; for f in $FILA_FRENTE; do grep -qw "$f" <<< "$fila" && ! grep -qw "$f" <<< "$_rd107" && _frente="$_frente $f"; done
+_hub=''; for hn in $fila; do grep -qw "$hn" <<< "$_rd107" && continue; grep -qw "$hn" <<< "$_frente" && continue; jq -e --argjson hn "$hn" 'select(.number==$hn)|.labels|map(.name)|index("hub")' "$TMPF/lista" >/dev/null 2>&1 && _hub="$_hub $hn"; done
 # Prioridade SEM bypass (CEO 29/11 07:56, FOCO P&M — "veja por que a esteira está vazia"): a label 'prioridade' coloca a
 # PR logo DEPOIS das 'hub' e ANTES do resto, SEM nenhuma outra exceção. Diferente de 'hub', NÃO libera via rápida nem lote
 # aditivo (via/aditiva seguem presas a n_hub, mais abaixo) — a PR continua exigindo MERGE AUTORIZADO, gates e aceitação.
-# Só reordena. (PR já na frente por 'hub' não reconta aqui.)
-_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_hub" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
+# Só reordena. (PR já na frente por 'frente' ou 'hub' não reconta aqui.)
+_prioridade=''; for pn in $fila; do grep -qw "$pn" <<< "$_frente" && continue; grep -qw "$pn" <<< "$_hub" && continue; grep -qw "$pn" <<< "$_rd107" && continue; jq -e --argjson pn "$pn" 'select(.number==$pn)|.labels|map(.name)|index("prioridade")' "$TMPF/lista" >/dev/null 2>&1 && _prioridade="$_prioridade $pn"; done
 FILA_PRIORIDADE=${FILA_PRIORIDADE:-'2100'}
-_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
-_resto=''; for q in $fila; do grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
-fila=$(echo $_hub $_prioridade $_prio $_resto)
+_prio=''; for p in $FILA_PRIORIDADE; do grep -qw "$p" <<< "$fila" && ! grep -qw "$p" <<< "$_rd107" && ! grep -qw "$p" <<< "$_frente" && ! grep -qw "$p" <<< "$_hub" && ! grep -qw "$p" <<< "$_prioridade" && _prio="$_prio $p"; done
+_resto=''; for q in $fila; do grep -qw "$q" <<< "$_rd107" || grep -qw "$q" <<< "$_frente" || grep -qw "$q" <<< "$_hub" || grep -qw "$q" <<< "$_prioridade" || grep -qw "$q" <<< "$FILA_PRIORIDADE" || _resto="$_resto $q"; done
+fila=$(echo $_rd107 $_frente $_hub $_prioridade $_prio $_resto)
 log "fila: $(echo $fila | sed 's/\([0-9]*\)/#\1/g')"
+gravar_ordem_fila "$fila" "$_frente" || true
 
 # próxima versão de migration > $1 (piso), com os 2 últimos dígitos $2 (faixa do agente); timestamp do momento (UTC).
 # TETO RD-52 (CEO 29/11, consertos #6577/#6595): a versão escolhida NUNCA pode passar do limite do check:migrations
@@ -1198,7 +1281,11 @@ for n in $fila; do
     # Só conta como "em preparo" o PREVIEW que a própria fila dispara: PR VIA RÁPIDA com check rodando (não "gates ainda
     # não rodaram", que é PR estagnada). A aceitação (demo-e2e, serial/lenta) das PRs via REVISADA NÃO é preparo da fila —
     # contá-la inflava o em_preparo (13-14 no run 9299) e esfomeava as via-rápida atrás da main. (Correção da regressão do #2361.)
-    esperar:*) { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+    esperar:*)
+      # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
+      # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
+      if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
+      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
@@ -1276,6 +1363,9 @@ for n in $fila; do
   # merge travado no SHA conferido (se alguém empurrou no meio, o GitHub recusa). O GitHub faz o 3-way contra a main VIVA:
   # PR sem migration que só está "atrás" das outras deste lote (não conflitante) é mergeada; conflito real → recusa abaixo.
   if out=$(api -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=squash -f sha="$sha" -f commit_title="$titulo (#$n)" 2>&1); then
+    # CEO 03/12: registra a publicação na hora (sha do merge; sem ele, o head conferido). Falha só loga.
+    msha=$(jq -r '.sha // empty' <<< "$out" 2> /dev/null || true)
+    registrar_publicada "$n" "${msha:-$sha}" "$titulo" "$via" || true
     if [ "$com_migration" = 1 ]; then
       # migration: publica e abre/segue o LOTE de migrations independentes (até LOTE_MIG_MAX); fechado o lote, ENCERRA a rodada
       # (a próxima migration espera o deploy + @pos-migration do lote)

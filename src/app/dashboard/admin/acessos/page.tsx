@@ -10,6 +10,7 @@ import { textoUltimoEnvio, type UltimoEnvio } from "@/lib/acessos/enviarLink";
 import NovaEmpresaWizard from "./_components/NovaEmpresaWizard";
 import EquipePsSection from "./_components/EquipePsSection";
 import { SeletorPapelReal, nivelSugerido, type PapelRbac } from "./_components/SeletorPapelReal";
+import AtribuirFuncaoEmLote from "./_components/AtribuirFuncaoEmLote";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 
 const GO = "var(--ps-gold,#C8941A)", BG = "var(--ps-bg,#FAF7F2)", BG2 = "var(--ps-bg2,#FFFFFF)", BG3 = "var(--ps-bg3,#F0ECE3)",
@@ -59,7 +60,7 @@ type Pessoa = {
 };
 type Contexto = { empresa: Empresa; areas_contratadas: Area[]; plantas: Planta[]; master: Master[]; pessoas: Pessoa[] };
 // F3 (emergência LGPD): função RBAC da empresa = o que a pessoa VÊ no menu (fonte user_scope.papel_slug, a mesma de F1/F2).
-type ConvitePendente = { id: string; email: string; created_at: string; expires_at: string | null };
+type ConvitePendente = { id: string; email: string; created_at: string; expires_at: string | null; invite_code?: string | null; vendedor_codigo?: string | null; papel_slug?: string | null };
 type Envios = { convites_pendentes: ConvitePendente[]; ultimos_envios: Record<string, UltimoEnvio> };
 
 // "Enviar link de acesso" (CEO 29/09): convite pendente → reenvia o convite; tem conta e nunca entrou → convite com
@@ -91,6 +92,8 @@ export default function AcessosCascataPage() {
   const [envios, setEnvios] = useState<Envios>({ convites_pendentes: [], ultimos_envios: {} });
   const [papeisRbac, setPapeisRbac] = useState<PapelRbac[]>([]);
   const [papelAtual, setPapelAtual] = useState<Record<string, string>>({});
+  const [categorias, setCategorias] = useState<Record<string, string[]>>({});
+  const [equipeVend, setEquipeVend] = useState<MembroVend[]>([]);
 
   // Empresas que o usuário pode gerir: PS_ADMIN → todas; senão as que ele é CLIENT_OWNER ativo.
   useEffect(() => {
@@ -138,6 +141,13 @@ export default function AcessosCascataPage() {
     const prj = pr as { papeis?: PapelRbac[]; atuais?: Record<string, string> } | null;
     setPapeisRbac(prj?.papeis ?? []);
     setPapelAtual(prj?.atuais ?? {});
+    // Selo LGPD (CEO 01/12): o que cada pessoa VÊ de sensível (Financeiro/Pessoas/Custos), pela mesma decisão do menu.
+    const { data: cat } = await supabase.rpc("fn_acessos_categorias_empresa", { p_company_id: cid });
+    setCategorias(Object.fromEntries(((cat as { user_id: string; categorias: string[] }[] | null) ?? []).map((r) => [r.user_id, r.categorias ?? []])));
+    // Códigos de vendedor do ERP de origem (equipe + quem está ligado a cada código). Usado no campo "Código do vendedor"
+    // do papel Vendedor Comercial. Sem permissão/sem integração → lista vazia (o servidor continua exigindo o código).
+    const { data: ev } = await supabase.rpc("fn_com_vendedor_acesso_listar", { p_company_id: cid });
+    setEquipeVend(((ev as { equipe?: MembroVend[] } | null)?.equipe) ?? []);
     setLoading(false);
   }, []);
   useEffect(() => { if (companyId) void carregar(companyId); }, [companyId, carregar]);
@@ -231,17 +241,23 @@ export default function AcessosCascataPage() {
             </button>
           </div>
           {addOpen && (
-            <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac}
-              onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); }} />
+            <AdicionarPessoa areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas} companyId={companyId} papeisRbac={papeisRbac} equipeVend={equipeVend}
+              onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); void carregar(companyId); void carregarEnvios(companyId); }} />
+          )}
+          {/* Atribuir função em lote (PARTE 2): uma função para várias pessoas de uma vez (reusa a RPC com guarda). */}
+          {ctx.pessoas.length > 0 && (
+            <AtribuirFuncaoEmLote companyId={companyId} pessoas={ctx.pessoas} papeisRbac={papeisRbac} papelAtual={papelAtual}
+              onSaved={() => void carregar(companyId)} />
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {ctx.pessoas.map((p) => (
               // RD-41 🅲 · key inclui a versão de áreas/papel → remonta e re-sincroniza do banco
               // após Salvar (fim do estado "preso" na memória que fazia as marcações reverterem).
-              <PessoaRow key={`${p.user_id}:${p.restricted ? "r" : "o"}:${(p.areas || []).join("|")}:${p.role}:${papelAtual[p.user_id] ?? ""}`} p={p} aberto={editId === p.user_id}
+              <PessoaRow key={`${p.user_id}:${p.restricted ? "r" : "o"}:${(p.areas || []).join("|")}:${p.role}:${papelAtual[p.user_id] ?? ""}:${codigoAtualDe(equipeVend, p.user_id)}`} p={p} aberto={editId === p.user_id}
                 onToggle={() => setEditId(editId === p.user_id ? null : p.user_id)}
                 areasContratadas={ctx.areas_contratadas} plantas={ctx.plantas}
                 papeisRbac={papeisRbac} papelAtualSlug={papelAtual[p.user_id] ?? null}
+                equipeVend={equipeVend} categorias={categorias[p.user_id] ?? []}
                 companyId={companyId} onSaved={() => carregar(companyId)}
                 ultimoEnvio={envios.ultimos_envios[p.user_id]} onEnviado={(e) => registrarEnvio(p.user_id, e)} />
             ))}
@@ -253,8 +269,8 @@ export default function AcessosCascataPage() {
               <div style={{ marginTop: 18 }}><Secao icon={<Send size={15} color={GO} />} titulo={`Convites pendentes · ${envios.convites_pendentes.length}`} /></div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {envios.convites_pendentes.map((c) => (
-                  <ConviteRow key={c.id} c={c} companyId={companyId} ultimoEnvio={envios.ultimos_envios[c.id]}
-                    onEnviado={(e) => { registrarEnvio(c.id, e); void carregarEnvios(companyId); }} />
+                  <ConviteRow key={c.id} c={c} companyId={companyId} ultimoEnvio={envios.ultimos_envios[c.id]} equipeVend={equipeVend}
+                    onEnviado={(e) => { registrarEnvio(c.id, e); void carregarEnvios(companyId); }} onTrocado={() => void carregarEnvios(companyId)} />
                 ))}
               </div>
             </>
@@ -363,9 +379,17 @@ function GerenciarAreas({ companyId, onChanged }: { companyId: string; onChanged
   );
 }
 
-function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, companyId, onSaved, ultimoEnvio, onEnviado }: {
+// Rótulos das categorias sensíveis para o selo LGPD (CEO 01/12).
+const CAT_SENSIVEL_LBL: Record<string, string> = { financeiro: "Financeiro", pessoas: "Pessoas", custo_margem: "Custos" };
+// Papel "Vendedor Comercial": exige o código do vendedor no ERP de origem (o painel mostra só a carteira desse código).
+const PAPEL_VENDEDOR = "industria_comercial";
+type MembroVend = { codigo: string; nome: string; cargo: string; superior: string | null; user_id: string | null; ativo: boolean | null; usuario: string | null; ve_equipe?: boolean };
+const codigoAtualDe = (equipe: MembroVend[], uid: string) => equipe.find((m) => m.user_id === uid && m.ativo)?.codigo ?? "";
+const veEquipeDe = (equipe: MembroVend[], uid: string) => !!equipe.find((m) => m.user_id === uid && m.ativo)?.ve_equipe;
+
+function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac, papelAtualSlug, equipeVend, categorias, companyId, onSaved, ultimoEnvio, onEnviado }: {
   p: Pessoa; aberto: boolean; onToggle: () => void; areasContratadas: Area[]; plantas: Planta[];
-  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; companyId: string; onSaved: () => void;
+  papeisRbac: PapelRbac[]; papelAtualSlug: string | null; equipeVend: MembroVend[]; categorias: string[]; companyId: string; onSaved: () => void;
   ultimoEnvio?: UltimoEnvio; onEnviado: (e: UltimoEnvio) => void;
 }) {
   const [nome, setNome] = useState(p.nome ?? "");
@@ -383,15 +407,21 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [papelSlug, setPapelSlug] = useState(papelAtualSlug ?? "");
+  const codigoAtual = codigoAtualDe(equipeVend, p.user_id);
+  const [codigoVend, setCodigoVend] = useState(codigoAtual);
+  const ehVendedor = papelSlug === PAPEL_VENDEDOR;
   const niveisPermitidos = papeisDaEmpresa(areasContratadas).map((r) => r.role);
   const sugerido = nivelSugerido(papeisRbac.find((r) => r.slug === papelSlug), niveisPermitidos);
 
   async function salvar() {
+    if (ehVendedor && !codigoVend) { setMsg({ ok: false, t: "Escolha o código do vendedor: sem ele o painel não sabe qual carteira mostrar." }); return; }
     setSalvando(true); setMsg(null);
     const horario = { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true };
     const nomeTrim = nome.trim();
     const nomeMudou = !!nomeTrim && nomeTrim !== (p.nome ?? "");
     const ativoMudou = ativo !== (p.is_active ?? true);
+    const papelMudou = papelSlug !== (papelAtualSlug ?? "");
+    const codigoMudou = ehVendedor && !!codigoVend && codigoVend !== codigoAtual;
     const { data, error } = await supabase.rpc("fn_acessos_salvar_pessoa", {
       p_company_id: companyId, p_user_id: p.user_id, p_areas: Array.from(areas),
       p_role: role, p_plantas: Array.from(plantasSel), p_horario: horario,
@@ -401,22 +431,28 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
       p_cpf: cpf.trim() || null,          // backend guarda só os dígitos
       p_observacao: observacao,           // aceita limpar (string vazia)
       p_ativo: ativo,                     // status = users.is_active (acesso ao sistema)
+      // Papel na empresa (função real) e código do vendedor vão no MESMO salvar (uma transação: ou grava tudo, ou nada).
+      // O servidor reusa as RPCs com guarda (fn_acessos_definir_papel_rbac / fn_com_vendedor_acesso_salvar).
+      // Papel só é enviado se mudou (omitido = o servidor mantém); vazio = limpa (o nível manda).
+      ...(papelMudou ? { p_papel_slug: papelSlug || null } : {}),
+      ...(codigoMudou ? { p_vendedor_codigo: codigoVend } : {}),
     });
     const res = data as { ok?: boolean; erro?: string } | null;
     if (error || !res?.ok) { setSalvando(false); setMsg({ ok: false, t: error?.message || res?.erro || "Falha ao salvar" }); return; }
-    // Papel na empresa (função real): grava user_scope.papel_slug pela RPC com guarda (vertical contratada, sem escalar admin).
-    // Vai DEPOIS do salvar_pessoa, que (re)provisiona o user_scope com o nível; só chama se a função mudou.
     let tFuncao = "";
-    if (papelSlug !== (papelAtualSlug ?? "")) {
-      const { data: pd, error: pe } = await supabase.rpc("fn_acessos_definir_papel_rbac", {
-        p_company_id: companyId, p_user_id: p.user_id, p_papel_slug: papelSlug || null,
-      });
-      const pr = pd as { ok?: boolean; erro?: string } | null;
-      if (pe || !pr?.ok) { setSalvando(false); setMsg({ ok: false, t: `Dados salvos, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}` }); onSaved(); return; }
-      tFuncao = papelSlug ? ` Função "${papeisRbac.find((r) => r.slug === papelSlug)?.nome ?? papelSlug}" aplicada.` : " Função removida (vê o menu conforme o nível).";
-    }
+    if (papelMudou) tFuncao = papelSlug ? ` Função "${papeisRbac.find((r) => r.slug === papelSlug)?.nome ?? papelSlug}" aplicada.` : " Função removida (vê o menu conforme o nível).";
+    if (codigoMudou) tFuncao += ` Código do vendedor ${codigoVend} ligado.`;
     setSalvando(false);
     setMsg({ ok: true, t: (ativoMudou ? `Acesso ${ativo ? "ATIVADO" : "INATIVADO"}.` : nomeMudou ? `Nome ALTERADO para "${nomeTrim}".` : "Salvo.") + tFuncao });
+    onSaved();
+  }
+  // "Vê a equipe toda": liga/desliga o modo líder para a pessoa já vinculada (grava na hora).
+  async function toggleVeEquipe() {
+    const atual = veEquipeDe(equipeVend, p.user_id);
+    const { data, error } = await supabase.rpc("fn_com_vendedor_ve_equipe_salvar", { p_company_id: companyId, p_user_id: p.user_id, p_ve_equipe: !atual });
+    const r = data as { ok?: boolean; erro?: string } | null;
+    if (error || !r?.ok) { setMsg({ ok: false, t: r?.erro === "sem_vinculo" ? "Ligue o código do vendedor antes de marcar 'vê a equipe toda'." : (error?.message || "Falha ao mudar o acesso.") }); return; }
+    setMsg({ ok: true, t: !atual ? "Agora vê a equipe toda." : "Voltou a ver só a carteira dele." });
     onSaved();
   }
   const [acaoBusy, setAcaoBusy] = useState(false);
@@ -468,9 +504,17 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
           <div style={{ fontSize: 12, color: TXD }}>{p.email}</div>
           {ultimo && <div data-testid="ultimo-envio" style={{ fontSize: 11, color: TXM, marginTop: 2 }}>{ultimo}</div>}
         </div>
-        <span style={{ fontSize: 10, color: TXD }} title="Nível — o que a pessoa VÊ">👁 {(papeisDaEmpresa(areasContratadas).find((x) => x.role === p.role) ?? PAPEIS.find((x) => x.role === p.role))?.nome || p.role}</span>
-        <span style={{ fontSize: 10, fontWeight: 700, color: p.is_master ? GO : BL, display: "inline-flex", alignItems: "center", gap: 3 }} title="Permissão de gestão — o que a pessoa PODE GERIR"><Crown size={11} strokeWidth={1.5} /> {PAPEL_GESTAO_LBL[p.papel_gestao ?? ""] ?? "Visualizador"}</span>
-        {papelAtualSlug && <span data-testid="papel-real-atual" style={{ fontSize: 10, fontWeight: 700, color: GO, display: "inline-flex", alignItems: "center", gap: 3 }} title="Papel na empresa (função real) — o que a pessoa VÊ e faz"><Shield size={11} strokeWidth={1.5} /> {papeisRbac.find((r) => r.slug === papelAtualSlug)?.nome ?? papelAtualSlug}</span>}
+        {/* PARTE 2 item 3 (Acessos da agência): na agência o selo mostra a FUNÇÃO, não o nível/permissão de gestão. */}
+        {!ehAgencia(areasContratadas) && <span style={{ fontSize: 10, color: TXD }} title="Nível — o que a pessoa VÊ">👁 {(papeisDaEmpresa(areasContratadas).find((x) => x.role === p.role) ?? PAPEIS.find((x) => x.role === p.role))?.nome || p.role}</span>}
+        {!ehAgencia(areasContratadas) && <span style={{ fontSize: 10, fontWeight: 700, color: p.is_master ? GO : BL, display: "inline-flex", alignItems: "center", gap: 3 }} title="Permissão de gestão — o que a pessoa PODE GERIR"><Crown size={11} strokeWidth={1.5} /> {PAPEL_GESTAO_LBL[p.papel_gestao ?? ""] ?? "Visualizador"}</span>}
+        {papelAtualSlug
+          ? <span data-testid="papel-real-atual" style={{ fontSize: 10, fontWeight: 700, color: GO, display: "inline-flex", alignItems: "center", gap: 3 }} title="Papel na empresa (função real) — o que a pessoa VÊ e faz"><Shield size={11} strokeWidth={1.5} /> {papeisRbac.find((r) => r.slug === papelAtualSlug)?.nome ?? papelAtualSlug}</span>
+          : ehAgencia(areasContratadas) && <span data-testid="papel-real-sem" style={{ fontSize: 10, fontWeight: 700, color: TXD, display: "inline-flex", alignItems: "center", gap: 3 }} title="Sem função na agência — defina para a pessoa acessar"><Shield size={11} strokeWidth={1.5} /> Sem função</span>}
+        {/* Selo LGPD (CEO 01/12): dados sensíveis que a pessoa VÊ, pela mesma decisão do menu (fn_acesso_categoria_ok). */}
+        <span data-testid="selo-sensivel" style={{ fontSize: 10, fontWeight: 700, color: categorias.length ? R : G, display: "inline-flex", alignItems: "center", gap: 3 }}
+          title="Dados sensíveis que esta pessoa vê (Financeiro · Pessoas · Custos)">
+          {categorias.length ? `🔓 ${categorias.map((c) => CAT_SENSIVEL_LBL[c] ?? c).join(" · ")}` : "🔒 sem dados sensíveis"}
+        </span>
         <span style={{ fontSize: 11, fontWeight: 700, color: SIT_COR[p.situacao] ?? TXD }}>{SIT_LBL[p.situacao] ?? p.situacao}</span>
       </button>
 
@@ -525,12 +569,52 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
             </div>
           </Field>
           {/* Papel na empresa (função real) — catálogo rbac_papel da vertical contratada, por camada e área.
-              Grava user_scope.papel_slug no Salvar (fn_acessos_definir_papel_rbac). Em branco = o nível manda (RD-97). */}
-          <Field icon={<Shield size={14} color={GO} />} label="Papel na empresa (função real — o que a pessoa VÊ e faz)">
-            <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real"
+              Grava user_scope.papel_slug no MESMO Salvar (fn_acessos_salvar_pessoa → fn_acessos_definir_papel_rbac).
+              Em branco = o nível manda (RD-97). Vendedor Comercial exige o código do vendedor (carteira do painel). */}
+          <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz" : "Papel na empresa (função real — o que a pessoa VÊ e faz)"}>
+            <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={setPapelSlug} testId="papel-real" agencia={ehAgencia(areasContratadas)}
               selectStyle={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }} />
           </Field>
-          {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade). */}
+          {ehVendedor && (
+            <Field icon={<Users size={14} color={GO} />} label="Código do vendedor *">
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <select data-testid="vendedor-codigo" aria-label="Código do vendedor" value={codigoVend} onChange={(e) => setCodigoVend(e.target.value)}
+                  style={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${codigoVend ? BD : R}`, background: BG, color: TX, fontWeight: 600, maxWidth: 360 }}>
+                  <option value="">Escolha o código…</option>
+                  {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => {
+                    const dono = equipeVend.find((x) => x.codigo === m.codigo && x.ativo && x.user_id);
+                    return (
+                      <option key={m.codigo} value={m.codigo}>
+                        {m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}{m.cargo ? ` · ${m.cargo}` : ""}
+                        {dono && dono.user_id !== p.user_id ? ` · hoje: ${dono.usuario ?? "outro usuário"}` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                <AjudaCampo chave="acessos.vendedor_codigo" rota="/dashboard/admin/acessos" />
+              </div>
+              {equipeVend.length === 0 && (
+                <span style={{ display: "block", marginTop: 4, color: TXM, fontSize: 12 }}>Nenhum código chegou do ERP de origem para esta empresa. Confira a integração antes de cadastrar o vendedor.</span>
+              )}
+              {(() => {
+                const dono = equipeVend.find((x) => x.codigo === codigoVend && x.ativo && x.user_id && x.user_id !== p.user_id);
+                return dono ? <span style={{ display: "block", marginTop: 4, color: R, fontSize: 12 }}>Este código hoje é de {dono.usuario ?? "outro usuário"}: ao salvar, passa para esta pessoa.</span> : null;
+              })()}
+            </Field>
+          )}
+          {codigoAtualDe(equipeVend, p.user_id) && (
+            <Field icon={<Users size={14} color={GO} />} label="Vê a equipe toda (assistente/gerente comercial)">
+              <label data-ajuda="comercial.acesso.ve_equipe" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: TX, cursor: "pointer" }}>
+                <input type="checkbox" checked={veEquipeDe(equipeVend, p.user_id)} onChange={() => void toggleVeEquipe()} data-testid="ve-equipe-acessos" />
+                Mostra o faturamento de toda a equipe (ligue só para quem acompanha a equipe)
+                <AjudaCampo chave="comercial.acesso.ve_equipe" rota="/dashboard/admin/acessos" />
+              </label>
+            </Field>
+          )}
+          {/* Nível (users.role) — teto de leitura; mantido para quem já tem nível (compatibilidade).
+              Na agência (CEO 02/12) a Função decide sozinha o que a pessoa vê: o Nível some da tela e o
+              valor atual é preservado no Salvar (não mexemos em users.role). */}
+          {!ehAgencia(areasContratadas) && (
           <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <select value={role} onChange={(e) => setRole(e.target.value)}
@@ -547,6 +631,7 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
               )}
             </div>
           </Field>
+          )}
           {/* Plantas */}
           {plantas.length > 0 && (
             <Field icon={<Factory size={14} color={GO} />} label="Plantas / unidades">
@@ -594,18 +679,32 @@ function PessoaRow({ p, aberto, onToggle, areasContratadas, plantas, papeisRbac,
   );
 }
 
-function ConviteRow({ c, companyId, ultimoEnvio, onEnviado }: { c: ConvitePendente; companyId: string; ultimoEnvio?: UltimoEnvio; onEnviado: (e: UltimoEnvio) => void }) {
+function ConviteRow({ c, companyId, ultimoEnvio, equipeVend, onEnviado, onTrocado }: { c: ConvitePendente; companyId: string; ultimoEnvio?: UltimoEnvio; equipeVend: MembroVend[]; onEnviado: (e: UltimoEnvio) => void; onTrocado: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [trocando, setTrocando] = useState(false);
   const expira = c.expires_at ? new Date(c.expires_at) : null;
   const [agora] = useState(() => Date.now());
   const vencido = !!expira && expira.getTime() < agora;
+  const link = typeof window !== "undefined" && c.invite_code ? `${window.location.origin}/convite?code=${c.invite_code}` : "";
   async function reenviar() {
     if (!confirm(`Reenviar o convite para ${c.email}?${vencido ? "\n\nO convite está vencido — a validade é renovada por 14 dias." : ""}`)) return;
     setBusy(true); setMsg(null);
     const r = await chamarEnviarLink(companyId, { invite_id: c.id });
     setBusy(false); setMsg({ ok: r.ok, t: r.t });
     if (r.ok) onEnviado(r.envio);
+  }
+  async function copiarLink() {
+    if (!link) { setMsg({ ok: false, t: "Sem link para copiar." }); return; }
+    try { await navigator.clipboard.writeText(link); setMsg({ ok: true, t: "Link copiado." }); } catch { setMsg({ ok: true, t: link }); }
+  }
+  async function trocarCodigo(cod: string) {
+    setTrocando(true); setMsg(null);
+    const { data, error } = await supabase.rpc("fn_acessos_convite_trocar_codigo", { p_invite_id: c.id, p_codigo: cod || null });
+    const r = data as { ok?: boolean; erro?: string } | null;
+    setTrocando(false);
+    if (error || !r?.ok) { setMsg({ ok: false, t: r?.erro === "codigo_inexistente" ? "Código não existe nesta empresa." : (error?.message || "Não foi possível trocar o código.") }); return; }
+    setMsg({ ok: true, t: cod ? `Código ${cod} ligado ao convite.` : "Código removido do convite." }); onTrocado();
   }
   const ultimo = textoUltimoEnvio(ultimoEnvio);
   return (
@@ -615,12 +714,24 @@ function ConviteRow({ c, companyId, ultimoEnvio, onEnviado }: { c: ConvitePenden
         <div style={{ fontSize: 11, color: vencido ? R : TXD }}>
           Convidado em {new Date(c.created_at).toLocaleDateString("pt-BR")}{expira ? ` · ${vencido ? "venceu" : "vale até"} ${expira.toLocaleDateString("pt-BR")}` : ""}
         </div>
+        {c.vendedor_codigo && <div style={{ fontSize: 11.5, color: TX, fontWeight: 600 }}>Vendedor {c.vendedor_codigo} · e-mail enviado · aguardando aceite</div>}
         {ultimo && <div data-testid="ultimo-envio" style={{ fontSize: 11, color: TXM }}>{ultimo}</div>}
       </div>
-      <button data-testid="enviar-link" disabled={busy} onClick={() => void reenviar()}
-        style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "8px 12px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
-        <Send size={14} color={GO} /> {busy ? "Enviando…" : "Enviar link de acesso"}
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <button data-testid="enviar-link" disabled={busy} onClick={() => void reenviar()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${GO}`, borderRadius: 8, padding: "8px 12px", fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
+          <Send size={14} color={GO} /> {busy ? "Enviando…" : "Reenviar e-mail"}
+        </button>
+        {link && <button type="button" data-testid="convite-copiar" onClick={() => void copiarLink()}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 12px", fontWeight: 600, cursor: "pointer" }}>Copiar link</button>}
+        <label data-ajuda="acessos.vendedor_codigo" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: TXM }}>Trocar código
+          <select data-testid="convite-trocar-codigo" value={c.vendedor_codigo ?? ""} disabled={trocando} onChange={(e) => void trocarCodigo(e.target.value)}
+            style={{ padding: "6px 8px", borderRadius: 8, border: `1px solid ${BD}`, background: BG, color: TX, maxWidth: 180 }}>
+            <option value="">— sem código —</option>
+            {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}</option>)}
+          </select>
+        </label>
+      </div>
       {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.ok ? G : R, width: "100%" }}>{msg.t}</span>}
     </div>
   );
@@ -636,14 +747,16 @@ const PAPEIS_GESTAO: { v: string; l: string }[] = [
 
 // GAP 1 · incluir pessoa nova (genérico p/ qualquer empresa/áreas). Vincula direto se o e-mail já
 // existe; senão gera convite por link. Backend: fn_acessos_convidar_pessoa (guards no servidor).
-function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onClose, onSaved }: {
-  areasContratadas: Area[]; plantas: Planta[]; companyId: string; papeisRbac: PapelRbac[]; onClose: () => void; onSaved: () => void;
+function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, equipeVend, onClose, onSaved }: {
+  areasContratadas: Area[]; plantas: Planta[]; companyId: string; papeisRbac: PapelRbac[]; equipeVend: MembroVend[]; onClose: () => void; onSaved: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [nome, setNome] = useState("");
   const [role, setRole] = useState("viewer");
   const [papel, setPapel] = useState("CLIENT_VIEWER");
   const [papelSlug, setPapelSlug] = useState("");
+  const [codigoVend, setCodigoVend] = useState("");
+  const ehVendedor = papelSlug === PAPEL_VENDEDOR;
   const [nivelTocado, setNivelTocado] = useState(false);
   // Ao escolher a função real, o nível acompanha a camada (coerência), enquanto a pessoa não mexer no nível à mão.
   function escolherFuncao(slug: string) {
@@ -652,7 +765,10 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
     const sug = nivelSugerido(papeisRbac.find((r) => r.slug === slug), papeisDaEmpresa(areasContratadas).map((r) => r.role));
     setRole(sug ?? "viewer");
   }
-  const [areas, setAreas] = useState<Set<string>>(new Set(areasContratadas.map((a) => a.slug)));
+  // LGPD (CEO 01/12): o cadastro NASCE FECHADO — áreas começam desmarcadas (antes vinham todas marcadas).
+  const [areas, setAreas] = useState<Set<string>>(new Set());
+  // Se a vertical tem funções no catálogo (papeisRbac), a Função é obrigatória; senão, mostra o aviso de nível.
+  const funcaoObrigatoria = papeisRbac.length > 0;
   const [plantasSel, setPlantasSel] = useState<Set<string>>(new Set());
   const [dias, setDias] = useState<Set<number>>(new Set());
   const [ini, setIni] = useState("");
@@ -664,6 +780,11 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
     set((prev) => { const n = new Set(prev); n.has(v) ? n.delete(v) : n.add(v); return n; });
 
   async function enviar() {
+    // LGPD (CEO 01/12): cadastro nasce fechado — exige ao menos 1 área e, se a vertical tem funções, a Função.
+    if (areas.size === 0) { setMsg({ ok: false, t: "Escolha ao menos uma área: o cadastro não nasce com tudo liberado." }); return; }
+    if (funcaoObrigatoria && !papelSlug) { setMsg({ ok: false, t: "Escolha a Função (obrigatória nesta vertical) — é ela que define o que a pessoa vê." }); return; }
+    // Um passo: Vendedor Comercial exige o código já aqui (nada de "escolha depois").
+    if (ehVendedor && !codigoVend) { setMsg({ ok: false, t: "Escolha o código do vendedor: sem ele o painel não sabe qual carteira mostrar." }); return; }
     setSalvando(true); setMsg(null); setLink(null);
     const horario = (dias.size || ini || fim)
       ? { dias_semana: Array.from(dias).sort(), hora_inicio: ini || null, hora_fim: fim || null, timezone: "America/Sao_Paulo", ativo: true }
@@ -673,28 +794,35 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
       p_company_id: companyId, p_email: email, p_nome: nome || null,
       p_areas: Array.from(areas), p_role: role, p_plantas: Array.from(plantasSel),
       p_horario: horario, p_papel_gestao: papel, p_base_url: origin,
+      p_papel_slug: papelSlug || null, p_vendedor_codigo: ehVendedor ? codigoVend : null,
     });
     setSalvando(false);
     const res = data as { ok?: boolean; erro?: string; acao?: string; link?: string; email_enviado?: boolean } | null;
     if (error || !res?.ok) { setMsg({ ok: false, t: error?.message || res?.erro || "Falha ao adicionar." }); return; }
     if (res.acao === "vinculado") {
-      // Pessoa já tem login: aplica a função real agora (user_scope.papel_slug, RPC com guarda).
+      // Pessoa já tem login: aplica a função real E o código agora (uma ação). RPCs com guarda.
       const uid = (res as { user_id?: string }).user_id;
       if (papelSlug && uid) {
         const { data: pd, error: pe } = await supabase.rpc("fn_acessos_definir_papel_rbac", { p_company_id: companyId, p_user_id: uid, p_papel_slug: papelSlug });
         const pr = pd as { ok?: boolean; erro?: string } | null;
         if (pe || !pr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada, mas a função não foi aplicada: ${pe?.message || pr?.erro || "falha"}. Abra a pessoa na lista e salve a função.` }); onSaved(); return; }
       }
-      setMsg({ ok: true, t: "Pessoa vinculada — já tem login e agora acessa esta empresa." + (papelSlug ? " Função aplicada." : "") });
+      let tCod = "";
+      if (ehVendedor && codigoVend && uid) {
+        const { data: cd, error: ce } = await supabase.rpc("fn_com_vendedor_acesso_salvar", { p_company_id: companyId, p_codigo: codigoVend, p_user_id: uid });
+        const cr = cd as { ok?: boolean; erro?: string } | null;
+        if (ce || !cr?.ok) { setMsg({ ok: false, t: `Pessoa vinculada e função aplicada, mas o código ${codigoVend} não ligou: ${ce?.message || cr?.erro || "falha"}. Ligue em Administração › Vendedores.` }); onSaved(); return; }
+        tCod = ` Código ${codigoVend} ligado.`;
+      }
+      setMsg({ ok: true, t: `Pronto: ${nome || email} já acessa como ${ehVendedor ? `vendedor ${codigoVend}` : "usuário"}.${papelSlug ? " Função aplicada." : ""}${tCod}` });
       onSaved();
     } else {
-      // 🅲 · email + link (os dois). Se o provedor de email ainda não está no Vault, o email
-      // não sai — mas o link fica visível pra enviar manualmente (nunca deixa a pessoa na mão).
+      // Convite: papel e código ficam guardados no convite e são aplicados SOZINHOS ao aceitar (um passo).
       const full = origin + (res.link || "");
-      const avisoFuncao = papelSlug ? " A função escolhida é aplicada quando a pessoa aceitar: abra-a na lista e salve." : "";
+      const aplica = ehVendedor ? ` A função e o código ${codigoVend} são aplicados sozinhos quando a pessoa aceitar.` : (papelSlug ? " A função é aplicada sozinha quando a pessoa aceitar." : "");
       setMsg({ ok: true, t: (res.email_enviado
-        ? `Convite criado e email enviado para ${email}. O link também está aqui pra copiar.`
-        : "Convite criado. O email ainda não sai (provedor não configurado no Vault) — copie o link e envie.") + avisoFuncao });
+        ? `Convite enviado para ${email}. O link também está aqui — pode copiar ou mandar no WhatsApp.`
+        : "Convite criado. O e-mail não saiu (provedor não configurado) — copie o link ou mande no WhatsApp.") + aplica });
       setLink(full);
     }
   }
@@ -712,10 +840,39 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome da pessoa" style={{ ...inp, minWidth: 200 }} />
         </Field>
       </div>
-      <Field icon={<Shield size={14} color={GO} />} label="Papel na empresa (função real — o que a pessoa VÊ e faz)">
-        <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real"
+      <Field icon={<Shield size={14} color={GO} />} label={ehAgencia(areasContratadas) ? "Função na agência — o que a pessoa vê e faz *" : (funcaoObrigatoria ? "Papel na empresa (função real — o que a pessoa VÊ e faz) *" : "Papel na empresa (função real — o que a pessoa VÊ e faz)")}>
+        <SeletorPapelReal papeis={papeisRbac} value={papelSlug} onChange={escolherFuncao} testId="novo-papel-real" agencia={ehAgencia(areasContratadas)}
           selectStyle={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380 }} />
+        {!funcaoObrigatoria && (
+          <div style={{ fontSize: 11.5, color: TXM, marginTop: 4 }}>
+            Sem função: telas de Financeiro, Pessoas e Custos só aparecem para Sócio, Diretor, Financeiro, Contador e RH.
+          </div>
+        )}
+        {ehAgencia(areasContratadas) && (
+          <div style={{ fontSize: 11.5, color: TXM, marginTop: 4 }}>
+            A função decide sozinha o menu e o que a pessoa pode fazer. Quem administra a conta vira Master no bloco acima.
+          </div>
+        )}
       </Field>
+      {ehVendedor && (
+        <Field icon={<Users size={14} color={GO} />} label="Código do vendedor *">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <select data-testid="novo-vendedor-codigo" aria-label="Código do vendedor" value={codigoVend} onChange={(e) => setCodigoVend(e.target.value)}
+              style={{ ...inp, fontWeight: 600, minWidth: 260, maxWidth: 380, border: `1px solid ${codigoVend ? BD : R}` }}>
+              <option value="">Escolha o código…</option>
+              {equipeVend.filter((m, i, arr) => arr.findIndex((x) => x.codigo === m.codigo) === i).map((m) => {
+                const dono = equipeVend.find((x) => x.codigo === m.codigo && x.ativo && x.user_id);
+                return <option key={m.codigo} value={m.codigo}>{m.codigo}{m.nome && !m.nome.endsWith(m.codigo) ? ` · ${m.nome}` : ""}{m.cargo ? ` · ${m.cargo}` : ""}{dono ? ` · hoje: ${dono.usuario ?? "outro"}` : ""}</option>;
+              })}
+            </select>
+            <AjudaCampo chave="acessos.vendedor_codigo" rota="/dashboard/admin/acessos" />
+          </div>
+          {equipeVend.length === 0 && <span style={{ display: "block", marginTop: 4, color: TXM, fontSize: 12 }}>Nenhum código chegou do ERP de origem para esta empresa.</span>}
+        </Field>
+      )}
+      {/* Na agência (CEO 02/12) a gestão é derivada da função: o Nível e a Permissão de gestão somem da tela.
+          O Nível segue o sugerido pela função (escolherFuncao); o Master é definido no bloco "Master da empresa". */}
+      {!ehAgencia(areasContratadas) && (
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Field icon={<Users size={14} color={GO} />} label="Nível de acesso (teto)">
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -734,6 +891,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           </div>
         </Field>
       </div>
+      )}
       <Field icon={<Shield size={14} color={GO} />} label="Áreas liberadas (dentro do que a empresa contratou)">
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {areasContratadas.length === 0 && <span style={{ color: TXD, fontSize: 13 }}>Nenhuma área contratada.</span>}
@@ -761,7 +919,7 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button disabled={salvando} onClick={() => void enviar()}
           style={{ display: "inline-flex", alignItems: "center", gap: 6, background: GO, color: "#fff", border: "none", borderRadius: 8, padding: "9px 18px", fontWeight: 700, cursor: salvando ? "default" : "pointer", opacity: salvando ? 0.6 : 1 }}>
-          <UserPlus size={15} /> {salvando ? "Enviando…" : "Adicionar"}
+          <UserPlus size={15} /> {salvando ? "Enviando…" : "Adicionar e enviar acesso"}
         </button>
         <button onClick={onClose} style={{ background: "none", border: `1px solid ${BD}`, borderRadius: 8, padding: "9px 16px", color: TXM, cursor: "pointer", fontWeight: 600 }}>Cancelar</button>
         {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.ok ? G : R }}>{msg.t}</span>}
@@ -772,6 +930,8 @@ function AdicionarPessoa({ areasContratadas, plantas, companyId, papeisRbac, onC
           <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} style={{ ...inp, flex: 1, minWidth: 220, fontSize: 12 }} />
           <button onClick={() => { if (typeof navigator !== "undefined" && navigator.clipboard) void navigator.clipboard.writeText(link); }}
             style={{ background: GO, color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>Copiar</button>
+          <a href={`https://wa.me/?text=${encodeURIComponent(`Seu acesso ao PS Gestão: ${link}`)}`} target="_blank" rel="noreferrer"
+            style={{ background: BG2, color: TX, border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 14px", fontWeight: 700, cursor: "pointer", fontSize: 12, textDecoration: "none" }}>WhatsApp</a>
         </div>
       )}
     </div>

@@ -14,6 +14,8 @@ import { parse } from 'pgsql-parser'
 export const RELACOES_CONSULTOR = new Set<string>([
   'titulos', 'baixas', 'boletos', 'extrato', 'conciliacao_vinculos', 'contas_bancarias',
   'parceiros', 'categorias', 'centros_custo', 'contratos', 'historico_titulo', 'dicionario_view',
+  // notas fiscais (FC Pisos 01/12): emitidas (NF-e/NFC-e/NFS-e) e recebidas (de fornecedores)
+  'notas_emitidas', 'notas_recebidas',
 ])
 
 // funções permitidas (minúsculas). Só leitura/agregação/formatação — nada que mude estado, durma ou leia ambiente.
@@ -27,7 +29,7 @@ export const FUNCOES_PERMITIDAS = new Set<string>([
   'substr', 'substring', 'concat', 'concat_ws', 'replace', 'split_part', 'position', 'strpos',
   'initcap', 'to_char', 'format', 'regexp_replace',
   // data
-  'now', 'current_date', 'current_timestamp', 'date_trunc', 'date_part', 'extract', 'age',
+  'now', 'current_date', 'current_timestamp', 'date', 'date_trunc', 'date_part', 'extract', 'age',
   'to_date', 'to_timestamp', 'make_date', 'make_interval', 'justify_interval',
   // conversão / util
   'cast', 'abs', 'bool_and', 'bool_or', 'string_agg', 'array_agg', 'jsonb_agg', 'json_agg',

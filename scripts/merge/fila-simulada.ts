@@ -32,6 +32,8 @@ export type PrSimulada = {
   autorCode?: string           // Code autor em erp_dev_entrega (para o acionamento automático do @pos, Parte 2)
   mergeavel?: boolean          // pulls/<n>.mergeable (CEO 22/10, vazão): atrás-mas-limpa (true) mergeia sem update; false/null = update-first
   okSocio?: 'atual' | 'antigo' // OK de sócio no banco (fn_pr_aprovacao_valida): 'atual' casa com o patch-id atual; 'antigo' é de versão vencida (CEO 30/11)
+  titulo?: string              // título da PR (RD-107/RADAR na frente da fila, CEO 05/12/07/12); padrão: `PR N`
+  corpo?: string               // corpo/body da PR (a detecção RD-107/RADAR olha título + corpo); padrão: ''
 }
 // Estado do @pos-migration da main (janela da linha-de-base, CEO 15/10). Com conclusion='failure', a fila lê o log do
 // job falho e compara os specs com a linha-de-base (FILA_POS_BASELINE).
@@ -97,7 +99,7 @@ esac
       // sleep 2+4 s em cada leitura e os gates da fila com FILA_ACEITACAO_BLOQUEIA=1 estouravam os 180 s (23/10).
       put(`${R}/actions/workflows/aceitacao-main.yml/runs?branch=main&status=completed&per_page=10`, { workflow_runs: [] })
       put(`${R}/pulls?state=open&base=main&per_page=100`, prs.map((p, i) => ({
-        number: p.n, title: `PR ${p.n}`, draft: !!p.draft, created_at: `2026-10-07T09:0${i}:00Z`, base: { ref: 'main' },
+        number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:0${i}:00Z`, base: { ref: 'main' },
         head: { ref: `pr${p.n}`, sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: (p.labels ?? ['fila-merge']).map((name) => ({ name })) })))
       prs.forEach((p, i) => {
         const labels = p.labels ?? ['fila-merge']
@@ -106,7 +108,7 @@ esac
         const coments = [...(p.comentarios ?? [])]
         if (p.autorizada) coments.push(`MERGE AUTORIZADO #${p.n} — gilberto-revisor · patch-id ${pid[p.n]}`)
         put(`${R}/issues/${p.n}/comments`, coments.map((body) => ({ body })))
-        put(`${R}/pulls/${p.n}`, { number: p.n, title: `PR ${p.n}`, draft: !!p.draft, mergeable: p.mergeavel ?? true, base: { ref: 'main' },
+        put(`${R}/pulls/${p.n}`, { number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, mergeable: p.mergeavel ?? true, base: { ref: 'main' },
           head: { sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: labels.map((name) => ({ name })) })
         const arq = p.migration ? `${(p.migrationBaixa ? 20261001000000 : 20261009000000) + p.n}_m.sql` : ''
         const files: unknown[] = [{ status: p.migrationCorrige ? 'modified' : 'added', filename: p.migration ? `supabase/migrations/${arq}` : `src/${p.n}.ts` }]
@@ -154,8 +156,11 @@ esac
       })
       put('rate_limit', { resources: { core: { remaining: cota } } })
       const vermelho = prs.some((p) => p.migrationCorrige)   // deploy da main vermelho: o commit dele trouxe a migration do conserto
-      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`,
-        { workflow_runs: [{ id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }] })
+      const deployRun = { id: 1, head_sha: 'dead0001', status: mainOcupada ? 'in_progress' : 'completed', conclusion: mainOcupada ? null : vermelho ? 'failure' : 'success' }
+      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=1`, { workflow_runs: [deployRun] })
+      // corrige_deploy_vermelho (streak fix 29/11, #6508/#6545) varre os runs do deploy desde o último SUCCESS por
+      // per_page=15 — sem este stub o streak vinha vazio e o conserto do deadlock (#2542) nunca era detectado.
+      put(`${R}/actions/workflows/deploy-migrations.yml/runs?branch=main&per_page=15`, { workflow_runs: [deployRun] })
       put(`${R}/commits/dead0001`, { files: prs.filter((p) => p.migrationCorrige).map((p) => ({ filename: `supabase/migrations/${20261009000000 + p.n}_m.sql` })) })
       const posConc = posMain.conclusion ?? 'success'
       put(`${R}/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1`, { workflow_runs: [{ id: 2, head_sha: 'deadpos1', status: 'completed', conclusion: posConc }] })

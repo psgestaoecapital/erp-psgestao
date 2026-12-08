@@ -11,10 +11,10 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 
 // ── leitura do script ──
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
-ok(/_prioridade=''; for pn in \$fila; do grep -qw "\$pn" <<< "\$_hub" && continue;[\s\S]*?index\("prioridade"\)/.test(sh),
-  'calcula _prioridade pela label prioridade (e não reconta uma PR que já é hub)')
-ok(/fila=\$\(echo \$_hub \$_prioridade \$_prio \$_resto\)/.test(sh),
-  'ordem da fila: hub → prioridade → FILA_PRIORIDADE → resto')
+ok(/_prioridade=''; for pn in \$fila; do grep -qw "\$pn" <<< "\$_frente" && continue; grep -qw "\$pn" <<< "\$_hub" && continue;[\s\S]*?index\("prioridade"\)/.test(sh),
+  'calcula _prioridade pela label prioridade (e não reconta uma PR que já é frente ou hub)')
+ok(/fila=\$\(echo \$_rd107 \$_frente \$_hub \$_prioridade \$_prio \$_resto\)/.test(sh),
+  'ordem da fila: RD-107 → frente → hub → prioridade → FILA_PRIORIDADE → resto')
 // SEM bypass: as travas de via/criticidade continuam presas a n_hub, nunca à label prioridade.
 ok(!/index\("prioridade"\)[\s\S]{0,400}?(via=revisada|via=rapida|n_critica=1|n_hub=1)/.test(sh),
   'prioridade NÃO mexe em via/criticidade (só reordena)')

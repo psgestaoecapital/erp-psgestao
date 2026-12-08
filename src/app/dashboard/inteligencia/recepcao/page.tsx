@@ -10,7 +10,22 @@ import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { Lock } from 'lucide-react'
 
-const C = { esp: '#3D2314', off: '#FAF7F2', gold: '#C8941A', gold2: '#E0B048', bd: '#E7DED3', m: '#6B5D4F', ok: '#1a8f63', warn: '#b07a12', bad: '#C0392B', bg2: '#F0ECE3', azul: '#2f6f8f', verde: '#3f7d4e' }
+// RD-106: cores do design system (tokens --ps-*). Séries de gráfico (azul/verde/gold2) usam a paleta --ps-grafico-*
+// (marca sem azul); semáforo e tons via color-mix sobre os tokens da marca. Sem hex cravado.
+const C = {
+  esp: 'var(--ps-estrutura)',
+  off: 'var(--ps-fundo)',
+  gold: 'var(--ps-destaque)',
+  gold2: 'var(--ps-grafico-4)',
+  bd: 'var(--ps-borda)',
+  m: 'var(--ps-texto-suave)',
+  ok: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))',
+  warn: 'color-mix(in srgb, var(--ps-amarelo) 70%, var(--ps-estrutura))',
+  bad: 'color-mix(in srgb, var(--ps-vermelho) 72%, var(--ps-estrutura))',
+  bg2: 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))',
+  azul: 'var(--ps-grafico-1)',
+  verde: 'var(--ps-grafico-5)',
+}
 const ROTA = '/dashboard/inteligencia/recepcao'
 
 type Painel = {
@@ -55,8 +70,8 @@ const sexoRot = (s: string) => s === 'F' ? 'Fêmeas' : s === 'M' ? 'Machos' : 'S
 
 const PERIODOS = [{ k: '7', rot: '7 dias' }, { k: '30', rot: '30 dias' }, { k: 'mes', rot: 'Este mês' }, { k: 'mesant', rot: 'Mês passado' }, { k: '90', rot: '90 dias' }, { k: '365', rot: '12 meses' }] as const
 
-const card: CSSProperties = { background: '#fff', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 8, alignContent: 'start' }
-const th: CSSProperties = { position: 'sticky', top: 0, background: '#fff', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
+const card: CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${C.bd}`, borderRadius: 14, padding: 16, minWidth: 0, display: 'grid', gap: 8, alignContent: 'start' }
+const th: CSSProperties = { position: 'sticky', top: 0, background: 'var(--ps-superficie)', textAlign: 'right', fontWeight: 600, color: C.m, padding: '8px 10px', borderBottom: `1px solid ${C.bd}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-xs, 12px)' }
 const td: CSSProperties = { textAlign: 'right', padding: '8px 10px', borderBottom: `1px solid ${C.bg2}`, whiteSpace: 'nowrap', fontSize: 'var(--ps-fs-sm, 14px)', fontVariantNumeric: 'tabular-nums' }
 const grade = (min: number): CSSProperties => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
 
@@ -72,7 +87,7 @@ function Vazio({ onAmpliar, texto = 'Sem compra no período.' }: { onAmpliar?: (
   return (
     <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }} data-testid="bi-compra-painel-vazio">
       <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m }}>{texto}</span>
-      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: '#fff', color: C.esp }}>Ampliar para 12 meses</button>}
+      {onAmpliar && <button type="button" onClick={onAmpliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-xs, 12px)', padding: '6px 12px', borderRadius: 8, cursor: 'pointer', border: `1px solid ${C.esp}`, background: 'var(--ps-superficie)', color: C.esp }}>Ampliar para 12 meses</button>}
     </div>
   )
 }
@@ -203,8 +218,8 @@ export default function BiCompraAnimais() {
   )
 
   return (
-    <div style={{ background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
-      <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
+    <div style={{ fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif', background: C.off, minHeight: '100%', color: C.esp, padding: 'clamp(12px, 2.5vw, 28px)' }}>
+      <div style={{ maxWidth: 'var(--ps-pagina-max, 1440px)', margin: '0 auto', display: 'grid', gap: 18 }}>
         <header style={{ display: 'grid', gap: 6 }}>
           <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: C.m }}>Indústria · Análise de dados · Recepção</div>
           <h1 style={{ margin: 0, fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 600 }}>Compra de animais</h1>
@@ -223,7 +238,7 @@ export default function BiCompraAnimais() {
             <div role="group" aria-label="Período" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {PERIODOS.map((x) => (
                 <button key={x.k} type="button" onClick={() => setPer(x.k)} aria-pressed={per === x.k}
-                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${per === x.k ? C.esp : C.bd}`, background: per === x.k ? C.esp : '#fff', color: per === x.k ? '#fff' : C.esp }}>{x.rot}</button>
+                  style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '7px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${per === x.k ? C.esp : C.bd}`, background: per === x.k ? C.esp : 'var(--ps-superficie)', color: per === x.k ? 'var(--ps-superficie)' : C.esp }}>{x.rot}</button>
               ))}
             </div>
           </div>
@@ -240,8 +255,8 @@ export default function BiCompraAnimais() {
             <div style={{ fontSize: 'var(--ps-fs-base, 16px)', fontWeight: 600 }}>Sem compra de gado de {dataBR(p.periodo.de)} a {dataBR(p.periodo.ate)}</div>
             <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: C.m, maxWidth: '72ch' }}>Nenhuma contra-nota de compra de gado vivo chegou do ERP de origem neste período. Amplie o período para ver o histórico.</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {per !== 'mesant' && <button type="button" onClick={() => setPer('mesant')} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.esp}`, background: C.esp, color: '#fff' }}>Ver mês passado</button>}
-              {per !== '365' && <button type="button" onClick={ampliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.bd}`, background: '#fff', color: C.esp }}>Ver 12 meses</button>}
+              {per !== 'mesant' && <button type="button" onClick={() => setPer('mesant')} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.esp}`, background: C.esp, color: 'var(--ps-superficie)' }}>Ver mês passado</button>}
+              {per !== '365' && <button type="button" onClick={ampliar} style={{ font: 'inherit', fontSize: 'var(--ps-fs-sm, 14px)', padding: '8px 14px', borderRadius: 10, cursor: 'pointer', border: `1px solid ${C.bd}`, background: 'var(--ps-superficie)', color: C.esp }}>Ver 12 meses</button>}
             </div>
           </div>
         )}
@@ -406,7 +421,7 @@ export default function BiCompraAnimais() {
                       const d = varp(x.rs_arroba, r.rs_arroba)
                       return (
                         <tr key={x.cod}>
-                          <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', minWidth: 170 }}>{x.produtor}{x.nota10 && <span title="Vendeu gado Nota 10 no período" style={{ marginLeft: 6, fontSize: 'var(--ps-fs-xs, 12px)', padding: '1px 6px', borderRadius: 999, background: C.bg2, color: C.verde }}>Nota 10</span>}</td>
+                          <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', minWidth: 170 }}>{x.produtor}{x.nota10 && <span title="Vendeu gado Nota 10 no período" style={{ marginLeft: 6, fontSize: 'var(--ps-fs-xs, 12px)', padding: '1px 6px', borderRadius: 999, background: C.bg2, color: C.ok }}>Nota 10</span>}</td>
                           <td style={{ ...td, textAlign: 'left' }}>{x.cidade}/{x.uf}</td>
                           <td style={td}>{int(x.cab)}</td><td style={td}>{int(x.arrobas)}</td><td style={td}>{brl(x.valor)}</td>
                           <td style={{ ...td, color: d != null && d > 3 ? C.bad : d != null && d < -3 ? C.ok : C.esp }}>{brl2(x.rs_arroba)}</td>

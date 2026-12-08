@@ -13,6 +13,22 @@ import type { ContaPlano } from './PlanoContasForm'
 
 const ROTA_AJUDA = '/dashboard/cadastros/plano-contas'
 
+// RD-106: cor só por token PS (hex apenas como fallback dentro de var()); color-mix preserva o alfa exato.
+const ESTRUTURA = 'var(--ps-estrutura, #3D2314)'
+const DESTAQUE = 'var(--ps-destaque, #C8941A)'
+const DESTAQUE_ESCURO = 'var(--ps-destaque-escuro, #854F0B)'
+const VERDE = 'var(--ps-verde, #3B6D11)'
+const VERMELHO = 'var(--ps-vermelho, #A32D2D)'
+const VERMELHO_SUAVE = 'var(--ps-vermelho-suave, #FCEBEB)'
+const AMARELO = 'var(--ps-amarelo, #BA7517)'
+const SUPERFICIE = 'var(--ps-superficie, #FFFFFF)'
+const FUNDO = 'var(--ps-fundo, #FAF7F2)'
+const estruturaAlfa = (p: number) => `color-mix(in srgb, var(--ps-estrutura, #3D2314) ${p}%, transparent)`
+const verdeAlfa = (p: number) => `color-mix(in srgb, var(--ps-verde, #3B6D11) ${p}%, transparent)`
+const destaqueAlfa = (p: number) => `color-mix(in srgb, var(--ps-destaque, #C8941A) ${p}%, transparent)`
+const vermelhoAlfa = (p: number) => `color-mix(in srgb, var(--ps-vermelho, #A32D2D) ${p}%, transparent)`
+const amareloAlfa = (p: number) => `color-mix(in srgb, var(--ps-amarelo, #BA7517) ${p}%, transparent)`
+
 interface Props {
   open: boolean
   onClose: () => void
@@ -118,21 +134,21 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
     <div onClick={onClose} style={overlay}>
       <div onClick={(e) => e.stopPropagation()} style={modal}>
         <h2 style={h2}>Vincular ao DRE</h2>
-        <p style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', marginTop: 4, marginBottom: 14 }}>
+        <p style={{ fontSize: 12, color: estruturaAlfa(65), marginTop: 4, marginBottom: 14 }}>
           Categoria: <strong>{categoria.codigo} · {categoria.descricao}</strong>
         </p>
 
         {vinculos.length > 0 && (
-          <div style={{ background: 'rgba(200,148,26,0.08)', border: '0.5px solid rgba(200,148,26,0.3)', borderRadius: 6, padding: '10px 12px', marginBottom: 12 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#854F0B', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+          <div style={{ background: destaqueAlfa(8), border: `0.5px solid ${destaqueAlfa(30)}`, borderRadius: 6, padding: '10px 12px', marginBottom: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: DESTAQUE_ESCURO, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
               Vínculos atuais ({vinculos.length})
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {vinculos.map((v) => {
                 const ln = linhas.find((l) => l.id === v.divisao)
                 return (
-                  <span key={`${v.divisao}-${v.tipo}`} style={{ fontSize: 11, background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.15)', borderRadius: 4, padding: '3px 8px', color: '#3D2314' }}>
-                    {ln?.nome ?? v.divisao} <span style={{ color: 'rgba(61,35,20,0.5)' }}>({v.tipo})</span>
+                  <span key={`${v.divisao}-${v.tipo}`} style={{ fontSize: 11, background: SUPERFICIE, border: `0.5px solid ${estruturaAlfa(15)}`, borderRadius: 4, padding: '3px 8px', color: ESTRUTURA }}>
+                    {ln?.nome ?? v.divisao} <span style={{ color: estruturaAlfa(50) }}>({v.tipo})</span>
                   </span>
                 )
               })}
@@ -140,7 +156,7 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
           </div>
         )}
 
-        <label style={{ display: 'block', fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
+        <label style={{ display: 'block', fontSize: 11, color: estruturaAlfa(55), textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>
           Buscar linha DRE <AjudaCampo chave="plano_contas.buscar_linha_dre" rota={ROTA_AJUDA} />
         </label>
         <input
@@ -150,11 +166,11 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
           style={input}
         />
 
-        <div style={{ border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 6, maxHeight: 280, overflow: 'auto', margin: '10px 0' }}>
+        <div style={{ border: `0.5px solid ${estruturaAlfa(12)}`, borderRadius: 6, maxHeight: 280, overflow: 'auto', margin: '10px 0' }}>
           {loading ? (
-            <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>Carregando…</div>
+            <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: estruturaAlfa(55) }}>Carregando…</div>
           ) : filtradas.length === 0 ? (
-            <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'rgba(61,35,20,0.55)' }}>
+            <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: estruturaAlfa(55) }}>
               Nenhuma linha DRE encontrada. Cadastre divisões / LDNs primeiro.
             </div>
           ) : (
@@ -163,7 +179,7 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
               return (
                 <label
                   key={l.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', cursor: ja ? 'default' : 'pointer', borderBottom: '0.5px solid rgba(61,35,20,0.05)', background: selecionadas.has(l.id) ? 'rgba(200,148,26,0.08)' : ja ? 'rgba(61,35,20,0.04)' : 'transparent', opacity: ja ? 0.6 : 1 }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', cursor: ja ? 'default' : 'pointer', borderBottom: `0.5px solid ${estruturaAlfa(5)}`, background: selecionadas.has(l.id) ? destaqueAlfa(8) : ja ? estruturaAlfa(4) : 'transparent', opacity: ja ? 0.6 : 1 }}
                 >
                   <input
                     type="checkbox"
@@ -171,9 +187,9 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
                     onChange={() => toggle(l.id)}
                     disabled={ja}
                   />
-                  <span style={{ fontSize: 12, color: '#3D2314' }}>
+                  <span style={{ fontSize: 12, color: ESTRUTURA }}>
                     {l.nome}
-                    {ja && <span style={{ fontSize: 10, color: '#854F0B', marginLeft: 6 }}>(já vinculada)</span>}
+                    {ja && <span style={{ fontSize: 10, color: DESTAQUE_ESCURO, marginLeft: 6 }}>(já vinculada)</span>}
                   </span>
                 </label>
               )
@@ -182,7 +198,7 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
         </div>
 
         {erro && (
-          <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, fontSize: 12, marginBottom: 10 }}>{erro}</div>
+          <div style={{ background: VERMELHO_SUAVE, color: VERMELHO, padding: '8px 12px', borderRadius: 6, fontSize: 12, marginBottom: 10 }}>{erro}</div>
         )}
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -196,11 +212,11 @@ export default function VincularLinhasDREModal({ open, onClose, onSucesso, compa
   )
 }
 
-const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }
-const modal: React.CSSProperties = { background: '#FAF7F2', borderRadius: 12, maxWidth: 520, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 20 }
-const h2: React.CSSProperties = { margin: 0, fontSize: 16, fontWeight: 600, color: '#3D2314' }
-const input: React.CSSProperties = { width: '100%', padding: '8px 12px', border: '0.5px solid rgba(61,35,20,0.25)', borderRadius: 6, fontSize: 13, color: '#3D2314', background: '#FFFFFF', boxSizing: 'border-box' }
-const btnSec: React.CSSProperties = { background: 'transparent', color: '#3D2314', border: '0.5px solid rgba(61,35,20,0.25)', padding: '8px 18px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600 }
+const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: estruturaAlfa(50), display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }
+const modal: React.CSSProperties = { background: FUNDO, borderRadius: 12, maxWidth: 520, width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 20 }
+const h2: React.CSSProperties = { margin: 0, fontSize: 16, fontWeight: 600, color: ESTRUTURA }
+const input: React.CSSProperties = { width: '100%', padding: '8px 12px', border: `0.5px solid ${estruturaAlfa(25)}`, borderRadius: 6, fontSize: 13, color: ESTRUTURA, background: SUPERFICIE, boxSizing: 'border-box' }
+const btnSec: React.CSSProperties = { background: 'transparent', color: ESTRUTURA, border: `0.5px solid ${estruturaAlfa(25)}`, padding: '8px 18px', borderRadius: 6, fontSize: 12, cursor: 'pointer', fontWeight: 600 }
 function btnPri(disabled: boolean): React.CSSProperties {
-  return { background: disabled ? 'rgba(200,148,26,0.5)' : '#C8941A', color: '#3D2314', border: 'none', padding: '8px 18px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer' }
+  return { background: disabled ? destaqueAlfa(50) : DESTAQUE, color: ESTRUTURA, border: 'none', padding: '8px 18px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer' }
 }

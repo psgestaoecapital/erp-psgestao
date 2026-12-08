@@ -11,26 +11,29 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight, Briefcase } from "lucide-react";
+import { ChevronLeft, ChevronRight, Briefcase, ExternalLink } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { SocialNav } from "@/components/pm/social/SocialNav";
+import { PaginaPremium } from "@/components/comum/PaginaPremium";
 import {
   DIAS_SEMANA, STATUS_POST, dataBR, diaSP, diasDaSemana, gradeDoMes, hojeSP, inicioDoMes, intervaloISO, partesSP, rotuloMes,
   siglaRede, somarDias, somarMeses, statusPost, type StatusPost,
 } from "@/lib/pm/social";
 
-type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null };
+type PostCal = { id: string; planejamento_id: string; cliente_id: string; assunto: string; publicar_em: string; redes: string[]; servico_id: string | null; status: StatusPost; job_id: string | null; link_publicado?: string | null };
 type Visao = "semana" | "mes";
 
 const inp = "w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)] focus:border-[color:var(--ps-destaque)] focus:outline-none";
 const rot = "mb-1 flex items-center text-[length:var(--ps-fs-xs)] font-semibold text-[color:var(--ps-texto-suave)]";
+// nomes curtos do dia da semana (0=domingo), para a sugestão de melhor horário (req b287bdb1)
+const DOW_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+type JanelaHorario = { dia_semana: number; hora: number; posts: number };
 // RD-106: cores de status do post pelos tokens do padrão de tela (--ps-*), sem hex solto.
-// em_producao usa #1F4E8C (azul): a marca PS ainda não tem token azul (--ps-azul); fica para a
-// fatia de design de status que define o token no ui_padrao_tela. Os demais já migram aqui.
-const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[#1F4E8C]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
-const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[#1F4E8C]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
+// em_producao = em andamento → âmbar do semáforo (--ps-amarelo), token vigente (a marca PS não tem azul).
+const BORDA: Record<StatusPost, string> = { nao_iniciada: "border-l-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "border-l-[color:var(--ps-amarelo)]", em_aprovacao: "border-l-[color:var(--ps-destaque)]", concluida: "border-l-[color:var(--ps-verde)]", publicado: "border-l-[color:var(--ps-texto)]" };
+const PONTO: Record<StatusPost, string> = { nao_iniciada: "bg-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]", em_producao: "bg-[color:var(--ps-amarelo)]", em_aprovacao: "bg-[color:var(--ps-destaque)]", concluida: "bg-[color:var(--ps-verde)]", publicado: "bg-[color:var(--ps-texto)]" };
 
 export default function CalendarioPage() {
   const { selInfo, companyIds } = useCompanyIds();
@@ -48,10 +51,24 @@ export default function CalendarioPage() {
   const [pecas, setPecas] = useState<Record<string, string>>({});
   const [jobs, setJobs] = useState<Record<string, { numero: string | null; data_prazo: string | null }>>({});
   const [loading, setLoading] = useState(true);
+  // sugestão de melhor horário por rede (req b287bdb1), com base no histórico da agência (fn_pm_melhor_horario)
+  const [melhorHorario, setMelhorHorario] = useState<Record<string, JanelaHorario[]>>({});
+  const [mhTotal, setMhTotal] = useState(0);
+  const [mhAberto, setMhAberto] = useState(false);
 
   // a visão escolhida (semana/mês) fica guardada neste navegador
   useEffect(() => { try { const v = window.localStorage.getItem("pm_cal_visao"); if (v === "mes" || v === "semana") setVisao(v); } catch { /* noop */ } }, []);
   useEffect(() => { try { window.localStorage.setItem("pm_cal_visao", visao); } catch { /* noop */ } }, [visao]);
+
+  // melhor horário por rede: recarrega ao trocar de empresa ou de cliente (respeita o filtro de cliente da tela)
+  useEffect(() => {
+    if (!empresa) { setMelhorHorario({}); setMhTotal(0); return; }
+    void supabase.rpc("fn_pm_melhor_horario", { p_company_id: empresa, p_rede: null, p_cliente_id: cliente || null, p_top: 3 }).then(({ data }) => {
+      const d = data as { ok?: boolean; total_posts?: number; por_rede?: Record<string, JanelaHorario[]> } | null;
+      setMelhorHorario(d?.por_rede ?? {});
+      setMhTotal(d?.total_posts ?? 0);
+    });
+  }, [empresa, cliente]);
 
   const dias = useMemo(() => (visao === "semana" ? diasDaSemana(ref) : gradeDoMes(ref).flat()), [visao, ref]);
   const semanas = useMemo(() => gradeDoMes(ref), [ref]);
@@ -75,7 +92,10 @@ export default function CalendarioPage() {
     if (!empresa || !dias.length) { setLoading(false); return; }
     setLoading(true);
     const { de, ate } = intervaloISO(dias[0], dias[dias.length - 1]);
-    let q = supabase.from("agency_posts").select("id, planejamento_id, cliente_id, assunto, publicar_em, redes, servico_id, status, job_id")
+    // select("*") (não lista link_publicado explicitamente): a coluna é aditiva da #7263 e pode ainda não
+    // existir na main quando este front publica. Com "*" o PostgREST nunca devolve 400 por coluna ausente
+    // (independe da ordem de merge, igual à #7274); link_publicado é lido de forma opcional abaixo.
+    let q = supabase.from("agency_posts").select("*")
       .eq("company_id", empresa).is("excluido_em", null).gte("publicar_em", de).lt("publicar_em", ate).order("publicar_em");
     if (cliente) q = q.eq("cliente_id", cliente);
     if (status) q = q.eq("status", status);
@@ -119,6 +139,7 @@ export default function CalendarioPage() {
             {p.redes.map((r) => <span key={r} title={redes[r] ?? r} className="rounded bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] px-1 text-[length:var(--ps-fs-xs)] font-semibold tracking-wide text-[color:color-mix(in_srgb,var(--ps-texto)_70%,transparent)]">{siglaRede(r)}</span>)}
             <span className={`rounded-full px-1.5 text-[length:var(--ps-fs-xs)] font-semibold ${st.cls}`}>{st.l}</span>
             {p.servico_id && <span className="truncate text-[length:var(--ps-fs-xs)] text-[color:color-mix(in_srgb,var(--ps-texto)_50%,transparent)]">{pecas[p.servico_id]}</span>}
+            {p.link_publicado && <span title="Publicado ao vivo" aria-label="publicado ao vivo" className="inline-flex items-center text-[color:var(--ps-destaque)]" data-testid="calendario-post-publicado"><ExternalLink size={11} /></span>}
           </div>
         )}
         {!compacto && job && <div className="mt-1 inline-flex items-center gap-1 text-[length:var(--ps-fs-xs)] font-medium text-[color:var(--ps-verde)]"><Briefcase size={10} /> job {job.numero} · prazo {dataBR(job.data_prazo).slice(0, 5)}</div>}
@@ -126,19 +147,21 @@ export default function CalendarioPage() {
     );
   };
 
-  if (!empresa) return <div className="min-h-screen bg-[var(--ps-fundo)] p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>;
+  if (!empresa) return (
+    <PaginaPremium titulo="Calendário">
+      <div className="p-8 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Selecione uma empresa no topo.</div>
+    </PaginaPremium>
+  );
 
   return (
-    <div className="min-h-screen bg-[var(--ps-fundo)] px-4 pb-20 pt-4 text-[color:var(--ps-texto)] md:px-6 md:pt-6" data-testid="calendario-page">
-      <div className="mx-auto" style={{ maxWidth: 'var(--ps-pagina-max, 1440px)' }}>
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-[0.18em] text-[color:var(--ps-destaque)]"><CalendarDays size={13} /> P&amp;M · Social</div>
-            <h1 className="text-[length:var(--ps-fs-xl)] font-medium leading-tight">Calendário</h1>
-            <p className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Tudo o que vai ao ar, de todos os clientes — e o job de cada post.</p>
-          </div>
+    <PaginaPremium
+      titulo="Calendário"
+      subtitulo="Tudo o que vai ao ar, de todos os clientes — e o job de cada post."
+    >
+      <div className="pb-4" data-testid="calendario-page">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <SocialNav ativo="calendario" />
-        </header>
+        </div>
 
         <div className="mb-3 grid grid-cols-2 gap-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-3 md:grid-cols-4">
           <div>
@@ -146,7 +169,7 @@ export default function CalendarioPage() {
             <div className="inline-flex w-full rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-borda)] p-0.5" role="radiogroup">
               {(["semana", "mes"] as Visao[]).map((v) => (
                 <button key={v} role="radio" aria-checked={visao === v} onClick={() => { setVisao(v); setDiaSel(ref); }} data-testid={`calendario-visao-${v}`}
-                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-white" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
+                  className={`flex-1 rounded-lg px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium ${visao === v ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : "text-[color:var(--ps-texto-suave)]"}`}>{v === "semana" ? "Semana" : "Mês"}</button>
               ))}
             </div>
           </div>
@@ -162,6 +185,38 @@ export default function CalendarioPage() {
               <option value="">Todas</option>
               {STATUS_POST.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
             </select></label>
+        </div>
+
+        <div className="mb-3 rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)]">
+          <button type="button" onClick={() => setMhAberto((a) => !a)} className="flex w-full items-center justify-between px-3 py-2 text-left" data-testid="calendario-melhor-horario-toggle" aria-expanded={mhAberto}>
+            <span className="inline-flex items-center text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">Melhores horários por rede<AjudaCampo chave="pm.calendario.melhor_horario" /></span>
+            <span className="text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">{mhAberto ? "ocultar" : "mostrar"}</span>
+          </button>
+          {mhAberto ? (
+            <div className="border-t border-[color:var(--ps-borda)] px-3 py-3" data-testid="calendario-melhor-horario">
+              {Object.keys(melhorHorario).length === 0 ? (
+                <div className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Ainda não há histórico de publicações suficiente para sugerir horários. A sugestão aparece conforme você publica — ou quando você conectar as métricas da rede.</div>
+              ) : (
+                <>
+                  <div className="mb-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Com base no seu histórico de {mhTotal} publicação(ões). O horário em destaque é o mais usado em cada rede.</div>
+                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+                    {Object.entries(melhorHorario).map(([rede, janelas]) => (
+                      <div key={rede} className="rounded-xl border border-[color:var(--ps-borda)] p-2">
+                        <div className="mb-1 text-[length:var(--ps-fs-sm)] font-semibold text-[color:var(--ps-texto)]">{redes[rede] ?? rede}</div>
+                        <div className="flex flex-wrap gap-1">
+                          {janelas.map((j, i) => (
+                            <span key={`${rede}-${i}`} className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[length:var(--ps-fs-xs)] ${i === 0 ? "bg-[color-mix(in_srgb,var(--ps-destaque)_14%,var(--ps-superficie))] font-semibold text-[color:var(--ps-destaque)]" : "bg-[color-mix(in_srgb,var(--ps-texto)_6%,transparent)] text-[color:var(--ps-texto-suave)]"}`}>
+                              {DOW_CURTO[j.dia_semana] ?? "?"} {String(j.hora).padStart(2, "0")}h
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -241,7 +296,7 @@ export default function CalendarioPage() {
                       const lista = porDia[d] ?? [];
                       const fora = d.slice(0, 7) !== ref.slice(0, 7);
                       return (
-                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-white" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
+                        <button key={d} onClick={() => setDiaSel(d)} className={`m-0.5 flex h-11 flex-col items-center justify-center rounded-xl text-[length:var(--ps-fs-sm)] ${diaSel === d ? "bg-[var(--ps-estrutura)] text-[color:var(--ps-contraste,var(--ps-fundo))]" : d === hoje ? "bg-[color-mix(in_srgb,var(--ps-destaque)_12%,var(--ps-superficie))] text-[color:var(--ps-destaque)]" : fora ? "text-[color:color-mix(in_srgb,var(--ps-texto)_30%,transparent)]" : ""}`} data-testid="calendario-dia">
                           {Number(d.slice(8, 10))}
                           <span className="mt-0.5 flex h-1.5 gap-0.5">{lista.slice(0, 3).map((p) => <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${PONTO[p.status]}`} />)}</span>
                         </button>
@@ -264,6 +319,6 @@ export default function CalendarioPage() {
           </div>
         )}
       </div>
-    </div>
+    </PaginaPremium>
   );
 }

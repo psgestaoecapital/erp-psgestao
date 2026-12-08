@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import { Lock, RefreshCw, CalendarDays, Download, ChevronUp, Pencil, Clock, CalendarRange, Check, AlertTriangle, BarChart3, Users, History } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { hhmmParaDecimal } from '@/lib/ponto/hhmm'
@@ -38,10 +39,10 @@ const RED_BG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))
 // Semaforo (mesma semantica de cor do componente SemaforoSaude · GE): verde/
 // amarelo/vermelho SO aqui, nunca fora do semaforo (inviolavel de cores).
 type Tom = 'verde' | 'amarelo' | 'vermelho'
-const SEMAFORO: Record<Tom, { fg: string; bg: string; dot: string }> = {
-  verde:    { fg: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', bg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', dot: '🟢' },
-  amarelo:  { fg: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-estrutura))', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))', dot: '🟡' },
-  vermelho: { fg: 'var(--ps-vermelho)', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))', dot: '🔴' },
+const SEMAFORO: Record<Tom, { fg: string; bg: string }> = {
+  verde:    { fg: 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', bg: 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))' },
+  amarelo:  { fg: 'color-mix(in srgb, var(--ps-amarelo) 55%, var(--ps-estrutura))', bg: 'color-mix(in srgb, var(--ps-amarelo) 14%, var(--ps-superficie))' },
+  vermelho: { fg: 'var(--ps-vermelho)', bg: 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))' },
 }
 const h1 = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}h`
 
@@ -209,13 +210,13 @@ export default function PontoView({ lente }: { lente: Lente }) {
       // FIX-PONTO-SYNC-TIMEOUT: horas pode falhar (endpoint lento) sem derrubar
       // os colaboradores. Mostra sucesso + aviso ambar quando so as horas faltaram.
       if (j.horas_aviso) {
-        setOk(`SINCRONIZOU · ${j.colaboradores} colaboradores (${j.provider}). ⚠️ ${j.horas_aviso}`)
+        setOk(`SINCRONIZOU · ${j.colaboradores} colaboradores (${j.provider}). Aviso: ${j.horas_aviso}`)
       } else {
         setOk(`SINCRONIZOU · ${j.colaboradores} colaboradores e ${j.horas_registros ?? 0} registros de horas (${j.provider}).`)
       }
       await carregar()
     } catch (e) {
-      setErro((e as Error).message || 'erro de rede')
+      setErro(erroAmigavel(e, 'Não foi possível sincronizar agora. Tente de novo.'))
     } finally {
       setSincronizando(false)
     }
@@ -274,14 +275,14 @@ export default function PontoView({ lente }: { lente: Lente }) {
       if (falhas.length && diasAc === 0) {
         setErro(`Não sincronizou. ${falhas[0]}`)
       } else if (falhas.length) {
-        setErro(`⚠️ Parcial (rate limit da API): ${lotes.length - falhas.length}/${lotes.length} lotes. Repita pra completar o resto.`)
-        setOk(`✓ Sincronizado: ${diasAc} dias-colaborador · ${cpfsMax} pessoas · ${batidasAc} batidas.`)
+        setErro(`Parcial (rate limit da API): ${lotes.length - falhas.length}/${lotes.length} lotes. Repita pra completar o resto.`)
+        setOk(`Sincronizado: ${diasAc} dias-colaborador · ${cpfsMax} pessoas · ${batidasAc} batidas.`)
       } else {
-        setOk(`✓ Sincronizado: ${diasAc} dias-colaborador · ${cpfsMax} pessoas · ${batidasAc} batidas.`)
+        setOk(`Sincronizado: ${diasAc} dias-colaborador · ${cpfsMax} pessoas · ${batidasAc} batidas.`)
       }
       await carregar()
     } catch (e) {
-      setErro((e as Error).message || 'erro de rede')
+      setErro(erroAmigavel(e, 'Não foi possível sincronizar agora. Tente de novo.'))
     } finally {
       setSincronizandoDiario(false)
       setSincDiarioProg(null)
@@ -295,7 +296,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
     setErro(null); setOk(null)
     const { data, error } = await supabase.rpc('fn_compliance_projetar_de_ind_ponto', { p_company_id: empresaUnica })
     setImportando(false)
-    if (error) { setErro('Erro na importação: ' + error.message); return }
+    if (error) { setErro(erroAmigavel(error, 'Não foi possível importar os colaboradores para o EHS.')); return }
     const j = data as { criados?: number; atualizados?: number; ignorados_sem_cpf?: number; total_processados?: number } | null
     setOk(`IMPORTOU ${j?.total_processados ?? 0} colaboradores pro EHS · ${j?.criados ?? 0} novos · ${j?.atualizados ?? 0} atualizados${j?.ignorados_sem_cpf ? ` · ${j.ignorados_sem_cpf} sem CPF (ignorados)` : ''}`)
   }
@@ -443,8 +444,8 @@ export default function PontoView({ lente }: { lente: Lente }) {
               <span style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, color: ESP, textTransform: 'capitalize' }}>{config.provider}</span>
               {config.nome_planta && <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>· {config.nome_planta}</span>}
               {vaultOk && (
-                <span style={{ fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 4, background: GREEN_BG, color: GREEN, fontWeight: 700, letterSpacing: 0.5 }}>
-                  🔒 VAULT OK
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', padding: '2px 8px', borderRadius: 4, background: GREEN_BG, color: GREEN, fontWeight: 700, letterSpacing: 0.5 }}>
+                  <Lock size={12} /> VAULT OK
                 </span>
               )}
               <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -469,7 +470,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
                   disabled={sincronizando}
                   style={{ ...btnGold, opacity: sincronizando ? 0.6 : 1, cursor: sincronizando ? 'not-allowed' : 'pointer' }}
                 >
-                  {sincronizando ? 'Sincronizando…' : '⟳ Sincronizar (período)'}
+                  {sincronizando ? 'Sincronizando…' : <><RefreshCw size={15} /> Sincronizar (período)</>}
                 </button>
                 <AjudaCampo chave="ponto.sincronizar_periodo" rota={AJUDA_ROTA} />
               </span>
@@ -481,7 +482,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
                   title="Puxa a marcação por DIA em lotes de 15 dias (habilita o Painel por dia e o filtro por dia no BI)"
                   style={{ ...btnOutlineGold, opacity: sincronizandoDiario ? 0.6 : 1, cursor: sincronizandoDiario ? 'not-allowed' : 'pointer' }}
                 >
-                  {sincronizandoDiario ? (sincDiarioProg ?? 'Sincronizando dia a dia…') : '📅 Sincronizar dia a dia'}
+                  {sincronizandoDiario ? (sincDiarioProg ?? 'Sincronizando dia a dia…') : <><CalendarDays size={15} /> Sincronizar dia a dia</>}
                 </button>
                 <AjudaCampo chave="ponto.sincronizar_diario" rota={AJUDA_ROTA} />
               </span>
@@ -494,7 +495,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
                     title={colabs.length === 0 ? 'Sincronize primeiro pra ter colaboradores' : 'Projeta em compliance_funcionarios preservando dados manuais'}
                     style={{ ...btnOutlineGold, opacity: importando || colabs.length === 0 ? 0.5 : 1, cursor: importando || colabs.length === 0 ? 'not-allowed' : 'pointer' }}
                   >
-                    {importando ? 'Importando…' : `⬇ Importar pro EHS (${colabs.length})`}
+                    {importando ? 'Importando…' : <><Download size={15} /> Importar pro EHS ({colabs.length})</>}
                   </button>
                   <AjudaCampo chave="ponto.importar_compliance" rota={AJUDA_ROTA} />
                 </span>
@@ -519,7 +520,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
               data-testid="ponto-manual-abrir"
               style={{ ...btnOutlineGold, minHeight: 36, padding: '8px 16px' }}
             >
-              {manualAberto ? '▲ Fechar lançamento manual' : '✎ Lançar ponto manualmente'}
+              {manualAberto ? <><ChevronUp size={15} /> Fechar lançamento manual</> : <><Pencil size={15} /> Lançar ponto manualmente</>}
             </button>
             <AjudaCampo chave="ponto.manual.abrir" rota={AJUDA_ROTA} />
             {!config && (
@@ -541,9 +542,9 @@ export default function PontoView({ lente }: { lente: Lente }) {
                     aria-selected={modoManual === 'dia'}
                     onClick={() => setModoManual('dia')}
                     data-testid="ponto-manual-modo-dia"
-                    style={{ padding: '7px 14px', border: 'none', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, background: modoManual === 'dia' ? GOLD : 'transparent', color: modoManual === 'dia' ? 'var(--ps-superficie)' : GOLD }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: 'none', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, background: modoManual === 'dia' ? GOLD : 'transparent', color: modoManual === 'dia' ? 'var(--ps-superficie)' : GOLD }}
                   >
-                    🕒 Batida do dia
+                    <Clock size={14} /> Batida do dia
                   </button>
                   <button
                     type="button"
@@ -551,9 +552,9 @@ export default function PontoView({ lente }: { lente: Lente }) {
                     aria-selected={modoManual === 'periodo'}
                     onClick={() => setModoManual('periodo')}
                     data-testid="ponto-manual-modo-periodo"
-                    style={{ padding: '7px 14px', border: 'none', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, background: modoManual === 'periodo' ? GOLD : 'transparent', color: modoManual === 'periodo' ? 'var(--ps-superficie)' : GOLD }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 14px', border: 'none', cursor: 'pointer', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, background: modoManual === 'periodo' ? GOLD : 'transparent', color: modoManual === 'periodo' ? 'var(--ps-superficie)' : GOLD }}
                   >
-                    📅 Total por período
+                    <CalendarRange size={14} /> Total por período
                   </button>
                 </div>
               </div>
@@ -616,7 +617,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
                     data-testid="ponto-manual-salvar"
                     style={{ ...btnGold, opacity: salvandoManual ? 0.6 : 1, cursor: salvandoManual ? 'not-allowed' : 'pointer' }}
                   >
-                    {salvandoManual ? 'Lançando…' : (modoManual === 'dia' ? '✓ Lançar batida' : '✓ Lançar horas')}
+                    {salvandoManual ? 'Lançando…' : <><Check size={15} /> {modoManual === 'dia' ? 'Lançar batida' : 'Lançar horas'}</>}
                   </button>
                 </span>
               </div>
@@ -630,8 +631,8 @@ export default function PontoView({ lente }: { lente: Lente }) {
         </section>
       )}
 
-      {erro && <div style={{ background: RED_BG, color: RED, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
-      {ok && <div style={{ background: GREEN_BG, color: GREEN, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 'var(--ps-fs-sm)', fontWeight: 600 }}>✓ {ok}</div>}
+      {erro && <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: RED_BG, color: RED, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 'var(--ps-fs-sm)' }}><AlertTriangle size={15} style={{ flexShrink: 0 }} /> {erro}</div>}
+      {ok && <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: GREEN_BG, color: GREEN, padding: '10px 14px', borderRadius: 8, marginBottom: 12, fontSize: 'var(--ps-fs-sm)', fontWeight: 600 }}><Check size={15} style={{ flexShrink: 0 }} /> {ok}</div>}
 
       {/* Painel de Jornada (BI) MIGROU para /dashboard/inteligencia (área Inteligência,
           hierárquico por escopo · RBAC 2D). Ponto Eletrônico = só CAPTURA (buscar/sincronizar). */}
@@ -639,13 +640,13 @@ export default function PontoView({ lente }: { lente: Lente }) {
       {/* Abas */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
         <button onClick={() => setAba('painel')} style={aba === 'painel' ? tabOn : tabOff}>
-          📊 Painel por dia
+          <BarChart3 size={14} /> Painel por dia
         </button>
         <button onClick={() => setAba('colaboradores')} style={aba === 'colaboradores' ? tabOn : tabOff}>
-          👥 Colaboradores ({colabs.length})
+          <Users size={14} /> Colaboradores ({colabs.length})
         </button>
         <button onClick={() => setAba('horas')} style={aba === 'horas' ? tabOn : tabOff}>
-          🕐 Histórico de horas ({horas.length})
+          <History size={14} /> Histórico de horas ({horas.length})
         </button>
         <span style={{ display: 'inline-flex', alignItems: 'center' }}>
           <AjudaCampo chave="ponto.abas" rota={AJUDA_ROTA} />
@@ -669,7 +670,7 @@ export default function PontoView({ lente }: { lente: Lente }) {
           </div>
           {colabs.length === 0 ? (
             <div style={{ padding: 32, textAlign: 'center', fontSize: 'var(--ps-fs-sm)', color: MUT }}>
-              Nenhum colaborador sincronizado ainda. Clique em <b>⟳ Sincronizar</b> acima pra puxar do provider.
+              Nenhum colaborador sincronizado ainda. Clique em <b><RefreshCw size={13} style={{ display: 'inline', verticalAlign: '-2px' }} /> Sincronizar</b> acima pra puxar do provider.
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
@@ -734,10 +735,10 @@ export default function PontoView({ lente }: { lente: Lente }) {
 
 function Casca({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px' }}>
+    <div style={{ background: BG, minHeight: '100vh', padding: '24px 16px', fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif' }}>
       <div style={{ maxWidth: 'var(--ps-pagina-max)', margin: '0 auto' }}>
         <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>{rotulo}</p>
-        <h1 style={{ fontFamily: 'var(--ps-font-title)', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 4px' }}>Ponto Eletrônico</h1>
+        <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 4px' }}>Ponto Eletrônico</h1>
         <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '0 0 18px' }}>
           {/* RD-100: sem nome de terceiro em texto visível — o fornecedor é escolhido na Central de Conectores. */}
           Colaboradores e horas do seu fornecedor de ponto conectado — mesma fonte pra Industrial e EHS.
@@ -771,8 +772,8 @@ function Td({ children, style }: { children?: React.ReactNode; style?: React.CSS
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: 'var(--ps-fs-xs)', color: MUT, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 }
 const inp: React.CSSProperties = { padding: '9px 12px', border: '0.5px solid color-mix(in srgb, var(--ps-estrutura) 25%, transparent)', borderRadius: 6, fontSize: 'var(--ps-fs-sm)', color: ESP, background: 'var(--ps-superficie)', boxSizing: 'border-box' }
-const btnGold: React.CSSProperties = { padding: '10px 18px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, minHeight: 40 }
-const btnOutlineGold: React.CSSProperties = { padding: '10px 18px', borderRadius: 8, border: `1px solid ${GOLD}`, background: 'transparent', color: GOLD, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, minHeight: 40 }
-const tabOn: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${GOLD}`, background: 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)', color: 'color-mix(in srgb, var(--ps-destaque) 70%, var(--ps-estrutura))', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
-const tabOff: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: MUT, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
+const btnGold: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 18px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, minHeight: 40 }
+const btnOutlineGold: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 18px', borderRadius: 8, border: `1px solid ${GOLD}`, background: 'transparent', color: GOLD, fontSize: 'var(--ps-fs-sm)', fontWeight: 700, minHeight: 40 }
+const tabOn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: `1px solid ${GOLD}`, background: 'color-mix(in srgb, var(--ps-destaque) 10%, transparent)', color: 'color-mix(in srgb, var(--ps-destaque) 70%, var(--ps-estrutura))', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, cursor: 'pointer' }
+const tabOff: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: MUT, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
 

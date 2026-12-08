@@ -18,6 +18,7 @@ import { ImportarPostosView } from '@/components/produtividade/ImportarPostosVie
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CelulaEditavel } from '@/components/produtividade/CelulaEditavel'
 import { PostoPessoas } from '@/components/produtividade/PostoPessoas'
+import Modal from '@/components/ui/Modal'
 import { QuadroView } from '@/components/produtividade/QuadroView'
 
 const ROTA = '/dashboard/produtividade'
@@ -841,6 +842,9 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
   const [novo, setNovo] = useState('')
   const [abertoCat, setAbertoCat] = useState<string | null>(null)
   const [edit, setEdit] = useState<{ id: string; nome: string } | null>(null)
+  // Excluir categoria pelo Modal do kit — nunca window.confirm (RD-106).
+  const [excluirAlvo, setExcluirAlvo] = useState<{ id: string; nome: string; aviso: string } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const carregar = useCallback(async () => {
     const [{ data: c }, { data: i }] = await Promise.all([
       supabase.from('prod_categoria_produto').select('id, nome').eq('company_id', ctx.companyId).eq('plant_id', ctx.plantId).order('ordem').order('nome'),
@@ -858,8 +862,16 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
   async function excluirCat(id: string, nome: string) {
     const { count: nPost } = await supabase.from('prod_posto').select('id', { count: 'exact', head: true }).eq('company_id', ctx.companyId).eq('categoria_produto_id', id)
     const partes = [nPost ? `${nPost} posto(s)` : null, itensDe(id).length ? `${itensDe(id).length} produto(s) agrupado(s)` : null].filter(Boolean)
-    const aviso = partes.length ? `\n\n⚠️ Afeta: ${partes.join(', ')}. Os produtos agrupados serão desvinculados.` : ''
-    if (window.confirm(`Excluir a categoria "${nome}"?${aviso}`) && await remover('prod_categoria_produto', ctx, id)) { await carregar(); onMudou() }
+    const aviso = partes.length ? `Afeta: ${partes.join(', ')}. Os produtos agrupados serão desvinculados.` : ''
+    setExcluirAlvo({ id, nome, aviso })
+  }
+  async function confirmarExcluirCat() {
+    if (!excluirAlvo) return
+    setExcluindo(true)
+    const ok = await remover('prod_categoria_produto', ctx, excluirAlvo.id)
+    setExcluindo(false)
+    setExcluirAlvo(null)
+    if (ok) { await carregar(); onMudou() }
   }
   async function removerItem(id: string) {
     const { data } = await supabase.rpc('fn_prod_categoria_item_remover', { p_item_id: id, p_user: null })
@@ -908,6 +920,28 @@ function CategoriasProdutos({ ctx, onMudou }: { ctx: Ctx; onMudou: () => void })
           ))}
         </div>
       )}
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => { if (!excluindo) setExcluirAlvo(null) }}
+        title="Excluir categoria"
+        subtitle={excluirAlvo ? excluirAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={excluindo} onClick={() => setExcluirAlvo(null)}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={excluindo} onClick={() => void confirmarExcluirCat()}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindo ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir categoria'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>A categoria é excluída. Deseja continuar?</p>
+        {excluirAlvo?.aviso && (
+          <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-sm)', color: C.amber, background: C.amberBg, borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>{excluirAlvo.aviso}</div>
+        )}
+      </Modal>
     </div>
   )
 }
@@ -1034,6 +1068,9 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
   const { rows, carregar } = useLista(tabela, ctx, order)
   const [novo, setNovo] = useState('')
   const [edit, setEdit] = useState<{ id: string; nome: string } | null>(null)
+  // Excluir item pelo Modal do kit — nunca window.confirm (RD-106).
+  const [excluirAlvo, setExcluirAlvo] = useState<{ id: string; nome: string; aviso: string } | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
   const campo = tabela === 'prod_unidade_medida' || tabela === 'prod_tipo_posto' ? 'codigo' : 'nome'
   // aviso do que quebra ANTES de apagar (RD-55): conta os postos/fluxos/salarios que apontam pro item.
   async function contarDeps(id: string): Promise<string> {
@@ -1045,6 +1082,19 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
     else if (tabela === 'prod_unidade_medida') { const [a, b] = await Promise.all([q('prod_posto', 'unidade_medida_id'), q('prod_fluxo', 'unidade_entrada_id')]); push(a.count, 'posto(s)'); push(b.count, 'fluxo(s)') }
     else if (tabela === 'prod_categoria_produto') { const a = await q('prod_posto', 'categoria_produto_id'); push(a.count, 'posto(s)') }
     return p.join(', ')
+  }
+  async function prepararExcluir(id: string, nome: string) {
+    const deps = await contarDeps(id)
+    const aviso = deps ? `Está vinculado a: ${deps}. A exclusão será bloqueada até remover o vínculo.` : ''
+    setExcluirAlvo({ id, nome, aviso })
+  }
+  async function confirmarExcluir() {
+    if (!excluirAlvo) return
+    setExcluindo(true)
+    const ok = await remover(tabela, ctx, excluirAlvo.id)
+    setExcluindo(false)
+    setExcluirAlvo(null)
+    if (ok) { await carregar(); onMudou() }
   }
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}>
@@ -1073,13 +1123,35 @@ function CadastroSimples({ ctx, tabela, titulo, order, placeholder, onMudou, rpc
                 <>
                   <span>{String(r[campo] ?? r.nome)}</span>
                   <button onClick={() => setEdit({ id: r.id, nome: String(r.nome ?? r[campo] ?? '') })} title="Renomear" style={{ border: 'none', background: 'none', color: C.blue, cursor: 'pointer', fontSize: 'var(--ps-fs-xs)' }}>✎</button>
-                  <button onClick={async () => { const deps = await contarDeps(r.id); const aviso = deps ? `\n\n⚠️ Está vinculado a: ${deps}. A exclusão será bloqueada até remover o vínculo.` : ''; if (window.confirm(`Excluir "${String(r[campo] ?? r.nome)}"?${aviso}`) && await remover(tabela, ctx, r.id)) { await carregar(); onMudou() } }} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
+                  <button onClick={() => void prepararExcluir(String(r.id), String(r[campo] ?? r.nome))} title="Excluir" style={{ border: 'none', background: 'none', color: C.red, cursor: 'pointer', fontWeight: 700 }}>×</button>
                 </>
               )}
             </span>
           ))}
         </div>
       )}
+
+      <Modal
+        open={!!excluirAlvo}
+        onClose={() => { if (!excluindo) setExcluirAlvo(null) }}
+        title={`Excluir ${titulo.toLowerCase()}`}
+        subtitle={excluirAlvo ? excluirAlvo.nome : undefined}
+        footer={
+          <>
+            <button type="button" disabled={excluindo} onClick={() => setExcluirAlvo(null)}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 600, borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.esp, cursor: 'pointer' }}>Voltar</button>
+            <button type="button" disabled={excluindo} onClick={() => void confirmarExcluir()}
+              style={{ padding: '8px 14px', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, borderRadius: 8, border: 'none', cursor: excluindo ? 'default' : 'pointer', background: C.red, color: 'var(--ps-contraste, var(--ps-fundo))', opacity: excluindo ? 0.6 : 1 }}>
+              {excluindo ? 'Excluindo…' : 'Excluir'}
+            </button>
+          </>
+        }
+      >
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: C.esp, margin: 0, lineHeight: 1.5 }}>O item é excluído. Deseja continuar?</p>
+        {excluirAlvo?.aviso && (
+          <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-sm)', color: C.amber, background: C.amberBg, borderRadius: 8, padding: '8px 10px', lineHeight: 1.5 }}>{excluirAlvo.aviso}</div>
+        )}
+      </Modal>
     </div>
   )
 }
@@ -1133,7 +1205,7 @@ function SalarioBase({ ctx }: { ctx: Ctx }) {
     const [{ data: sal }, { data: cg }, { data: fc }] = await Promise.all([
       supabase.from('prod_salario_base').select('*, compliance_funcionarios(nome_completo), prod_cargo(nome)').eq('company_id', ctx.companyId).is('vigencia_fim', null).order('criado_em', { ascending: false }),
       supabase.from('prod_cargo').select('id, nome').eq('company_id', ctx.companyId).eq('plant_id', ctx.plantId).order('nome'),
-      supabase.from('folha_competencia').select('competencia').eq('company_id', ctx.companyId).order('competencia', { ascending: false }),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: ctx.companyId }), // agregado no banco (sem corte de 1.000 linhas)
     ])
     setRows((sal as SalRow[]) ?? [])
     setCargos((cg as Opt[]) ?? [])

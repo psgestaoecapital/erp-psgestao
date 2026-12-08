@@ -16,14 +16,22 @@ import { corSerie } from "@/theme/grafico-tema"; // cores das séries pelos toke
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { exportarPDF, type Coluna } from "@/lib/export/relatorioLista";
 import {
-  CABECALHO_FLUXO, SITUACOES, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA,
-  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type TempoPadrao,
+  CABECALHO_FLUXO, SITUACOES, SAUDE, contarFiltroPainel, filtrarJobs, graficos, indicadores, legado, limparFiltroPainel, linhaParaArray, linhasFluxo, resumoParaIA, saudeDoJob, saudePortfolio,
+  type Barra, type FiltroPainel, type Hora, type JobPainel, type LinhaFluxo, type Nomes, type Rodada, type SaudeChave, type TempoPadrao,
 } from "@/lib/pm/painel";
 
 type Nome = { id: string; nome: string };
 type Opcao = { id: string; nome: string; filtros: FiltroPainel };
 // Tamanho dos rótulos dos eixos recharts (SVG precisa de número; não é texto de tela, mas evitamos o literal solto).
 const FS_TICK = 11;
+// RD-106: o recharts, sem cor explícita, pinta eixos/ticks/tooltip nas cores PADRÃO da biblioteca (cinza nos eixos,
+// branco/cinza-claro no tooltip), que o navegador renderiza como cor cravada. Fixamos tudo nos tokens do padrão de
+// tela (--ps-*), sem cor solta.
+const EIXO_STROKE = "var(--ps-borda)";
+const TICK_ESTILO = { fontSize: FS_TICK, fill: "var(--ps-texto-suave)" } as const;
+const TOOLTIP_ESTILO = { background: "var(--ps-superficie)", border: "1px solid var(--ps-borda)", borderRadius: "var(--ps-raio-campo)", fontSize: "var(--ps-fs-sm)" } as const;
+const TOOLTIP_TEXTO = { color: "var(--ps-texto)" } as const;
+const TOOLTIP_CURSOR = { fill: "color-mix(in srgb, var(--ps-texto) 6%, transparent)" } as const;
 const cartao = "rounded-2xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] p-4";
 const campo = "w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-2 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-estrutura)] min-h-[40px]";
 const rotulo = "mb-1 block text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]";
@@ -33,6 +41,9 @@ const COLUNAS_PDF: Coluna<LinhaFluxo>[] = CABECALHO_FLUXO.map((header, i) => ({
   header, get: (l: LinhaFluxo) => linhaParaArray(l)[i], peso: i === 1 ? 3 : i === 2 || i === 3 ? 2 : 1, align: i >= 6 ? "right" as const : "left" as const,
 }));
 const fmt = (n: number | null, suf = "") => (n === null ? "—" : `${n.toLocaleString("pt-BR")}${suf}`);
+// Cor de cada situação da saúde — só tokens do padrão de tela (RD-106, sem hex cravado).
+const SAUDE_COR: Record<SaudeChave, string> = { no_prazo: "var(--ps-verde)", em_risco: "var(--ps-amarelo)", estourado: "var(--ps-vermelho)" };
+const SAUDE_ROTULO: Record<SaudeChave, string> = { no_prazo: "No prazo", em_risco: "Em risco", estourado: "Estourado" };
 
 function Multi({ valor, opcoes, onChange }: { valor?: string[]; opcoes: Nome[]; onChange: (v: string[]) => void }) {
   // RD-95: a ajuda ("?") deste controle vem do rótulo ao lado — cada uso traz <AjudaCampo> no <label> do filtro.
@@ -53,10 +64,10 @@ function GraficoBarras({ titulo, dados, cor, ajuda }: { titulo: string; dados: B
     <CardGrafico titulo={titulo} ajudaChave={ajuda} vazio={dados.length === 0} mensagemVazio="Sem dados no filtro." altura={Math.max(160, dados.length * 28 + 30)}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--ps-borda)" horizontal={false} />
-          <XAxis type="number" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
-          <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: FS_TICK }} />
-          <Tooltip />
+          <CartesianGrid strokeDasharray="3 3" stroke={EIXO_STROKE} horizontal={false} />
+          <XAxis type="number" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+          <YAxis type="category" dataKey="nome" width={120} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+          <Tooltip cursor={TOOLTIP_CURSOR} contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} />
           <Bar dataKey="valor" fill={cor ?? corSerie(0)} radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
@@ -84,6 +95,7 @@ export default function PainelJobsPage() {
   const [avisoIA, setAvisoIA] = useState<string | null>(null);
   const [gerando, setGerando] = useState(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
+  const [saudeFiltro, setSaudeFiltro] = useState<SaudeChave | null>(null);
 
   const carregarOpcoes = useCallback(async () => {
     if (!empresa) return;
@@ -136,6 +148,12 @@ export default function PainelJobsPage() {
   const rodadasVis = useMemo(() => rodadas.filter((r) => ids.has(r.job_id)), [rodadas, ids]);
   const ind = useMemo(() => indicadores(visiveis, rodadasVis, horas), [visiveis, rodadasVis, horas]);
   const gr = useMemo(() => graficos(visiveis, rodadasVis, horas, nomes), [visiveis, rodadasVis, horas, nomes]);
+  const saude = useMemo(() => saudePortfolio(visiveis, nomes), [visiveis, nomes]);
+  // "por projeto": as entregas abertas com saúde, narradas pelo chip selecionado (ou todas).
+  const saudeJobs = useMemo(
+    () => visiveis.map((j) => ({ j, s: saudeDoJob(j) })).filter((x) => x.s !== null && (!saudeFiltro || x.s === saudeFiltro)),
+    [visiveis, saudeFiltro],
+  );
   const fluxo = useMemo(() => linhasFluxo(visiveis, rodadasVis, nomes, horas, undefined, tempos), [visiveis, rodadasVis, nomes, horas, tempos]);
   const nLegado = useMemo(() => jobs.filter((j) => legado(j)).length, [jobs]);
   const nFiltros = contarFiltroPainel(filtro);
@@ -289,6 +307,104 @@ export default function PainelJobsPage() {
             {/* RD-106: os 6 indicadores no kit FaixaKpi (tokens --ps-*). Os valores vêm de indicadores() inalterado. */}
             <FaixaKpi itens={cartoes.map((c) => ({ rotulo: c.r, valor: c.v, apoio: c.d, ajudaChave: c.a }))} />
 
+            {/* Portfólio — saúde das entregas abertas, consolidada por cliente e por projeto (e62bc8b6). */}
+            <section className={cartao + " mt-4 mb-4"}>
+              <h2 className="mb-2 flex items-center gap-1 text-[length:var(--ps-fs-sm)] font-semibold">
+                Portfólio — saúde das entregas<AjudaCampo chave="pm.painel_jobs.saude_portfolio" />
+              </h2>
+              {/* Contagem + filtro: cada chip filtra a lista por projeto; "Todas" limpa. */}
+              <div className="mb-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaudeFiltro(null)}
+                  aria-pressed={saudeFiltro === null}
+                  className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] font-semibold"
+                  style={{ borderColor: "var(--ps-borda)", background: saudeFiltro === null ? "color-mix(in srgb, var(--ps-texto) 8%, transparent)" : "transparent", color: "var(--ps-texto)" }}
+                >
+                  Todas ({saude.total.total})
+                </button>
+                {SAUDE.map((s) => {
+                  const cor = SAUDE_COR[s.v];
+                  const ativo = saudeFiltro === s.v;
+                  return (
+                    <button
+                      key={s.v}
+                      type="button"
+                      onClick={() => setSaudeFiltro(ativo ? null : s.v)}
+                      aria-pressed={ativo}
+                      className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] font-semibold"
+                      style={{ borderColor: cor, borderWidth: ativo ? 2 : 1, background: `color-mix(in srgb, ${cor} ${ativo ? 22 : 12}%, transparent)`, color: "var(--ps-texto)" }}
+                    >
+                      {s.l} ({saude.total[s.v]})
+                    </button>
+                  );
+                })}
+                {saude.total.sem_prazo > 0 && (
+                  <span className="rounded-full border px-3 py-1 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]" style={{ borderColor: "var(--ps-borda)" }}>
+                    Sem prazo ({saude.total.sem_prazo})
+                  </span>
+                )}
+              </div>
+
+              {saude.total.total === 0 && saude.total.sem_prazo === 0 ? (
+                <p className="py-6 text-center text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhuma entrega aberta no filtro. Dê um prazo aos jobs para acompanhar a saúde.</p>
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {/* Por cliente */}
+                  <div className="overflow-x-auto">
+                    <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">Por cliente</h3>
+                    <table className="w-full text-[length:var(--ps-fs-sm)]">
+                      <thead>
+                        <tr className="text-left text-[color:var(--ps-texto-suave)]">
+                          <th className="py-1 pr-2 font-semibold">Cliente</th>
+                          <th className="py-1 px-2 text-right font-semibold">No prazo</th>
+                          <th className="py-1 px-2 text-right font-semibold">Em risco</th>
+                          <th className="py-1 px-2 text-right font-semibold">Estourado</th>
+                          <th className="py-1 pl-2 text-right font-semibold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {saude.porCliente.length === 0 ? (
+                          <tr><td colSpan={5} className="py-3 text-[color:var(--ps-texto-suave)]">Sem entregas com prazo no filtro.</td></tr>
+                        ) : saude.porCliente.map((l) => (
+                          <tr key={l.chave ?? "sem"} className="border-t border-[color:var(--ps-borda)]">
+                            <td className="py-1 pr-2">{l.nome}</td>
+                            <td className="py-1 px-2 text-right tabular-nums">{l.no_prazo || "—"}</td>
+                            <td className="py-1 px-2 text-right tabular-nums" style={{ color: l.em_risco ? SAUDE_COR.em_risco : undefined }}>{l.em_risco || "—"}</td>
+                            <td className="py-1 px-2 text-right tabular-nums" style={{ color: l.estourado ? SAUDE_COR.estourado : undefined }}>{l.estourado || "—"}</td>
+                            <td className="py-1 pl-2 text-right font-semibold tabular-nums">{l.total}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Por projeto (job), narrado pelo chip selecionado */}
+                  <div>
+                    <h3 className="mb-1 text-[length:var(--ps-fs-xs)] font-semibold uppercase tracking-wider text-[color:var(--ps-texto-suave)]">
+                      Por projeto{saudeFiltro ? ` · ${SAUDE_ROTULO[saudeFiltro]}` : ""} ({saudeJobs.length})
+                    </h3>
+                    {saudeJobs.length === 0 ? (
+                      <p className="py-3 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Nenhuma entrega nesta situação.</p>
+                    ) : (
+                      <ul className="max-h-72 space-y-1 overflow-y-auto">
+                        {saudeJobs.map(({ j, s }) => (
+                          <li key={j.id} className="flex items-center justify-between gap-2 border-b border-[color:var(--ps-borda)] py-1 text-[length:var(--ps-fs-sm)]">
+                            <span className="min-w-0 flex-1 truncate" title={j.titulo ?? ""}>
+                              <span className="text-[color:var(--ps-texto-suave)]">{j.cliente_id ? nomes.clientes[j.cliente_id] ?? "Sem cliente" : "Sem cliente"} · </span>
+                              {j.titulo ?? "(sem título)"}
+                            </span>
+                            <span className="shrink-0 text-[color:var(--ps-texto-suave)] tabular-nums">{j.data_prazo ? j.data_prazo.slice(8, 10) + "/" + j.data_prazo.slice(5, 7) : "—"}</span>
+                            <span className="shrink-0 rounded-full px-2 py-0.5 text-[length:var(--ps-fs-xs)] font-semibold" style={{ background: `color-mix(in srgb, ${SAUDE_COR[s!]} 16%, transparent)`, color: "var(--ps-texto)" }}>{SAUDE_ROTULO[s!]}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+
             {(insights || avisoIA) && (
               <section className={cartao + " mb-4 border-[color:var(--ps-destaque)]"}>
                 <h2 className="mb-2 flex items-center gap-1.5 text-[length:var(--ps-fs-sm)] font-semibold"><Sparkles size={14} /> Insights com IA</h2>
@@ -302,8 +418,10 @@ export default function PainelJobsPage() {
               <GraficoBarras titulo="Peças (por serviço)" dados={gr.pecas} ajuda="pm.painel_jobs.graf_pecas" />
               <CardGrafico titulo="Classificação (situação dos jobs)" ajudaChave="pm.painel_jobs.graf_classificacao" altura={220} vazio={gr.classificacao.length === 0} mensagemVazio="Sem dados no filtro.">
                 <ResponsiveContainer width="100%" height="100%">
-                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80} label={(p) => `${p.name}: ${p.value}`}>
-                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip /></PieChart>
+                  <PieChart><Pie data={gr.classificacao} dataKey="valor" nameKey="nome" outerRadius={80}
+                    labelLine={{ stroke: EIXO_STROKE }}
+                    label={(p: any) => <text x={p.x} y={p.y} fill="var(--ps-texto)" fontSize={FS_TICK} textAnchor={p.textAnchor} dominantBaseline="central">{`${p.name}: ${p.value}`}</text>}>
+                    {gr.classificacao.map((_, n) => <Cell key={n} fill={corSerie(n)} />)}</Pie><Tooltip contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} /></PieChart>
                 </ResponsiveContainer>
               </CardGrafico>
               <GraficoBarras titulo="Motivos de alteração" dados={gr.motivos} cor={corSerie(1)} ajuda="pm.painel_jobs.graf_motivos" />
@@ -311,11 +429,11 @@ export default function PainelJobsPage() {
               <CardGrafico titulo="Jobs × alterações por cliente" ajudaChave="pm.painel_jobs.graf_dispersao" altura={240} vazio={gr.dispersao.length === 0} mensagemVazio="Sem dados no filtro.">
                 <ResponsiveContainer width="100%" height="100%">
                   <ScatterChart margin={{ left: 0, right: 16, top: 8 }}>
-                    <CartesianGrid stroke="var(--ps-borda)" />
-                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
-                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} tick={{ fontSize: FS_TICK }} />
+                    <CartesianGrid stroke={EIXO_STROKE} />
+                    <XAxis type="number" dataKey="jobs" name="Jobs" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
+                    <YAxis type="number" dataKey="alteracoes" name="Alterações" allowDecimals={false} stroke={EIXO_STROKE} tick={TICK_ESTILO} />
                     <ZAxis range={[60, 60]} />
-                    <Tooltip cursor={{ strokeDasharray: "3 3" }} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
+                    <Tooltip cursor={{ strokeDasharray: "3 3", stroke: EIXO_STROKE }} contentStyle={TOOLTIP_ESTILO} labelStyle={TOOLTIP_TEXTO} itemStyle={TOOLTIP_TEXTO} formatter={(v, n) => [v as number, n as string]} labelFormatter={() => ""} />
                     <Scatter data={gr.dispersao} fill={corSerie(0)} />
                   </ScatterChart>
                 </ResponsiveContainer>

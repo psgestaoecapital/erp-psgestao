@@ -13,6 +13,7 @@ import { COLUNAS_EQUIPE, carregarCustosEquipe, carregarSugestoesFolha, type Suge
 import { resumirPrevia, type PapelPrevia } from '@/lib/pm/papelAgencia'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { CargaEquipe } from '@/components/pm/CargaEquipe'
+import { AusenciasEquipe } from '@/components/pm/AusenciasEquipe'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
@@ -20,7 +21,8 @@ import { erroAmigavel } from '@/lib/erroAmigavel'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
-import { Plus, Trash2, Check } from 'lucide-react'
+import { HabilidadesEquipe } from '@/components/pm/HabilidadesEquipe'
+import { Plus, Trash2, Check, Pencil } from 'lucide-react'
 
 const TEXTO = 'var(--ps-texto)'
 const TEXTM = 'var(--ps-texto-suave)'
@@ -43,6 +45,9 @@ export default function EquipePage() {
   const { selInfo, companyIds } = useCompanyIds()
   const empresa = selInfo.tipo === 'empresa' && companyIds.length === 1 ? companyIds[0] : (companyIds[0] ?? null)
   const [membros, setMembros] = useState<Membro[]>([])
+  // Quantas pessoas foram REMOVIDAS (soft-delete) desta equipe — para o estado vazio ser honesto:
+  // "ninguém ativo, mas N já estiveram aqui; traga de volta ou cadastre" em vez de "nunca cadastrada".
+  const [removidos, setRemovidos] = useState(0)
   const [loading, setLoading] = useState(true)
   const [edit, setEdit] = useState<Partial<Membro> | null>(null)
   const [custoHoraTxt, setCustoHoraTxt] = useState('') // ref 6874 — texto mascarado do Custo/hora (R$) durante a edição
@@ -64,13 +69,15 @@ export default function EquipePage() {
   const carregar = async () => {
     if (!empresa) { setMembros([]); setLoading(false); return }
     setLoading(true)
-    const [{ data }, c, sug] = await Promise.all([
+    const [{ data }, c, sug, rem] = await Promise.all([
       supabase.from('agency_equipe').select(COLUNAS_EQUIPE).eq('company_id', empresa).is('excluido_em', null).order('nome'),
       carregarCustosEquipe(supabase, empresa),
       carregarSugestoesFolha(supabase, empresa),
+      supabase.from('agency_equipe').select('id', { count: 'exact', head: true }).eq('company_id', empresa).not('excluido_em', 'is', null),
     ])
     setPodeVer(c.podeVer)
     setSugestoesFolha(sug)
+    setRemovidos(rem.count ?? 0)
     setMembros(((data ?? []) as Omit<Membro, 'custo_hora'>[]).map((m) => ({ ...m, custo_hora: c.custos.get(m.id) ?? null })))
     setLoading(false); setVersao((v) => v + 1)
   }
@@ -195,6 +202,8 @@ export default function EquipePage() {
         ]} carregando={loading} />
       </div>
 
+      <HabilidadesEquipe empresa={empresa} />
+
       <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '0 0 14px' }}>
         &quot;Membros ativos&quot; conta a equipe cadastrada aqui. A &quot;Carga × capacidade&quot; abaixo pode listar
         pessoas com trabalho atribuído que ainda não estão na equipe — cadastre-as para definir o custo/hora e a margem.
@@ -202,10 +211,31 @@ export default function EquipePage() {
 
       <CargaEquipe empresa={empresa} versao={versao} />
 
+      <AusenciasEquipe empresa={empresa} />
+
+
       {loading ? <div style={{ padding: 'var(--ps-space-6)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
         : membros.length === 0 ? (
-          <EstadoVazio titulo={podeVer ? 'Equipe ainda não cadastrada' : 'Equipe ainda não cadastrada'}
-            descricao={podeVer ? 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.' : 'Quem vê salário cadastra a equipe e o custo/hora.'} />
+          <EstadoVazio
+            titulo={removidos > 0 ? 'Nenhuma pessoa ativa na equipe' : 'Equipe ainda não cadastrada'}
+            descricao={
+              !podeVer
+                ? 'Quem vê salário cadastra a equipe e o custo/hora.'
+                : removidos > 0
+                  ? `${removidos} ${removidos === 1 ? 'pessoa foi removida' : 'pessoas foram removidas'} desta equipe. Traga de volta pela empresa ou cadastre uma nova — o custo/hora é a base da margem (sem equipe, a margem por job sai R$ 0).`
+                  : 'Cadastre a equipe com o custo/hora — sem isso a margem por job sai R$ 0.'
+            }
+            acao={podeVer ? (
+              <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button onClick={() => void abrirTrazer()} style={btnPri}>
+                  <Plus size={16} strokeWidth={2} aria-hidden /> Trazer pessoas da empresa
+                </button>
+                <button onClick={() => { setEdit({ ativo: true, jornada_horas_dia: 8 }); setCustoHoraTxt('') }} style={btnSec}>
+                  Cadastrar manualmente
+                </button>
+              </div>
+            ) : undefined}
+          />
         ) : (
           <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
             {membros.map((m) => (
@@ -230,6 +260,8 @@ export default function EquipePage() {
             ))}
           </div>
         )}
+
+      <VagasFuturas empresa={empresa} />
 
       {edit && (
         <div style={overlay} onClick={() => setEdit(null)}>
@@ -356,6 +388,170 @@ export default function EquipePage() {
       )}
       {toast && <div style={toastStyle}>{toast}</div>}
     </PaginaPremium>
+  )
+}
+
+// ── Vagas futuras (tela 121) ──────────────────────────────────────────────
+// A agência planeja o que falta na equipe (habilidade + quando) e pode reservar provisoriamente a
+// vaga num trabalho antes de contratar. Banco aditivo: agency_vaga_futura + fn_agency_vaga_* (#7349).
+type Vaga = {
+  id: string; titulo: string; habilidade: string | null; nivel_desejado: number | null
+  data_prevista: string | null; status: string; job_id: string | null; job_titulo: string | null; observacao: string | null
+}
+const VAGA_STATUS = [
+  { v: 'planejada', l: 'Planejada' }, { v: 'aberta', l: 'Aberta' },
+  { v: 'preenchida', l: 'Preenchida' }, { v: 'cancelada', l: 'Cancelada' },
+]
+const vagaStatusLabel = (s: string) => VAGA_STATUS.find((x) => x.v === s)?.l ?? s
+const fmtData = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—')
+
+function VagasFuturas({ empresa }: { empresa: string }) {
+  const [vagas, setVagas] = useState<Vaga[]>([])
+  const [loading, setLoading] = useState(true)
+  const [jobs, setJobs] = useState<{ id: string; titulo: string }[]>([])
+  const [edit, setEdit] = useState<Partial<Vaga> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [erro, setErro] = useState('')
+  const [toast, setToast] = useState<string | null>(null)
+  const [excluir, setExcluir] = useState<Vaga | null>(null)
+
+  const carregar = async () => {
+    setLoading(true)
+    const [lista, js] = await Promise.all([
+      supabase.rpc('fn_agency_vaga_listar', { p_company_id: empresa, p_status: null }),
+      supabase.from('agency_jobs').select('id,titulo').eq('company_id', empresa).is('excluido_em', null).order('titulo'),
+    ])
+    const r = lista.data as { ok?: boolean; vagas?: Vaga[] } | null
+    setVagas((r?.vagas ?? []) as Vaga[])
+    setJobs((js.data ?? []) as { id: string; titulo: string }[])
+    setLoading(false)
+  }
+  useEffect(() => { void carregar() }, [empresa]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t) }, [toast])
+
+  async function salvar() {
+    if (!edit) return
+    const titulo = (edit.titulo ?? '').trim()
+    if (!titulo) { setErro('Informe o título da vaga (o que você pretende contratar).'); return }
+    if (titulo.length > 120) { setErro('O título da vaga passou de 120 caracteres. Encurte.'); return }
+    setBusy(true); setErro('')
+    const { data, error } = await supabase.rpc('fn_agency_vaga_salvar', {
+      p_company_id: empresa, p_titulo: titulo, p_habilidade: edit.habilidade ?? null,
+      p_nivel_desejado: null, p_data_prevista: edit.data_prevista || null,
+      p_status: edit.status ?? 'planejada', p_job_id: edit.job_id ?? null, p_observacao: edit.observacao ?? null,
+      p_id: edit.id ?? null,
+    })
+    setBusy(false)
+    const r = data as { ok?: boolean; erro?: string; campo?: string; limite?: number } | null
+    if (error || !r?.ok) {
+      // CEO 01/12: o aviso diz POR QUE não salvou (campo/limite/regra), nunca só "tente de novo".
+      const amigavel = r?.erro === 'titulo_obrigatorio' ? 'Informe o título da vaga.'
+        : r?.erro === 'titulo_muito_longo' ? `O título passou de ${r.limite ?? 120} caracteres. Encurte.`
+        : r?.erro === 'status_invalido' ? 'A situação da vaga é inválida. Escolha uma da lista.'
+        : r?.erro === 'nivel_invalido' ? 'O nível desejado é inválido.'
+        : r?.erro === 'job_invalido' ? 'O trabalho escolhido para a alocação provisória não existe nesta empresa.'
+        : 'Não foi possível salvar a vaga. Tente de novo.'
+      setErro(erroAmigavel(error, amigavel)); return
+    }
+    setToast(edit.id ? 'Vaga ALTERADA.' : 'Vaga CRIADA.'); setEdit(null); void carregar()
+  }
+  async function confirmarExcluir() {
+    if (!excluir) return
+    setBusy(true)
+    const { data, error } = await supabase.rpc('fn_agency_vaga_excluir', { p_company_id: empresa, p_id: excluir.id })
+    setBusy(false)
+    const r = data as { ok?: boolean } | null
+    if (error || !r?.ok) { setToast(erroAmigavel(error, 'Não foi possível excluir a vaga. Tente de novo.')); return }
+    setToast('Vaga EXCLUÍDA.'); setExcluir(null); void carregar()
+  }
+
+  return (
+    <section style={{ marginTop: 'var(--ps-space-6)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO, display: 'inline-flex', alignItems: 'center' }}>
+            Vagas futuras<AjudaCampo chave="pm.equipe.vaga_titulo" />
+          </h2>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: '2px 0 0' }}>Planeje o que falta na equipe e, se quiser, reserve a vaga num trabalho antes de contratar.</p>
+        </div>
+        <button onClick={() => { setErro(''); setEdit({ status: 'planejada' }) }} style={btnPri}><Plus size={16} strokeWidth={2} aria-hidden /> Nova vaga</button>
+      </div>
+
+      {loading ? <div style={{ padding: 'var(--ps-space-5)', textAlign: 'center', color: TEXTM, fontSize: 'var(--ps-fs-sm)' }}>Carregando…</div>
+        : vagas.length === 0 ? (
+          <EstadoVazio titulo="Nenhuma vaga futura planejada"
+            descricao="Cadastre as vagas que pretende abrir (ex.: Social Media Pleno para fevereiro). Ajuda a antecipar contratações e a reservar a pessoa num trabalho antes mesmo de ela existir."
+            acao={<button onClick={() => { setErro(''); setEdit({ status: 'planejada' }) }} style={btnPri}><Plus size={16} strokeWidth={2} aria-hidden /> Nova vaga</button>} />
+        ) : (
+          <div style={{ display: 'grid', gap: 'var(--ps-space-2)' }}>
+            {vagas.map((v) => (
+              <div key={v.id} style={{ background: SUPERF, border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', padding: '12px 14px', display: 'flex', gap: 'var(--ps-space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div style={{ fontWeight: 700, color: TEXTO }}>{v.titulo}</div>
+                  <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+                    {[v.habilidade, v.data_prevista ? `prevista ${fmtData(v.data_prevista)}` : null, v.job_titulo ? `reservada em ${v.job_titulo}` : null].filter(Boolean).join(' · ') || 'sem detalhes'}
+                  </div>
+                </div>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: v.status === 'cancelada' ? TEXTM : v.status === 'preenchida' ? 'var(--ps-verde)' : DESTAQUE }}>{vagaStatusLabel(v.status)}</span>
+                <button onClick={() => { setErro(''); setEdit({ ...v }) }} style={btnSec}><Pencil size={14} strokeWidth={2} aria-hidden /> Editar</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+      {edit && (
+        <div style={overlay} onClick={() => setEdit(null)}>
+          <div style={modal} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: '0 0 12px', color: TEXTO }}>{edit.id ? 'Editar vaga' : 'Nova vaga'}</h2>
+            <label style={lbl}><span style={rot}>Título da vaga *<AjudaCampo chave="pm.equipe.vaga_titulo" /></span><input style={inp} value={edit.titulo ?? ''} onChange={(e) => setEdit({ ...edit, titulo: e.target.value })} placeholder="Ex.: Social Media Pleno" maxLength={120} /></label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3)' }}>
+              <label style={lbl}><span style={rot}>Habilidade desejada<AjudaCampo chave="pm.equipe.vaga_habilidade" /></span><input style={inp} value={edit.habilidade ?? ''} onChange={(e) => setEdit({ ...edit, habilidade: e.target.value })} placeholder="Ex.: Social media" /></label>
+              <label style={lbl}><span style={rot}>Data prevista<AjudaCampo chave="pm.equipe.vaga_data_prevista" /></span><input type="date" style={inp} value={edit.data_prevista ?? ''} onChange={(e) => setEdit({ ...edit, data_prevista: e.target.value || null })} /></label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--ps-space-3)' }}>
+              <label style={lbl}><span style={rot}>Situação da vaga<AjudaCampo chave="pm.equipe.vaga_status" /></span>
+                <select style={inp} value={edit.status ?? 'planejada'} onChange={(e) => setEdit({ ...edit, status: e.target.value })}>
+                  {VAGA_STATUS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+                </select>
+              </label>
+              <label style={lbl}><span style={rot}>Alocação provisória (trabalho)<AjudaCampo chave="pm.equipe.vaga_alocacao_provisoria" /></span>
+                <select style={inp} value={edit.job_id ?? ''} onChange={(e) => setEdit({ ...edit, job_id: e.target.value || null })}>
+                  <option value="">— nenhum —</option>
+                  {jobs.map((j) => <option key={j.id} value={j.id}>{j.titulo}</option>)}
+                </select>
+              </label>
+            </div>
+            {erro && <div style={{ background: 'color-mix(in srgb, var(--ps-vermelho) 12%, transparent)', color: VERMELHO, borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-xs)', marginTop: 10 }}>{erro}</div>}
+            <div style={{ display: 'flex', justifyContent: edit.id ? 'space-between' : 'flex-end', gap: 'var(--ps-space-2)', marginTop: 14, alignItems: 'center' }}>
+              {edit.id && (
+                <span style={rot}>
+                  <button disabled={busy} onClick={() => { const v = vagas.find((x) => x.id === edit.id); if (v) { setEdit(null); setExcluir(v) } }} style={btnDel}><Trash2 size={15} strokeWidth={2} aria-hidden /> Excluir</button>
+                  <AjudaCampo chave="pm.equipe.vaga_acao_excluir" />
+                </span>
+              )}
+              <div style={{ display: 'flex', gap: 'var(--ps-space-2)', alignItems: 'center' }}>
+                <button onClick={() => setEdit(null)} style={btnGhost}>Cancelar</button>
+                <span style={rot}><button disabled={busy} onClick={() => void salvar()} style={btnPri}>{busy ? 'Salvando…' : (edit.id ? 'SALVAR' : 'CRIAR')}</button><AjudaCampo chave="pm.equipe.vaga_acao_salvar" /></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {excluir && (
+        <div role="dialog" aria-modal="true" aria-label="Excluir vaga" style={overlay} onClick={() => setExcluir(null)}>
+          <div style={{ ...modal, maxWidth: 'var(--ps-formulario-max)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>Excluir a vaga &ldquo;{excluir.titulo}&rdquo;?</h2>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, margin: '8px 0 0' }}>A vaga sai do planejamento. A exclusão é rastreável (guarda quem excluiu e quando).</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)' }}>
+              <button disabled={busy} onClick={() => setExcluir(null)} style={btnGhost}>Cancelar</button>
+              <button disabled={busy} onClick={() => void confirmarExcluir()} style={btnDelSolido}>Excluir</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && <div style={toastStyle}>{toast}</div>}
+    </section>
   )
 }
 

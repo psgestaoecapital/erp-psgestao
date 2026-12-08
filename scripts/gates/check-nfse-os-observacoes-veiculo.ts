@@ -23,7 +23,8 @@ ok(montarObservacoesNfseOS(null) === '' && montarObservacoesNfseOS({}) === '', '
 // 4) o fio: botão lê numero/modelo/placa (+ veículo) da OS e passa ao modal; modal semeia o campo editável
 const botao = readFileSync('src/components/comum/EmitirNFSeOSButton.tsx', 'utf8')
 const modal = readFileSync('src/components/fiscal/NFSeEmitirGovModal.tsx', 'utf8')
-ok(/select\('cliente_id, numero, marca, modelo, placa, veic_veiculo_id'\)/.test(botao), 'botão da OS lê cliente_id, numero/modelo/placa e o id do veículo')
+// km é coluna adicional legítima (#PR B · KM do veículo); a garantia (cliente_id + numero/modelo/placa + id do veículo) segue exigida, km opcional no meio.
+ok(/select\('cliente_id, numero, marca, modelo, placa,(?: km,)? veic_veiculo_id'\)/.test(botao), 'botão da OS lê cliente_id, numero/modelo/placa e o id do veículo')
 ok(!/veiculo:veic_veiculo\(/.test(botao), 'select da OS sem embed do veículo (o tomador não depende dele)')
 ok(botao.includes('buscarVeiculoLigado(osDados.veic_veiculo_id'), 'veículo ligado em consulta própria')
 ok(botao.includes('setObsOS(montarObservacoesNfseOS(osDados ? { ...osDados, veiculo: await buscarVeiculoLigado('), 'botão monta o texto da OS (numero/modelo/placa + veículo ligado)')
