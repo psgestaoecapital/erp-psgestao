@@ -12,8 +12,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { authFetch } from '@/lib/authFetch'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { conferirAntecipacaoNota, chavesAntecipacaoUnicas } from '@/lib/fiscal/rtcAntecipacao'   // RD-107 · grupo VD
 import { baixarEspelhoNFePdf, type EspelhoNota } from '@/lib/fiscal/espelhoPdf'
 import ProdutoForm, { type Produto as ProdutoCad } from '@/components/cadastros/ProdutoForm'
+import { OperacaoFornecimentoNFe, OPERACAO_FORNECIMENTO_VAZIA, type ValorOperacaoFornecimento } from '@/components/fiscal/OperacaoFornecimentoNFe'
+import { conferirOperacaoFornecimento } from '@/lib/fiscal/rtcIndOp'
 
 // CEO 01/12 (ajuste #7254) · item avulso do pedido p/ cadastrar e vincular direto do card de emissão.
 type AvulsoItem = { id: string; produto_nome: string | null; unidade: string | null; preco_unitario: number | null }
@@ -90,10 +93,17 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   const [espelhoErro, setEspelhoErro] = useState<string | null>(null)
   const [textoInfCpl, setTextoInfCpl] = useState('')
   const [previaErro, setPreviaErro] = useState<string | null>(null)
+  // RD-107 · NT 2025.002 v1.60 B25d/F01: código 010104/010105 + local de retirada, só por escolha manual.
+  const [operacaoForn, setOperacaoForn] = useState<ValorOperacaoFornecimento>(OPERACAO_FORNECIMENTO_VAZIA)
   const previaPedida = useRef(false)
   // itens avulsos (produto sem cadastro) do pedido — para o "Cadastrar e vincular"; e o item em cadastro agora.
   const [avulsoItens, setAvulsoItens] = useState<AvulsoItem[]>([])
   const [cadastrarItem, setCadastrarItem] = useState<AvulsoItem | null>(null)
+  // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento (adiantamento) deste pedido,
+  // para abater as parcelas já faturadas (art. 10 § 4º). Uma por linha; vazio = a nota sai sem o grupo, como hoje.
+  const [textoAntecipacao, setTextoAntecipacao] = useState('')
+  const chavesAntecipacao = chavesAntecipacaoUnicas(textoAntecipacao.split(/[\n,;]+/))
+  const falhasAntecipacao = conferirAntecipacaoNota({ modelo: 55, chaves: textoAntecipacao.split(/[\n,;]+/) })
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -173,8 +183,13 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
   const carregandoPrevia = podeEmitir && !previa && !previaErro
 
   const excedeInfCpl = !!previa && textoInfCpl.trim().length > previa.limite
+  const falhasOperacaoForn = conferirOperacaoFornecimento({ modelo: 55, codigo: operacaoForn.codigo, retirada: operacaoForn.retirada }).map((f) => f.mensagem)
 
   async function emitir() {
+    if (falhasOperacaoForn.length) {
+      setErro(falhasOperacaoForn.join(' '))
+      return
+    }
     if (excedeInfCpl) {
       setErro(`As informações complementares passam do limite de ${previa?.limite} caracteres. Encurte o texto antes de emitir.`)
       return
@@ -201,9 +216,11 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
     try {
       // body so envia ambiente quando forcarHomologacao=true · NF-3 default:
       // sem campo ambiente → motor usa config (producao em KGF)
-      const payload: { companyId: string; pedidoId: string; ambiente?: 'homologacao'; informacoesComplementares?: string } = {
+      const payload: { companyId: string; pedidoId: string; ambiente?: 'homologacao'; informacoesComplementares?: string; operacaoFornecimento?: ValorOperacaoFornecimento; chavesAntecipacao?: string[] } = {
         companyId, pedidoId,
       }
+      if (operacaoForn.codigo) payload.operacaoFornecimento = operacaoForn
+      if (chavesAntecipacao.length) payload.chavesAntecipacao = chavesAntecipacao
       if (forcarHomologacao) payload.ambiente = 'homologacao'
       // só manda o texto quando a prévia carregou: sem prévia, o servidor compõe como sempre
       if (previa) payload.informacoesComplementares = textoInfCpl
@@ -301,6 +318,36 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
     >
       Baixar espelho (PDF)
     </button>
+  )
+
+  const secaoOperacaoForn = (
+    <OperacaoFornecimentoNFe valor={operacaoForn} onChange={setOperacaoForn} desabilitado={emitindo} falhas={operacaoForn.codigo ? falhasOperacaoForn : []} />
+  )
+
+  // RD-107 · grupo VD (NT 2025.002 v1.60): notas de adiantamento que esta nota de entrega abate.
+  const secaoAntecipacao = (
+    <div data-testid="nfe-pedido-antecipacao" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: C.espresso }}>
+          Notas de adiantamento deste pedido (opcional)
+          <AjudaCampo chave="otc.nfe.notas_antecipacao" rota="/dashboard/commerce/otc" />
+        </span>
+        <textarea
+          data-testid="nfe-pedido-antecipacao-chaves"
+          value={textoAntecipacao}
+          onChange={(e) => setTextoAntecipacao(e.target.value)}
+          disabled={emitindo}
+          rows={2}
+          placeholder="Cole a chave de acesso (44 posições) de cada nota de adiantamento já autorizada, uma por linha"
+          style={{ width: '100%', fontSize: 12, padding: 8, borderRadius: 6, border: `1px solid ${C.border}`, fontFamily: 'monospace', resize: 'vertical' }}
+        />
+      </label>
+      {falhasAntecipacao.length > 0 && (
+        <p data-testid="nfe-pedido-antecipacao-erro" style={{ fontSize: 11, color: C.red, margin: 0 }}>
+          {falhasAntecipacao.map((f) => f.mensagem).join(' ')}
+        </p>
+      )}
+    </div>
   )
 
   const secaoInfCpl = (
@@ -468,11 +515,13 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
             </p>
           )}
           {avisoAvulso}
+          {secaoOperacaoForn}
+          {secaoAntecipacao}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0 || falhasOperacaoForn.length > 0 || falhasAntecipacao.length > 0}
             data-testid="nfe-pedido-reemitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
@@ -494,11 +543,13 @@ export default function NFeCard({ companyId, pedidoId, forcarHomologacao = false
             Valor: <strong style={{ color: C.gold }}>{fmtBRL(dados.valor_produtos)}</strong>
           </p>
           {avisoAvulso}
+          {secaoOperacaoForn}
+          {secaoAntecipacao}
           {secaoInfCpl}
           <button
             type="button"
             onClick={emitir}
-            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0}
+            disabled={emitindo || excedeInfCpl || avulsoSemFiscal.length > 0 || falhasOperacaoForn.length > 0 || falhasAntecipacao.length > 0}
             data-testid="nfe-pedido-emitir"
             style={{
               minHeight: 44, padding: '10px 16px', borderRadius: 8,
