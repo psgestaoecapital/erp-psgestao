@@ -186,6 +186,9 @@ export interface NFeRequest {
   // #9787 · tpNF: 1 = saída (padrão: venda) · 0 = entrada (nota própria de entrada da revenda — compra PF/PJ, troca).
   // Ausente = 1 (comportamento atual). Mapeado para `tipo_documento` no payload Focus.
   tipoOperacao?: 0 | 1
+  // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS, 1..4): declarado pela empresa; ausente = a tag não vai.
+  // Montado por src/lib/fiscal/rtcTpRegimeIbsCbs.ts.
+  regimeApuracaoIbsCbs?: 1 | 2 | 3 | 4
   emitente: {
     cnpj: string
     razaoSocial: string
