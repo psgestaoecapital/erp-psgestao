@@ -53,11 +53,21 @@ ok(!/INSERT\s+INTO\s+erp_pagar\b/i.test(sql),
 // ---- itens que a spec mandou NÃO tocar / listar ----
 ok(/DELETE FROM conciliacao_vinculo WHERE id='998a5c56-de2e-4219-8eaf-fbd1715e7e26'/.test(sql),
   'remove o vínculo órfão da Jordana 4/5 (Sicredi x mov Cielo, sem baixa)')
-// Marssona 1/3 e Fernanda 988 ficam de FORA do plano (não geram vínculo/baixa); o valor que elas
-// representam no depósito-lump entra como SKIP no ASSERT, para o lump fechar sem elas.
+// Marssona 1/3 fica de FORA do plano (já conciliada a PIX); seu valor entra como SKIP no ASSERT do lump.
 ok(/f8aa8d2e/.test(sql), 'comenta a Marssona 1/3 (f8aa8d2e) como já conciliada (PIX) — fora do plano')
-ok(/THEN 278\.12/.test(sql) && /THEN 968\.19/.test(sql),
-  'skip dos lumps no ASSERT: 278,12 (Marssona 1/3) e 968,19 (Fernanda 988, ambígua) descontados do depósito')
+ok(/THEN 278\.12/.test(sql) && !/THEN 968\.19/.test(sql),
+  'único skip restante é 278,12 (Marssona 1/3); a10a30d6 NÃO tem mais skip (Fernanda agora conciliada)')
+
+// Fernanda 988 (sócia confirmou): troca a baixa manual de 1200 pela baixa líquida conciliada (968,19)
+// no Sicredi + 231,81 como taxa/antecipação (desconto), e corrige o adquirente p/ a maquininha Sicredi.
+const FERN = '91b1729c-8fa4-4f49-9f2d-03eb0ae8cda9'
+ok(sql.includes(FERN), 'trata o título da Fernanda 988 (91b1729c)')
+ok(new RegExp(`UPDATE erp_receber_baixa[\\s\\S]*?deleted_at = now\\(\\)[\\s\\S]*?${FERN}[\\s\\S]*?origem = 'manual' AND movimento_banco_id IS NULL`).test(sql),
+  'estorna (soft-delete) só a baixa MANUAL não conciliada da Fernanda')
+ok(new RegExp(`${FERN}[\\s\\S]*?1200\\.0,\\s*231\\.81,\\s*'a10a30d6`).test(sql),
+  'Fernanda no _sysd: valor 1200, desconto 231,81 (MDR+antecipação), líquido 968,19 em a10a30d6')
+ok(/adquirente_id = '35c833aa-4d17-44b9-9999-a2cfe96edfa3'::uuid/.test(sql),
+  'corrige o adquirente da Fernanda para a maquininha SICREDI da Gean (estava Cielo por engano)')
 // ASSERT de reconciliação por movimento (não deixa depósito sem fechar) — tem de ABORTAR (EXCEPTION)
 ok(/RAISE EXCEPTION 'ASSERT vínculos/.test(sql),
   'ASSERT por movimento: soma dos vínculos bate com o depósito (menos o skip dos lumps) e ABORTA se não bater')

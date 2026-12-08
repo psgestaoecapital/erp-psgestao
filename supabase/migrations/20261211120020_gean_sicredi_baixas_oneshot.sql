@@ -76,7 +76,11 @@ BEGIN
     ('51301ce1-7d49-40d1-af91-55fcf7ac4d73'::uuid,584.25,62.42,'1dd1e5b2-500c-46c8-9787-b09698762b62'::uuid),
     ('d8ba7f61-c253-49ed-bf95-a87c4d1f727f'::uuid,445.0,14.91,'d1b1f32f-0281-4dee-a02f-e2621e26610f'::uuid),
     ('2fc5b733-b1bc-4d3f-9b6f-b9bcaf236244'::uuid,306.74,9.98,'32e4ff4b-f591-4061-9801-9739ba61f8c4'::uuid),
-    ('305ad13e-9184-43e1-a7f1-cd62ea47ddfb'::uuid,462.34,15.5,'0df062ae-f2a9-40e0-98ae-fef1aabc41d3'::uuid);
+    ('305ad13e-9184-43e1-a7f1-cd62ea47ddfb'::uuid,462.34,15.5,'0df062ae-f2a9-40e0-98ae-fef1aabc41d3'::uuid),
+    -- Fernanda comprovante 988 (confirmado pela sócia): venda no cartão Sicredi (Visa, 10x), antecipada
+    -- em 12/11; o título estava baixado MANUALMENTE a 1200 e rotulado "Cielo" por engano no cadastro.
+    -- valor 1200 bruto; desconto 231.81 = MDR 50.30 + antecipação 181.51 -> líquido depositado 968.19.
+    ('91b1729c-8fa4-4f49-9f2d-03eb0ae8cda9'::uuid,1200.0,231.81,'a10a30d6-d0d2-47d0-a2ad-defd7671f7a0'::uuid);
 
   CREATE TEMP TABLE IF NOT EXISTS _sysv (titulo uuid, mov uuid, liq numeric) ON COMMIT DROP;
   DELETE FROM _sysv;
@@ -108,7 +112,9 @@ BEGIN
     ('51301ce1-7d49-40d1-af91-55fcf7ac4d73'::uuid,'1dd1e5b2-500c-46c8-9787-b09698762b62'::uuid,521.83),
     ('d8ba7f61-c253-49ed-bf95-a87c4d1f727f'::uuid,'d1b1f32f-0281-4dee-a02f-e2621e26610f'::uuid,430.09),
     ('2fc5b733-b1bc-4d3f-9b6f-b9bcaf236244'::uuid,'32e4ff4b-f591-4061-9801-9739ba61f8c4'::uuid,296.76),
-    ('305ad13e-9184-43e1-a7f1-cd62ea47ddfb'::uuid,'0df062ae-f2a9-40e0-98ae-fef1aabc41d3'::uuid,446.84);
+    ('305ad13e-9184-43e1-a7f1-cd62ea47ddfb'::uuid,'0df062ae-f2a9-40e0-98ae-fef1aabc41d3'::uuid,446.84),
+    -- Fernanda 988: as 10 parcelas caíram no mesmo depósito antecipado (mov a10a30d6) = 968.19 líquido
+    ('91b1729c-8fa4-4f49-9f2d-03eb0ae8cda9'::uuid,'a10a30d6-d0d2-47d0-a2ad-defd7671f7a0'::uuid,968.19);
 
   CREATE TEMP TABLE IF NOT EXISTS _pre (comp text, valor numeric, desconto numeric, liq numeric, venc date, emis date, obs text) ON COMMIT DROP;
   DELETE FROM _pre;
@@ -233,6 +239,23 @@ BEGIN
   -- ---------- (0) limpeza: vínculo órfão da Jordana 4/5 (Sicredi x mov Cielo, sem baixa) ----------
   DELETE FROM conciliacao_vinculo WHERE id='998a5c56-de2e-4219-8eaf-fbd1715e7e26'::uuid;
 
+  -- ---------- (0.5) Fernanda 988: estornar a baixa manual errada (idempotente) ----------
+  -- A sócia confirmou que a venda foi no SICREDI (comp 988, Visa 10x, antecipada). O título estava
+  -- baixado MANUALMENTE a 1200 (bruto) e rotulado "Cielo" por engano. Removemos essa baixa manual,
+  -- corrigimos o adquirente para a maquininha SICREDI da Gean e zeramos o valor_pago; o desconto/líquido
+  -- e a baixa conciliada (968,19 na data do extrato) são (re)feitos adiante pelos passos SYS + sync.
+  -- Só mexe se a baixa manual ainda existir e NÃO estiver conciliada (não toca baixa já de conciliação).
+  UPDATE erp_receber_baixa
+     SET deleted_at = now(), deleted_by = NULL
+   WHERE receber_id = '91b1729c-8fa4-4f49-9f2d-03eb0ae8cda9'::uuid
+     AND deleted_at IS NULL AND origem = 'manual' AND movimento_banco_id IS NULL;
+  UPDATE erp_receber
+     SET valor_pago = 0,
+         adquirente_id = '35c833aa-4d17-44b9-9999-a2cfe96edfa3'::uuid,  -- maquininha SICREDI da Gean
+         conciliado = false, movimento_banco_id = NULL, updated_at = now()
+   WHERE id = '91b1729c-8fa4-4f49-9f2d-03eb0ae8cda9'::uuid
+     AND company_id = c_company;
+
   -- ---------- (1) cliente genérico do pré-sistema (idempotente) ----------
   SELECT id INTO v_cli FROM erp_clientes
     WHERE company_id=c_company AND nome_fantasia=c_generic AND excluido_em IS NULL
@@ -300,9 +323,10 @@ BEGIN
   FOR r IN SELECT * FROM _touch LOOP
     SELECT COALESCE(sum(valor_vinculado),0) INTO v_got
       FROM conciliacao_vinculo WHERE movimento_id=r.mov AND lancamento_tabela='erp_receber';
+    -- único skip restante: Marssona 1/3 (278,12) já conciliada a um PIX dentro do lump 1dd1e5b2.
+    -- a10a30d6 NÃO tem mais skip: a parte da Fernanda (968,19) agora é conciliada aqui também.
     v_skip := CASE r.mov
                 WHEN '1dd1e5b2-500c-46c8-9787-b09698762b62'::uuid THEN 278.12
-                WHEN 'a10a30d6-d0d2-47d0-a2ad-defd7671f7a0'::uuid THEN 968.19
                 ELSE 0 END;
     SELECT valor INTO v_exp FROM conciliacao_movimento WHERE id=r.mov;
     IF abs(v_got - round(v_exp - v_skip,2)) > 0.02 THEN
@@ -334,7 +358,7 @@ BEGIN
     'titulos_pre', v_pre,
     'vinculos', v_vinc,
     'cliente_generico', v_cli,
-    'obs', 'reexecutável; não toca aluguel/Fernanda/Marssona-1-3 (listados na PR)'
+    'obs', 'reexecutável; Fernanda 988 trocada p/ Sicredi líquido (sócia OK); não toca aluguel/Marssona-1-3 (listados na PR)'
   );
 END $fn$;
 
