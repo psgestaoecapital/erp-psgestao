@@ -10,6 +10,8 @@
 
     IBSCBS    -> TTribNFe        (det/imposto/IBSCBS, item)
     IBSCBSTot -> TIBSCBSMonoTot  (total/IBSCBSTot, conforme leiauteNFe_v4.00.xsd:5846)
+    gPgtoVinc -> TPgtoVinc       (infNFe/gPgtoVinc, NT 2026.006 vínculo de pagamento,
+                                  leiauteNFe_v4.00.xsd:6359 / DFeTiposBasicos_v1.00.xsd:1923)
 
   DFeTiposBasicos_v1.00.xsd não tem targetNamespace, então os fragmentos validados são
   sem namespace (igual ao recorte do XML). Nenhum tipo/valor é inventado aqui.
@@ -18,4 +20,5 @@
   <xs:include schemaLocation="../../../xsd/nfe/PL_010i_v1.02/NFe/DFeTiposBasicos_v1.00.xsd"/>
   <xs:element name="IBSCBS" type="TTribNFe"/>
   <xs:element name="IBSCBSTot" type="TIBSCBSMonoTot"/>
+  <xs:element name="gPgtoVinc" type="TPgtoVinc"/>
 </xs:schema>

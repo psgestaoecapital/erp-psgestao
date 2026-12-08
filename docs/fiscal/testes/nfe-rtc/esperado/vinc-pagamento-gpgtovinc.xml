@@ -1,0 +1,22 @@
+<!-- Referência (fragmento gPgtoVinc) — NT 2026.006 v1.02 RTC: Vinculação com a Transação de Pagamento.
+     Grupo do CORPO da NF-e (infNFe/gPgtoVinc), tipo TPgtoVinc do PL_010i v1.02
+     (DFeTiposBasicos_v1.00.xsd:1923). NÃO é o evento 110300 (esse é do emissor = núcleo).
+     Informar sempre que a transação de pagamento for iniciada ANTES da emissão do DF-e
+     (ex.: boleto ou QR Code Pix dinâmico gerado antes do DF-e).
+     ATENÇÃO (estrutura do schema, não do catálogo): nPag e idTransacao são ATRIBUTOS de gPgto;
+     os filhos, na ordem, são tpMeioPgto, CNPJReceb, CNPJBasePSP.
+     Valores ILUSTRATIVOS (CNPJs/idTransacao fictícios, aritmética nenhuma aqui); o domínio de
+     tpMeioPgto (Tabela Nacional de Meios de Pagamento, IT DFe 2026.001) ainda NÃO foi vendorizado
+     = A CONFIRMAR, não é valor legal cravado. -->
+<gPgtoVinc>
+  <gPgto nPag="1" idTransacao="PIX-DEMO-0001">
+    <tpMeioPgto>03</tpMeioPgto><!-- A CONFIRMAR: domínio IT DFe 2026.001 não vendorizado -->
+    <CNPJReceb>12345678000199</CNPJReceb>
+    <CNPJBasePSP>12345678</CNPJBasePSP>
+  </gPgto>
+  <gPgto nPag="2" idTransacao="BOLETO-DEMO-0002">
+    <tpMeioPgto>15</tpMeioPgto><!-- A CONFIRMAR: domínio IT DFe 2026.001 não vendorizado -->
+    <CNPJReceb>98765432000188</CNPJReceb>
+    <CNPJBasePSP>98765432</CNPJBasePSP>
+  </gPgto>
+</gPgtoVinc>
