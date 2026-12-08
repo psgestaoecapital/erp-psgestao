@@ -32,7 +32,8 @@ test.describe('#912 Pdois: observação no novo lead', () => {
 
     await page.getByTestId('lead-novo').click()
     await page.getByTestId('lead-cliente-busca').fill(EMPRESA)
-    await page.getByLabel('Contato (nome)', { exact: true }).fill('Maria Teste')
+    // RD-95 (#7739): o "?" (AjudaCampo) dentro do <label> soma ao nome acessível do campo → getByLabel exato não casa.
+    await page.getByLabel(/^Contato \(nome\)/).fill('Maria Teste')
     await page.getByTestId('lead-observacoes').fill(OBS)
     await page.getByTestId('lead-salvar').click()
 

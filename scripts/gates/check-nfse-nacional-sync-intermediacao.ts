@@ -41,7 +41,8 @@ ok(/gov_nfse_ultima_consulta_municipio/.test(cfgTela), 'config: lê a última co
 const veic = read('src/app/dashboard/revenda/veiculo/[id]/page.tsx')
 ok(/import NFSeEmitirGovModal from '@\/components\/fiscal\/NFSeEmitirGovModal'/.test(veic), 'revenda: reusa o NFSeEmitirGovModal (emissor nacional)')
 ok(/codigoServicoMunicipio=\{INTERMEDIACAO_CODIGO_TRIBUTACAO_NACIONAL\}/.test(veic) && /codigoLC116=\{INTERMEDIACAO_CODIGO_LC116\}/.test(veic), 'revenda: seeds do serviço de intermediação (10.02.01 / LC 10.02)')
-ok(/valorServicos=\{venda\?\.retorno_banco/.test(veic) && /tomadorNome=\{venda\?\.banco_nome/.test(veic), 'revenda: tomador = banco, valor = retorno do banco')
+// o tomador pode ser o banco resolvido no cadastro (tomadorBanco?.nome) caindo em venda?.banco_nome; o essencial é que o banco da venda é o tomador
+ok(/valorServicos=\{venda\?\.retorno_banco/.test(veic) && /tomadorNome=\{[^}]*venda\?\.banco_nome/.test(veic), 'revenda: tomador = banco, valor = retorno do banco')
 ok(!/aliquotaIss=/.test(veic), 'revenda: NÃO hardcoda alíquota de ISS (vem da parametrização: ISS por município)')
 ok(/chave="revenda\.veiculo\.nfse_intermediacao"/.test(veic), 'revenda: "?" RD-95 na ação de emitir NFS-e')
 

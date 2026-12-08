@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-OS-ONDA4-O41-FICHA-GENERICA-v1
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Card de Ordem de Servico GENERICA (zero referencia a vertical).
 // Le erp_os por pedido_id · cria via fn_os_criar_de_pedido · edita via fn_os_salvar.
 // Mobile-first · touch 44px+ · linguagem CRIOU/ALTEROU.
@@ -453,6 +454,10 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [msgPlaca, setMsgPlaca] = useState<string | null>(null)
   const [buscaCli, setBuscaCli] = useState('')
   const [cliOpts, setCliOpts] = useState<Array<{ id: string; nome: string; doc: string | null }>>([])
+  // SPEC (Jordana) · cliente digitado na OS nasce no cadastro geral e fica ligado à OS.
+  const [cadastrandoCli, setCadastrandoCli] = useState(false)
+  // duplicidade sem documento: nome já existe → a tela escolhe (usar existente × cadastrar novo), nunca liga sozinho.
+  const [dupCandidatos, setDupCandidatos] = useState<Array<{ cliente_id: string; nome: string; doc: string | null }> | null>(null)
   // #5452 item 2 · Tipo de item (SPED) por produto dos itens da OS (produto_id → código). Leitura additiva,
   // guardada por company_id (RLS de erp_produtos); peça texto-livre fica sem rótulo.
   const [spedPorProduto, setSpedPorProduto] = useState<Record<string, string>>({})
@@ -486,7 +491,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       setPlacaEdit(row.placa ?? '')
       setClienteNome(row.cliente_nome ?? '')
       setClienteCnpj(row.cliente_cnpj ?? '')
-      setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+      setTrocarCli(false); setBuscaCli(''); setCliOpts([]); setDupCandidatos(null)
       // SPEC3 · parâmetros por empresa (comissão por serviço / OS simplificada) — leitura aditiva, RLS por empresa
       if (row.company_id) {
         const { data: par } = await supabase
@@ -569,7 +574,49 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
 
   function escolherCliente(c: { id: string; nome: string; doc: string | null }) {
     setClienteId(c.id); setClienteNome(c.nome); setClienteCnpj(c.doc ?? '')
-    setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+    setTrocarCli(false); setBuscaCli(''); setCliOpts([]); setDupCandidatos(null)
+  }
+
+  // SPEC (Jordana) · cadastra o cliente digitado (sem escolher da lista) no Cadastro geral e liga à OS.
+  // Devolve true quando a tela deve PERMANECER aberta (duplicidade pendente ou erro a mostrar).
+  async function cadastrarEligarCliente(forcarNovo = false): Promise<boolean> {
+    if (!os?.id || !os.company_id || !clienteNome.trim() || faturada) return false
+    setCadastrandoCli(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_os_cliente_inline', {
+      p_company_id: os.company_id, p_os_id: os.id,
+      p_nome: clienteNome.trim(), p_cpf_cnpj: clienteCnpj.trim() || null,
+      p_extra: {}, p_forcar_novo: forcarNovo,
+    })
+    setCadastrandoCli(false)
+    if (error) { setErro(error.message); return true }
+    const r = data as { ok?: boolean; erro?: string; cliente_id?: string; cliente_nome?: string
+      candidatos?: Array<{ cliente_id: string; nome: string; doc: string | null }> }
+    if (r?.ok === false) {
+      if (r.erro === 'nome_existe') { setDupCandidatos(r.candidatos ?? []); return true }
+      if (r.erro === 'ja_faturada') { setErro('OS já faturada — o cliente não pode ser cadastrado/trocado aqui.'); return true }
+      setErro(r.erro === 'nome_obrigatorio' ? 'Informe o nome do cliente.' : (r.erro ?? 'Falha ao cadastrar o cliente.'))
+      return true
+    }
+    setDupCandidatos(null)
+    flash('Cliente cadastrado no Cadastro geral e ligado à OS.')
+    await carregar()
+    return false
+  }
+
+  // "usar o cliente existente" (duplicidade por nome, sem documento) → liga ao cadastro já existente.
+  async function ligarClienteExistente(id: string) {
+    if (!os?.id || !os.company_id) return
+    setCadastrandoCli(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_os_vincular_cliente', {
+      p_company_id: os.company_id, p_os_id: os.id, p_cliente_id: id,
+    })
+    setCadastrandoCli(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok?: boolean; erro?: string }
+    if (r?.ok === false) { setErro(r.erro === 'ja_faturada' ? 'OS já faturada — não dá para trocar o cliente aqui.' : (r.erro ?? 'Falha ao ligar o cliente.')); return }
+    setDupCandidatos(null)
+    flash('Cliente existente ligado à OS.')
+    await carregar()
   }
 
   useEffect(() => { void carregar() }, [carregar])
@@ -750,7 +797,13 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     const resp = data as { ok?: boolean; erro?: string }
     if (resp?.ok === false) { setErro(resp.erro ?? 'Falha ao salvar OS'); return }
     flash('Ordem de serviço ALTERADA.')
-    await carregar()
+    // SPEC (Jordana) · cliente digitado sem escolher da lista → nasce no Cadastro geral e liga à OS.
+    if (clienteNome.trim() && !clienteId && !faturada) {
+      const manterAberto = await cadastrarEligarCliente()
+      if (manterAberto) return   // duplicidade a resolver (ou erro) — mantém o modal aberto
+    } else {
+      await carregar()
+    }
     onSalvoFecha?.()   // #ajuste1 · centralizado: Salvar fecha o modal (o pai controla)
   }
 
@@ -774,7 +827,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   }
 
   if (loading) {
-    return <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando…</p>
+    return <CarregandoPS tamanho={28} rotulo="Carregando" mostrarRotulo />
   }
 
   if (!os) {
@@ -982,6 +1035,41 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                 ))}
               </div>
             )}
+          </div>
+        )}
+        {/* SPEC (Jordana) · nome digitado e ainda sem cadastro: cadastra no Cadastro geral e liga à OS */}
+        {!roEntrega && !faturada && !clienteId && clienteNome.trim() !== '' && !trocarCli && (
+          <div style={{ marginTop: 8 }}>
+            {dupCandidatos && dupCandidatos.length > 0 ? (
+              <div style={{ background: C.amberBg, border: `1px solid ${C.amber}`, borderRadius: 8, padding: '10px 12px', fontSize: 12, color: C.espresso }}>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>Já existe cliente com esse nome. Usar um cadastro existente ou cadastrar como novo?</div>
+                {dupCandidatos.map((c) => (
+                  <button key={c.cliente_id} type="button" disabled={cadastrandoCli} onClick={() => ligarClienteExistente(c.cliente_id)}
+                    style={{ display: 'block', width: '100%', textAlign: 'left', border: `1px solid ${C.border}`, background: C.white, borderRadius: 8, padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: C.espresso, marginBottom: 6 }}>
+                    Usar: {c.nome}{c.doc ? <span style={{ color: C.espressoM, fontSize: 11, marginLeft: 6 }}>· {c.doc}</span> : null}
+                  </button>
+                ))}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button type="button" disabled={cadastrandoCli} onClick={() => void cadastrarEligarCliente(true)}
+                    style={{ border: 'none', background: C.gold, color: C.white, borderRadius: 8, padding: '8px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                    Cadastrar como NOVO cliente
+                  </button>
+                  <button type="button" disabled={cadastrandoCli} onClick={() => setDupCandidatos(null)}
+                    style={{ border: 'none', background: 'none', color: C.espressoM, fontSize: 12, cursor: 'pointer', padding: 0 }}>cancelar</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" data-testid="os-cadastrar-cliente" disabled={cadastrandoCli} onClick={() => void cadastrarEligarCliente(false)}
+                  style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '8px 12px', fontSize: 12, fontWeight: 700, cursor: cadastrandoCli ? 'default' : 'pointer' }}>
+                  {cadastrandoCli ? 'Cadastrando…' : 'Cadastrar este cliente'}
+                </button>
+                <AjudaCampo chave="os.cliente.cadastrar" rota="/dashboard/os" />
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: C.espressoM, marginTop: 4 }}>
+              Este nome ainda não está no Cadastro de Clientes. Cadastre para ligá-lo à OS e vê-lo em Cadastros › Clientes.
+            </div>
           </div>
         )}
         {os.pedido_id && (

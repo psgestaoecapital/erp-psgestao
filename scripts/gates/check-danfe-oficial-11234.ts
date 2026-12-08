@@ -100,6 +100,19 @@ async function main() {
   const da = danfeDeNotaEmitida(row, null, { simples: true })
   ok(da.chave === CHAVE && da.protocolo === '342260000012345' && da.totais.valorNota === 155 && da.informacoesComplementares === 'INFO GRAVADA' && da.transporte?.modalidade === 1, 'DANFE da nota autorizada usa o que ficou gravado (chave, protocolo, valor total, informações, frete)')
 
+  // ---- #11234 · indicador 0-ENTRADA/1-SAÍDA segue o tpNF REAL gravado (payload_enviado.tipo_documento), nunca hardcode ----
+  ok(da.tipoOperacao === 1, 'autorizada sem tipo_documento no payload: indicador = 1 (SAÍDA), padrão histórico da venda')
+  const comTipo = (v: unknown) => danfeDeNotaEmitida({ ...row, payload_enviado: { tipo_documento: v } } as unknown as NotaEmitidaRow, null).tipoOperacao
+  ok(comTipo(0) === 0, 'autorizada tipo_documento=0 (devolução/compra/troca/consignação-entrada): indicador = 0 (ENTRADA)')
+  ok(comTipo(1) === 1, 'autorizada tipo_documento=1 (venda): indicador = 1 (SAÍDA)')
+  ok(comTipo('0') === 0 && comTipo('1') === 1, 'tipo_documento como texto ("0"/"1") também é lido corretamente')
+  ok(danfeDeNFeRequest({ ...req, tipoOperacao: 0 } as unknown as NFeRequest, null).tipoOperacao === 0, 'espelho com req.tipoOperacao=0 → indicador ENTRADA')
+  ok(danfeDeNFeRequest({ ...req, tipoOperacao: 1 } as unknown as NFeRequest, null).tipoOperacao === 1 && danfeDeNFeRequest(req, null).tipoOperacao === 1, 'espelho com tipoOperacao=1 e sem tipoOperacao → SAÍDA (padrão)')
+  // render de verdade: a caixinha do indicador desenha o dígito correto (0 na entrada, 1 na saída) com a legenda ao lado
+  const digitoCaixa = (bytes: Uint8Array) => { const t = textoDasPaginas(bytes)[0]; return { tem0: t.includes('0 - ENTRADA'), tem1: t.includes('1 - SAÍDA') } }
+  const entrada = digitoCaixa(await gerarDanfePdf(base(1, { numero: '7777', serie: '9', chave: CHAVE, protocolo: '342260000012345', tipoOperacao: 0, totais: { valorProdutos: 199 }, itens: [itemBase(1)] }), O))
+  ok(entrada.tem0 && entrada.tem1, 'render da nota de ENTRADA: legenda 0-ENTRADA/1-SAÍDA presente ao lado da caixinha')
+
   // ---- o espelho do emissor passa pelo mesmo gerador; NFS-e segue como estava ----
   const nota: EspelhoNota = { naturezaOperacao: 'Venda', destinatario: { razaoSocial: 'X', documento: null, tipoDocumento: null, endereco: null }, itens: [], totais: { produtos: 0 } }
   const viaEspelho = textoDasPaginas(await gerarEspelhoNFePdf({ ...nota, danfe: base(1) }, { emitidoEmISO: '2026-11-24T13:35:00Z', modelo: 'nfe55' }))[0]

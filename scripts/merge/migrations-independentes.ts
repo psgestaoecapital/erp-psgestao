@@ -12,13 +12,22 @@
 // cai para 1/rodada, como antes. Uma migration que ALTERA o catálogo e outra que INSERE chave nele → dependência.
 import { readFileSync, existsSync } from 'node:fs'
 const norm = (s: string) => s.trim().replace(/"/g, '').replace(/^public\./i, '').replace(/\([\s\S]*$/, '').toLowerCase()
-export interface Analise { tocados: Set<string>; criados: Set<string>; duvida: string | null; texto: string }
+export interface Analise { tocados: Set<string>; criados: Set<string>; duvida: string | null; texto: string; appendOnly: Set<string> }
 const tiraComentarios = (sql: string) => sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
 
 // Tabelas de catálogo puramente ADITIVAS por chave: duas migrations que só INSERem CHAVES DIFERENTES nelas são
 // independentes. Só vale com INSERT (nada estrutural/UPDATE/DELETE/TRUNCATE/GRANT na tabela) e chaves extraíveis como
 // literais, com `chave` na 1ª coluna da lista explícita. Qualquer dúvida → trata como objeto comum (rel:), como hoje.
 const CATALOGO_ADITIVO = new Set(['erp_ajuda_campo'])
+
+// Catálogo do BLUEPRINT vivo — APPEND-ONLY (CEO 05/12, f8eaa389): blueprint_tela_requisito e blueprint_tela_cobertura só
+// recebem INSERT idempotente (… WHERE NOT EXISTS / ON CONFLICT DO NOTHING) na reauditoria. Dois INSERTs idempotentes num
+// append-only NUNCA conflitam (ordem indiferente, nenhuma linha é alterada) → INDEPENDENTES, mesmo tocando a mesma tabela
+// e sem coluna `chave` (a chave real é requisito_id, projetada por alias). Por isso não dá para reusar a extração por
+// chave do CATALOGO_ADITIVO; marcamos a tabela como append-only quando o próprio INSERT tem guarda idempotente. Viés de
+// segurança: INSERT sem guarda, ou UPDATE/DELETE/TRUNCATE/DDL/GRANT na tabela → conservador (rel:), e ALTERA+INSERE no
+// mesmo append-only → dependência (guarda no fim, como no CATALOGO_ADITIVO).
+const CATALOGO_APPEND_ONLY = new Set(['blueprint_tela_requisito', 'blueprint_tela_cobertura'])
 
 // Extrai os literais da 1ª coluna (`chave`) de um INSERT no catálogo. null = não dá para extrair com segurança (→ rel:).
 // Cobre as DUAS formas idempotentes reais da RD-95 (provado contra as ~890 migrations de ajuda do repo):
@@ -152,7 +161,7 @@ function extrairChaves(sql: string, apartirDe: number): string[] | null {
 
 export function analisar(sqlBruto: string): Analise {
   const texto = tiraComentarios(sqlBruto)
-  const a: Analise = { tocados: new Set(), criados: new Set(), duvida: null, texto }
+  const a: Analise = { tocados: new Set(), criados: new Set(), duvida: null, texto, appendOnly: new Set() }
   if (!texto.trim()) { a.duvida = 'migration vazia ou ilegível'; return a }
   if (/\bEXECUTE\b/i.test(texto) || /\bDO\s+(\$|LANGUAGE)/i.test(texto)) { a.duvida = 'SQL dinâmico (EXECUTE/DO)'; return a }
   const semCorpos = texto.replace(/\$([a-z_]*)\$[\s\S]*?\$\1\$/gi, ' $$$$ ')
@@ -190,6 +199,12 @@ export function analisar(sqlBruto: string): Analise {
         const chaves = extrairChaves(semCorpos, m.index + m[0].length)
         if (chaves) { const s = catChaves.get(nome) ?? new Set<string>(); chaves.forEach((k) => s.add(k)); catChaves.set(nome, s) }
         else { catSujo.add(nome) }
+      } else if (CATALOGO_APPEND_ONLY.has(nome)) {
+        // Só é append-only independente se o PRÓPRIO statement tem guarda idempotente. Tira os literais da cauda ANTES
+        // de cortar no ';' (texto de requisito/evidência pode conter ';') para achar o WHERE NOT EXISTS / ON CONFLICT real.
+        const stmt = semCorpos.slice(m.index).replace(/'(?:[^']|'')*'/g, "''").split(';')[0]
+        if (/\bWHERE\s+NOT\s+EXISTS\b/i.test(stmt) || /\bON\s+CONFLICT\b[\s\S]*?\bDO\s+NOTHING\b/i.test(stmt)) a.appendOnly.add(nome)
+        else a.tocados.add(`rel:${nome}`) // INSERT sem guarda idempotente → conservador
       } else a.tocados.add(`rel:${nome}`)
     }
   }
@@ -214,7 +229,7 @@ export function analisar(sqlBruto: string): Analise {
     for (const k of keys) a.tocados.add(`ajuda:${tab}:${k}`)
   }
   for (const tab of catSujo) if (!catChaves.has(tab)) a.tocados.add(`rel:${tab}`)
-  if (a.tocados.size === 0) a.duvida = 'nenhum objeto identificado na migration'
+  if (a.tocados.size === 0 && a.appendOnly.size === 0) a.duvida = 'nenhum objeto identificado na migration'
   return a
 }
 const palavras = (t: string) => new Set((t.toLowerCase().match(/[a-z_][a-z0-9_]{2,}/g) ?? []))
@@ -235,6 +250,13 @@ export function independentes(candidata: string, lote: string[]): string {
       const cAj = [...c.tocados].some((x) => x.startsWith(`ajuda:${tab}:`))
       const oAj = [...o.tocados].some((x) => x.startsWith(`ajuda:${tab}:`))
       if ((cRel && oAj) || (oRel && cAj)) return `duvida:catálogo ${tab}: uma migration o altera e a outra insere chave`
+    }
+    // catálogo append-only do blueprint: dois INSERTs idempotentes (ambos em appendOnly) são INDEPENDENTES; mas se um
+    // lado faz op estrutural/DML (rel:tab) e o outro insere (appendOnly) no mesmo append-only → dependência (conservador).
+    for (const tab of CATALOGO_APPEND_ONLY) {
+      const cRel = c.tocados.has(`rel:${tab}`), oRel = o.tocados.has(`rel:${tab}`)
+      const cAp = c.appendOnly.has(tab), oAp = o.appendOnly.has(tab)
+      if ((cRel && oAp) || (oRel && cAp)) return `duvida:catálogo append-only ${tab}: uma migration o altera e a outra insere (append)`
     }
     const pcTxt = palavras(c.texto); const poTxt = palavras(o.texto)
     const dep1 = [...o.criados].find((x) => pcTxt.has(x.split('.').pop()!))

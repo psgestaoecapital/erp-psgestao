@@ -6,7 +6,7 @@
 // 🚫 ZERO R$ aqui (Pilar 2 — a defesa real é no backend; a tela só não pede/mostra valor).
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { X, Play, Square, Wrench, Package, Image as ImageIcon, Plus, Check, Undo2, ClipboardCheck } from 'lucide-react'
+import { X, Play, Square, Wrench, Package, Image as ImageIcon, Plus, Check, Undo2, ClipboardCheck, Printer } from 'lucide-react'
 import SolicitarPecaModal from './SolicitarPecaModal'
 import FotosOS from './FotosOS'   // #135 item 6 · fotos em lote
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -32,6 +32,10 @@ function fmtH(h: number | null | undefined): string {
   const n = Number(h)
   return n < 1 ? `${Math.round(n * 60)}min` : `${n.toFixed(n % 1 === 0 ? 0 : 1)}h`
 }
+const tituloCase = (s: string): string => (s ?? '').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+
+type MecOS = { id: string; mecanico_nome: string; papel: string; ativo: boolean }
+type MecCad = { id: string; nome: string; papel: string }
 
 type ItemConf = { id: string; tipo: string; descricao: string; executado_em: string | null; executado_mecanico_nome: string | null }
 
@@ -54,6 +58,14 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
   const [itensConf, setItensConf] = useState<ItemConf[]>([])
   const [justAberta, setJustAberta] = useState(false)
   const [justTexto, setJustTexto] = useState('')
+  // mecânico da OS (responsável + auxiliar) — mesma via do card de gestão e da ficha (fn_os_designar_responsavel /
+  // fn_os_add_auxiliar / fn_os_remover_mecanico); lista de nomes cadastrados de fn_oficina_mecanicos_cadastrados.
+  const [mecsOS, setMecsOS] = useState<MecOS[]>([])
+  const [mecCad, setMecCad] = useState<MecCad[]>([])
+  const [novoMec, setNovoMec] = useState('')
+  const [mecSelId, setMecSelId] = useState<string | null>(null)
+  const [salvandoMec, setSalvandoMec] = useState(false)
+  const [mecErro, setMecErro] = useState<string | null>(null)
 
   const carregar = useCallback(async () => {
     if (!companyId || !osId) return
@@ -83,6 +95,37 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
 
   useEffect(() => { if (aberto) void carregar() }, [aberto, carregar])
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 3500); return () => clearTimeout(t) }, [msg])
+
+  // mecânicos da OS + lista de cadastrados (seletor)
+  const carregarMecs = useCallback(async () => {
+    if (!companyId || !osId) return
+    const [l, c] = await Promise.all([
+      supabase.rpc('fn_os_mecanicos_listar', { p_os_id: osId }),
+      supabase.rpc('fn_oficina_mecanicos_cadastrados', { p_company_id: companyId }),
+    ])
+    setMecsOS((Array.isArray(l.data) ? l.data : []) as MecOS[])
+    setMecCad((c.data as MecCad[]) ?? [])
+  }, [companyId, osId])
+  useEffect(() => { if (aberto) void carregarMecs() }, [aberto, carregarMecs])
+
+  // designa responsável / adiciona auxiliar / remove — RPC com trilha no banco (RD-98)
+  const designarMec = async (rpc: 'fn_os_designar_responsavel' | 'fn_os_add_auxiliar') => {
+    const nome = novoMec.trim(); if (!nome) return
+    setSalvandoMec(true); setMecErro(null)
+    const { data, error } = await supabase.rpc(rpc, { p_os_id: osId, p_nome: nome, p_mecanico_id: mecSelId })
+    setSalvandoMec(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setMecErro(error ? erroAmigavel(error, 'Não foi possível designar o mecânico. Tente de novo.') : (r?.erro ?? 'Não foi possível designar o mecânico.')); return }
+    setNovoMec(''); setMecSelId(null); void carregarMecs(); onAtualizou?.()
+  }
+  const removerMec = async (id: string) => {
+    setSalvandoMec(true); setMecErro(null)
+    const { data, error } = await supabase.rpc('fn_os_remover_mecanico', { p_os_mecanico_id: id })
+    setSalvandoMec(false)
+    const r = data as { ok?: boolean; erro?: string } | null
+    if (error || !r?.ok) { setMecErro(error ? erroAmigavel(error, 'Não foi possível remover.') : (r?.erro ?? 'Não foi possível remover.')); return }
+    void carregarMecs(); onAtualizou?.()
+  }
 
   const marcarTrocada = async (pc: Peca) => {
     setBusy(pc.id)
@@ -251,6 +294,53 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
         {/* mecânico (assina apontamento/registro) */}
         <input value={mecanico} onChange={(e) => setMecanico(e.target.value)} placeholder="Seu nome (mecânico/auxiliar)" style={{ ...inp, marginTop: 12 }} />
 
+        {/* MECÂNICO DA OS — responsável + auxiliar (RD-98: incluir, trocar, remover). Indica quem é da OS;
+            aparece aqui, no card de gestão e na ficha. Mesma via (RPCs) do card de gestão do pátio. */}
+        <div style={secTit}><Wrench size={14} /> Mecânico da OS</div>
+        <div style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: 12 }}>
+          {mecsOS.filter((m) => m.ativo).length === 0 && (
+            <div style={{ fontSize: 13, color: ESP60, marginBottom: 8 }}>Sem mecânico designado.</div>
+          )}
+          {mecsOS.filter((m) => m.ativo).map((m) => (
+            <div key={m.id} data-testid="exec-mec-chip" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 0' }}>
+              <span style={{ fontSize: 14, color: ESP, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {m.papel === 'responsavel' ? <Wrench size={14} /> : <Plus size={14} />}<b>{tituloCase(m.mecanico_nome)}</b>
+                <span style={{ color: ESP60, fontSize: 12 }}> · {m.papel === 'responsavel' ? 'Responsável' : 'Auxiliar'}</span>
+              </span>
+              <button onClick={() => void removerMec(m.id)} disabled={salvandoMec}
+                style={{ minHeight: 40, padding: '0 12px', borderRadius: 8, border: `1px solid ${LINE}`, background: BG, color: RED, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>remover</button>
+            </div>
+          ))}
+          {/* seletor de 1 toque: mecânicos CADASTRADOS (grava mecanico_id → enche a fila do check) */}
+          {mecCad.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {mecCad.map((m) => (
+                <button key={m.id} onClick={() => { setNovoMec(m.nome); setMecSelId(m.id) }}
+                  style={{ minHeight: 44, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontSize: 14, fontWeight: 700,
+                    border: `1px solid ${mecSelId === m.id ? ESP : LINE}`, background: mecSelId === m.id ? ESP : '#fff', color: mecSelId === m.id ? '#fff' : ESP }}>
+                  {tituloCase(m.nome)}{m.papel === 'OFICINA_DONO' ? ' · dono' : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          <div>
+            <AjudaCampo chave="oficina.patio.designar_mecanico" rota="/dashboard/oficina/patio" />
+            <input list="exec-mec-cad" value={novoMec} onChange={(e) => { setNovoMec(e.target.value); setMecSelId(null) }}
+              placeholder="Nome do mecânico" enterKeyHint="done" data-testid="exec-mec-nome" style={{ ...inp, marginTop: 4 }} />
+            <datalist id="exec-mec-cad">{mecCad.map((m) => <option key={m.id} value={m.nome} />)}</datalist>
+          </div>
+          {novoMec.trim() && !mecSelId && (
+            <div style={{ fontSize: 11, color: GOLD, marginTop: 4 }}>Nome livre — sem cadastro ligado. Prefira escolher acima para o check reconhecer.</div>
+          )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button onClick={() => void designarMec('fn_os_designar_responsavel')} disabled={salvandoMec || !novoMec.trim()} data-testid="exec-mec-responsavel"
+              style={{ flex: 1, minHeight: 48, borderRadius: 10, border: 'none', background: GOLD, color: '#1A1410', fontWeight: 800, fontSize: 14, cursor: salvandoMec || !novoMec.trim() ? 'not-allowed' : 'pointer', opacity: salvandoMec || !novoMec.trim() ? 0.6 : 1 }}>Responsável</button>
+            <button onClick={() => void designarMec('fn_os_add_auxiliar')} disabled={salvandoMec || !novoMec.trim()} data-testid="exec-mec-auxiliar"
+              style={{ flex: 1, minHeight: 48, borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontWeight: 800, fontSize: 14, cursor: salvandoMec || !novoMec.trim() ? 'not-allowed' : 'pointer', opacity: salvandoMec || !novoMec.trim() ? 0.6 : 1 }}>+ Auxiliar</button>
+          </div>
+          {mecErro && <div role="alert" style={{ marginTop: 8, fontSize: 13, color: '#791F1F' }}>{mecErro}</div>}
+        </div>
+
         {/* DIAGNÓSTICO (leitura) */}
         <div style={secTit}><Wrench size={14} /> Diagnóstico (o que fazer)</div>
         {diag.texto && <div style={{ fontSize: 13, color: ESP, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: '10px 12px', whiteSpace: 'pre-wrap' }}>{diag.texto}</div>}
@@ -341,7 +431,11 @@ export default function VisaoExecucaoModal({ companyId, osId, osResumo, mecanico
 
         {msg && <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, background: msgErro ? '#FCEBEB' : '#EAF3DE', color: msgErro ? '#791F1F' : OK, fontSize: 13 }}>{msg}</div>}
 
-        <button onClick={onFechar} style={{ marginTop: 14, width: '100%', padding: '12px', borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Fechar</button>
+        {/* Imprimir OS — mesma via da ficha (rota /dashboard/commerce/otc/imprimir/<id>, que usa fn_os_imprimir_dados;
+            sem fotos por padrão, opção de fotos na própria página; permissão e mensagem de erro são as da rota). */}
+        <button onClick={() => window.open(`/dashboard/commerce/otc/imprimir/${osId}`, '_blank', 'noopener,noreferrer')} data-testid="exec-imprimir-os"
+          style={{ marginTop: 14, width: '100%', minHeight: 48, borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 14, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><Printer size={16} /> Imprimir OS</button>
+        <button onClick={onFechar} style={{ marginTop: 8, width: '100%', padding: '12px', borderRadius: 10, border: `1px solid ${LINE}`, background: '#fff', color: ESP, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Fechar</button>
       </div>
 
       <SolicitarPecaModal companyId={companyId} osId={osId} mecanicoNome={mecanico} aberto={solicitarAberto}

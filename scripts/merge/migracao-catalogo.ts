@@ -30,6 +30,16 @@ export const TABELAS_CATALOGO = new Set<string>([
   'system_screens',
 ])
 
+// Catálogo do BLUEPRINT vivo — APPEND-ONLY, SÓ INSERT (CEO 05/12, f8eaa389): a reauditoria de cobertura e de requisito
+// do blueprint grava só linhas novas (INSERT … WHERE NOT EXISTS) e é tão aditiva em risco quanto o texto de ajuda — não
+// toca dado de cliente, fiscal, financeiro nem RLS. Ficam FORA de TABELAS_CATALOGO (que também libera UPDATE) porque
+// UPDATE/DELETE nessas tabelas mudaria linha existente (= estrutura/decisão) e DEVE serializar como crítica. Por isso
+// este conjunto só livra o verbo INSERT. Viés de segurança: qualquer outro verbo nelas → `catalogo:false` (serializa).
+export const TABELAS_CATALOGO_SO_INSERT = new Set<string>([
+  'blueprint_tela_requisito',
+  'blueprint_tela_cobertura',
+])
+
 export interface Catalogo {
   catalogo: boolean
   motivo: string
@@ -68,7 +78,12 @@ export function soCatalogo(sqlBruto: string): Catalogo {
     }
     const verbo = ins ? 'INSERT' : 'UPDATE'
     const tab = norm(m[1])
-    if (!TABELAS_CATALOGO.has(tab)) return { catalogo: false, motivo: `${verbo} em tabela fora do catálogo (${tab})` }
+    // INSERT escapa num catálogo clássico (ajuda/metadado) OU num append-only do blueprint; UPDATE só no clássico
+    // (o append-only do blueprint não libera UPDATE — mudaria linha existente).
+    const liberada = verbo === 'INSERT'
+      ? TABELAS_CATALOGO.has(tab) || TABELAS_CATALOGO_SO_INSERT.has(tab)
+      : TABELAS_CATALOGO.has(tab)
+    if (!liberada) return { catalogo: false, motivo: `${verbo} em tabela fora do catálogo (${tab})` }
     // ON CONFLICT ... DO UPDATE no PRÓPRIO catálogo é upsert de texto — permitido. DO NOTHING idem. Nada mais pode
     // aparecer no statement (CREATE/ALTER/DROP/GRANT/DELETE já foram barrados por não começar com INSERT/UPDATE, pois
     // cada um seria um statement separado após o split por ';').

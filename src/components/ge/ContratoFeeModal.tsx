@@ -231,7 +231,7 @@ export default function ContratoFeeModal({ companyId, contratoId, onClose, onSav
     setMudando(false)
     if (error) { setErro(error.message); return }
     const r = data as { ok?: boolean; erro?: string; gerador?: { gerados?: number; total?: number } }
-    if (!r?.ok) { setErro(traduz(r?.erro)); return }
+    if (!r?.ok) { setErro((r as { msg?: string })?.msg ?? traduz(r?.erro)); return }
     if (status === 'ativo') {
       if (!gerarReceber) {
         setToast('Contrato ativado sem gerar contas a receber. Use "Gerar agora" no contrato quando quiser lançar as parcelas.')
@@ -467,6 +467,7 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
 function traduz(e?: string): string {
   switch (e) {
     case 'anexo_contrato_obrigatorio': return 'Anexe o contrato assinado antes de ativar.'
+    case 'elaboracao_obrigatoria': return 'Este contrato precisa passar pela elaboração (gere o contrato e envie para aprovação) antes de ativar. Se já foi assinado fora do sistema, anexe o assinado e ative com justificativa (financeiro/master).'
     case 'plano_sem_valor': return 'Monte o plano de parcelas (soma maior que zero) antes de ativar.'
     case 'mensagem_obrigatoria': return 'Escreva a mensagem para pedir informação.'
     case 'status_invalido': return 'Status inválido.'
