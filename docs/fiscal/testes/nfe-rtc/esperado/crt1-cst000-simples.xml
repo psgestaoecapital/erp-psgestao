@@ -1,0 +1,35 @@
+<!-- Referência (fragmento det) — CRT 1 Simples Nacional, CST 000 (tributação). PL_010i v1.02.
+     Valores numéricos ILUSTRATIVOS (aritmética coerente item×total); alíquota real e cClassTrib = A CONFIRMAR (NT 2025.002 v1.60).
+     emit/tpRegimeIBSCBS=1 (optante regime regular) acompanha esta nota no grupo emit. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-001</cProd>
+    <xProd>Produto DEMO (Simples)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+    <!-- NT 2026.008: valor líquido sem tributos -->
+    <vUnComLiq>90.0000000000</vUnComLiq>
+    <vProdLiq>90.00</vProdLiq>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>000</CST>
+      <cClassTrib>000001</cClassTrib><!-- A CONFIRMAR: cClassTrib exato na NT v1.60 -->
+      <!-- CRT 1: composição do Simples por item -->
+      <gTribSN>
+        <gIBSSN>
+          <pIBSSN>5.5000</pIBSSN><!-- A CONFIRMAR: alíquota efetiva -->
+          <vIBSSN>4.95</vIBSSN>
+        </gIBSSN>
+        <gCBSSN>
+          <pCBSSN>2.6500</pCBSSN><!-- A CONFIRMAR: alíquota efetiva -->
+          <vCBSSN>2.39</vCBSSN>
+        </gCBSSN>
+      </gTribSN>
+    </IBSCBS>
+  </imposto>
+</det>
