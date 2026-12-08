@@ -141,6 +141,11 @@ const BASE_LABEL: Record<ReceitaLinha['base_rateio'], string> = {
   igual: 'Por igual',
   contrato_sem_itens: 'Contrato sem itens',
 }
+// R2 (doc V32 · PM-R R2 — "margem por entrega SOMADA por serviço, cliente/fee, pessoa e mês"): o lado receita somado.
+// Agrupa as linhas de "Receita por entrega" (já repartidas do fee) por serviço ou por cliente/fee, client-side, sem
+// nova RPC — a soma fecha com a receita distribuída (o MRR do mês). Dá a visão consolidada que faltava para fechar o R2.
+type ResumoDim = 'servico' | 'cliente'
+type ResumoLinha = { grupo: string; receita: number; linhas: number; participacao: number }
 
 // Z2 · tela 114 (CEO 28/11 · rentabilidade REAL): CUSTO por serviço, o lado que faltava para a MARGEM por serviço.
 // Lê fn_pm_custo_por_servico (custo real = horas medidas × custo/hora, agrupado pelo serviço do job). Se a RPC ainda
@@ -239,6 +244,8 @@ export default function RentabilidadePage() {
   const [rDados, setRDados] = useState<ReceitaEntrega | null>(null)
   const [rLoading, setRLoading] = useState(false)
   const [rErro, setRErro] = useState<string | null>(null)
+  // R2: dimensão do resumo da receita por entrega (somada por serviço ou por cliente/fee).
+  const [resumoDim, setResumoDim] = useState<ResumoDim>('servico')
   // Custo de horas sem cliente — mesmo período dos clientes acima. Estado vazio honesto se a RPC ainda não existe.
   const [semCliente, setSemCliente] = useState<SemCliente | null>(null)
   // Custo por serviço (mesmo mês da Receita por entrega) — fecha a MARGEM por serviço. Some sozinho se a RPC não existe.
@@ -509,6 +516,24 @@ export default function RentabilidadePage() {
     return { n: f.length, verde: conta('verde'), amarelo: conta('amarelo'), vermelho: conta('vermelho'), semReceita: conta('sem_receita') }
   }, [fees])
 
+  // R2 — receita por entrega somada por serviço ou por cliente/fee (client-side, sobre as linhas já repartidas do fee).
+  const resumoReceita = useMemo<ResumoLinha[]>(() => {
+    const linhas = rDados?.linhas ?? []
+    if (linhas.length === 0) return []
+    const total = linhas.reduce((s, l) => s + (l.receita_item ?? 0), 0)
+    const mapa = new Map<string, { receita: number; linhas: number }>()
+    for (const l of linhas) {
+      const chave = resumoDim === 'servico' ? (l.servico || '(sem serviço)') : (l.cliente_nome || '(sem cliente)')
+      const atual = mapa.get(chave) ?? { receita: 0, linhas: 0 }
+      atual.receita += l.receita_item ?? 0
+      atual.linhas += 1
+      mapa.set(chave, atual)
+    }
+    return Array.from(mapa.entries())
+      .map(([grupo, v]) => ({ grupo, receita: v.receita, linhas: v.linhas, participacao: total > 0 ? (v.receita / total) * 100 : 0 }))
+      .sort((a, b) => b.receita - a.receita)
+  }, [rDados, resumoDim])
+
   const label: CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 4 }
   const inputS: CSSProperties = {
     border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', fontSize: 'var(--ps-fs-sm)',
@@ -751,6 +776,58 @@ export default function RentabilidadePage() {
                         <td style={td('right')}>{brl(rDados.receita_total)}</td>
                         <td style={td('right')}>{num(rDados.n_entregas)}</td>
                         <td style={td('right')}>—</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* R2 — Receita somada por serviço / cliente-fee (roll-up client-side das linhas acima): acrescenta a
+                dimensão por cliente/fee e a participação de cada grupo, sobre a mesma receita por entrega do mês. */}
+            {rDados.linhas.length > 0 && (
+              <div style={{ marginTop: 'var(--ps-space-5)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between', gap: 'var(--ps-space-4)', marginBottom: 'var(--ps-space-3)' }}>
+                  <div>
+                    <div style={{ fontSize: 'var(--ps-fs-md)', fontWeight: 700, color: 'var(--ps-texto)' }}>Receita somada</div>
+                    <div style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTM, marginTop: 2 }}>
+                      A receita por entrega do mês consolidada por serviço ou por cliente/fee. A soma fecha com a receita
+                      distribuída (o MRR do mês) — é o lado receita da margem por serviço e por cliente.
+                    </div>
+                  </div>
+                  <label style={{ ...label, flexWrap: 'wrap', gap: 8 }}>
+                    <span className="flex items-center" style={{ gap: 4 }}>
+                      Somar por <AjudaCampo chave="pm.receita_entrega.resumo_dimensao" rota={ROTA} />
+                    </span>
+                    <select aria-label="Somar por" value={resumoDim} onChange={e => setResumoDim(e.target.value as ResumoDim)} style={inputS}>
+                      <option value="servico">Serviço</option>
+                      <option value="cliente">Cliente / fee</option>
+                    </select>
+                  </label>
+                </div>
+                <div style={{ background: 'var(--ps-superficie)', border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-cartao)', overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 420 }}>
+                    <thead>
+                      <tr style={{ background: 'var(--ps-fundo)' }}>
+                        <th style={th()}>{resumoDim === 'servico' ? 'Serviço' : 'Cliente / fee'} <AjudaCampo chave="pm.receita_entrega.resumo_grupo" rota={ROTA} /></th>
+                        <th style={th('right')}>Receita somada <AjudaCampo chave="pm.receita_entrega.resumo_receita" rota={ROTA} alinhar="fim" /></th>
+                        <th style={th('right')}>Participação <AjudaCampo chave="pm.receita_entrega.resumo_participacao" rota={ROTA} alinhar="fim" /></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resumoReceita.map((r) => (
+                        <tr key={r.grupo} style={{ borderTop: '1px solid var(--ps-borda)' }}>
+                          <td style={td()}>{r.grupo}</td>
+                          <td style={td('right')}>{brl(r.receita)}</td>
+                          <td style={td('right')}>{pct(r.participacao)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid var(--ps-borda)', background: 'var(--ps-fundo)', fontWeight: 700 }}>
+                        <td style={td()}>Total ({resumoReceita.length} {resumoDim === 'servico' ? 'serviço(s)' : 'cliente(s)'})</td>
+                        <td style={td('right')}>{brl(rDados.receita_total)}</td>
+                        <td style={td('right')}>{pct(100)}</td>
                       </tr>
                     </tfoot>
                   </table>
