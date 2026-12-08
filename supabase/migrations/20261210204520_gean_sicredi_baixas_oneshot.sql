@@ -1,4 +1,4 @@
--- 20261211120020_gean_sicredi_baixas_oneshot.sql
+-- 20261210204520_gean_sicredi_baixas_oneshot.sql
 -- NÚCLEO FINANCEIRO / CONCILIAÇÃO · empresa AUTO MECÂNICA GEAN (a462e13f-0f51-4c54-abe8-4474b591633b)
 -- Correção one-shot das baixas das vendas no cartão SICREDI (item 2 da spec da sócia).
 -- Idempotente · SECURITY DEFINER · sem parâmetros · só service_role · guarda de empresa.
