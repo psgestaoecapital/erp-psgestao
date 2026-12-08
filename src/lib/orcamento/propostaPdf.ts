@@ -124,6 +124,17 @@ const fmtCep = (v?: string | null) => {
   return c.length === 8 ? c.replace(/^(\d{5})(\d{3})$/, "$1-$2") : v || "";
 };
 const limpo = (v?: string | null) => (v || "").trim();
+/** Remove marcador técnico de seed/catálogo da observação do item (ex.: "seed-eap315:Câmara fria" -> "Câmara fria").
+ *  Código interno nunca pode vazar no documento que o cliente recebe. */
+export const limparObsItem = (v?: string | null): string => (v || "").replace(/^\s*seed-[\w-]+:\s*/i, "").trim();
+/** Símbolo correto para unidade de área/volume escrita como texto ("m2" -> "m²", "m3" -> "m³").
+ *  Não toca unidades ambíguas (ex.: "ml" pode ser metro linear ou mililitro) — isso vem do cadastro. */
+export const fmtUnidade = (v?: string | null): string => {
+  const u = (v || "").trim();
+  if (/^m2$/i.test(u)) return "m²";
+  if (/^m3$/i.test(u)) return "m³";
+  return u;
+};
 /** Monta "logradouro, nº — bairro · cidade/UF · CEP" a partir das partes; cai no campo `endereco` livre se faltar. */
 function linhasEndereco(p: {
   logradouro?: string | null; numero?: string | null; bairro?: string | null;
@@ -401,8 +412,9 @@ export async function gerarPropostaPdf(args: {
     const extras: string[] = [];
     if (it.produto_codigo) extras.push(S(`Cód. ${it.produto_codigo}`));
     const linhasCod = extras.length ? quebrarPorLargura(extras.join(" "), font, 7, col.descW) : [];
-    const linhasObs = (it.observacoes || "").trim() ? quebrarPorLargura(S(it.observacoes || ""), ital, 7.5, col.descW) : [];
-    const linhasUn = quebrarPorLargura(S(it.unidade || ""), font, SZ, col.preR - 64 - col.un - 4);
+    const obsLimpa = limparObsItem(it.observacoes);
+    const linhasObs = obsLimpa ? quebrarPorLargura(S(obsLimpa), ital, 7.5, col.descW) : [];
+    const linhasUn = quebrarPorLargura(S(fmtUnidade(it.unidade)), font, SZ, col.preR - 64 - col.un - 4);
     const temDesc = num(it.desconto_percentual) > 0;
     const hDesc = linhasNome.length * LH + linhasCod.length * 9 + linhasObs.length * 10;
     const hNum = Math.max(linhasUn.length * LH, (temDesc ? 2 : 1) * LH);
@@ -444,7 +456,10 @@ export async function gerarPropostaPdf(args: {
   const conds: Array<[string, string]> = [];
   if (orc.condicao_pagamento) conds.push(["Condição de pagamento", orc.condicao_pagamento]);
   if (orc.forma_pagamento) conds.push(["Forma de pagamento", orc.forma_pagamento]);
-  if (num(orc.prazo_entrega_dias) > 0) conds.push(["Prazo de entrega", `${num(orc.prazo_entrega_dias)} dias`]);
+  // Obra: "Prazo de execução" (e "a combinar" quando ainda não definido); orçamento comum mantém "Prazo de entrega".
+  if (orc.eh_obra)
+    conds.push(["Prazo de execução", num(orc.prazo_entrega_dias) > 0 ? `${num(orc.prazo_entrega_dias)} dias` : "a combinar"]);
+  else if (num(orc.prazo_entrega_dias) > 0) conds.push(["Prazo de entrega", `${num(orc.prazo_entrega_dias)} dias`]);
   if (orc.data_validade) conds.push(["Validade da proposta", fmtData(orc.data_validade)]);
   if (orc.frete_tipo) conds.push(["Frete", orc.frete_tipo]);
   if (conds.length) {
