@@ -108,8 +108,15 @@ export default function PainelProjetos() {
         // de hoje (inclusive) até +7 dias; ignora cancelados e títulos de robô/teste, como a própria Agenda.
         const hojeData = new Date().toISOString().slice(0, 10);
         const mais7Data = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const [{ data: v }, { data: k, error: ek }, { count: propostas, error: ep }, { data: obras, error: eo }, { data: opps, error: eop }, { count: orcParados, error: eorc }, { count: revPend, error: erev }, { count: compromissos, error: eag }, { count: compromissosAtrasados, error: eag2 }, { count: obrasAtrasadas, error: eobr }, { data: obrasAvanco }] = await Promise.all([
-          supabase.from("v_projetos_resumo_empresa").select("contas_pagar_abertas,contas_receber_abertas").eq("company_id", companyId).maybeSingle(),
+        const [{ data: recRows }, { data: k, error: ek }, { count: propostas, error: ep }, { data: obras, error: eo }, { data: opps, error: eop }, { count: orcParados, error: eorc }, { count: revPend, error: erev }, { count: compromissos, error: eag }, { count: compromissosAtrasados, error: eag2 }, { count: obrasAtrasadas, error: eobr }, { data: obrasAvanco }, { data: pagRows }, { data: userRes }, { data: medPend }] = await Promise.all([
+          // HUB (CEO 04/12): contas a pagar/receber vêm DIRETO de erp_receber/erp_pagar da empresa (status aberto|vencido),
+          // não da v_projetos_resumo_empresa. A view só traz a empresa que tem bpo_contratos com flag_projetos; empresas do
+          // Hub sem esse contrato (ex.: FC Pisos) caíam fora da view e o card mostrava "R$ 0,00 — Sem conta a receber"
+          // mesmo com títulos em aberto (RD-38: FC Pisos tinha 96 aberto + 7 vencido). A fórmula é a MESMA da view
+          // (erp_receber.valor, company_id, status aberto|vencido), então as empresas que já apareciam continuam batendo.
+          // P0 (Eng. Chefe 05/12): SEM .is('deleted_at', null) o card somava títulos APAGADOS — FC Pisos mostrava
+          // R$ 3.149.208,02 (16 vivos R$ 395.190,21 + 87 apagados R$ 2.754.017,81). Título apagado não é saldo em aberto.
+          supabase.from("erp_receber").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]).is("deleted_at", null),
           supabase.rpc("fn_obras_kpis", { p_company_ids: [companyId] }),
           supabase.from("erp_orcamentos").select("id", { count: "exact", head: true }).eq("company_id", companyId).in("status", ["rascunho", "enviado"]).is("deleted_at", null),
           supabase.from("v_obra_resultado").select("obra_id,numero,nome,status,receita_prevista,custo_previsto,receita_servico,receita_material,margem_realizada").eq("company_id", companyId).eq("status", "em_andamento"),
@@ -129,10 +136,20 @@ export default function PainelProjetos() {
           // (RLS por company). A v_obra_resultado traz o financeiro, não o físico — por isso o fetch à parte,
           // casado por obra_id. Avanço físico × margem (financeiro) na mesma linha mostra "andou × rendeu".
           supabase.from("projetos_obras").select("id,pct_conclusao").eq("company_id", companyId).eq("status", "em_andamento").is("deleted_at", null),
+          // P0 (Eng. Chefe 05/12): mesmo filtro de títulos apagados que o erp_receber acima.
+          supabase.from("erp_pagar").select("valor").eq("company_id", companyId).in("status", ["aberto", "vencido"]).is("deleted_at", null),
+          // "Aprovações pendentes" (reauditoria Hub 03/12): o card contava só revisões de escopo (projetos_obra_revisao)
+          // e mostrava 0 enquanto Projetos › Aprovações listava medições aguardando decisão. Unificamos o número somando
+          // as medições pendentes SUAS (mesma fonte e mesmo filtro da tela de Aprovações: fn_obra_medicao_etapa_minhas_
+          // pendentes + responsavel_user_id = você), para o painel bater com a tela (RD-38/RD-97). Bloco de apoio: erro
+          // aqui vira 0, não derruba o painel (fica fora do throw de indicadores).
+          supabase.auth.getUser(),
+          supabase.rpc("fn_obra_medicao_etapa_minhas_pendentes"),
         ]);
         if (ek || ep || eo || eop) throw new Error("indicadores");
         const kp = (k as { em_andamento?: number; concluidas?: number; pausada?: number; cancelada?: number; valor_em_andamento?: number } | null) ?? {};
-        const fin = v as { contas_pagar_abertas: number | null; contas_receber_abertas: number | null } | null;
+        const receberAberto = ((recRows as { valor: number | null }[] | null) ?? []).reduce((s, r) => s + Number(r.valor ?? 0), 0);
+        const pagarAberto = ((pagRows as { valor: number | null }[] | null) ?? []).reduce((s, r) => s + Number(r.valor ?? 0), 0);
         const porStatus: Record<string, number> = {
           em_andamento: Number(kp.em_andamento ?? 0),
           pausada: Number(kp.pausada ?? 0),
@@ -171,6 +188,11 @@ export default function PainelProjetos() {
           else if (o.etapa === "perdido") perdidas++;
           else { abertas++; valorAberto += Number(o.valor_estimado ?? 0); }
         }
+        // Medições aguardando a SUA decisão (mesmo filtro da tela Projetos › Aprovações): a RPC devolve todas as
+        // pendentes da empresa; contamos só as com responsavel_user_id = você. Soma às revisões de escopo no card.
+        const meuId = (userRes as { user?: { id?: string | null } } | null)?.user?.id ?? null;
+        const medResp = medPend as { ok?: boolean; pendentes?: { responsavel_user_id?: string | null }[] } | null;
+        const medicoesPend = meuId ? ((medResp?.pendentes ?? []).filter((p) => p.responsavel_user_id === meuId).length) : 0;
         if (!cancel) {
           setResumo({
             obras_ativas: porStatus.em_andamento,
@@ -180,14 +202,14 @@ export default function PainelProjetos() {
             // (antes mostrava 100,0% falso — ex.: Tryo, 31 obras sem custo lançado). Mesma doutrina de propostas.ts.
             margem_prevista_pct: receita > 0 && custo > 0 ? ((receita - custo) / receita) * 100 : null,
             margem_sem_custo: receita > 0 && custo <= 0,
-            pagar_aberto: Number(fin?.contas_pagar_abertas ?? 0),
-            receber_aberto: Number(fin?.contas_receber_abertas ?? 0),
+            pagar_aberto: pagarAberto,
+            receber_aberto: receberAberto,
             obras_por_status: porStatus,
             funil_abertas: abertas,
             funil_valor_aberto: valorAberto,
             funil_ganhas: ganhas,
             funil_perdidas: perdidas,
-            aprovacoes_pendentes: erev ? 0 : Number(revPend ?? 0),
+            aprovacoes_pendentes: (erev ? 0 : Number(revPend ?? 0)) + medicoesPend,
             orcamentos_parados: eorc ? 0 : Number(orcParados ?? 0),
             compromissos_7d: eag ? 0 : Number(compromissos ?? 0),
             compromissos_atrasados: eag2 ? 0 : Number(compromissosAtrasados ?? 0),
@@ -332,9 +354,9 @@ export default function PainelProjetos() {
             chave="projetos.painel.pendencias.aprovacoes"
             testid="pendencia-aprovacoes"
             valor={resumo ? resumo.aprovacoes_pendentes : null}
-            texto={(n) => n === 1 ? "revisão de escopo aguardando sua aprovação" : "revisões de escopo aguardando sua aprovação"}
-            vazioTexto="Nenhuma revisão de escopo aguardando decisão."
-            href="/dashboard/projetos/obras"
+            texto={(n) => n === 1 ? "aprovação aguardando sua decisão (escopo ou medição)" : "aprovações aguardando sua decisão (escopo e medições)"}
+            vazioTexto="Nenhuma aprovação aguardando sua decisão."
+            href="/dashboard/projetos/aprovacoes"
           />
           <PendenciaCard
             icone={<Clock size={18} className="text-[#C8941A]" />}

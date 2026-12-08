@@ -23,7 +23,6 @@ type Fluxo = {
   decisoes: { versao: number; resumo: string | null; criado_em: string } | null;
   gargalo: { etapa: Etapa; texto: string } | null;
 };
-type Nota = { area_slug: string; telas: number; nota_media: number | null; prontas_pct: number | null };
 
 const ROTA = "/dashboard/dev/fluxo";
 const C = { esp: "#3D2314", off: "#FAF7F2", gold: "#C8941A", gold2: "#E0B048", bd: "#E7DED3", m: "#6B5D4F", d: "#9C8E80",
@@ -75,16 +74,15 @@ function corRobo(r: Robo): Cor {
 
 export default function FluxoVivo() {
   const [f, setF] = useState<Fluxo | null>(null);
-  const [notas, setNotas] = useState<Nota[]>([]);
   const [janela, setJanela] = useState(120);
   const [erro, setErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("fn_infra_fluxo_vivo", { p_janela_min: janela });
     if (error) { setErro(error.message); return; }
+    // Modo TV (CEO 05/12): saiu o cartão de notas PDCA das telas — a medida oficial agora é essencial atendido
+    // por vertical, no painel Ao vivo.
     setErro(null); setF(data as Fluxo);
-    const q = await supabase.rpc("fn_codes_qualidade_vertical");
-    if (!q.error) setNotas(((q.data as Nota[]) ?? []).filter((n) => n.nota_media !== null));
   }, [janela]);
 
   useEffect(() => {
@@ -125,18 +123,13 @@ export default function FluxoVivo() {
     }
     if (e === "publicacao" && est) {
       out.push(<Caixa key="fila" titulo="Fila de merge" sub="publica o que está pronto"
-        linha={`${est.merges_24h} publicadas/24 h · última ${hora(f?.ultima_publicacao)} (${quando(f?.ultima_publicacao)})`}
+        linha={`última publicação ${hora(f?.ultima_publicacao)} (${quando(f?.ultima_publicacao)})`}
         cor={f?.ultima_publicacao && Date.now() - new Date(f.ultima_publicacao).getTime() > 3 * 3600000 ? "warn" : "ok"} />);
     }
     if (e === "producao" && est) {
       out.push(<Caixa key="main" titulo="Teste da main" sub="a cada publicação e de hora em hora"
         linha={`${est.portao_verde === false ? "VERMELHO" : "verde"} · ${est.quedas_24h} quedas em 24 h (${est.tempo_vermelho_24h_min} min)`}
         cor={est.portao_verde === false ? "bad" : "ok"} />);
-    }
-    if (e === "conferencia" && notas.length) {
-      out.push(<Caixa key="notas" titulo="Notas das telas" sub="meta ≥ 95 em toda tela"
-        linha={notas.map((n) => `${n.area_slug} ${Math.round(Number(n.nota_media))} (${n.prontas_pct ?? 0}% prontas)`).join(" · ")}
-        cor={notas.every((n) => Number(n.nota_media) >= 95) ? "ok" : "warn"} />);
     }
     for (const c of codes.filter((x) => x.etapa === e)) {
       const sub = [c.trabalhando ? "trabalhando agora" : `ativo ${quando(c.ultima_sessao)}`, c.fora_do_roteamento ? "fora do roteamento" : null]
@@ -229,8 +222,7 @@ export default function FluxoVivo() {
           <section style={{ background: "#fff", border: `1px solid ${C.bd}`, borderRadius: 14, padding: "12px 14px" }}>
             <h3 style={{ margin: "0 0 6px", fontSize: 16 }}>Ritmo das últimas 24 h <AjudaCampo chave="dev.fluxo.ritmo" rota={ROTA} /></h3>
             <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-              Publicadas: <b>{est?.merges_24h ?? "—"}</b><br />
-              Intervalo mediano entre publicações: <b>{est?.intervalo_mediano_merge_min ?? "—"} min</b><br />
+              {/* publicadas e cadência saíram daqui (modo TV, CEO 05/12): ficam só no painel Ao vivo, sem contagem repetida */}
               Main vermelha: <b>{est?.tempo_vermelho_24h_min ?? 0} min</b> em {est?.quedas_24h ?? 0} queda(s)<br />
               Codes ativos agora: <b>{codes.length}</b> · trabalhando: <b>{codes.filter((c) => c.trabalhando).length}</b>
             </div>

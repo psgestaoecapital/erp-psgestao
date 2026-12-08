@@ -489,7 +489,9 @@ export function leituraParaPayload(l: PermutaLeituraV1): PayloadAplicar {
 }
 
 // ── validações (espelho de fn_permuta_leitura_validar) ────────────────────────────────────────────────────────────────
-export type Problema = { codigo: string; severidade: 'bloqueio' | 'atencao'; porque: string; o_que_fazer: string; campo?: string }
+// Três severidades: 'bloqueio' = ERRO (conta que não fecha; trava, só grava com confirmar+motivo), 'atencao' = aviso
+// (não trava), 'pendencia' = FALTA de dado (campo vazio; NÃO trava — grava "Incompleta" e completa depois).
+export type Problema = { codigo: string; severidade: 'bloqueio' | 'atencao' | 'pendencia'; porque: string; o_que_fazer: string; campo?: string }
 export const brl = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const nbr = (v: number) => String(v).replace('.', ',')
 const TIPOS_FORA_DA_ORDEM = ['chaves', 'reforco', 'balao', 'final', 'permuta']
@@ -501,7 +503,7 @@ export function validarPayload(p: PayloadAplicar): Problema[] {
   const base = c.indice_base_valor, ind = c.valor_total_em_indice
 
   if (total == null || total <= 0) {
-    out.push({ codigo: 'valor_total_ausente', severidade: 'bloqueio', porque: 'O contrato ficou sem o valor total.', o_que_fazer: 'Preencha o valor total do contrato (está na cláusula de preço/valor).' })
+    out.push({ codigo: 'valor_total_ausente', severidade: 'pendencia', campo: 'valor_total', porque: 'O contrato ficou sem o valor total.', o_que_fazer: 'Preencha o valor total do contrato (está na cláusula de preço/valor).' })
   } else if (Math.abs(perm + din - total) > 0.05) {
     out.push({ codigo: 'soma_partes', severidade: 'bloqueio',
       porque: `Permuta R$ ${brl(perm)} + dinheiro R$ ${brl(din)} = R$ ${brl(perm + din)}, mas o total é R$ ${brl(total)} (diferença R$ ${brl(Math.abs(perm + din - total))}).`,
@@ -524,7 +526,7 @@ export function validarPayload(p: PayloadAplicar): Problema[] {
         o_que_fazer: 'Confira a quantidade em índice e o valor da parcela no cronograma do contrato.' })
     }
   })
-  if (semVenc > 0) out.push({ codigo: 'parcela_sem_vencimento', severidade: 'bloqueio', porque: `${semVenc} parcela(s) ficaram sem data de vencimento válida.`, o_que_fazer: 'Preencha o vencimento de cada parcela (dd/mm/aaaa) ou tire a linha da prévia.' })
+  if (semVenc > 0) out.push({ codigo: 'parcela_sem_vencimento', severidade: 'pendencia', campo: 'parcelas', porque: `${semVenc} parcela(s) ficaram sem data de vencimento.`, o_que_fazer: 'Preencha o vencimento quando souber; a parcela fica aguardando data e não gera título até lá.' })
   if (nParc > 0 && Math.abs(somaParc - din) > 0.05) {
     out.push({ codigo: 'soma_parcelas_dinheiro', severidade: 'bloqueio',
       porque: `As ${nParc} parcelas em dinheiro somam R$ ${brl(somaParc)}, mas a parte em dinheiro é R$ ${brl(din)} (diferença R$ ${brl(Math.abs(somaParc - din))}).`,
@@ -537,18 +539,19 @@ export function validarPayload(p: PayloadAplicar): Problema[] {
       o_que_fazer: 'Confira a quantidade em índice e o valor do índice no mês-base (ex.: INCC-M fev/24 = 1.090,871).' })
   }
   if ((ind != null) !== (base != null)) {
-    out.push({ codigo: 'indice_incompleto', severidade: 'atencao', porque: 'O contrato tem só um dos dois: a quantidade em índice ou o valor do índice no mês-base.', o_que_fazer: 'Preencha os dois (ou nenhum) para o sistema conferir a conta e corrigir o saldo.' })
+    out.push({ codigo: 'indice_incompleto', severidade: 'pendencia', campo: 'indice_base_valor', porque: 'O contrato tem só um dos dois: a quantidade em índice ou o valor do índice no mês-base.', o_que_fazer: 'Preencha os dois (ou nenhum) para o sistema conferir a conta e corrigir o saldo.' })
   }
 
-  let somaUn = 0, nUn = 0
+  let somaUn = 0, nUn = 0, nUnSem = 0
   for (const u of p.unidades) {
-    if (u.valor != null) { somaUn += u.valor; nUn++ }
+    if (u.valor != null) { somaUn += u.valor; nUn++ } else { nUnSem++ }
     if (u.valor_em_indice != null && base != null && base > 0 && (u.valor ?? 0) > 0 && Math.abs(u.valor_em_indice * base - (u.valor as number)) > 0.005 * (u.valor as number)) {
       out.push({ codigo: 'unidade_indice_x_cotacao', severidade: 'bloqueio',
         porque: `Imóvel ${u.unidade ?? '?'}: ${nbr(u.valor_em_indice)} no índice × ${nbr(base)} = R$ ${brl(u.valor_em_indice * base)}, mas o valor do imóvel é R$ ${brl(u.valor as number)}.`,
         o_que_fazer: 'Confira o valor do imóvel e a quantidade em índice na cláusula do imóvel.' })
     }
   }
+  if (nUnSem > 0) out.push({ codigo: 'unidade_sem_valor', severidade: 'pendencia', campo: 'unidades', porque: `${nUnSem} imóvel(is) ficaram sem valor.`, o_que_fazer: 'Preencha o valor de cada imóvel quando souber.' })
   if (nUn > 0 && perm > 0 && Math.abs(somaUn - perm) > 0.05) {
     out.push({ codigo: 'soma_imoveis', severidade: 'atencao',
       porque: `Os imóveis somam R$ ${brl(somaUn)} e a parte em permuta é R$ ${brl(perm)} (diferença R$ ${brl(Math.abs(somaUn - perm))}).`,
@@ -567,6 +570,11 @@ export function validarPayload(p: PayloadAplicar): Problema[] {
     if (v && !dataISO(v)) out.push({ codigo: 'data_invalida', severidade: 'bloqueio', campo: k, porque: `A data "${v}" (${rot}) não existe no calendário.`, o_que_fazer: 'Confira a data no contrato (pode ser erro de digitação dele, ex.: 39/09/2031) e corrija aqui.' })
   }
   const ini = dataISO(c.prazo_execucao_inicio), fim = dataISO(c.prazo_execucao_fim), ass = dataISO(c.data_assinatura), ent = dataISO(c.entrega_imovel_prevista)
+  // FALTA de data/número = pendência (não trava; grava "Incompleta" e completa depois)
+  if (!ini) out.push({ codigo: 'prazo_execucao_inicio', severidade: 'pendencia', campo: 'prazo_execucao_inicio', porque: 'Não foi informado o início da execução.', o_que_fazer: 'Preencha a data de início da obra/serviço quando souber.' })
+  if (!fim) out.push({ codigo: 'prazo_execucao_fim', severidade: 'pendencia', campo: 'prazo_execucao_fim', porque: 'Não foi informado o fim da execução.', o_que_fazer: 'Preencha a data de fim da obra/serviço quando souber.' })
+  if (!ent) out.push({ codigo: 'entrega_imovel_prevista', severidade: 'pendencia', campo: 'entrega_imovel_prevista', porque: 'Não foi informada a entrega do imóvel.', o_que_fazer: 'Preencha a data prevista de entrega (chaves) quando souber.' })
+  if (!(c.numero_contrato && c.numero_contrato.trim())) out.push({ codigo: 'numero_contrato', severidade: 'pendencia', campo: 'numero_contrato', porque: 'O contrato ficou sem número.', o_que_fazer: 'Preencha o número do contrato quando tiver.' })
   if (ini && fim && fim < ini) out.push({ codigo: 'datas_execucao', severidade: 'bloqueio', porque: 'O fim da execução está antes do início.', o_que_fazer: 'Confira as datas de início e fim da obra/serviço.' })
   if (ass && ent && ent < ass) out.push({ codigo: 'datas_entrega', severidade: 'bloqueio', porque: 'A entrega do imóvel está antes da assinatura do contrato.', o_que_fazer: 'Confira a data de entrega (chaves).' })
   if (ass && fim && fim < ass) out.push({ codigo: 'datas_assinatura', severidade: 'atencao', porque: 'O fim da execução está antes da assinatura.', o_que_fazer: 'Confira se o contrato foi assinado depois de executado (regularização).' })
@@ -575,6 +583,10 @@ export function validarPayload(p: PayloadAplicar): Problema[] {
 }
 
 export const temBloqueio = (ps: Problema[]) => ps.some((p) => p.severidade === 'bloqueio')
+/** FALTAS de dado (campo vazio) — não travam; a permuta grava "Incompleta" e completa depois. */
+export const pendencias = (ps: Problema[]) => ps.filter((p) => p.severidade === 'pendencia')
+/** ERROS e avisos (contas que não fecham, datas incoerentes) — bloqueio trava; atenção só avisa. */
+export const erros = (ps: Problema[]) => ps.filter((p) => p.severidade === 'bloqueio' || p.severidade === 'atencao')
 
 // ── aditivo: compara o contrato vigente com a leitura do aditivo → linhas do diff (aceitar/recusar por linha) ─────────
 export type ContratoVigente = Partial<Record<keyof PayloadPermuta | 'unidade_numero' | 'unidade_edificio' | 'data_prevista_chaves', string | number | boolean | null>>
