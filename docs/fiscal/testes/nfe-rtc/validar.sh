@@ -19,9 +19,17 @@ val() { # $1=arquivo $2=xpath(elemento) $3=rótulo
   fi
 }
 # item (det/imposto/IBSCBS -> TTribNFe)
-val esperado/crt1-cst000-simples.xml '//IBSCBS' 'CRT1 Simples  IBSCBS'
-val esperado/crt3-cst000-normal.xml  '//IBSCBS' 'CRT3 Normal   IBSCBS'
-val esperado/crt4-cst000-mei.xml     '//IBSCBS' 'CRT4 MEI      IBSCBS'
+val esperado/crt1-cst000-simples.xml '//IBSCBS' 'CRT1 Simples  IBSCBS (CST 000)'
+val esperado/crt3-cst000-normal.xml  '//IBSCBS' 'CRT3 Normal   IBSCBS (CST 000)'
+val esperado/crt4-cst000-mei.xml     '//IBSCBS' 'CRT4 MEI      IBSCBS (CST 000)'
+# esqueletos estruturais CST 400/410/550 (choice omitido; cClassTrib = A CONFIRMAR na NT v1.60)
+val esperado/crt3-cst400-nao-incidencia.xml '//IBSCBS' 'CRT3 Normal   IBSCBS (CST 400)'
+val esperado/crt3-cst410-isencao.xml        '//IBSCBS' 'CRT3 Normal   IBSCBS (CST 410)'
+val esperado/crt3-cst550-suspensao.xml      '//IBSCBS' 'CRT3 Normal   IBSCBS (CST 550)'
+# esqueletos CRT 1 Simples CST 400/410/550 (gTribSN omitido na não-tributação; cClassTrib = A CONFIRMAR)
+val esperado/crt1-cst400-nao-incidencia.xml '//IBSCBS' 'CRT1 Simples  IBSCBS (CST 400)'
+val esperado/crt1-cst410-isencao.xml        '//IBSCBS' 'CRT1 Simples  IBSCBS (CST 410)'
+val esperado/crt1-cst550-suspensao.xml      '//IBSCBS' 'CRT1 Simples  IBSCBS (CST 550)'
 # total (total/IBSCBSTot -> TIBSCBSMonoTot)
 val esperado/total-ibscbs-simples.xml '//IBSCBSTot' 'Total Simples IBSCBSTot'
 exit $rc
