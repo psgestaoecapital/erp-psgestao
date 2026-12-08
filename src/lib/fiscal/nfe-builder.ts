@@ -7,6 +7,8 @@ import { montarItemVeiculo, montarItemVeiculoEntrada, type DadosVendaVeiculo, ty
 import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoesComSimples, valorCreditoSN } from './creditoIcmsSimples'
 import { dataBrasil } from './dataBrasil'
 import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
+import { crtDoRegime, normalizarRegimeTributario } from './rtc-regime'
+import { atividadeSimplesDoItem, deveInformarAtividadeSimples } from './rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
 
 // UFs válidas (27). Fora desta lista não é UF nacional confiável (exterior, texto sujo) → não deriva CFOP.
 const UFS_BR = new Set([
@@ -526,6 +528,24 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         : `Crédito de ICMS do Simples: a competência ${mesCreditoBR} não tem crédito lançado e não há valor anterior — a nota sairá SEM crédito (CSOSN 102). Lance a alíquota do mês.`)
     : null
 
+  // RD-107 · NT 2026.005 (I17d cAtivSN): emitente do Simples (CRT 1 ou 2) informa o código de atividade em cada
+  // item, vindo do CADASTRO do produto (o ERP não deduz). Consulta separada e tolerante: se a coluna ainda não
+  // existir no banco (código publicado antes da migration), o item segue sem o campo — nunca quebra a emissão.
+  const deveInformarAtivSN = deveInformarAtividadeSimples({
+    crt: crtDoRegime(normalizarRegimeTributario((emp as { regime_tributario?: string }).regime_tributario)),
+  })
+  const atividadeSimplesPorProduto = new Map<string, unknown>()
+  if (deveInformarAtivSN && produtoIds.length) {
+    const { data: ativ, error: ativErr } = await supabaseAdmin
+      .from('erp_produtos')
+      .select('id, codigo_atividade_simples')
+      .in('id', produtoIds)
+      .eq('company_id', input.companyId)
+    if (!ativErr) for (const r of (ativ ?? []) as Array<{ id: string; codigo_atividade_simples?: unknown }>) {
+      atividadeSimplesPorProduto.set(r.id, r.codigo_atividade_simples)
+    }
+  }
+
   const itensNFe: NFeProdutoItem[] = itensInput.map((it) => {
     const prod = produtos.find((p) => p.id === it.produtoId)
     if (!prod) throw new FiscalError('PAYLOAD_INVALIDO', `Produto ${it.produtoId} nao encontrado`)
@@ -580,9 +600,15 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         }
       : undefined
 
+    const codigoAtividadeSimples = atividadeSimplesDoItem({
+      deveInformar: deveInformarAtivSN,
+      codigoCadastro: atividadeSimplesPorProduto.get(prod.id),
+    })
+
     return {
       codigo: prod.codigo ?? prod.id,
       descricao: prod.descricao || prod.nome,
+      ...(codigoAtividadeSimples ? { codigoAtividadeSimples } : {}),
       ncm: prod.ncm ?? '',
       cfop: cfopItem,
       ...(cfopFaltando ? { cfopFaltando } : {}),

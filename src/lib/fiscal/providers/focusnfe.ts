@@ -3,6 +3,7 @@ import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
+import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
 import type {
   FiscalProvider,
   NFSeRequest,
@@ -772,6 +773,8 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
         // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
         ...camposValorLiquidoFocus(item),
+        // RD-107 · NT 2026.005 · cAtivSN (código de atividade do Simples). Só sai quando o item traz o código.
+        ...campoAtividadeSimplesFocus(item),
         // FIX-NFE-FRETE-RATEIO-v1 · frete/seguro/outras rateados por item (soma = total da nota)
         ...(freteItem ? { valor_frete: freteItem[idx] } : {}),
         ...(seguroItem ? { valor_seguro: seguroItem[idx] } : {}),
@@ -855,6 +858,8 @@ export class FocusNFeProvider implements FiscalProvider {
         ...(item.comb?.ufCons ? { combustivel_sigla_uf: item.comb.ufCons } : {}),
         // RD-107 · NT 2026.008 · valor líquido (vUnComLiq/vProdLiq). Só sai quando o item traz o valor.
         ...camposValorLiquidoFocus(item),
+        // RD-107 · NT 2026.005 · cAtivSN (código de atividade do Simples). Só sai quando o item traz o código.
+        ...campoAtividadeSimplesFocus(item),
       })),
       formas_pagamento: [{ forma_pagamento: formaPag, valor_pagamento: req.pagamento?.valor ?? totalNota }],
     }

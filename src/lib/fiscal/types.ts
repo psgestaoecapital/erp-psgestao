@@ -174,6 +174,9 @@ export interface NFeProdutoItem {
   // origem (texto decimal, até 10 casas). Opcional; ausente = a nota sai sem vUnComLiq/vProdLiq, como hoje.
   // Nunca preencher com zero de enfeite. Montado por src/lib/fiscal/rtcValorLiquido.ts.
   valorLiquidoUnitario?: string | null
+  // RD-107 · NT 2026.005 (I17d cAtivSN): código de atividade do Simples do item ('01','02','03','04','90'), do
+  // cadastro do produto. Só presente quando o emitente é do Simples e o produto tem o código. Ausente = não vai.
+  codigoAtividadeSimples?: string | null
 }
 
 export interface NFeRequest {
