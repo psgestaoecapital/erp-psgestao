@@ -471,7 +471,7 @@ export default function OportunidadeFichaPage() {
       <Sec titulo="Orçamento">
         {op.orcamento_id ? (
           <Link
-            href={`/dashboard/orcamentos?id=${op.orcamento_id}`}
+            href={`/dashboard/projetos/orcamentos?id=${op.orcamento_id}`}
             className="inline-block px-3 py-2 rounded-lg text-sm"
             style={{ background: OFFWHITE, color: ESPRESSO, border: `1px solid ${BORDA}` }}
           >
@@ -542,7 +542,7 @@ export default function OportunidadeFichaPage() {
                     )}
                     {v.gerou_orcamento_id && (
                       <Link
-                        href={`/dashboard/orcamentos?id=${v.gerou_orcamento_id}`}
+                        href={`/dashboard/projetos/orcamentos?id=${v.gerou_orcamento_id}`}
                         style={btnSec as React.CSSProperties}
                       >
                         Abrir orçamento desta visita →

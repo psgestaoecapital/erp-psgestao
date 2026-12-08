@@ -182,6 +182,7 @@ export default function CockpitEscolherObraPage() {
           const st = situacao(o.status)
           // Nome da obra: o cadastrado; se não houver, cai para o endereço/cidade (chamado #3337: "nome da obra pelo endereço").
           const nomeObra = (o.nome?.trim()) || [i?.endereco?.trim(), i?.cidade?.trim()].filter(Boolean).join(' · ') || 'Sem nome'
+          const pends = pendencias(o, vencida, temMedicao, custo)
           return (
             <div key={o.obra_id} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 10, padding: '12px 14px' }}>
             <Link href={`/dashboard/projetos/obras/${o.obra_id}/cockpit?area=hub`} data-testid="cockpit-obra-link"
@@ -207,9 +208,14 @@ export default function CockpitEscolherObraPage() {
               <div style={{ marginTop: 8, fontSize: 12, color: vencida ? '#B91C1C' : MUT }}>
                 Prazo: {i?.data_prevista_fim ? new Date(i.data_prevista_fim + 'T12:00:00').toLocaleDateString('pt-BR') : 'não definido'}{vencida ? ' · vencido' : ''} <AjudaCampo chave="projetos.cockpit.card_prazo" rota={ROTA} />
               </div>
-              {pendencias(o, vencida, temMedicao, custo).length > 0 && (
+              {pends.length > 0 && (
                 <div data-testid="cockpit-pendencias" style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {pendencias(o, vencida, temMedicao, custo).map(t => <span key={t} style={{ fontSize: 11, fontWeight: 600, color: '#92400E', background: 'rgba(200,148,26,0.14)', borderRadius: 999, padding: '2px 8px' }}>{t}</span>)}
+                  {pends.map(p => {
+                    const chip = { fontSize: 11, fontWeight: 600, color: '#92400E', background: 'rgba(200,148,26,0.14)', borderRadius: 999, padding: '2px 8px' } as const
+                    return p.rota
+                      ? <Link key={p.texto} href={`/dashboard/projetos/obras/${o.obra_id}/${p.rota}?area=hub`} data-testid="cockpit-pendencia-link" style={{ ...chip, textDecoration: 'none' }}>{p.texto} →</Link>
+                      : <span key={p.texto} style={chip}>{p.texto}</span>
+                  })}
                   <AjudaCampo chave="projetos.cockpit.card_pendencias" rota={ROTA} />
                 </div>
               )}
@@ -232,11 +238,12 @@ export default function CockpitEscolherObraPage() {
 }
 
 // "O que fazer hoje" por obra: só em obra em andamento; sem medição não vira alarme de margem.
-function pendencias(o: ObraLinha, vencida: boolean, temMedicao: boolean, custo: number): string[] {
+// Item 2 (auditoria Tryo 03/12): a pendência de medição vira LINK para lançar a 1ª medição, não só texto.
+function pendencias(o: ObraLinha, vencida: boolean, temMedicao: boolean, custo: number): { texto: string; rota?: string }[] {
   if (o.status !== 'em_andamento') return []
-  const p: string[] = []
-  if (vencida) p.push('Prazo vencido — replanejar')
-  if (!temMedicao) p.push(custo > 0 ? 'Lançar a medição' : 'Sem custo nem medição ainda')
-  else if (num(o.margem_alocada ?? o.margem_realizada) < 0) p.push('Margem negativa — revise custos')
+  const p: { texto: string; rota?: string }[] = []
+  if (vencida) p.push({ texto: 'Prazo vencido — replanejar' })
+  if (!temMedicao) p.push({ texto: custo > 0 ? 'Lançar a medição' : 'Sem custo nem medição ainda', rota: 'medicoes' })
+  else if (num(o.margem_alocada ?? o.margem_realizada) < 0) p.push({ texto: 'Margem negativa — revise custos' })
   return p
 }

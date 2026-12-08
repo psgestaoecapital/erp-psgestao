@@ -19,6 +19,9 @@ import AnexosCard from "@/components/crm/AnexosCard";
 import { erroAmigavel } from "@/lib/erroAmigavel";
 import { PencilLine } from "lucide-react";
 import { UNIDADES_MEDIDA } from "@/lib/projetos/unidades";
+import ProdutoForm, { type Produto as ProdutoCad } from "@/components/cadastros/ProdutoForm";
+import ServicoForm, { type Servico as ServicoCad } from "@/components/cadastros/ServicoForm";
+import { resumoFunil } from "@/lib/hub/propostas";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -86,6 +89,7 @@ type FlutuacaoItem = {
   variacao_valor:number; variacao_pct:number|null; subiu:boolean;
 };
 
+// Sugestões do prazo de pagamento (Eng. Chefe 04/12): o campo é LIVRE ("30/45 dias", "Entrada + 30/60") — a lista só sugere.
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias','120 dias','150 dias','180 dias'];
 const FORMAS = ['PIX','Boleto','Transferência','Cartão Crédito','Cartão Débito','Dinheiro','Cheque','Múltiplas'];
 // frete_tipo é varchar(20) no banco: o VALOR gravado cabe em 20; o texto longo fica só no rótulo da opção.
@@ -702,6 +706,16 @@ export default function OrcamentosPage(){
     });
   };
   const [arrasto,setArrasto]=useState<{from:number;over:number}|null>(null);
+  // CEO 01/12 · "Salvar no catálogo": abre o cadastro (produto/serviço) preenchido a partir da linha avulsa.
+  const [salvarCat,setSalvarCat]=useState<{idx:number;natureza:'servico'|'produto'}|null>(null);
+  // depois de salvo, a linha deixa de ser avulsa e passa a apontar para o cadastro (nunca cadastra sozinho).
+  const linkarCadastro=(idx:number,natureza:'servico'|'produto',novoId?:string)=>{
+    setSalvarCat(null);
+    if(!novoId){return;}
+    setItens(prev=>prev.map((it,i)=>i===idx?{...it,avulso:false,tipo_item:natureza,_srv_eng:false,
+      ...(natureza==='servico'?{servico_id:novoId,servico_descricao:it.servico_descricao||it.produto_nome}:{produto_id:novoId})}:it));
+    setMsg('✅ Item salvo no catálogo e vinculado à linha do orçamento.');
+  };
   const arrastoRef=useRef<{from:number;over:number}|null>(null);
   const iniciarArrasto=(e:React.PointerEvent,idx:number)=>{
     e.preventDefault();
@@ -808,6 +822,7 @@ export default function OrcamentosPage(){
     };
 
     let orcId=editing?.id;
+    let hashSalvo:string|null=editing?.hash_publico||null;
     if(editing){
       // #6730 · orçamento feito FORA (só PDF, sem itens): o valor vem do "Salvar valor" do anexo (fn_orcamento_anexar_pdf).
       // O total calculado dos itens seria 0 e apagaria esse valor — então, sem itens, não regrava subtotal/total.
@@ -820,6 +835,8 @@ export default function OrcamentosPage(){
       const{data,error}=await supabase.from("erp_orcamentos").insert(dadosOrc).select().single();
       if(error){setMsg("❌ Não foi possível criar o orçamento: "+motivoErroOrc(error,form));return;}
       orcId=data.id;
+      // O banco gera o hash_publico no INSERT (default): guarda para o painel de envio não tentar gerar outro.
+      hashSalvo=(data as {hash_publico?:string|null}).hash_publico??null;
     }
 
     // Salvar itens.
@@ -910,7 +927,7 @@ export default function OrcamentosPage(){
 
     setMsg(`✅ Orçamento ${form.numero} ${editing?'atualizado':'criado'}!${avisoPdf}`);
     // Finalização (CEO 24/11): oferece imprimir/enviar. Salvar já está feito; enviar é opcional.
-    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:form.hash_publico||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
+    if(orcId)setFinalizarOrc({id:String(orcId),numero:String(form.numero||""),hash_publico:hashSalvo||form.hash_publico||null,company_id:String(companyIdOrc),cliente_id:form.cliente_id||null,cliente_nome:form.cliente_nome||null,cliente_email:form.cliente_email||null,cliente_telefone:form.cliente_telefone||null});
     setShowForm(false);setEditing(null);setPermEdit(null);loadOrcamentos();
     setTimeout(()=>setMsg(""),3000);
   };
@@ -922,7 +939,8 @@ export default function OrcamentosPage(){
     // Enviar: garante o hash público (link do cliente). enviado_em não existe como coluna —
     // o histórico abaixo já timestampa o envio (RD-44: não escrever em coluna inexistente).
     if(novoStatus==='enviado'&&!o.hash_publico){
-      update.hash_publico=(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,"").slice(0,40);
+      // hash_publico é varchar(32) no banco: 40 caracteres derrubava o update ("não foi possível gerar o link").
+      update.hash_publico=crypto.randomUUID().replace(/-/g,"");
     }
     await supabase.from("erp_orcamentos").update(update).eq("id",o.id);
     await supabase.from("erp_orcamento_historico").insert({
@@ -1036,11 +1054,38 @@ export default function OrcamentosPage(){
   // F2.7 · "Total ativos" deixa de contar rascunho: Ativos e Rascunhos separados (achado P2).
   const kpiAtivos=orcamentos.filter(o=>!['recusado','expirado','rascunho','aguardando','em_andamento'].includes(o.status)).length;
   const kpiRascunhos=orcamentos.filter(o=>o.status==='rascunho').length;
-  const kpiBaseConversao=orcamentos.filter(o=>o.status!=='recusado'&&o.status!=='expirado').length;
   const kpiAprovados=orcamentos.filter(o=>o.status==='aprovado').length;
+  // HUB (CEO 04/12): ao virar pedido o orçamento sai de 'aprovado' (status 'convertido'), então "Aprovados" zera.
+  // Em FC Pisos os 5 orçamentos aprovados viraram pedido e o card mostrava "Aprovados 0 · Conversão 100%", confuso.
+  // Card próprio "Viraram Pedido" torna o funil honesto sem esconder o que já fechou.
+  const kpiConvertidos=orcamentos.filter(o=>o.status==='convertido'||!!o.pedido_id).length;
   const kpiPendentes=orcamentos.filter(o=>['enviado','visualizado'].includes(o.status)).length;
   const kpiValorPendente=orcamentos.filter(o=>['enviado','visualizado','rascunho'].includes(o.status)).reduce((s,o)=>s+Number(o.total||0),0);
-  const kpiTaxaConversao=kpiBaseConversao>0?(kpiAprovados/kpiBaseConversao)*100:0;
+  // F2 (CEO 03/12 · Tryo): UMA definição de taxa de conversão em todo o Hub — a mesma de /dashboard/projetos/propostas
+  // (resumoFunil, RD-52: uma fonte, uma regra): aprovadas+viraram pedido ÷ respondidas (aprovadas+recusadas+expiradas).
+  // Antes esta tela usava aprovados ÷ (tudo menos recusado/expirado), divergindo do Hub para os MESMOS orçamentos
+  // (ex.: DEMO Construtora 5 aprovados + 1 enviado = 83,3% aqui × 100% no Hub). null = ninguém respondeu ainda → "—".
+  const kpiTaxaConversao=resumoFunil(orcamentos.map(o=>({status:o.status,total:Number(o.total||0),data_validade:null}))).taxaAprovacao;
+
+  // HUB (CEO 04/12 · item 4): alerta de possível orçamento duplicado — mesmo cliente e mesmo valor total em
+  // orçamentos de números diferentes (ex.: FC Pisos ORC-2026-0002 e ORC-2026-0003, ambos R$ 98.165,70). Só ALERTA:
+  // não bloqueia nem altera dado — o usuário decide se é duplicidade ou dois trabalhos iguais. Ignora recusado/expirado.
+  const orcDupInfo=useMemo(()=>{
+    const porChave=new Map<string,{id:string;numero:string}[]>();
+    for(const o of orcamentos){
+      if(['recusado','expirado'].includes(o.status))continue;
+      const cents=Math.round(Number(o.total||0)*100);
+      if(!o.cliente_id||cents<=0)continue;
+      const chave=`${o.cliente_id}|${cents}`;
+      const arr=porChave.get(chave)??[];arr.push({id:o.id,numero:o.numero});porChave.set(chave,arr);
+    }
+    const outros=new Map<string,string[]>();
+    for(const grupo of porChave.values()){
+      if(grupo.length<2)continue;
+      for(const g of grupo)outros.set(g.id,grupo.filter(x=>x.id!==g.id).map(x=>x.numero));
+    }
+    return outros;
+  },[orcamentos]);
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
 
@@ -1092,11 +1137,12 @@ export default function OrcamentosPage(){
           {l:"Rascunhos",v:String(kpiRascunhos),c:TXM,icon:"📝"},
           {l:"Aguardando",v:String(kpiPendentes),c:Y,icon:"⏳"},
           {l:"Aprovados",v:String(kpiAprovados),c:G,icon:"✅"},
-          {l:"Conversão",v:`${kpiTaxaConversao.toFixed(1)}%`,c:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊"},
+          {l:"Viraram Pedido",v:String(kpiConvertidos),c:GO,icon:"🎯"},
+          {l:"Taxa de conversão",v:kpiTaxaConversao===null?"—":`${kpiTaxaConversao}%`,c:kpiTaxaConversao===null?TXM:kpiTaxaConversao>50?G:kpiTaxaConversao>30?Y:R,icon:"📊",ajuda:"projetos.propostas.taxa_aprovacao"},
           {l:"Valor em Negociação",v:fmtR(kpiValorPendente),c:P,icon:"💰"},
-        ].map((k,i)=>(
+        ].map((k:{l:string;v:string;c:string;icon:string;ajuda?:string},i:number)=>(
           <div key={i} style={{background:BG2,borderRadius:10,padding:"10px 14px",border:`1px solid ${BD}`}}>
-            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5}}>{k.icon} {k.l}</div>
+            <div style={{fontSize:8,color:TXD,textTransform:"uppercase",letterSpacing:0.5,display:"flex",alignItems:"center",gap:4}}>{k.icon} {k.l}{k.ajuda&&<AjudaCampo chave={k.ajuda} rota="/dashboard/projetos/propostas" alinhar="fim" />}</div>
             <div style={{fontSize:16,fontWeight:700,color:k.c,marginTop:2}}>{k.v}</div>
           </div>
         ))}
@@ -1351,6 +1397,10 @@ export default function OrcamentosPage(){
                         <label data-ajuda="orcamentos.item.avulso_natureza" style={{display:"inline-flex",alignItems:"center",gap:3,cursor:"pointer"}}><input type="radio" name={`avnat-${idx}`} checked={it.tipo_item==='produto'} onChange={()=>alterarNaturezaAvulso(idx,'produto')} style={{accentColor:"var(--ps-info,#0B6BCB)"}}/>Produto</label>
                         <AjudaCampo chave="orcamentos.item.avulso_natureza" rota="/dashboard/orcamentos"/>
                       </div>
+                      <div style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                        <button type="button" onClick={()=>setSalvarCat({idx, natureza: it.tipo_item==='produto'?'produto':'servico'})} disabled={!(it.produto_nome||'').trim()} data-testid="orc-avulso-salvar-catalogo" title="Cadastrar este item como produto/serviço, já preenchido — depois a linha aponta para o cadastro" style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:9,padding:"2px 7px",borderRadius:5,background:"transparent",color:"var(--ps-info,#0B6BCB)",border:"1px solid var(--ps-info,#0B6BCB)",cursor:(it.produto_nome||'').trim()?"pointer":"not-allowed",opacity:(it.produto_nome||'').trim()?1:0.5,fontWeight:600}}>Salvar no catálogo</button>
+                        <AjudaCampo chave="orcamentos.item.salvar_catalogo" rota="/dashboard/orcamentos"/>
+                      </div>
                     </div>
                   ) : it._srv_eng ? (
                     <ServicoEngenhariaAutocomplete
@@ -1504,10 +1554,12 @@ export default function OrcamentosPage(){
           {/* Condições */}
           <div style={{fontSize:11,fontWeight:600,color:G,marginBottom:8}}>📝 Condições Comerciais</div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:12}}>
-            <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Cond. Pagamento</div>
-              <select value={form.condicao_pagamento} onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
-                <option value="">—</option>{CONDS.map(c=><option key={c} value={c}>{c}</option>)}
-              </select></div>
+            <div data-ajuda="orcamentos.campo.condicao_pagamento"><div style={{fontSize:10,color:TXD,marginBottom:3,display:"flex",alignItems:"center",gap:4}}>Cond. Pagamento<AjudaCampo chave="orcamentos.campo.condicao_pagamento" rota="/dashboard/orcamentos"/></div>
+              {/* Eng. Chefe 04/12: prazo LIVRE com sugestões (antes era lista fechada e "30/45 dias" não cabia).
+                  O valor já gravado aparece como está; limite de 100 letras do banco mantido (maxLength). */}
+              <input list="orc-conds-pagamento" value={form.condicao_pagamento||''} maxLength={100} placeholder="Ex.: 30/45 dias"
+                onChange={e=>setForm({...form,condicao_pagamento:e.target.value})} style={inp}/>
+              <datalist id="orc-conds-pagamento">{CONDS.map(c=><option key={c} value={c}/>)}</datalist></div>
             <div><div style={{fontSize:10,color:TXD,marginBottom:3}}>Forma Pagamento</div>
               <select value={form.forma_pagamento} onChange={e=>setForm({...form,forma_pagamento:e.target.value})} style={{...inp,cursor:"pointer"}}>
                 <option value="">—</option>{FORMAS.map(f=><option key={f} value={f}>{f}</option>)}
@@ -1650,6 +1702,12 @@ export default function OrcamentosPage(){
                       <td style={{padding:"8px"}}>
                         <div style={{fontFamily:"monospace",fontWeight:600,color:GO}}>{o.numero}</div>
                         {(o.versao||1)>1&&<div style={{fontSize:9,color:TXD}}>v{o.versao}</div>}
+                        {orcDupInfo.has(o.id)&&(
+                          <div data-testid="orc-possivel-duplicado" title={`Mesmo cliente e mesmo valor que ${orcDupInfo.get(o.id)!.join(", ")} — confira se não é duplicidade`}
+                            style={{display:"inline-flex",alignItems:"center",gap:3,marginTop:3,fontSize:9,padding:"2px 8px",borderRadius:6,background:Y+"18",color:Y,fontWeight:700,whiteSpace:"nowrap"}}>
+                            ⚠ Possível duplicado
+                          </div>
+                        )}
                       </td>
                       <td style={{padding:"8px"}}>
                         <div style={{fontWeight:500,color:TX}}>{o.cliente_nome||"—"}</div>
@@ -1726,6 +1784,25 @@ export default function OrcamentosPage(){
       <div style={{fontSize:9,color:TXD,textAlign:"center",marginTop:20}}>PS Gestão e Capital — Orçamentos v1.0 · Link público · Histórico · IA de preço em breve</div>
 
       {finalizarOrc && <FinalizarOrcamentoModal orc={finalizarOrc} onClose={()=>setFinalizarOrc(null)} />}
+
+      {/* CEO 01/12 · "Salvar no catálogo" da linha avulsa: abre o cadastro preenchido (clonarDe); nunca cria sozinho.
+          Ao salvar, linkarCadastro liga a linha ao id novo e tira o avulso. */}
+      {salvarCat && (() => {
+        const it = itens[salvarCat.idx];
+        const cid = editing?.company_id || clientesBusca.find(c=>c.id===form.cliente_id)?.company_id || companyIdParaCadastro;
+        if(!it || !cid) return null;
+        return salvarCat.natureza==='servico' ? (
+          <ServicoForm companyId={cid} servico={null}
+            clonarDe={{ descricao_resumida: it.produto_nome, valor_unitario: it.preco_unitario, aliquota_iss: it.aliquota_iss ?? null } as unknown as ServicoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(novoId)=>linkarCadastro(salvarCat.idx,'servico',novoId)} />
+        ) : (
+          <ProdutoForm companyId={cid} produto={null}
+            clonarDe={{ nome: it.produto_nome, unidade: it.unidade, preco_venda: it.preco_unitario } as unknown as ProdutoCad}
+            onClose={()=>setSalvarCat(null)}
+            onSalvo={(_outro,novoId)=>linkarCadastro(salvarCat.idx,'produto',novoId)} />
+        );
+      })()}
     </div>
   );
 }

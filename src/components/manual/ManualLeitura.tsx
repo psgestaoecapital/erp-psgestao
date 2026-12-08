@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { MANUAIS, type SlugManual } from '@/lib/manual/catalogo'
 import { MarkdownManual, analisarMarkdown, indiceSecoes } from '@/lib/manual/markdown'
+import { lerAreaDaAba, lerUltimaAreaEscolhida } from '@/lib/menu/area-ativa'
 
 const C = {
   texto: 'var(--ps-texto, #2A1E16)',
@@ -49,9 +50,9 @@ async function buscarManual(slug: SlugManual): Promise<Estado> {
     if (!token) return { tipo: 'erro', msg: 'Sua sessão expirou. Entre de novo no sistema e abra o manual outra vez.' }
     const q = new URLSearchParams()
     try {
-      const area = localStorage.getItem('ps_area_sel'); if (area) q.set('area', area)
-      const emp = localStorage.getItem('ps_empresa_sel'); if (emp) q.set('empresa', emp)
-    } catch { /* sem localStorage: a rota decide sem área/empresa */ }
+      const area = lerAreaDaAba() ?? lerUltimaAreaEscolhida(); if (area) q.set('area', area) // área DESTA aba
+      const emp = localStorage.getItem('ps_empresa_sel'); if (emp) q.set('empresa', emp) // empresa segue global
+    } catch { /* sem storage: a rota decide sem área/empresa */ }
     const r = await fetch(`/api/manuais/${slug}?${q.toString()}`, { headers: { Authorization: `Bearer ${token}` } })
     if (!r.ok) {
       const j = await r.json().catch(() => null) as { mensagem?: string; oQueFazer?: string } | null
