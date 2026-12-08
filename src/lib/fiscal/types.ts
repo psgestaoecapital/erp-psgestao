@@ -170,6 +170,10 @@ export interface NFeProdutoItem {
   // cadastro do produto (tabela SIMP da ANP); ufCons é a UF do destinatário na emissão ("EX" p/ exterior).
   // Disparado no builder quando o NCM começa com 2710.
   comb?: { cProdANP?: number; descANP?: string; ufCons?: string }
+  // RD-107 · NT 2026.008 (PL_010i v1.02) · vUnComLiq: valor unitário SEM tributos, já informado pela
+  // origem (texto decimal, até 10 casas). Opcional; ausente = a nota sai sem vUnComLiq/vProdLiq, como hoje.
+  // Nunca preencher com zero de enfeite. Montado por src/lib/fiscal/rtcValorLiquido.ts.
+  valorLiquidoUnitario?: string | null
 }
 
 export interface NFeRequest {
