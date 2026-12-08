@@ -268,6 +268,8 @@ DECLARE
   v_seq int;
   v_n int := 0;
 BEGIN
+  -- grava retorno da empresa: confere o acesso antes (fail-closed, 42501)
+  PERFORM public.fn__guarda_empresa(p_company_id);
   SELECT upper(COALESCE(uf_fiscal, '')) INTO v_uf FROM public.companies WHERE id = p_company_id;
 
   FOR c IN
