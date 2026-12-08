@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-OS-ONDA2-PARCELAS-EDITAVEIS-v1 · PARTE 2 (front)
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Editor de parcelas do pedido · presets (a vista / 30-60-90 / entrada %)
 // + edicao linha-a-linha + soma ao vivo vs pedido.total + ajustar ultima
 // + salvar via RPC fn_pedido_salvar_parcelas (Adendo 1 Regra #34).
@@ -249,7 +250,7 @@ export default function ParcelasEditor({ pedidoId, total, onSaved }: Props) {
   }
 
   if (loading) {
-    return <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando parcelas…</p>
+    return <CarregandoPS tamanho={28} rotulo="Carregando parcelas" mostrarRotulo />
   }
 
   return (
