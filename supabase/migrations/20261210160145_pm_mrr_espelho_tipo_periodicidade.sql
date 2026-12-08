@@ -24,6 +24,50 @@
 --   Blast radius (produção, leitura): tipo a corrigir = 13 espelhos / 2 empresas;
 --   espelhos a criar = 4 / 2 empresas.
 
+-- ── (0) CONSERTO-MAIN (deploy-migrations vermelho em 08/12, run 48149244699) ──
+-- O passo (3) chama fn_pm_fee_gerar_do_contrato, que tem o bypass de chamada interna
+-- (sem JWT / service_role), mas ela chama fn_agency_cliente_resolver, que NÃO tinha o
+-- bypass e fazia RAISE 'sem_acesso' sem usuário (deploy e gatilho do fee sem JWT).
+-- Mesmo bypass de fn_pm_fee_gerar_do_contrato; o resto é idêntico à definição viva
+-- (pg_get_functiondef em 08/12). Fica no início deste arquivo porque a versão
+-- 20261210160145 nunca foi aplicada (não está em supabase_migrations.schema_migrations:
+-- o deploy falhou e a transação voltou).
+CREATE OR REPLACE FUNCTION public.fn_agency_cliente_resolver(p_company_id uuid, p_erp_cliente_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_agency_id uuid;
+  v_interno boolean := coalesce(current_setting('request.jwt.claims', true), '') = '';
+BEGIN
+  IF p_company_id IS NULL OR p_erp_cliente_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  -- chamada interna (gatilho/migration sem JWT) ou service_role passa; usuário só na própria empresa
+  IF NOT (v_interno OR auth.role() = 'service_role' OR is_admin() OR p_company_id IN (SELECT get_user_company_ids())) THEN
+    RAISE EXCEPTION 'sem_acesso';
+  END IF;
+
+  SELECT id INTO v_agency_id
+  FROM agency_clientes
+  WHERE company_id = p_company_id AND erp_cliente_id = p_erp_cliente_id
+  LIMIT 1;
+
+  IF v_agency_id IS NULL THEN
+    INSERT INTO agency_clientes (company_id, erp_cliente_id, nome)
+    SELECT p_company_id, p_erp_cliente_id,
+           COALESCE(NULLIF(btrim(ec.nome_fantasia), ''), NULLIF(btrim(ec.razao_social), ''), 'Cliente')
+    FROM erp_clientes ec
+    WHERE ec.id = p_erp_cliente_id
+    RETURNING id INTO v_agency_id;
+  END IF;
+
+  RETURN v_agency_id;
+END;
+$function$;
+
 -- ── (1) fonte do tipo = periodicidade (forward) ──────────────────────────────
 CREATE OR REPLACE FUNCTION public.fn_pm_fee_gerar_do_contrato(p_erp_contrato_id uuid)
  RETURNS jsonb
