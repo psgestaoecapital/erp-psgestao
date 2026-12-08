@@ -6,6 +6,9 @@ import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CampoMoeda } from "@/components/comum/CampoMoeda";
 import { CampoPercent } from "@/lib/ui/CampoPercent";
 import { moedaParaNumero, numeroParaMoeda } from "@/lib/moeda-mascara";
+import { CancelarPedidoModal } from "@/components/comum/CancelarPedidoModal";
+import OrcamentoItensEditor, { type EditorItem } from "@/components/comum/OrcamentoItensEditor";
+import { LockKeyholeOpen } from "lucide-react";
 
 const BG="var(--ps-bg,#FAF7F2)",BG2="var(--ps-bg2,#FFFFFF)",BG3="var(--ps-bg3,#F0ECE3)";
 const TX="var(--ps-text,#3D2314)",TXM="var(--ps-text-m,#6B5D4F)",TXD="var(--ps-text-d,#9C8E80)";
@@ -24,6 +27,7 @@ type Pedido = {
   subtotal:number; desconto_percentual:number; desconto_valor:number; acrescimo_valor:number; total:number; total_pago:number;
   observacoes:string; observacoes_internas:string;
   nf_numero:string; nf_emitida:boolean; titulos_gerados:boolean;
+  edicao_liberada?:boolean; edicao_liberada_motivo?:string;
   hash_publico:string;
   created_at:string;
 };
@@ -37,6 +41,7 @@ const STATUS_CFG:Record<string,{cor:string;icon:string;label:string}> = {
   faturado:    {cor:GO,icon:"📄", label:"Faturado"},
   concluido:   {cor:G, icon:"🎯", label:"Concluído"},
   cancelado:   {cor:R, icon:"❌", label:"Cancelado"},
+  cancelado_parcial: {cor:R, icon:"", label:"Cancelado parcial"},
 };
 
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias'];
@@ -57,11 +62,18 @@ export default function PedidosPage(){
   const [showDetalhes,setShowDetalhes]=useState<Pedido|null>(null);
   const [itensDetalhe,setItensDetalhe]=useState<any[]>([]);
   const [showGerarTitulos,setShowGerarTitulos]=useState<Pedido|null>(null);
+  // SPEC "Cancelar pedido + nota juntos" — cancela a NFS-e autorizada (provedor) + o pedido juntos.
+  const [cancelarPed,setCancelarPed]=useState<Pedido|null>(null);
+  const [cancelarNfse,setCancelarNfse]=useState<{autorizada:boolean;notaId:string|null;notaNumero:string|null}>({autorizada:false,notaId:null,notaNumero:null});
   // FEAT-ONDA-4-ORCAMENTO-PEDIDO-UX-v1 · editor de itens do pedido
   const [editarItens,setEditarItens]=useState<Pedido|null>(null);
-  const [itensEdicao,setItensEdicao]=useState<any[]>([]);
+  const [itensEdicao,setItensEdicao]=useState<EditorItem[]>([]);
   const [salvandoItens,setSalvandoItens]=useState(false);
   const [deepLinkAberto,setDeepLinkAberto]=useState(false);
+  // SPEC Vender e Faturar · liberação de edição de pedido faturado/com NF
+  const [liberarPedido,setLiberarPedido]=useState<Pedido|null>(null);
+  const [liberarMotivo,setLiberarMotivo]=useState("");
+  const [liberando,setLiberando]=useState(false);
 
   useEffect(()=>{
     if(companyIds.length>0){loadPedidos();loadOrcamentosAprovados();}
@@ -102,7 +114,27 @@ export default function PedidosPage(){
     setTimeout(()=>setMsg(""),3000);
   };
 
+  // Abre o fluxo próprio de cancelamento (NFS-e + pedido): busca a última NFS-e do pedido p/ saber se há
+  // nota autorizada a cancelar antes. O cancelamento NÃO passa pelo "Atualizar status" (evita caminho que
+  // não cancela a nota nem as parcelas).
+  const abrirCancelar=async(ped:Pedido)=>{
+    const{data}=await supabase
+      .from("erp_nfse_emitidas")
+      .select("id,numero,status")
+      .eq("pedido_id",ped.id)
+      .order("criado_em",{ascending:false})
+      .limit(1)
+      .maybeSingle();
+    const nota=data as {id:string;numero:string|null;status:string}|null;
+    const autorizada=nota?.status==='autorizada';
+    setCancelarNfse({autorizada:!!autorizada,notaId:autorizada?(nota?.id??null):null,notaNumero:nota?.numero??null});
+    setCancelarPed(ped);
+    setShowDetalhes(null);
+  };
+
   const mudarStatus=async(ped:Pedido,novoStatus:string)=>{
+    // Cancelamento só pelo fluxo próprio (abrirCancelar) — nunca um UPDATE cru de status.
+    if(novoStatus==='cancelado'||novoStatus==='cancelado_parcial'){ void abrirCancelar(ped); return; }
     const update:any={status:novoStatus};
     if(novoStatus==='entregue')update.data_entrega=new Date().toISOString().slice(0,10);
     if(novoStatus==='faturado')update.data_faturamento=new Date().toISOString().slice(0,10);
@@ -118,44 +150,54 @@ export default function PedidosPage(){
     setItensDetalhe(data||[]);
   };
 
-  // RD-25: o marco imutável do pedido é a NF EMITIDA (não o status). Faturado sem NF ainda
-  // edita; com NF, bloqueia (crie novo pedido). Cancelado também não edita.
-  const pedidoEditavel=(p:Pedido)=>!p.nf_emitida && p.status!=='cancelado';
+  // SPEC Vender e Faturar (#8085): o pedido 'aberto' (e demais status pré-faturamento) edita direto.
+  // 'faturado' OU NF emitida exigem LIBERAÇÃO explícita (fn_pedido_liberar_edicao grava
+  // edicao_liberada + por/em/motivo) por causa do impacto fiscal/financeiro — depois de liberado,
+  // edita como os demais. O backend (fn_pedido_editar_itens) é a defesa real.
+  // #8147: pedido 'cancelado' nem 'cancelado_parcial' nunca edita.
+  const pedidoPrecisaLiberacao=(p:Pedido)=>p.status!=='cancelado' && p.status!=='cancelado_parcial' && (p.nf_emitida || p.status==='faturado');
+  const pedidoEditavel=(p:Pedido)=>p.status!=='cancelado' && p.status!=='cancelado_parcial' && (!pedidoPrecisaLiberacao(p) || !!p.edicao_liberada);
 
   const abrirEditarItens=async(p:Pedido)=>{
     const{data}=await supabase.from("erp_pedidos_itens").select("*").eq("pedido_id",p.id).order("ordem");
-    setItensEdicao((data||[]).map(i=>({...i,
+    setItensEdicao((data||[]).map((i,idx):EditorItem=>({
+      id:i.id,
+      ordem:Number(i.ordem)||idx+1,
+      tipo_item:i.tipo_item==='servico'?'servico':'produto',
+      produto_id:i.produto_id??null, produto_codigo:i.produto_codigo??null,
+      produto_nome:i.produto_nome??null, produto_descricao:i.produto_descricao??null,
+      servico_id:i.servico_id??null, servico_codigo:i.servico_codigo??null,
+      servico_descricao:i.servico_descricao??null,
+      unidade:i.unidade||'UN',
       quantidade:Number(i.quantidade)||0,
       preco_unitario:Number(i.preco_unitario)||0,
+      preco_custo:i.preco_custo??null,
       desconto_percentual:Number(i.desconto_percentual)||0,
       desconto_valor:Number(i.desconto_valor)||0,
+      avulso:!!i.avulso,
       subtotal:Number(i.subtotal)||0,
     })));
     setEditarItens(p);
   };
 
-  const recalcSubtotalLinha=(it:any)=>{
-    const bruto=(Number(it.quantidade)||0)*(Number(it.preco_unitario)||0);
-    const descPct=bruto*(Number(it.desconto_percentual)||0)/100;
-    return Math.max(bruto-descPct-(Number(it.desconto_valor)||0),0);
-  };
-
-  const atualizarItemEd=(idx:number,campo:string,valor:any)=>{
-    const arr=[...itensEdicao];
-    arr[idx]={...arr[idx],[campo]:valor};
-    arr[idx].subtotal=recalcSubtotalLinha(arr[idx]);
-    setItensEdicao(arr);
-  };
-
-  const addItemEd=()=>setItensEdicao([...itensEdicao,{
-    id:undefined,pedido_id:editarItens?.id,company_id:editarItens?.company_id,
-    ordem:itensEdicao.length+1,tipo_item:'produto',
-    produto_codigo:'',produto_nome:'',unidade:'UN',
-    quantidade:1,preco_unitario:0,desconto_percentual:0,desconto_valor:0,subtotal:0,
-  }]);
-
-  const removerItemEd=(idx:number)=>{
-    setItensEdicao(itensEdicao.filter((_,i)=>i!==idx).map((it,i)=>({...it,ordem:i+1})));
+  const liberarEdicaoPedido=async()=>{
+    if(!liberarPedido)return;
+    const motivo=liberarMotivo.trim();
+    if(motivo.length<5){setMsg("Descreva o motivo da liberação (mín. 5 caracteres).");return;}
+    setLiberando(true);
+    const{data,error}=await supabase.rpc('fn_pedido_liberar_edicao',{p_pedido_id:liberarPedido.id,p_motivo:motivo});
+    setLiberando(false);
+    if(error){setMsg("Não foi possível liberar a edição do pedido. Tente novamente.");return;}
+    const r=data as {ok?:boolean;erro?:string}|null;
+    if(!r||r.ok===false){setMsg(r?.erro||"Falha ao liberar a edição");return;}
+    const p={...liberarPedido,edicao_liberada:true,edicao_liberada_motivo:motivo};
+    setLiberarPedido(null); setLiberarMotivo("");
+    setShowDetalhes(prev=>prev&&prev.id===p.id?p:prev);
+    await loadPedidos();
+    // já abre o editor de itens com a edição liberada
+    abrirEditarItens(p); setShowDetalhes(null);
+    setMsg("Edição liberada · o impacto fiscal/financeiro é de sua responsabilidade. Revise as Contas a Receber após salvar.");
+    setTimeout(()=>setMsg(""),6000);
   };
 
   const salvarItensEdicao=async()=>{
@@ -231,10 +273,10 @@ export default function PedidosPage(){
     return r;
   },[pedidos,filtroStatus,busca]);
 
-  const kpiTotal=pedidos.filter(p=>!['cancelado','concluido'].includes(p.status)).length;
+  const kpiTotal=pedidos.filter(p=>!['cancelado','cancelado_parcial','concluido'].includes(p.status)).length;
   const kpiProducao=pedidos.filter(p=>['producao','separacao'].includes(p.status)).length;
   const kpiEntrega=pedidos.filter(p=>['despachado','entregue'].includes(p.status)).length;
-  const kpiValorAberto=pedidos.filter(p=>!['cancelado','concluido'].includes(p.status)).reduce((s,p)=>s+Number(p.total||0),0);
+  const kpiValorAberto=pedidos.filter(p=>!['cancelado','cancelado_parcial','concluido'].includes(p.status)).reduce((s,p)=>s+Number(p.total||0),0);
   const kpiFaturado30d=pedidos.filter(p=>{if(!p.data_faturamento)return false;const d=new Date(p.data_faturamento);return(Date.now()-d.getTime())<30*24*60*60*1000;}).reduce((s,p)=>s+Number(p.total||0),0);
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
@@ -376,10 +418,14 @@ export default function PedidosPage(){
               {pedidoEditavel(showDetalhes)?(
                 <span style={{display:"inline-flex",alignItems:"center",gap:4}}>
                   <button className="no-print" onClick={()=>{abrirEditarItens(showDetalhes);setShowDetalhes(null);}} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:B+"15",color:B,border:`1px solid ${B}40`,cursor:"pointer",fontWeight:600}}>✏️ Editar Itens</button>
+                  {showDetalhes.edicao_liberada&&<span title="Edição liberada após faturamento/NF" style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:8,fontWeight:700,color:Y,background:Y+"18",padding:"2px 6px",borderRadius:5}}><LockKeyholeOpen size={9} strokeWidth={1.5}/> liberado</span>}
                   <AjudaCampo chave="pedidos.acao_editar_itens" alinhar="fim" />
                 </span>
-              ):showDetalhes.nf_emitida?(
-                <span title="NF emitida — pedido imutável" style={{fontSize:9,padding:"3px 8px",borderRadius:6,background:GO+"18",color:GO,fontWeight:600}}>🔒 Faturado (NF) — crie um novo pedido p/ demanda extra</span>
+              ):pedidoPrecisaLiberacao(showDetalhes)?(
+                <span style={{display:"inline-flex",alignItems:"center",gap:4}}>
+                  <button className="no-print" onClick={()=>{setLiberarPedido(showDetalhes);setLiberarMotivo("");}} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:10,padding:"4px 10px",borderRadius:6,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}} title={showDetalhes.nf_emitida?"NF emitida — editar exige liberação (impacto fiscal/financeiro)":"Pedido faturado — editar exige liberação (impacto financeiro)"}><LockKeyholeOpen size={12} strokeWidth={1.5}/> Liberar edição</button>
+                  <AjudaCampo chave="pedidos.acao_liberar_edicao" alinhar="fim" />
+                </span>
               ):null}
             </div>
             <div style={{background:BG3,borderRadius:10,overflow:"hidden",marginBottom:16}}>
@@ -410,11 +456,23 @@ export default function PedidosPage(){
             <div className="no-print" style={{background:BG3,borderRadius:10,padding:14,marginBottom:12}}>
               <div style={{display:"flex",alignItems:"center",fontSize:11,fontWeight:600,color:GO,marginBottom:10}}>🔄 Atualizar Status<AjudaCampo chave="pedidos.acao_status" /></div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {Object.entries(STATUS_CFG).filter(([k])=>k!==showDetalhes.status).map(([k,cfg])=>(
+                {Object.entries(STATUS_CFG).filter(([k])=>k!==showDetalhes.status&&k!=='cancelado'&&k!=='cancelado_parcial').map(([k,cfg])=>(
                   <button key={k} onClick={()=>{mudarStatus(showDetalhes,k);setShowDetalhes(null);}} style={{padding:"6px 12px",borderRadius:6,fontSize:10,background:cfg.cor+"12",color:cfg.cor,border:`1px solid ${cfg.cor}30`,cursor:"pointer",fontWeight:600}}>{cfg.icon} {cfg.label}</button>
                 ))}
               </div>
             </div>
+
+            {/* SPEC "Cancelar pedido + nota juntos" (RD-98): ação própria, fora do "Atualizar status", pois
+                cancela a NFS-e autorizada vinculada (no provedor) e as parcelas previstas junto ao pedido. */}
+            {showDetalhes.status!=='cancelado'&&showDetalhes.status!=='cancelado_parcial'&&(
+              <div className="no-print" style={{display:"flex",alignItems:"center",gap:6,marginBottom:12}}>
+                <button data-testid="pedido-cancelar-abrir" onClick={()=>{void abrirCancelar(showDetalhes);}}
+                  style={{flex:1,padding:"10px 12px",borderRadius:10,background:R+"12",color:R,border:`1px solid ${R}40`,cursor:"pointer",fontSize:12,fontWeight:600}}>
+                  Cancelar pedido e nota
+                </button>
+                <AjudaCampo chave="pedidos.acao_cancelar_pedido_nota" rota="/dashboard/commerce/otc" alinhar="fim" />
+              </div>
+            )}
 
             {!showDetalhes.titulos_gerados&&(
               <div style={{display:"flex",alignItems:"center",gap:6}}>
@@ -443,41 +501,66 @@ export default function PedidosPage(){
               <button onClick={()=>setEditarItens(null)} style={{background:"none",border:"none",color:TXD,fontSize:22,cursor:"pointer"}}>✕</button>
             </div>
 
+            {/* SPEC Vender e Faturar: MESMO editor de itens do Orçamento (produto/serviço/avulso +
+                desconto). Inclui/edita/exclui com vínculo real (produto_id/servico_id) · o subtotal e
+                o total são recalculados pelas triggers do GE ao salvar (sem rota paralela). */}
             <div style={{background:BG3,borderRadius:8,padding:12,marginBottom:12}}>
-              <div style={{display:"grid",gridTemplateColumns:"40px 2fr 90px 70px 110px 70px 110px 30px",gap:6,alignItems:"center",fontSize:10,color:TXD,fontWeight:600,padding:"4px 0",borderBottom:`1px solid ${BD}`}}>
-                <div>#</div><div>Produto / Serviço</div><div>Qtd</div><div>UN</div><div>Preço Unit</div><div>Desc %</div><div style={{textAlign:"right"}}>Subtotal</div><div></div>
-              </div>
-              {itensEdicao.map((it:any,idx:number)=>(
-                <div key={idx} style={{display:"grid",gridTemplateColumns:"40px 2fr 90px 70px 110px 70px 110px 30px",gap:6,alignItems:"center",padding:"4px 0",borderBottom:`0.5px solid ${BD}`}}>
-                  <div style={{fontSize:10,color:TXD,textAlign:"center"}}>
-                    {idx+1}
-                    <div style={{fontSize:8,fontWeight:700,color:it.tipo_item==='servico'?P:GO,marginTop:2}}>{it.tipo_item==='servico'?'SRV':'PRD'}</div>
-                  </div>
-                  <input value={it.produto_nome||''} onChange={e=>atualizarItemEd(idx,'produto_nome',e.target.value)} placeholder="Descrição do item" style={{...inp,padding:"6px 8px",fontSize:11}}/>
-                  <CampoPercent value={it.quantidade} onChange={n=>atualizarItemEd(idx,'quantidade',n||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/>
-                  <input value={it.unidade||'UN'} onChange={e=>atualizarItemEd(idx,'unidade',e.target.value)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"center"}}/>
-                  {/* #6874 — preço unitário com máscara em R$ enquanto digita (valor gravado continua numérico) */}
-                  <CampoMoeda value={it.preco_unitario?numeroParaMoeda(it.preco_unitario):''} onChange={v=>atualizarItemEd(idx,'preco_unitario',moedaParaNumero(v)||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/>
-                  <CampoPercent value={it.desconto_percentual} onChange={n=>atualizarItemEd(idx,'desconto_percentual',n||0)} style={{...inp,padding:"6px 8px",fontSize:11,textAlign:"right"}}/>
-                  <div style={{textAlign:"right",fontSize:12,fontWeight:600,color:G}}>{fmtR(it.subtotal)}</div>
-                  <button onClick={()=>removerItemEd(idx)} style={{background:"none",border:"none",color:R,cursor:"pointer",fontSize:14}} title="Remover">🗑</button>
-                </div>
-              ))}
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",paddingTop:8,marginTop:4,borderTop:`1px solid ${BD}`}}>
-                <button onClick={addItemEd} style={{fontSize:10,padding:"4px 10px",borderRadius:6,background:GO+"15",color:GO,border:`1px solid ${GO}40`,cursor:"pointer",fontWeight:600}}>+ Adicionar item</button>
-                <div style={{display:"flex",gap:14,fontSize:11,color:TXM}}>
-                  <span>Serviços <strong style={{color:P}}>{fmtR(itensEdicao.filter((i:any)=>i.tipo_item==='servico').reduce((s:number,i:any)=>s+Number(i.subtotal||0),0))}</strong></span>
-                  <span>·</span>
-                  <span>Produtos <strong style={{color:GO}}>{fmtR(itensEdicao.filter((i:any)=>(i.tipo_item||'produto')==='produto').reduce((s:number,i:any)=>s+Number(i.subtotal||0),0))}</strong></span>
-                  <span>·</span>
-                  <span>Total <strong style={{color:G}}>{fmtR(itensEdicao.reduce((s:number,i:any)=>s+Number(i.subtotal||0),0))}</strong></span>
-                </div>
-              </div>
+              <OrcamentoItensEditor
+                companyId={editarItens.company_id}
+                itens={itensEdicao}
+                onChange={setItensEdicao}
+                comDesconto
+                comAvulso
+                rotaAjuda="/dashboard/pedidos"
+              />
             </div>
 
             <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
               <button onClick={()=>setEditarItens(null)} style={{padding:"10px 20px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:"pointer"}}>Cancelar</button>
               <button onClick={salvarItensEdicao} disabled={salvandoItens} style={{padding:"10px 24px",borderRadius:8,background:GO,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:salvandoItens?"wait":"pointer",opacity:salvandoItens?0.6:1}}>{salvandoItens?'Salvando…':'Salvar Itens'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Cancelar pedido + nota (fluxo próprio, compartilhado com o Vender e Faturar) */}
+      {cancelarPed&&(
+        <CancelarPedidoModal
+          pedido={{id:cancelarPed.id,numero:cancelarPed.numero,cliente_nome:cancelarPed.cliente_nome,total:cancelarPed.total,company_id:cancelarPed.company_id}}
+          nfseAutorizada={cancelarNfse.autorizada}
+          notaId={cancelarNfse.notaId}
+          notaNumero={cancelarNfse.notaNumero}
+          onClose={()=>setCancelarPed(null)}
+          onDone={async()=>{setCancelarPed(null);await loadPedidos();}}
+        />
+      )}
+
+      {/* SPEC Vender e Faturar: Modal Liberar edição de pedido faturado/com NF */}
+      {liberarPedido&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:106,display:"flex",alignItems:"center",justifyContent:"center",padding:20}} onClick={()=>{if(!liberando){setLiberarPedido(null);setLiberarMotivo("");}}}>
+          <div style={{background:BG2,borderRadius:16,padding:24,maxWidth:520,width:"100%",border:`1px solid ${BD}`}} onClick={e=>e.stopPropagation()}>
+            <div style={{display:"flex",alignItems:"center",gap:6,fontSize:18,fontWeight:700,color:GO,marginBottom:6}}><LockKeyholeOpen size={18} strokeWidth={1.5}/> Liberar edição · <span style={{fontFamily:"monospace"}}>{liberarPedido.numero}</span></div>
+            <div style={{fontSize:12.5,color:TXM,marginBottom:14,lineHeight:1.5}}>
+              Este pedido está <b style={{color:TX}}>{liberarPedido.nf_emitida?"com NF emitida":"faturado"}</b>. Editar os itens agora
+              <b style={{color:R}}> altera valores com impacto fiscal e financeiro</b> — se já houver Contas a Receber geradas,
+              revise-as depois. A liberação fica registrada (quem, quando e o motivo).
+            </div>
+            <label style={{display:"block",marginBottom:16}}>
+              <span style={{display:"flex",alignItems:"center",fontSize:11,fontWeight:600,color:TX,marginBottom:4}}>
+                Motivo da liberação
+                <AjudaCampo chave="pedidos.acao_liberar_edicao" />
+              </span>
+              <textarea
+                value={liberarMotivo}
+                onChange={e=>setLiberarMotivo(e.target.value)}
+                rows={3}
+                placeholder="Ex.: correção de quantidade acordada com o cliente após o faturamento."
+                style={{...inp,resize:"vertical",minHeight:64}}
+              />
+            </label>
+            <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+              <button onClick={()=>{setLiberarPedido(null);setLiberarMotivo("");}} disabled={liberando} style={{padding:"10px 20px",borderRadius:8,background:"transparent",border:`1px solid ${BD}`,color:TX,fontSize:12,cursor:liberando?"wait":"pointer"}}>Cancelar</button>
+              <button onClick={liberarEdicaoPedido} disabled={liberando||liberarMotivo.trim().length<5} style={{padding:"10px 24px",borderRadius:8,background:GO,color:"#FFF",fontSize:13,fontWeight:600,border:"none",cursor:(liberando||liberarMotivo.trim().length<5)?"not-allowed":"pointer",opacity:(liberando||liberarMotivo.trim().length<5)?0.6:1}}>{liberando?"Liberando…":"Liberar e editar"}</button>
             </div>
           </div>
         </div>
