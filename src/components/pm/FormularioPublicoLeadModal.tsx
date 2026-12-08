@@ -9,7 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import Modal from '@/components/ui/Modal'
 import { erroAmigavel } from '@/lib/erroAmigavel'
-import { Link2, Copy, Check, Ban, Plus } from 'lucide-react'
+import { Link2, Copy, Check, Ban, Plus, Palette, Save } from 'lucide-react'
 
 type Token = {
   id: string
@@ -19,7 +19,19 @@ type Token = {
   rotulo: string | null
   criado_em: string
   revogado_em: string | null
+  titulo?: string | null
+  subtitulo?: string | null
+  cor_destaque?: string | null
+  logo_url?: string | null
+  mostrar_telefone?: boolean
+  telefone_obrigatorio?: boolean
+  mostrar_empresa?: boolean
+  empresa_obrigatorio?: boolean
+  mostrar_mensagem?: boolean
+  mensagem_obrigatorio?: boolean
 }
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 const BORDA = 'var(--ps-borda)'
 const ESPRESSO = 'var(--ps-estrutura)'
@@ -60,6 +72,16 @@ export default function FormularioPublicoLeadModal({
   const [limiteHora, setLimiteHora] = useState(20)
   const [erro, setErro] = useState<string | null>(null)
   const [copiado, setCopiado] = useState<string | null>(null)
+
+  // Construtor da landing (req e4923987 · fatia 4) — personaliza o link ATIVO.
+  const [cfg, setCfg] = useState({
+    titulo: '', subtitulo: '', cor_destaque: '', logo_url: '',
+    mostrar_telefone: true, telefone_obrigatorio: false,
+    mostrar_empresa: true, empresa_obrigatorio: false,
+    mostrar_mensagem: true, mensagem_obrigatorio: false,
+  })
+  const [salvandoCfg, setSalvandoCfg] = useState(false)
+  const [cfgOk, setCfgOk] = useState(false)
 
   const carregar = useCallback(async () => {
     if (!companyId) return
@@ -126,6 +148,59 @@ export default function FormularioPublicoLeadModal({
 
   const ativo = tokens.find((t) => t.ativo) || null
 
+  // Carrega a configuração do link ATIVO para o construtor (usa os defaults do banco quando ainda não personalizado).
+  useEffect(() => {
+    if (!ativo) return
+    setCfg({
+      titulo: ativo.titulo ?? '',
+      subtitulo: ativo.subtitulo ?? '',
+      cor_destaque: ativo.cor_destaque ?? '',
+      logo_url: ativo.logo_url ?? '',
+      mostrar_telefone: ativo.mostrar_telefone ?? true,
+      telefone_obrigatorio: ativo.telefone_obrigatorio ?? false,
+      mostrar_empresa: ativo.mostrar_empresa ?? true,
+      empresa_obrigatorio: ativo.empresa_obrigatorio ?? false,
+      mostrar_mensagem: ativo.mostrar_mensagem ?? true,
+      mensagem_obrigatorio: ativo.mensagem_obrigatorio ?? false,
+    })
+    setCfgOk(false)
+  }, [ativo])
+
+  const salvarConfig = useCallback(async () => {
+    if (!ativo) return
+    const cor = cfg.cor_destaque.trim()
+    if (cor && !HEX_RE.test(cor)) { setErro('Use uma cor no formato #RRGGBB (ex.: #C8941A).'); return }
+    const logo = cfg.logo_url.trim()
+    if (logo && !/^https?:\/\//i.test(logo)) { setErro('O endereço da logo precisa começar com http:// ou https://.'); return }
+    setSalvandoCfg(true); setErro(null); setCfgOk(false)
+    try {
+      const { data, error } = await supabase.rpc('fn_pm_lead_form_token_config_salvar', {
+        p_id: ativo.id,
+        p_titulo: cfg.titulo.trim() || null,
+        p_subtitulo: cfg.subtitulo.trim() || null,
+        p_cor_destaque: cor || null,
+        p_logo_url: logo || null,
+        p_mostrar_telefone: cfg.mostrar_telefone,
+        p_telefone_obrigatorio: cfg.mostrar_telefone ? cfg.telefone_obrigatorio : false,
+        p_mostrar_empresa: cfg.mostrar_empresa,
+        p_empresa_obrigatorio: cfg.mostrar_empresa ? cfg.empresa_obrigatorio : false,
+        p_mostrar_mensagem: cfg.mostrar_mensagem,
+        p_mensagem_obrigatorio: cfg.mostrar_mensagem ? cfg.mensagem_obrigatorio : false,
+      })
+      if (error) throw error
+      const r = data as { ok?: boolean; erro?: string; mensagem?: string } | null
+      if (!r?.ok) throw new Error(r?.mensagem || r?.erro || 'falha')
+      setCfgOk(true)
+      await carregar()
+    } catch (e) {
+      setErro(erroAmigavel(e, 'Não foi possível salvar a personalização do formulário.'))
+    } finally {
+      setSalvandoCfg(false)
+    }
+  }, [ativo, cfg, carregar])
+
+  const corValida = !cfg.cor_destaque.trim() || HEX_RE.test(cfg.cor_destaque.trim())
+
   return (
     <Modal
       open={open}
@@ -165,6 +240,70 @@ export default function FormularioPublicoLeadModal({
             </p>
           )}
         </section>
+
+        {/* Construtor da landing (req e4923987 · fatia 4) — só do link ativo */}
+        {ativo && (
+          <section style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="form-publico-construtor">
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)' }}>
+              <Palette size={15} aria-hidden /> Personalizar a página
+            </strong>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={label}>Título da página<AjudaCampo chave="pm.leads.form_publico_titulo" rota="/dashboard/pm/leads" /></span>
+              <input value={cfg.titulo} onChange={(e) => setCfg({ ...cfg, titulo: e.target.value })} placeholder="Deixe seu contato" style={inp} maxLength={120} data-testid="form-publico-cfg-titulo" />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={label}>Texto de chamada<AjudaCampo chave="pm.leads.form_publico_subtitulo" rota="/dashboard/pm/leads" /></span>
+              <textarea value={cfg.subtitulo} onChange={(e) => setCfg({ ...cfg, subtitulo: e.target.value })} placeholder="Preencha seus dados e retornamos para você. É rápido." rows={2} style={{ ...inp, minHeight: 56, resize: 'vertical', fontFamily: 'inherit' }} maxLength={300} data-testid="form-publico-cfg-subtitulo" />
+            </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={label}>Cor de destaque<AjudaCampo chave="pm.leads.form_publico_cor" rota="/dashboard/pm/leads" /></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <span aria-hidden style={{ width: 22, height: 22, borderRadius: 6, border: `1px solid ${BORDA}`, flex: '0 0 auto', background: corValida && cfg.cor_destaque.trim() ? cfg.cor_destaque.trim() : DOURADO }} />
+                  <input value={cfg.cor_destaque} onChange={(e) => setCfg({ ...cfg, cor_destaque: e.target.value })} placeholder="#C8941A" style={{ ...inp, borderColor: corValida ? BORDA : RED }} maxLength={7} data-testid="form-publico-cfg-cor" />
+                </span>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={label}>Logo (endereço da imagem)<AjudaCampo chave="pm.leads.form_publico_logo" rota="/dashboard/pm/leads" /></span>
+                <input value={cfg.logo_url} onChange={(e) => setCfg({ ...cfg, logo_url: e.target.value })} placeholder="https://site.com/logo.png" style={inp} maxLength={500} data-testid="form-publico-cfg-logo" />
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={label}>Campos do formulário<AjudaCampo chave="pm.leads.form_publico_campos" rota="/dashboard/pm/leads" /></span>
+              <p style={{ margin: 0, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)' }}>Nome e e-mail sempre aparecem (nome é obrigatório). Escolha os demais:</p>
+              {([
+                { k: 'telefone', rot: 'Telefone / WhatsApp', mo: 'mostrar_telefone', ob: 'telefone_obrigatorio' },
+                { k: 'empresa', rot: 'Empresa', mo: 'mostrar_empresa', ob: 'empresa_obrigatorio' },
+                { k: 'mensagem', rot: 'Como podemos ajudar?', mo: 'mostrar_mensagem', ob: 'mensagem_obrigatorio' },
+              ] as const).map((c) => {
+                const mostrar = cfg[c.mo] as boolean
+                const obrig = cfg[c.ob] as boolean
+                return (
+                  <div key={c.k} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, border: `1px solid ${BORDA}`, borderRadius: 8, padding: '7px 10px' }}>
+                    <span style={{ flex: '1 1 140px', color: ESPRESSO, fontSize: 'var(--ps-fs-sm, 14px)' }}>{c.rot}</span>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXTM, fontSize: 'var(--ps-fs-xs, 12px)', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={mostrar} onChange={(e) => setCfg({ ...cfg, [c.mo]: e.target.checked })} data-testid={`form-publico-cfg-mostrar-${c.k}`} /> Mostrar
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: mostrar ? TEXTM : BORDA, fontSize: 'var(--ps-fs-xs, 12px)', cursor: mostrar ? 'pointer' : 'default' }}>
+                      <input type="checkbox" checked={obrig} disabled={!mostrar} onChange={(e) => setCfg({ ...cfg, [c.ob]: e.target.checked })} data-testid={`form-publico-cfg-obrig-${c.k}`} /> Obrigatório
+                    </label>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => void salvarConfig()} disabled={salvandoCfg} style={{ ...btnPri, opacity: salvandoCfg ? 0.6 : 1 }} data-testid="form-publico-cfg-salvar">
+                <Save size={15} aria-hidden /> {salvandoCfg ? 'Salvando…' : 'Salvar personalização'}
+              </button>
+              {cfgOk && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: GREEN, fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700 }}><Check size={13} aria-hidden /> Salvo</span>}
+            </div>
+          </section>
+        )}
 
         {/* Gerar novo */}
         <section style={{ border: `1px solid ${BORDA}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
