@@ -369,6 +369,14 @@ VALUES ('b0700000-0000-4000-a000-00000000000d', 'c830f980-9be9-40c1-bb46-584cdc9
         'metalmecanica', '2930101')
 ON CONFLICT (id) DO NOTHING;
 
+-- 5.0) A casca da DEMO já pode existir (criada pela #8120, migration 20261210050145, sem subtipo/fiscal): o INSERT acima
+--      pula e estes campos ficariam vazios. Completa SÓ a DEMO (id fixo + is_demo) e só o que estiver vazio/diferente.
+UPDATE public.companies
+   SET industria_subtipo = 'metalmecanica', uf_fiscal = 'SC', cnpj = '55500000000754', cnae = '2930101'
+ WHERE id = 'b0700000-0000-4000-a000-00000000000d' AND is_demo
+   AND (industria_subtipo IS DISTINCT FROM 'metalmecanica' OR uf_fiscal IS DISTINCT FROM 'SC'
+        OR cnpj IS DISTINCT FROM '55500000000754' OR cnae IS DISTINCT FROM '2930101');
+
 DO $demo$
 DECLARE
   c_emp constant uuid := 'b0700000-0000-4000-a000-00000000000d';
