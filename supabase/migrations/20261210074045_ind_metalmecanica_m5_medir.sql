@@ -1,5 +1,5 @@
 -- Indústria › Metal-mecânica · M5 · Medir os passos da ficha e virar tempo padrão.
--- Code: code-desenvolvedor-3. Depende de: M1..M4 (20261210070045..103045).
+-- Code: code-desenvolvedor-3. Depende de: M1..M4 (20261210070045..073045).
 --
 -- Não duplica a produtividade do épico: os passos da ficha viram a rota de medição da PRÓPRIA estrutura de produtividade
 -- (prod_produto → prod_fluxo "montagem" → prod_posto/prod_fluxo_etapa/prod_tarefa, uma etapa por passo, ligada em
