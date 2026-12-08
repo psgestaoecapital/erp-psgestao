@@ -356,7 +356,7 @@ export default function PropostasHubPage() {
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Propostas</h1>
           <div style={{ fontSize: 12, color: MUT }}>Propostas (orçamentos) enviadas aos clientes — do rascunho ao pedido.</div>
         </div>
-        <Link href="/dashboard/orcamentos" style={{ background: GOLD, color: '#fff', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>+ Nova proposta</Link>
+        <Link href="/dashboard/projetos/orcamentos" style={{ background: GOLD, color: '#fff', padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>+ Nova proposta</Link>
       </div>
 
       {msg && <div role="status" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: '#EAF5EE', color: '#16A34A', border: `0.5px solid ${LINE}` }}>{msg}</div>}
@@ -421,7 +421,7 @@ export default function PropostasHubPage() {
       ) : linhas.length === 0 ? (
         <div style={{ marginTop: 16, padding: 20, border: `1px dashed ${LINE}`, borderRadius: 12, fontSize: 13 }}>
           Nenhuma proposta ainda. Escolha serviços do catálogo, o preço sai do custo real e a proposta vai ao cliente por link.{' '}
-          <Link href="/dashboard/orcamentos" style={{ color: GOLD, fontWeight: 600 }}>Criar a primeira proposta</Link>
+          <Link href="/dashboard/projetos/orcamentos" style={{ color: GOLD, fontWeight: 600 }}>Criar a primeira proposta</Link>
         </div>
       ) : (
         <>
@@ -667,7 +667,7 @@ export default function PropostasHubPage() {
                           : <span style={{ color: MUT }}>vira obra ao aprovar</span>}
                       </td>
                       <td style={{ padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap', position: 'sticky', right: 0, background: '#fff', boxShadow: `-1px 0 0 ${LINE}` }}>
-                        <Link href={`/dashboard/orcamentos?id=${l.id}`} data-testid="hub-proposta-abrir" style={{ color: GOLD, fontWeight: 600, fontSize: 12 }}>Abrir</Link>
+                        <Link href={`/dashboard/projetos/orcamentos?id=${l.id}`} data-testid="hub-proposta-abrir" style={{ color: GOLD, fontWeight: 600, fontSize: 12 }}>Abrir</Link>
                         <AjudaCampo chave="projetos.propostas.editar" />
                         <Link href="/dashboard/projetos/calculadora" data-testid="hub-proposta-calculadora" style={{ marginLeft: 10, color: ESP, fontWeight: 600, fontSize: 12 }}>Calculadora</Link>
                         <AjudaCampo chave="projetos.propostas.calculadora" />
