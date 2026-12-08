@@ -42,6 +42,12 @@ export const PALETAS: Paleta[] = [
   { id: 'ps', nome: 'PS', cores: GRAFICOS_PS },
   { id: 'sobria', nome: 'Sóbria', cores: ['#4B5563', '#6B7280', '#9CA3AF', '#8B7D6B', '#A8A29E', '#78716C', '#57534E', '#B0A89E'] },
   { id: 'viva', nome: 'Viva', cores: ['#2563EB', '#DB2777', '#16A34A', '#D97706', '#7C3AED', '#0891B2', '#DC2626', '#CA8A04'] },
+  // CEO 08/12: de 3 para 7 paletas. Status (ok/atenção/problema) continuam fixos no semáforo.
+  { id: 'pastel', nome: 'Pastel', cores: ['#8FB9E8', '#F2A7A7', '#A9D4A0', '#F5CE7A', '#C3A7E8', '#86CFD1', '#E8A7C8', '#C9B79C'] },
+  { id: 'terra', nome: 'Terra', cores: ['#9C6B3F', '#C8941A', '#6E7F4A', '#8A5A3C', '#B9A066', '#5E7A6B', '#A8642E', '#7A6A52'] },
+  { id: 'oceano', nome: 'Oceano', cores: ['#0B5563', '#1C7FA8', '#2AA3B5', '#3FB68F', '#6FC9C0', '#1D5FA5', '#4AA6D1', '#88C9B0'] },
+  // Segura para daltônicos — sequência Okabe-Ito (8 cores de alta distinguibilidade, padrão de acessibilidade).
+  { id: 'daltonicos', nome: 'Segura para daltônicos', cores: ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7', '#000000'] },
 ]
 
 export function mesmaPaleta(a: string[] | undefined, b: string[]): boolean {
