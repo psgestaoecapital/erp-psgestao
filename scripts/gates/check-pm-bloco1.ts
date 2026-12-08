@@ -19,7 +19,9 @@ ok(termoBusca('Lorenz, (Madeiras)%*') === 'Lorenz Madeiras', 'busca de cliente s
 ok(linkSeguro('instagram.com/pdois') === 'https://instagram.com/pdois' && linkSeguro('javascript:alert(1)').startsWith('https://') && linkSeguro('http://a.b') === 'http://a.b', 'link do editor só http(s)')
 
 const br = ler('src/app/dashboard/pm/briefings/page.tsx')
-ok(/<BriefingEditor value=\{form\.descricao\}[\s\S]{0,200}ajuda="pm\.briefing\.texto"/.test(br) && /descricao: form\.descricao\.trim\(\) \|\| null/.test(br), 'a) Briefing: campo do texto do briefing gravado em descricao')
+// req 8c772726: o texto do briefing (form.descricao, trim) vira descricaoBase e segue para descricao ao salvar (|| null quando vazio);
+// a especificação do intake só é ANEXADA ao base, sem trocar a fonte do campo.
+ok(/<BriefingEditor value=\{form\.descricao\}[\s\S]{0,200}ajuda="pm\.briefing\.texto"/.test(br) && /const descricaoBase = form\.descricao\.trim\(\)/.test(br) && /descricao: descricaoFinal \|\| null/.test(br), 'a) Briefing: campo do texto do briefing gravado em descricao')
 ok(/<textarea rows=\{4\}[^>]*value=\{form\.objetivo\}/.test(br), 'a) Objetivo é campo grande')
 ok(/descricao: briefingParaJob\(b\) \|\| null/.test(br) && /data_prazo: b\.prazo_desejado/.test(br) && /cliente_id: b\.cliente_id/.test(br), 'a) Virar job leva o briefing completo, o prazo e o cliente')
 for (const k of ['pm.briefing.titulo', 'pm.briefing.objetivo', 'pm.briefing.publico', 'pm.briefing.tipo', 'pm.briefing.prazo', 'pm.briefing.referencias']) ok(br.includes(`chave="${k}"`), `a) "?" ${k}`)

@@ -224,6 +224,23 @@ export function buildNacionalNFSePayload(req: NFSeRequest): Record<string, unkno
       if (par.classif != null && par.classif !== '') p.ibs_cbs_classificacao_tributaria = par.classif }
     if (rt.codigoIndicadorOperacao != null && String(rt.codigoIndicadorOperacao).trim() !== '') p.codigo_indicador_operacao = String(rt.codigoIndicadorOperacao).trim()
   }
+  // #7595 · tpOper (E0903). A Sefin Nacional EXIGE o "Tipo de Operação" para a compra governamental e para os
+  // serviços da LC 116/2003 25.05, 15.09, 17.12 e 10.05 (agenciamento/corretagem/intermediação). Sem ele a DPS
+  // é recusada com E0903 (provado na NFS-e 6eed2ce5 da Alliance, 10.05 com CPF válido). Campo Focus:
+  // tipo_operacao_governamental → tag XML tpOper (campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html).
+  // Valor 1 = "Fornecimento com pagamento posterior": o serviço é prestado e a nota emitida; o pagamento (p.ex. o
+  // acerto da comissão com o consignante) vem depois — é o caso do faturamento de serviço. NÃO usamos 2/3, que
+  // exigiriam o grupo de NFS-e/documentos referenciados (chaves_nfse_referenciadas/documentos_referenciados) e
+  // cairiam em E0905. Match pelo SUBITEM da LC 116 (4 primeiros dígitos do código nacional de tributação),
+  // independente do desdobro nacional (ex.: 100501 → "1005"). Só esses serviços recebem o campo; os demais ficam
+  // idênticos a antes (diff zero). Este é o único ponto de montagem da NFS-e nacional; não toca NF-e.
+  {
+    const servPrefixoLC116 = String(req.codigoServico ?? '').replace(/\D/g, '').slice(0, 4)
+    const SERVICOS_EXIGEM_TPOPER = new Set(['1005', '2505', '1509', '1712'])
+    if (SERVICOS_EXIGEM_TPOPER.has(servPrefixoLC116)) {
+      p.tipo_operacao_governamental = 1
+    }
+  }
   // #286 · tributos federais (grupo tribFed da DPS). Campos PLANOS na raiz, nomes da Focus conferidos com o
   // leiaute oficial (Anexo I v1.01, linhas 314–323). Só entram quando há o que informar:
   //   valor_cp (vRetCP · INSS retido) · valor_irrf (vRetIRRF) · valor_csll (vRetCSLL = PIS+COFINS+CSLL retidos)

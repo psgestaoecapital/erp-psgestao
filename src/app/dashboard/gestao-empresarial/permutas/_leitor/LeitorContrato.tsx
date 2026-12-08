@@ -18,8 +18,10 @@ type Etapa = 'enviar' | 'lendo' | 'painel' | 'previa' | 'pronto'
 const ROT_TIPO: Record<string, string> = { contrato: 'Contrato', aditivo: 'Aditivo', orcamento_anexo: 'Orçamento / anexo', notificacao: 'Notificação', fichario: 'Fichário', outro: 'Outro' }
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPermuta, onCriou }: {
+export function LeitorContrato({ empresas, empresaInicial, empresaTopo, onFechar, onAbrirPermuta, onCriou }: {
   empresas: Empresa[]; empresaInicial: string; onFechar: () => void; onAbrirPermuta: (permutaId: string) => void
+  /** empresa selecionada no topo da tela (vazio em "Todas"/"Consolidado"); usada só para avisar quando difere da empresa dona escolhida */
+  empresaTopo?: string
   /** chamado assim que a permuta é criada, para a tela de trás recarregar já (antes de fechar o painel) */
   onCriou?: (permutaId: string) => void
 }) {
@@ -99,6 +101,12 @@ export function LeitorContrato({ empresas, empresaInicial, onFechar, onAbrirPerm
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>Empresa dona do contrato<AjudaCampo chave="hub.permutas.empresa" rota={ROTA} /></span>
               <select value={empresa} onChange={(e) => setEmpresa(e.target.value)} style={campo}>{empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select>
             </label>
+          )}
+          {empresaTopo && empresa && empresa !== empresaTopo && (
+            <div role="alert" style={{ ...cartao, background: tom(T.amarelo, 12), fontSize: T.sm, color: T.texto, display: 'flex', flexDirection: 'column', gap: T.s1 }}>
+              <span>No topo você está vendo <b>{empresas.find((e) => e.id === empresaTopo)?.nome ?? 'outra empresa'}</b>, mas o contrato vai ser lido e gravado em <b>{empresas.find((e) => e.id === empresa)?.nome ?? 'a empresa escolhida'}</b>.</span>
+              <span style={{ color: T.suave, fontSize: T.xs }}>Troque a empresa dona acima se não for o que você quer.</span>
+            </div>
           )}
           <label onDragOver={(e) => { e.preventDefault(); setArrastando(true) }} onDragLeave={() => setArrastando(false)} onDrop={onDrop}
             style={{ border: `2px dashed ${arrastando ? T.destaque : T.borda}`, background: arrastando ? tom(T.destaque, 8) : T.sup, borderRadius: T.raioCartao, padding: T.s5, textAlign: 'center', cursor: 'pointer', display: 'block' }}>

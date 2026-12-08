@@ -29,6 +29,11 @@ type LinhaPessoa = { matricula: number; nome: string; remuneracao: number; total
 type Grupo = { setor: string; especial: boolean; pessoas: LinhaPessoa[]; custo: number; remuneracao: number }
 // Agregado por setor (gestor/diretoria sem papel RH) — SEM dado individual (LGPD).
 type AggRow = { competencia: string; setor: string; colaboradores: number; custo_total: number; remuneracao_base: number; pct: number }
+// Custo por setor da competência escolhida (fn_custo_folha_setor = v_custo_folha_setor): FONTE ÚNICA da
+// faixa (colaboradores/custo/setores) E do gráfico por setor, para os dois nunca divergirem (RD-52).
+type CustoSetorRow = { setor: string; colaboradores: number; custo_total: number; remuneracao_base: number; pct: number }
+// pró-labore e sem-setor (⚠️ SEM SETOR na view) não contam como "setor" na faixa, nunca diluídos (RD-51)
+const SETOR_ESPECIAL = (s: string) => s.includes('SEM SETOR') || s.startsWith('PRÓ-LABORE')
 
 // mesma classificação da view v_custo_folha_setor (RD-51): pró-labore e sem-setor separados, nunca diluídos
 function setorDe(vinculo: string | null, setor: string | null): string {
@@ -52,20 +57,25 @@ export function MaoObraCustoView() {
   const [podeAgregado, setPodeAgregado] = useState<boolean | null>(null)
   const [aggRows, setAggRows] = useState<AggRow[]>([])
   const [aggCompSel, setAggCompSel] = useState<string | null>(null)
+  // Faixa (RH): custo por setor da competência escolhida, lido da view (fn_custo_folha_setor).
+  const [custoSetor, setCustoSetor] = useState<CustoSetorRow[] | null>(null)
 
+  // P0 corte de 1.000 linhas (CEO 07/12): as competências vêm agregadas (fn_folha_competencias_resumo) e as
+  // pessoas só do MÊS escolhido, em páginas (fn_folha_competencia_linhas) — o select solto em folha_competencia
+  // parava em 1.000 linhas e a faixa do topo mostrava um mês incompleto (ex.: "2 colaboradores").
+  const [competencias, setCompetencias] = useState<string[]>([])
   const carregar = useCallback(async () => {
     if (!empresaUnica) { setLoading(false); return }
     setLoading(true); setErro(null)
     const [f, p] = await Promise.all([
-      supabase.from('folha_competencia').select('matricula, nome, competencia, total_geral, remuneracao').eq('company_id', empresaUnica),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresaUnica }),
       supabase.from('ind_pessoa').select('matricula, setor, vinculo').eq('company_id', empresaUnica),
     ])
-    if (f.error) { setErro(f.error.message); setLoading(false); return }
-    const rows = (f.data ?? []) as CompRow[]
-    setCompRows(rows)
+    if (f.error) { if (f.error.code !== '42501') setErro(f.error.message); setCompetencias([]); setLoading(false); return }
+    const comps = ((f.data ?? []) as { competencia: string }[]).map((r) => r.competencia)
+    setCompetencias(comps)
     setPessoas((p.data ?? []) as PessoaRow[])
-    const comps = [...new Set(rows.map((r) => r.competencia))].sort().reverse()
-    setCompSel((c) => c ?? comps[0] ?? null)
+    setCompSel((c) => (c && comps.includes(c) ? c : comps[0] ?? null))
     setLoading(false)
   }, [empresaUnica])
   useEffect(() => { void carregar() }, [carregar])
@@ -102,7 +112,33 @@ export function MaoObraCustoView() {
     return () => { alive = false }
   }, [empresaUnica, podeVer, podeAgregado])
 
-  const competencias = useMemo(() => [...new Set(compRows.map((r) => r.competencia))].sort().reverse(), [compRows])
+  // Faixa e gráfico por setor (RH): mesma fonte da competência escolhida — fn_custo_folha_setor (view).
+  useEffect(() => {
+    if (!empresaUnica || podeVer !== true || !compSel) { setCustoSetor(null); return }
+    let alive = true
+    void supabase.rpc('fn_custo_folha_setor', { p_company_id: empresaUnica, p_competencia: compSel })
+      .then(({ data }) => { if (alive) setCustoSetor((data as CustoSetorRow[]) ?? []) })
+    return () => { alive = false }
+  }, [empresaUnica, podeVer, compSel])
+
+  // linhas do mês escolhido, paginadas (500 por página) até o total do mês
+  useEffect(() => {
+    if (!empresaUnica || podeVer !== true || !compSel) { setCompRows([]); return }
+    let alive = true
+    void (async () => {
+      const todas: CompRow[] = []
+      for (let off = 0; ; off += 500) {
+        const { data, error } = await supabase.rpc('fn_folha_competencia_linhas', { p_company_id: empresaUnica, p_competencia: compSel, p_limite: 500, p_offset: off })
+        if (!alive) return
+        if (error) { setErro(error.message); break }
+        const pg = (data ?? { total: 0, linhas: [] }) as { total: number; linhas: CompRow[] }
+        todas.push(...pg.linhas)
+        if (pg.linhas.length === 0 || todas.length >= pg.total) break
+      }
+      if (alive) setCompRows(todas)
+    })()
+    return () => { alive = false }
+  }, [empresaUnica, podeVer, compSel])
   const setorPorMatricula = useMemo(() => {
     const m = new Map<number, PessoaRow>()
     for (const p of pessoas) m.set(Number(p.matricula), p)
@@ -128,6 +164,12 @@ export function MaoObraCustoView() {
 
   const totalCusto = useMemo(() => grupos.reduce((s, g) => s + g.custo, 0), [grupos])
   const totalPessoas = useMemo(() => grupos.reduce((s, g) => s + g.pessoas.length, 0), [grupos])
+  // Faixa a partir da view (fn_custo_folha_setor): colaboradores = soma, custo = soma, setores = nº de
+  // setores reais (sem contar ⚠️ SEM SETOR / pró-labore). Enquanto a view carrega, mostra o total da folha
+  // (mesmo número, só evita piscar 0). Essa é a fonte que a tela exibe (RD-38: igual à consulta no banco).
+  const faixaColab = useMemo(() => custoSetor === null ? totalPessoas : custoSetor.reduce((s, r) => s + (Number(r.colaboradores) || 0), 0), [custoSetor, totalPessoas])
+  const faixaCusto = useMemo(() => custoSetor === null ? totalCusto : custoSetor.reduce((s, r) => s + (Number(r.custo_total) || 0), 0), [custoSetor, totalCusto])
+  const faixaSetores = useMemo(() => custoSetor === null ? grupos.filter((g) => !g.especial).length : custoSetor.filter((r) => !SETOR_ESPECIAL(r.setor)).length, [custoSetor, grupos])
 
   if (!empresaUnica) {
     return <Casca><Box><b style={{ color: ESP }}>Selecione uma empresa</b><div style={{ color: MUT, fontSize: 'var(--ps-fs-sm)', marginTop: 6 }}>A mão de obra é por empresa. Escolha uma empresa específica no seletor do topo.</div></Box></Casca>
@@ -248,9 +290,9 @@ export function MaoObraCustoView() {
               <AjudaCampo chave="industrial.mao_obra.importar" rota={ROTA} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              <Kpi t="Colaboradores" v={String(totalPessoas)} ajuda="industrial.mao_obra.pessoas" />
-              <Kpi t="Custo total (com encargos)" v={brl(totalCusto)} destaque ajuda="industrial.mao_obra.total" />
-              <Kpi t="Setores" v={String(grupos.filter((g) => !g.especial).length)} ajuda="industrial.mao_obra.setores" />
+              <Kpi t="Colaboradores" v={String(faixaColab)} ajuda="industrial.mao_obra.pessoas" />
+              <Kpi t="Custo total (com encargos)" v={brl(faixaCusto)} destaque ajuda="industrial.mao_obra.total" />
+              <Kpi t="Setores" v={String(faixaSetores)} ajuda="industrial.mao_obra.setores" />
             </div>
           </section>
 
@@ -263,7 +305,8 @@ export function MaoObraCustoView() {
             <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12, fontStyle: 'italic' }}>
               Agregado por setor (base: total_geral, com encargos). Disponível para o BI de Custo / centro de custo.
             </div>
-            <CustoFolhaSetor companyId={empresaUnica} />
+            {/* Competência controlada pelo seletor do topo (um só) + mesma fonte da faixa (RD-52). */}
+            <CustoFolhaSetor companyId={empresaUnica} comp={compSel} competencias={competencias} custo={custoSetor} />
           </section>
 
           {/* Pessoas por setor, nome a nome */}

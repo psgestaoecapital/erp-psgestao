@@ -55,6 +55,9 @@ export interface Produto {
   uso_producao?: boolean | null
   controla_lote?: boolean | null
   controla_validade?: boolean | null
+  // Classificação do produto para o BOM da Hub (material/equipamento/ferramenta/epi). Filtra as abas do
+  // "Adicionar item ao BOM" (P0 FC Pisos · CEO 01/12). Coluna aditiva com default 'material'.
+  classificacao_bom?: string | null
   // marca da edição fiscal em massa (ex.: "regra provisória 30/09 — confirmar com o contador")
   fiscal_observacao?: string | null
 }
@@ -66,7 +69,8 @@ interface Props {
   // `produto` é null; o save segue o caminho de insert (POST), nunca de update (PATCH).
   clonarDe?: Produto | null
   onClose: () => void
-  onSalvo: (cadastrarOutro?: boolean) => void
+  // novoId: id do produto salvo — usado pelo "Salvar no catálogo" do orçamento p/ ligar a linha ao cadastro.
+  onSalvo: (cadastrarOutro?: boolean, novoId?: string) => void
   // Botão "Clonar" na ficha (modo edição): devolve o produto aberto pra a página reabrir em modo clone.
   onClonar?: (produto: Produto) => void
 }
@@ -104,6 +108,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
   const [fatorConv, setFatorConv] = useState(base?.fator_conversao != null ? String(base.fator_conversao) : '')
   const [controlaLote, setControlaLote] = useState(!!base?.controla_lote)
   const [controlaValidade, setControlaValidade] = useState(!!base?.controla_validade)
+  const [classificacaoBom, setClassificacaoBom] = useState(base?.classificacao_bom ?? 'material')
   // Tipo de uso · default: todo produto é vendido e comprado (não some de nenhuma tela), não é produzido.
   const [usoVenda, setUsoVenda] = useState(base?.uso_venda ?? true)
   const [usoCompra, setUsoCompra] = useState(base?.uso_compra ?? true)
@@ -225,12 +230,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
       // Defesa: na edição, campo que NÃO veio carregado no produto e continua vazio não vai no PATCH — senão o salvar
       // apagaria no banco um valor que a ficha nem chegou a ver (CST, alíquotas, ST retido…).
       const enviado: Record<string, unknown> = { ...payload }
+      // classificacao_bom (BOM da Hub · #7208) é coluna aditiva que pode ainda não existir em produção.
+      // Só mando quando o registro carregado já a traz (`base?.classificacao_bom` definido) — sinal de que a
+      // coluna existe neste inquilino. Assim a ordem de publicação (#7208 antes desta) deixa de ser crítica:
+      // sem a coluna, o salvar não manda o campo e o PostgREST não quebra. Quando a #7208 estiver em produção,
+      // os registros voltam com a coluna e o campo passa a persistir.
+      if (base?.classificacao_bom !== undefined) {
+        enviado.classificacao_bom = classificacaoBom || 'material'
+      }
       if (produto) {
         for (const k of Object.keys(enviado)) {
           if (!(k in produto) && (enviado[k] === null || enviado[k] === '' || enviado[k] === false)) delete enviado[k]
         }
       }
-      const body = produto ? { ...enviado, id: produto.id } : payload
+      const body = produto ? { ...enviado, id: produto.id } : enviado
 
       const r = await authFetch('/api/cadastros/produtos', {
         method: produto ? 'PATCH' : 'POST',
@@ -248,7 +261,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
           throw new Error(`O produto foi cadastrado, mas o saldo inicial não foi lançado (${eAj?.message ?? aj?.erro ?? 'erro'}). Feche e lance o saldo pela tela de Estoque.`)
         }
       }
-      onSalvo(cadastrarOutro)
+      onSalvo(cadastrarOutro, json.id as string | undefined)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro')
     } finally {
@@ -330,6 +343,20 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoCompra} onChange={(e) => setUsoCompra(e.target.checked)} data-testid="produto-uso-compra" /> É comprado <AjudaCampo chave="cadastros.produtos.uso_compra" /></label>
                   <label className="flex items-center gap-2"><input type="checkbox" checked={usoProducao} onChange={(e) => setUsoProducao(e.target.checked)} data-testid="produto-uso-producao" /> É produzido internamente <AjudaCampo chave="cadastros.produtos.uso_producao" /></label>
                 </div>
+              </div>
+              <div data-testid="produto-classificacao-bom">
+                <Select
+                  label="Classificação para o BOM"
+                  value={classificacaoBom}
+                  onChange={setClassificacaoBom}
+                  options={[
+                    ['material', 'Material'],
+                    ['equipamento', 'Equipamento'],
+                    ['ferramenta', 'Ferramenta'],
+                    ['epi', 'EPI'],
+                  ]}
+                  ajuda="cadastros.produtos.classificacao_bom"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <Campo label="Local de armazenagem" value={localizacao} onChange={setLocalizacao} placeholder="ex: Galpão B · Prat. 3" testId="produto-localizacao" ajuda="cadastros.produtos.localizacao" />

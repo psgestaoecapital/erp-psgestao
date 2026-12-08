@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { Bell, LogOut, KeyRound, Lightbulb, HelpCircle, Gauge } from 'lucide-react'
 import MobileDrawer from './MobileDrawer'
 import AlterarSenhaModal from './AlterarSenhaModal'
+import TopNavTema from './TopNavTema'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { useAjuda } from '@/lib/stores/ajuda-store'
@@ -203,6 +204,8 @@ export default function TopNav() {
             )}
           </Link>
         )}
+        {/* Acesso rápido às cores do painel (UP-B · CEO 07/12) — mesma preferência da tela Aparência. */}
+        <TopNavTema />
         {/* Melhorias · registrar dificuldade/sugestão pela própria tela (mobile-first). Estava só via
             WhatsApp; agora é um toque no cabeçalho — leva à Central de Melhorias. */}
         <Link
