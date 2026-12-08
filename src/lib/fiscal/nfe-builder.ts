@@ -6,6 +6,7 @@ import { enderecoComMunicipioOficial } from './municipioDestinatario'
 import { montarItemVeiculo, montarItemVeiculoEntrada, type DadosVendaVeiculo, type ItemVeiculoMontado, type DadosEntradaVeiculo, type ItemVeiculoEntradaMontado } from './nfe-veiculo'
 import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoesComSimples, valorCreditoSN } from './creditoIcmsSimples'
 import { dataBrasil } from './dataBrasil'
+import { chavesAntecipacaoUnicas } from './rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
 import { crtDoRegime, normalizarRegimeTributario } from './rtc-regime'
 import { atividadeSimplesDoItem, deveInformarAtividadeSimples } from './rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
@@ -97,6 +98,8 @@ export interface NFeBuilderInput {
   // indFinal escolhido NA VENDA (não no cadastro): a mesma empresa compra p/ revenda numa nota e p/
   // consumo em outra. Quando undefined, o builder deriva do indIEDest (contribuinte c/ IE = revenda).
   consumidorFinal?: boolean
+  // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das NF-e de antecipação de pagamento que esta nota abate (já conferidas).
+  chavesAntecipacao?: string[]
   // #5684 · venda de veículo (Revenda): dados já carregados por carregarVendaVeiculo. Item, CFOP, ICMS/IBS/CBS vêm do
   // perfil fiscal aprovado (não de erp_produtos). Ausente = nenhum caminho existente muda.
   vendaVeiculo?: DadosVendaVeiculo
@@ -702,6 +705,9 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
     finalidade,
     // #9787 · nota própria de ENTRADA (compra PF/PJ, troca) é tpNF=0; venda, devolução ao consignante e demais saídas seguem 1.
     ...(tpNFEntrada0 ? { tipoOperacao: 0 as const } : {}),
+    // RD-107 · NT 2025.002 v1.60 grupo VD: só na nota normal de saída (entrega); devolução e entrada não abatem antecipação.
+    ...(finalidade === 'normal' && !tpNFEntrada0 && input.chavesAntecipacao?.length
+      ? { chavesAntecipacao: chavesAntecipacaoUnicas(input.chavesAntecipacao) } : {}),
     consumidorFinal,
     emitente: {
       cnpj: String(emp.cnpj ?? '').replace(/\D/g, ''),
