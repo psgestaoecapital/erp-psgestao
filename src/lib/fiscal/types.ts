@@ -220,6 +220,9 @@ export interface NFeRequest {
   // fiscal-devolucao-compra-v1: chave 44 digitos da NF-e original
   // (usado em finalidade='devolucao'/'ajuste' · grupo NFref/refNFe)
   chaveReferenciada?: string
+  // RD-107 · NT 2025.002 v1.60 B25d (cIndOp) + F01 (retirada). Escolha MANUAL na emissão (só 010104/010105, só NF-e 55,
+  // local de retirada obrigatório). Ausente = nota como antes. Ver src/lib/fiscal/rtcIndOp.ts.
+  operacaoFornecimento?: import('./rtcIndOp').OperacaoFornecimento
   // Totais que compõem o valor da nota ALÉM dos produtos. Lei Kandir: o FRETE entra na base do ICMS,
   // então a devolução precisa declará-los para o total (vNF) bater com a base do ICMS. Ex.: produtos
   // 370 + frete 55 = total 425 = base ICMS. total = produtos + frete + seguro + outras − desconto.
