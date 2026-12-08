@@ -359,6 +359,22 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     onChange?.()
   }
 
+  // #5730 · corrigir o CFOP de ENTRADA do item (uso/consumo × comercialização). fn_nfe_item_set_cfop_entrada
+  // valida (começa com 1/2) e recalcula a categoria; o trigger de CFOP não sobrescreve (só dispara em UPDATE OF cfop).
+  async function setCfopEntrada(itemId: string, cfop: string) {
+    const novo = cfop.trim()
+    if (!novo || novo === (extras[itemId]?.cfop_entrada ?? '')) return
+    setBusy(true); setErro(null); setMsg(null)
+    const { data, error } = await supabase.rpc('fn_nfe_item_set_cfop_entrada', { p_item_id: itemId, p_cfop_entrada: novo })
+    setBusy(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok: boolean; erro?: string; detalhe?: string; cfop_entrada?: string; categoria_codigo?: string | null } | null
+    if (!r?.ok) { setErro(r?.detalhe ?? (r?.erro === 'cfop_invalido' ? 'CFOP de entrada inválido (começa com 1 ou 2, 4 dígitos).' : r?.erro) ?? 'Não consegui alterar o CFOP de entrada'); return }
+    setExtras((prev) => ({ ...prev, [itemId]: { ...(prev[itemId] ?? EXTRA0), cfop_entrada: r.cfop_entrada ?? novo, categoria_codigo: r.categoria_codigo ?? null } }))
+    setMsg(`CFOP de entrada do item alterado para ${r.cfop_entrada ?? novo}.`)
+    onChange?.()
+  }
+
   // §2 · lote: marca TODOS os itens ainda "a decidir" como "não movimenta estoque" — por item,
   // sem RPC nova (reusa fn_nfe_item_set_entra_estoque). Uma nota de uso/consumo vira dois toques.
   async function marcarRestantesNaoMovimenta() {
@@ -663,6 +679,14 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
                     <label className="flex items-center gap-1 cursor-pointer">
                       <input type="checkbox" checked={ex.gera_financeiro !== false} onChange={(e) => void conferir(it.item_id, { gera: e.target.checked })} /> gera financeiro<AjudaCampo chave="compras.docs_recebidos.item_gera_financeiro" />
                     </label>
+                    {/* #5730 · CFOP de entrada editável (uso/consumo × comercialização) */}
+                    <span className="flex items-center gap-1" data-testid={`nfe-cfop-entrada-${it.item_id}`}>CFOP entrada<AjudaCampo chave="compras.docs_recebidos.item_cfop_entrada" />
+                      <input key={`cfe-${it.item_id}-${ex.cfop_entrada ?? ''}`} type="text" inputMode="numeric" maxLength={4}
+                        defaultValue={ex.cfop_entrada ?? ''} disabled={busy} placeholder={it.cfop ? `${it.cfop[0] === '5' ? '1' : '2'}${it.cfop.slice(1)}` : '1xxx'}
+                        title="CFOP da sua entrada: começa com 1 (dentro do estado) ou 2 (de fora). Ex.: uso/consumo 1407; comercialização 1403."
+                        onBlur={(e) => { const c = e.target.value.trim(); if (c && c !== (ex.cfop_entrada ?? '')) void setCfopEntrada(it.item_id, c) }}
+                        className="w-16 border border-[#3D2314]/15 rounded px-1 py-0.5 text-[11px] text-[#3D2314] disabled:opacity-50" />
+                    </span>
                     {/* E2 · fator de conversão (CX→UN) — pergunta uma vez, vale sempre */}
                     <span className="flex items-center gap-1" data-testid={`nfe-conversao-${it.item_id}`}>1 {ex.unidade || 'emb.'} da nota =<AjudaCampo chave="compras.docs_recebidos.item_fator_conversao" />
                       <input key={`f-${it.produto_id}-${fatorSalvo[it.produto_id ?? ''] ?? 1}`} type="number" step="any" min="0.000001"
