@@ -1,0 +1,12 @@
+<!-- Referência (fragmento total) — totais do Simples Nacional. PL_010i v1.02.
+     vIBSSN/vCBSSN no total devem ser a SOMA dos itens (rejeições W59i-10/W59j-10, catálogo
+     fiscal_nfe_simples_rtc_regra). Valores batem com crt1-cst000-simples.xml (1 item). -->
+<total>
+  <IBSCBSTot>
+    <gTribSN>
+      <vIBSSN>4.95</vIBSSN>
+      <vCBSSN>2.39</vCBSSN>
+    </gTribSN>
+  </IBSCBSTot>
+  <vProdLiqTot>90.00</vProdLiqTot>
+</total>
