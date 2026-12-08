@@ -11,6 +11,9 @@
 --      INERTE e `fn_orcamento_pode_editar` imutável no aprovado ("alterações pós-aprovação vão para o
 --      pedido"). A SPEC REVERTE isso: expor "Liberar edição" (grava quem/quando/por quê). O FRONT já tem a
 --      UI de liberação (abrirEdicao → fn_orcamento_liberar_edicao); só faltava religar o backend.
+--   C) (ajuste) Reverter pedido→orçamento já devolve o orçamento EDITÁVEL: fn_pedido_reverter_para_orcamento
+--      libera a edição no mesmo UPDATE que volta p/ 'aprovado'; e fn_orcamento_item_guarda (guarda per-item)
+--      passa a honrar 'aprovado'+edicao_liberada, alinhada com fn_orcamento_pode_editar/salvar_itens.
 --
 -- Reaproveitamento (sem caminho paralelo): o recálculo do total continua 100% nos triggers
 -- recalc_pedido_total / recalc_orcamento_total (itens → total). O financeiro do pedido faturado segue a
@@ -271,6 +274,104 @@ BEGIN
 END; $$;
 REVOKE ALL ON FUNCTION public.fn_orcamento_salvar_itens(uuid,jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_orcamento_salvar_itens(uuid,jsonb) TO authenticated;
+
+-- ------------------------------------------------------------
+-- PARTE C — reverter pedido já devolve o orçamento EDITÁVEL + guarda per-item honra a liberação
+-- ------------------------------------------------------------
+
+-- C1) Ao reverter o pedido para orçamento, libera a edição no MESMO UPDATE que devolve o 'aprovado'
+--     (edicao_liberada=true + por/quando/motivo). Assim o orçamento volta JÁ editável, sem clique extra.
+--     Corpo copiado da função viva; só o UPDATE do orçamento ganhou os 4 campos de liberação.
+CREATE OR REPLACE FUNCTION public.fn_pedido_reverter_para_orcamento(p_pedido_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_ped record; v_orc record; v_del int := 0;
+  v_interno boolean := coalesce(current_setting('request.jwt.claims', true),'') = '';
+BEGIN
+  SELECT * INTO v_ped FROM public.erp_pedidos WHERE id = p_pedido_id;
+  IF v_ped IS NULL THEN RAISE EXCEPTION 'Pedido nao encontrado'; END IF;
+  IF NOT (v_interno OR auth.role()='service_role' OR v_ped.company_id IN (SELECT get_user_company_ids()) OR is_admin()) THEN
+    RAISE EXCEPTION 'Sem acesso a esta empresa' USING errcode='42501';
+  END IF;
+
+  -- Só reverte pedido ABERTO. Faturado / faturamento_parcial têm efeito real (NF, estoque, título efetivo);
+  -- cancelado / revertido já saíram do fluxo.
+  IF v_ped.status <> 'aberto' THEN
+    RETURN jsonb_build_object('ok', false, 'erro',
+      CASE v_ped.status
+        WHEN 'faturado'            THEN 'Pedido faturado não volta a orçamento (NF/estoque/título já efetivados).'
+        WHEN 'faturamento_parcial' THEN 'Pedido com faturamento parcial não volta a orçamento.'
+        WHEN 'cancelado'           THEN 'Pedido cancelado.'
+        WHEN 'revertido'           THEN 'Pedido já revertido para orçamento.'
+        ELSE 'Só pedido em aberto volta a orçamento (status atual: ' || v_ped.status || ').'
+      END);
+  END IF;
+
+  IF v_ped.orcamento_origem_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Pedido sem orçamento de origem — não há para onde reverter.');
+  END IF;
+
+  -- Soft-delete das previsões do pedido (mesma limpeza de 'previsto' que o fn_pedido_gerar_previsao usa).
+  UPDATE public.erp_receber
+     SET deleted_at = now(), updated_at = now()
+   WHERE pedido_id = p_pedido_id AND status = 'previsto' AND deleted_at IS NULL;
+  GET DIAGNOSTICS v_del = ROW_COUNT;
+
+  -- Reativa o orçamento de origem. CRÍTICO zerar pedido_id: fn_converter_orcamento_em_pedido trava com
+  -- 'Orcamento ja foi convertido em pedido %' se pedido_id IS NOT NULL — sem zerar, não dá pra re-converter.
+  SELECT * INTO v_orc FROM public.erp_orcamentos WHERE id = v_ped.orcamento_origem_id;
+  IF v_orc.id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Orçamento de origem não encontrado.');
+  END IF;
+
+  -- SPEC Vender e Faturar (ajuste #8085): já devolve o orçamento EDITÁVEL (libera a edição na mesma volta).
+  UPDATE public.erp_orcamentos
+     SET status = 'aprovado', pedido_id = NULL, convertido_em = NULL,
+         edicao_liberada = true, edicao_liberada_por = auth.uid(), edicao_liberada_em = now(),
+         edicao_liberada_motivo = 'Liberado automaticamente ao reverter o pedido ' || coalesce(v_ped.numero,''),
+         updated_at = now()
+   WHERE id = v_ped.orcamento_origem_id;
+
+  INSERT INTO public.erp_orcamento_historico (orcamento_id, company_id, evento, detalhe, usuario_id, metadata)
+  VALUES (v_ped.orcamento_origem_id, v_ped.company_id, 'revertido_de_pedido',
+    'Pedido ' || COALESCE(v_ped.numero,'') || ' revertido para orçamento (edição liberada)', auth.uid(),
+    jsonb_build_object('pedido_id', p_pedido_id, 'previstos_removidos', v_del, 'edicao_liberada', true));
+
+  -- Arquiva o pedido (o kanban filtra 'revertido' do colPed/colFat).
+  UPDATE public.erp_pedidos SET status = 'revertido', updated_at = now() WHERE id = p_pedido_id;
+
+  RETURN jsonb_build_object('ok', true, 'pedido_id', p_pedido_id,
+    'orcamento_id', v_ped.orcamento_origem_id, 'previstos_removidos', v_del, 'edicao_liberada', true);
+END $$;
+REVOKE ALL ON FUNCTION public.fn_pedido_reverter_para_orcamento(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_pedido_reverter_para_orcamento(uuid) TO authenticated, service_role;
+
+-- C2) Guarda per-item do orçamento (usada por fn_orcamento_item_adicionar/editar/excluir/promover_produto
+--     e custos_revisar): passa a aceitar 'aprovado' COM edicao_liberada e enquanto não virou pedido — alinhada
+--     com fn_orcamento_pode_editar / fn_orcamento_salvar_itens. Mantém intacta a trava de escopo congelado.
+CREATE OR REPLACE FUNCTION public.fn_orcamento_item_guarda(p_orcamento_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_status text; v_company uuid; v_cong timestamptz; v_liberada boolean; v_pedido uuid;
+BEGIN
+  SELECT status, company_id, escopo_congelado_em, COALESCE(edicao_liberada,false), pedido_id
+    INTO v_status, v_company, v_cong, v_liberada, v_pedido
+  FROM erp_orcamentos WHERE id = p_orcamento_id;
+  IF v_company IS NULL THEN RETURN jsonb_build_object('ok', false, 'erro', 'Orçamento não encontrado'); END IF;
+  IF v_company NOT IN (SELECT get_user_company_ids()) AND NOT is_admin() THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Sem acesso a este orçamento'); END IF;
+  IF v_cong IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Escopo congelado em ' || to_char(v_cong AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') || ': os itens não podem mais ser alterados. Alterações entram como mudança de escopo.'); END IF;
+  IF v_status NOT IN ('rascunho','revisao','enviado','visualizado')
+     AND NOT (v_status = 'aprovado' AND v_liberada AND v_pedido IS NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'erro',
+      CASE WHEN v_status = 'aprovado' AND v_pedido IS NOT NULL
+             THEN 'Este orçamento já virou pedido — a alteração agora é no pedido.'
+           WHEN v_status = 'aprovado'
+             THEN 'Orçamento aprovado: libere a edição antes de alterar os itens.'
+           ELSE 'Orçamento ' || COALESCE(v_status,'sem status') || ' não pode ter itens alterados.' END); END IF;
+  RETURN jsonb_build_object('ok', true, 'company_id', v_company);
+END; $$;
+REVOKE ALL ON FUNCTION public.fn_orcamento_item_guarda(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_orcamento_item_guarda(uuid) TO authenticated;
 
 -- ------------------------------------------------------------
 -- RD-95 — ajuda ("?") dos campos/ações novos do editor de itens do pedido. Idempotente.
