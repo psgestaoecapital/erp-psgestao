@@ -8,6 +8,7 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import {
   COR, JANELAS, corMain, diaHora, duracaoMin, horaMin, numero, posicao, rotuloMain, type Janela, type Topo, type Vermelho,
 } from '@/lib/dev/centralTv'
+import { parteDoMotivo, rotuloParte } from '@/lib/dev/mainVerde'
 
 type Props = { dados: Topo; janela: Janela; onJanela: (j: Janela) => void; agora: Date }
 
@@ -19,6 +20,8 @@ export function FaixaMain({ dados, janela, onJanela, agora }: Props) {
   const desdeMin = atual?.desde ? (agora.getTime() - new Date(atual.desde).getTime()) / 60000 : null
   const fmt = janela === '24h' ? horaMin : diaHora
   const quedas = dados.main.vermelhos.filter((v) => v.queda).length
+  // qual das três partes (deploy das migrations, gates, @pos) deixou a main vermelha — Eng. Chefe 08/12
+  const parteVermelha = atual?.verde === false ? rotuloParte(parteDoMotivo(atual.spec_falha)) : null
 
   return (
     <section
@@ -142,7 +145,7 @@ export function FaixaMain({ dados, janela, onJanela, agora }: Props) {
           <span style={{ width: 44, height: 44, borderRadius: 999, background: corMain(atual?.verde), flex: '0 0 auto' }} aria-hidden />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontFamily: 'var(--ps-font-title), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 800, color: COR.texto, lineHeight: 1.1 }}>{rotuloMain(atual?.verde)}</div>
-            <div style={{ fontSize: 'var(--ps-fs-sm)', color: COR.suave }}>há {duracaoMin(desdeMin)}</div>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: COR.suave }}>há {duracaoMin(desdeMin)}{parteVermelha ? <> — <b data-testid="tv-main-parte" style={{ color: COR.vermelho }}>{parteVermelha}</b></> : null}</div>
             <div style={{ fontSize: 'var(--ps-fs-sm)', color: COR.texto, marginTop: 2 }}>
               <b>{numero(dados.main.min_vermelho)}</b> min vermelhos no período
               {dados.main.min_sem_dado > 0 ? <span style={{ color: COR.suave }}> · {numero(dados.main.min_sem_dado)} min sem dado</span> : null}

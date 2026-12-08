@@ -226,7 +226,7 @@ export default function MateriaisObraPage({ params }: { params: Promise<{ id: st
               A solicitação na GE <strong>não</strong> é apagada — só o vínculo com esta obra. A remoção fica registrada (rastreável).
             </div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão *</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * <AjudaCampo chave="projetos.obra_materiais.motivo_excluir" rota={ROTA} /></span>
               <textarea
                 autoFocus
                 value={motivoExcluir}

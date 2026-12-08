@@ -50,7 +50,11 @@ jobs:
       # Só aplica versões NÃO rastreadas; nunca re-roda migrations já no schema_migrations.
       # Auditado em 2026-08-14: histórico consistente (0 órfãs), então o efeito é aplicar apenas
       # as pendentes reais, sem risco de re-executar migrations antigas não-idempotentes.
-      - run: supabase db push --include-all
+      # O log vai para /tmp/db-push.log para o registro da main saber QUAL migration falhou (Eng. Chefe 08/12).
+      - name: supabase db push
+        run: |
+          set -o pipefail
+          supabase db push --include-all 2>&1 | tee /tmp/db-push.log
 
       # Nunca falhar em silêncio: o job vermelho deixa a main vermelha; aqui também abre/atualiza UMA issue de aviso.
       - name: Avisar (issue) se o deploy falhou
@@ -85,3 +89,29 @@ jobs:
                -d "$(jq -nc --arg assunto "$assunto" --arg corpo "$corpo" --arg ep "deploy-migrations · acionamento automático" \
                      '{p_para:"gilberto-esteira", p_de:"eng_chefe", p_tipo:"tarefa", p_assunto:$assunto, p_corpo:$corpo, p_requer_ok_ceo:false, p_enviado_por:$ep}')" \
                >/dev/null 2>&1; then echo "guardião gilberto-esteira acionado (tarefa P0 na caixa)"; else echo "::warning::não consegui acionar o guardião (fn_agente_mensagem_enviar falhou)"; fi
+
+      # PAINEL "MAIN VERDE" (Eng. Chefe 08/12): a main só é verde com deploy + gates + @pos verdes no mesmo commit. Este
+      # workflow informa a SUA parte pelo mesmo fn_dev_main_teste_set (p_parte='deploy'); vermelho leva a migration que
+      # falhou ("deploy: <arquivo>"). Só na main; nunca derruba o deploy por causa do registro.
+      - name: Registrar status da main (parte deploy)
+        if: always() && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ESTADO: ${{ job.status }}
+        run: |
+          [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::warning::sem SUPABASE_URL/SERVICE_KEY — não registrei a parte deploy"; exit 0; }
+          motivo=""
+          if [ "$ESTADO" = failure ]; then
+            motivo=$(grep -oE 'Applying migration [^ ]+\.sql' /tmp/db-push.log 2>/dev/null | tail -1 | sed 's/^Applying migration //')
+            [ -n "$motivo" ] || motivo="falhou antes de aplicar (régua/link)"
+          fi
+          body=$(jq -nc --arg e "$ESTADO" --arg m "$motivo" --arg ri "$GITHUB_RUN_ID" \
+                 --arg ru "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --arg h "$GITHUB_SHA" \
+                 '{p_verde:($e=="success"), p_parte:"deploy", p_estado:$e, p_run_id:($ri|tonumber), p_run_url:$ru, p_head_sha:$h}
+                  + (if $m=="" then {} else {p_spec:$m} end)')
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_dev_main_teste_set" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H 'Content-Type: application/json' --data "$body" \
+            || echo "::warning::não gravei a parte deploy da main (fn_dev_main_teste_set)"

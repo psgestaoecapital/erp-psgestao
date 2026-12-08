@@ -1,6 +1,7 @@
 // Central de Desenvolvimento em MODO TV (CEO 05/12) — regras puras do painel de parede (sem React, sem rede).
 // Os dados vêm de fn_dev_tv_topo (migration 20261207113045). Aqui só formatação, limiares e cores por TOKEN
 // (var(--ps-*) publicadas pelo ThemeApplier a partir de fn_ui_padrao_vigente) — nunca hex solto.
+import { parteDoMotivo, rotuloParte } from './mainVerde'
 
 export type Janela = '24h' | '7d' | '30d'
 export const JANELAS: { id: Janela; rotulo: string }[] = [
@@ -270,7 +271,9 @@ export function alertasTv(topo: Topo | null, prazos: Prazo[] | null | undefined,
   const atual = topo?.main.atual
   if (atual?.verde === false) {
     const min = atual.desde ? Math.max(0, Math.round((agora - new Date(atual.desde).getTime()) / 60000)) : null
-    out.push({ tipo: 'main', titulo: min == null ? 'Main vermelha' : `Main vermelha há ${duracaoMin(min)}`, detalhe: atual.spec_falha })
+    const parte = rotuloParte(parteDoMotivo(atual.spec_falha))
+    const base = min == null ? 'Main vermelha' : `Main vermelha há ${duracaoMin(min)}`
+    out.push({ tipo: 'main', titulo: parte ? `${base} — ${parte}` : base, detalhe: atual.spec_falha })
   }
   const urgentes = (topo?.feed ?? []).filter((e) => e.tipo === 'chamado_novo' && e.critico)
   if (urgentes.length) {

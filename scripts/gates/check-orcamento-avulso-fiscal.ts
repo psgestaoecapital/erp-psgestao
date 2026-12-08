@@ -34,7 +34,7 @@ const nfe = ler('src/components/comum/NFeCard.tsx')
 ok(/itens\?:\s*Array<\{\s*produto_id/.test(nfe), 'NFeCard: lê itens do pedido (fn_pedido_nfe_dados)')
 ok(/avulsoSemFiscal\s*=\s*\(dados\.itens[\s\S]*!i\.produto_id && !String\(i\.ncm/.test(nfe), 'NFeCard: detecta produto avulso sem NCM')
 ok(/data-testid="nfe-pedido-avulso-sem-ncm"/.test(nfe) && /chave="otc\.nfe\.produto_avulso"/.test(nfe), 'NF-e: aviso do produto avulso com "?"')
-ok(/disabled=\{emitindo \|\| excedeInfCpl \|\| avulsoSemFiscal\.length > 0\}/.test(nfe), 'NF-e: segura a emissão enquanto houver item avulso sem NCM')
+ok(/disabled=\{emitindo \|\| excedeInfCpl \|\| avulsoSemFiscal\.length > 0( \|\| [A-Za-z]+\.length > 0)*\}/.test(nfe), 'NF-e: segura a emissão enquanto houver item avulso sem NCM')
 ok(/Item avulso sem NCM:/.test(nfe), 'NF-e: emitir() recusa com o motivo (pede o cadastro)')
 
 // 4) Salvar no catálogo

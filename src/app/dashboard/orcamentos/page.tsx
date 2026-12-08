@@ -1093,10 +1093,10 @@ export default function OrcamentosPage(){
     <div style={{minHeight:"100vh",background:BG,padding:20}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16,flexWrap:"wrap",gap:8}}>
         <div>
-          <div style={{fontSize:22,fontWeight:700,color:TX,display:'flex',alignItems:'center',gap:8}}>
+          <h1 style={{fontSize:22,fontWeight:700,color:TX,display:'flex',alignItems:'center',gap:8,margin:0}}>
             💰 Orçamentos
             <span style={{fontSize:9,padding:'2px 6px',borderRadius:4,background:GO+'20',color:GO,fontWeight:700,letterSpacing:0.5}}>v4</span>
-          </div>
+          </h1>
           <div style={{fontSize:11,color:TXD,display:"flex",alignItems:"center",gap:6}}>
             <span>Ciclo de vendas — propostas comerciais com aprovação digital</span>
             <span>·</span>

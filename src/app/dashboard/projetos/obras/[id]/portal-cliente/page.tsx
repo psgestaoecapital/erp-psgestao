@@ -391,7 +391,7 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
               O cliente deixa de ver esta obra no portal. Você pode convidá-lo de novo depois.
             </div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional) <AjudaCampo chave="projetos.obra_portal.motivo_revogar" rota={ROTA} /></span>
               <textarea
                 autoFocus
                 value={motivoRevogar}

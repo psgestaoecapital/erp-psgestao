@@ -1,0 +1,52 @@
+name: Registrar main — parte gates
+
+# PAINEL "MAIN VERDE" (Eng. Chefe 08/12): a main só é verde com deploy-migrations + gates (push na main) + @pos verdes no
+# mesmo commit. Ao fim de cada "Gates do build" da main, informa a parte "gates" pelo mesmo fn_dev_main_teste_set
+# (p_parte='gates'); vermelho leva os gates que falharam ("gates: check-a.ts, check-b.ts"), lidos dos artefatos
+# gates-falhas-* das fatias. Fica num workflow à parte porque o gates.yml não usa segredo (gates são estáticos).
+on:
+  workflow_run:
+    workflows: ['Gates do build']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  registrar:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Juntar as listas das fatias
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gates-falhas-*
+          path: gates-falhas
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Registrar status da main (parte gates)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESULTADO: ${{ github.event.workflow_run.conclusion }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::warning::sem SUPABASE_URL/SERVICE_KEY — não registrei a parte gates"; exit 0; }
+          case "$RESULTADO" in success) estado=success ;; failure) estado=failure ;; *) estado=cancelled ;; esac
+          motivo=""
+          [ "$estado" = failure ] && motivo=$(cat gates-falhas/*.txt 2>/dev/null | sort -u | paste -sd ',' - | sed 's/,/, /g')
+          body=$(jq -nc --arg e "$estado" --arg m "$motivo" --arg ri "$RUN_ID" --arg ru "$RUN_URL" --arg h "$HEAD_SHA" \
+                 '{p_verde:($e=="success"), p_parte:"gates", p_estado:$e, p_run_id:($ri|tonumber), p_run_url:$ru, p_head_sha:$h}
+                  + (if $m=="" then {} else {p_spec:$m} end)')
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_dev_main_teste_set" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H 'Content-Type: application/json' --data "$body" \
+            || echo "::warning::não gravei a parte gates da main (fn_dev_main_teste_set)"

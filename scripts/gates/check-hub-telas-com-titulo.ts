@@ -19,14 +19,36 @@ function paginas(d: string): string[] {
   })
 }
 
-export function temTitulo(src: string): boolean {
+// Alias que só reexporta outra tela (`export { default } from '@/app/...'`): o título é o da tela reexportada, que é
+// lida e conferida com a MESMA regra (não basta ser alias; a tela de destino precisa ter o <h1>).
+const REEXPORT = /^\s*export \{ default \} from '@\/(app\/[^']+)'\s*;?\s*$/m
+export function alvoReexport(src: string): string | null {
+  const semComentario = src.replace(/\/\/.*$/gm, '').trim()
+  const m = REEXPORT.exec(semComentario)
+  if (!m || semComentario.replace(REEXPORT, '').trim() !== '') return null
+  return `src/${m[1]}.tsx`
+}
+
+export function temTitulo(src: string, ler: (f: string) => string | null = lerSeExiste): boolean {
   if (/<h1\b/.test(src) || COMPONENTE_COM_TITULO.test(src)) return true
+  const alvo = alvoReexport(src)
+  if (alvo) { const dest = ler(alvo); return dest != null && alvoReexport(dest) == null && temTitulo(dest, ler) }
   // redirect puro: não desenha tela (nenhum JSX)
   return /\bredirect\(/.test(src) && !/<[A-Za-z]/.test(src.replace(/\/\/.*$/gm, ''))
 }
 
+function lerSeExiste(f: string): string | null {
+  try { return readFileSync(f, 'utf8') } catch { return null }
+}
+
 // prova do próprio gate
+const fake = (m: Record<string, string>) => (f: string) => m[f] ?? null
+const ALIAS = "// alias\nexport { default } from '@/app/dashboard/x/page'\n"
 const autoteste =
+  temTitulo(ALIAS, fake({ 'src/app/dashboard/x/page.tsx': 'return <main><h1>X</h1></main>' })) &&
+  !temTitulo(ALIAS, fake({ 'src/app/dashboard/x/page.tsx': 'return <main><div>X</div></main>' })) &&
+  !temTitulo(ALIAS, fake({})) &&
+  !temTitulo(ALIAS + 'export const y = <div />', fake({ 'src/app/dashboard/x/page.tsx': '<h1>X</h1>' })) &&
   temTitulo('return <main><h1>Obras</h1></main>') &&
   temTitulo("return <InstalarApp titulo='x' />") &&
   temTitulo('return <AgendaComercialView eyebrow="Hub · Agenda comercial" />') &&

@@ -50,10 +50,28 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: Gates (fatia ${{ matrix.shard }}/2)
+        shell: bash # -eo pipefail: o tee não mascara o vermelho da fatia
         env:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: npm run gates -- --shard ${{ matrix.shard }}/2
+        run: npm run gates -- --shard ${{ matrix.shard }}/2 2>&1 | tee /tmp/gates.log
+      # PAINEL "MAIN VERDE" (Eng. Chefe 08/12): nomes dos gates vermelhos desta fatia (linhas "  - check-x.ts" do resumo
+      # de rodar-gates.ts) viram artefato; o registrar-main-gates.yml (workflow_run deste) informa a parte "gates" da main
+      # com eles. Este workflow continua SEM segredo (gates são estáticos — check-vercel-build).
+      - name: Lista dos gates vermelhos da fatia
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p gates-falhas
+          sed -n '/vermelho(s) em/,$p' /tmp/gates.log 2>/dev/null | grep -oE '^  - [A-Za-z0-9_.-]+\.ts' | sed 's/^  - //' > gates-falhas/fatia-${{ matrix.shard }}.txt || true
+          cat gates-falhas/fatia-${{ matrix.shard }}.txt
+      - name: Guardar a lista
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gates-falhas-${{ matrix.shard }}
+          path: gates-falhas/
+          if-no-files-found: ignore
+          retention-days: 3
 
   # Check ÚNICO e estável para a proteção/fila: verde só quando TODAS as fatias passam. needs.shards.result é
   # 'success' apenas se cada leg da matriz foi success; qualquer vermelha (ou cancelada) torna este job vermelho.

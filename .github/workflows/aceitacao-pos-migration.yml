@@ -51,6 +51,29 @@ jobs:
           WF: aceitacao-pos-migration.yml
         run: scripts/merge/pos-superado-cancelar.sh
 
+  # PAINEL "MAIN VERDE" (Eng. Chefe 08/12): com o deploy VERMELHO o job producao sai 'skipped' e não gravava nada — o
+  # painel seguia verde. Agora o @pos pulado também é informado (p_parte='pos', p_estado='skipped') e NÃO conta como
+  # verde. O próprio deploy já informou a parte dele; aqui só fecha a conta do @pos.
+  pos-pulado:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Registrar @pos pulado (deploy falhou)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || { echo "::warning::sem SUPABASE_URL/SERVICE_KEY"; exit 0; }
+          body=$(jq -nc --arg ri "$GITHUB_RUN_ID" --arg ru "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --arg h "$HEAD_SHA" \
+                 '{p_verde:false, p_parte:"pos", p_estado:"skipped", p_spec:"pulado (o deploy das migrations falhou)", p_run_id:($ri|tonumber), p_run_url:$ru, p_head_sha:$h}')
+          curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_dev_main_teste_set" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H 'Content-Type: application/json' --data "$body" \
+            || echo "::warning::não gravei o @pos pulado (fn_dev_main_teste_set)"
+
   producao:
     # só depois de um deploy de migrations VERDE (vermelho lá já é o alarme do próprio deploy-migrations)
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
@@ -185,7 +208,7 @@ jobs:
             spec=$(sed -n '/^[[:space:]]*[0-9][0-9]* failed/,$p' /tmp/pw-pos.log 2>/dev/null | grep -oE 'e2e/[A-Za-z0-9_./-]+\.spec\.ts:[0-9]+' | head -1)
           fi
           body=$(jq -nc --argjson v "$verde" --arg s "$spec" --arg ri "$RUN_ID" --arg ru "$RUN_URL" --arg h "$COMMIT" \
-                 '{p_verde:$v, p_run_id:($ri|tonumber), p_run_url:$ru, p_head_sha:$h} + (if $s=="" then {} else {p_spec:$s} end)')
+                 '{p_verde:$v, p_parte:"pos", p_run_id:($ri|tonumber), p_run_url:$ru, p_head_sha:$h} + (if $s=="" then {} else {p_spec:$s} end)')
           curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_dev_main_teste_set" \
             -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
             -H 'Content-Type: application/json' --data "$body" \

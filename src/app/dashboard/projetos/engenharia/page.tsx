@@ -545,7 +545,7 @@ export default function EngenhariaPage() {
             <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir o take-off &ldquo;{planta.nome}&rdquo;?</div>
             <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 12 }}>O take-off e os ambientes dele saem do orçamento. A exclusão fica registrada (soft-delete rastreável) com o motivo.</div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 caracteres)</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 caracteres) <AjudaCampo chave="projetos.engenharia.motivo_excluir_takeoff" rota="/dashboard/projetos/engenharia" /></span>
               <textarea autoFocus value={motivoTakeoff} onChange={(e) => setMotivoTakeoff(e.target.value)} placeholder="Ex.: planta substituída, cadastrada por engano…" data-testid="engenharia-excluir-takeoff-motivo" style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
