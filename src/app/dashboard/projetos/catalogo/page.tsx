@@ -163,6 +163,8 @@ export default function CatalogoServicosPage() {
   const [colsDetalhe, setColsDetalhe] = useState(false);
 
   const [importando, setImportando] = useState(false);
+  // RD-106: confirmação em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmarImportar, setConfirmarImportar] = useState(false);
   const [criando, setCriando] = useState(false);
 
   // HB0 item 5 (CEO): clicar em "Novo serviço" NÃO grava mais em branco — abre o modal e só grava no "Criar serviço".
@@ -425,9 +427,15 @@ export default function CatalogoServicosPage() {
     }
   }
 
-  async function importarBiblioteca() {
+  function importarBiblioteca() {
     if (!companyId) return;
-    if (!confirm("Importar biblioteca pública de serviços? Inclui também insumos e mão de obra dependentes.")) return;
+    setErro(null);
+    setConfirmarImportar(true);
+  }
+
+  async function confirmarImportacao() {
+    if (!companyId || importando) return;
+    setConfirmarImportar(false);
     setImportando(true);
     try {
       const supabase = supabaseBrowser();
@@ -686,7 +694,7 @@ export default function CatalogoServicosPage() {
   // orçamento, com este serviço do catálogo pré-carregado (mesmo motor de preço de lá) e o foco
   // no campo Cliente — a jornada começa escolhendo o cliente, e só grava quando o usuário salva.
   function gerarOrcamento(s: Servico) {
-    router.push(`/dashboard/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
+    router.push(`/dashboard/projetos/orcamentos?novo=1&servico=${encodeURIComponent(s.id)}`);
   }
 
   const acoes = (s: Servico) => (
@@ -1072,6 +1080,55 @@ export default function CatalogoServicosPage() {
           </div>
         </div>
       )}
+
+      {confirmarImportar && (
+        <div
+          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"
+          onClick={() => !importando && setConfirmarImportar(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importar biblioteca pública de serviços"
+          data-testid="catalogo-importar-modal"
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              className="text-lg font-medium text-[#3D2314]"
+              style={{ fontFamily: "var(--ps-font-body)", fontStyle: "normal", letterSpacing: "-0.01em" }}
+            >
+              Importar biblioteca pública?
+            </h2>
+            <p className="mt-2 text-sm text-[#3D2314]/60">
+              Traz os serviços da biblioteca pública para o seu catálogo, com os insumos e a mão de obra
+              de cada um. Os seus serviços atuais continuam como estão.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmarImportar(false)}
+                disabled={importando}
+                className="rounded-lg border border-[#3D2314]/12 bg-white px-4 py-2 text-sm font-medium text-[#3D2314] hover:bg-[#3D2314]/5 disabled:opacity-50"
+                data-testid="catalogo-importar-voltar"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmarImportacao()}
+                disabled={importando}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#3D2314] px-4 py-2 text-sm font-medium text-[#FAF7F2] hover:bg-[#3D2314]/90 disabled:opacity-50"
+                data-testid="catalogo-importar-confirmar"
+              >
+                <Upload size={14} />
+                {importando ? "Importando…" : "Importar biblioteca"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {excluindo && (
         <div
           className="fixed inset-0 z-[120] flex items-end justify-center bg-black/30 p-0 sm:items-center sm:p-4"

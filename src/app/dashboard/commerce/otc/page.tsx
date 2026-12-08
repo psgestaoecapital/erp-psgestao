@@ -19,6 +19,7 @@ import { authFetch } from '@/lib/authFetch'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
+import { CancelarPedidoModal } from '@/components/comum/CancelarPedidoModal'
 import {
   Plus, Search, ShoppingCart, BarChart3,
   X, Info, Send, CheckCircle2, ArrowRight,
@@ -194,7 +195,11 @@ const STATUS_PED: Record<string, { label: string; bg: string; fg: string }> = {
   entregue:      { label: 'Entregue',      bg: C.greenBg,  fg: C.green },
   faturado:      { label: 'Faturado',      bg: C.purpleBg, fg: C.purple },
   cancelado:     { label: 'Cancelado',     bg: C.redBg,    fg: C.red },
+  cancelado_parcial: { label: 'Cancelado parcial', bg: C.redBg, fg: C.red },
 }
+
+// Pedido cancelado (total ou parcial) — usado para marcação visual (cor/tag) e para ordenar os cards.
+const pedidoCancelado = (p: { status: string }) => p.status === 'cancelado' || p.status === 'cancelado_parcial'
 
 const fmtBRL = (v: number | null | undefined) =>
   (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -680,9 +685,13 @@ function KanbanBoard({
   // #780 (cont.) · "Gerar Financeiro" é a ÚLTIMA ação: a coluna depende do STATUS, não da nota. Um pedido com NF-e
   // emitida mas ainda não faturado continua em "A faturar" (pendente de Gerar Financeiro); só vai para "Faturado"
   // quando status = 'faturado'. (Antes o nf_emitida movia o pedido cedo demais — a emissão de NF-e agora é pré-financeiro.)
+  // Cancelado/cancelado_parcial FICAM VISÍVEIS na coluna Pedido (marcados em vermelho), porém no fim da
+  // lista — o operador vê o que foi cancelado sem poluir o topo com o que está em andamento. Faturado e
+  // revertido saem (faturado tem coluna própria; revertido voltou a orçamento).
   const colPed = useMemo(
-    () => pedidos.filter((p) => p.status !== 'faturado' && p.status !== 'cancelado' && p.status !== 'revertido'
-      && (!q || (p.numero ?? '').toLowerCase().includes(q) || (p.cliente_nome ?? '').toLowerCase().includes(q))),
+    () => pedidos.filter((p) => p.status !== 'faturado' && p.status !== 'revertido'
+      && (!q || (p.numero ?? '').toLowerCase().includes(q) || (p.cliente_nome ?? '').toLowerCase().includes(q)))
+      .sort((a, b) => (pedidoCancelado(a) ? 1 : 0) - (pedidoCancelado(b) ? 1 : 0)),
     [pedidos, q],
   )
   const colFat = useMemo(
@@ -725,18 +734,21 @@ function KanbanBoard({
       </button>
     </div>
   )
-  const cardPed = (p: Pedido) => (
-    <div key={p.id} draggable onDragStart={(e) => iniciarDrag(e, p.id, 'ped')} onDragEnd={fimDrag} onClick={() => onAbrirPed(p)}
-      style={{ cursor: 'grab', opacity: dragId === p.id ? 0.5 : 1, background: C.white, border: `1px solid ${C.border}`, borderLeft: `3px solid ${C.blue}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
-      title="Arraste para Faturado para faturar, de volta para Orçamento para reverter, ou clique para abrir">
-      <KanbanCardTopo numero={p.numero} status={p.status} mapa={STATUS_PED} />
-      <div style={{ fontWeight: 600, fontSize: 12 }}>{p.cliente_nome ?? '—'}</div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: C.espressoM }}>
-        <span>{fmtDate(p.data_pedido)}</span>
-        <strong style={{ color: C.blue }}>{fmtBRL(p.total)}</strong>
+  const cardPed = (p: Pedido) => {
+    const cancelado = pedidoCancelado(p)
+    return (
+      <div key={p.id} draggable={!cancelado} onDragStart={(e) => { if (!cancelado) iniciarDrag(e, p.id, 'ped') }} onDragEnd={fimDrag} onClick={() => onAbrirPed(p)}
+        style={{ cursor: cancelado ? 'pointer' : 'grab', opacity: dragId === p.id ? 0.5 : cancelado ? 0.72 : 1, background: cancelado ? C.redBg : C.white, border: `1px solid ${cancelado ? C.red + '55' : C.border}`, borderLeft: `3px solid ${cancelado ? C.red : C.blue}`, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
+        title={cancelado ? 'Pedido cancelado — clique para ver os detalhes' : 'Arraste para Faturado para faturar, de volta para Orçamento para reverter, ou clique para abrir'}>
+        <KanbanCardTopo numero={p.numero} status={p.status} mapa={STATUS_PED} />
+        <div style={{ fontWeight: 600, fontSize: 12, textDecoration: cancelado ? 'line-through' : 'none', color: cancelado ? C.espressoM : C.espresso }}>{p.cliente_nome ?? '—'}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: C.espressoM }}>
+          <span>{fmtDate(p.data_pedido)}</span>
+          <strong style={{ color: cancelado ? C.red : C.blue }}>{fmtBRL(p.total)}</strong>
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   // Limita quantos cards a coluna renderiza; rodapé "ver todos" expande.
   function limitar<T>(key: 'orc' | 'ped' | 'fat', col: T[]): T[] {
@@ -1379,6 +1391,8 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
   // buscamos os títulos efetivados cruzando com as parcelas que têm gerar_boleto=true.
   const [boletoIds, setBoletoIds] = useState<string[]>([])
   const [boletoAberto, setBoletoAberto] = useState(false)
+  // "Cancelar pedido e nota" (RD-98): cancela a NFS-e autorizada no provedor (se houver) e o pedido juntos.
+  const [cancelarAberto, setCancelarAberto] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -1833,6 +1847,28 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
               </div>
             )}
           </Card>
+
+          {/* SPEC "Cancelar pedido + nota juntos" (RD-98) · ação sempre visível em pedido não cancelado.
+              Cancela a NFS-e autorizada vinculada (no provedor, via /api/fiscal/nfse/cancelar) E o pedido,
+              num passo. O backend (fn_pedido_cancelar) limpa o vínculo fiscal para o pedido não "ressuscitar". */}
+          {statusLocal !== 'cancelado' && statusLocal !== 'cancelado_parcial' && (
+            <Card titulo="Cancelar pedido">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <p style={{ fontSize: 12, color: C.espressoM, margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  Encerra o pedido como perda.{nfseUltima?.status === 'autorizada' ? ' A NFS-e autorizada é cancelada antes na prefeitura — só então o pedido é cancelado.' : ''}
+                  <AjudaCampo chave="pedidos.acao_cancelar_pedido_nota" rota="/dashboard/commerce/otc" />
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCancelarAberto(true)}
+                  data-testid="pedido-cancelar-abrir"
+                  style={{ ...btnSec, color: C.red, borderColor: C.red, alignSelf: 'flex-start' }}
+                >
+                  <X size={14} /> Cancelar pedido{nfseUltima?.status === 'autorizada' ? ' e nota' : ''}
+                </button>
+              </div>
+            </Card>
+          )}
         </div>
       </aside>
       {/* FEAT-OS-ONDA3B-NFSE-FRONT-v1 · modal de emissao pre-preenchido.
@@ -1878,6 +1914,21 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
           void pollAposEmitir()
         }}
       />
+      {cancelarAberto && (
+        <CancelarPedidoModal
+          pedido={{ id: ped.id, numero: ped.numero, cliente_nome: ped.cliente_nome, total: ped.total, company_id: ped.company_id }}
+          nfseAutorizada={nfseUltima?.status === 'autorizada'}
+          notaId={nfseUltima?.status === 'autorizada' ? (nfseUltima?.id ?? null) : null}
+          notaNumero={nfseUltima?.numero ?? null}
+          onClose={() => setCancelarAberto(false)}
+          onDone={async (novoStatus) => {
+            setCancelarAberto(false)
+            setStatusLocal(novoStatus)
+            await carregarNfseDados()
+            await onFaturado?.()
+          }}
+        />
+      )}
       </div>
     </div>
   )

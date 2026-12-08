@@ -1,0 +1,22 @@
+<!-- Referência (fragmento det) — CRT 4 MEI, CST 000. ESQUELETO.
+     A CONFIRMAR: o domínio publicado de tpRegimeIBSCBS cita CRT=1/2; o tratamento do MEI (CRT=4) depende
+     da NT 2025.002 v1.60. Até confirmar, montado SEM gTribSN (não cravar grupo que a norma não exigiu). -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-003</cProd>
+    <xProd>Produto DEMO (MEI)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>000</CST>
+      <cClassTrib>000001</cClassTrib><!-- A CONFIRMAR -->
+      <!-- grupo de tributação (gTribSN ou gIBSCBS) = A CONFIRMAR para o MEI na NT v1.60 -->
+    </IBSCBS>
+  </imposto>
+</det>
