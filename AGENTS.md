@@ -582,3 +582,31 @@ O CEO removeu o teto em 30/10: os Codes abrem PR nova **sem limite** de prontas 
 segue existindo e devolve `pode` = true sempre, com `prontas` só **informativo** (contagem igual à do painel "PRs prontas esperando").
 Continua valendo o bom senso: priorize **destravar** o que já está pronto (aceitação vermelha, "AJUSTES ANTES DO MERGE" do revisor,
 rascunho autorizado → Ready, conflito com a main, ordem das migrations) antes de empilhar PR nova. Gate: `scripts/gates/check-esteira-limite-prontas.ts`.
+
+# RD-107 — Cumprimento legal primeiro e rastreável (CEO 05/12, INEGOCIÁVEL — vale para TODOS os Codes, Claudes e verticais)
+Registro: `erp_contexto_projeto` 2965e4a6. Tela: `/dashboard/conformidade-legal`.
+1. **PRIORIDADE ABSOLUTA:** todo item de legislação/norma (radar legislativo, NT, decreto, resolução, eSocial, NR, LGPD, fiscal,
+   trabalhista, setorial) entra no **TOPO** da fila de desenvolvimento de cada Code e no TOPO da fila de revisão e de publicação.
+   Acima de feature, de blueprint e de cliente sem prazo legal. Só perde para **main vermelha**.
+2. **NUNCA INDUZIR O CLIENTE A ERRO:** o ERP não pode calcular, emitir, sugerir ou exibir algo que leve o cliente a descumprir a
+   lei. Valor legal não confirmado aparece marcado **"a confirmar"** e não é aplicado. Regra legal é **parâmetro com base legal
+   citada**, nunca número cravado no código.
+3. **AUDITAR E REAUDITAR:** depois de publicado, o Eng. Chefe audita na DEMO (tela × banco × texto da norma) e reaudita na
+   vigência e a cada mudança da norma. Só vira **"cumprido"** com prova gravada (consulta, resultado, print, PR).
+4. **RASTREABILIDADE TOTAL** (prova para fiscalização/órgãos competentes): cada item tem trilha completa no banco e na tela
+   "Cumprimento legal": divulgação (órgão, nº, data, link oficial) → análise (o que muda, verticais e módulos afetados, prazo) →
+   tarefa (Code, data) → desenvolvimento (PRs) → revisão (MERGE AUTORIZADO, patch-id) → implantação (data em produção) →
+   auditoria e reauditorias (provas) → situação. **Nada é apagado; só se acrescenta evento.**
+   **REGRA CONTÍNUA (todos os Codes):** ao abrir uma PR que atende uma norma, registre na hora o evento de trilha —
+   `SELECT fn_conformidade_evento_registrar(<id da norma>, 'desenvolvimento', '<o que a PR faz>', '<seu-identificador>', <nº da PR>);`
+   (e `'implantacao'` quando a PR publicar, se o gatilho de merge não cobrir). Sem o evento `desenvolvimento`+PR a norma fica
+   presa em "divulgada" e o gatilho de implantação nunca dispara — foi assim que 15 normas publicadas ficaram com a trilha
+   desligada (auditoria do Eng. Chefe, 06/12). O par **vigência** (quando a norma passa a valer) × **prazo_erp** (quando o ERP
+   precisa estar pronto para o cliente não errar) é obrigatório e distinto: nunca use a data de vigência como prazo_erp por
+   padrão — leia o texto da norma ("adaptar até", "obrigatoriedade", "prazo") e, na dúvida entre duas datas, mantenha as duas
+   (a faixa de leis críticas e o modo TV usam **prazo_erp**).
+5. **RADAR DIÁRIO:** a varredura diária grava TODO o histórico (inclusive "nada novo") e abre o item na trilha no mesmo dia.
+6. **VALE PARA TODAS AS VERTICAIS** (GE, Hub/construção, P&M, Indústria, Revenda, Oficina, EHS, saúde, agro, RH/folha).
+
+**ORDEM DA FILA (todos os Codes):** acrescente **`a0) item de legislação (tag radar/RD-107) vem ANTES de P0 de feature`** — ou
+seja, legislação é o primeiro item de toda fila, antes mesmo dos P0 de funcionalidade; só a main vermelha vem antes.
