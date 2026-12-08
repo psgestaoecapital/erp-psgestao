@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NT 2026.011 v1.00 · Evento 211134 "Aceite de crédito na apuração por emissão de nota de débito".
+     Fragmento detEvento de referência (tpAutor=2 destinatário; indAceitacao=1 aceite).
+     Valida contra docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/e211134_v1.00.xsd (root detEvento).
+     Valores ilustrativos; nenhuma alíquota legal cravada. RD-107. -->
+<detEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">
+  <descEvento>Aceite de crédito na apuração por emissão de nota de débito</descEvento>
+  <cOrgaoAutor>35</cOrgaoAutor>
+  <tpAutor>2</tpAutor>
+  <verAplic>ERP-PS-1.0</verAplic>
+  <indAceitacao>1</indAceitacao>
+</detEvento>
