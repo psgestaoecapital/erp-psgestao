@@ -116,7 +116,7 @@ comentar() {
   return 0
 }
 # comentários da PR lidos UMA vez por rodada (cada corpo numa linha, em JSON) — a fila agora olha todas as PRs Ready
-TMPF=$(mktemp -d); trap 'flush_estado; rm -rf "$TMPF"' EXIT
+TMPF=$(mktemp -d); trap 'auto_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
 comentarios() {
   [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
   cat "$TMPF/c-$1"
@@ -172,6 +172,22 @@ pos_specs_falhos() {
     api "repos/$REPO/check-runs/$jid/annotations" --paginate \
       --jq '.[] | select(.annotation_level == "failure" or ((.title // "") | test("Playwright Run Summary"))) | (.path // ""), (.title // ""), (.message // "")' 2>/dev/null
   done | grep -oE 'e2e/[A-Za-z0-9_./-]+\.spec\.ts' | sort -u
+}
+# DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12, a5d2a4e3 item 3): o @pos roda PÓS-merge na DEMO de produção; VERMELHO NÃO segura o
+# lote (a esteira bisseta/reverte a culpada). A ÚNICA trava que fica: um spec VERMELHO de FISCAL ou FINANCEIRO segura as
+# próximas migrations fiscais/financeiras. Esta função ecoa (memoizada por rodada) os specs fiscais/financeiros VERMELHOS
+# do último @pos da main, ou vazio. A lista de substrings espelha FF_SPEC_SUBSTR de area-fiscal-financeiro.ts.
+FF_SPEC_RE='fiscal|nfse|nfe|nf-e|imposto|tribut|icms|ibs|cbs|sped|reforma-tribut|financeiro|financ|titulo|parcela|boleto|conciliac|cobranca|cobranc|fatura|pagar|receber|caixa|fluxo-caixa|repasse|dre|conta-banc|conta_banc'
+pos_ff_vermelho() {
+  [ -f "$TMPF/ff_pos" ] && { cat "$TMPF/ff_pos"; return; }
+  local r id st conc ff=''
+  r=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"' 2> /dev/null)
+  read -r id st conc <<< "$r"
+  if [ "$st" = completed ] && [ "$conc" = failure ]; then
+    ff=$(pos_specs_falhos "$id" | grep -iE "$FF_SPEC_RE" | tr '\n' ' ' | sed 's/ *$//')
+  fi
+  printf '%s' "$ff" > "$TMPF/ff_pos"
+  printf '%s' "$ff"
 }
 # Arquivos de teste (e2e/**/*.spec.ts) que a PR criou ou alterou (não os removidos). Um por linha, ordenado e único.
 pr_specs_proprios() {
@@ -1018,12 +1034,38 @@ Os checks rodam de novo no commit novo.$([ "$via" = revisada ] && echo " **Via r
   return 0
 }
 
-# Serialização de migration em 2 níveis (CEO 23/10 — escala no aditivo, cautela total no crítico):
+# Serialização de migration em 2 níveis (CEO 23/10 — escala no aditivo; DEMO-primeiro pós-merge no crítico, CEO 08/12):
 #  - deploy_travado: o deploy-migrations da main NÃO está verde → segura TODAS as migrations (não dá para aplicar nada).
-#  - critica_na_main: o @pos-migration de uma migration CRÍTICA (via revisada) está em andamento/vermelho → segura só as
-#    OUTRAS migrations CRÍTICAS; a migration ADITIVA (via rápida) NÃO espera esse @pos (ela já é validada só pelo deploy +
-#    auditor PDCA pós-publicação). Assim o aditivo ganha escala sem nunca afrouxar o crítico.
+#  - critica_na_main: o @pos-migration da main está em andamento/vermelho. DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12): o @pos
+#    roda DEPOIS do deploy, na DEMO de produção — esperá-lo não protege o cliente (a migration já está no ar), só isola a
+#    culpada, e a bissecção já faz isso. Então ele segura APENAS a migration SOLO (n_critica_solo: conserto-main, ou
+#    escrita de nível superior em dado de cliente real); a migration CRÍTICA BATELÁVEL e a ADITIVA NÃO esperam esse @pos
+#    (vão no lote de críticas; veredito pós-merge + bissecção cobrem). Assim o crítico escala sem nunca afrouxar.
 deploy_travado=0; critica_na_main=0
+# fila que se reacorda (CEO 08/12, 8d7caefc item 1) + teto anti-tempestade:
+parou_por_teto=0; redisparo_feito=0
+auto_redisparo() {
+  # Ao fim de uma rodada que PUBLICOU e PAROU POR TETO (lote cheio / SOLO / LOTE_MAX → ainda há backlog elegível),
+  # reacende a fila chamando workflow_dispatch nela mesma com o FILA_MERGE_TOKEN — o próximo tick vira real sem esperar o
+  # schedule */5 (que segue como rede de segurança). Anti-tempestade: no máx. 1 dispatch por rodada (redisparo_feito);
+  # nenhum se a cota do PAT < 1000; a concorrência do workflow garante no máx. 1 rodada pendente. FILA_REDISPARO_ESPERA
+  # (padrão 90 s; 0 nos gates) espera antes do dispatch. FILA_AUTO_REDISPARO=0 desliga.
+  [ "${redisparo_feito:-0}" = 0 ] || return 0
+  [ "${FILA_AUTO_REDISPARO:-1}" = 1 ] || return 0
+  [ "${parou_por_teto:-0}" = 1 ] && [ "${merges:-0}" -gt 0 ] || return 0
+  local rem; rem=$(api rate_limit --jq '.resources.core.remaining' 2> /dev/null || echo 0)
+  case "$rem" in '' | *[!0-9]*) rem=0 ;; esac
+  [ "$rem" -ge 1000 ] || { log "auto-redisparo: cota do PAT baixa ($rem < 1000) — deixo para o schedule */5"; return 0; }
+  redisparo_feito=1
+  local espera=${FILA_REDISPARO_ESPERA:-90}
+  case "$espera" in '' | *[!0-9]*) espera=90 ;; esac
+  [ "$espera" -gt 0 ] && sleep "$espera"
+  if api -X POST "repos/$REPO/actions/workflows/fila-merge.yml/dispatches" -f ref=main > /dev/null 2>&1; then
+    log "auto-redisparo: publiquei $merges e parei por teto (há backlog) — reacendi a fila (workflow_dispatch após ${espera}s; schedule */5 é a rede)"
+  else
+    log "auto-redisparo: workflow_dispatch falhou — o schedule */5 cobre"
+  fi
+}
 # Teto de PRs "da vez" em PREPARO ao mesmo tempo (CEO 09/10): atualizar com a main dispara preview/aceitação (~3 min/PR).
 # Sem teto, a fila atualizava TODA PR verde atrás da main a cada push → dezenas de builds por publicação. Agora prepara só
 # as próximas N da ordem; as demais esperam a vez (sem build) até uma da frente mergear.
@@ -1155,9 +1197,10 @@ for n in $fila; do
         log "#$n: autorizada e migration ADITIVA pelo conteúdo (migracaoCritica) — batela como aditiva, não serializa o @pos (segue via revisada p/ a tela)"
       fi
     fi
-    # CARVE-OUT do LOTE DE CRÍTICAS (CEO 01/11): migration crítica de categoria PERIGOSA (NR-36, fiscal, financeiro de
-    # cliente, RLS/permissão/LGPD) e qualquer conserto-main publicam SOZINHAS (1 por @pos), fora do lote. Classificador
-    # puro e testado (critica-solo.ts), viés de segurança: migration ilegível/dúvida → SOLO.
+    # SOLO (CEO 08/12, DEMO-primeiro pós-merge): acabou o carve-out por CATEGORIA (fiscal/financeiro/RLS/NR-36/LGPD
+    # ENTRAM no lote de críticas). Publicam SOZINHAS (1 por @pos), fora do lote, só: `conserto-main` (pela etiqueta) e a
+    # migration com ESCRITA DE NÍVEL SUPERIOR em DADO DE CLIENTE REAL (critica-solo.ts: UPDATE/DELETE/INSERT no topo,
+    # fora de $$/DO, sem guarda is_demo/b0700000 — backfill/correção que um revert NÃO desfaz). Viés: ilegível/dúvida → SOLO.
     n_critica_solo=0
     if [ "$n_critica" = 1 ]; then
       if jq -e '.labels | map(.name) | index("conserto-main")' <<< "$pj" > /dev/null 2>&1; then
@@ -1200,10 +1243,23 @@ for n in $fila; do
           log "#$n: label so-demo, mas o conteúdo mantém SOLO (viés de segurança: $(jq -r '.motivo // "risco máximo/DDL/ilegível"' <<< "$sodemo_json" 2> /dev/null))"
         fi
       fi
-      [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA de categoria SOLO (NR-36/fiscal/financeiro/RLS/LGPD/conserto-main) — publica sozinha (1 por @pos), fora do lote de críticas"
+      [ "$n_critica_solo" = 1 ] && log "#$n: migration CRÍTICA SOLO (conserto-main OU escrita de nível superior em dado de cliente real) — publica sozinha (1 por @pos), fora do lote de críticas"
     fi
     if [ "$deploy_travado" = 1 ]; then log "#$n tem migration: deploy-migrations da main não está verde — espera (todas as migrations)"; continue; fi
-    if [ "$critica_na_main" = 1 ] && [ "$n_critica" = 1 ]; then log "#$n tem migration CRÍTICA: espera o @pos da crítica anterior (aditivas seguem)"; continue; fi
+    if [ "$critica_na_main" = 1 ] && [ "$n_critica_solo" = 1 ]; then log "#$n tem migration CRÍTICA SOLO: espera o @pos da anterior (DEMO-primeiro: só a SOLO espera; bateláveis e aditivas seguem)"; continue; fi
+    # EXCEÇÃO FISCAL/FINANCEIRO (CEO 08/12, a5d2a4e3 item 3): @pos VERMELHO de spec fiscal/financeiro segura as próximas
+    # migrations fiscais/financeiras até a culpada sair. Os demais vermelhos NÃO seguram (bateláveis já não esperam o @pos).
+    ff_pos=$(pos_ff_vermelho)
+    if [ -n "$ff_pos" ]; then
+      [ -s "$TMPF/mig/$n.sql" ] || baixar_sql_migrations "$n" "$sha" || true
+      ff_b64=''
+      [ -s "$TMPF/mig/$n.sql" ] && ff_b64=$(base64 -w0 < "$TMPF/mig/$n.sql" 2> /dev/null || base64 < "$TMPF/mig/$n.sql" 2> /dev/null | tr -d '\n')
+      ff_json=$({ grep -vE '^supabase/migrations/.*\.sql$' <<< "$arquivos"; [ -n "$ff_b64" ] && printf 'supabase/migrations/_lote_%s.sql\t%s\n' "$n" "$ff_b64"; } | npx --yes tsx "$(dirname "${BASH_SOURCE[0]}")/area-fiscal-financeiro.ts" 2> /dev/null)
+      if [ "$(jq -r 'if .ff == true then "sim" else "nao" end' <<< "$ff_json" 2> /dev/null)" = sim ]; then
+        log "#$n (fiscal/financeiro) espera: @pos da main VERMELHO em spec fiscal/financeiro ($ff_pos) — exceção DEMO-primeiro (segura só fiscal/financeiro até a culpada sair)"
+        continue
+      fi
+    fi
     # SOLO: só começa com o lote de migrations VAZIO (publica sozinha); ao publicar, ENCERRA a rodada (nada batela com ela).
     if [ "$n_critica_solo" = 1 ] && [ "$lote_mig_n" -gt 0 ]; then log "#$n tem migration CRÍTICA SOLO: já há migration(s) no lote desta rodada — publica sozinha, espera a próxima rodada"; continue; fi
     # cautela no crítico (CEO 23/10; lote de críticas CEO 01/11): no MESMO lote, no máximo LOTE_MIG_CRIT_MAX migration(s)
@@ -1319,14 +1375,15 @@ for n in $fila; do
 
   # (b) só PR COM migration depende da main (deploy + @pos-migration)
   if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$lote_mig_n" = 0 ]; then
-    # o ESTADO DA MAIN depende da criticidade da MIGRATION (n_critica), não da via de AUTORIZAÇÃO: uma migration só de
-    # catálogo (n_critica=0) segue Mundo 1 (deploy-migrations verde basta, não espera o @pos) mesmo quando a PR é revisada
-    # por causa da TELA. Só a migration crítica (n_critica=1) espera o @pos (Mundo 2). CEO 31/10 · Eng. Chefe.
-    mig_via=$([ "$n_critica" = 1 ] && echo revisada || echo rapida)
+    # DEMO-PRIMEIRO PÓS-MERGE (CEO 08/12): o ESTADO DA MAIN que espera o @pos depende de SER SOLO (n_critica_solo), não de
+    # ser crítica. Catálogo (n_critica=0) e crítica BATELÁVEL (n_critica=1, n_critica_solo=0) seguem Mundo 1 (deploy-migrations
+    # verde basta, não esperam o @pos). Só a migration SOLO (n_critica_solo=1: conserto-main ou escrita em dado real) espera o
+    # @pos (Mundo 2). O deploy-migrations não-verde segue segurando TODAS as migrations.
+    mig_via=$([ "$n_critica_solo" = 1 ] && echo revisada || echo rapida)
     m=$(estado_main "$mig_via")
     if [ "$m" != livre ]; then
       log "#$n (com migration) aguardando a main: ${m#esperar:} — PRs sem migration atrás dela podem seguir"
-      # deploy-migrations não-verde segura TODAS as migrations; @pos (só a via revisada chega nele) segura só as CRÍTICAS.
+      # deploy-migrations não-verde segura TODAS as migrations; @pos (só a via revisada = SOLO chega nele) segura só as SOLO.
       case "$m" in
         *deploy-migrations*) deploy_travado=1 ;;
         *) critica_na_main=1 ;;
@@ -1376,8 +1433,8 @@ for n in $fila; do
       log "#$n MERGEADA (squash, ${sha:0:7}) pela via $([ "$via" = rapida ] && echo rápida || echo revisada) — tem migration: lote de migrations $lote_mig_n/$LOTE_MIG_MAX (críticas $lote_mig_crit_n/$LOTE_MIG_CRIT_MAX)"
       comentar "$n" "✅ **Fila de merge:** mergeada (squash) no commit conferido \`${sha:0:7}\` pela **via $([ "$via" = rapida ] && echo 'rápida**' || echo 'revisada**'). Tem migration (lote $lote_mig_n/$LOTE_MIG_MAX de migrations independentes): veredito no @pos-migration da main (vermelho = reverter a PR que quebrou)."
       # CARVE-OUT (CEO 01/11): migration crítica SOLO publica sozinha — ENCERRA a rodada para nada batelar no @pos dela.
-      if [ "$n_critica_solo" = 1 ]; then log "#$n era migration CRÍTICA SOLO: encerra a rodada (publica sozinha, @pos só dela)"; exit 0; fi
-      if [ "$lote_mig_n" -ge "$LOTE_MIG_MAX" ] || [ "$merges" -ge "$LOTE_MAX" ]; then exit 0; fi
+      if [ "$n_critica_solo" = 1 ]; then log "#$n era migration CRÍTICA SOLO: encerra a rodada (publica sozinha, @pos só dela)"; parou_por_teto=1; exit 0; fi
+      if [ "$lote_mig_n" -ge "$LOTE_MIG_MAX" ] || [ "$merges" -ge "$LOTE_MAX" ]; then parou_por_teto=1; exit 0; fi
       continue
     fi
     # LOTE (CEO 09/10): PR SEM migration publica em lote na mesma rodada. A aceitação da via rápida é informativa e a
@@ -1385,7 +1442,7 @@ for n in $fila; do
     merges=$((merges + 1))
     log "#$n MERGEADA (squash, ${sha:0:7}) pela via $([ "$via" = rapida ] && echo rápida || echo revisada) — lote $merges/$LOTE_MAX"
     comentar "$n" "✅ **Fila de merge:** mergeada (squash, lote) no commit conferido \`${sha:0:7}\` pela **via $([ "$via" = rapida ] && echo 'rápida** (aceitação informativa; a aceitação da main roda de hora em hora)' || echo 'revisada**')."
-    if [ "$merges" -ge "$LOTE_MAX" ]; then log "teto do lote ($LOTE_MAX) atingido nesta rodada: as próximas seguem na próxima rodada"; exit 0; fi
+    if [ "$merges" -ge "$LOTE_MAX" ]; then log "teto do lote ($LOTE_MAX) atingido nesta rodada: as próximas seguem na próxima rodada"; parou_por_teto=1; exit 0; fi
     continue
   fi
   tirar_da_fila "$n" "o GitHub recusou o merge: $(tr '\n' ' ' <<< "$out" | cut -c1-300)" "$sha"

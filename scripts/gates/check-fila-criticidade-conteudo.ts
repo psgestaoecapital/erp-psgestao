@@ -64,10 +64,11 @@ if (!temFerramentas()) {
     ok(merges(x.escritas).includes(1) && /migration ADITIVA pelo conteúdo/.test(x.log),
       '1) autorizada + conteúdo aditivo (CREATE OR REPLACE FUNCTION) → batela como aditiva (não espera o @pos de crítica)')
 
-    // 2) AUTORIZADA + conteúdo CRÍTICO: com @pos de crítica VERMELHO, ESPERA (serialização intacta).
+    // 2) AUTORIZADA + conteúdo CRÍTICO BATELÁVEL (ALTER existente, sem DML em dado real): com @pos vermelho NÃO-fiscal,
+    //    PUBLICA (DEMO-primeiro CEO 08/12: a crítica batelável NÃO espera o @pos; só a SOLO e a fiscal/financeira esperam).
     x = rodar([{ n: 1, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, aceitacao: 'success', sqlMigration: CRITICA }],
-      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
-    ok(merges(x.escritas).length === 0, '2) autorizada + conteúdo crítico (ALTER existente) → continua crítica (espera o @pos)')
+      false, 5000, {}, { conclusion: 'failure', specs: ['e2e/jornadas/aceitacao/hub-obra.spec.ts'], headPr: 1 })
+    ok(merges(x.escritas).includes(1), '2) autorizada + crítica BATELÁVEL (ALTER) + @pos vermelho não-fiscal → publica (DEMO-primeiro)')
 
     // 3) VIÉS DE SEGURANÇA: conteúdo aditivo mas SEM autorização → NÃO publica (não rebaixa sem o OK do revisor).
     x = rodar([{ n: 1, labels: ['revisao-eng-chefe'], autorizada: false, migration: true, aceitacao: 'success', sqlMigration: ADITIVA }],

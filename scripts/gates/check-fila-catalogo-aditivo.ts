@@ -58,24 +58,26 @@ if (!temFerramentas()) {
   console.log('… cenários pulados: jq ou git ausente neste ambiente (as partes 1 e 2 continuam valendo)')
 } else {
   comFilaSimulada((rodar) => {
-    // PR com migration CRÍTICA de verdade (ALTER em tabela existente), etiquetada e autorizada.
-    const critica = { n: 1, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, sqlMigration: 'ALTER TABLE erp_clientes ADD COLUMN z int;\n' }
+    // DEMO-PRIMEIRO (CEO 08/12): o @pos vermelho só segura a migration SOLO (backfill/correção em DADO DE CLIENTE REAL,
+    // DML de nível superior sem guarda is_demo). Uma crítica BATELÁVEL (ALTER/DDL) não espera mais o @pos. Então o
+    // "baseline que espera" deste teste passa a ser uma SOLO de verdade — a CATÁLOGO continua aditiva e publica.
+    const solo = { n: 1, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, sqlMigration: 'UPDATE agency_contratos SET ativo = true;\n' }
     // PR de TELA (etiquetada + autorizada) cuja migration só grava catálogo de ajuda.
     const catalogo = { n: 2, labels: ['revisao-eng-chefe'], autorizada: true, migration: true, sqlMigration: "INSERT INTO public.erp_ajuda_campo (chave, rotulo) VALUES ('x', 'y') ON CONFLICT (chave) DO NOTHING;\n" }
 
-    // @pos de uma crítica VERMELHO (deploy verde): a CATÁLOGO publica (aditiva), a CRÍTICA espera.
-    let x = rodar([critica, catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    // @pos vermelho (deploy verde): a CATÁLOGO publica (aditiva), a SOLO espera (serialização só do SOLO).
+    let x = rodar([solo, catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(2) && !merges(x.escritas).includes(1),
-      '1) @pos de crítica vermelho: a migration SÓ DE CATÁLOGO publica (aditiva); a CRÍTICA espera')
+      '1) @pos vermelho: a migration SÓ DE CATÁLOGO publica (aditiva); a SOLO (backfill em dado real) espera')
     ok(/#2:.*catálogo de ajuda\/metadado.*ADITIVA/.test(x.log), '1) o log registra o downgrade de #2 para aditiva')
 
-    // Só a CATÁLOGO, @pos de crítica vermelho: publica (não fica represada pela serialização).
+    // Só a CATÁLOGO, @pos vermelho: publica (não fica represada pela serialização).
     x = rodar([catalogo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
     ok(merges(x.escritas).includes(2), '2) catálogo sozinha com @pos vermelho: publica (não serializa)')
 
-    // Só a CRÍTICA (conteúdo não-catálogo), @pos vermelho: espera — cautela do crítico intacta.
-    x = rodar([critica], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
-    ok(merges(x.escritas).length === 0, '3) crítica (ALTER) com @pos vermelho: espera (serialização do crítico intacta)')
+    // Só a SOLO (backfill em dado de cliente real), @pos vermelho: espera — cautela do SOLO intacta (DEMO-primeiro).
+    x = rodar([solo], false, 5000, {}, { conclusion: 'failure', specs: ['e2e/x.spec.ts'], headPr: 1 })
+    ok(merges(x.escritas).length === 0, '3) SOLO (backfill em dado real) com @pos vermelho: espera (serialização do SOLO intacta)')
   })
 }
 
