@@ -1,5 +1,5 @@
 -- Indústria · METAL-MECÂNICA · M2 — FICHA DO PRODUTO no sentido MONTAGEM (telas 201 Modelos e opcionais, 202 Ficha técnica).
--- Code: code-desenvolvedor-3. Depende de: 20261210060045_ind_metalmecanica_m1_base_demo (PR #8125).
+-- Code: code-desenvolvedor-3. Depende de: 20261211100045_ind_metalmecanica_m1_base_demo (PR #8125).
 --
 -- Modelo → opcionais (somam ou trocam itens) → CONJUNTOS. Em cada conjunto:
 --   * MATERIAIS: item do estoque da GE (erp_produtos; busca, e cria o item no estoque quando não existe — nunca item
