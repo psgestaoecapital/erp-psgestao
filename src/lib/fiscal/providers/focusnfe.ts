@@ -4,6 +4,7 @@ import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
 import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
+import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import type {
   FiscalProvider,
@@ -663,6 +664,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
       // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das notas de antecipação (raiz: único lugar que o provedor aceita hoje).
       ...camposAntecipacaoFocus({ modelo: 55, chaves: req.chavesAntecipacao }),
       cnpj_destinatario: req.destinatario.cnpj,
@@ -831,6 +834,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
       // consumidor final: CPF opcional, sem endereço/IE
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.cpf ? req.destinatario.razaoSocial : undefined,
