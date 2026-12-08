@@ -83,7 +83,9 @@ export default function PedidosPage(){
   // assim que os pedidos carregam, abre o Detalhes daquele pedido (onde vive "Editar Itens").
   useEffect(()=>{
     if(deepLinkAberto||pedidos.length===0)return;
-    const abrir=new URLSearchParams(window.location.search).get('abrir');
+    // ?id= é o deep-link do Hub (/dashboard/projetos/pedidos?id=<pedido>, "Ver pedido"); ?abrir= continua valendo.
+    const sp=new URLSearchParams(window.location.search);
+    const abrir=sp.get('id')||sp.get('abrir');
     if(!abrir)return;
     const p=pedidos.find(x=>x.id===abrir);
     if(p){setDeepLinkAberto(true);abrirDetalhes(p);}
