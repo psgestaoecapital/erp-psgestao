@@ -36,6 +36,38 @@ export const CONJUNTOS: Conjunto[] = [
     descricao: 'Fundo escuro, menos brilho',
     cores: { fundo: '#15110D', superficie: '#211A14', icone: '#E6BE55', destaque: '#E6BE55', texto: '#F4EEE6', texto_suave: '#B9AD9D', borda: '#3A2F26', estrutura: '#E6BE55' },
   },
+  // CEO 08/12: conjuntos de 4 para 10. Contraste texto×fundo conferido ≥ 4,5:1 (WCAG AA) em cada um.
+  // Verde PS (menu verde) entra junto com o menu por token do UP-A (desenvolvedor_5_g), para não colidir.
+  {
+    id: 'azul_marinho',
+    nome: 'Azul-marinho',
+    descricao: 'Fundo marinho, sério',
+    cores: { fundo: '#0F1B2D', superficie: '#16263D', icone: '#7FB2E8', destaque: '#4F93D6', texto: '#EAF1FA', texto_suave: '#9DB2CB', borda: '#2A3C55', estrutura: '#4F93D6' },
+  },
+  {
+    id: 'vinho',
+    nome: 'Vinho',
+    descricao: 'Fundo bordô, elegante',
+    cores: { fundo: '#2A0F17', superficie: '#3A1620', icone: '#E6A9B6', destaque: '#C45A72', texto: '#F6E7EB', texto_suave: '#CBA9B2', borda: '#4A2530', estrutura: '#C45A72' },
+  },
+  {
+    id: 'oliva',
+    nome: 'Oliva (Campo)',
+    descricao: 'Verde oliva para o agro',
+    cores: { fundo: '#F4F3E7', superficie: '#FFFFFF', icone: '#6E7F3A', destaque: '#5E7A2E', texto: '#2A2A16', texto_suave: '#6B6B52', borda: '#DCDBC4', estrutura: '#5E7A2E' },
+  },
+  {
+    id: 'oceano',
+    nome: 'Oceano',
+    descricao: 'Azul-petróleo claro',
+    cores: { fundo: '#EEF6F8', superficie: '#FFFFFF', icone: '#0E6E7A', destaque: '#0E7C8A', texto: '#10303A', texto_suave: '#4E6E78', borda: '#CFE4E8', estrutura: '#0E7C8A' },
+  },
+  {
+    id: 'alto_contraste',
+    nome: 'Alto contraste',
+    descricao: 'Máxima legibilidade (acessibilidade)',
+    cores: { fundo: '#FFFFFF', superficie: '#FFFFFF', icone: '#0A0A0A', destaque: '#0A47B8', texto: '#000000', texto_suave: '#1A1A1A', borda: '#000000', estrutura: '#0A47B8' },
+  },
 ]
 
 export const PALETAS: Paleta[] = [
