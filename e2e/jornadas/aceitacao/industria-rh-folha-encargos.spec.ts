@@ -8,7 +8,7 @@ import { rpc, registrarJornada } from '../../support/api'
 
 const DEMO_INDUSTRIA = 'b0700000-0000-4000-a000-000000000005'
 
-type Padroes = { horas_produtivas_mes?: number; dsr_fator?: number; salario_minimo?: number; vinculo?: string }
+type Padroes = { horas_produtivas_mes?: number; dsr_fator?: number; salario_minimo?: number | null; salario_minimo_ref?: number | null; salario_minimo_motivo?: string | null; vinculo?: string }
 type Enc = {
   regime: string; simples_anexo: string | null; inss_patronal_pct: number; rat_pct: number; fap: number
   terceiros_pct: number; fgts_pct: number; prov_13_pct: number; prov_ferias_pct: number; prov_rescisao_pct: number
@@ -25,7 +25,9 @@ function payload(e: Enc, ratPct: number): Record<string, unknown> {
     desoneracao: e.desoneracao, desoneracao_fator_folha: e.desoneracao ? e.desoneracao_fator_folha : 1,
     cprb_pct: e.desoneracao ? e.cprb_pct : null,
     horas_produtivas_padrao: p.horas_produtivas_mes ?? 176, vinculo_padrao: p.vinculo ?? 'clt', forma_padrao: 'mensal',
-    dsr_fator: p.dsr_fator ?? 0.16667, salario_minimo_ref: p.salario_minimo ?? 1518, incidencia_padrao: {},
+    dsr_fator: p.dsr_fator ?? 0.16667, incidencia_padrao: {},
+    // RD-107: base da insalubridade intacta — NULL = mínimo nacional vigente (automático); número = convenção, com motivo
+    salario_minimo_ref: p.salario_minimo_ref ?? null, salario_minimo_motivo: p.salario_minimo_motivo ?? null,
   }
 }
 
@@ -49,7 +51,7 @@ test.describe('Indústria · RH · Folha › Encargos', () => {
     const ratOriginal = Number(r0.rat_pct)
     const horas0 = Number(r0.padroes?.horas_produtivas_mes ?? 176)
     const dsr0 = Number(r0.padroes?.dsr_fator ?? 0.16667)
-    const sal0 = Number(r0.padroes?.salario_minimo ?? 1518)
+    const sal0 = r0.padroes?.salario_minimo ?? null
     const ratTeste = ratOriginal === 2.5 ? 3.5 : 2.5
     try {
       // muda só o RAT, reenviando os padrões da ficha intactos
@@ -59,7 +61,7 @@ test.describe('Indústria · RH · Folha › Encargos', () => {
       // os padrões da ficha continuam os mesmos (não foram zerados pelos defaults do INSERT…ON CONFLICT)
       expect(Number(s1.encargos.padroes?.horas_produtivas_mes), 'horas produtivas preservadas').toBe(horas0)
       expect(Number(s1.encargos.padroes?.dsr_fator), 'DSR preservado').toBeCloseTo(dsr0, 5)
-      expect(Number(s1.encargos.padroes?.salario_minimo), 'salário mínimo preservado').toBe(sal0)
+      expect(s1.encargos.padroes?.salario_minimo ?? null, 'base da insalubridade preservada').toEqual(sal0)
       // confere por leitura independente
       const r1 = await rpc<Enc>('fn_mao_obra_encargos_vigentes', { p_company_id: DEMO_INDUSTRIA })
       expect(Number(r1.rat_pct)).toBe(ratTeste)
