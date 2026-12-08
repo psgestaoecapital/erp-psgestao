@@ -54,6 +54,13 @@ BEGIN
   RAISE NOTICE 'fix 2b: antes(ignorado/futuro)=% backup=% depois(ignorado/futuro)=%', v_antes, v_bkp, v_depois;
 END $mig$;
 
+-- AJUSTE revisor (1 — Eng. Chefe 08/12): a tabela de backup nasce no schema public e, sem RLS e com os
+-- grants padrao do Supabase, ficaria legivel/gravavel pela API REST por qualquer usuario logado, com
+-- company_id de todas as empresas. Fecha: liga RLS (sem policy = ninguem passa via REST) e tira os grants
+-- de anon/authenticated/PUBLIC. So o service_role (e o dono) leem, para auditoria e rollback. Idempotente.
+ALTER TABLE public.conciliacao_movimento_bkp_rd_futuro_agendado ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.conciliacao_movimento_bkp_rd_futuro_agendado FROM anon, authenticated, PUBLIC;
+
 -- 2) TRIGGER before: lancamento futuro vira 'agendado' (antes virava 'ignorado', o que, com a dedup
 --    que agora conta o ignorado, bloquearia a entrada do lancamento de verdade quando ele liquidasse).
 CREATE OR REPLACE FUNCTION public.fn_conciliacao_movimento_before()
