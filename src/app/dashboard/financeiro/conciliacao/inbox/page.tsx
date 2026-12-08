@@ -998,6 +998,21 @@ export default function InboxPage() {
     }
   }
 
+  // Item 6 (Jordana): o desvincular NÃO apaga a baixa feita à mão (fn_conciliacao_desvincular só limpa o vínculo e
+  // o flag conciliado do título). Quando sobra uma baixa manual ativa (fora do extrato), o pagamento continua lançado
+  // — avisa onde desfazer, SEM mudar o comportamento.
+  async function avisarSePagamentoManualMantido(tabela: string | null, lancamentoId: string | null) {
+    if (!tabela || !lancamentoId) return
+    const tb = tabela === 'erp_pagar' ? 'erp_pagar_baixa' : tabela === 'erp_receber' ? 'erp_receber_baixa' : null
+    if (!tb) return
+    const fk = tabela === 'erp_pagar' ? 'pagar_id' : 'receber_id'
+    const { count } = await supabase.from(tb).select('id', { count: 'exact', head: true })
+      .eq(fk, lancamentoId).is('deleted_at', null).is('movimento_banco_id', null)
+    if ((count ?? 0) > 0) {
+      setAvisoOk('O pagamento registrado à mão foi mantido. Para desfazer, estorne pelo Histórico de pagamentos do título.')
+    }
+  }
+
   async function desvincularConciliado(c: Conciliado) {
     // #3963: a caixa de erro fica no topo da página, longe do botão — a recusa também abre um aviso na hora.
     const falhou = (msg: string) => { setErro(msg); alert(msg) }
@@ -1031,6 +1046,7 @@ export default function InboxPage() {
     if (r.sucesso === false) { falhou('Não desvinculou: ' + (r.erro ?? 'erro desconhecido')); return }
     await carregarConciliados()
     await carregar()
+    await avisarSePagamentoManualMantido(c.lancamento_tabela, c.lancamento_id)
   }
 
   // #6731: desvincular UM título de uma fatura agrupada, sem desfazer os demais.
@@ -1057,6 +1073,7 @@ export default function InboxPage() {
     await carregarConciliados()
     await carregar()
     if (r.aviso) setErro(r.aviso) // aviso não-bloqueante: título com ajuste — confira o valor manualmente
+    await avisarSePagamentoManualMantido(it.tabela, it.lancamento_id)
   }
 
   if (!empresaUnica) {
