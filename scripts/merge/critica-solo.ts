@@ -45,7 +45,8 @@ const conteudoDe = (a: Arq): string | undefined => (typeof a === 'string' ? unde
 // migracaoCritica ("dado crítico"); criar tabela nova chamada titulo_demo NÃO deve serializar. Ficam os identificadores
 // de dado financeiro de cliente (erp_receber/erp_pagar/titulo_receber/titulo_pagar) como stems.
 const SOLO_SEG = [
-  'nfe', 'nf-e', 'nfse', 'rls', 'rbac', 'cvm', 'lgpd', 'nr-36', 'nr36', 'cnab', 'sped', 'pix',
+  'nfe', 'nf-e', 'nfce', 'nfse', 'cte', 'mdfe', 'dfe', 'rtc', 'ibs', 'cbs', 'cclasstrib',
+  'rls', 'rbac', 'cvm', 'lgpd', 'nr-36', 'nr36', 'cnab', 'sped', 'pix',
   'acesso', 'guarda', 'wealth', 'boleto', 'cartao', 'cartão', 'fatura',
 ]
 const SOLO_STEM = [
@@ -98,7 +99,17 @@ function tokenNoConteudo(limpo: string): string | null {
     for (const t of SOLO_SEG_EXATO) {
       if (w === t) return t
     }
-    for (const t of [...SOLO_SEG, ...EXTRA_SEG]) {
+    // SOLO_SEG (só eles — correção P0 08/12 a12dbc42): além do segmento inteiro / prefixo de segmento, casa se ALGUMA
+    // sub-parte do identificador (quebrado por "_" e "-") for EXATAMENTE o token. Causa do furo: um nome de função como
+    // `fn_nfe_emitir` é UM único segmento (o "_" fica dentro do segmento), então "nfe" não casava (só casava
+    // nfe / nfe_* / nfe-*) e a #8153 deixou funções fiscais `fn_*` saírem de SOLO. Agora fn_nfe_emitir → [fn, nfe, emitir]
+    // → "nfe" → SOLO; "conferencia" (um segmento, sem "_") não tem parte exatamente igual a "nfe" → continua livre.
+    const partes = w.split(/[_-]+/).filter(Boolean)
+    for (const t of SOLO_SEG) {
+      if (w === t || w.startsWith(`${t}_`) || w.startsWith(`${t}-`) || partes.includes(t)) return t
+    }
+    // EXTRA_SEG (quarentena crítica): mantém o casamento por segmento inteiro apenas (sem quebra em sub-partes).
+    for (const t of EXTRA_SEG) {
       if (w === t || w.startsWith(`${t}_`) || w.startsWith(`${t}-`)) return t
     }
     for (const t of SOLO_STEM) {
