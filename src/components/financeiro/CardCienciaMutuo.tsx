@@ -109,7 +109,7 @@ export function CardCienciaMutuo({
         </div>
 
         <div className="border-t border-stone-200 bg-white px-5 py-4">
-          <label className="flex items-start gap-3 text-sm text-stone-800">
+          <label className="flex items-start gap-3 text-sm text-stone-800" data-ajuda="mutuo.ciencia">
             <input
               type="checkbox"
               data-testid="mutuo-ciente"

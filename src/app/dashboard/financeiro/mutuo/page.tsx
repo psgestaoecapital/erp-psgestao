@@ -289,7 +289,7 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
                 Confirmar IOF
               </button>
             ) : (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1" data-ajuda="mutuo.iof">
                 <input value={iofValor} onChange={(e) => setIofValor(e.target.value)} inputMode="decimal" placeholder="Valor do IOF" className="w-28 rounded-lg border border-stone-300 px-2 py-1.5 text-xs" />
                 <button disabled={busy} onClick={() => void confirmarIof()} className="rounded-lg bg-amber-700 px-2 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50">OK</button>
                 <button onClick={() => { setIofAberto(false); setIofValor(""); }} className="rounded-lg px-2 py-1.5 text-xs text-stone-500 hover:bg-stone-100">×</button>
@@ -356,48 +356,46 @@ function FormNovo({ empresas, onCancelar, onFeito }: { empresas: Empresa[]; onCa
     <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
       <h3 className="mb-3 text-sm font-semibold text-stone-900">Novo empréstimo entre empresas</h3>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label className={rotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></label>
+        <label className="block">
+          <span className={rotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></span>
           <select value={emprestou} onChange={(e) => setEmprestou(e.target.value)} className={campo} data-testid="mutuo-emprestou">
             <option value="">Selecione a empresa…</option>
             {empresas.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
           </select>
-        </div>
-        <div>
-          <label className={rotulo}>Quem recebe (entra o dinheiro) <AjudaCampo chave="mutuo.empresa_recebeu" rota={ROTA} /></label>
+        </label>
+        <label className="block">
+          <span className={rotulo}>Quem recebe (entra o dinheiro) <AjudaCampo chave="mutuo.empresa_recebeu" rota={ROTA} /></span>
           <select value={recebeu} onChange={(e) => setRecebeu(e.target.value)} className={campo} data-testid="mutuo-recebeu" disabled={!emprestou}>
             <option value="">Selecione a empresa…</option>
             {opcoesRecebeu.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
           </select>
-        </div>
-        <div>
-          <label className={rotulo}>Valor <AjudaCampo chave="mutuo.valor" rota={ROTA} /></label>
+        </label>
+        <label className="block">
+          <span className={rotulo}>Valor <AjudaCampo chave="mutuo.valor" rota={ROTA} /></span>
           <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" placeholder="0,00" className={campo} data-testid="mutuo-valor" />
-        </div>
-        <div>
-          <label className={rotulo}>Data do contrato <AjudaCampo chave="mutuo.data_contrato" rota={ROTA} /></label>
+        </label>
+        <label className="block">
+          <span className={rotulo}>Data do contrato <AjudaCampo chave="mutuo.data_contrato" rota={ROTA} /></span>
           <input type="date" value={dataContrato} onChange={(e) => setDataContrato(e.target.value)} className={campo} />
-        </div>
-        <div>
-          <label className={rotulo}>Vencimento da devolução <AjudaCampo chave="mutuo.vencimento" rota={ROTA} /></label>
+        </label>
+        <label className="block">
+          <span className={rotulo}>Vencimento da devolução <AjudaCampo chave="mutuo.vencimento" rota={ROTA} /></span>
           <input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={campo} />
-        </div>
-        <div>
-          <label className={rotulo}>Juros <AjudaCampo chave="mutuo.juros" rota={ROTA} /></label>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1 text-sm text-stone-700">
-              <input type="checkbox" checked={semJuros} onChange={(e) => setSemJuros(e.target.checked)} className="h-4 w-4 rounded border-stone-300 text-amber-700" data-testid="mutuo-sem-juros" />
-              sem juros
-            </label>
+        </label>
+        <label className="block">
+          <span className={rotulo}>Juros <AjudaCampo chave="mutuo.juros" rota={ROTA} /></span>
+          <span className="flex items-center gap-2 text-sm text-stone-700">
+            <input type="checkbox" checked={semJuros} onChange={(e) => setSemJuros(e.target.checked)} className="h-4 w-4 rounded border-stone-300 text-amber-700" data-testid="mutuo-sem-juros" />
+            sem juros
             {!semJuros && (
               <input value={juros} onChange={(e) => setJuros(e.target.value)} inputMode="decimal" placeholder="% ao mês" className="w-28 rounded-lg border border-stone-300 px-2 py-2 text-sm" />
             )}
-          </div>
-        </div>
-        <div className="sm:col-span-2">
-          <label className={rotulo}>Finalidade <AjudaCampo chave="mutuo.finalidade" rota={ROTA} /></label>
+          </span>
+        </label>
+        <label className="block sm:col-span-2">
+          <span className={rotulo}>Finalidade <AjudaCampo chave="mutuo.finalidade" rota={ROTA} /></span>
           <input value={finalidade} onChange={(e) => setFinalidade(e.target.value)} placeholder="Ex.: capital de giro" className={campo} />
-        </div>
+        </label>
       </div>
 
       <p className="mt-3 flex items-start gap-1 text-xs text-stone-500">
@@ -481,10 +479,10 @@ function AbaConverter({ empresas, onFeito }: { empresas: Empresa[]; onFeito: (m:
         procure o lançamento, escolha a outra empresa e converta em empréstimo.
       </p>
       <div className="flex gap-2">
-        <div className="flex-1">
-          <label className="mb-1 flex items-center gap-1 text-xs font-medium text-stone-600">Buscar lançamento <AjudaCampo chave="mutuo.converter" rota={ROTA} /></label>
+        <label className="block flex-1">
+          <span className="mb-1 flex items-center gap-1 text-xs font-medium text-stone-600">Buscar lançamento <AjudaCampo chave="mutuo.converter" rota={ROTA} /></span>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void buscar()} placeholder="Parte da descrição…" className={campo} data-testid="mutuo-busca-hist" />
-        </div>
+        </label>
         <button onClick={() => void buscar()} disabled={buscando} className="mt-5 h-[38px] rounded-lg bg-stone-800 px-4 text-sm font-medium text-white hover:bg-stone-900 disabled:opacity-50">Buscar</button>
       </div>
 
@@ -508,7 +506,7 @@ function AbaConverter({ empresas, onFeito }: { empresas: Empresa[]; onFeito: (m:
                     ? "Este lançamento é de quem emprestou (a receber). Escolha a empresa do grupo que recebeu o dinheiro:"
                     : "Este lançamento é de quem recebeu (a pagar). Escolha a empresa do grupo que emprestou o dinheiro:"}
                 </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-col gap-2 sm:flex-row" data-ajuda="mutuo.converter">
                   <select value={contraparte} onChange={(e) => setContraparte(e.target.value)} className={campo} data-testid="mutuo-contraparte">
                     <option value="">Selecione a outra empresa…</option>
                     {empresas.filter((e) => e.id !== t.company_id).map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
