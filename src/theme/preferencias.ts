@@ -1,0 +1,99 @@
+// Preferência de cores por usuário (CEO 28/11 · RD-106) — FONTE ÚNICA dos conjuntos, paletas e da
+// aplicação ao vivo (--ps-*). Extraído da tela Aparência para o acesso rápido do topo reusar a MESMA
+// lógica, sem duplicar (UP-B, CEO 07/12). Grava em erp_usuario_preferencia.cores (RLS: só do próprio
+// usuário). Semáforo (verde/amarelo/vermelho) e documentos da marca NÃO mudam.
+import { supabase } from '@/lib/supabase'
+import { UI_PADRAO_DEFAULT } from '@/theme/ui-padrao'
+
+export type CoresTela = {
+  fundo: string
+  superficie: string
+  icone: string
+  destaque: string
+  texto?: string
+  texto_suave?: string
+  borda?: string
+  estrutura?: string
+  graficos?: string[]
+}
+
+export type Conjunto = { id: string; nome: string; descricao: string; cores: CoresTela }
+export type Paleta = { id: string; nome: string; cores: string[] }
+
+// Paletas de gráfico (8 séries). PS = padrão do banco; Sóbria = tons neutros; Viva = cores fortes.
+export const GRAFICOS_PS = UI_PADRAO_DEFAULT.cores.graficos
+export const TEXTO_PADRAO = UI_PADRAO_DEFAULT.cores.texto // #2A1E16
+
+export const BRANCO: CoresTela = { fundo: '#FFFFFF', superficie: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }
+
+export const CONJUNTOS: Conjunto[] = [
+  { id: 'branco', nome: 'Branco PS', descricao: 'O padrão da casa', cores: BRANCO },
+  { id: 'areia', nome: 'Areia', descricao: 'Fundo quente e suave', cores: { fundo: '#FAF6EE', superficie: '#FFFFFF', icone: '#A9791A', destaque: '#C8941A' } },
+  { id: 'grafite', nome: 'Grafite claro', descricao: 'Cinza frio e sóbrio', cores: { fundo: '#F3F4F6', superficie: '#FFFFFF', icone: '#55606E', destaque: '#3F5E8C' } },
+  {
+    id: 'escuro',
+    nome: 'Escuro',
+    descricao: 'Fundo escuro, menos brilho',
+    cores: { fundo: '#15110D', superficie: '#211A14', icone: '#E6BE55', destaque: '#E6BE55', texto: '#F4EEE6', texto_suave: '#B9AD9D', borda: '#3A2F26', estrutura: '#E6BE55' },
+  },
+]
+
+export const PALETAS: Paleta[] = [
+  { id: 'ps', nome: 'PS', cores: GRAFICOS_PS },
+  { id: 'sobria', nome: 'Sóbria', cores: ['#4B5563', '#6B7280', '#9CA3AF', '#8B7D6B', '#A8A29E', '#78716C', '#57534E', '#B0A89E'] },
+  { id: 'viva', nome: 'Viva', cores: ['#2563EB', '#DB2777', '#16A34A', '#D97706', '#7C3AED', '#0891B2', '#DC2626', '#CA8A04'] },
+]
+
+export function mesmaPaleta(a: string[] | undefined, b: string[]): boolean {
+  if (!a || a.length < 8) return false
+  return b.every((c, i) => (a[i] ?? '').toLowerCase() === c.toLowerCase())
+}
+
+export function mesmoConjunto(a: CoresTela | null | undefined, b: CoresTela): boolean {
+  if (!a) return false
+  return a.fundo === b.fundo && a.superficie === b.superficie && a.icone === b.icone && a.destaque === b.destaque
+}
+
+// Chaves de cor escalar (um valor por variável CSS). 'graficos' é array e não entra aqui.
+export type ChaveCor = Exclude<keyof CoresTela, 'graficos'>
+export const CHAVES: ChaveCor[] = ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura']
+export const VAR: Record<ChaveCor, string> = {
+  fundo: '--ps-fundo', superficie: '--ps-superficie', icone: '--ps-icone', destaque: '--ps-destaque',
+  texto: '--ps-texto', texto_suave: '--ps-texto-suave', borda: '--ps-borda', estrutura: '--ps-estrutura',
+}
+
+// Aplica as cores AO VIVO nas variáveis --ps-* (prévia imediata). Mesma função usada pela tela Aparência
+// e pelo acesso rápido do topo, para a prévia ser idêntica nos dois lugares.
+export function aplicarCoresLocais(c: CoresTela | null): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  for (const k of CHAVES) {
+    const seed = k in UI_PADRAO_DEFAULT.cores ? (UI_PADRAO_DEFAULT.cores as unknown as Record<string, string>)[k] : undefined
+    const v = c?.[k] ?? seed
+    if (v) root.style.setProperty(VAR[k], v)
+  }
+  const graficos = c?.graficos && c.graficos.length > 0 ? c.graficos : GRAFICOS_PS
+  graficos.slice(0, 8).forEach((cor, i) => root.style.setProperty(`--ps-grafico-${i + 1}`, cor))
+}
+
+// Lê a preferência de cores do próprio usuário (RLS). null = sem preferência → padrão da casa.
+export async function carregarPreferenciaCores(): Promise<CoresTela | null> {
+  try {
+    const { data } = await supabase.from('erp_usuario_preferencia').select('cores').maybeSingle()
+    return (data?.cores as CoresTela | null) ?? null
+  } catch { return null }
+}
+
+// Salva (upsert) a preferência do próprio usuário. Retorna true no sucesso.
+export async function salvarPreferenciaCores(userId: string, cores: CoresTela): Promise<boolean> {
+  const { error } = await supabase.from('erp_usuario_preferencia')
+    .upsert({ user_id: userId, cores, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
+  return !error
+}
+
+// Volta ao padrão (cores = null).
+export async function resetarPreferenciaCores(userId: string): Promise<boolean> {
+  const { error } = await supabase.from('erp_usuario_preferencia')
+    .upsert({ user_id: userId, cores: null, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
+  return !error
+}

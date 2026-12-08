@@ -157,9 +157,11 @@ async function enviarAnexo(companyId: string, pasta: string, arquivo: File): Pro
   return path;
 }
 
+// RD-106: sem window.alert cru do navegador. Falha ao gerar o link vira ErroUsuario, que o
+// chamador mostra no bloco de erro da própria tela (erroAmigavel).
 async function abrirAnexo(path: string) {
   const { data, error } = await supabase.storage.from(BUCKET_ANEXOS).createSignedUrl(path, 3600);
-  if (error || !data) { window.alert("Não foi possível abrir o anexo."); return; }
+  if (error || !data) throw new ErroUsuario("Não foi possível abrir o anexo. Tente de novo.");
   window.open(data.signedUrl, "_blank", "noopener");
 }
 
@@ -626,7 +628,7 @@ function PainelVeiculo({ companyId, veic, veiculos, abaInicial, onAbrir, onFecha
                   <Campo rotulo="Fornecedor do veículo"><AjudaCampo chave="projetos.frota.fornecedor_veiculo" rota={ROTA} /><input aria-label="Fornecedor do veículo" className={inp} value={x.fornecedor_nome} onChange={(e) => setX({ ...x, fornecedor_nome: e.target.value })} /></Campo>
                   <Campo rotulo="CRLV (arquivo)"><AjudaCampo chave="projetos.frota.crlv" rota={ROTA} />
                     <input aria-label="CRLV (arquivo)" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="text-xs" onChange={(e) => setCrlvArquivo(e.target.files?.[0] ?? null)} />
-                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={() => abrirAnexo(x.crlv_path)} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
+                    {x.crlv_path && !crlvArquivo && <button type="button" onClick={async () => { try { await abrirAnexo(x.crlv_path) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 w-fit text-[11px] underline" style={{ color: ESP }}>Abrir CRLV anexado</button>}
                   </Campo>
                 </Secao>
                 <Secao titulo="Logística e custo">
@@ -735,18 +737,31 @@ function LinhaPlano({ p, onChange, sugestoes }: { p: PlanoForm; onChange: (p: Pl
 
 function ExcluirPlano({ id, tipo, onFeito }: { id: string; tipo: string; onFeito: () => void }) {
   const [erro, setErro] = useState<string | null>(null);
-  async function excluir() {
-    const motivo = window.prompt(`Tirar "${tipo}" do plano deste veículo? Motivo:`);
-    if (!motivo) return;
+  const [confirmando, setConfirmando] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function excluir(motivo: string) {
+    setBusy(true); setErro(null);
     const { error } = await supabase.rpc("fn_hub_frota_manutencao_plano_excluir", { p_id: id, p_motivo: motivo });
+    setBusy(false);
     if (error) { setErro(erroAmigavel(error)); return; }
+    setConfirmando(false);
     onFeito();
   }
   return (
     <div className="mt-1 flex items-center gap-1 text-[11px]">
-      <button type="button" onClick={excluir} className="underline" style={{ color: TXM }}>Tirar do plano</button>
+      <button type="button" onClick={() => setConfirmando(true)} className="underline" style={{ color: TXM }}>Tirar do plano</button>
       <AjudaCampo chave="projetos.frota.plano_excluir" rota={ROTA} />
       {erro && <span role="alert" className="text-red-700">{erro}</span>}
+      {confirmando && (
+        <MotivoExclusaoModal
+          titulo={`Tirar "${tipo}" do plano?`}
+          descricao="O tipo de manutenção sai do plano deste veículo. Fica registrado quem tirou e quando."
+          confirmarLabel="Tirar do plano"
+          busy={busy}
+          onVoltar={() => setConfirmando(false)}
+          onConfirmar={(m) => void excluir(m)}
+        />
+      )}
     </div>
   );
 }
@@ -767,6 +782,32 @@ function ExcluirVeiculo({ id, onFeito }: { id: string; onFeito: () => void }) {
       </label>
       <button onClick={excluir} className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: COR.vermelho, color: COR.vermelho }}>Excluir veículo</button>
       {erro && <span role="alert" className="text-xs text-red-700">{erro}</span>}
+    </div>
+  );
+}
+
+// RD-106: a confirmação com motivo (antes window.prompt do navegador) vai pelo modal do padrão PS.
+// Reutilizado nas exclusões de plano, custo, documento e manutenção desta tela.
+function MotivoExclusaoModal({ titulo, descricao, confirmarLabel, busy, onVoltar, onConfirmar }: {
+  titulo: string; descricao?: string; confirmarLabel: string; busy?: boolean;
+  onVoltar: () => void; onConfirmar: (motivo: string) => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const pode = motivo.trim().length > 0 && !busy;
+  return (
+    <div onClick={() => { if (!busy) onVoltar(); }} style={{ position: "fixed", inset: 0, background: "rgba(61,35,20,0.45)", zIndex: 300, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} data-testid="frota-motivo-modal">
+      <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: BRANCO, borderRadius: 14, width: "100%", maxWidth: 440, padding: 20, border: `1px solid ${BD}`, boxShadow: "0 20px 60px rgba(61,35,20,0.28)" }}>
+        <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: descricao ? 8 : 12 }}>{titulo}</div>
+        {descricao && <div style={{ fontSize: 13.5, color: TXM, lineHeight: 1.5, marginBottom: 12 }}>{descricao}</div>}
+        <label style={{ display: "block", fontSize: 12.5, color: TXM }}>
+          <span className="inline-flex items-center gap-1" style={{ marginBottom: 4 }}>Motivo da exclusão (fica registrado na auditoria) <AjudaCampo chave="projetos.frota.motivo_exclusao" rota={ROTA} /></span>
+          <textarea autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} placeholder="Ex.: lançado em duplicidade" style={{ width: "100%", border: `1px solid ${BD}`, borderRadius: 8, padding: "8px 10px", fontSize: 13, color: ESP, boxSizing: "border-box", resize: "vertical" }} data-testid="frota-motivo-input" />
+        </label>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
+          <button type="button" onClick={onVoltar} disabled={busy} style={{ borderRadius: 8, border: `1px solid ${BD}`, background: "transparent", color: TXM, fontSize: 12.5, fontWeight: 700, padding: "7px 14px", cursor: busy ? "not-allowed" : "pointer" }} data-testid="frota-motivo-voltar">Voltar</button>
+          <button type="button" onClick={() => onConfirmar(motivo.trim())} disabled={!pode} style={{ borderRadius: 8, border: "none", background: pode ? COR.vermelho : "#CBB9A6", color: "#fff", fontSize: 12.5, fontWeight: 700, padding: "7px 16px", cursor: pode ? "pointer" : "not-allowed" }} data-testid="frota-motivo-confirmar">{busy ? "Excluindo…" : confirmarLabel}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -827,6 +868,8 @@ function AbaCustos({ companyId, veiculo }: { companyId: string; veiculo: Veiculo
   const [f, setF] = useState<CustoForm>(CUSTO_VAZIO);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [excluirId, setExcluirId] = useState<string | null>(null);
+  const [excluindoBusy, setExcluindoBusy] = useState(false);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.from("erp_hub_frota_custo")
@@ -855,11 +898,12 @@ function AbaCustos({ companyId, veiculo }: { companyId: string; veiculo: Veiculo
     }
   }
 
-  async function excluir(id: string) {
-    const motivo = window.prompt("Motivo da exclusão deste custo:");
-    if (!motivo) return;
+  async function excluir(id: string, motivo: string) {
+    setExcluindoBusy(true); setErro(null);
     const { error } = await supabase.rpc("fn_hub_frota_custo_excluir", { p_id: id, p_motivo: motivo });
+    setExcluindoBusy(false);
     if (error) { setErro(erroAmigavel(error)); return; }
+    setExcluirId(null);
     void carregar();
   }
 
@@ -922,13 +966,23 @@ function AbaCustos({ companyId, veiculo }: { companyId: string; veiculo: Veiculo
                     <AjudaCampo chave="projetos.frota.custo_origem" rota={ROTA} />
                   </div>
                 )}
-                {c.anexo_path && <button onClick={() => abrirAnexo(c.anexo_path as string)} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
+                {c.anexo_path && <button onClick={async () => { try { await abrirAnexo(c.anexo_path as string) } catch (e) { setErro(erroAmigavel(e)) } }} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
               </div>
-              <button onClick={() => excluir(c.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
+              <button onClick={() => setExcluirId(c.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
             </div>
           ))}
         </div>
       </div>
+      {excluirId && (
+        <MotivoExclusaoModal
+          titulo="Excluir este custo?"
+          descricao="O custo sai do histórico e deixa de contar no total e no custo/km deste veículo. Fica registrado na auditoria."
+          confirmarLabel="Excluir custo"
+          busy={excluindoBusy}
+          onVoltar={() => setExcluirId(null)}
+          onConfirmar={(m) => { const id = excluirId; if (id) void excluir(id, m); }}
+        />
+      )}
     </div>
   );
 }
@@ -997,6 +1051,8 @@ function LinhaDoc({ d, onFeito }: { d: Doc; onFeito: () => void }) {
   const [renovando, setRenovando] = useState(false);
   const [novo, setNovo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const [excluindoBusy, setExcluindoBusy] = useState(false);
   const rotuloTipo = TIPOS_DOC.find(([v]) => v === d.tipo)?.[1] ?? d.tipo;
 
   async function renovar() {
@@ -1008,11 +1064,12 @@ function LinhaDoc({ d, onFeito }: { d: Doc; onFeito: () => void }) {
     onFeito();
   }
 
-  async function excluir() {
-    const motivo = window.prompt("Motivo da exclusão deste documento:");
-    if (!motivo) return;
+  async function excluir(motivo: string) {
+    setExcluindoBusy(true); setErro(null);
     const { error } = await supabase.rpc("fn_hub_frota_documento_excluir", { p_id: d.id, p_motivo: motivo });
+    setExcluindoBusy(false);
     if (error) { setErro(erroAmigavel(error)); return; }
+    setConfirmando(false);
     onFeito();
   }
 
@@ -1029,9 +1086,19 @@ function LinhaDoc({ d, onFeito }: { d: Doc; onFeito: () => void }) {
         </div>
         <div className="flex flex-col items-end gap-1">
           <button onClick={() => setRenovando((x) => !x)} className="underline" style={{ color: ESP }}>Renovar</button>
-          <button onClick={excluir} className="underline" style={{ color: TXM }}>Excluir</button>
+          <button onClick={() => setConfirmando(true)} className="underline" style={{ color: TXM }}>Excluir</button>
         </div>
       </div>
+      {confirmando && (
+        <MotivoExclusaoModal
+          titulo={`Excluir ${rotuloTipo}?`}
+          descricao="O documento sai da lista e deixa de contar no alerta de vencimento deste veículo. Fica registrado na auditoria."
+          confirmarLabel="Excluir documento"
+          busy={excluindoBusy}
+          onVoltar={() => setConfirmando(false)}
+          onConfirmar={(m) => void excluir(m)}
+        />
+      )}
       {renovando && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1">
@@ -1061,6 +1128,8 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
   const [r, setR] = useState({ data: "", km: veiculo.km_atual ? String(Math.round(veiculo.km_atual)) : "", valor: "", fornecedor: "", descricao: "" });
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [excluirId, setExcluirId] = useState<string | null>(null);
+  const [excluindoBusy, setExcluindoBusy] = useState(false);
 
   const carregar = useCallback(async () => {
     const { data } = await supabase.from("erp_hub_frota_manutencao_registro")
@@ -1100,11 +1169,12 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
     }
   }
 
-  async function excluir(id: string) {
-    const motivo = window.prompt("Motivo da exclusão desta manutenção:");
-    if (!motivo) return;
+  async function excluir(id: string, motivo: string) {
+    setExcluindoBusy(true); setErro(null);
     const { error } = await supabase.rpc("fn_hub_frota_manutencao_excluir", { p_registro_id: id, p_motivo: motivo });
+    setExcluindoBusy(false);
     if (error) { setErro(erroAmigavel(error)); return; }
+    setExcluirId(null);
     void carregar();
   }
 
@@ -1181,11 +1251,21 @@ function AbaManutencoes({ companyId, veiculo }: { companyId: string; veiculo: Ve
                 {x.descricao && <div style={{ color: TXM }}>{x.descricao}</div>}
                 {x.anexo_path && <button onClick={() => abrirAnexo(x.anexo_path as string)} className="mt-1 underline" style={{ color: ESP }}>Abrir anexo</button>}
               </div>
-              <button onClick={() => excluir(x.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
+              <button onClick={() => setExcluirId(x.id)} className="text-[11px] underline" style={{ color: TXM }}>Excluir</button>
             </div>
           ))}
         </div>
       </div>
+      {excluirId && (
+        <MotivoExclusaoModal
+          titulo="Excluir esta manutenção?"
+          descricao="O registro sai do histórico de manutenções deste veículo. Fica registrado na auditoria."
+          confirmarLabel="Excluir manutenção"
+          busy={excluindoBusy}
+          onVoltar={() => setExcluirId(null)}
+          onConfirmar={(m) => { const id = excluirId; if (id) void excluir(id, m); }}
+        />
+      )}
     </div>
   );
 }
