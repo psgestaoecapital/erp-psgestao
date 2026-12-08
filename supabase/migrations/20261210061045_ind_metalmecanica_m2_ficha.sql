@@ -35,10 +35,12 @@ REVOKE ALL ON FUNCTION public.fn__mm_ficha_assert(uuid, uuid) FROM PUBLIC, anon,
 
 -- 1.2) Registra uma alteração da ficha (trilha da revisão).
 CREATE OR REPLACE FUNCTION public.fn__mm_log(p_company_id uuid, p_ficha_id uuid, p_o_que text)
- RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $fn$
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
+BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);
   INSERT INTO ficha_alteracao (company_id, ficha_id, o_que, por) VALUES (p_company_id, p_ficha_id, left(p_o_que, 500), auth.uid());
-  UPDATE fichas_tecnicas SET updated_at = now() WHERE id = p_ficha_id;
-$fn$;
+  UPDATE fichas_tecnicas SET updated_at = now() WHERE id = p_ficha_id AND company_id = p_company_id;
+END $fn$;
 REVOKE ALL ON FUNCTION public.fn__mm_log(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 
 -- 1.3) Quantidade + memória de cálculo pelo método (chapa/perfil/direto). p_params: {quantidade | m2, espessura_mm | metros, kg_m}
@@ -91,6 +93,10 @@ CREATE OR REPLACE FUNCTION public.fn__mm_conjunto_copiar(p_company_id uuid, p_co
  RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
 DECLARE v_de record; v_novo uuid;
 BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);
+  IF NOT EXISTS (SELECT 1 FROM fichas_tecnicas WHERE id = p_para_ficha_id AND company_id = p_company_id) THEN
+    RAISE EXCEPTION 'Ficha de destino não encontrada.';
+  END IF;
   SELECT k.* INTO v_de FROM ficha_conjunto k WHERE k.id = p_conjunto_id AND k.company_id = p_company_id AND k.excluido_em IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'Conjunto de origem não encontrado.'; END IF;
   INSERT INTO ficha_conjunto (company_id, ficha_id, nome, ordem, criado_por)
@@ -111,7 +117,13 @@ REVOKE ALL ON FUNCTION public.fn__mm_conjunto_copiar(uuid, uuid, uuid, text) FRO
 
 -- 1.5) Itens e passos SEM conjunto (os do opcional) — cópia para outra ficha.
 CREATE OR REPLACE FUNCTION public.fn__mm_soltos_copiar(p_company_id uuid, p_de uuid, p_para uuid)
- RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $fn$
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fn$
+BEGIN
+  PERFORM public.fn__guarda_empresa(p_company_id);
+  IF NOT EXISTS (SELECT 1 FROM fichas_tecnicas WHERE id = p_de AND company_id = p_company_id)
+     OR NOT EXISTS (SELECT 1 FROM fichas_tecnicas WHERE id = p_para AND company_id = p_company_id) THEN
+    RAISE EXCEPTION 'Ficha não encontrada.';
+  END IF;
   INSERT INTO ficha_itens (ficha_id, conjunto_id, produto_id, ordem, codigo, nome, unidade, quantidade, preco_unitario, fornecedor, obs, perda_pct, tipo_item,
                            metodo_coeficiente, calculo_params, memoria_calculo, acao_opcional, substitui_produto_id)
   SELECT p_para, NULL, i.produto_id, i.ordem, i.codigo, i.nome, i.unidade, i.quantidade, i.preco_unitario, i.fornecedor, i.obs, i.perda_pct, i.tipo_item,
@@ -120,7 +132,7 @@ CREATE OR REPLACE FUNCTION public.fn__mm_soltos_copiar(p_company_id uuid, p_de u
   INSERT INTO ficha_passo (company_id, ficha_id, conjunto_id, ordem, nome, tipo, setor_id, cargo_id, pessoas, tempo_min, custo_hora_manual, criado_por)
   SELECT p_company_id, p_para, NULL, p.ordem, p.nome, p.tipo, p.setor_id, p.cargo_id, p.pessoas, p.tempo_min, p.custo_hora_manual, auth.uid()
     FROM ficha_passo p WHERE p.ficha_id = p_de AND p.conjunto_id IS NULL AND p.excluido_em IS NULL;
-$fn$;
+END $fn$;
 REVOKE ALL ON FUNCTION public.fn__mm_soltos_copiar(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 -- ============================================================================================================
