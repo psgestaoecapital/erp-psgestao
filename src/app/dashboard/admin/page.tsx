@@ -308,11 +308,35 @@ export default function AdminPage(){
     let{data:up}=await supabase.from("users").select("org_id").eq("id",user.id).single();
     let orgId=up?.org_id;
     if(!orgId){const{data:org}=await supabase.from("organizations").insert({name:"PS Gestão e Capital",slug:"psgestao-"+Date.now()}).select().single();if(org){orgId=org.id;await supabase.from("users").upsert({id:user.id,org_id:orgId,full_name:"Administrador",email:user.email!,role:"adm"});}}
-    const empData:any={razao_social:newEmp.razao_social,nome_fantasia:newEmp.nome_fantasia,cnpj:newEmp.cnpj,cidade_estado:newEmp.cidade_estado,org_id:orgId,plano:newEmp.plano||"erp_cs"};
-    if(newEmp.group_id)empData.group_id=newEmp.group_id;
-    const{error}=await supabase.from("companies").insert(empData);
-    if(error){setMsg("Erro: "+error.message);return;}
-    setMsg("Empresa cadastrada!");setNewEmp({razao_social:"",nome_fantasia:"",cnpj:"",cidade_estado:"",group_id:"",plano:"erp_cs"});setShowForm(false);loadData();
+    // Núcleo: criação de empresa passa pela RPC fn_admin_criar_empresa — ela cria a company E grava a
+    // assinatura em tenant_subscriptions. O plano NÃO é mais coluna de companies (vive em tenant_subscriptions);
+    // o INSERT direto com 'plano' quebrava com "Could not find the 'plano' column of 'companies'".
+    // Só mandamos como plano um id REAL do plan_catalog (o dropdown resolve o id; o "(legado)" não vira assinatura).
+    const planIds = planCat.some(p=>p.id===newEmp.plano) ? [newEmp.plano] : [];
+    const { data: res, error } = await supabase.rpc("fn_admin_criar_empresa", {
+      p_razao_social: newEmp.razao_social,
+      p_nome_fantasia: newEmp.nome_fantasia || null,
+      p_cnpj: newEmp.cnpj,
+      p_cidade_estado: newEmp.cidade_estado || null,
+      p_plan_ids: planIds,
+      p_group_id: newEmp.group_id || null,
+      p_org_id: orgId ?? null,
+    });
+    if(error){setMsg("Não foi possível cadastrar a empresa. Tente novamente.");return;}
+    const r = res as {ok?:boolean;erro?:string;assinaturas?:number}|null;
+    if(!r || r.ok===false){
+      const amigavel:Record<string,string>={
+        sem_permissao:"Você não tem permissão para cadastrar empresas.",
+        razao_social_obrigatoria:"Informe a razão social.",
+        cnpj_invalido:"CNPJ inválido — informe os 14 dígitos.",
+        cnpj_ja_existe:"Já existe uma empresa ativa com este CNPJ.",
+        org_inexistente:"Organização não encontrada para vincular a empresa.",
+      };
+      setMsg(amigavel[r?.erro||""]||("Não foi possível cadastrar a empresa"+(r?.erro?" ("+r.erro+")":"")+"."));
+      return;
+    }
+    setMsg(r.assinaturas?`Empresa cadastrada com ${r.assinaturas} assinatura(s)!`:"Empresa cadastrada!");
+    setNewEmp({razao_social:"",nome_fantasia:"",cnpj:"",cidade_estado:"",group_id:"",plano:"erp_cs"});setShowForm(false);loadData();
   };
 
   const criarGrupo=async()=>{if(!newGroupName.trim())return;const{data:{user}}=await supabase.auth.getUser();if(!user)return;const{data:up}=await supabase.from("users").select("org_id").eq("id",user.id).single();const{error}=await supabase.from("company_groups").insert({nome:newGroupName.trim(),cor:newGroupCor,org_id:up?.org_id});if(error){setMsg("Erro: "+error.message);return;}setMsg("Grupo criado!");setNewGroupName("");setShowNewGroup(false);loadData();};
