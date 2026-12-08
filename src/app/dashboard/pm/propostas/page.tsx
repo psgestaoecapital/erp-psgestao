@@ -240,6 +240,10 @@ export default function PropostasPage() {
       }
     }
     setFeeMap(fm)
+    // req 3b85b6cb (a) · follow-up AUTOMÁTICO: ao abrir a tela, a rotina grava (idempotente, 1 por ciclo de envio)
+    // um lembrete canal='automatico' para toda proposta enviada e ainda sem aceite parada além de N dias (padrão 5).
+    // Sem envio pago (RD-42) — é só o rastro honesto; aparece no mesmo histórico de follow-ups.
+    await supabase.rpc('fn_pm_proposta_lembrete_followup_registrar', { p_company_id: empresa })
     // req 3b85b6cb · follow-up: propostas enviadas e ainda não aceitas, paradas há mais de N dias (padrão 5).
     const { data: fu } = await supabase.rpc('fn_pm_proposta_lembrete_followup', { p_company_id: empresa })
     const fuj = fu as { ok?: boolean; propostas?: { proposta_id: string; dias_parada: number; precisa_followup: boolean; validade_vencida: boolean }[] } | null
@@ -873,11 +877,12 @@ export default function PropostasPage() {
               <div style={{ background: GOLD_PANEL, border: `1px solid ${BORDA}`, borderRadius: 10, padding: '8px 10px', marginBottom: 12, fontSize: 'var(--ps-fs-xs)' }}>
                 <div style={{ fontWeight: 700, color: ESPRESSO, marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <Clock size={13} strokeWidth={1.75} aria-hidden />Follow-ups feitos ({lembretes.length})
+                  <AjudaCampo chave="pm.propostas.lembrete_automatico" />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {lembretes.slice(0, 8).map((l) => (
                     <div key={l.id} style={{ color: TEXTM }}>
-                      {new Date(l.criado_em).toLocaleString('pt-BR')}{l.observacao ? ` · ${l.observacao}` : ''}
+                      {new Date(l.criado_em).toLocaleString('pt-BR')} · {l.canal === 'automatico' ? 'automático' : 'manual'}{l.observacao ? ` · ${l.observacao}` : ''}
                     </div>
                   ))}
                   {lembretes.length > 8 && <div style={{ color: TEXTM }}>… e mais {lembretes.length - 8}</div>}
