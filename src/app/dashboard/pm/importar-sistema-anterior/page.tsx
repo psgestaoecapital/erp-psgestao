@@ -8,10 +8,10 @@
 // STATUS (verde "entram/importados", âmbar "novos/pendências", vermelho de erro) saem do semáforo fixo (--ps-verde/
 // --ps-amarelo/--ps-vermelho) via color-mix — nunca marca. Code: aud8claudeps.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
-import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users, UserCheck, Download } from "lucide-react";
+import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, ArrowLeft, History, Link2, Users, UserCheck, UserPlus, Download, Copy } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel, codigoAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
@@ -23,13 +23,31 @@ import { EstadoVazio } from "@/components/comum/EstadosTela";
 import { CAMPOS, MOTIVO_TEXTO, adivinharMapa, ehCsv, selecionar, textoCsv, type CampoSiga, type Motivo } from "@/lib/pm/importSiga";
 
 type Conferencia = { ok: boolean; erro?: string; mensagem?: string; total: number; novos: number; ja_existem: number; gravados: number;
-  clientes_nao_encontrados: string[] | null; responsaveis_nao_encontrados: string[] | null; pecas_nao_encontradas: string[] | null };
+  clientes_nao_encontrados: string[] | null; responsaveis_nao_encontrados: string[] | null; pecas_nao_encontradas: string[] | null;
+  // 3 grupos (Eng. Chefe 04/12): encontrados · duplicados resolvidos pelo principal · realmente não existem
+  n_clientes_encontrados?: number; clientes_duplicados?: DuplicadoConf[] | null };
 // Passo "Ligar clientes": o nome escrito no sistema anterior → cliente do cadastro, pelo resolvedor canônico
 // (fn_pm_importacao_resolver_cliente, PR #7493). Prévia honesta: só mostra quem casa sozinho e quem precisa de você.
-type SugestaoCliente = { erp_cliente_id: string; agency_cliente_id: string | null; nome: string; score: number };
-type MatchCliente = { nome: string | null; ambiguo: boolean };
+type SugestaoCliente = { erp_cliente_id: string | null; agency_cliente_id: string | null; nome: string; score: number };
+type MatchCliente = { nome: string | null; ambiguo: boolean; erp_cliente_id?: string | null; agency_cliente_id?: string | null; motivo?: string | null };
 type ViaLigacao = "aprendido" | "cnpj" | "nome_exato" | "sugestao" | "sem_match" | "texto_vazio" | "erro";
-type Ligacao = { nome: string; via: ViaLigacao; match: MatchCliente | null; sugestoes: SugestaoCliente[] };
+// Cliente com CADASTRO DUPLICADO (Eng. Chefe 04/12): o banco escolhe sozinho o principal (ligado à agência → contrato
+// ativo → tem jobs → o mais antigo) e devolve os candidatos para a pessoa trocar no seletor (RD-98). Nunca vira "sem cliente".
+type CandidatoCliente = { erp_cliente_id: string | null; agency_cliente_id: string | null; nome: string; documento: string | null;
+  tem_agencia: boolean; contrato_ativo: boolean; jobs: number; ativo: boolean; criado_em: string | null; principal: boolean; motivo: string | null };
+type GrupoCliente = "encontrado" | "duplicado" | "nao_existe";
+type Ligacao = { nome: string; norm: string; via: ViaLigacao; grupo: GrupoCliente; match: MatchCliente | null; candidatos: CandidatoCliente[]; sugestoes: SugestaoCliente[] };
+type DuplicadoConf = { nome: string; escolhido: MatchCliente; trocado: boolean; candidatos: CandidatoCliente[] };
+// Escolha feita no seletor de duplicados, por nome normalizado (mesma regra do banco: minúsculas, sem acento, espaços únicos).
+type EscolhaCliente = { erp_cliente_id: string | null; agency_cliente_id: string | null };
+const normNome = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+const chaveCandidato = (c: { erp_cliente_id: string | null; agency_cliente_id: string | null }) => c.erp_cliente_id ?? `ag:${c.agency_cliente_id}`;
+const rotuloCandidato = (c: CandidatoCliente) => {
+  const doc = c.documento ? (c.documento.length === 14 ? `CNPJ ${c.documento.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5")}` : `CPF/doc ${c.documento}`) : "sem CNPJ";
+  const sinais = [c.tem_agencia ? "ligado à agência" : "", c.contrato_ativo ? "contrato ativo" : "", c.jobs > 0 ? `${c.jobs} job(s)` : "", c.ativo ? "" : "inativo"].filter(Boolean);
+  const desde = c.criado_em ? `desde ${new Date(c.criado_em).toLocaleDateString("pt-BR")}` : "";
+  return [c.nome, doc, ...sinais, desde].filter(Boolean).join(" · ") + (c.principal ? " (principal)" : "");
+};
 // Passo "Quem é quem": o nome do responsável escrito no sistema anterior → membro da equipe (agency_equipe),
 // pelo resolvedor canônico (fn_pm_importacao_resolver_responsavel, PR #7528). Mesma prévia honesta: nada é gravado.
 type SugestaoResp = { responsavel_id: string; nome: string; score: number };
@@ -71,6 +89,9 @@ export default function ImportarSigaPage() {
   const [resps, setResps] = useState<LigacaoResp[] | null>(null);
   const [resolvendoResp, setResolvendoResp] = useState(false);
   const [salvandoLigacao, setSalvandoLigacao] = useState<string | null>(null);
+  const [escolhas, setEscolhas] = useState<Record<string, EscolhaCliente>>({});
+  const [criando, setCriando] = useState(false);
+  const [criadosMsg, setCriadosMsg] = useState<string | null>(null);
 
   const carregarHistorico = useCallback(async () => {
     if (!empresa) { setHistorico([]); return; }
@@ -80,6 +101,10 @@ export default function ImportarSigaPage() {
   }, [empresa]);
 
   useEffect(() => { void carregarHistorico(); }, [carregarHistorico]);
+
+  // Trocou o cadastro de um duplicado no seletor: se a conferência já foi feita, confere de novo (prévia, nada gravado).
+  const [versaoEscolhas, setVersaoEscolhas] = useState(0);
+  useEffect(() => { if (versaoEscolhas > 0 && conf && !feito) void chamar(false); }, [versaoEscolhas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Planilha padrão PS (.xlsx) para a agência preencher quando não tem exportação do sistema anterior. As colunas têm os
   // MESMOS rótulos que o mapeador reconhece sozinho (adivinharMapa), então a planilha baixada já volta mapeada. Puro
@@ -122,7 +147,7 @@ export default function ImportarSigaPage() {
   }
 
   async function ler(f: File) {
-    setErro(null); setConf(null); setFeito(null); setLigacoes(null); setResps(null);
+    setErro(null); setConf(null); setFeito(null); setLigacoes(null); setResps(null); setEscolhas({}); setCriadosMsg(null);
     try {
       // CSV: texto com acentos certos e datas sem conversão (lidas por dataSiga, dd/mm/aaaa); Excel: como está
       const wb = ehCsv(f.name, f.type)
@@ -165,26 +190,47 @@ export default function ImportarSigaPage() {
     return [...vistos.values()];
   }, [sel]);
 
-  // Pergunta ao resolvedor canônico, cliente por cliente (prévia, nada é gravado). Pool pequeno para não enfileirar 67 de uma vez.
+  // Pergunta ao resolvedor canônico EM LOTE (uma chamada para todos os nomes; o banco normaliza o cadastro uma vez).
+  // Prévia: nada é gravado. Devolve cada nome num de 3 grupos: encontrado · duplicado (principal + candidatos) · não existe.
   async function ligarClientes() {
     if (!empresa || !clientesDistintos.length) return;
-    setLigando(true); setErro(null); setLigacoes(null);
-    const nomes = clientesDistintos;
-    const out: Ligacao[] = new Array(nomes.length);
-    let i = 0;
-    const worker = async () => {
-      while (i < nomes.length) {
-        const k = i++; const nome = nomes[k];
-        const { data, error } = await supabase.rpc("fn_pm_importacao_resolver_cliente", { p_company_id: empresa, p_nome: nome, p_cnpj: null });
-        const r = data as { ok?: boolean; via?: ViaLigacao; match?: MatchCliente | null; sugestoes?: SugestaoCliente[] } | null;
-        out[k] = (error || !r?.ok)
-          ? { nome, via: "erro", match: null, sugestoes: [] }
-          : { nome, via: (r.via ?? "sem_match"), match: r.match ?? null, sugestoes: Array.isArray(r.sugestoes) ? r.sugestoes : [] };
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(6, nomes.length) }, worker));
-    setLigacoes(out);
+    setLigando(true); setErro(null);
+    const { data, error } = await supabase.rpc("fn_pm_importacao_resolver_clientes_lote", { p_company_id: empresa, p_nomes: clientesDistintos });
+    const r = data as { ok?: boolean; erro?: string; mensagem?: string; itens?: Ligacao[] } | null;
+    if (error || !r?.ok) {
+      setErro(r?.mensagem || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível ligar os clientes.") : erroAmigavel(error, "Não foi possível ligar os clientes.")));
+      setLigando(false); return;
+    }
+    setLigacoes((r.itens ?? []).map((l) => ({ ...l, candidatos: Array.isArray(l.candidatos) ? l.candidatos : [], sugestoes: Array.isArray(l.sugestoes) ? l.sugestoes : [] })));
     setLigando(false);
+  }
+
+  // Trocar o cadastro de um cliente duplicado (seletor, RD-98). Só muda a escolha desta prévia; o banco confere que o
+  // cadastro é desta empresa. Se a conferência já foi feita, confere de novo para a prévia refletir a troca.
+  function trocarDuplicado(nome: string, valor: string, candidatos: CandidatoCliente[]) {
+    const c = candidatos.find((x) => chaveCandidato(x) === valor);
+    if (!c) return;
+    const k = normNome(nome);
+    setEscolhas((e) => {
+      const n = { ...e };
+      if (c.principal) delete n[k]; else n[k] = { erp_cliente_id: c.erp_cliente_id, agency_cliente_id: c.agency_cliente_id };
+      return n;
+    });
+    setVersaoEscolhas((v) => v + 1);
+  }
+
+  // "Criar clientes" em lote: só os que REALMENTE não existem no cadastro. Ação explícita da pessoa (fora da prévia).
+  // O banco re-confere cada nome e não cria de novo quem já existe.
+  async function criarClientes(nomes: string[]) {
+    if (!empresa || !nomes.length || criando) return;
+    setCriando(true); setErro(null); setCriadosMsg(null);
+    const { data, error } = await supabase.rpc("fn_pm_importacao_criar_clientes", { p_company_id: empresa, p_nomes: nomes });
+    const r = data as { ok?: boolean; erro?: string; mensagem?: string; n_criados?: number; n_ja_existiam?: number } | null;
+    setCriando(false);
+    if (error || !r?.ok) { setErro(r?.mensagem || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível criar os clientes.") : erroAmigavel(error, "Não foi possível criar os clientes."))); return; }
+    setCriadosMsg(`${r.n_criados ?? 0} cliente(s) criado(s) no cadastro${r.n_ja_existiam ? ` · ${r.n_ja_existiam} já existia(m) e não foi(ram) criado(s) de novo` : ""}. Complete CNPJ e contato depois, no cadastro de clientes.`);
+    await ligarClientes();
+    if (conf) await chamar(false);
   }
 
   // Igual ao de clientes, mas para a equipe: pergunta ao resolvedor de responsável, nome por nome (prévia, nada é gravado).
@@ -218,6 +264,7 @@ export default function ImportarSigaPage() {
     try {
       let agencyId = s.agency_cliente_id;
       if (!agencyId) {
+        if (!s.erp_cliente_id) { setErro("Não consegui preparar este cliente na agência. Tente de novo."); return; }
         const { data, error } = await supabase.rpc("fn_pm_cliente_garantir", { p_company_id: empresa, p_erp_cliente_id: s.erp_cliente_id });
         if (error || !data) { setErro(erroAmigavel(error, "Não consegui preparar este cliente na agência. Tente de novo.")); return; }
         agencyId = data as string;
@@ -225,15 +272,19 @@ export default function ImportarSigaPage() {
       const { data, error } = await supabase.rpc("fn_pm_importacao_vinculo_salvar", { p_company_id: empresa, p_tipo: "cliente", p_texto_origem: nome, p_destino_id: agencyId });
       const r = data as { ok?: boolean; erro?: string; detalhe?: string } | null;
       if (error || !r?.ok) { setErro(r?.detalhe || (r?.erro ? codigoAmigavel(r.erro, "Não foi possível ligar o cliente.") : erroAmigavel(error, "Não foi possível ligar o cliente."))); return; }
-      setLigacoes((ls) => ls ? ls.map((l) => l.nome === nome ? { ...l, via: "aprendido", match: { nome: s.nome, ambiguo: false }, sugestoes: [] } : l) : ls);
+      setLigacoes((ls) => ls ? ls.map((l) => l.nome === nome ? { ...l, via: "aprendido", grupo: "encontrado", match: { nome: s.nome, ambiguo: false }, candidatos: [], sugestoes: [] } : l) : ls);
     } finally { setSalvandoLigacao(null); }
   }
 
   async function chamar(gravar: boolean) {
     if (!empresa || !sel) return;
     setOcupado(true); setErro(null);
-    const payload = sel.entra.map((l) => ({ numero: l.numero, rodada: l.rodada, titulo: l.titulo, cliente: l.cliente, responsavel: l.responsavel,
-      situacao: l.situacao, prazo: l.prazo, criacao: l.criacao, peca: l.peca, briefing: l.briefing }));
+    const payload = sel.entra.map((l) => {
+      const esc = l.cliente ? escolhas[normNome(l.cliente)] : undefined; // troca feita no seletor de duplicados
+      return { numero: l.numero, rodada: l.rodada, titulo: l.titulo, cliente: l.cliente, responsavel: l.responsavel,
+        situacao: l.situacao, prazo: l.prazo, criacao: l.criacao, peca: l.peca, briefing: l.briefing, fornecedor: l.fornecedor, terceiros: l.terceiros,
+        ...(esc ? { cliente_erp_id: esc.erp_cliente_id, cliente_agency_id: esc.agency_cliente_id } : {}) };
+    });
     const { data, error } = await supabase.rpc("fn_pm_importar_jobs_siga", { p_company_id: empresa, p_linhas: payload, p_gravar: gravar });
     setOcupado(false);
     const r = data as Conferencia | null;
@@ -265,6 +316,32 @@ export default function ImportarSigaPage() {
       return <span style={{ color: TX_AMBAR }}>{partes.length ? partes.join(" · ") : "—"}</span>;
     } },
   ];
+
+  // Seletor do cadastro de um cliente duplicado (RD-98): mostra o principal escolhido e deixa trocar.
+  const seletorDuplicado = (nome: string, candidatos: CandidatoCliente[]) => {
+    const esc = escolhas[normNome(nome)];
+    const principal = candidatos.find((c) => c.principal) ?? candidatos[0];
+    const valor = esc ? chaveCandidato(esc) : (principal ? chaveCandidato(principal) : "");
+    return (
+      <span className="inline-flex max-w-full items-center">
+        <select className="max-w-full rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1 text-[length:var(--ps-fs-xs)]"
+          value={valor} aria-label={`Cadastro usado para ${nome}`} data-testid="siga-cliente-duplicado-trocar"
+          onChange={(e) => trocarDuplicado(nome, e.target.value, candidatos)}>
+          {candidatos.map((c) => <option key={chaveCandidato(c)} value={chaveCandidato(c)}>{rotuloCandidato(c)}</option>)}
+        </select>
+        <AjudaCampo chave="pm.importacao.clientes_duplicados" />
+      </span>
+    );
+  };
+  const botaoCriarClientes = (nomes: string[]) => (
+    <span className="inline-flex items-center">
+      <button type="button" disabled={criando || !nomes.length} onClick={() => void criarClientes(nomes)} data-testid="siga-clientes-criar"
+        className="inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-3 py-1.5 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)] disabled:opacity-40">
+        <UserPlus size={14} className="shrink-0" /> {criando ? "Criando…" : `Criar ${nomes.length} cliente(s)`}
+      </button>
+      <AjudaCampo chave="pm.importacao.clientes_criar" />
+    </span>
+  );
 
   // Prévia em faixa de indicadores (RD-106): entram/fora sempre; já existem/novos aparecem depois de conferir no sistema.
   const kpisPrevia = sel && !faltaObrigatorio.length ? [
@@ -340,51 +417,77 @@ export default function ImportarSigaPage() {
               </p>
             )}
             {ligacoes && (() => {
-              const ligados = ligacoes.filter((l) => l.match != null).length;
-              const pendentes = ligacoes.length - ligados;
+              const encontrados = ligacoes.filter((l) => l.grupo === "encontrado");
+              const duplicados = ligacoes.filter((l) => l.grupo === "duplicado");
+              const naoExistem = ligacoes.filter((l) => l.grupo === "nao_existe");
+              const linhaTabela = (l: Ligacao, conteudo: ReactNode) => (
+                <tr key={l.nome} className="border-t border-[color:var(--ps-borda)] align-top">
+                  <td className="px-2 py-1.5">{l.nome}</td>
+                  <td className="px-2 py-1.5">{conteudo}</td>
+                </tr>
+              );
+              const cabecalho = <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">No sistema anterior</th><th className="px-2">No seu cadastro</th></tr></thead>;
               return (
                 <>
                   <FaixaKpi itens={[
-                    { rotulo: "Casam sozinhos", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-ligados" style={{ color: VERDE }}>{ligados}</span> },
+                    { rotulo: "Encontrados", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-ligados" style={{ color: VERDE }}>{encontrados.length + duplicados.length}</span> },
+                    { rotulo: "Duplicados (usamos o principal)", ajudaChave: "pm.importacao.clientes_duplicados", valor: <span data-testid="siga-clientes-duplicados-n" style={{ color: duplicados.length ? AMBAR : "var(--ps-texto-suave)" }}>{duplicados.length}</span> },
+                    { rotulo: "Não existem no cadastro", ajudaChave: "pm.importacao.clientes_criar", valor: <span data-testid="siga-clientes-pendentes" style={{ color: naoExistem.length ? AMBAR : "var(--ps-texto-suave)" }}>{naoExistem.length}</span> },
                     { rotulo: "De", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-total">{ligacoes.length}</span> },
-                    { rotulo: "Precisam de você", ajudaChave: "pm.importacao.clientes", valor: <span data-testid="siga-clientes-pendentes" style={{ color: pendentes ? AMBAR : "var(--ps-texto-suave)" }}>{pendentes}</span> },
                   ]} />
-                  <div className="mt-3 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
-                    <table className="w-full text-[length:var(--ps-fs-xs)]">
-                      <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">No sistema anterior</th><th className="px-2">No seu cadastro</th></tr></thead>
-                      <tbody>
-                        {ligacoes.map((l) => (
-                          <tr key={l.nome} className="border-t border-[color:var(--ps-borda)] align-top">
-                            <td className="px-2 py-1.5">{l.nome}</td>
-                            <td className="px-2 py-1.5">
-                              {l.match ? (
-                                <span className="flex items-center gap-1.5" style={{ color: l.match.ambiguo ? TX_AMBAR : TX_VERDE }}>
-                                  <CheckCircle2 size={13} className="shrink-0" /> {l.match.nome ?? "—"}{l.match.ambiguo ? " · há cadastros duplicados, confira" : ""}
-                                </span>
-                              ) : l.sugestoes.length ? (
-                                <div className="flex flex-col gap-1">
-                                  <span style={{ color: TX_AMBAR }}>Parecidos — escolha para ligar:</span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {l.sugestoes.map((s) => (
-                                      <button key={s.erp_cliente_id} type="button" disabled={salvandoLigacao != null}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)] disabled:opacity-40"
-                                        onClick={() => void escolherCliente(l.nome, s)} data-testid="siga-cliente-escolher">
-                                        <Link2 size={12} className="shrink-0" /> {s.nome} ({Math.round(s.score * 100)}%)
-                                      </button>
-                                    ))}
-                                  </div>
-                                  {salvandoLigacao === l.nome && <span className="text-[color:var(--ps-texto-suave)]">Ligando…</span>}
-                                </div>
-                              ) : (
-                                <span className="text-[color:var(--ps-texto-suave)]">Não achei no cadastro — criar o cliente ou procurar outro chega em seguida</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {pendentes > 0 && <p className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-texto-suave)]">Escolha um dos parecidos para ligar o cliente — a escolha fica guardada e a próxima importação liga sozinha. Criar um cliente novo ou procurar outro chega em seguida.</p>}
+
+                  {!!duplicados.length && (
+                    <div className="mt-3" data-testid="siga-clientes-duplicados">
+                      <div className="mb-1 flex items-center gap-1.5 font-semibold" style={{ color: TX_AMBAR }}>
+                        <Copy size={13} className="shrink-0" /> {duplicados.length} cliente(s) com cadastro duplicado — usamos o principal<AjudaCampo chave="pm.importacao.clientes_duplicados" />
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+                        <table className="w-full text-[length:var(--ps-fs-xs)]">{cabecalho}<tbody>
+                          {duplicados.map((l) => linhaTabela(l, seletorDuplicado(l.nome, l.candidatos)))}
+                        </tbody></table>
+                      </div>
+                    </div>
+                  )}
+
+                  {!!naoExistem.length && (
+                    <div className="mt-3" data-testid="siga-clientes-nao-existem">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-semibold" style={{ color: TX_AMBAR }}><AlertTriangle size={13} className="shrink-0" /> {naoExistem.length} cliente(s) não existem no seu cadastro</span>
+                        {botaoCriarClientes(naoExistem.map((l) => l.nome))}
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+                        <table className="w-full text-[length:var(--ps-fs-xs)]">{cabecalho}<tbody>
+                          {naoExistem.map((l) => linhaTabela(l, l.sugestoes.length ? (
+                            <div className="flex flex-col gap-1">
+                              <span style={{ color: TX_AMBAR }}>Parecidos — se for o mesmo cliente, escolha para ligar:</span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {l.sugestoes.map((s) => (
+                                  <button key={chaveCandidato(s)} type="button" disabled={salvandoLigacao != null}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1 text-[length:var(--ps-fs-xs)] hover:border-[color:var(--ps-destaque)] disabled:opacity-40"
+                                    onClick={() => void escolherCliente(l.nome, s)} data-testid="siga-cliente-escolher">
+                                    <Link2 size={12} className="shrink-0" /> {s.nome} ({Math.round(s.score * 100)}%)
+                                  </button>
+                                ))}
+                              </div>
+                              {salvandoLigacao === l.nome && <span className="text-[color:var(--ps-texto-suave)]">Ligando…</span>}
+                            </div>
+                          ) : <span className="text-[color:var(--ps-texto-suave)]">Nenhum parecido no cadastro — crie o cliente</span>))}
+                        </tbody></table>
+                      </div>
+                    </div>
+                  )}
+
+                  {!!encontrados.length && (
+                    <details className="mt-3" data-testid="siga-clientes-encontrados">
+                      <summary className="cursor-pointer font-semibold" style={{ color: TX_VERDE }}>{encontrados.length} cliente(s) encontrados no cadastro</summary>
+                      <div className="mt-1 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
+                        <table className="w-full text-[length:var(--ps-fs-xs)]">{cabecalho}<tbody>
+                          {encontrados.map((l) => linhaTabela(l, <span className="flex items-center gap-1.5" style={{ color: TX_VERDE }}><CheckCircle2 size={13} className="shrink-0" /> {l.match?.nome ?? "—"}</span>))}
+                        </tbody></table>
+                      </div>
+                    </details>
+                  )}
+                  {criadosMsg && <p className="mt-2 text-[length:var(--ps-fs-xs)]" style={{ color: TX_VERDE }} data-testid="siga-clientes-criados">{criadosMsg}</p>}
                 </>
               );
             })()}
@@ -468,10 +571,10 @@ export default function ImportarSigaPage() {
             )}
             <div className="mt-3 overflow-x-auto rounded-xl border border-[color:var(--ps-borda)]">
               <table className="w-full text-[length:var(--ps-fs-xs)]">
-                <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th></tr></thead>
+                <thead className="bg-[var(--ps-borda)] text-left text-[length:var(--ps-fs-xs)] uppercase tracking-wider text-[color:var(--ps-texto-suave)]"><tr><th className="px-2 py-1.5">Nº</th><th className="px-2">Título</th><th className="px-2">Cliente</th><th className="px-2">Responsável</th><th className="px-2">Situação</th><th className="px-2">Prazo</th><th className="px-2">Fornecedor</th><th className="px-2">Terceiros</th></tr></thead>
                 <tbody>
                   {sel.entra.slice(0, 12).map((l) => (
-                    <tr key={l.numero} className="border-t border-[color:var(--ps-borda)]"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td></tr>
+                    <tr key={l.numero} className="border-t border-[color:var(--ps-borda)]"><td className="px-2 py-1">{l.numero}{l.rodada ? String.fromCharCode(64 + Math.min(l.rodada, 26)) : ""}</td><td className="px-2">{l.titulo}</td><td className="px-2">{l.cliente ?? "—"}</td><td className="px-2">{l.responsavel ?? "—"}</td><td className="px-2">{l.situacao_original ?? "—"}</td><td className="px-2">{l.prazo?.split("-").reverse().join("/") ?? "—"}</td><td className="px-2 text-[color:var(--ps-texto-suave)]">{l.fornecedor ?? "—"}</td><td className="px-2 text-[color:var(--ps-texto-suave)]">{l.terceiros ?? "—"}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -479,7 +582,23 @@ export default function ImportarSigaPage() {
             </div>
             {conf && (
               <div className="mt-3 space-y-1 text-[length:var(--ps-fs-xs)]" data-testid="siga-conferencia">
-                {!!conf.clientes_nao_encontrados?.length && <div className="flex gap-1.5" style={{ color: TX_AMBAR }}><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Clientes não encontrados no cadastro (o job entra sem cliente): {conf.clientes_nao_encontrados.join(", ")}</div>}
+                {(conf.n_clientes_encontrados ?? 0) > 0 && <div className="flex gap-1.5" style={{ color: TX_VERDE }} data-testid="siga-conf-clientes-encontrados"><CheckCircle2 size={14} className="mt-0.5 shrink-0" /> {conf.n_clientes_encontrados} cliente(s) encontrados no cadastro</div>}
+                {!!conf.clientes_duplicados?.length && (
+                  <div style={{ color: TX_AMBAR }} data-testid="siga-conf-clientes-duplicados">
+                    <div className="flex items-center gap-1.5"><Copy size={14} className="shrink-0" /> {conf.clientes_duplicados.length} cliente(s) com cadastro duplicado — usamos o principal<AjudaCampo chave="pm.importacao.clientes_duplicados" /></div>
+                    <ul className="ml-5 mt-1 space-y-1">
+                      {conf.clientes_duplicados.map((d) => (
+                        <li key={d.nome} className="flex flex-wrap items-center gap-1.5"><span className="font-medium">{d.nome}</span> → {seletorDuplicado(d.nome, d.candidatos)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {!!conf.clientes_nao_encontrados?.length && (
+                  <div className="flex flex-wrap items-center gap-1.5" style={{ color: TX_AMBAR }} data-testid="siga-conf-clientes-nao-existem">
+                    <AlertTriangle size={14} className="shrink-0" /> {conf.clientes_nao_encontrados.length} cliente(s) não existem no cadastro (o job entra sem cliente até você criar ou ligar): {conf.clientes_nao_encontrados.join(", ")}
+                    {botaoCriarClientes(conf.clientes_nao_encontrados)}
+                  </div>
+                )}
                 {!!conf.responsaveis_nao_encontrados?.length && <div className="flex gap-1.5" style={{ color: TX_AMBAR }}><AlertTriangle size={14} className="mt-0.5 shrink-0" /> Responsáveis sem usuário (fica o nome escrito): {conf.responsaveis_nao_encontrados.join(", ")}</div>}
                 {!!conf.pecas_nao_encontradas?.length && <div className="flex gap-1.5 text-[color:var(--ps-texto-suave)]">Peças fora do catálogo (fica o texto): {conf.pecas_nao_encontradas.join(", ")}</div>}
               </div>
