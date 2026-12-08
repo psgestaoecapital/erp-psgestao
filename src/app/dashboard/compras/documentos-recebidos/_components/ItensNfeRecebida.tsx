@@ -4,6 +4,7 @@
 // Le fn_nfe_item_depara_sugerir e grava via fn_nfe_item_vincular.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Receipt, RotateCcw, Plus, Trash2, Check, AlertTriangle, Wallet } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { parseNumBR } from '@/lib/num'
 import AnexosCard from '@/components/crm/AnexosCard'
@@ -134,7 +135,7 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
   const [idxAtual, setIdxAtual] = useState(0)
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({})
   // NFE-F2 · dados da nota p/ conferência (fornecedor p/ o fator, transp) + parcelas
-  const [notaInfo, setNotaInfo] = useState<{ emitente_cnpj: string | null; valor_total: number | null; lancado_pagar: boolean | null; estoque_status: string | null } | null>(null)
+  const [notaInfo, setNotaInfo] = useState<{ emitente_cnpj: string | null; valor_total: number | null; lancado_pagar: boolean | null; estoque_status: string | null; data_emissao: string | null } | null>(null)
   const [parcelas, setParcelas] = useState<{ id: string; numero_dup: string | null; data_vencimento: string | null; valor: number | null; pagar_id: string | null; forma_pagamento: string | null; conta_bancaria_id: string | null; codigo_barras: string | null }[]>([])
   // #573 · unidade de estoque de cada produto vinculado + fator já aprendido deste fornecedor
   const [unidadeProd, setUnidadeProd] = useState<Record<string, string | null>>({})
@@ -171,10 +172,22 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     }
     setExtras(m)
     // NFE-F2 · nota (fornecedor p/ fator, valor p/ parcelas) + parcelas do XML
-    const { data: n } = await supabase.from('erp_nfe_recebidas').select('emitente_cnpj, valor_total, lancado_pagar, estoque_status, transportadora, frete_modalidade, peso_bruto').eq('id', nfeId).maybeSingle()
-    setNotaInfo(n ? { emitente_cnpj: (n as { emitente_cnpj: string | null }).emitente_cnpj, valor_total: (n as { valor_total: number | null }).valor_total, lancado_pagar: (n as { lancado_pagar: boolean | null }).lancado_pagar, estoque_status: (n as { estoque_status: string | null }).estoque_status } : null)
+    const { data: n } = await supabase.from('erp_nfe_recebidas').select('emitente_cnpj, valor_total, lancado_pagar, estoque_status, transportadora, frete_modalidade, peso_bruto, data_emissao').eq('id', nfeId).maybeSingle()
+    const nota = n as { emitente_cnpj: string | null; valor_total: number | null; lancado_pagar: boolean | null; estoque_status: string | null; data_emissao: string | null } | null
+    setNotaInfo(nota ? { emitente_cnpj: nota.emitente_cnpj, valor_total: nota.valor_total, lancado_pagar: nota.lancado_pagar, estoque_status: nota.estoque_status, data_emissao: nota.data_emissao } : null)
     const { data: dups } = await supabase.from('erp_nfe_recebidas_duplicatas').select('id, numero_dup, data_vencimento, valor, pagar_id, forma_pagamento, conta_bancaria_id, codigo_barras').eq('nfe_recebida_id', nfeId).order('numero_dup')
-    setParcelas((dups ?? []) as typeof parcelas)
+    const listaDup = (dups ?? []) as typeof parcelas
+    // À VISTA AUTOMÁTICA (tela 437 · parcelas premium): nota SEM duplicatas (o XML não trouxe cobrança) e ainda
+    // não lançada → o front sugere 1 parcela à vista (venc = emissão, ou hoje) com o valor total da nota, para a
+    // soma já bater. NÃO persiste nada: é um rascunho na tela; o operador confere conta/forma e clica "Salvar".
+    // Quando o XML já trouxe parcelas, mantém exatamente o que veio.
+    if (listaDup.length === 0 && !nota?.lancado_pagar && Number(nota?.valor_total ?? 0) > 0) {
+      const hoje = new Date().toISOString().slice(0, 10)
+      const venc = nota?.data_emissao ? String(nota.data_emissao).slice(0, 10) : hoje
+      setParcelas([{ id: 'avista', numero_dup: '1', data_vencimento: venc, valor: Number(nota?.valor_total), pagar_id: null, forma_pagamento: null, conta_bancaria_id: null, codigo_barras: null }])
+    } else {
+      setParcelas(listaDup)
+    }
     // #573 · unidade de estoque dos produtos vinculados + fator já salvo para este fornecedor (antes o campo
     // sempre mostrava 1, mesmo com o fator aprendido)
     const prodIds = Array.from(new Set((r.itens ?? []).map((i) => i.produto_id).filter((x): x is string => !!x)))
@@ -1101,52 +1114,108 @@ function ParcelasBlock({ parcelas, valorNota, contas, onRefazer, onSalvar }: {
   const [lista, setLista] = useState<Parcela[]>(parcelas)
   const [num, setNum] = useState('1')
   const [primeiro, setPrimeiro] = useState('')
+  const [salvando, setSalvando] = useState(false)
   useEffect(() => { setLista(parcelas) }, [parcelas]) // eslint-disable-line react-hooks/set-state-in-effect
   const soma = lista.reduce((s, p) => s + (Number(p.valor) || 0), 0)
-  const bate = Math.abs(soma - (valorNota ?? 0)) <= 0.02
+  const nota = valorNota ?? 0
+  const diff = Math.round((nota - soma) * 100) / 100
+  const bate = Math.abs(diff) <= 0.02
   const brl = (n: number) => 'R$ ' + Number(n ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })
   function patch(i: number, p: Partial<Parcela>) { setLista((a) => a.map((x, idx) => (idx === i ? { ...x, ...p } : x))) }
+  async function salvar() {
+    setSalvando(true)
+    try { await onSalvar(lista.map((p) => { const { valorTexto: _vt, ...rest } = p; return rest })) }
+    finally { setSalvando(false) }
+  }
+  const inputBase = 'rounded-lg border border-[#3D2314]/15 bg-white px-2.5 py-1.5 text-[12px] text-[#3D2314] transition-colors focus:border-[#C8941A] focus:ring-2 focus:ring-[#C8941A]/15 outline-none'
   return (
-    <div className="mt-3 rounded-lg border border-[#3D2314]/12 p-3 bg-white">
-      <div className="text-[12px] font-medium text-[#3D2314] mb-2">🧾 Parcelas do financeiro <span className="text-[10.5px] text-[#3D2314]/55 font-normal">(edite antes de gerar; a soma tem que bater com a nota)</span></div>
-      <div className="flex flex-wrap items-end gap-2 mb-2 text-[11px] text-[#3D2314]/70">
-        <span className="flex items-center gap-1">refazer<AjudaCampo chave="compras.docs_recebidos.parcela_refazer_qtd" /> <input type="number" min="1" value={num} onChange={(e) => setNum(e.target.value)} className="w-14 border border-[#3D2314]/15 rounded px-1 py-0.5" />×</span>
-        <span className="flex items-center gap-1">1º venc<AjudaCampo chave="compras.docs_recebidos.parcela_primeiro_venc" /> <input type="date" value={primeiro} onChange={(e) => setPrimeiro(e.target.value)} className="border border-[#3D2314]/15 rounded px-1 py-0.5" /></span>
-        <button type="button" onClick={() => onRefazer(Math.max(1, Number(num) || 1), primeiro)} className="px-2.5 py-1 rounded-md bg-[#C8941A] text-white font-medium text-[11px]">Refazer</button>
+    <div className="mt-3 rounded-xl border border-[#3D2314]/12 bg-[#FCFBF8] p-4 shadow-[0_1px_2px_rgba(61,35,20,0.04)]">
+      {/* Cabeçalho da seção */}
+      <div className="flex items-start gap-2.5 mb-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#C8941A]/12 text-[#C8941A]"><Receipt size={17} strokeWidth={1.5} /></span>
+        <div className="min-w-0">
+          <div className="text-[13.5px] font-semibold text-[#3D2314] leading-tight">Parcelas do financeiro</div>
+          <div className="text-[11px] text-[#3D2314]/55 leading-snug mt-0.5">Confira vencimento, conta e forma de pagamento. A soma precisa bater com o valor da nota antes de gerar o contas a pagar.</div>
+        </div>
       </div>
-      {/* RD-95 · legenda das colunas editáveis da parcela com "?" (ação principal em até 3 toques) */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#3D2314]/55 mb-1 pl-5">
-        <span className="flex items-center gap-0.5">Vencimento<AjudaCampo chave="compras.docs_recebidos.parcela_vencimento" /></span>
-        <span className="flex items-center gap-0.5">Valor<AjudaCampo chave="compras.docs_recebidos.parcela_valor" /></span>
-        <span className="flex items-center gap-0.5">Forma<AjudaCampo chave="compras.docs_recebidos.parcela_forma" /></span>
-        <span className="flex items-center gap-0.5">Conta<AjudaCampo chave="compras.docs_recebidos.parcela_conta" /></span>
-        <span className="flex items-center gap-0.5">Código de barras<AjudaCampo chave="compras.docs_recebidos.parcela_codigo_barras" /></span>
+
+      {/* Dividir em Nx — ferramenta compacta */}
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2 rounded-lg bg-[#C8941A]/[0.06] border border-[#C8941A]/15 px-3 py-2.5 mb-3">
+        <label className="flex flex-col gap-1 text-[10.5px] font-medium text-[#3D2314]/65">
+          <span className="flex items-center gap-0.5">Dividir em<AjudaCampo chave="compras.docs_recebidos.parcela_refazer_qtd" /></span>
+          <span className="flex items-center gap-1">
+            <input type="number" min="1" value={num} onChange={(e) => setNum(e.target.value)} className={inputBase + ' w-16 text-center'} />
+            <span className="text-[12px] text-[#3D2314]/60">parcela(s)</span>
+          </span>
+        </label>
+        <label className="flex flex-col gap-1 text-[10.5px] font-medium text-[#3D2314]/65">
+          <span className="flex items-center gap-0.5">1º vencimento<AjudaCampo chave="compras.docs_recebidos.parcela_primeiro_venc" /></span>
+          <input type="date" value={primeiro} onChange={(e) => setPrimeiro(e.target.value)} className={inputBase} />
+        </label>
+        <button type="button" onClick={() => onRefazer(Math.max(1, Number(num) || 1), primeiro)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#C8941A] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#B07F14] min-h-[36px]">
+          <RotateCcw size={14} strokeWidth={2} /> Refazer
+        </button>
       </div>
-      <div className="space-y-1">
-        {lista.map((p, i) => (
-          <div key={p.id ?? i} data-ajuda="compras.docs_recebidos.parcela_vencimento" className="flex flex-wrap items-center gap-2 text-[11px] border-b border-[#3D2314]/6 pb-1.5">
-            <span className="text-[#3D2314]/45 w-5">{i + 1}</span>
-            <input type="date" value={p.data_vencimento ?? ''} onChange={(e) => patch(i, { data_vencimento: e.target.value })} className="border border-[#3D2314]/15 rounded px-1 py-0.5 text-[#3D2314]" />
-            <input type="text" inputMode="decimal" value={p.valorTexto ?? (p.valor != null ? String(p.valor).replace('.', ',') : '')} onChange={(e) => patch(i, { valorTexto: e.target.value, valor: numOrNull(e.target.value) })} onBlur={() => patch(i, { valorTexto: undefined })} placeholder="valor" className="w-24 border border-[#3D2314]/15 rounded px-1 py-0.5 text-right text-[#3D2314]" />
-            {/* §5 · forma, conta e código de barras — opcionais; chegam completos no contas a pagar */}
-            <select value={p.forma_pagamento ?? ''} onChange={(e) => patch(i, { forma_pagamento: e.target.value || null })} title="Forma de pagamento" className="border border-[#3D2314]/15 rounded px-1 py-0.5 text-[#3D2314] min-h-[30px]">
-              <option value="">forma…</option>
-              {FORMAS_PAGTO.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
-            <select value={p.conta_bancaria_id ?? ''} onChange={(e) => patch(i, { conta_bancaria_id: e.target.value || null })} title="Conta que paga esta parcela" className="border border-[#3D2314]/15 rounded px-1 py-0.5 text-[#3D2314] min-h-[30px]">
-              <option value="">conta…</option>
-              {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-            </select>
-            <input type="text" inputMode="numeric" value={p.codigo_barras ?? ''} onChange={(e) => patch(i, { codigo_barras: e.target.value })} placeholder="código de barras" title="Linha digitável (47) ou arrecadação (44) — avisa se não bater, não bloqueia" className="w-40 border border-[#3D2314]/15 rounded px-1 py-0.5 text-[#3D2314]" />
-            <button type="button" onClick={() => setLista((a) => a.filter((_, idx) => idx !== i))} className="text-[#A32D2D] hover:underline">remover</button>
+
+      {lista.length === 0 ? (
+        /* Estado vazio acolhedor — não é erro */
+        <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-[#3D2314]/15 bg-white px-4 py-6 text-center">
+          <Wallet size={22} strokeWidth={1.5} className="text-[#3D2314]/30" />
+          <div className="text-[12px] font-medium text-[#3D2314]/70">Nenhuma parcela ainda</div>
+          <div className="text-[11px] text-[#3D2314]/50 max-w-[22rem]">Use <span className="font-medium text-[#3D2314]/70">Dividir em</span> acima para gerar as parcelas, ou adicione uma manualmente.</div>
+          <button type="button" onClick={() => setLista([{ numero_dup: '1', data_vencimento: null, valor: nota || null }])} className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-[#3F7012]/25 bg-[#3F7012]/[0.06] px-3 py-1.5 text-[11.5px] font-semibold text-[#3F7012] hover:bg-[#3F7012]/10">
+            <Plus size={14} strokeWidth={2} /> Adicionar parcela
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {/* Legenda das colunas (RD-95 · "?" em cada campo editável) — some no celular, vira rótulo por campo */}
+          <div className="hidden sm:grid grid-cols-[1.5rem_8.5rem_7rem_8rem_1fr_9rem_2rem] items-center gap-2 px-1 text-[10px] font-medium uppercase tracking-wide text-[#3D2314]/45">
+            <span>#</span>
+            <span className="flex items-center gap-0.5">Vencimento<AjudaCampo chave="compras.docs_recebidos.parcela_vencimento" /></span>
+            <span className="flex items-center gap-0.5 justify-end">Valor<AjudaCampo chave="compras.docs_recebidos.parcela_valor" /></span>
+            <span className="flex items-center gap-0.5">Forma<AjudaCampo chave="compras.docs_recebidos.parcela_forma" /></span>
+            <span className="flex items-center gap-0.5">Conta<AjudaCampo chave="compras.docs_recebidos.parcela_conta" /></span>
+            <span className="flex items-center gap-0.5">Cód. barras<AjudaCampo chave="compras.docs_recebidos.parcela_codigo_barras" /></span>
+            <span></span>
           </div>
-        ))}
-        {lista.length === 0 && <div className="text-[11px] text-[#3D2314]/50">Sem parcelas — refaça acima ou adicione.</div>}
-      </div>
-      <div className="flex items-center justify-between mt-2 gap-2 flex-wrap">
-        <button type="button" onClick={() => setLista((a) => [...a, { numero_dup: null, data_vencimento: null, valor: null }])} className="text-[11px] text-[#3F7012] font-medium hover:underline">+ adicionar parcela</button>
-        <span className={'text-[11px] font-medium ' + (bate ? 'text-[#3F7012]' : 'text-[#A32D2D]')}>soma {brl(soma)} {bate ? '= nota ✅' : `≠ nota ${brl(valorNota ?? 0)}`}</span>
-        <button type="button" disabled={!bate} onClick={() => void onSalvar(lista.map((p) => { const { valorTexto: _vt, ...rest } = p; return rest }))} className="px-3 py-1.5 rounded-md bg-[#3F7012] text-white font-medium text-[11px] disabled:opacity-40">Salvar parcelas</button>
+          {lista.map((p, i) => (
+            <div key={p.id ?? i} data-ajuda="compras.docs_recebidos.parcela_vencimento" className="grid grid-cols-[1.5rem_1fr_1fr] sm:grid-cols-[1.5rem_8.5rem_7rem_8rem_1fr_9rem_2rem] items-center gap-2 rounded-lg border border-[#3D2314]/8 bg-white px-2 py-2 sm:border-transparent sm:bg-transparent sm:px-1 sm:py-0.5 sm:rounded-none">
+              <span className="row-start-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#3D2314]/[0.06] text-[10px] font-semibold text-[#3D2314]/55">{i + 1}</span>
+              <input type="date" aria-label="Vencimento da parcela" value={p.data_vencimento ?? ''} onChange={(e) => patch(i, { data_vencimento: e.target.value })} className={inputBase + ' w-full'} />
+              <input type="text" inputMode="decimal" aria-label="Valor da parcela" value={p.valorTexto ?? (p.valor != null ? String(p.valor).replace('.', ',') : '')} onChange={(e) => patch(i, { valorTexto: e.target.value, valor: numOrNull(e.target.value) })} onBlur={() => patch(i, { valorTexto: undefined })} placeholder="0,00" className={inputBase + ' w-full text-right font-medium'} />
+              {/* forma, conta e código de barras — opcionais; chegam completos no contas a pagar */}
+              <select aria-label="Forma de pagamento" value={p.forma_pagamento ?? ''} onChange={(e) => patch(i, { forma_pagamento: e.target.value || null })} className={inputBase + ' w-full'}>
+                <option value="">Forma…</option>
+                {FORMAS_PAGTO.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+              <select aria-label="Conta que paga esta parcela" value={p.conta_bancaria_id ?? ''} onChange={(e) => patch(i, { conta_bancaria_id: e.target.value || null })} className={inputBase + ' w-full'}>
+                <option value="">Conta…</option>
+                {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+              <input type="text" inputMode="numeric" aria-label="Código de barras" value={p.codigo_barras ?? ''} onChange={(e) => patch(i, { codigo_barras: e.target.value })} placeholder="código de barras" title="Linha digitável (47) ou arrecadação (44) — avisa se não bater, não bloqueia" className={inputBase + ' w-full'} />
+              <button type="button" aria-label={`Remover parcela ${i + 1}`} onClick={() => setLista((a) => a.filter((_, idx) => idx !== i))} className="justify-self-end flex h-8 w-8 items-center justify-center rounded-lg text-[#A32D2D]/70 hover:bg-[#A32D2D]/10 hover:text-[#A32D2D]">
+                <Trash2 size={15} strokeWidth={1.75} />
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setLista((a) => [...a, { numero_dup: null, data_vencimento: null, valor: null }])} className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#3F7012] hover:underline">
+            <Plus size={14} strokeWidth={2} /> Adicionar parcela
+          </button>
+        </div>
+      )}
+
+      {/* Rodapé: soma destacada + salvar */}
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#3D2314]/8 pt-3">
+        <span className={'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-semibold ' + (bate ? 'bg-[#E8F4DC] text-[#2F5510]' : 'bg-[#FBEBD4] text-[#8A5A0E]')}>
+          {bate ? <Check size={14} strokeWidth={2.5} /> : <AlertTriangle size={14} strokeWidth={2} />}
+          {bate
+            ? <>Soma {brl(soma)} · confere com a nota</>
+            : <>Soma {brl(soma)} · {diff > 0 ? `faltam ${brl(diff)}` : `passou ${brl(-diff)}`} (nota {brl(nota)})</>}
+        </span>
+        <button type="button" disabled={!bate || salvando} onClick={() => void salvar()} className="inline-flex items-center gap-1.5 rounded-lg bg-[#3F7012] px-4 py-2 text-[12px] font-semibold text-white hover:bg-[#2F5510] disabled:opacity-40 min-h-[38px]">
+          <Check size={15} strokeWidth={2} /> {salvando ? 'Salvando…' : 'Salvar parcelas'}
+        </button>
       </div>
     </div>
   )
