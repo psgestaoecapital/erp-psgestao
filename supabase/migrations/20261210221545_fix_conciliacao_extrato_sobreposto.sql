@@ -9,11 +9,50 @@
 --   (c) lancamento agendado (futuro): nao vira movimento conciliavel; entra como 'agendado', contado a parte.
 --   (d) nada impedia conciliar dois iguais: trava ao conciliar (aviso + motivo no historico).
 -- + relatorio "Conciliacoes em dobro" (leitura) e acao de resolver o possivel duplicado.
+--
+-- AJUSTES do revisor (Eng. Chefe 08/12, AJUSTES ANTES DO MERGE):
+--   1. versao unica da migration (renomeada: 20261210221545, acima da main e dentro de now+2d);
+--   2. os 'ignorado'/'lancamento_futuro' antigos (gatilho velho) saem da contagem da dedup (0) e
+--      sao migrados para 'agendado' com backup e contagem antes/depois (esta migration e SOLO: toca
+--      dado de cliente no nivel superior);
+--   3. 'agendado' que liquidou e fechado quando o movimento real entra (status 'ignorado',
+--      motivo 'liquidou_no_extrato'), para nao ficar pendurado na contagem de agendados.
 
--- 1) STATUS novos: possivel_duplicado e agendado -------------------------------------------------
+-- 1) STATUS novos: possivel_duplicado e agendado (ANTES da migracao de dado, senao o UPDATE para
+--    'agendado' viola o CHECK antigo) ------------------------------------------------------------
 ALTER TABLE public.conciliacao_movimento DROP CONSTRAINT IF EXISTS cm_status_check;
 ALTER TABLE public.conciliacao_movimento ADD CONSTRAINT cm_status_check
   CHECK (status = ANY (ARRAY['pendente','conciliado','ignorado','divergente','possivel_duplicado','agendado']));
+
+-- 0) MIGRACAO DE DADO (fix 2b) — os futuros ja marcados 'ignorado'/'lancamento_futuro' pelo gatilho
+--    antigo viram 'agendado'. Antes a dedup NAO contava ignorado, entao o gatilho velho marcava o
+--    futuro como 'ignorado'. Agora a dedup conta o ignorado (mas NAO o de lancamento_futuro — ver
+--    fix 2a), e esses precisam estar como 'agendado' para o lancamento real liquidar e entrar.
+--    Backup antes + contagem antes/depois (prova RD-38). Idempotente: so toca os que ainda casam.
+DO $mig$
+DECLARE v_antes int; v_depois int; v_bkp int;
+BEGIN
+  SELECT count(*) INTO v_antes FROM public.conciliacao_movimento
+   WHERE status='ignorado' AND motivo_status='lancamento_futuro';
+
+  -- backup append-only (recriavel; idempotente por id)
+  CREATE TABLE IF NOT EXISTS public.conciliacao_movimento_bkp_rd_futuro_agendado (
+    id uuid PRIMARY KEY, company_id uuid, status_antes text, motivo_antes text, migrado_em timestamptz DEFAULT now());
+  INSERT INTO public.conciliacao_movimento_bkp_rd_futuro_agendado (id, company_id, status_antes, motivo_antes)
+  SELECT id, company_id, status, motivo_status FROM public.conciliacao_movimento
+   WHERE status='ignorado' AND motivo_status='lancamento_futuro'
+  ON CONFLICT (id) DO NOTHING;
+  GET DIAGNOSTICS v_bkp = ROW_COUNT;
+
+  UPDATE public.conciliacao_movimento
+     SET status='agendado', updated_at=now()
+   WHERE status='ignorado' AND motivo_status='lancamento_futuro';
+
+  SELECT count(*) INTO v_depois FROM public.conciliacao_movimento
+   WHERE status='ignorado' AND motivo_status='lancamento_futuro';
+
+  RAISE NOTICE 'fix 2b: antes(ignorado/futuro)=% backup=% depois(ignorado/futuro)=%', v_antes, v_bkp, v_depois;
+END $mig$;
 
 -- 2) TRIGGER before: lancamento futuro vira 'agendado' (antes virava 'ignorado', o que, com a dedup
 --    que agora conta o ignorado, bloquearia a entrada do lancamento de verdade quando ele liquidasse).
@@ -63,7 +102,8 @@ AS $function$
 DECLARE
   v_lote_id uuid; v_user_id uuid := auth.uid();
   v_recebidos int := 0; v_novos int := 0; v_ignorados int := 0;
-  v_possiveis int := 0; v_agendados int := 0;
+  v_possiveis int := 0; v_agendados int := 0; v_agendados_liquidados int := 0;
+  v_fechou int := 0;
   v_total_valor numeric := 0;
   v_existing_lote_id uuid; v_movimento jsonb;
   v_min_data date; v_max_data date; v_tipo_norm text;
@@ -141,7 +181,10 @@ BEGIN
     WHERE cm.company_id = p_company_id
       AND l.conta_bancaria_id IS NOT DISTINCT FROM p_conta_bancaria_id
       AND l.cartao_id IS NOT DISTINCT FROM p_cartao_id
-      AND l.status <> 'cancelado' AND cm.status <> 'agendado'
+      AND l.status <> 'cancelado'
+      -- fix 2a: 'agendado' e o futuro antigo ('ignorado'/'lancamento_futuro') nao contam na dedup,
+      -- senao o lancamento real nunca liquidaria/entraria.
+      AND NOT (cm.status = 'agendado' OR (cm.status = 'ignorado' AND cm.motivo_status = 'lancamento_futuro'))
       AND cm.data_transacao = v_data
       AND round(cm.valor,2) = round(v_valor,2)
       AND cm.descricao_normalizada = v_desc_norm;
@@ -160,7 +203,8 @@ BEGIN
       WHERE cm.company_id = p_company_id
         AND l.conta_bancaria_id IS NOT DISTINCT FROM p_conta_bancaria_id
         AND l.cartao_id IS NOT DISTINCT FROM p_cartao_id
-        AND l.status <> 'cancelado' AND cm.status <> 'agendado'
+        AND l.status <> 'cancelado'
+        AND NOT (cm.status = 'agendado' OR (cm.status = 'ignorado' AND cm.motivo_status = 'lancamento_futuro'))
         AND cm.data_transacao = v_data
         AND round(cm.valor,2) = round(v_valor,2)
         AND cm.natureza = v_nat
@@ -185,6 +229,26 @@ BEGIN
     ELSE
       v_novos := v_novos + 1;
       v_total_valor := v_total_valor + v_valor;
+    END IF;
+
+    -- (fix 3) AGENDADO QUE LIQUIDOU: o movimento real entrou (nao e agendado). Fecha o 'agendado'
+    -- correspondente (mesma conta+data+valor+descricao) com 'ignorado'/'liquidou_no_extrato', para
+    -- nao ficar pendurado na contagem de agendados.
+    IF v_status <> 'agendado' THEN
+      UPDATE conciliacao_movimento cm
+         SET status='ignorado', motivo_status='liquidou_no_extrato', updated_at=now()
+       FROM conciliacao_lote l
+      WHERE l.id = cm.lote_id
+        AND cm.company_id = p_company_id
+        AND cm.status = 'agendado'
+        AND l.conta_bancaria_id IS NOT DISTINCT FROM p_conta_bancaria_id
+        AND l.cartao_id IS NOT DISTINCT FROM p_cartao_id
+        AND l.status <> 'cancelado'
+        AND cm.data_transacao = v_data
+        AND round(cm.valor,2) = round(v_valor,2)
+        AND cm.descricao_normalizada = v_desc_norm;
+      GET DIAGNOSTICS v_fechou = ROW_COUNT;
+      v_agendados_liquidados := v_agendados_liquidados + v_fechou;
     END IF;
   END LOOP;
 
@@ -218,6 +282,7 @@ BEGIN
   RETURN jsonb_build_object('sucesso', true, 'lote_id', v_lote_id, 'tipo', v_tipo_norm,
     'total_recebidos', v_recebidos, 'importados_novos', v_novos, 'ignorados_duplicados', v_ignorados,
     'possiveis_duplicados', v_possiveis, 'agendados', v_agendados,
+    'agendados_liquidados', v_agendados_liquidados,
     'total_valor', v_total_valor,
     'periodo_inicio', COALESCE(p_periodo_inicio, v_min_data), 'periodo_fim', COALESCE(p_periodo_fim, v_max_data),
     'saldo', v_saldo_res,
@@ -285,7 +350,8 @@ BEGIN
     WHERE cm.company_id=p_company_id
       AND l.conta_bancaria_id IS NOT DISTINCT FROM p_conta_bancaria_id
       AND l.cartao_id IS NOT DISTINCT FROM p_cartao_id
-      AND l.status<>'cancelado' AND cm.status<>'agendado'
+      AND l.status<>'cancelado'
+      AND NOT (cm.status='agendado' OR (cm.status='ignorado' AND cm.motivo_status='lancamento_futuro'))
       AND cm.data_transacao=r.d AND round(cm.valor,2)=r.v AND cm.descricao_normalizada=r.dn;
 
     v_ignorados := v_ignorados + LEAST(r.n_arq, v_n_banco);
@@ -299,7 +365,8 @@ BEGIN
       WHERE cm.company_id=p_company_id
         AND l.conta_bancaria_id IS NOT DISTINCT FROM p_conta_bancaria_id
         AND l.cartao_id IS NOT DISTINCT FROM p_cartao_id
-        AND l.status<>'cancelado' AND cm.status<>'agendado'
+        AND l.status<>'cancelado'
+        AND NOT (cm.status='agendado' OR (cm.status='ignorado' AND cm.motivo_status='lancamento_futuro'))
         AND cm.data_transacao=r.d AND round(cm.valor,2)=r.v AND cm.natureza=r.nat
         AND cm.descricao_normalizada<>r.dn;
       IF COALESCE(v_n_sim,0) > 0 THEN
