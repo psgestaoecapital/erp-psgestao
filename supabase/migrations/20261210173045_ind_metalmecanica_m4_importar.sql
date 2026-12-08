@@ -1,5 +1,5 @@
 -- Indústria › Metal-mecânica · M4 · Importar (apoio às telas 201/202: ficha e estoque).
--- Code: code-desenvolvedor-3. Depende de: M3 20261210131945, M2 20261210131845, M1 20261210090045.
+-- Code: code-desenvolvedor-3. Depende de: M3 20261210172045, M2 20261210171045, M1 20261210170045.
 --
 -- Planilha (xlsx/csv) de materiais → ficha do modelo/opcional, com mapeamento de colunas e prévia na tela:
 --   cada linha {codigo, descricao, unidade, quantidade, perda_pct, custo, conjunto, kg_m}; item que não existe no estoque da GE
