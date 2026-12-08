@@ -76,6 +76,14 @@ ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'drop table nfe
 // e o complemento: o que a correção LIBERA de verdade — ADD COLUMN aditivo numa tabela NÃO-crítica → batelável.
 ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'alter table projetos_obras add column area_total numeric;' }]).solo,
   'ADD COLUMN aditivo em tabela NÃO-crítica (projetos_obras) → batelável (o ganho de cadência)')
+
+// ── P0 RD-107 a12dbc42 (08/12): a #8153 abriu um FURO — função fiscal `fn_*` deixou de ser SOLO porque o nome é UM
+// segmento (fn_nfe_emitir) e o acrônimo só casava no INÍCIO do segmento. Correção: SOLO_SEG quebra o segmento por "_"/"-"
+// e casa a sub-parte exata → funções fiscais voltam a SOLO; "conferência" segue livre (já provado acima). ──
+ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create or replace function public.fn_nfe_emitir(p_id uuid) returns void security definer language plpgsql as $$ begin perform fn__guarda_empresa(p_id); end $$;' }]).solo,
+  'a12dbc42: CREATE OR REPLACE função fiscal fn_nfe_emitir (nfe como sub-segmento) → SOLO')
+ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create or replace function public.fn_rtc_calcular_ibs(p_base numeric) returns numeric language sql as $$ select p_base * 0.1 $$;' }]).solo,
+  'a12dbc42: CREATE OR REPLACE função fiscal fn_rtc_calcular_ibs (rtc/ibs como sub-segmento) → SOLO')
 void diz
 
 // ── Parte 2b: o classificador so-demo-batelavel.ts (puro) — backstop de segurança da label so-demo (CEO 21/11) ──
