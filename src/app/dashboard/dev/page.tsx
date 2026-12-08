@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { authFetch } from '@/lib/authFetch';
 import PainelCodes from '@/components/dev/PainelCodes';
 import FluxoVivo from '@/components/dev/FluxoVivo';
-import { Activity, FileText, Bot, Wrench, Network } from 'lucide-react';
+import CentralAoVivo from '@/components/dev/tv/CentralAoVivo';
+import { Activity, FileText, Bot, Wrench, Network, Tv } from 'lucide-react';
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo';
 
 // Identidade PS (RD visual): Espresso #3D2314 (estrutura/texto) · Off-white #FAF7F2 (fundos) · Dourado #C8941A (destaques).
@@ -18,19 +19,27 @@ const PROD_URL="https://erp-psgestao.vercel.app";
 export default function DevPage() {
   // Duas telas irmãs (Leitura · Desenvolvimento) para os quatro usuários. As "Ferramentas do dev"
   // (SQL/deploy/segurança) são utilitário técnico — ficam FORA do seletor, atrás de porta ?dev=ferramentas.
-  const [view, setView] = useState<'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
+  const [view, setView] = useState<'aovivo'|'leitura'|'desenvolvimento'|'codes'|'fluxo'|'ferramentas'>(()=>{
     if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('dev')==='ferramentas') return 'ferramentas';
     // Aba "Codes" (CEO 07/10): rota própria /dashboard/dev/codes (system_screens) abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/codes\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='codes')) return 'codes';
     // Aba "Fluxo ao vivo" (CEO 29/10): rota própria /dashboard/dev/fluxo abre a Central já nela.
     if (typeof window!=='undefined' && (/\/dashboard\/dev\/fluxo\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).get('aba')==='fluxo')) return 'fluxo';
-    return 'leitura';
+    // Modo TV (CEO 05/12): a Central abre no painel "Ao vivo" (equipe PS). ?aba=leitura abre a leitura antiga.
+    if (typeof window!=='undefined' && new URLSearchParams(window.location.search).get('aba')==='leitura') return 'leitura';
+    return 'aovivo';
   });
   // Aba Codes só aparece no seletor para a equipe PS (mesma regra da RLS: fn_dev_painel_pode_ver).
   const [podeCodes,setPodeCodes]=useState(false);
   useEffect(()=>{
     let vivo=true;
-    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{ if(vivo) setPodeCodes(!error && data===true); });
+    void supabase.rpc('fn_dev_painel_pode_ver').then(({data,error})=>{
+      if(!vivo) return;
+      const pode=!error && data===true;
+      setPodeCodes(pode);
+      // quem não é da equipe PS não tem o painel ao vivo: cai na leitura, como antes
+      if(!pode) setView(v=>v==='aovivo'?'leitura':v);
+    });
     return()=>{vivo=false;};
   },[]);
   const [tab, setTab] = useState('ambientes');
@@ -94,6 +103,7 @@ export default function DevPage() {
       {/* Seletor das duas telas irmãs (Central de Desenvolvimento) + Ferramentas do dev */}
       <div style={{ display:'flex', gap:8, background:C.card, borderBottom:`1px solid ${BD}`, padding:'8px 12px', flexWrap:'wrap' }}>
         {([
+          ...(podeCodes || view==='aovivo' ? [{id:'aovivo' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Tv size={14} strokeWidth={1.5}/>Ao vivo</span>}] : []),
           {id:'leitura',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Activity size={14} strokeWidth={1.5}/>Leitura e diagnóstico</span>},
           {id:'desenvolvimento',label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><FileText size={14} strokeWidth={1.5}/>Desenvolvimento</span>},
           ...(podeCodes || view==='codes' ? [{id:'codes' as const,label:<span style={{display:'inline-flex',alignItems:'center',gap:6}}><Bot size={14} strokeWidth={1.5}/>Codes</span>}] : []),
@@ -108,6 +118,7 @@ export default function DevPage() {
         ))}
       </div>
 
+      {view==='aovivo' && <div style={{ padding:16 }}><CentralAoVivo/></div>}
       {view==='leitura' && <div style={{ padding:16 }}><LeituraDiagnostico/></div>}
       {view==='desenvolvimento' && <div style={{ padding:16 }}><DesenvolvimentoDoc isAdmin={isAdmin}/></div>}
       {view==='codes' && <div style={{ padding:16 }}><PainelCodes/></div>}
@@ -208,20 +219,6 @@ function MarkdownView({md}:{md:string}){
   }
   return <div style={{padding:16,maxHeight:640,overflow:'auto'}}>{blocks}</div>;
 }
-function Barra({label,pct,semDado,cor}:{label:string;pct:number|null;semDado:boolean;cor:string}){
-  const val = semDado ? null : Math.max(0, Math.min(100, Number(pct ?? 0)));
-  return(
-    <div style={{marginBottom:8}}>
-      <div style={{display:'flex',justifyContent:'space-between',fontSize:10,color:TXM,marginBottom:3}}>
-        <span>{label}</span>
-        <span style={{color:semDado?TXD:TX,fontWeight:600}}>{semDado?'sem dado':`${val}%`}{label==='Construído'&&!semDado?' (estim.)':''}</span>
-      </div>
-      <div style={{height:8,borderRadius:6,background:BG3,overflow:'hidden'}}>
-        {!semDado && <div style={{height:'100%',width:`${val}%`,background:cor,borderRadius:6}}/>}
-      </div>
-    </div>
-  );
-}
 function LeituraDiagnostico(){
   const [rows,setRows]=useState<BarraRow[]|null>(null);
   // A lista de verticais vem de dev_vertical (MESMA fonte da aba Desenvolvimento) — não mais fixa no código.
@@ -239,16 +236,18 @@ function LeituraDiagnostico(){
     setVerts(((rv.data||[]) as {slug:string;nome:string}[]).map(v=>({slug:v.slug,nome:v.nome})));
   })();},[]);
   if(erro) return <div style={{color:R,fontSize:12}}>Erro ao carregar: {erro}</div>;
-  if(!rows||!verts) return <div style={{color:TXM,fontSize:12}}>Carregando as três barras…</div>;
+  if(!rows||!verts) return <div style={{color:TXM,fontSize:12}}>Carregando o uso por vertical…</div>;
   const byslug=new Map(rows.map(r=>[r.area_slug,r] as const));
   const devSlugs=new Set(verts.map(v=>v.slug));
   // dev_vertical dá a lista; qualquer barra cujo slug não esteja em dev_vertical entra ao fim (nenhuma métrica some).
   const lista=[...verts, ...rows.filter(r=>!devSlugs.has(r.area_slug)).map(r=>({slug:r.area_slug,nome:NOME_VERTICAL[r.area_slug]||r.area_slug}))];
   return(
     <div>
-      <div style={{fontSize:13,color:GOL,marginBottom:4,fontWeight:600}}>As três barras por vertical</div>
+      <div style={{fontSize:13,color:GOL,marginBottom:4,fontWeight:600}}>Uso real por vertical</div>
       <div style={{fontSize:11,color:TXM,marginBottom:14}}>
-        <b>Construído</b> = estimado por tela · <b>Auditado</b> = telas que o robô exercita (gold buttons) · <b>Em uso</b> = empresas reais que escreveram em tabela da vertical (30d). "sem dado" ≠ 0%.
+        {/* Modo TV (CEO 05/12): saíram "Construído (estimado)" e "Auditado (gold buttons)" — só dado real. O avanço oficial é
+            o % de essenciais atendidos, nos anéis da aba Ao vivo. */}
+        <b>Em uso</b> = empresas reais que escreveram em tabela da vertical (30d). "sem dado" ≠ 0%. O avanço de cada vertical (% de essenciais atendidos) está na aba <b>Ao vivo</b>.
       </div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:12}}>
         {lista.map(item=>{
@@ -259,8 +258,6 @@ function LeituraDiagnostico(){
               <span style={{fontSize:13,fontWeight:700,color:TX}}>{item.nome}</span>
               <span style={{fontSize:9,color:TXD,textTransform:'uppercase'}}>{r?`${r.status_comercial}${r.telas>0?` · ${r.telas} telas`:''}`:'sem dado'}</span>
             </div>
-            <Barra label="Construído" pct={r?r.construido_pct:null} semDado={r?r.construido_sem_dado:true} cor={G}/>
-            <Barra label={r&&!r.auditado_sem_dado?`Auditado (${r.telas_auditadas}/${r.telas})`:'Auditado'} pct={r?r.auditado_pct:null} semDado={r?r.auditado_sem_dado:true} cor={B}/>
             {/* Em uso — contagem, não %: chip com nomes. Automação é SEMPRE linha separada, nunca somada. */}
             <div style={{marginTop:6,fontSize:10,color:TXM}}>
               <div style={{marginBottom:3}}>Em uso</div>
@@ -526,8 +523,6 @@ function DesenvolvimentoDoc({isAdmin}:{isAdmin:boolean}){
             </div>
             {barra && (
               <div style={{flex:'1 1 240px',minWidth:200}}>
-                <Barra label="Construído" pct={barra.construido_pct} semDado={barra.construido_sem_dado} cor={G}/>
-                <Barra label={`Auditado${barra.auditado_sem_dado?'':` (${barra.telas_auditadas}/${barra.telas})`}`} pct={barra.auditado_pct} semDado={barra.auditado_sem_dado} cor={B}/>
                 <div style={{fontSize:10,color:TXM,marginTop:2}}>Em uso: {barra.em_uso_sem_dado?<span style={{color:TXD}}>núcleo compartilhado</span>:(barra.em_uso_empresas??0)===0?<span style={{color:Y}}>0 empresas</span>:<span style={{color:G}}>{barra.em_uso_empresas} empresa(s)</span>}</div>
               </div>
             )}

@@ -62,7 +62,11 @@ ok(!/from\('erp_nfe_emitidas'\)/.test(tela), 'lista não lê notas OS a OS')
 ok(tela.includes('data-testid={`os-filtro-nota-${k}`}') && tela.includes("['pendente', 'NF pendente']"), 'filtro "NF pendente" na lista')
 ok(tela.includes('<OSNotaEtiquetas') && tela.includes('data-testid="os-nf-corte"'), 'lista mostra as etiquetas e a data de corte')
 for (const k of ['os.filtro.nf_pendente', 'os.nf_corte']) ok(tela.includes(`chave="${k}"`), `"?" ${k} na lista (RD-95)`)
-ok(readFileSync('src/components/comum/OSNotaEtiquetas.tsx', 'utf8').includes('chave="os.lista.nota_fiscal"'), '"?" nas etiquetas (RD-95)')
+// OSNotaEtiquetas tematiza a chave da ajuda (prop ajudaChave) — a lista de NF usa o default os.lista.nota_fiscal e a
+// linha financeira passa os.lista.financeiro (src/app/dashboard/os/page.tsx). O "?" (RD-95) continua garantido: o
+// componente renderiza <AjudaCampo chave={ajudaChave}> com o default os.lista.nota_fiscal.
+const etiquetasTsx = readFileSync('src/components/comum/OSNotaEtiquetas.tsx', 'utf8')
+ok(/<AjudaCampo\s+chave=\{ajudaChave\}/.test(etiquetasTsx) && /ajudaChave\s*=\s*'os\.lista\.nota_fiscal'/.test(etiquetasTsx), '"?" nas etiquetas (RD-95, chave padrão os.lista.nota_fiscal)')
 const ficha = readFileSync('src/components/comum/OrdemServicoCard.tsx', 'utf8')
 ok(ficha.includes('<OSNFForaDaOS'), 'ficha da OS tem o botão "NF fora da OS"')
 const fora2 = readFileSync('src/components/comum/OSNFForaDaOS.tsx', 'utf8')

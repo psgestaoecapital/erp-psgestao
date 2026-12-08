@@ -4,6 +4,7 @@
 //   pull_request_target opened → "aberta" (+ "pronta" se já abriu Ready) · ready_for_review → "pronta"
 //   closed + merged → "publicada" (ocorrido_em = merged_at) · closed sem merge → "fechada" (ocorrido_em = closed_at)
 //   workflow_dispatch → carga inicial: PRs publicadas e abertas dos últimos N dias (API REST do GitHub).
+//   schedule (a cada 20 min, CEO 03/12) → a mesma carga com DIAS=1 (idempotente pelo upsert).
 // Code da PR: linha "Code: <nome>" no corpo; sem ela, o campo `para` da mensagem da caixa com pr_numero = N; sem nada,
 // "não identificado". Via: etiqueta revisao-eng-chefe → "revisada"; senão "rapida".
 // Grava pela REST do Supabase com a service_role (upsert em (pr_numero, evento, sha)). Só fetch nativo, sem dependências.
@@ -109,7 +110,8 @@ async function carga() {
 
 async function main() {
   const { readFileSync } = await import('node:fs')
-  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') return carga()
+  // carga: manual (workflow_dispatch, N dias), o cron de 20 em 20 min (schedule) ou cada push na main (push) — DIAS=1, CEO 03/12
+  if (['workflow_dispatch', 'schedule', 'push'].includes(process.env.GITHUB_EVENT_NAME ?? '')) return carga()
   const ev = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const pr = ev.pull_request
   if (!pr) { console.log('evento sem pull_request: nada a gravar'); return }

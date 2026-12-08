@@ -7,61 +7,17 @@
 // (superfície/borda/texto) entram na fatia 3. Semáforo (verde/amarelo/vermelho) e documentos da marca NÃO mudam.
 import { useEffect, useMemo, useState } from 'react'
 import { Check, RotateCcw, AlertTriangle } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
 import { useUsuario } from '@/lib/AuthProvider'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { UI_PADRAO_DEFAULT } from '@/theme/ui-padrao'
-
-type CoresTela = {
-  fundo: string
-  superficie: string
-  icone: string
-  destaque: string
-  texto?: string
-  texto_suave?: string
-  borda?: string
-  estrutura?: string
-  graficos?: string[]
-}
-
-type Conjunto = { id: string; nome: string; descricao: string; cores: CoresTela }
-
-// Paletas de gráfico (8 séries). PS = padrão do banco; Sóbria = tons neutros; Viva = cores fortes para dashboards.
-const GRAFICOS_PS = UI_PADRAO_DEFAULT.cores.graficos
-type Paleta = { id: string; nome: string; cores: string[] }
-const PALETAS: Paleta[] = [
-  { id: 'ps', nome: 'PS', cores: GRAFICOS_PS },
-  { id: 'sobria', nome: 'Sóbria', cores: ['#4B5563', '#6B7280', '#9CA3AF', '#8B7D6B', '#A8A29E', '#78716C', '#57534E', '#B0A89E'] },
-  { id: 'viva', nome: 'Viva', cores: ['#2563EB', '#DB2777', '#16A34A', '#D97706', '#7C3AED', '#0891B2', '#DC2626', '#CA8A04'] },
-]
-function mesmaPaleta(a: string[] | undefined, b: string[]): boolean {
-  if (!a || a.length < 8) return false
-  return b.every((c, i) => (a[i] ?? '').toLowerCase() === c.toLowerCase())
-}
-
-const BRANCO: CoresTela = { fundo: '#FFFFFF', superficie: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }
-const TEXTO_PADRAO = UI_PADRAO_DEFAULT.cores.texto // #2A1E16
-
-const CONJUNTOS: Conjunto[] = [
-  { id: 'branco', nome: 'Branco PS', descricao: 'O padrão da casa', cores: BRANCO },
-  { id: 'areia', nome: 'Areia', descricao: 'Fundo quente e suave', cores: { fundo: '#FAF6EE', superficie: '#FFFFFF', icone: '#A9791A', destaque: '#C8941A' } },
-  { id: 'grafite', nome: 'Grafite claro', descricao: 'Cinza frio e sóbrio', cores: { fundo: '#F3F4F6', superficie: '#FFFFFF', icone: '#55606E', destaque: '#3F5E8C' } },
-  {
-    id: 'escuro',
-    nome: 'Escuro',
-    descricao: 'Fundo escuro, menos brilho',
-    cores: { fundo: '#15110D', superficie: '#211A14', icone: '#E6BE55', destaque: '#E6BE55', texto: '#F4EEE6', texto_suave: '#B9AD9D', borda: '#3A2F26', estrutura: '#E6BE55' },
-  },
-]
-
-// Chaves de cor escalar (um valor por variável CSS). 'graficos' é um array de séries e não entra aqui.
-type ChaveCor = Exclude<keyof CoresTela, 'graficos'>
-const CHAVES: ChaveCor[] = ['fundo', 'superficie', 'icone', 'destaque', 'texto', 'texto_suave', 'borda', 'estrutura']
-const VAR: Record<ChaveCor, string> = {
-  fundo: '--ps-fundo', superficie: '--ps-superficie', icone: '--ps-icone', destaque: '--ps-destaque',
-  texto: '--ps-texto', texto_suave: '--ps-texto-suave', borda: '--ps-borda', estrutura: '--ps-estrutura',
-}
+// Fonte única (sem duplicar): conjuntos, paletas, aplicação ao vivo e gravação por usuário vivem em
+// src/theme/preferencias.ts — reaproveitados aqui e no acesso rápido do topo (UP-B).
+import {
+  type CoresTela, type Paleta,
+  CONJUNTOS, PALETAS, GRAFICOS_PS, BRANCO, TEXTO_PADRAO,
+  mesmaPaleta, mesmoConjunto, aplicarCoresLocais,
+  carregarPreferenciaCores, salvarPreferenciaCores, resetarPreferenciaCores,
+} from '@/theme/preferencias'
 
 // --- Contraste WCAG (texto sobre fundo) ---
 function canalLinear(c: number): number {
@@ -80,23 +36,6 @@ function razaoContraste(a: string, b: string): number | null {
   if (la == null || lb == null) return null
   const [hi, lo] = la >= lb ? [la, lb] : [lb, la]
   return (hi + 0.05) / (lo + 0.05)
-}
-
-function aplicarCoresLocais(c: CoresTela | null) {
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  for (const k of CHAVES) {
-    const seed = k in UI_PADRAO_DEFAULT.cores ? (UI_PADRAO_DEFAULT.cores as unknown as Record<string, string>)[k] : undefined
-    const v = c?.[k] ?? seed
-    if (v) root.style.setProperty(VAR[k], v)
-  }
-  const graficos = c?.graficos && c.graficos.length > 0 ? c.graficos : GRAFICOS_PS
-  graficos.slice(0, 8).forEach((cor, i) => root.style.setProperty(`--ps-grafico-${i + 1}`, cor))
-}
-
-function mesmoConjunto(a: CoresTela | null, b: CoresTela): boolean {
-  if (!a) return false
-  return a.fundo === b.fundo && a.superficie === b.superficie && a.icone === b.icone && a.destaque === b.destaque
 }
 
 export default function AparenciaPage() {
@@ -125,9 +64,8 @@ export default function AparenciaPage() {
     let vivo = true
     ;(async () => {
       try {
-        const { data } = await supabase.from('erp_usuario_preferencia').select('cores').maybeSingle()
-        if (vivo && data?.cores) {
-          const c = data.cores as CoresTela
+        const c = await carregarPreferenciaCores()
+        if (vivo && c) {
           const achado = CONJUNTOS.find((p) => mesmoConjunto(c, p.cores))
           if (achado) setSelId(achado.id)
           else { setSelId('custom'); setLivre({ fundo: c.fundo ?? '#FFFFFF', icone: c.icone ?? '#C8941A', destaque: c.destaque ?? '#C8941A' }) }
@@ -155,9 +93,7 @@ export default function AparenciaPage() {
     if (!userId || salvando || !contrasteOk) return
     setSalvando(true)
     try {
-      const { error } = await supabase.from('erp_usuario_preferencia')
-        .upsert({ user_id: userId, cores, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
-      if (!error) { setSujo(false); setSalvo(true) }
+      if (await salvarPreferenciaCores(userId, cores)) { setSujo(false); setSalvo(true) }
     } finally { setSalvando(false) }
   }
 
@@ -165,9 +101,7 @@ export default function AparenciaPage() {
     if (!userId || salvando) return
     setSalvando(true)
     try {
-      const { error } = await supabase.from('erp_usuario_preferencia')
-        .upsert({ user_id: userId, cores: null, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' })
-      if (!error) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...GRAFICOS_PS]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
+      if (await resetarPreferenciaCores(userId)) { setSelId('branco'); setLivre({ fundo: '#FFFFFF', icone: '#C8941A', destaque: '#C8941A' }); setGraficos([...GRAFICOS_PS]); setSujo(false); setSalvo(true); aplicarCoresLocais(BRANCO) }
     } finally { setSalvando(false) }
   }
 

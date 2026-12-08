@@ -8,10 +8,11 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { Lock } from 'lucide-react'
 
 const ROTA = '/dashboard/industrial/rh/quadro'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DECF', MUT = 'rgba(61,35,20,0.55)'
-const GREEN = '#166534', GREENBG = '#ECFDF5', RED = '#B42318', REDBG = '#FCEBEB'
+const ESP = 'var(--ps-estrutura)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'color-mix(in srgb, var(--ps-estrutura) 55%, transparent)'
+const GREEN = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))', GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))', RED = 'var(--ps-vermelho)', REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
 
 const brl = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const num = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR')
@@ -54,12 +55,12 @@ const acharJornada = (map: Record<string, Jornada>, cpf?: string | null, mat?: s
 }
 const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : '')
 
-const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 13, border: `1px solid ${LINE}`, borderRadius: 7, background: '#fff', color: ESP, width: '100%', boxSizing: 'border-box' }
-const th: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }
-const td: React.CSSProperties = { padding: '7px 10px', fontSize: 13, color: ESP, borderTop: `0.5px solid ${LINE}`, verticalAlign: 'middle' }
-const card: React.CSSProperties = { background: '#fff', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
-const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }
+const inp: React.CSSProperties = { padding: '7px 9px', fontSize: 'var(--ps-fs-sm)', border: `1px solid ${LINE}`, borderRadius: 7, background: 'var(--ps-superficie)', color: ESP, width: '100%', boxSizing: 'border-box' }
+const th: React.CSSProperties = { padding: '9px 10px', textAlign: 'left', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, whiteSpace: 'nowrap' }
+const td: React.CSSProperties = { padding: '7px 10px', fontSize: 'var(--ps-fs-sm)', color: ESP, borderTop: `0.5px solid ${LINE}`, verticalAlign: 'middle' }
+const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }
+const btnGold: React.CSSProperties = { padding: '9px 16px', borderRadius: 8, border: 'none', background: GOLD, color: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-sm)', fontWeight: 700, cursor: 'pointer' }
+const btnOut: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: ESP, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }
 
 export function QuadroPessoalView() {
   const { selInfo, sel } = useCompanyIds()
@@ -75,6 +76,7 @@ export function QuadroPessoalView() {
   const [cargos, setCargos] = useState<Opcao[]>([])
   const [setores, setSetores] = useState<Opcao[]>([])
   const [busca, setBusca] = useState('')
+  const [pagina, setPagina] = useState(1)
   const [aba, setAba] = useState<Aba>('quadro')
   const [custoPor, setCustoPor] = useState<CustoPor | null>(null)
   const [loteAberto, setLoteAberto] = useState(false)
@@ -91,7 +93,7 @@ export function QuadroPessoalView() {
     setLoading(true); setErro(null)
     const [q, comps, par, cg, st, jr] = await Promise.all([
       supabase.rpc('fn_rh_quadro_pessoas', { p_company_id: empresa, p_competencia: competencia || null }),
-      supabase.from('folha_competencia').select('competencia').eq('company_id', empresa),
+      supabase.rpc('fn_folha_competencias_resumo', { p_company_id: empresa }), // agregado no banco (sem corte de 1.000 linhas)
       supabase.from('rh_parametro_custo').select('encargos_pct, horas_mes, fonte_custo, competencia_ref').eq('company_id', empresa).maybeSingle(),
       supabase.from('prod_cargo').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
       supabase.from('prod_setor').select('id, nome').eq('company_id', empresa).eq('ativo', true).order('nome'),
@@ -133,6 +135,15 @@ export function QuadroPessoalView() {
     if (!t) return list
     return list.filter((p) => (p.nome ?? '').toLowerCase().includes(t) || (p.cpf ?? '').includes(t.replace(/\D/g, '')) || (p.funcao ?? '').toLowerCase().includes(t))
   }, [quadro, busca])
+  const POR_PAGINA = 50
+  const totalPaginas = Math.max(1, Math.ceil(pessoasFiltradas.length / POR_PAGINA))
+  // Mantém a página dentro do intervalo quando a busca/competência encolhe a lista.
+  useEffect(() => { setPagina(1) }, [busca, competencia])
+  const paginaAtual = Math.min(pagina, totalPaginas)
+  const pessoasPagina = useMemo(
+    () => pessoasFiltradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA),
+    [pessoasFiltradas, paginaAtual],
+  )
 
   async function salvarParam() {
     if (!empresa) return
@@ -178,28 +189,28 @@ export function QuadroPessoalView() {
 
   return (
     <Casca>
-      {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 13 }}>{msg}</div>}
-      {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 13 }}>{erro}</div>}
+      {msg && <div style={{ background: GREENBG, color: GREEN, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{msg}</div>}
+      {erro && <div style={{ background: REDBG, color: RED, padding: '9px 13px', borderRadius: 8, fontSize: 'var(--ps-fs-sm)' }}>{erro}</div>}
 
       {/* Parâmetros de custo */}
       <div style={card}>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 12, color: MUT, minWidth: 140, flex: '1 1 150px' }}>
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, minWidth: 140, flex: '1 1 150px' }}>
             Competência <AjudaCampo chave="rh.quadro.competencia" rota={ROTA} />
             <select style={inp} value={competencia} onChange={(e) => setCompetencia(e.target.value)}>
               {competencias.length === 0 && <option value="">— sem folha —</option>}
               {competencias.map((c) => <option key={c} value={c}>{fmtComp(c)}</option>)}
             </select>
           </label>
-          <label style={{ fontSize: 12, color: MUT, flex: '1 1 110px' }}>
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, flex: '1 1 110px' }}>
             Encargos (%) <AjudaCampo chave="rh.quadro.encargos" rota={ROTA} />
             <input style={inp} inputMode="decimal" value={String(param.encargos_pct)} onChange={(e) => setParam({ ...param, encargos_pct: Number(e.target.value.replace(',', '.')) || 0 })} />
           </label>
-          <label style={{ fontSize: 12, color: MUT, flex: '1 1 100px' }}>
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, flex: '1 1 100px' }}>
             Horas/mês <AjudaCampo chave="rh.quadro.horas_mes" rota={ROTA} />
             <input style={inp} inputMode="numeric" value={String(param.horas_mes)} onChange={(e) => setParam({ ...param, horas_mes: Number(e.target.value.replace(',', '.')) || 0 })} />
           </label>
-          <label style={{ fontSize: 12, color: MUT, flex: '1 1 170px' }}>
+          <label style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, flex: '1 1 170px' }}>
             Fonte do custo <AjudaCampo chave="rh.quadro.fonte_custo" rota={ROTA} />
             <select style={inp} value={param.fonte_custo} onChange={(e) => setParam({ ...param, fonte_custo: e.target.value })}>
               <option value="folha_total">Folha (total com encargos)</option>
@@ -208,13 +219,13 @@ export function QuadroPessoalView() {
           </label>
           {pode && <button style={btnGold} onClick={() => void salvarParam()}>Salvar parâmetros</button>}
         </div>
-        {!pode && <div style={{ fontSize: 11, color: MUT, marginTop: 10 }}>🔒 Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
+        {!pode && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Salário, custo e CPF ocultos — visíveis só para o perfil de RH, diretoria ou admin (LGPD).</div>}
       </div>
 
       {/* Abas */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {([['quadro', 'Quadro'], ['cargo', 'Por cargo'], ['setor', 'Por setor'], ['supervisor', 'Por supervisor']] as [Aba, string][]).map(([k, label]) => (
-          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? '#FBF3DE' : '#fff', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
+          <button key={k} onClick={() => setAba(k)} style={{ ...btnOut, background: aba === k ? 'color-mix(in srgb, var(--ps-destaque) 14%, var(--ps-superficie))' : 'var(--ps-superficie)', borderColor: aba === k ? GOLD : LINE, fontWeight: aba === k ? 700 : 600 }}>
             {label}{k !== 'quadro' && <AjudaCampo chave={`rh.quadro.aba_${k}`} rota={ROTA} />}
           </button>
         ))}
@@ -225,7 +236,7 @@ export function QuadroPessoalView() {
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
             <input style={{ ...inp, maxWidth: 280 }} placeholder="Buscar por nome, CPF ou função…" value={busca} onChange={(e) => setBusca(e.target.value)} />
             <AjudaCampo chave="rh.quadro.cpf" rota={ROTA} />
-            <span style={{ fontSize: 12, color: MUT }}>{pessoasFiltradas.length} pessoa(s) · competência {fmtComp(quadro?.competencia ?? null)}</span>
+            <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{pessoasFiltradas.length} pessoa(s) · competência {fmtComp(quadro?.competencia ?? null)}</span>
             <div style={{ flex: 1 }} />
             {pode && <button style={btnOut} onClick={() => setLoteAberto(true)}>Colar da planilha <AjudaCampo chave="rh.quadro.colar" rota={ROTA} /></button>}
             <Link href="/dashboard/produtividade" style={{ ...btnOut, textDecoration: 'none' }}>Ligar funções aos cargos <AjudaCampo chave="rh.quadro.ligar_cargos" rota={ROTA} /></Link>
@@ -249,7 +260,7 @@ export function QuadroPessoalView() {
                 </tr>
               </thead>
               <tbody>
-                {pessoasFiltradas.map((p) => (
+                {pessoasPagina.map((p) => (
                   <LinhaPessoa key={p.cpf || p.matricula || (p.nome ?? '')} p={p} pode={pode} cargos={cargos} setores={setores} onSalvar={salvarPessoa} onRemover={removerPessoa}
                     jornada={acharJornada(jornadas, p.cpf, p.matricula)} onEditarJornada={() => setJornadaEdit(p)} />
                 ))}
@@ -257,10 +268,22 @@ export function QuadroPessoalView() {
               </tbody>
             </table>
           </div>
+          {totalPaginas > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>
+                {(paginaAtual - 1) * POR_PAGINA + 1}–{Math.min(paginaAtual * POR_PAGINA, pessoasFiltradas.length)} de {pessoasFiltradas.length}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button style={{ ...btnOut, opacity: paginaAtual <= 1 ? 0.5 : 1, cursor: paginaAtual <= 1 ? 'default' : 'pointer' }} disabled={paginaAtual <= 1} onClick={() => setPagina((n) => Math.max(1, n - 1))}>Anterior</button>
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: ESP, fontWeight: 600 }}>Página {paginaAtual} de {totalPaginas}</span>
+                <button style={{ ...btnOut, opacity: paginaAtual >= totalPaginas ? 0.5 : 1, cursor: paginaAtual >= totalPaginas ? 'default' : 'pointer' }} disabled={paginaAtual >= totalPaginas} onClick={() => setPagina((n) => Math.min(totalPaginas, n + 1))}>Próxima</button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div style={card}>
-          {!custoPor?.pode_detalhe && <div style={{ fontSize: 11, color: MUT, marginBottom: 10 }}>🔒 Grupos com menos de 3 pessoas aparecem somados em “Apoio (menos de 3 pessoas)” (LGPD).</div>}
+          {!custoPor?.pode_detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}><Lock size={13} aria-hidden style={{ flexShrink: 0 }} />Grupos com menos de 3 pessoas aparecem somados em “Apoio (menos de 3 pessoas)” (LGPD).</div>}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
               <thead style={{ background: BG }}>
@@ -306,7 +329,7 @@ function LinhaPessoa({ p, pode, cargos, setores, onSalvar, onRemover, jornada, o
   return (
     // data-ajuda: os campos editáveis da linha são documentados pelo "?" de cada coluna no cabeçalho (RD-95).
     <tr data-ajuda="rh.quadro.cargo">
-      <td style={{ ...td, fontWeight: 600 }}>{p.nome ?? '—'}{p.origem !== 'ponto_folha' && <span style={{ fontSize: 10, color: GOLD, marginLeft: 6 }}>{p.origem === 'so_folha' ? 'só folha' : 'só ponto'}</span>}</td>
+      <td style={{ ...td, fontWeight: 600 }}>{p.nome ?? '—'}{p.origem !== 'ponto_folha' && <span style={{ fontSize: 'var(--ps-fs-xs)', color: GOLD, marginLeft: 6 }}>{p.origem === 'so_folha' ? 'só folha' : 'só ponto'}</span>}</td>
       <td style={{ ...td, fontFamily: 'ui-monospace, monospace', color: MUT }}>{p.cpf || (p.matricula ? `mat. ${p.matricula}` : '—')}</td>
       <td style={{ ...td, color: MUT }}>{p.funcao ?? '—'}</td>
       <td style={td}>
@@ -330,29 +353,29 @@ function LinhaPessoa({ p, pode, cargos, setores, onSalvar, onRemover, jornada, o
         {jornada?.escala_nome || jornada?.tipo_escala ? (
           <span>{jornada.escala_nome || jornada.tipo_escala}
             {jornada.escala_nome && jornada.tipo_escala && <span style={{ color: MUT }}> · {jornada.tipo_escala}</span>}
-            {jornada.fonte === 'sync' && <span title={`sincronizado do ponto${jornada.sincronizado_em ? ' em ' + new Date(jornada.sincronizado_em).toLocaleDateString('pt-BR') : ''}`} style={{ fontSize: 10, color: GREEN, marginLeft: 6 }}>do ponto</span>}
+            {jornada.fonte === 'sync' && <span title={`sincronizado do ponto${jornada.sincronizado_em ? ' em ' + new Date(jornada.sincronizado_em).toLocaleDateString('pt-BR') : ''}`} style={{ fontSize: 'var(--ps-fs-xs)', color: GREEN, marginLeft: 6 }}>do ponto</span>}
           </span>
         ) : <span style={{ color: MUT }}>Sem jornada{pode ? ' — defina ao lado' : ''}</span>}
       </td>
       <td style={td}>
         <span style={{ whiteSpace: 'nowrap' }}>
           {jornada?.horas_semana != null ? `${num(jornada.horas_semana)}h/sem` : jornada?.horas_mes != null ? `${num(jornada.horas_mes)}h/mês` : <span style={{ color: MUT }}>—</span>}
-          {(jornada?.hora_entrada || jornada?.hora_saida) && <span style={{ color: MUT, fontSize: 11, display: 'block' }}>{hhmm(jornada.hora_entrada)}–{hhmm(jornada.hora_saida)}</span>}
+          {(jornada?.hora_entrada || jornada?.hora_saida) && <span style={{ color: MUT, fontSize: 'var(--ps-fs-xs)', display: 'block' }}>{hhmm(jornada.hora_entrada)}–{hhmm(jornada.hora_saida)}</span>}
         </span>
-        {pode && <button style={{ ...btnOut, padding: '3px 8px', fontSize: 11, marginLeft: 6 }} onClick={onEditarJornada}>{jornada ? 'Editar' : 'Definir'}</button>}
+        {pode && <button style={{ ...btnOut, padding: '3px 8px', fontSize: 'var(--ps-fs-xs)', marginLeft: 6 }} onClick={onEditarJornada}>{jornada ? 'Editar' : 'Definir'}</button>}
       </td>
       <td style={td}>{pode ? <input style={{ ...inp, minWidth: 90 }} inputMode="decimal" value={sal} onChange={(e) => setSal(e.target.value)} /> : brl(p.salario)}</td>
-      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pode ? brl(p.custo_mensal) : '🔒'}</td>
+      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pode ? brl(p.custo_mensal) : <Lock size={13} aria-label="Restrito (LGPD)" style={{ color: MUT }} />}</td>
       <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: GOLD, fontWeight: 700 }}>
-        {pode ? brl(p.custo_hora) : '🔒'}
-        {pode && mudou && <button style={{ ...btnGold, padding: '4px 8px', fontSize: 11, marginLeft: 6 }} onClick={() => onSalvar(p.cpf ?? '', { cargo_id: cargo, setor_id: setor, supervisor_nome: sup, salario_base: sal, matricula: p.matricula ?? '' })}>Salvar</button>}
+        {pode ? brl(p.custo_hora) : <Lock size={13} aria-label="Restrito (LGPD)" style={{ color: MUT }} />}
+        {pode && mudou && <button style={{ ...btnGold, padding: '4px 8px', fontSize: 'var(--ps-fs-xs)', marginLeft: 6 }} onClick={() => onSalvar(p.cpf ?? '', { cargo_id: cargo, setor_id: setor, supervisor_nome: sup, salario_base: sal, matricula: p.matricula ?? '' })}>Salvar</button>}
       </td>
       {pode && (
         <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-          <Link href="/dashboard/industrial/rh/pessoas" title="Cadastro de pessoas com custo completo — criar ou editar a ficha de custo" data-testid="rh-quadro-ficha-custo" style={{ ...btnOut, padding: '3px 8px', fontSize: 11, marginRight: 6, textDecoration: 'none' }}>Ficha de custo</Link>
+          <Link href="/dashboard/industrial/rh/pessoas" title="Cadastro de pessoas com custo completo — criar ou editar a ficha de custo" data-testid="rh-quadro-ficha-custo" style={{ ...btnOut, padding: '3px 8px', fontSize: 'var(--ps-fs-xs)', marginRight: 6, textDecoration: 'none' }}>Ficha de custo</Link>
           {temComplemento ? (
-            <button data-testid="rh-quadro-remover" style={{ padding: '4px 10px', borderRadius: 7, border: `1px solid ${LINE}`, background: '#fff', color: RED, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} onClick={() => onRemover(p)}>Remover</button>
-          ) : <span style={{ fontSize: 11, color: MUT }}>—</span>}
+            <button data-testid="rh-quadro-remover" style={{ padding: '4px 10px', borderRadius: 7, border: `1px solid ${LINE}`, background: 'var(--ps-superficie)', color: RED, fontSize: 'var(--ps-fs-xs)', fontWeight: 600, cursor: 'pointer' }} onClick={() => onRemover(p)}>Remover</button>
+          ) : <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>—</span>}
         </td>
       )}
     </tr>
@@ -380,21 +403,21 @@ function LoteModal({ empresa, onClose, onGravou }: { empresa: string; onClose: (
   }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 560, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 800, color: ESP }}>Colar da planilha</div>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, width: '100%', maxWidth: 560, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
+        <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP }}>Colar da planilha</div>
         <label style={{ display: 'block' }}>
-          <span style={{ display: 'block', fontSize: 12, color: MUT, margin: '4px 0 10px' }}>
+          <span style={{ display: 'block', fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '4px 0 10px' }}>
             Uma pessoa por linha, colunas separadas por <code>;</code> na ordem: <b>CPF;cargo;setor;supervisor;salário</b>. O nome vem do ponto. <AjudaCampo chave="rh.quadro.colar" rota={ROTA} />
           </span>
           <textarea data-testid="rh-colar-texto" value={texto} onChange={(e) => { setTexto(e.target.value); setRej(null) }} rows={8}
             placeholder={'12345678900;Eviscerador;Abate;João da Silva;2500'}
-            style={{ ...inp, fontFamily: 'ui-monospace, monospace', fontSize: 12.5, resize: 'vertical' }} />
+            style={{ ...inp, fontFamily: 'ui-monospace, monospace', fontSize: 'var(--ps-fs-xs)', resize: 'vertical' }} />
         </label>
-        {erro && <div style={{ marginTop: 10, fontSize: 12.5, color: RED }}>{erro}</div>}
+        {erro && <div style={{ marginTop: 10, fontSize: 'var(--ps-fs-xs)', color: RED }}>{erro}</div>}
         {(rej ?? []).length > 0 && (
           <div style={{ marginTop: 8, maxHeight: 160, overflowY: 'auto', border: `1px solid ${LINE}`, borderRadius: 8 }}>
-            {rej!.map((n, i) => <div key={i} style={{ padding: '6px 10px', fontSize: 11.5, borderTop: i ? `0.5px solid ${LINE}` : 'none' }}><b>{JSON.stringify(n.linha)}</b> — <span style={{ color: RED }}>{n.motivo}</span></div>)}
+            {rej!.map((n, i) => <div key={i} style={{ padding: '6px 10px', fontSize: 'var(--ps-fs-xs)', borderTop: i ? `0.5px solid ${LINE}` : 'none' }}><b>{JSON.stringify(n.linha)}</b> — <span style={{ color: RED }}>{n.motivo}</span></div>)}
           </div>
         )}
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
@@ -432,13 +455,13 @@ function JornadaModal({ pessoa, jornada, onClose, onSalvar }: { pessoa: Pessoa; 
     setBusy(false)
     if (ok) onClose()
   }
-  const lbl: React.CSSProperties = { fontSize: 12, color: MUT, display: 'block' }
+  const lbl: React.CSSProperties = { fontSize: 'var(--ps-fs-xs)', color: MUT, display: 'block' }
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 520, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 800, color: ESP }}>Jornada e escala</div>
-        <div style={{ fontSize: 12.5, color: MUT, margin: '2px 0 14px' }}>{pessoa.nome ?? pessoa.cpf ?? pessoa.matricula ?? '—'} — carga horária e escala de trabalho. Quando vem do ponto é atualizada no sync; aqui o RH ajusta ou preenche quando não há integração.</div>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 50%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 1000 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--ps-superficie)', borderRadius: 14, width: '100%', maxWidth: 520, padding: 20, maxHeight: '92vh', overflowY: 'auto' }}>
+        <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP }}>Jornada e escala</div>
+        <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '2px 0 14px' }}>{pessoa.nome ?? pessoa.cpf ?? pessoa.matricula ?? '—'} — carga horária e escala de trabalho. Quando vem do ponto é atualizada no sync; aqui o RH ajusta ou preenche quando não há integração.</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
           <label style={{ ...lbl, gridColumn: '1 / -1' }}>Escala (nome) <AjudaCampo chave="rh.quadro.escala" rota={ROTA} />
             <input style={inp} value={f.escala_nome} onChange={(e) => set('escala_nome', e.target.value)} placeholder="ex.: Comercial 44h" /></label>
@@ -471,12 +494,12 @@ function JornadaModal({ pessoa, jornada, onClose, onSalvar }: { pessoa: Pessoa; 
 
 function Casca({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)' }}>
+    <div style={{ background: BG, minHeight: '100vh', padding: '24px clamp(14px, 4vw, 40px)', fontFamily: 'var(--ps-font-body, "Plus Jakarta Sans"), system-ui, sans-serif' }}>
       <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gap: 14 }}>
         <header>
-          <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Recursos Humanos</p>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
-          <p style={{ fontSize: 12.5, color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Pessoa por CPF, cargo, setor, supervisor e salário — e o custo da folha por cargo, setor e supervisor. Base do custo/hora do cargo.</p>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: GOLD, margin: 0 }}>Indústria · Recursos Humanos</p>
+          <h1 style={{ fontFamily: 'var(--ps-font-title, "Plus Jakarta Sans"), system-ui, sans-serif', fontSize: 'var(--ps-fs-xl)', fontWeight: 400, color: ESP, margin: '4px 0 0' }}>Quadro de pessoal</h1>
+          <p style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, margin: '6px 0 0', lineHeight: 1.5 }}>Pessoa por CPF, cargo, setor, supervisor e salário — e o custo da folha por cargo, setor e supervisor. Base do custo/hora do cargo.</p>
         </header>
         {children}
       </div>

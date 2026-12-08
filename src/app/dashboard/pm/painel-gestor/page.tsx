@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { erroAmigavel } from "@/lib/erroAmigavel";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { codigoPainel, hojeISO, type JobPainel } from "@/lib/pm/painel";
 import { alertasEstimado, cobertura, janelaDias, jobsSemHoras, type HoraDia, type Pessoa } from "@/lib/pm/painelGestor";
@@ -26,6 +27,9 @@ export default function PainelGestorPage() {
   const [jobs, setJobs] = useState<JobPainel[]>([]);
   const [horas, setHoras] = useState<HoraDia[]>([]);
   const [equipe, setEquipe] = useState<Pessoa[]>([]);
+  // quantas pessoas estão na equipe mas INATIVAS (ativo=false, não removidas): para o estado vazio
+  // ser honesto — "N pessoas inativas, reative" em vez de "Sem equipe cadastrada" (uso real 02/12).
+  const [inativos, setInativos] = useState(0);
   const [dias, setDias] = useState(7);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -38,18 +42,21 @@ export default function PainelGestorPage() {
     setCarregando(true); setErro(null);
     void (async () => {
       const desde = janelaDias(30).de;
-      const [j, h, eq] = await Promise.all([
+      const [j, h, eq, inat] = await Promise.all([
         supabase.from("agency_jobs").select("id, numero, titulo, status, prioridade, cliente_id, campanha_id, responsavel_id, servico_id, tipo, data_inicio, data_prazo, data_entrega, created_at, updated_at, rodada_ajuste, horas_estimadas, horas_realizadas").eq("company_id", empresa).is("excluido_em", null).limit(5000),
         supabase.from("agency_timesheet").select("user_id, data, horas").eq("company_id", empresa).gte("data", desde).limit(50000),
         // Equipe da própria agência (agency_equipe), não todos os usuários da empresa (que inclui
         // BPO/consultoria). user_id = login vinculado, usado para casar com o apontamento.
-        supabase.from("agency_equipe").select("id, user_id, nome").eq("company_id", empresa).eq("ativo", true).is("excluido_em", null).order("nome"),
+        supabase.from("agency_equipe").select("id, user_id, nome, jornada_horas_dia").eq("company_id", empresa).eq("ativo", true).is("excluido_em", null).order("nome"),
+        // Pessoas na equipe porém inativas (não removidas) — para o estado vazio honesto.
+        supabase.from("agency_equipe").select("id", { count: "exact", head: true }).eq("company_id", empresa).eq("ativo", false).is("excluido_em", null),
       ]);
       if (!vivo) return;
-      if (j.error) { console.error("painel-gestor: falha ao carregar jobs", j.error); setErro("Não foi possível carregar os jobs. Tente novamente."); setCarregando(false); return; }
+      if (j.error) { console.error("painel-gestor: falha ao carregar jobs", j.error); setErro(erroAmigavel(j.error, "Não foi possível carregar os jobs. Tente de novo.")); setCarregando(false); return; }
       setJobs((j.data ?? []) as JobPainel[]);
       setHoras((h.data ?? []) as HoraDia[]);
-      setEquipe(((eq.data ?? []) as { id: string; user_id: string | null; nome: string | null }[]).map((u) => ({ id: u.id, nome: u.nome || "Pessoa", userId: u.user_id })));
+      setEquipe(((eq.data ?? []) as { id: string; user_id: string | null; nome: string | null; jornada_horas_dia: number | null }[]).map((u) => ({ id: u.id, nome: u.nome || "Pessoa", userId: u.user_id, jornadaHorasDia: u.jornada_horas_dia })));
+      setInativos(inat.count ?? 0);
       setCarregando(false);
     })();
     return () => { vivo = false; };
@@ -103,12 +110,38 @@ export default function PainelGestorPage() {
                 <AjudaCampo chave="pm.painel_gestor.filtro_janela" rota={ROTA} />
               </div>
             </div>
-            {cob.length === 0 ? <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>Sem equipe cadastrada.</p> : (
+            {cob.length === 0 ? (
+              <p style={{ fontSize: "var(--ps-fs-xs)", color: TEXTM }}>
+                {inativos > 0 ? (
+                  <>
+                    {inativos === 1 ? "Há 1 pessoa na equipe, mas inativa" : `Há ${inativos} pessoas na equipe, mas inativas`}. Reative para medir a cobertura.{" "}
+                    <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Reativar a equipe →</Link>
+                  </>
+                ) : (
+                  <>
+                    Sem equipe cadastrada.{" "}
+                    <Link href="/dashboard/pm/equipe" style={{ color: "var(--ps-texto)", fontWeight: 700, textDecoration: "underline" }}>Cadastrar a equipe →</Link>
+                  </>
+                )}
+              </p>
+            ) : (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {cob.map((c) => (
-                  <li key={c.id} className="flex items-center justify-between" style={{ padding: "8px 0", fontSize: "var(--ps-fs-sm)", borderTop: "1px solid var(--ps-borda)" }}>
+                  <li key={c.id} className="flex items-center justify-between" style={{ gap: "var(--ps-space-2)", padding: "8px 0", fontSize: "var(--ps-fs-sm)", borderTop: "1px solid var(--ps-borda)" }}>
                     <span style={{ color: "var(--ps-texto)" }}>{c.nome}</span>
-                    <span style={{ color: c.semApontar ? "var(--ps-vermelho)" : TEXTM, fontWeight: c.semApontar ? 600 : 400 }}>{c.semApontar ? "sem apontamento" : `${c.horas.toLocaleString("pt-BR")} h · ${c.dias} dia(s)`}</span>
+                    {c.semApontar ? (
+                      <span style={{ flexShrink: 0, color: "var(--ps-vermelho)", fontWeight: 600 }}>sem apontamento</span>
+                    ) : (
+                      <span className="flex flex-col items-end" style={{ flexShrink: 0 }}>
+                        {c.pctJornada != null && (
+                          <span style={{ color: "var(--ps-texto)", fontWeight: 600 }}>{c.pctJornada.toLocaleString("pt-BR")}% da jornada</span>
+                        )}
+                        <span style={{ color: TEXTM, fontSize: "var(--ps-fs-xs)" }}>
+                          {c.horas.toLocaleString("pt-BR")} h · {c.dias} dia(s)
+                          {c.esperadoHoras != null && ` · meta ${c.esperadoHoras.toLocaleString("pt-BR")} h`}
+                        </span>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

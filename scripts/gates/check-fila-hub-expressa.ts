@@ -10,7 +10,7 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 // ── leitura do script ──
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
 ok(/n_hub=0; jq -e '\.labels \| map\(\.name\) \| index\("hub"\)'/.test(sh), 'calcula n_hub pela label hub, cedo no loop')
-ok(/_hub=''; for hn in \$fila; do jq -e[\s\S]*?index\("hub"\)/.test(sh) && /fila=\$\(echo \$_hub \$_prio \$_resto\)/.test(sh), 'hub vai na frente da fila (prioridade por label)')
+ok(/_hub=''; for hn in \$fila; do[\s\S]*?index\("hub"\)/.test(sh) && /fila=\$\(echo \$_rd107 \$_frente \$_hub \$_prioridade \$_prio \$_resto\)/.test(sh), 'hub vai na frente da fila (atrás só de RD-107 e FILA_FRENTE; prioridade por label)')
 ok(/\[ "\$n_hub" = 0 \] && jq -e --arg l "\$SENSIVEL"[^\n]*n_critica=1/.test(sh), 'hub NÃO conta como crítica (batela como aditivo)')
 ok(/\[ "\$n_hub" = 0 \] && jq -e --arg l "\$SENSIVEL"[^\n]*via=revisada/.test(sh), 'hub é sempre via rápida (sem revisor)')
 ok(/\[ "\$via" = rapida \] && \[ "\$n_hub" = 0 \] &&/.test(sh), 'o classificador de conteúdo não re-rotula hub como revisada')

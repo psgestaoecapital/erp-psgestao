@@ -44,5 +44,20 @@ ok(colisoesComMain(renumerada, mainFiles).length === 0, 'renumeração (versão 
 // (5) main vazia (primeiro deploy) → nunca falha.
 ok(colisoesComMain(pr1, []).length === 0, 'main sem arquivos de migration → sem colisão')
 
+// (6) conserto de colisão JÁ na main (02/12 · #7288 × pm_prod5x): a main tem 2 arquivos na mesma versão; a PR renomeia
+// um e mantém o outro inalterado. O que ficou é idêntico a um arquivo da main (não é colisão nova), mesmo não sendo o
+// primeiro da lista; um TERCEIRO arquivo novo nessa versão continua barrado.
+const mainDup: Local[] = [
+  { arquivo: '20261203230045_pm_cobranca_etapa_estornar_cancela_ge.sql', version: '20261203230045', name: 'pm_cobranca_etapa_estornar_cancela_ge' },
+  { arquivo: '20261203230045_pm_prod5x_ajuda_rd95.sql', version: '20261203230045', name: 'pm_prod5x_ajuda_rd95' },
+]
+const conserto: Local[] = [
+  { arquivo: '20261203230045_pm_prod5x_ajuda_rd95.sql', version: '20261203230045', name: 'pm_prod5x_ajuda_rd95' },
+  { arquivo: '20261204080045_pm_cobranca_etapa_estornar_cancela_ge.sql', version: '20261204080045', name: 'pm_cobranca_etapa_estornar_cancela_ge' },
+]
+ok(colisoesComMain(conserto, mainDup).length === 0, 'conserto: arquivo mantido idêntico a um dos duplicados da main não é colisão')
+const terceiro: Local[] = [{ arquivo: '20261203230045_outra_coisa.sql', version: '20261203230045', name: 'outra_coisa' }]
+ok(colisoesComMain(terceiro, mainDup).length === 1, 'um terceiro arquivo novo na versão duplicada continua barrado')
+
 if (falhas) { console.error(`\ncheck-migracao-colisao-main: ${falhas} falha(s)`); process.exit(1) }
 console.log('\ncheck-migracao-colisao-main: ok')

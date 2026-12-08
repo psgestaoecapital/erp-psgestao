@@ -35,7 +35,10 @@ export function resumoFunil(ls: PropostaFunil[], hoje: Date = new Date()) {
     abertas: abertas.length, valorAberto: soma(abertas),
     ganhas: ganhas.length, valorGanho: soma(ganhas),
     // Taxa só sobre o que o cliente já decidiu; sem decisão nenhuma, não há taxa (null, a tela mostra "—").
+    // decididas = respondidas (ganhas + perdidas); a tela mostra a base ("3 de 3 respondidas") para a taxa não
+    // parecer sobre o total de propostas (P0 Tryo: 100% eram 3 de 3 respondidas, não 3 de 23 em aberto).
     taxaAprovacao: decididas ? Math.round((ganhas.length / decididas) * 100) : null,
+    decididas,
     aVencer: aVencer.length, valorAVencer: soma(aVencer),
     porStatus,
   }

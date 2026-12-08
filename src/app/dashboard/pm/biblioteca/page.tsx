@@ -45,7 +45,10 @@ function normaliza(s: string): string {
 }
 
 export default function BibliotecaPage() {
-  const { sel } = useCompanyIds()
+  // Escopo por empresa SELECIONADA (F1 02/12): a RPC exige p_company_id e valida a empresa,
+  // para a Biblioteca nunca somar peças de outras empresas do usuário (vazava clientes reais na DEMO).
+  const { companyIds } = useCompanyIds()
+  const empresa = companyIds[0] ?? null
   const [pecas, setPecas] = useState<Peca[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [clienteSel, setClienteSel] = useState<string>('')
@@ -57,8 +60,9 @@ export default function BibliotecaPage() {
     let vivo = true
     setCarregando(true)
     setErro(false)
+    if (!empresa) { setPecas([]); setClientes([]); setCarregando(false); return }
     supabase
-      .rpc('fn_agency_biblioteca_pecas_listar', { p_cliente_id: null })
+      .rpc('fn_agency_biblioteca_pecas_listar', { p_company_id: empresa, p_cliente_id: null })
       .then(({ data, error }) => {
         if (!vivo) return
         if (error || !data || (data as { ok?: boolean }).ok === false) {
@@ -75,7 +79,7 @@ export default function BibliotecaPage() {
     return () => {
       vivo = false
     }
-  }, [sel])
+  }, [empresa])
 
   const visiveis = useMemo(() => {
     const porCliente = clienteSel ? pecas.filter((p) => p.cliente_id === clienteSel) : pecas

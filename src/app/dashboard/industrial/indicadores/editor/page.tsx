@@ -6,18 +6,26 @@
 // global (area_indicadores_mestres) via fn_ind_semear_catalogo. Realizado fica para a F3 (aqui só
 // catálogo + metas). RD-30: desativar é soft-delete; RD-51: nada é inventado, tudo vem do banco.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Lock, Target, Sprout } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 
-const ESP = '#3D2314'
-const BG = '#FAF7F2'
-const GOLD = '#C8941A'
-const LINE = '#E7DECF'
-const MUT = 'rgba(61,35,20,0.55)'
-const VERDE = '#2E8B57'
-const VERM = '#A32D2D'
+// RD-106: cores do design system (tokens --ps-*), sem hex cravado. Mapa igual ao padrão-referência
+// src/app/dashboard/produtividade/page.tsx (paleta C). Nada muda visualmente além do tema do kit.
+const ESP = 'var(--ps-estrutura)'
+const BG = 'var(--ps-fundo)'
+const GOLD = 'var(--ps-destaque)'
+const LINE = 'var(--ps-borda)'
+const MUT = 'var(--ps-texto-suave)'
+const VERDE = 'color-mix(in srgb, var(--ps-verde) 55%, var(--ps-estrutura))'
+const VERM = 'var(--ps-vermelho)'
+const WHITE = 'var(--ps-superficie)'
+const CREAM = 'color-mix(in srgb, var(--ps-estrutura) 6%, var(--ps-superficie))'
+const GOLDBG = 'color-mix(in srgb, var(--ps-destaque) 10%, var(--ps-superficie))'
+const REDBG = 'color-mix(in srgb, var(--ps-vermelho) 12%, var(--ps-superficie))'
+const GREENBG = 'color-mix(in srgb, var(--ps-verde) 14%, var(--ps-superficie))'
 
 type Indicador = {
   id: string; company_id: string; codigo: string; pai_codigo: string | null; nivel: number
@@ -46,9 +54,9 @@ function rotuloRecorte(tipo: string, ref: string | null, unidades: { id: string;
 }
 
 function corRegra(r: string | null): string {
-  if (r === 'soma') return '#2E6B8B'
-  if (r === 'media') return '#7A5A9E'
-  if (r === 'media_ponderada') return '#B06A1A'
+  if (r === 'soma') return 'var(--ps-grafico-1)'
+  if (r === 'media') return 'var(--ps-grafico-2)'
+  if (r === 'media_ponderada') return 'var(--ps-grafico-3)'
   if (r === 'taxa_recalculada') return VERDE
   return MUT
 }
@@ -204,18 +212,18 @@ export default function IndicadoresEditorPage() {
   }
 
   if (!companyId) {
-    return <div style={{ background: BG, minHeight: '100vh', padding: 32, color: MUT, fontSize: 14 }}>Selecione uma empresa específica no topo para gerir o Plano de Indicadores.</div>
+    return <div style={{ background: BG, minHeight: '100vh', padding: 32, color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Selecione uma empresa específica no topo para gerir o Plano de Indicadores.</div>
   }
   if (loading || podeVer === null) {
-    return <div style={{ background: BG, minHeight: '100vh', padding: 40, textAlign: 'center', color: MUT, fontSize: 13 }}>Carregando…</div>
+    return <div style={{ background: BG, minHeight: '100vh', padding: 40, textAlign: 'center', color: MUT, fontSize: 'var(--ps-fs-sm, 14px)' }}>Carregando…</div>
   }
   if (!podeVer) {
     return (
       <div style={{ background: BG, minHeight: '100vh', padding: 32 }}>
-        <div style={{ maxWidth: 560, margin: '40px auto', background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-          <div style={{ fontSize: 30 }}>🔒</div>
-          <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
-          <p style={{ fontSize: 13, color: MUT }}>Você não tem a permissão <b>Ver indicadores</b> nesta empresa. Peça ao gestor master para conceder o acesso na tela de Acessos.</p>
+        <div style={{ maxWidth: 560, margin: '40px auto', background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+          <div><Lock size={30} color={MUT} aria-hidden /></div>
+          <h2 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Sem acesso ao Plano de Indicadores</h2>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT }}>Você não tem a permissão <b>Ver indicadores</b> nesta empresa. Peça ao gestor master para conceder o acesso na tela de Acessos.</p>
         </div>
       </div>
     )
@@ -227,30 +235,30 @@ export default function IndicadoresEditorPage() {
     <div style={{ background: BG, minHeight: '100vh', padding: '28px 20px' }}>
       <div style={{ maxWidth: 1040, margin: '0 auto' }}>
         <header style={{ marginBottom: 18 }}>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}>🎯 Plano de Indicadores</div>
-          <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: ESP, margin: '2px 0 0' }}>{selInfo.nome}</h1>
-          <p style={{ fontSize: 13, color: MUT, margin: '4px 0 0' }}>
+          <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', textTransform: 'uppercase', letterSpacing: 1, color: GOLD, fontWeight: 700 }}><Target size={12} style={{ verticalAlign: '-1px', marginRight: 5 }} aria-hidden />Plano de Indicadores</div>
+          <h1 style={{ fontSize: 'var(--ps-fs-xl, 28px)', fontWeight: 400, color: ESP, margin: '2px 0 0' }}>{selInfo.nome}</h1>
+          <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, margin: '4px 0 0' }}>
             Catálogo editável tipo plano de contas. {podeEditar ? 'Você pode editar o catálogo e definir metas.' : 'Você tem acesso somente de leitura.'}
           </p>
         </header>
 
-        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 12.5, background: msg.startsWith('Erro') ? '#FBEAEA' : '#EAF5EE', color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
+        {msg && <div style={{ margin: '0 0 14px', padding: '8px 12px', borderRadius: 8, fontSize: 'var(--ps-fs-xs, 12px)', background: msg.startsWith('Erro') ? REDBG : GREENBG, color: msg.startsWith('Erro') ? VERM : VERDE, border: `0.5px solid ${LINE}` }}>{msg}</div>}
 
         {vazio ? (
-          <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
-            <div style={{ fontSize: 26 }}>🌱</div>
-            <h3 style={{ fontFamily: 'Fraunces, Georgia, serif', fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
-            <p style={{ fontSize: 13, color: MUT, marginBottom: 14 }}>Semeie a partir do modelo global de indicadores. Tudo fica editável depois — nada nasce travado.</p>
+          <div style={{ background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 28, textAlign: 'center' }}>
+            <div><Sprout size={26} color={MUT} aria-hidden /></div>
+            <h3 style={{ fontWeight: 400, color: ESP, margin: '8px 0 4px' }}>Catálogo ainda vazio</h3>
+            <p style={{ fontSize: 'var(--ps-fs-sm, 14px)', color: MUT, marginBottom: 14 }}>Semeie a partir do modelo global de indicadores. Tudo fica editável depois — nada nasce travado.</p>
             {podeEditar
               ? <button onClick={semear} disabled={salvando} style={btnPrimary}>{salvando ? 'Semeando…' : 'Semear catálogo do modelo'}</button>
-              : <p style={{ fontSize: 12, color: MUT }}>Peça ao gestor master (permissão <b>Editar indicadores</b>) para semear.</p>}
+              : <p style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Peça ao gestor master (permissão <b>Editar indicadores</b>) para semear.</p>}
           </div>
         ) : (
           <>
             {podeEditar && (
               <div style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <button onClick={semear} disabled={salvando} style={btnGhost}>↻ Restaurar sugestões do modelo</button>
-                <span style={{ fontSize: 11, color: MUT }}>Readiciona indicadores do modelo que faltarem. Não sobrescreve suas edições.</span>
+                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Readiciona indicadores do modelo que faltarem. Não sobrescreve suas edições.</span>
                 {itens.some((i) => !i.ativo) && (
                   <button onClick={() => setMostrarDesativados((v) => !v)} style={{ ...btnGhost, marginLeft: 'auto' }}>
                     {mostrarDesativados ? 'Ocultar desativados' : `Mostrar desativados (${itens.filter((i) => !i.ativo).length})`}
@@ -264,12 +272,12 @@ export default function IndicadoresEditorPage() {
               const nLeaves = areasB.reduce((acc, a) => acc + (folhasPor[a.codigo]?.filter((f) => f.ativo).length ?? 0), 0)
               const blocoAberto = abertos[bloco.codigo] ?? true
               return (
-                <div key={bloco.id} style={{ marginBottom: 12, background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, overflow: 'hidden' }}>
+                <div key={bloco.id} style={{ marginBottom: 12, background: WHITE, border: `0.5px solid ${LINE}`, borderRadius: 12, overflow: 'hidden' }}>
                   <div onClick={() => setAbertos((s) => ({ ...s, [bloco.codigo]: !blocoAberto }))}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', cursor: 'pointer', background: '#FBF7EF', borderBottom: blocoAberto ? `0.5px solid ${LINE}` : 'none' }}>
-                    <span style={{ fontSize: 12, color: MUT, transform: blocoAberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
-                    <span style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 17, color: ESP }}>{bloco.nome}</span>
-                    <span style={{ fontSize: 11, color: MUT, background: BG, borderRadius: 20, padding: '2px 8px' }}>{nLeaves} indicadores</span>
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', cursor: 'pointer', background: CREAM, borderBottom: blocoAberto ? `0.5px solid ${LINE}` : 'none' }}>
+                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, transform: blocoAberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
+                    <span style={{ fontSize: 'var(--ps-fs-base, 16px)', color: ESP }}>{bloco.nome}</span>
+                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, background: BG, borderRadius: 20, padding: '2px 8px' }}>{nLeaves} indicadores</span>
                   </div>
 
                   {blocoAberto && (
@@ -281,9 +289,9 @@ export default function IndicadoresEditorPage() {
                       <div key={area.id} style={{ borderTop: `0.5px solid ${LINE}` }}>
                         <div onClick={() => setAbertos((s) => ({ ...s, [area.codigo]: !aberto }))}
                           style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px 10px 28px', cursor: 'pointer' }}>
-                          <span style={{ fontSize: 11, color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
-                          <span style={{ fontSize: 14, fontWeight: 600, color: ESP }}>{area.nome}</span>
-                          <span style={{ fontSize: 10.5, color: MUT, background: BG, borderRadius: 20, padding: '1px 7px' }}>{folhas.filter((f) => f.ativo).length}</span>
+                          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, transform: aberto ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }}>▶</span>
+                          <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP }}>{area.nome}</span>
+                          <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, background: BG, borderRadius: 20, padding: '1px 7px' }}>{folhas.filter((f) => f.ativo).length}</span>
                         </div>
 
                       {aberto && (
@@ -297,19 +305,19 @@ export default function IndicadoresEditorPage() {
                               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                    <span style={{ fontFamily: 'monospace', fontSize: 11, color: MUT }}>{f.sigla}</span>
-                                    <span style={{ fontSize: 14, fontWeight: 600, color: ESP, textDecoration: f.ativo ? 'none' : 'line-through' }}>{f.nome}</span>
-                                    {f.unidade_medida && <span style={{ fontSize: 11, color: MUT }}>· {f.unidade_medida}</span>}
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: corRegra(f.regra_agregacao), background: BG, borderRadius: 6, padding: '1px 6px' }}>{REGRAS[f.regra_agregacao ?? ''] ?? '—'}</span>
-                                    {f.direcao_boa && <span style={{ fontSize: 10, color: MUT }}>{DIRECOES[f.direcao_boa]}</span>}
-                                    {!f.sugerido_global && <span style={{ fontSize: 10, color: GOLD, fontWeight: 700 }}>próprio</span>}
-                                    {f.fonte_calculo && <span title="tem fonte de realizado (F3)" style={{ fontSize: 10, color: VERDE }}>● fonte</span>}
+                                    <span style={{ fontFamily: 'monospace', fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{f.sigla}</span>
+                                    <span style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 600, color: ESP, textDecoration: f.ativo ? 'none' : 'line-through' }}>{f.nome}</span>
+                                    {f.unidade_medida && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>· {f.unidade_medida}</span>}
+                                    <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 700, color: corRegra(f.regra_agregacao), background: BG, borderRadius: 6, padding: '1px 6px' }}>{REGRAS[f.regra_agregacao ?? ''] ?? '—'}</span>
+                                    {f.direcao_boa && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>{DIRECOES[f.direcao_boa]}</span>}
+                                    {!f.sugerido_global && <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: GOLD, fontWeight: 700 }}>próprio</span>}
+                                    {f.fonte_calculo && <span title="tem fonte de realizado (F3)" style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: VERDE }}>● fonte</span>}
                                   </div>
-                                  {f.o_que_mede && <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{f.o_que_mede}</div>}
+                                  {f.o_que_mede && <div style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT, marginTop: 2 }}>{f.o_que_mede}</div>}
                                   {fMetas.length > 0 && (
                                     <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                       {fMetas.map((m) => (
-                                        <span key={m.id} style={{ fontSize: 11, color: ESP, background: '#FBF4E4', border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
+                                        <span key={m.id} style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: ESP, background: GOLDBG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '1px 6px' }}>
                                           {rotuloRecorte(m.recorte_tipo, m.recorte_ref, unidades)} · meta {m.periodo_ano}{m.periodo_mes ? '/' + String(m.periodo_mes).padStart(2, '0') : ''}: <b>{m.meta_valor}</b>
                                         </span>
                                       ))}
@@ -347,7 +355,7 @@ export default function IndicadoresEditorPage() {
 
                             {metaFor === f.id && podeEditar && (
                               <div style={{ marginTop: 8, padding: 10, background: BG, borderRadius: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: 12, color: MUT }}>Definir meta em:</span>
+                                <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: MUT }}>Definir meta em:</span>
                                 <select value={novoMeta.tipo} onChange={(e) => setNovoMeta((m) => ({ ...m, tipo: e.target.value, ref: '' }))} style={inp}>
                                   <option value="negocio">Negócio (todo)</option>
                                   {unidades.length > 0 && <option value="unidade">Unidade</option>}
@@ -410,7 +418,7 @@ export default function IndicadoresEditorPage() {
   )
 }
 
-const inp: React.CSSProperties = { fontSize: 13, padding: '6px 8px', border: `0.5px solid ${LINE}`, borderRadius: 6, background: '#FFF', color: ESP }
-const btnPrimary: React.CSSProperties = { fontSize: 12.5, fontWeight: 600, color: '#FFF', background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
-const btnGhost: React.CSSProperties = { fontSize: 12.5, fontWeight: 600, color: ESP, background: 'transparent', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', cursor: 'pointer' }
-const btnMini: React.CSSProperties = { fontSize: 11.5, fontWeight: 600, color: ESP, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }
+const inp: React.CSSProperties = { fontSize: 'var(--ps-fs-sm, 14px)', padding: '6px 8px', border: `0.5px solid ${LINE}`, borderRadius: 6, background: WHITE, color: ESP }
+const btnPrimary: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: WHITE, background: ESP, border: 'none', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }
+const btnGhost: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: 'transparent', border: `0.5px solid ${LINE}`, borderRadius: 8, padding: '7px 12px', cursor: 'pointer' }
+const btnMini: React.CSSProperties = { fontSize: 'var(--ps-fs-xs, 12px)', fontWeight: 600, color: ESP, background: BG, border: `0.5px solid ${LINE}`, borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }

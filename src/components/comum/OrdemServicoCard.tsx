@@ -1,6 +1,7 @@
 'use client'
 
 // FEAT-OS-ONDA4-O41-FICHA-GENERICA-v1
+import CarregandoPS from '@/components/comum/CarregandoPS'
 // Card de Ordem de Servico GENERICA (zero referencia a vertical).
 // Le erp_os por pedido_id · cria via fn_os_criar_de_pedido · edita via fn_os_salvar.
 // Mobile-first · touch 44px+ · linguagem CRIOU/ALTEROU.
@@ -14,6 +15,9 @@ import EmitirNFeOSButton from '@/components/comum/EmitirNFeOSButton'   // chamad
 import OSNotasFiscaisSelo from '@/components/comum/OSNotasFiscaisSelo'   // chamado #3242 · indicador de NF emitida na ficha
 import OSNFForaDaOS from '@/components/comum/OSNFForaDaOS'   // chamado #2167 · marcação "NF fora da OS"
 import OSFinForaDaOS from '@/components/comum/OSFinForaDaOS'   // pedido Jordana · marcação "Financeiro por fora da OS"
+import OSMecanicosCard from '@/components/comum/OSMecanicosCard'   // #ajuste5 · mecânicos que atenderam a OS (centralizado)
+import OSExecucaoResumo from '@/components/comum/OSExecucaoResumo'   // SPEC4 · "Execução: X de Y feitos" + liberação do master
+import OSItemMecanicosInline from '@/components/comum/OSItemMecanicosInline'   // SPEC3 · mecânico(s) por serviço (comissão por serviço)
 import { orFiltroClienteBusca } from '@/lib/clienteBusca'
 import { fmtData } from '@/lib/psgc-tokens'   // formata date puro em LOCAL (sem drift −1 dia de UTC)
 import { useOficinaRamo } from '@/lib/oficina/ramo'   // HB0 item 6 · campos de oficina só no ramo automotivo
@@ -49,6 +53,7 @@ interface OS {
   cliente_nome: string | null
   cliente_cnpj: string | null
   placa?: string | null
+  km?: number | null
   titulos_gerados: boolean | null
   lancamento_id: string | null
   equipamento: string | null
@@ -83,6 +88,7 @@ interface Props {
   osId?: string
   onFlash?: (msg: string) => void
   onExcluida?: (acao: 'excluida' | 'cancelada', numero: string | null) => void
+  onSalvoFecha?: () => void   // #ajuste1 · centralizado: ao Salvar OS, o modal pode fechar (o pai decide)
   // CRUD-OS · o botão excluir/cancelar só aparece onde a missão é GERIR a OS
   // (tela /dashboard/os). No fluxo OTC o contexto é venda/faturamento — um 🗑️
   // ali é perigoso (regra CEO: "uma tela, uma missão"). Default: escondido.
@@ -161,7 +167,7 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
-export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, podeExcluir = false }: Props) {
+export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, onSalvoFecha, podeExcluir = false }: Props) {
   const [os, setOs] = useState<OS | null>(null)
   const [loading, setLoading] = useState(true)
   const [criando, setCriando] = useState(false)
@@ -180,7 +186,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [reabrindo, setReabrindo] = useState(false)
   const [selo, setSelo] = useState<{ user_email?: string; quando?: string } | null>(null)
   // RD-41 · itens do diagnóstico (peças + serviços). A ficha reabria SEM eles → impresso zerado.
-  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; status_item?: string | null }>>([])
+  const [itensDiag, setItensDiag] = useState<Array<{ id?: string | null; tipo?: string; produto_id?: string | null; servico_fiscal_id?: string | null; descricao?: string; quantidade?: number | string | null; preco?: number | null; subtotal?: number | null; custo_unitario?: number | null; status_item?: string | null }>>([])
   // A2 Path 2 · substituir item texto-livre por peça do estoque (na tela de finalização, sem preço)
   const [substItem, setSubstItem] = useState<string | null>(null)
   const [substTermo, setSubstTermo] = useState('')
@@ -319,6 +325,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // na hora de salvar e devolve TODOS os itens atuais (a RPC apaga o que não vier) + texto e km como estão.
   const editarItens = podeEditarItensNaOS(oficina.modelo, oficina.podePreco, String(os?.status ?? ''), faturada)
   const motivoItensBloq = motivoItensBloqueadosOS(oficina.modelo, String(os?.status ?? ''), faturada)
+  // #jordana · centralizado SEM aprovação (163): a aprovação é automática → o item aprovado continua editável
+  // (é por isso que a edição abria vazia). Com aprovação, o aprovado/recusado fica travado (RD-55).
+  const semAprovacao = oficina.modelo === 'centralizado' && !oficina.trabalhaAprovacao
   function addItemOS(tipo: 'peca' | 'servico') {
     setEdItens((p) => [...(p ?? []), { id: null, chave: `novo-${Date.now()}-${(p ?? []).length}`, tipo, descricao: '', quantidade: '1', preco: '', servico_fiscal_id: null, servico_fiscal_nome: null, produto_id: null, produto_nome: null, unidade: null }])
   }
@@ -353,13 +362,16 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   function ligarPecaEstoque(chave: string, p: ProdutoSelecionado | null) {
     setEdItens((pr) => (pr ?? []).map((e) => {
       if (e.chave !== chave) return e
-      if (!p) return { ...e, produto_id: null, produto_nome: null, unidade: null }
+      if (!p) return { ...e, produto_id: null, produto_nome: null, unidade: null, custo_unitario: null }
       const precoVenda = p.preco_venda != null && Number(p.preco_venda) > 0 ? String(p.preco_venda).replace('.', ',') : ''
+      // #ajuste-custo-edicao · mostra o custo já na seleção, com a MESMA prioridade da gravação (preco_custo_medio → preco_custo)
+      const custo = p.preco_custo_medio ?? p.preco_custo ?? null
       return {
         ...e,
         produto_id: p.id,
         produto_nome: p.nome,
         unidade: p.unidade ?? null,
+        custo_unitario: custo != null ? Number(custo) : null,
         descricao: e.descricao.trim() ? e.descricao : p.nome,
         preco: e.preco.trim() ? e.preco : precoVenda,   // sem preço_venda → vazio (aviso); nunca 0
       }
@@ -374,7 +386,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     const { data: diag, error: e1 } = await supabase.rpc('fn_oficina_diagnostico_obter', { p_company_id: os.company_id, p_os_id: os.id })
     const dd = diag as { os?: { diagnostico?: string | null; km?: number | null } | null; itens?: typeof itensDiag } | null
     if (e1 || !dd?.os) { setSalvandoItens(false); setErro(e1?.message ?? 'Não foi possível ler os itens da OS. Tente de novo.'); return }
-    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens))
+    const p_dados = montarDadosDiagnosticoOS({ diagnostico: dd.os.diagnostico, km: dd.os.km, itens: Array.isArray(dd.itens) ? dd.itens : [] }, edItens, idsRemovidosNaEdicao(itensDiag, edItens, semAprovacao), semAprovacao)
     const { data, error } = await supabase.rpc('fn_oficina_diagnostico_salvar', { p_company_id: os.company_id, p_os_id: os.id, p_dados })
     setSalvandoItens(false)
     const r = data as { ok?: boolean; erro?: string; itens?: number; nao_removidos?: number } | null
@@ -422,6 +434,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   // Form state
   const [equipamento, setEquipamento] = useState('')
   const [defeito, setDefeito] = useState('')
+  const [km, setKm] = useState('')   // #ajuste4 · KM do veículo (opcional) — grava em erp_os.km
   const [descricao, setDescricao] = useState('')
   const [endereco, setEndereco] = useState('')
   const [obsCliente, setObsCliente] = useState('')
@@ -441,14 +454,21 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   const [msgPlaca, setMsgPlaca] = useState<string | null>(null)
   const [buscaCli, setBuscaCli] = useState('')
   const [cliOpts, setCliOpts] = useState<Array<{ id: string; nome: string; doc: string | null }>>([])
+  // SPEC (Jordana) · cliente digitado na OS nasce no cadastro geral e fica ligado à OS.
+  const [cadastrandoCli, setCadastrandoCli] = useState(false)
+  // duplicidade sem documento: nome já existe → a tela escolhe (usar existente × cadastrar novo), nunca liga sozinho.
+  const [dupCandidatos, setDupCandidatos] = useState<Array<{ cliente_id: string; nome: string; doc: string | null }> | null>(null)
   // #5452 item 2 · Tipo de item (SPED) por produto dos itens da OS (produto_id → código). Leitura additiva,
   // guardada por company_id (RLS de erp_produtos); peça texto-livre fica sem rótulo.
   const [spedPorProduto, setSpedPorProduto] = useState<Record<string, string>>({})
+  // SPEC3 (163, por empresa) · parâmetros da mecânica: comissão por serviço + OS simplificada (esconde 3 campos)
+  const [mecanicoPorServico, setMecanicoPorServico] = useState(false)
+  const [camposSimplificados, setCamposSimplificados] = useState(false)
 
   const carregar = useCallback(async () => {
     setLoading(true)
     // ONDA-OS-MECANICO-MOBILE-v1 · osId tem prioridade · permite OS avulsa
-    const cols = 'id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,placa,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao,estoque_baixado,estoque_baixado_em,estoque_baixado_por'
+    const cols = 'id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,placa,km,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao,estoque_baixado,estoque_baixado_em,estoque_baixado_por'
     const q = supabase.from('erp_os').select(cols)
     const { data, error } = osId
       ? await q.eq('id', osId).maybeSingle()
@@ -459,6 +479,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     if (row) {
       setEquipamento(row.equipamento ?? '')
       setDefeito(row.defeito_relatado ?? '')
+      setKm(row.km != null ? String(row.km) : '')
       setDescricao(row.descricao_servico ?? '')
       setEndereco(row.endereco_servico ?? '')
       setObsCliente(row.observacoes_cliente ?? '')
@@ -470,7 +491,18 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       setPlacaEdit(row.placa ?? '')
       setClienteNome(row.cliente_nome ?? '')
       setClienteCnpj(row.cliente_cnpj ?? '')
-      setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+      setTrocarCli(false); setBuscaCli(''); setCliOpts([]); setDupCandidatos(null)
+      // SPEC3 · parâmetros por empresa (comissão por serviço / OS simplificada) — leitura aditiva, RLS por empresa
+      if (row.company_id) {
+        const { data: par } = await supabase
+          .from('erp_oficina_parametros')
+          .select('mecanico_por_servico,os_campos_simplificados')
+          .eq('company_id', row.company_id)
+          .maybeSingle()
+        const p = (par ?? null) as { mecanico_por_servico?: boolean | null; os_campos_simplificados?: boolean | null } | null
+        setMecanicoPorServico(!!p?.mecanico_por_servico)
+        setCamposSimplificados(!!p?.os_campos_simplificados)
+      }
     }
     // RD-41 · carrega os itens do diagnóstico (a ficha reabria SEM eles ao editar OS entregue → impresso zerado)
     if (row?.id && row.company_id) {
@@ -542,7 +574,49 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
 
   function escolherCliente(c: { id: string; nome: string; doc: string | null }) {
     setClienteId(c.id); setClienteNome(c.nome); setClienteCnpj(c.doc ?? '')
-    setTrocarCli(false); setBuscaCli(''); setCliOpts([])
+    setTrocarCli(false); setBuscaCli(''); setCliOpts([]); setDupCandidatos(null)
+  }
+
+  // SPEC (Jordana) · cadastra o cliente digitado (sem escolher da lista) no Cadastro geral e liga à OS.
+  // Devolve true quando a tela deve PERMANECER aberta (duplicidade pendente ou erro a mostrar).
+  async function cadastrarEligarCliente(forcarNovo = false): Promise<boolean> {
+    if (!os?.id || !os.company_id || !clienteNome.trim() || faturada) return false
+    setCadastrandoCli(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_os_cliente_inline', {
+      p_company_id: os.company_id, p_os_id: os.id,
+      p_nome: clienteNome.trim(), p_cpf_cnpj: clienteCnpj.trim() || null,
+      p_extra: {}, p_forcar_novo: forcarNovo,
+    })
+    setCadastrandoCli(false)
+    if (error) { setErro(error.message); return true }
+    const r = data as { ok?: boolean; erro?: string; cliente_id?: string; cliente_nome?: string
+      candidatos?: Array<{ cliente_id: string; nome: string; doc: string | null }> }
+    if (r?.ok === false) {
+      if (r.erro === 'nome_existe') { setDupCandidatos(r.candidatos ?? []); return true }
+      if (r.erro === 'ja_faturada') { setErro('OS já faturada — o cliente não pode ser cadastrado/trocado aqui.'); return true }
+      setErro(r.erro === 'nome_obrigatorio' ? 'Informe o nome do cliente.' : (r.erro ?? 'Falha ao cadastrar o cliente.'))
+      return true
+    }
+    setDupCandidatos(null)
+    flash('Cliente cadastrado no Cadastro geral e ligado à OS.')
+    await carregar()
+    return false
+  }
+
+  // "usar o cliente existente" (duplicidade por nome, sem documento) → liga ao cadastro já existente.
+  async function ligarClienteExistente(id: string) {
+    if (!os?.id || !os.company_id) return
+    setCadastrandoCli(true); setErro(null)
+    const { data, error } = await supabase.rpc('fn_os_vincular_cliente', {
+      p_company_id: os.company_id, p_os_id: os.id, p_cliente_id: id,
+    })
+    setCadastrandoCli(false)
+    if (error) { setErro(error.message); return }
+    const r = data as { ok?: boolean; erro?: string }
+    if (r?.ok === false) { setErro(r.erro === 'ja_faturada' ? 'OS já faturada — não dá para trocar o cliente aqui.' : (r.erro ?? 'Falha ao ligar o cliente.')); return }
+    setDupCandidatos(null)
+    flash('Cliente existente ligado à OS.')
+    await carregar()
   }
 
   useEffect(() => { void carregar() }, [carregar])
@@ -602,7 +676,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     if (resp?.os_id) {
       const { data: row } = await supabase
         .from('erp_os')
-        .select('id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao')
+        .select('id,numero,status,nasceu_orcamento,total,company_id,pedido_id,cliente_id,cliente_nome,cliente_cnpj,km,titulos_gerados,lancamento_id,equipamento,defeito_relatado,descricao_servico,endereco_servico,observacoes_cliente,observacoes_internas,tecnico_nome,horas_previstas,horas_executadas,valor_hora,desconto_valor,desconto_percentual,desconto_concedido_em,assinatura_cliente,assinatura_data,data_abertura,data_execucao,data_conclusao')
         .eq('id', resp.os_id)
         .maybeSingle()
       if (row) {
@@ -610,6 +684,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         setOs(r)
         setEquipamento(r.equipamento ?? '')
         setDefeito(r.defeito_relatado ?? '')
+        setKm(r.km != null ? String(r.km) : '')
         setDescricao(r.descricao_servico ?? '')
         setEndereco(r.endereco_servico ?? '')
         setObsCliente(r.observacoes_cliente ?? '')
@@ -706,6 +781,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         ...(clienteId ? { cliente_id: clienteId } : {}),
         equipamento: equipamento.trim() || null,
         defeito_relatado: defeito.trim() || null,
+        km: km.trim() || null,   // #ajuste4 · fn_os_salvar grava erp_os.km (NULLIF no server descarta vazio)
         descricao_servico: descricao.trim() || null,
         endereco_servico: endereco.trim() || null,
         observacoes_cliente: obsCliente.trim() || null,
@@ -721,7 +797,14 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
     const resp = data as { ok?: boolean; erro?: string }
     if (resp?.ok === false) { setErro(resp.erro ?? 'Falha ao salvar OS'); return }
     flash('Ordem de serviço ALTERADA.')
-    await carregar()
+    // SPEC (Jordana) · cliente digitado sem escolher da lista → nasce no Cadastro geral e liga à OS.
+    if (clienteNome.trim() && !clienteId && !faturada) {
+      const manterAberto = await cadastrarEligarCliente()
+      if (manterAberto) return   // duplicidade a resolver (ou erro) — mantém o modal aberto
+    } else {
+      await carregar()
+    }
+    onSalvoFecha?.()   // #ajuste1 · centralizado: Salvar fecha o modal (o pai controla)
   }
 
   // CRUD-OS · exclusão (soft-delete) / cancelamento (se faturada) — servidor decide
@@ -744,7 +827,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
   }
 
   if (loading) {
-    return <p style={{ fontSize: 12, color: C.espressoM, fontStyle: 'italic', margin: 0 }}>Carregando…</p>
+    return <CarregandoPS tamanho={28} rotulo="Carregando" mostrarRotulo />
   }
 
   if (!os) {
@@ -841,7 +924,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
       )}
 
       {/* #135 (Triches) · atendimento centralizado: aprovar o orçamento aqui mesmo (a tela de Aprovação fica opcional) */}
-      {podeAprovarNaOS(oficina.modelo, oficina.podePreco, os.status, itensPendentes.length) && (
+      {podeAprovarNaOS(oficina.modelo, oficina.podePreco, os.status, itensPendentes.length, oficina.trabalhaAprovacao) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button type="button" onClick={() => void aprovarOrcamento()} disabled={aprovandoOrc} data-testid="os-aprovar-orcamento"
             style={{ ...btnPri, minHeight: 44, flex: 1 }}>
@@ -889,6 +972,30 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         {msgPlaca && <div data-testid="os-placa-msg" style={{ fontSize: 12, marginTop: 4, color: msgPlaca.startsWith('Placa SALVA') ? C.green : C.red }}>{msgPlaca}</div>}
       </div>}
 
+      {/* #ajuste4 · KM do veículo (opcional) — só no centralizado; salva com o botão "Salvar OS". Tablet inalterado. */}
+      {oficina.modelo === 'centralizado' && (
+        <div style={{ display: 'block' }}>
+          <span style={lbl}>KM do veículo <AjudaCampo chave="os.km" rota="/dashboard/os" /></span>
+          <input
+            value={km}
+            onChange={(e) => setKm(e.target.value.replace(/[^\d]/g, ''))}
+            placeholder="opcional — só números"
+            inputMode="numeric"
+            data-testid="os-km"
+            disabled={roEntrega}
+            style={{ ...inp, ...(roEntrega ? { background: C.neutralBg, color: C.espressoM } : {}) }}
+          />
+        </div>
+      )}
+
+      {/* #ajuste5 · mecânico(s) que atenderam a OS — só centralizado (tablet usa o fluxo do box) */}
+      {oficina.modelo === 'centralizado' && os.id && os.company_id && (
+        <OSMecanicosCard osId={os.id} companyId={os.company_id} />
+      )}
+
+      {/* SPEC4 · resumo de execução (X de Y feitos + liberação do master) — só onde a conferência está ligada */}
+      {os.id && os.company_id && <OSExecucaoResumo osId={os.id} companyId={os.company_id} />}
+
       {/* FIX 1 · cliente editável em qualquer status + re-vínculo a outro cadastro */}
       <div style={{ display: 'block' }}>
         <span style={lbl}>Cliente</span>
@@ -930,6 +1037,41 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             )}
           </div>
         )}
+        {/* SPEC (Jordana) · nome digitado e ainda sem cadastro: cadastra no Cadastro geral e liga à OS */}
+        {!roEntrega && !faturada && !clienteId && clienteNome.trim() !== '' && !trocarCli && (
+          <div style={{ marginTop: 8 }}>
+            {dupCandidatos && dupCandidatos.length > 0 ? (
+              <div style={{ background: C.amberBg, border: `1px solid ${C.amber}`, borderRadius: 8, padding: '10px 12px', fontSize: 12, color: C.espresso }}>
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>Já existe cliente com esse nome. Usar um cadastro existente ou cadastrar como novo?</div>
+                {dupCandidatos.map((c) => (
+                  <button key={c.cliente_id} type="button" disabled={cadastrandoCli} onClick={() => ligarClienteExistente(c.cliente_id)}
+                    style={{ display: 'block', width: '100%', textAlign: 'left', border: `1px solid ${C.border}`, background: C.white, borderRadius: 8, padding: '8px 10px', fontSize: 13, cursor: 'pointer', color: C.espresso, marginBottom: 6 }}>
+                    Usar: {c.nome}{c.doc ? <span style={{ color: C.espressoM, fontSize: 11, marginLeft: 6 }}>· {c.doc}</span> : null}
+                  </button>
+                ))}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button type="button" disabled={cadastrandoCli} onClick={() => void cadastrarEligarCliente(true)}
+                    style={{ border: 'none', background: C.gold, color: C.white, borderRadius: 8, padding: '8px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                    Cadastrar como NOVO cliente
+                  </button>
+                  <button type="button" disabled={cadastrandoCli} onClick={() => setDupCandidatos(null)}
+                    style={{ border: 'none', background: 'none', color: C.espressoM, fontSize: 12, cursor: 'pointer', padding: 0 }}>cancelar</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" data-testid="os-cadastrar-cliente" disabled={cadastrandoCli} onClick={() => void cadastrarEligarCliente(false)}
+                  style={{ border: `1px solid ${C.gold}`, background: C.white, color: C.gold, borderRadius: 8, padding: '8px 12px', fontSize: 12, fontWeight: 700, cursor: cadastrandoCli ? 'default' : 'pointer' }}>
+                  {cadastrandoCli ? 'Cadastrando…' : 'Cadastrar este cliente'}
+                </button>
+                <AjudaCampo chave="os.cliente.cadastrar" rota="/dashboard/os" />
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: C.espressoM, marginTop: 4 }}>
+              Este nome ainda não está no Cadastro de Clientes. Cadastre para ligá-lo à OS e vê-lo em Cadastros › Clientes.
+            </div>
+          </div>
+        )}
         {os.pedido_id && (
           <div style={{ marginTop: 8, background: C.amberBg, border: `1px solid ${C.amber}`, borderRadius: 8, padding: '8px 10px', fontSize: 12, color: C.espresso }}>
             ⚠️ Esta OS já gerou um pedido/faturamento. Alterar o cliente aqui atualiza a OS; o pedido mantém o cliente original.
@@ -937,6 +1079,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         )}
       </div>
 
+      {/* SPEC3 · OS simplificada (163): esconde Equipamento/Item e Problema relatado. Colunas ficam no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Equipamento / Item</span>
         <input
@@ -948,7 +1092,9 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={inp}
         />
       </label>
+      )}
 
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Problema ou solicitação relatada</span>
         <textarea
@@ -961,6 +1107,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       <label style={{ display: 'block' }}>
         <span style={lbl}>Descrição do serviço</span>
@@ -987,6 +1134,8 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
         />
       </label>
 
+      {/* SPEC3 · OS simplificada (163): esconde Observações ao cliente (mantém-se as internas). Coluna fica no banco. */}
+      {!camposSimplificados && (
       <label style={{ display: 'block' }}>
         <span style={lbl}>Observações ao cliente</span>
         <textarea
@@ -998,6 +1147,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           style={ta}
         />
       </label>
+      )}
 
       {/* FEAT-OS-ONDA4-O42-EXECUCAO-v1 · bloco Execução */}
       <div style={{
@@ -1089,7 +1239,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
             <div style={{ fontSize: 12, fontWeight: 700, color: C.espresso, flex: 1 }}>Itens da OS ({itensDiag.length})</div>
             {editarItens && edItens === null && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag)) }}
+                <button type="button" data-testid="os-editar-itens" onClick={() => { setErro(null); setEdItens(edicaoInicialOS(itensDiag, semAprovacao)) }}
                   style={{ fontSize: 12, fontWeight: 700, color: C.gold, background: 'none', border: `1px solid ${C.gold}`, borderRadius: 8, padding: '6px 12px', minHeight: 36, cursor: 'pointer' }}>
                   <PencilLine size={14} strokeWidth={1.5} style={{ verticalAlign: '-2px', marginRight: 4 }} />{itensDiag.length > 0 ? 'Editar itens e preços' : 'Incluir itens'}
                 </button>
@@ -1104,7 +1254,7 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
           )}
           {edItens !== null && (
             <div data-testid="os-itens-edicao" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
-              {itensDiag.some((it) => !itemEditavelNaOS(it)) && (
+              {itensDiag.some((it) => !itemEditavelNaOS(it, semAprovacao)) && (
                 <div style={{ fontSize: 11, color: C.espressoL }}>Itens já aprovados ou recusados pelo cliente não mudam aqui.</div>
               )}
               {edItens.length > 0 && (
@@ -1159,13 +1309,15 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       {pecaPickerChave === e.chave ? (
                         <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 6, alignItems: 'center' }}>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
+                            <ProdutoAutocomplete companyId={os?.company_id ?? ''} selecionado={null} rpcBusca="fn_oficina_pecas_buscar_v2" minChars={2} mostrarCusto modoBusca onSelect={(p) => ligarPecaEstoque(e.chave, p)} placeholder="Buscar peça no estoque (nome, código ou descrição)…" testId={`os-item-peca-busca-${i}`} />
                           </div>
                           <button type="button" onClick={() => setPecaPickerChave(null)} style={{ background: 'none', border: 'none', color: C.espressoL, cursor: 'pointer', fontSize: 11 }}>cancelar</button>
                         </div>
                       ) : e.produto_id ? (
                         <>
                           <span>📦 Estoque: <b style={{ color: C.espresso }}>{e.produto_nome ?? 'vinculado'}</b>{e.unidade ? <span style={{ color: C.espressoL }}> · {e.unidade}</span> : null}</span>
+                          {/* #ajuste-custo-edicao · custo interno já na seleção (mesmo valor que grava em custo_unitario). Nulo → "—". Não vai p/ cliente/NF. */}
+                          <span data-testid={`os-item-ed-custo-${i}`} style={{ color: C.espressoL, display: 'inline-flex', alignItems: 'center' }}>Custo un.: <b style={{ color: C.espresso, marginLeft: 3 }}>{e.custo_unitario != null ? fmtBRL(Number(e.custo_unitario)) : '—'}</b><AjudaCampo chave="os.item_custo" rota="/dashboard/os" /></span>
                           {!e.preco.trim() && (<span style={{ color: C.red }}>⚠ produto sem preço de venda no estoque — informe o valor</span>)}
                           <button type="button" onClick={() => ligarPecaEstoque(e.chave, null)} style={{ background: 'none', border: 'none', color: C.red, cursor: 'pointer', fontSize: 11 }}>remover</button>
                           <AjudaCampo chave="oficina.os.peca_estoque" rota="/dashboard/os" />
@@ -1227,12 +1379,25 @@ export default function OrdemServicoCard({ pedidoId, osId, onFlash, onExcluida, 
                       ? <span style={{ fontWeight: 700, color: C.espresso, whiteSpace: 'nowrap' }}>{fmtBRL(Number(val))}</span>
                       : <span style={{ fontSize: 10.5, fontWeight: 700, color: C.amber, background: C.amberBg, borderRadius: 6, padding: '2px 6px', whiteSpace: 'nowrap' }}>precificar</span>}
                 </div>
+                {/* #ajuste2 · peça: custo (interno) e venda, unitário. O total da linha é o valor acima. Custo NÃO vai
+                    no link público/PDF do cliente nem na NF. Nulo → "—" (não 0,00). Só para quem pode lançar valor. */}
+                {ehPeca && oficina.podePreco && (
+                  <div data-testid={`os-item-custo-venda-${i}`} style={{ fontSize: 10.5, color: C.espressoL, paddingLeft: 26, marginTop: -2, paddingBottom: 3, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span>Custo un.: <b style={{ color: C.espresso }}>{it.custo_unitario != null ? fmtBRL(Number(it.custo_unitario)) : '—'}</b></span>
+                    <span>Venda un.: <b style={{ color: C.espresso }}>{it.preco != null ? fmtBRL(Number(it.preco)) : '—'}</b></span>
+                    <AjudaCampo chave="os.item_custo" rota="/dashboard/os" />
+                  </div>
+                )}
                 {/* #5452 item 2 · Tipo de item (SPED) do produto, em letra menor sob o nome: distingue estoque
                     quente (00) de frio (99) para a baixa e o faturamento. Só para peça ligada ao estoque. */}
                 {it.produto_id && rotuloTipoItemSped(spedPorProduto[it.produto_id]) && (
                   <div data-testid={`os-item-tipo-sped-${i}`} style={{ fontSize: 10.5, color: C.espressoL, paddingLeft: 26, marginTop: -3, paddingBottom: 3 }}>
                     {rotuloTipoItemSped(spedPorProduto[it.produto_id])} <AjudaCampo chave="oficina.os.item_tipo_sped" rota="/dashboard/os" />
                   </div>
+                )}
+                {/* SPEC3 · mecânico(s) por serviço — só quando a empresa liga "Comissão por serviço" e o item já existe */}
+                {mecanicoPorServico && it.tipo === 'servico' && it.id && os.company_id && (
+                  <OSItemMecanicosInline itemId={it.id} osId={os.id} companyId={os.company_id} />
                 )}
                 {substItem === it.id && (
                   <div style={{ padding: '2px 0 8px 26px' }}>

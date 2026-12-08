@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { AlertCircle, AlertTriangle, Info, Minus, CheckCircle2 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 
 interface Alerta {
@@ -17,11 +19,12 @@ interface Props {
   companyId: string
 }
 
-const ESTILOS_SEVERIDADE: Record<string, { bg: string; border: string; icon: string; color: string }> = {
-  critica: { bg: '#FEE2E2', border: '#DC2626', icon: '🔴', color: '#7F1D1D' },
-  alta: { bg: '#FEF3C7', border: '#F59E0B', icon: '🟡', color: '#854D0E' },
-  media: { bg: '#FFFFFF', border: '#9CA3AF', icon: 'ℹ️', color: '#3D2314' },
-  baixa: { bg: '#FFFFFF', border: '#D1D5DB', icon: '·', color: '#3D2314' },
+// RD-106: cores só por token (semáforo fixo / estrutura); ícone lucide, nunca emoji.
+const ESTILOS_SEVERIDADE: Record<string, { token: string; neutra: boolean; Icone: LucideIcon }> = {
+  critica: { token: 'var(--ps-vermelho, #F87171)', neutra: false, Icone: AlertCircle },
+  alta: { token: 'var(--ps-amarelo, #FBBF24)', neutra: false, Icone: AlertTriangle },
+  media: { token: 'var(--ps-estrutura, #3D2314)', neutra: true, Icone: Info },
+  baixa: { token: 'var(--ps-texto-suave, #6B5D50)', neutra: true, Icone: Minus },
 }
 
 export default function FaixaAlertas({ companyId }: Props) {
@@ -51,42 +54,52 @@ export default function FaixaAlertas({ companyId }: Props) {
   if (alertas.length === 0) {
     return (
       <div style={{
-        background: '#DCFCE7',
-        color: '#166534',
-        padding: '10px 28px',
-        fontSize: 13,
+        background: 'color-mix(in srgb, var(--ps-verde, #34D399) 16%, var(--ps-superficie, #FFFFFF))',
+        color: 'var(--ps-texto, #2A1E16)',
+        padding: 'var(--ps-space-3, 12px) var(--ps-space-5, 24px)',
+        fontSize: 'var(--ps-fs-sm, 14px)',
         fontWeight: 600,
         display: 'flex',
         alignItems: 'center',
-        gap: 8,
+        gap: 'var(--ps-space-2, 8px)',
       }}>
-        ✅ Tudo em dia · sem ações urgentes detectadas
+        <CheckCircle2 size={18} strokeWidth={1.75} color="var(--ps-verde, #34D399)" aria-hidden />
+        <span>Tudo em dia · sem ações urgentes detectadas</span>
       </div>
     )
   }
 
   return (
-    <div style={{ background: '#FFFFFF', borderBottom: '0.5px solid rgba(61,35,20,0.1)', padding: '10px 20px' }}>
-      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+    <div style={{
+      background: 'var(--ps-superficie, #FFFFFF)',
+      borderBottom: '0.5px solid color-mix(in srgb, var(--ps-estrutura, #3D2314) 10%, transparent)',
+      padding: 'var(--ps-space-3, 12px) var(--ps-space-4, 16px)',
+    }}>
+      <div style={{ display: 'flex', gap: 'var(--ps-space-2, 8px)', overflowX: 'auto', paddingBottom: 'var(--ps-space-1, 4px)' }}>
         {alertas.map((a) => {
           const estilo = ESTILOS_SEVERIDADE[a.severidade ?? 'media'] ?? ESTILOS_SEVERIDADE.media
+          const { Icone } = estilo
+          const borda = estilo.neutra ? 'var(--ps-borda, #ECE7E1)' : estilo.token
+          const fundo = estilo.neutra
+            ? 'var(--ps-superficie, #FFFFFF)'
+            : `color-mix(in srgb, ${estilo.token} 14%, var(--ps-superficie, #FFFFFF))`
           const conteudo = (
             <div style={{
-              background: estilo.bg,
-              border: `1px solid ${estilo.border}`,
-              borderRadius: 8,
-              padding: '10px 14px',
+              background: fundo,
+              border: `1px solid ${borda}`,
+              borderRadius: 'var(--ps-raio-campo, 8px)',
+              padding: 'var(--ps-space-3, 12px) var(--ps-space-4, 16px)',
               minWidth: 280,
               maxWidth: 360,
               flexShrink: 0,
-              color: estilo.color,
+              color: 'var(--ps-texto, #2A1E16)',
             }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span aria-hidden>{estilo.icon}</span>
+              <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700, marginBottom: 'var(--ps-space-1, 4px)', display: 'flex', alignItems: 'center', gap: 'var(--ps-space-1, 4px)' }}>
+                <Icone size={18} strokeWidth={1.75} color={estilo.token} aria-hidden />
                 <span>{a.titulo}</span>
               </div>
               {a.mensagem && (
-                <small style={{ display: 'block', fontSize: 11, color: 'rgba(0,0,0,0.65)', lineHeight: 1.4 }}>{a.mensagem}</small>
+                <small style={{ display: 'block', fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave, #6B5D50)', lineHeight: 1.4 }}>{a.mensagem}</small>
               )}
             </div>
           )

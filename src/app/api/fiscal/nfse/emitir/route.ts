@@ -78,6 +78,12 @@ interface EmitirNFSeBody {
   // ficha mostrar a nota com status/visualizar/acompanhar. Opcional; só grava quando os dois vierem.
   origemTipo?: string
   origemId?: string
+  // Revenda · COMISSÃO DE INTERMEDIAÇÃO (consignação, LC116 10.05): emite a NFS-e da comissão a partir do VEÍCULO
+  // consignado. O servidor resolve o tomador (= consignante, de veic_veiculo) e o serviço 10.05 cadastrado da
+  // empresa (codigo/ISS/RT/IBS-CBS); o valor da comissão vem do usuário. Caminho próprio (não é o 10.02.01 do
+  // financiamento). origem_tipo gravado = 'veic_comissao_consignacao'.
+  comissaoConsignacaoVeiculoId?: string
+  valorComissao?: number
 }
 
 interface DadosNFSeRPC {
@@ -181,6 +187,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     }
 
     let nfseReq: NFSeRequest
+    // Revenda · comissão de consignação: tomador PESSOA FÍSICA não sofre retenção federal (IRRF/PIS/COFINS/CSLL/INSS)
+    // — quem retém é o tomador PJ. Com consignante PF, as retenções federais do cadastro NÃO vão na nota (item 6 da spec).
+    let comissaoTomadorPF = false
     // cadastro do cliente usado como tomador na emissão avulsa — a mensagem de cadastro incompleto diz QUAL é
     let cadastroTomadorUsado: string | null = null
     // IBPT por empresa: fonte dos tributos aproximados que foi na nota ('ibpt_empresa' | 'tabela_generica')
@@ -272,6 +281,101 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
           }
         }
       }
+    } else if (body.comissaoConsignacaoVeiculoId) {
+      // Revenda · COMISSÃO DE INTERMEDIAÇÃO (consignação · LC116 10.05). Caminho próprio keyed pelo VEÍCULO: o
+      // servidor resolve o consignante (tomador) e o serviço 10.05 da empresa (codigo/ISS/RT/IBS-CBS); o valor vem
+      // do usuário. Reusa toda a maquinaria nacional abaixo (ISS por município, IBPT, reforma, retenções) ao setar
+      // body.servicoId. origem_tipo = 'veic_comissao_consignacao'.
+      const valorComissao = Number(body.valorComissao ?? 0)
+      if (!(valorComissao > 0)) {
+        return NextResponse.json({ ok: false, mensagem: 'Informe o valor da comissão (maior que zero) para emitir a NFS-e.' }, { status: 400 })
+      }
+      const { data: veic } = await supabaseAdmin
+        .from('veic_veiculo')
+        .select('id, company_id, origem, marca, modelo, placa, consignante_nome, consignante_documento, consignante_endereco')
+        .eq('id', body.comissaoConsignacaoVeiculoId).eq('company_id', body.companyId).maybeSingle()
+      if (!veic) return NextResponse.json({ ok: false, mensagem: 'Veículo não encontrado nesta empresa.' }, { status: 400 })
+      if (veic.origem !== 'consignacao') {
+        return NextResponse.json({ ok: false, mensagem: 'A comissão de intermediação é só para veículo consignado.' }, { status: 400 })
+      }
+      // trava de reemissão: já existe NFS-e de comissão efetiva (autorizada/processando) para este veículo?
+      {
+        const { data: jaTem } = await supabaseAdmin
+          .from('erp_nfse_emitidas')
+          .select('id, numero, status')
+          .eq('company_id', body.companyId)
+          .eq('origem_tipo', 'veic_comissao_consignacao')
+          .eq('origem_id', veic.id)
+          .in('status', ['autorizada', 'processando'])
+          .limit(1)
+        if (jaTem && jaTem.length > 0) {
+          return NextResponse.json({ ok: false, comissaoJaEmitida: true, mensagem: `Este veículo já tem NFS-e de comissão ${jaTem[0].status === 'autorizada' ? `AUTORIZADA (nº ${jaTem[0].numero})` : 'EM PROCESSAMENTO'}. Não emita de novo.` }, { status: 409 })
+        }
+      }
+      // serviço 10.05 cadastrado da empresa (SRV00002 na Alliance) — nada hardcoded: codigo/ISS/RT vêm dele.
+      const { data: sv1005 } = await supabaseAdmin
+        .from('erp_servicos')
+        .select('id, codigo_servico_municipio, aliquota_iss, descricao_resumida, descricao_detalhada')
+        .eq('company_id', body.companyId).eq('codigo_lc116', '10.05').eq('ativo', true)
+        .order('codigo', { ascending: true }).limit(1).maybeSingle()
+      if (!sv1005) {
+        return NextResponse.json({ ok: false, mensagem: 'Nenhum serviço de intermediação (LC 116 · 10.05) cadastrado e ativo nesta empresa. Cadastre o serviço em Cadastros › Serviços antes de emitir a comissão.' }, { status: 400 })
+      }
+      // prestador + emissor (mesma leitura da emissão avulsa)
+      const { data: emp } = await supabaseAdmin.from('companies').select('cnpj, razao_social, inscricao_municipal').eq('id', body.companyId).maybeSingle()
+      if (!emp) return NextResponse.json({ ok: false, mensagem: 'Empresa não encontrada' }, { status: 400 })
+      const { data: cfgEmissor } = await supabaseAdmin.from('erp_fiscal_provider_config').select(SELECT_CONFIG_EMISSOR)
+        .eq('company_id', body.companyId).eq('provider', 'focusnfe').eq('ativo', true).maybeSingle()
+      const emissor = dadosEmissorDaConfig(cfgEmissor, undefined)
+      const informaImEmissor = await municipioInformaIm(emissor.codigoMunicipio)
+      // tomador = CONSIGNANTE (de veic_veiculo). Endereço da seção Consignação; IBGE do próprio endereço ou resolvido
+      // por cidade/UF (o leiaute nacional exige o código do município + número do tomador).
+      const docConsig = String(veic.consignante_documento ?? '').replace(/\D/g, '')
+      if (!veic.consignante_nome || !docConsig) {
+        return NextResponse.json({ ok: false, mensagem: 'Complete o nome e o documento (CPF/CNPJ) do consignante na seção Consignação antes de emitir a comissão.' }, { status: 400 })
+      }
+      comissaoTomadorPF = docConsig.length === 11
+      const end = (veic.consignante_endereco ?? {}) as { logradouro?: string; numero?: string; bairro?: string; cidade?: string; uf?: string; cep?: string; codigo_ibge?: string }
+      let ibge = String(end.codigo_ibge ?? '').replace(/\D/g, '')
+      if (ibge.length !== 7 && end.cidade && end.uf) {
+        const { data: mun } = await supabaseAdmin.from('erp_gov_nfse_municipios')
+          .select('codigo_ibge').ilike('nome_municipio', String(end.cidade).trim()).eq('uf', String(end.uf).trim().toUpperCase()).limit(1).maybeSingle()
+        ibge = String((mun as { codigo_ibge?: string } | null)?.codigo_ibge ?? '').replace(/\D/g, '')
+      }
+      if (!end.logradouro || !end.numero || ibge.length !== 7) {
+        return NextResponse.json({ ok: false, mensagem: 'Complete o endereço do consignante (logradouro, número e cidade/UF reconhecida) na seção Consignação — o leiaute nacional exige o município (IBGE) e o número do tomador.' }, { status: 400 })
+      }
+      nfseReq = {
+        serie: emissor.serie,
+        dataEmissao: new Date().toISOString(),
+        descricaoServico: `${sv1005.descricao_detalhada || sv1005.descricao_resumida || 'Intermediação na venda de veículo'}${[veic.marca, veic.modelo].filter(Boolean).length ? ` — ${[veic.marca, veic.modelo].filter(Boolean).join(' ')}` : ''}${veic.placa ? ` · ${veic.placa}` : ''}`,
+        valorServicos: valorComissao,
+        cnaeServico: emissor.cnaeServico,
+        codigoServico: String(sv1005.codigo_servico_municipio ?? ''),
+        aliquotaIss: sv1005.aliquota_iss != null ? Number(sv1005.aliquota_iss) : undefined,
+        retemIss: false,
+        prestador: {
+          cnpj: String(emp.cnpj ?? '').replace(/\D/g, ''),
+          razaoSocial: emp.razao_social,
+          inscricaoMunicipal: emp.inscricao_municipal ?? undefined,
+          codigoMunicipio: emissor.codigoMunicipio,
+          informaInscricaoMunicipal: informaImEmissor,
+        },
+        tomador: {
+          razaoSocial: veic.consignante_nome,
+          cnpj: docConsig.length === 14 ? docConsig : undefined,
+          cpf: docConsig.length === 11 ? docConsig : undefined,
+          endereco: {
+            logradouro: end.logradouro, numero: String(end.numero), bairro: end.bairro ?? '',
+            cidade: end.cidade ?? '', uf: String(end.uf ?? '').toUpperCase(), cep: String(end.cep ?? '').replace(/\D/g, ''),
+            codigoMunicipio: ibge,
+          },
+        },
+      }
+      // liga a maquinaria nacional (RT/retenções/IBS-CBS do serviço 10.05) e o vínculo de origem na ficha do veículo
+      body.servicoId = sv1005.id
+      body.origemTipo = 'veic_comissao_consignacao'
+      body.origemId = veic.id
     } else {
       return NextResponse.json(
         { ok: false, mensagem: 'Forneca erpReceberId OU manual com dados completos' },
@@ -610,16 +714,31 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
           if (nfseReq.opcaoSimplesNacional === 1) {
             const muniPrest = String(nfseReq.obra?.codigoMunicipio || nfseReq.prestador.codigoMunicipio || '').replace(/\D/g, '')
             let lc116: string | null = null
+            let issNoLocalPrestacao: boolean | null = null
+            let aliqServico: number | null = null
             if (body.servicoId) {
-              const { data: sv } = await supabaseAdmin.from('erp_servicos').select('codigo_lc116').eq('id', body.servicoId).maybeSingle()
+              const { data: sv } = await supabaseAdmin.from('erp_servicos')
+                .select('codigo_lc116, aliquota_iss, iss_no_local_prestacao').eq('id', body.servicoId).maybeSingle()
               lc116 = (sv?.codigo_lc116 as string | null) ?? null
+              issNoLocalPrestacao = (sv?.iss_no_local_prestacao as boolean | null) ?? null
+              aliqServico = sv?.aliquota_iss != null ? Number(sv.aliquota_iss) : null
             }
             if (!lc116) {
               const cs = String(nfseReq.codigoServico ?? '').replace(/\D/g, '')
               if (cs.length >= 4) lc116 = cs.slice(0, 2) + '.' + cs.slice(2, 4) // 070501 -> 07.05
             }
+            // RESOLUÇÃO DA ALÍQUOTA DE ISS pelo LOCAL DE INCIDÊNCIA do serviço (LC 116/2003, art. 3º):
+            //  • iss_no_local_prestacao = FALSE → ISS devido na SEDE (regra geral do art. 3º): a alíquota é a do
+            //    município da sede, que o próprio CADASTRO DO SERVIÇO declara (erp_servicos.aliquota_iss). NÃO exige
+            //    linha em "ISS por município" (fiscal_iss_municipio) para o município da sede.
+            //  • caso contrário (TRUE, ou NÃO informado) → ISS devido no LOCAL DA PRESTAÇÃO (incisos/exceções do
+            //    art. 3º): a alíquota vem de fiscal_iss_municipio pelo IBGE da prestação + LC116 (comportamento
+            //    atual, preservado — só muda quando o serviço diz explicitamente que o ISS é na sede).
             let aliqMunic: number | null = null
-            if (muniPrest.length === 7 && lc116) {
+            const issNaSede = issNoLocalPrestacao === false
+            if (issNaSede) {
+              aliqMunic = aliqServico
+            } else if (muniPrest.length === 7 && lc116) {
               const hoje = dataBrasil()   // #1944 · vigência no dia de Brasília
               const { data: issRows } = await supabaseAdmin
                 .from('fiscal_iss_municipio')
@@ -632,15 +751,18 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
                 .find((r) => !r.vigencia_fim || String(r.vigencia_fim) >= hoje)
               if (vig?.aliquota != null) aliqMunic = Number(vig.aliquota)
             }
-            // RD-93: a alíquota do ISS é a do MUNICÍPIO DE INCIDÊNCIA (tabela por município), nunca a do cadastro do
-            // serviço nem a digitada na tela. Serve só às contas internas (ISS retido no título, trava de ISS zerado);
-            // para o não optante ela NÃO vai na DPS — o Ambiente Nacional aplica a parametrizada (NF 418/421: 3,00).
+            // RD-93: a alíquota do ISS é a do MUNICÍPIO DE INCIDÊNCIA — sede (cadastro do serviço) quando o ISS é
+            // devido na sede; senão a do município da prestação (tabela) — nunca a digitada na tela. Serve às contas
+            // internas (ISS retido no título, trava de ISS zerado); para o não optante ela NÃO vai na DPS — o Ambiente
+            // Nacional aplica a parametrizada (NF 418/421: 3,00).
             nfseReq.aliquotaIss = aliqMunic != null && aliqMunic > 0 ? aliqMunic : 0
             if (!(Number(nfseReq.aliquotaIss ?? 0) > 0)) {
               return NextResponse.json({
                 ok: false,
                 iss_municipio_pendente: true,
-                mensagem: `Alíquota de ISS não configurada para o município da prestação${muniPrest ? ` (IBGE ${muniPrest})` : ''}${lc116 ? ` / LC ${lc116}` : ''}. Empresa de REGIME NORMAL não pode emitir NFS-e com ISS zerado. Cadastre a alíquota em Configurações › Fiscal › ISS por município e emita de novo.`,
+                mensagem: issNaSede
+                  ? `Alíquota de ISS não configurada no cadastro do serviço${lc116 ? ` (LC ${lc116})` : ''}. Este serviço tem o ISS devido na sede e a empresa é de REGIME NORMAL — não pode emitir NFS-e com ISS zerado. Cadastre a alíquota de ISS em Cadastros › Serviços e emita de novo.`
+                  : `Alíquota de ISS não configurada para o município da prestação${muniPrest ? ` (IBGE ${muniPrest})` : ''}${lc116 ? ` / LC ${lc116}` : ''}. Empresa de REGIME NORMAL não pode emitir NFS-e com ISS zerado. Cadastre a alíquota em Configurações › Fiscal › ISS por município e emita de novo.`,
               }, { status: 400 })
             }
             // E0713 (FC Pisos · Focus #243166): o Ambiente Nacional exige tributos aproximados (Lei 12.741)
@@ -765,7 +887,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
               retencoesCalculadas = ret
               retCadastro = retencoesNotaDoCadastro(sv as ServicoTributosFederais & { iss_retido?: boolean | null })
               avisosTributos.push(...ret.avisos)
-              if (ret.totalRetido > 0 || ret.apuracaoPropria) {
+              // Consignante PESSOA FÍSICA não retém tributo federal na fonte (IRRF/PIS/COFINS/CSLL/INSS) — quem retém é
+              // o tomador PJ. Na comissão de consignação com tomador PF, as retenções federais NÃO vão na nota (item 6).
+              if ((ret.totalRetido > 0 || ret.apuracaoPropria) && !comissaoTomadorPF) {
                 nfseReq.retencoesFederais = {
                   valorCp: ret.valorCp, valorIrrf: ret.valorIrrf,
                   valorRetCsllAgrupado: ret.valorRetCsllAgrupado, tipoRetencaoPisCofins: ret.tipoRetencaoPisCofins,
@@ -914,7 +1038,7 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
         const providerRef = (err.details as { providerReference?: string } | undefined)?.providerReference ?? `nfse-rej-${Date.now()}`
         try {
           if (ehRejeicao) {
-            await supabaseAdmin.rpc('fn_registrar_nfse_emitida', {
+            const { data: rejId } = await supabaseAdmin.rpc('fn_registrar_nfse_emitida', {
               p_company_id: body.companyId,
               p_erp_receber_id: body.erpReceberId ?? null,
               p_provider_reference: providerRef,
@@ -941,6 +1065,14 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
               },
               p_provider_raw: (err.details as { body?: unknown } | undefined)?.body ?? null,
             })
+            // #bug NFS-e · vínculo de ORIGEM também na nota REJEITADA: a ficha do veículo lista a tentativa
+            // (status + payload p/ depurar). Sem isto, nota rejeitada de intermediação some da ficha (origem NULL).
+            // Mesmo vínculo do caminho de sucesso (service role; nunca derruba a resposta de erro).
+            if (rejId && typeof body.origemTipo === 'string' && body.origemTipo && typeof body.origemId === 'string' && body.origemId) {
+              await supabaseAdmin.from('erp_nfse_emitidas')
+                .update({ origem_tipo: body.origemTipo, origem_id: body.origemId })
+                .eq('id', rejId).eq('company_id', body.companyId)
+            }
           }
         } catch { /* nunca deixar a persistência do log derrubar a resposta de erro */ }
         await registrarTentativaFiscal({
@@ -1063,15 +1195,25 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       await supabaseAdmin.from('erp_nfse_emitidas').update({ ibpt_fonte: ibptFonte }).eq('id', registroId)
     }
 
+    // #7595 · tomador PESSOA FÍSICA não retém tributo federal. A DPS (acima, guarda `!comissaoTomadorPF`) não enviou
+    // retenção nenhuma; então o REGISTRO da nota também grava ZERO — antes gravava IRRF 45 "fantasma" no PF, fazendo a
+    // nota divergir da DPS e o "Gerar financeiro" descontar um imposto que não foi retido. Vale só para o registro
+    // (não altera DPS nem NF-e); para tomador PJ segue exatamente como antes.
+    const retencoesRegistro: RetencoesFederaisNfse | null = comissaoTomadorPF
+      ? (retencoesCalculadas
+          ? { ...retencoesCalculadas, valorCp: 0, valorIrrf: 0, valorPisRet: 0, valorCofinsRet: 0, valorCsllRet: 0, totalRetido: 0 }
+          : null)
+      : retencoesCalculadas
+
     // #286 · grava na NOTA as retenções federais que foram na DPS — o "Gerar financeiro" usa exatamente estes valores
     // (nota e título nunca divergem). ISS retido/deduções/desconto seguem no fluxo do financeiro como antes.
-    if (registroId && retencoesCalculadas && retencoesCalculadas.totalRetido > 0) {
+    if (registroId && retencoesRegistro && retencoesRegistro.totalRetido > 0) {
       await supabaseAdmin.from('erp_nfse_emitidas').update({
-        valor_inss_ret: retencoesCalculadas.valorCp,
-        valor_irrf: retencoesCalculadas.valorIrrf,
-        valor_pis_ret: retencoesCalculadas.valorPisRet,
-        valor_cofins_ret: retencoesCalculadas.valorCofinsRet,
-        valor_csll_ret: retencoesCalculadas.valorCsllRet,
+        valor_inss_ret: retencoesRegistro.valorCp,
+        valor_irrf: retencoesRegistro.valorIrrf,
+        valor_pis_ret: retencoesRegistro.valorPisRet,
+        valor_cofins_ret: retencoesRegistro.valorCofinsRet,
+        valor_csll_ret: retencoesRegistro.valorCsllRet,
       }).eq('id', registroId)
     }
 
@@ -1097,8 +1239,8 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
     }
 
     // #3862 · total retido e líquido na nota (antes ficavam 0/NULL mesmo com INSS e ISS gravados)
-    if (registroId && resposta.status !== 'rejeitada' && (issRetido > 0 || (retencoesCalculadas?.totalRetido ?? 0) > 0)) {
-      const t = totaisLiquidosNfse(Number(nfseReq.valorServicos), retencoesCalculadas, issRetido)
+    if (registroId && resposta.status !== 'rejeitada' && (issRetido > 0 || (retencoesRegistro?.totalRetido ?? 0) > 0)) {
+      const t = totaisLiquidosNfse(Number(nfseReq.valorServicos), retencoesRegistro, issRetido)
       await supabaseAdmin.from('erp_nfse_emitidas').update({ valor_retencoes: t.valorRetencoes, valor_liquido: t.valorLiquido }).eq('id', registroId)
     }
 
@@ -1136,9 +1278,9 @@ export const POST = withAuth(async (req: NextRequest, { userId }) => {
       ambiente: svc.ambiente,
       medicaoAviso,
       // #286 · o que foi na nota (a tela usa no "Gerar financeiro", sem redigitar) + grupos não enviados
-      retencoesFederais: retencoesCalculadas ? {
-        inss: retencoesCalculadas.valorCp, irrf: retencoesCalculadas.valorIrrf, pis: retencoesCalculadas.valorPisRet,
-        cofins: retencoesCalculadas.valorCofinsRet, csll: retencoesCalculadas.valorCsllRet, total: retencoesCalculadas.totalRetido,
+      retencoesFederais: retencoesRegistro ? {
+        inss: retencoesRegistro.valorCp, irrf: retencoesRegistro.valorIrrf, pis: retencoesRegistro.valorPisRet,
+        cofins: retencoesRegistro.valorCofinsRet, csll: retencoesRegistro.valorCsllRet, total: retencoesRegistro.totalRetido,
       } : null,
       issRetido: issRetido > 0 ? issRetido : null,
       avisosTributos: avisosTributos.length ? avisosTributos : undefined,
