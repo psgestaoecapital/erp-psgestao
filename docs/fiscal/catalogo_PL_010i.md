@@ -302,6 +302,19 @@ saíram de `gIBSCBSMono` e foram para os novos `gIBSMonoAdRem`, `gIBSMonoAdValor
 
 `ide/serie`, `ide/cMunFGIBS`, `ide/tpEmis`, `ide/indPres`, `ide/gCompraGov/pRedutor`, `det/imposto/ICMS/ICMS00/CST`, `det/imposto/ICMS/ICMS02/CST`, `det/imposto/ICMS/ICMS15/CST`, `det/imposto/ICMS/ICMS20`, `det/imposto/ICMS/ICMS20/CST`, `det/imposto/ICMS/ICMS30/CST`, `det/imposto/ICMS/ICMS51`, `det/imposto/ICMS/ICMS53/CST`, `det/imposto/ICMS/ICMS61/CST`, `det/imposto/ICMS/ICMS70/CST`, `det/imposto/ICMS/ICMS90/CST`, `det/imposto/ICMS/ICMSST/CST`, `det/imposto/IBSCBS/indDoacao`, `det/imposto/IBSCBS/gIBSCBS/gIBSUF/gDevTrib/vDevTrib`, `det/imposto/IBSCBS/gIBSCBS/gIBSMun/gDevTrib/vDevTrib`, `det/imposto/IBSCBS/gIBSCBS/gCBS/gDevTrib/vDevTrib`, `det/imposto/IBSCBS/gIBSCBSMono`, `det/imposto/IBSCBS/gIBSCBSMono/vTotIBSMonoItem`, `det/imposto/IBSCBS/gIBSCBSMono/vTotCBSMonoItem`, `det/imposto/IBSCBS/gCredPresOper/gIBSCredPres/vCredPresCondSus`, `det/imposto/IBSCBS/gCredPresOper/gCBSCredPres/vCredPresCondSus`
 
+## 6. O que este catálogo corrige na versão anterior (#8098, por comparação de nomes)
+
+A #8098 (`aud8claudeps`) publicou primeiro um catálogo por comparação de **nomes** de elementos. Este o
+substitui com o diff por **caminho** (ocorrência, tipo, padrão e enumeração) e corrige, com prova no schema e no código:
+
+- **"Nenhum nome foi removido do leiaute"** — 24 caminhos saíram de `gIBSCBSMono` (monofásico reestruturado, seção 4.3).
+- **`tpRegimeIBSCBS`, `cAtivSN`, `gTribSN`, `vProdLiq`, `vProdLiqTot`, `cIndOp` como "parcial"** — as citações em `src/**`
+  são comentários (`rtc-regime.ts`) ou a NFS-e (`cIndOp` do serviço). Nenhum desses campos é enviado na NF-e: **falta**.
+- **`cIndOp` e `gContranotaPR` atribuídos à NT 2026.006** — o PDF da 2026.006 no repositório não cita nenhum dos dois; NT **a confirmar**.
+- **`ISUFEmit` = "IS da UF do emitente"** — é a inscrição do emitente na **Suframa** (documentação do XSD).
+- **Ocorrências** — a #8098 não mede obrigatoriedade; aqui aparece que a IE do **emitente** virou opcional
+  (a do destinatário já era) e que todo campo novo 1-1 está dentro de grupo novo opcional.
+
 ## 5. Tipos globais alterados (DFeTiposBasicos, tiposBasico, leiaute)
 
 | Arquivo | Novos | Alterados |
