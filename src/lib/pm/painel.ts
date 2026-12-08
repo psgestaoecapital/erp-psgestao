@@ -1,6 +1,11 @@
 // PM-K · Painel de Jobs — regras puras (sem banco), testadas no build (scripts/gates/check-pm-k-painel-jobs.ts).
 // Blueprint P&M v8, tela 15: 6 indicadores, 8 gráficos, filtro de 13 campos, opções salvas por usuário, PDF/Excel.
 // Decisão CEO 05/10: job sem movimento há mais de 180 dias e não concluído = "Encerrado (legado)", fora dos indicadores.
+//
+// req 4b99c6da — VOCABULÁRIO ÚNICO: o filtro de situação e os rótulos do Painel falam o MESMO vocabulário
+// canônico da P&M (src/lib/pmStatus), não mais um mapa local só desta tela. Assim "Em produção/Em andamento",
+// "Aguardando/Em aprovação" e "Concluída/Publicado" deixam de ser nomes diferentes para a mesma situação.
+import { statusCanonicoPm, statusPm, type StatusCanonicoPm } from '../pmStatus'
 
 export const DIAS_LEGADO = 180
 export const SITUACOES_FIM = ['concluida', 'publicado']
@@ -24,11 +29,13 @@ export interface FiltroPainel {
 }
 export const CAMPOS_FILTRO = ['clientes', 'grupos', 'campanhas', 'responsaveis', 'servicos', 'status', 'prioridades', 'titulo', 'codigo', 'data_tipo', 'data_de', 'data_ate', 'atrasados'] as const
 
-export const SITUACOES: { v: string; l: string }[] = [
-  { v: 'nao_iniciada', l: 'Não iniciada' }, { v: 'em_producao', l: 'Em produção' }, { v: 'aguardando', l: 'Aguardando' },
-  { v: 'em_aprovacao', l: 'Em aprovação' }, { v: 'concluida', l: 'Concluída' }, { v: 'publicado', l: 'Publicado' },
-]
-export const rotuloSituacao = (s: string) => SITUACOES.find((x) => x.v === s)?.l ?? s
+// Situações oferecidas no filtro = as CANÔNICAS que um job pode ter (rascunho/sem-situação não se aplicam
+// a jobs). O valor (`v`) é a chave canônica e o rótulo (`l`) sai do vocabulário único — o mesmo texto que
+// o resto da P&M exibe. Filtrar por 'concluido' acha tanto 'concluida' quanto 'publicado' (ver filtrarJobs).
+const SITUACOES_FILTRO_PM: StatusCanonicoPm[] = ['novo', 'em_andamento', 'aguardando_aprovacao', 'aprovado', 'concluido', 'recusado', 'cancelado']
+export const SITUACOES: { v: string; l: string }[] = SITUACOES_FILTRO_PM.map((c) => ({ v: c, l: statusPm(c).rotulo }))
+// Rótulo da situação no vocabulário único (canônico) — vale para o gráfico de classificação e o Excel.
+export const rotuloSituacao = (s: string) => statusPm(s).rotulo
 
 export const hojeISO = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 export const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate.slice(0, 10)) - Date.parse(de.slice(0, 10))) / 86400000)
@@ -105,7 +112,9 @@ export function filtrarJobs(jobs: JobPainel[], f: FiltroPainel, nomes: Nomes, ho
     if (L.campanhas && !(j.campanha_id && L.campanhas.includes(j.campanha_id))) return false
     if (L.responsaveis && !(j.responsavel_id && L.responsaveis.includes(j.responsavel_id))) return false
     if (L.servicos && !(j.servico_id && L.servicos.includes(j.servico_id))) return false
-    if (L.status && !L.status.includes(j.status)) return false
+    // Vocabulário único: canoniza os dois lados, então o filtro casa por SITUAÇÃO (não pelo texto cru).
+    // Isto mantém compatível quem salvou opções com o valor cru antigo (ex.: 'em_producao' ≡ 'em_andamento').
+    if (L.status && !L.status.map(statusCanonicoPm).includes(statusCanonicoPm(j.status))) return false
     if (L.prioridades && !(j.prioridade && L.prioridades.includes(j.prioridade))) return false
     if (titulo && !(j.titulo ?? '').toLowerCase().includes(titulo)) return false
     if (codigo && !codigoPainel(j).toLowerCase().includes(codigo)) return false

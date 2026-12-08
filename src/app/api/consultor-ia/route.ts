@@ -4,6 +4,7 @@ import { exigirUsuario, exigirEmpresas } from '@/lib/auth/guardaApi'
 import { modeloPara, assertIAPermitida, IABloqueadaError, registrarFalhaIA } from '@/lib/aiModel'
 import { rodarAgente, avaliarTeto, analisarComTrava, type Mensagem, type ToolResult } from '@/lib/consultor/agente'
 import { fazerExecutarTool } from '@/lib/consultor/tools'
+import { statusPm } from '@/lib/pmStatus'
 
 // Consultor IA — AGENTE ANALISTA (CEO 25/11, RD-101). O modelo consulta o banco DAQUELA empresa (ferramenta
 // consultar_dados → parser T1 + fn_consultor_sql, empresa fixada) quantas vezes precisar, cruza e explica.
@@ -103,6 +104,46 @@ export async function POST(req: NextRequest) {
   // adaptador explícito: isola o executor do tipo exato do client do Supabase (só precisamos de rpc → { data, error }).
   const executarTool = fazerExecutarTool({ rpc: (fn, params) => sb.rpc(fn, params ?? {}) }, companyId, perguntaId)
 
+  // req 660e89e8 — quando a empresa for agência (P&M), o analista recebe o CONTEXTO da P&M (fn_pm_assistente_contexto:
+  // jobs, horas e margem desta empresa, na mesma régua de acesso da tela de margem). Sem custo novo de IA (RD-42): é só
+  // mais contexto no mesmo pedido — nenhuma chamada de IA a mais. Fora de agência o bloco não entra (prompt idêntico).
+  let contextoPm: string | undefined
+  try {
+    const { data: ctxRaw } = await sb.rpc('fn_pm_assistente_contexto', { p_company_id: companyId })
+    const ctx = ctxRaw as {
+      ok?: boolean
+      jobs?: { total?: number; abertos?: number; atrasados?: number; por_status?: Record<string, number> }
+      horas?: { estimadas?: number; realizadas?: number; timesheet?: number }
+      financeiro?: { visivel?: boolean; receita_prevista?: number; custo_apurado?: number; margem_valor?: number; margem_pct?: number | null }
+    } | null
+    if (ctx?.ok && (ctx.jobs?.total ?? 0) > 0) {
+      const j = ctx.jobs ?? {}
+      const h = ctx.horas ?? {}
+      // agrega por situação CANÔNICA (vocabulário único): status nativos distintos que colapsam no mesmo
+      // canônico (ex.: concluida+publicado → Concluído) somam numa linha só — sem rótulos repetidos.
+      const porCanonico = new Map<string, { rotulo: string; ordem: number; n: number }>()
+      for (const [bruto, n] of Object.entries(j.por_status ?? {})) {
+        const s = statusPm(bruto)
+        const cur = porCanonico.get(s.canonico)
+        porCanonico.set(s.canonico, { rotulo: s.rotulo, ordem: s.ordem, n: (cur?.n ?? 0) + Number(n ?? 0) })
+      }
+      const porSit = [...porCanonico.values()].sort((a, b) => a.ordem - b.ordem)
+        .map((x) => `${x.rotulo}: ${x.n}`).join(', ')
+      const linhas = [
+        'CONTEXTO DA AGÊNCIA (P&M) — os números abaixo vêm do banco DESTA empresa (fonte de verdade); use-os quando a',
+        'pergunta for sobre jobs, produção, prazos, horas ou margem da agência, com os MESMOS rótulos de situação:',
+        `- Jobs: ${j.total ?? 0} no total · ${j.abertos ?? 0} em aberto · ${j.atrasados ?? 0} atrasados.`,
+        porSit ? `- Por situação: ${porSit}.` : '',
+        `- Horas: ${h.estimadas ?? 0} estimadas · ${h.realizadas ?? 0} realizadas · ${h.timesheet ?? 0} no timesheet.`,
+      ]
+      if (ctx.financeiro?.visivel) {
+        const f = ctx.financeiro
+        linhas.push(`- Financeiro: receita prevista ${brl(Number(f.receita_prevista ?? 0))} · custo apurado ${brl(Number(f.custo_apurado ?? 0))} · margem ${brl(Number(f.margem_valor ?? 0))}${f.margem_pct != null ? ` (${f.margem_pct}%)` : ''}.`)
+      }
+      contextoPm = linhas.filter(Boolean).join('\n')
+    }
+  } catch { /* sem contexto da P&M: segue sem o bloco (prompt padrão) */ }
+
   const stream = new ReadableStream({
     async start(controller) {
       const enc = new TextEncoder()
@@ -122,7 +163,7 @@ export async function POST(req: NextRequest) {
           pergunta, historico, deadline,
           onPasso: (texto) => push({ tipo: 'passo', texto }),
           rodar: (p) => rodarAgente({
-            apiKey, modelo, empresaNome, empresaCnpj, dicionario, executarTool,
+            apiKey, modelo, empresaNome, empresaCnpj, dicionario, contextoExtra: contextoPm, executarTool,
             pergunta: p.pergunta, historico: p.historico, maxRounds: p.maxRounds, prazoMs: p.prazoMs,
             onPasso: (texto) => push({ tipo: 'passo', texto }),
           }),

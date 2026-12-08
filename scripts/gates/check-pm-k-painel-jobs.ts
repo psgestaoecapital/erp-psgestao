@@ -2,7 +2,8 @@
 // 1) regras puras: legado (>180 d, não concluído) fora dos números, atraso, 6 indicadores, 8 gráficos, filtro de 13 campos;
 // 2) tela/API/migration: opções salvas só do dono (RLS), exclusão lógica, nada gravado no financeiro, IA sem nomes de pessoas.
 import { readFileSync } from 'node:fs'
-import { CAMPOS_FILTRO, atrasado, codigoPainel, filtrarJobs, graficos, indicadores, legado, linhasFluxo, resumoParaIA, contarFiltroPainel, saudeDoJob, saudePortfolio, SAUDE, type JobPainel } from '../../src/lib/pm/painel'
+import { CAMPOS_FILTRO, atrasado, codigoPainel, filtrarJobs, graficos, indicadores, legado, linhasFluxo, resumoParaIA, contarFiltroPainel, rotuloSituacao, saudeDoJob, saudePortfolio, SAUDE, SITUACOES, type JobPainel } from '../../src/lib/pm/painel'
+import { statusCanonicoPm } from '../../src/lib/pmStatus'
 
 let falhas = 0
 const ok = (c: boolean, m: string) => { if (c) console.log('✓', m); else { falhas++; console.error('✗', m) } }
@@ -40,6 +41,14 @@ ok(indicadores([], [], [], H).diasAtraso === null && indicadores([], [], [], H).
 ok(filtrarJobs(jobs, { clientes: ['c2'] }, nomes, H).length === 1 && filtrarJobs(jobs, { grupos: ['g1'] }, nomes, H).length === 2, 'filtro por cliente e por grupo')
 ok(filtrarJobs(jobs, { atrasados: 'sim' }, nomes, H).length === 1 && filtrarJobs(jobs, { codigo: '1B' }, nomes, H).length === 1 && codigoPainel(jobs[0]) === '1B', 'filtro de atrasados e por código com letra da rodada')
 ok(filtrarJobs(jobs, { data_de: '2026-10-01' }, nomes, H).length === 1 && contarFiltroPainel({ clientes: ['c1'], data_tipo: 'prazo', incluir_legado: true }) === 1, 'filtro por data e contador de filtros')
+
+// req 4b99c6da — VOCABULÁRIO ÚNICO: filtro e rótulos no MESMO vocabulário canônico da P&M.
+ok(rotuloSituacao('em_producao') === 'Em andamento' && rotuloSituacao('publicado') === 'Concluído' && rotuloSituacao('aguardando') === 'Aguardando aprovação', 'rótulo da situação sai do vocabulário único')
+ok(SITUACOES.some((s) => s.v === 'concluido' && s.l === 'Concluído') && !SITUACOES.some((s) => s.l === 'Em produção' || s.l === 'Publicado'), 'filtro oferece as situações canônicas (sem nomes duplicados)')
+ok(statusCanonicoPm('aguardando') === 'aguardando_aprovacao' && statusCanonicoPm('em_aprovacao') === 'aguardando_aprovacao', 'aguardando e em_aprovacao são a mesma situação canônica')
+const jc = [mk({ id: 'p', status: 'publicado' }), mk({ id: 'k', status: 'concluida' }), mk({ id: 'm', status: 'em_producao' })]
+ok(filtrarJobs(jc, { status: ['concluido'] }, nomes, H).map((j) => j.id).sort().join() === 'k,p', 'filtrar por "Concluído" acha concluída E publicado (vocabulário único)')
+ok(filtrarJobs(jc, { status: ['em_producao'] }, nomes, H).map((j) => j.id).join() === 'm', 'opção salva com o valor cru antigo continua casando (em_producao ≡ em_andamento)')
 
 const g = graficos(vis, rod.filter((r) => idsV.has(r.job_id)), hs, nomes)
 ok(Object.keys(g).length === 8, '8 gráficos')

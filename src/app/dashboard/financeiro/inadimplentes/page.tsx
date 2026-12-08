@@ -84,7 +84,7 @@ function onlyDigits(s: string | null | undefined): string {
 function corPorAtraso(dias: number): string {
   if (dias > 60) return '#DC2626'
   if (dias > 30) return '#EA580C'
-  return '#C8941A'
+  return 'var(--ps-destaque,#C8941A)'
 }
 
 function whatsappHref(cliente: ClienteAtrasado, empresaNome: string): string | null {
@@ -253,7 +253,7 @@ export default function InadimplentesPage() {
   if (loading) return <div style={infoBox}>Carregando…</div>
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '24px 16px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '24px 16px' }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
         <button onClick={() => router.push('/dashboard/gestao-empresarial')} style={backLink}>
           ← Painel Gestão Empresarial
@@ -261,7 +261,7 @@ export default function InadimplentesPage() {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
           <div>
-            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
+            <h1 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 28, fontWeight: 400, color: 'var(--ps-estrutura,#3D2314)', margin: '0 0 6px' }}>
               Inadimplentes
             </h1>
             <p style={{ color: 'rgba(61,35,20,0.65)', fontSize: 13, margin: 0, display: 'inline-flex', alignItems: 'center' }}>
@@ -378,9 +378,9 @@ function ConteudoAtrasadas({
       <div style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderLeft: '3px solid #A32D2D', borderRadius: 8, padding: '12px 16px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>Total atrasado<AjudaCampo chave="ge.inadimplentes.total_atrasado" rota={ROTA_AJUDA} /></div>
-          <div style={{ fontSize: 20, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums' }}>R$ {fmt(totalValor)}</div>
+          <div style={{ fontSize: 20, fontWeight: 600, color: 'var(--ps-vermelho,#A32D2D)', fontVariantNumeric: 'tabular-nums' }}>R$ {fmt(totalValor)}</div>
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#3D2314', cursor: 'pointer' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ps-estrutura,#3D2314)', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={allSelected}
@@ -396,7 +396,7 @@ function ConteudoAtrasadas({
           <button type="button" onClick={() => onOrdemChange('valor')} style={ordemBtnStyle(ordem === 'valor')}>Maior valor</button>
           <button type="button" onClick={() => onOrdemChange('atraso')} style={ordemBtnStyle(ordem === 'atraso')}>Maior atraso</button>
         </div>
-        <button type="button" onClick={onExportCSV} style={contatoBtnStyle('#3D2314')} title="Exportar CSV pra contador">
+        <button type="button" onClick={onExportCSV} style={contatoBtnStyle('var(--ps-estrutura,#3D2314)')} title="Exportar CSV pra contador">
           Exportar CSV
         </button>
       </div>
@@ -411,7 +411,7 @@ function ConteudoAtrasadas({
             <div key={key} style={{ background: '#FFFFFF', border: '0.5px solid rgba(61,35,20,0.12)', borderRadius: 8, overflow: 'hidden' }}>
               <div style={clienteHeaderStyle(open)} role="button" tabIndex={0} onClick={() => onToggleCliente(key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleCliente(key) } }}>
                 <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: '#3D2314', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {c.cliente_nome ?? 'Cliente sem cadastro'}
                   </div>
                   <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.55)', marginTop: 2, display: 'inline-flex', alignItems: 'center' }}>
@@ -425,13 +425,13 @@ function ConteudoAtrasadas({
                     </a>
                   )}
                   {mHref && (
-                    <a href={mHref} title="Enviar email" aria-label="Enviar email" style={contatoBtnStyle('#3D2314')}>
+                    <a href={mHref} title="Enviar email" aria-label="Enviar email" style={contatoBtnStyle('var(--ps-estrutura,#3D2314)')}>
                       Email
                     </a>
                   )}
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 4 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: '#A32D2D', fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ps-vermelho,#A32D2D)', fontVariantNumeric: 'tabular-nums', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
                     R$ {fmt(c.total_valor)}<AjudaCampo chave="ge.inadimplentes.card.valor" rota={ROTA_AJUDA} />
                   </div>
                 </div>
@@ -447,7 +447,7 @@ function ConteudoAtrasadas({
                       <div key={conta.id} data-ajuda="ge.inadimplentes.selecionar" style={{ padding: '8px 8px 8px 10px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderBottom: '0.5px solid rgba(61,35,20,0.05)', borderLeft: `4px solid ${corAtraso}` }}>
                         <input type="checkbox" checked={checked} onChange={() => onToggleSelect(conta.id)} aria-label="Selecionar esta conta" />
                         <div style={{ flex: 1, minWidth: 200 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600, color: '#3D2314' }}>{conta.descricao ?? '(sem descrição)'}</div>
+                          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>{conta.descricao ?? '(sem descrição)'}</div>
                           <div style={{ fontSize: 11, color: 'rgba(61,35,20,0.65)', marginTop: 2 }}>
                             venc {fmtDate(conta.vencimento)} · {conta.dias_atraso} dias atraso
                             {antecipadoIds.has(conta.id) && (
@@ -458,14 +458,14 @@ function ConteudoAtrasadas({
                             )}
                           </div>
                         </div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#A32D2D', minWidth: 100, textAlign: 'right' }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-vermelho,#A32D2D)', minWidth: 100, textAlign: 'right' }}>
                           R$ {fmt(conta.valor)}
                         </div>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <button onClick={() => onMarcarPago(conta.id)} disabled={acaoLoading} style={smallBtn('#C8941A', acaoLoading)}>
+                          <button onClick={() => onMarcarPago(conta.id)} disabled={acaoLoading} style={smallBtn('var(--ps-destaque,#C8941A)', acaoLoading)}>
                             Marcar pago
                           </button>
-                          <button onClick={() => onRenegociar(conta.id)} disabled={acaoLoading} style={smallBtn('transparent', acaoLoading, '#3D2314')}>
+                          <button onClick={() => onRenegociar(conta.id)} disabled={acaoLoading} style={smallBtn('transparent', acaoLoading, 'var(--ps-estrutura,#3D2314)')}>
                             Renegociar
                           </button>
                           <AjudaCampo chave="ge.inadimplentes.acao" rota={ROTA_AJUDA} />
@@ -639,7 +639,7 @@ function RenegociarModal({ open, ids, onClose, onSucesso }: { open: boolean; ids
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFFFFF', borderRadius: 12, padding: '24px', maxWidth: 460, width: '100%' }}>
-        <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, color: '#3D2314', margin: '0 0 6px' }}>
+        <h2 style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 20, fontWeight: 400, color: 'var(--ps-estrutura,#3D2314)', margin: '0 0 6px' }}>
           Renegociar {ids.length} {ids.length === 1 ? 'conta' : 'contas'}
         </h2>
         <p style={{ fontSize: 12, color: 'rgba(61,35,20,0.65)', marginBottom: 16 }}>
@@ -659,7 +659,7 @@ function RenegociarModal({ open, ids, onClose, onSucesso }: { open: boolean; ids
             <span style={fieldLabel}>Observação<AjudaCampo chave="ge.inadimplentes.reneg_obs" rota={ROTA_AJUDA} /></span>
             <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={2} style={input} />
           </label>
-          {erro && <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>{erro}</div>}
+          {erro && <div style={{ background: '#FCEBEB', color: 'var(--ps-vermelho,#A32D2D)', padding: '8px 12px', borderRadius: 6, fontSize: 12 }}>{erro}</div>}
         </div>
 
         <div style={{ display: 'flex', gap: 8, marginTop: 18, justifyContent: 'flex-end' }}>
@@ -678,8 +678,8 @@ function TabBtn({ ativa, onClick, children }: { ativa: boolean; onClick: () => v
     <button
       onClick={onClick}
       style={{
-        background: ativa ? '#3D2314' : '#FFFFFF',
-        color: ativa ? '#FAF7F2' : '#3D2314',
+        background: ativa ? 'var(--ps-estrutura,#3D2314)' : '#FFFFFF',
+        color: ativa ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
         border: '0.5px solid rgba(61,35,20,0.2)',
         padding: '8px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
         cursor: 'pointer', whiteSpace: 'nowrap',
@@ -710,13 +710,13 @@ function AgingPanel({ aging }: { aging: Aging }) {
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ display: 'inline-flex', alignItems: 'center' }}>
-          <span style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 16, color: '#3D2314' }}>
+          <span style={{ fontFamily: 'Fraunces, Georgia, serif', fontSize: 16, color: 'var(--ps-estrutura,#3D2314)' }}>
             Aging · a receber vencido por faixa de atraso
           </span>
           <AjudaCampo chave="ge.inadimplentes.aging" rota={ROTA_AJUDA} />
         </div>
         <div style={{ fontSize: 12, color: 'rgba(61,35,20,0.6)' }}>
-          Total vencido em aberto: <strong style={{ color: '#3D2314' }}>R$ {fmt(aging.total.valor)}</strong> · {aging.total.qtd} {aging.total.qtd === 1 ? 'conta' : 'contas'}
+          Total vencido em aberto: <strong style={{ color: 'var(--ps-estrutura,#3D2314)' }}>R$ {fmt(aging.total.valor)}</strong> · {aging.total.qtd} {aging.total.qtd === 1 ? 'conta' : 'contas'}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -724,14 +724,14 @@ function AgingPanel({ aging }: { aging: Aging }) {
           const critico = f.faixa === '90+'
           const alerta = f.faixa === '61-90'
           const borda = critico ? 'rgba(168,52,35,0.35)' : alerta ? 'rgba(180,120,30,0.3)' : 'rgba(61,35,20,0.14)'
-          const corValor = f.qtd === 0 ? 'rgba(61,35,20,0.4)' : critico ? '#A83423' : '#3D2314'
+          const corValor = f.qtd === 0 ? 'rgba(61,35,20,0.4)' : critico ? '#A83423' : 'var(--ps-estrutura,#3D2314)'
           return (
             <div
               key={f.faixa}
               style={{
                 flex: '1 1 150px',
                 minWidth: 140,
-                background: '#FAF7F2',
+                background: 'var(--ps-fundo,#FAF7F2)',
                 border: `0.5px solid ${borda}`,
                 borderRadius: 10,
                 padding: '12px 14px',
@@ -769,7 +769,7 @@ function clienteHeaderStyle(open: boolean): React.CSSProperties {
 
 function smallBtn(bg: string, disabled: boolean, color?: string): React.CSSProperties {
   return {
-    background: bg, color: color ?? '#3D2314',
+    background: bg, color: color ?? 'var(--ps-estrutura,#3D2314)',
     border: bg === 'transparent' ? '0.5px solid rgba(61,35,20,0.2)' : 'none',
     padding: '4px 10px', borderRadius: 4,
     fontSize: 11, fontWeight: 600,
@@ -780,8 +780,8 @@ function smallBtn(bg: string, disabled: boolean, color?: string): React.CSSPrope
 
 function ordemBtnStyle(ativo: boolean): React.CSSProperties {
   return {
-    background: ativo ? '#3D2314' : 'transparent',
-    color: ativo ? '#FAF7F2' : '#3D2314',
+    background: ativo ? 'var(--ps-estrutura,#3D2314)' : 'transparent',
+    color: ativo ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
     border: '0.5px solid rgba(61,35,20,0.25)',
     padding: '4px 10px',
     borderRadius: 4,
@@ -810,11 +810,11 @@ function contatoBtnStyle(bg: string): React.CSSProperties {
 }
 
 function primaryBtn(loading: boolean): React.CSSProperties {
-  return { background: loading ? 'rgba(200,148,26,0.5)' : '#C8941A', color: '#3D2314', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: loading ? 'wait' : 'pointer' }
+  return { background: loading ? 'rgba(200,148,26,0.5)' : 'var(--ps-destaque,#C8941A)', color: 'var(--ps-estrutura,#3D2314)', border: 'none', padding: '8px 16px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: loading ? 'wait' : 'pointer' }
 }
 
 const secondaryBtnAtivo: React.CSSProperties = {
-  background: 'transparent', color: '#3D2314',
+  background: 'transparent', color: 'var(--ps-estrutura,#3D2314)',
   border: '0.5px solid rgba(61,35,20,0.2)',
   padding: '8px 16px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer',
 }
@@ -822,7 +822,7 @@ const secondaryBtnAtivo: React.CSSProperties = {
 const input: React.CSSProperties = {
   width: '100%', background: '#FFFFFF',
   border: '0.5px solid rgba(61,35,20,0.2)', borderRadius: 6,
-  padding: '8px 10px', fontSize: 13, color: '#3D2314',
+  padding: '8px 10px', fontSize: 13, color: 'var(--ps-estrutura,#3D2314)',
   fontFamily: 'inherit', boxSizing: 'border-box',
 }
 
@@ -839,7 +839,7 @@ const th: React.CSSProperties = {
 }
 
 const td: React.CSSProperties = {
-  padding: '10px 14px', color: '#3D2314', whiteSpace: 'nowrap',
+  padding: '10px 14px', color: 'var(--ps-estrutura,#3D2314)', whiteSpace: 'nowrap',
 }
 
 const backLink: React.CSSProperties = {
@@ -848,7 +848,7 @@ const backLink: React.CSSProperties = {
 }
 
 const infoBox: React.CSSProperties = {
-  padding: 40, background: '#FAF7F2', minHeight: '100vh', color: '#3D2314', textAlign: 'center',
+  padding: 40, background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', color: 'var(--ps-estrutura,#3D2314)', textAlign: 'center',
 }
 
 const emptyBox: React.CSSProperties = {
