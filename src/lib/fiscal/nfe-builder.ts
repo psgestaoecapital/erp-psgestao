@@ -8,6 +8,9 @@ import { type CondicaoCreditoSN, aliquotaCreditoValida, csosnDoItem, observacoes
 import { dataBrasil } from './dataBrasil'
 import { chavesAntecipacaoUnicas } from './rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import { kmTexto } from '../oficina/observacoesNfseOS'   // #PR B · "KM: <valor>" nas informações complementares da NF-e da OS
+import { crtDoRegime, normalizarRegimeTributario } from './rtc-regime'
+import { atividadeSimplesDoItem, deveInformarAtividadeSimples } from './rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
+import { normalizarOpcaoPendenteSimples, tpRegimeIbsCbs } from './rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 
 // UFs válidas (27). Fora desta lista não é UF nacional confiável (exterior, texto sujo) → não deriva CFOP.
 const UFS_BR = new Set([
@@ -474,7 +477,7 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
 
   const { data: cfg } = await supabaseAdmin
     .from('erp_fiscal_provider_config')
-    .select('serie_nfe_padrao, aliquota_credito_icms_sn')
+    .select('serie_nfe_padrao, aliquota_credito_icms_sn, opcao_simples_nacional')
     .eq('company_id', input.companyId)
     .eq('provider', 'focusnfe')
     .eq('ativo', true)
@@ -528,6 +531,38 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         ? `Crédito de ICMS do Simples: a competência ${mesCreditoBR} ainda NÃO foi lançada na Configuração Fiscal. A nota está usando o último valor conhecido (${String(aliqCreditoSN).replace('.', ',')}%${creditoFallbackDe && creditoFallbackDe !== 'config' ? `, de ${fmtComp(creditoFallbackDe)}` : ' configurado'}). Lance a alíquota do mês para manter o crédito correto.`
         : `Crédito de ICMS do Simples: a competência ${mesCreditoBR} não tem crédito lançado e não há valor anterior — a nota sairá SEM crédito (CSOSN 102). Lance a alíquota do mês.`)
     : null
+
+  // RD-107 · NT 2026.005 (I17d cAtivSN): emitente do Simples (CRT 1 ou 2) informa o código de atividade em cada
+  // item, vindo do CADASTRO do produto (o ERP não deduz). Consulta separada e tolerante: se a coluna ainda não
+  // existir no banco (código publicado antes da migration), o item segue sem o campo — nunca quebra a emissão.
+  // CRT pelo regime da empresa; MEI (CRT 4) pela opção do Simples da Configuração fiscal (2 = MEI).
+  const crtEmitente = crtDoRegime(normalizarRegimeTributario((emp as { regime_tributario?: string }).regime_tributario), {
+    mei: (cfg as { opcao_simples_nacional?: number | null } | null)?.opcao_simples_nacional === 2,
+  })
+  // RD-107 · NT 2026.005 (C21a tpRegimeIBSCBS): declarado pela empresa em erp_fiscal_regime_ibscbs (Configuração
+  // fiscal). Consulta tolerante: sem a tabela/linha, a tag não vai (a NT manda não informar fora das situações dela).
+  const { data: regIbsCbs, error: regIbsCbsErr } = await supabaseAdmin
+    .from('erp_fiscal_regime_ibscbs')
+    .select('regime_regular_ibs_cbs, opcao_pendente_simples')
+    .eq('company_id', input.companyId)
+    .maybeSingle()
+  const regimeApuracaoIbsCbs = tpRegimeIbsCbs({
+    crt: crtEmitente,
+    regimeRegularIbsCbs: regIbsCbsErr ? null : (regIbsCbs as { regime_regular_ibs_cbs?: boolean | null } | null)?.regime_regular_ibs_cbs,
+    opcaoPendenteSimples: regIbsCbsErr ? null : normalizarOpcaoPendenteSimples((regIbsCbs as { opcao_pendente_simples?: unknown } | null)?.opcao_pendente_simples),
+  })
+  const deveInformarAtivSN = deveInformarAtividadeSimples({ crt: crtEmitente, tpRegimeIBSCBS: regimeApuracaoIbsCbs })
+  const atividadeSimplesPorProduto = new Map<string, unknown>()
+  if (deveInformarAtivSN && produtoIds.length) {
+    const { data: ativ, error: ativErr } = await supabaseAdmin
+      .from('erp_produtos')
+      .select('id, codigo_atividade_simples')
+      .in('id', produtoIds)
+      .eq('company_id', input.companyId)
+    if (!ativErr) for (const r of (ativ ?? []) as Array<{ id: string; codigo_atividade_simples?: unknown }>) {
+      atividadeSimplesPorProduto.set(r.id, r.codigo_atividade_simples)
+    }
+  }
 
   const itensNFe: NFeProdutoItem[] = itensInput.map((it) => {
     const prod = produtos.find((p) => p.id === it.produtoId)
@@ -583,9 +618,15 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
         }
       : undefined
 
+    const codigoAtividadeSimples = atividadeSimplesDoItem({
+      deveInformar: deveInformarAtivSN,
+      codigoCadastro: atividadeSimplesPorProduto.get(prod.id),
+    })
+
     return {
       codigo: prod.codigo ?? prod.id,
       descricao: prod.descricao || prod.nome,
+      ...(codigoAtividadeSimples ? { codigoAtividadeSimples } : {}),
       ncm: prod.ncm ?? '',
       cfop: cfopItem,
       ...(cfopFaltando ? { cfopFaltando } : {}),
@@ -689,6 +730,8 @@ export async function buildNFeRequest(input: NFeBuilderInput): Promise<NFeReques
       inscricaoEstadual: emp.inscricao_estadual,
       simplesNacional: ehSimples,
     },
+    // RD-107 · NT 2026.005 (C21a): só quando a empresa declarou uma das situações da NT; senão não vai.
+    ...(regimeApuracaoIbsCbs ? { regimeApuracaoIbsCbs } : {}),
     destinatario,
     itens: veiculoMontado ? [veiculoMontado.item] : (entradaMontadoItem ? [entradaMontadoItem] : itensNFe),
     ...(veiculoMontado && veiculoMontado.item.ibsCbs ? { ibsCbsTotais: veiculoMontado.ibsCbsTotais }

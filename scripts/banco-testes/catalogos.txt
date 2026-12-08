@@ -74,3 +74,7 @@ prod_modelo_etapa
 
 # P&M · Datas comemorativas por segmento (catálogo global de referência, sem dono) — contexto do briefing.
 agency_datas_comemorativas
+
+# RD-107 · Salário mínimo nacional por vigência (catálogo global, sem dono, com o decreto que o fixou) — base da
+# insalubridade (CLT art. 192). fn_salario_minimo_vigente lê daqui.
+erp_salario_minimo_nacional
