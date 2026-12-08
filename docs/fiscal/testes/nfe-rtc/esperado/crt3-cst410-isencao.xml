@@ -1,0 +1,25 @@
+<!-- Referência (fragmento det) — CRT 3 Regime Normal, CST 410 (isenção / desoneração). PL_010i v1.02.
+     ESQUELETO ESTRUTURAL: isenção não gera valor de IBS/CBS a recolher, então o `choice`
+     gIBSCBS/... de TTribNFe (minOccurs=0) é OMITIDO — grupo válido mínimo CST + cClassTrib.
+     cClassTrib = A CONFIRMAR (NT 2025.002 v1.60): placeholder \d{6}, não é valor legal.
+     Se a NT v1.60 exigir gIBSCBS com alíquota 0 / desoneração, ajustar quando o PDF entrar. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-410</cProd>
+    <xProd>Produto DEMO (Normal, isenção)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>410</CST>
+      <cClassTrib>410000</cClassTrib><!-- A CONFIRMAR: cClassTrib por CST só na NT v1.60 -->
+      <!-- choice OMITIDO (minOccurs=0): isenção/desoneração = A CONFIRMAR na NT v1.60
+           (se exigir gIBSCBS com pIBS/pCBS zerados, acrescentar quando o PDF entrar). -->
+    </IBSCBS>
+  </imposto>
+</det>
