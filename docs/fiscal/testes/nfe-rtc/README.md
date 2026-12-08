@@ -75,7 +75,15 @@ Cada `.xml` é o grupo `det` esperado (fragmento, não a NF-e inteira) para o ga
 - `crt1-cst000-simples.xml` — Simples, CST 000, item com `gTribSN` + `vProdLiq`.
 - `crt3-cst000-normal.xml`  — Regime Normal, CST 000, item com `gIBSCBS` + `vProdLiq`.
 - `crt4-cst000-mei.xml`     — MEI, CST 000, esqueleto (sem `gTribSN` até a NT v1.60; marcado A CONFIRMAR).
+- `crt3-cst400-nao-incidencia.xml` — Regime Normal, CST 400 (não incidência/imune): esqueleto `CST`+`cClassTrib`, `choice` gIBSCBS **omitido** (minOccurs=0). A CONFIRMAR.
+- `crt3-cst410-isencao.xml` — Regime Normal, CST 410 (isenção/desoneração): esqueleto `CST`+`cClassTrib`, `choice` omitido. A CONFIRMAR.
+- `crt3-cst550-suspensao.xml` — Regime Normal, CST 550 (suspensão/diferimento): esqueleto `CST`+`cClassTrib`, `choice` omitido. A CONFIRMAR.
 - `total-ibscbs-simples.xml`— totais `IBSCBSTot/gTribSN` do Simples (soma dos itens).
+
+> Os esqueletos CST 400/410/550 provam **só** que `CST`+`cClassTrib` sem o `choice` de operação
+> tributada é estruturalmente válido em `TTribNFe` (o `choice` é `minOccurs=0`). `cClassTrib` é
+> **placeholder `\d{6}` A CONFIRMAR** — não é valor legal; a semântica exata de cada CST (se 410/550
+> exigem `gIBSCBS` com alíquota 0 / `pDif`) sai só com o PDF da NT 2025.002 v1.60.
 
 Os valores numéricos são **ilustrativos** (aritmética coerente entre item e total, para o gate conferir a
 soma), nunca alíquota legal. Alíquota real/`cClassTrib` = A CONFIRMAR na NT v1.60.
@@ -109,9 +117,12 @@ nada) e só declara como raiz global os grupos que o gate confere:
 Saída atual (todos os grupos conformes ao PL_010i v1.02):
 
 ```
-OK     CRT1 Simples  IBSCBS (esperado/crt1-cst000-simples.xml)
-OK     CRT3 Normal   IBSCBS (esperado/crt3-cst000-normal.xml)
-OK     CRT4 MEI      IBSCBS (esperado/crt4-cst000-mei.xml)
+OK     CRT1 Simples  IBSCBS (CST 000) (esperado/crt1-cst000-simples.xml)
+OK     CRT3 Normal   IBSCBS (CST 000) (esperado/crt3-cst000-normal.xml)
+OK     CRT4 MEI      IBSCBS (CST 000) (esperado/crt4-cst000-mei.xml)
+OK     CRT3 Normal   IBSCBS (CST 400) (esperado/crt3-cst400-nao-incidencia.xml)
+OK     CRT3 Normal   IBSCBS (CST 410) (esperado/crt3-cst410-isencao.xml)
+OK     CRT3 Normal   IBSCBS (CST 550) (esperado/crt3-cst550-suspensao.xml)
 OK     Total Simples IBSCBSTot (esperado/total-ibscbs-simples.xml)
 ```
 
