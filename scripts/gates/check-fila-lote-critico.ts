@@ -58,6 +58,24 @@ ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create table 
   'tabela NOVA com RLS própria (aditivo) → batelável')
 ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql' }]).solo, 'migration sem conteúdo p/ avaliar → SOLO (viés de segurança)')
 ok(!criticaSolo([{ nome: 'e2e/x.spec.ts' }, { nome: 'docs/y.md' }]).solo, 'só teste/doc → batelável (ignora)')
+
+// ── P0 CEO 08/12: o classificador SOLO prendia 92 PRs por FALSO POSITIVO (substring no conteúdo INTEIRO). Prova que a
+// correção (a) limpa comentários/strings/helpers e (b) casa por segmento, SEM afrouxar o crítico de verdade. ──
+ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create table hub_rdo_novo(id int); -- nota: respeita RLS e LGPD do hub' }]).solo,
+  'comentário com "RLS"/"LGPD" NÃO prende (limpeza de comentário) → batelável')
+ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create function fn_x() returns void security definer language plpgsql as $$ begin perform fn__guarda_empresa(p_company); end $$;' }]).solo,
+  'helper padrão fn__guarda_empresa NÃO prende (toda função SECURITY DEFINER) → batelável')
+ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'create table conferencia_lote(id int, obs text);' }]).solo,
+  '"conferência/conferencia" NÃO casa o acrônimo nfe (casamento por segmento) → batelável')
+ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'alter policy p on erp_clientes using (company_id = fn__guarda_empresa());' }]).solo,
+  'ALTER POLICY em tabela existente continua SOLO (migracaoCritica é a autoridade)')
+ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'update erp_receber set pago = true where id = 1;' }]).solo,
+  'UPDATE erp_receber (dado financeiro de cliente) continua SOLO')
+ok(criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'drop table nfe_lote;' }]).solo,
+  'DROP em tabela fiscal existente (nfe_lote) continua SOLO')
+// e o complemento: o que a correção LIBERA de verdade — ADD COLUMN aditivo numa tabela NÃO-crítica → batelável.
+ok(!criticaSolo([{ nome: 'supabase/migrations/1_x.sql', conteudo: 'alter table projetos_obras add column area_total numeric;' }]).solo,
+  'ADD COLUMN aditivo em tabela NÃO-crítica (projetos_obras) → batelável (o ganho de cadência)')
 void diz
 
 // ── Parte 2b: o classificador so-demo-batelavel.ts (puro) — backstop de segurança da label so-demo (CEO 21/11) ──
