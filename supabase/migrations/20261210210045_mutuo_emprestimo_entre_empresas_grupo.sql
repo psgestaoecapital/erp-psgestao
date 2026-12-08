@@ -1071,3 +1071,45 @@ BEGIN
   RETURN jsonb_build_object('ok',true,'transferencia_id',v_transf_id,
     'origem',v_origem,'destino',v_destino,'valor',abs(v_mov.valor));
 END $ftr$;
+
+-- ============================================================================
+-- PARTE 4 — Menu, system_screens e ajuda (RD-95) da tela do mútuo
+-- ============================================================================
+
+-- Menu (module_catalog): copia os tipos/plano do dre_consolidado (grupo financeiro).
+INSERT INTO public.module_catalog (id, nome, grupo, icone, rota, ordem, ativo, descricao, layer, vertical_specific, is_shared,
+  dependencies, subgrupo, surface_in_groups, legacy, diferencial, prioridade, ramos_aplicaveis, rbac_isento, rbac_isento_motivo, so_ps)
+SELECT 'mutuo_grupo', 'Empréstimos entre empresas', grupo, '🤝', '/dashboard/financeiro/mutuo', 43, ativo,
+  'Empréstimo de dinheiro entre empresas do mesmo grupo (mútuo): registra os dois lados (a receber em quem emprestou, a pagar em quem recebeu), mostra o saldo do grupo, registra a devolução e converte históricos lançados como receita/despesa. Aviso legal obrigatório.',
+  layer, vertical_specific, is_shared, dependencies, subgrupo, surface_in_groups, legacy, diferencial, prioridade, ramos_aplicaveis, rbac_isento, rbac_isento_motivo, so_ps
+FROM public.module_catalog WHERE id = 'dre_consolidado'
+ON CONFLICT (id) DO NOTHING;
+
+-- Planos: liga 'mutuo_grupo' em todo plano que já tem 'dre_consolidado' (idempotente).
+INSERT INTO public.plan_modules (id, plan_id, module_id, is_default_active, minimum_sla, legacy)
+SELECT gen_random_uuid(), pm.plan_id, 'mutuo_grupo', pm.is_default_active, pm.minimum_sla, pm.legacy
+FROM public.plan_modules pm
+WHERE pm.module_id = 'dre_consolidado'
+  AND NOT EXISTS (SELECT 1 FROM public.plan_modules x WHERE x.plan_id = pm.plan_id AND x.module_id = 'mutuo_grupo');
+
+-- system_screens (RD-98 p3)
+INSERT INTO public.system_screens (id, rota, area, titulo, estado_real, prioridade_monitoramento, modulo, auditavel_robo, criado_em, atualizado_em)
+SELECT gen_random_uuid(), '/dashboard/financeiro/mutuo', 'financeiro', 'Empréstimos entre empresas do grupo', 'pronto', 'media', 'gestao_empresarial', true, now(), now()
+WHERE NOT EXISTS (SELECT 1 FROM public.system_screens WHERE rota = '/dashboard/financeiro/mutuo');
+
+-- Ajuda "?" (RD-95) — todos os campos da tela
+INSERT INTO public.erp_ajuda_campo (chave, grupo, rotulo, o_que_preencher, para_que_serve, exemplo, erro_comum, ordem, rota, vertical, status)
+SELECT v.chave, v.grupo, v.rotulo, v.o_que, v.para_que, v.exemplo, v.erro, v.ordem, '/dashboard/financeiro/mutuo', 'financeiro', 'publicado'
+FROM (VALUES
+ ('mutuo.saldo','Saldo','Saldo de empréstimos entre empresas do grupo','Nada a preencher: é a soma do que ainda falta devolver nos empréstimos ativos do grupo.','Mostra, num número só, quanto o grupo tem emprestado entre as próprias empresas.','R$ 50.000,00','Confundir com dívida com banco — aqui é só entre empresas do grupo.',1),
+ ('mutuo.empresa_emprestou','Novo empréstimo','Quem empresta (sai o dinheiro)','Escolha a empresa do grupo que está emprestando (de onde o dinheiro sai).','Define o lado que fica com "a receber" (vai receber de volta).','Holding do grupo','Trocar com quem recebe — inverte os dois lados.',2),
+ ('mutuo.empresa_recebeu','Novo empréstimo','Quem recebe (entra o dinheiro)','Escolha a empresa do grupo que está recebendo o dinheiro emprestado.','Define o lado que fica com "a pagar" (vai devolver).','Empresa operacional','Escolher empresa de outro grupo — precisa ser do mesmo grupo.',3),
+ ('mutuo.valor','Novo empréstimo','Valor','Quanto está sendo emprestado.','É o valor que vira "a receber" num lado e "a pagar" no outro.','50.000,00','Digitar com separador errado (use vírgula para centavos).',4),
+ ('mutuo.data_contrato','Novo empréstimo','Data do contrato','A data em que o empréstimo foi combinado.','É a data de competência dos dois títulos e entra na DRE desse mês.','08/12/2026','Usar a data de hoje quando o contrato é de outro dia.',5),
+ ('mutuo.vencimento','Novo empréstimo','Vencimento da devolução','Quando a empresa que recebeu deve devolver.','Define o vencimento do título a receber e do a pagar.','08/01/2027','Deixar em branco quando já há data combinada.',6),
+ ('mutuo.juros','Novo empréstimo','Juros','Marque "sem juros" se não houver; senão informe o % ao mês.','No mútuo com fim econômico, presumem-se juros (Código Civil, art. 591); sem juros deve ser explícito no contrato.','sem juros','Deixar juros em branco achando que é zero — marque "sem juros".',7),
+ ('mutuo.finalidade','Novo empréstimo','Finalidade','Para que serve o empréstimo (opcional, mas recomendado).','Ajuda a justificar a operação para o contador e para o contrato.','Capital de giro','—',8),
+ ('mutuo.converter','Converter','Buscar lançamento','Digite parte da descrição de um lançamento que, na verdade, é dinheiro entre empresas do grupo.','Acha o lançamento que foi feito como receita/despesa para convertê-lo em empréstimo.','aporte matriz','Procurar lançamento já convertido (some da lista).',9)
+) AS v(chave, grupo, rotulo, o_que, para_que, exemplo, erro, ordem)
+WHERE EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='erp_ajuda_campo')
+ON CONFLICT (chave) DO NOTHING;

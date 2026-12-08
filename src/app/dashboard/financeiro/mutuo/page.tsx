@@ -1,0 +1,537 @@
+"use client";
+// src/app/dashboard/financeiro/mutuo/page.tsx
+//
+// Empréstimos entre empresas do grupo (mútuo) — CEO + Jordana 08/12/2026.
+// Dinheiro que passa de uma empresa do grupo para outra NÃO é transferência (mesmo CNPJ)
+// nem receita/despesa: é empréstimo entre empresas (mútuo). A tela registra os dois lados
+// de uma vez (quem emprestou fica "a receber"; quem recebeu, "a pagar"), mostra o saldo do
+// grupo, registra a devolução e converte históricos lançados como receita/despesa.
+//
+// Regras de tela: "?" (RD-95) em todo campo; nada de jargão na tela (sem "mutuante"/
+// "mutuária" — usamos "quem emprestou"/"quem recebeu"); funciona no celular (390px);
+// card de ciência legal obrigatório antes de registrar; rodapé fixo nos relatórios.
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { useCompanyIds } from "@/lib/useCompanyIds";
+import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { CardCienciaMutuo, type CienciaMutuo } from "@/components/financeiro/CardCienciaMutuo";
+import { RodapeMutuo } from "@/components/financeiro/RodapeMutuo";
+import {
+  ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning,
+} from "lucide-react";
+
+const ROTA = "/dashboard/financeiro/mutuo";
+const brl = (n: number) => (n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+type Empresa = { id: string; group_id: string | null; nome_fantasia: string | null; razao_social: string | null };
+const nomeEmpresa = (e?: Empresa | null) => e?.nome_fantasia || e?.razao_social || "empresa";
+
+type ItemSaldo = {
+  id: string; group_id: string; empresa_mutuante_id: string; empresa_mutuaria_id: string;
+  valor: number; status: string; data_contrato: string; sem_juros: boolean; juros_percent_mes: number;
+  iof_a_confirmar: boolean; tem_contrato: boolean; saldo_aberto: number;
+  nome_mutuante: string; nome_mutuaria: string;
+};
+
+function erroAmigavel(cod?: string): string {
+  switch (cod) {
+    case "sem_usuario": return "Sessão expirada. Entre novamente.";
+    case "empresas_obrigatorias": return "Escolha as duas empresas.";
+    case "empresas_iguais": return "As duas empresas precisam ser diferentes.";
+    case "valor_invalido": return "Informe um valor maior que zero.";
+    case "empresa_sem_grupo": return "Uma das empresas não está em nenhum grupo.";
+    case "empresas_de_grupos_diferentes": return "As empresas precisam ser do mesmo grupo.";
+    case "sem_acesso": return "Você não tem acesso a nenhuma das duas empresas.";
+    case "ciencia_obrigatoria": return "É preciso marcar a ciência do aviso legal.";
+    case "ciencia_invalida": return "O aviso legal mudou. Recarregue a página e tente de novo.";
+    case "titulo_incompativel_com_papel": return "Este título está no lado trocado. Registre um novo empréstimo em vez de converter.";
+    case "titulo_nao_encontrado": return "Lançamento não encontrado.";
+    default: return cod ? "Não foi possível concluir: " + cod : "Não foi possível concluir.";
+  }
+}
+
+export default function Page() {
+  return (
+    <Suspense fallback={<div className="p-6 text-stone-500">Carregando…</div>}>
+      <MutuoScreen />
+    </Suspense>
+  );
+}
+
+function MutuoScreen() {
+  const { companies } = useCompanyIds();
+  const params = useSearchParams();
+  const [aba, setAba] = useState<"emprestimos" | "converter">("emprestimos");
+  const [itens, setItens] = useState<ItemSaldo[]>([]);
+  const [totalAberto, setTotalAberto] = useState(0);
+  const [carregando, setCarregando] = useState(true);
+  const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+
+  const empresasComGrupo = useMemo<Empresa[]>(
+    () => (companies as Empresa[]).filter((c) => c.group_id),
+    [companies]
+  );
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    const { data, error } = await supabase.rpc("fn_mutuo_saldo", { p_group_id: null });
+    if (!error && data?.ok) {
+      setItens((data.itens || []) as ItemSaldo[]);
+      setTotalAberto(Number(data.saldo_aberto_total || 0));
+    }
+    setCarregando(false);
+  }, []);
+
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  // Vindo da conciliação ("Registrar como empréstimo entre empresas"): abre o formulário já aberto.
+  const [novoAberto, setNovoAberto] = useState(false);
+  useEffect(() => {
+    if (params.get("novo") === "1") setNovoAberto(true);
+  }, [params]);
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6">
+      <header className="mb-5">
+        <div className="flex items-center gap-2 text-amber-800">
+          <ArrowLeftRight className="h-5 w-5" />
+          <h1 className="text-xl font-semibold text-stone-900">Empréstimos entre empresas do grupo</h1>
+        </div>
+        <p className="mt-1 text-sm text-stone-600">
+          Quando o dinheiro passa de uma empresa do grupo para outra, não é transferência (isso é só dentro do mesmo
+          CNPJ) nem receita/despesa: é um empréstimo entre empresas. Registre aqui para ficar certo nos dois lados.
+        </p>
+      </header>
+
+      {/* Quadro de saldo */}
+      <section className="mb-5 rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-medium text-stone-700">
+            <Banknote className="h-4 w-4 text-amber-700" />
+            Saldo de empréstimos entre empresas do grupo
+            <AjudaCampo chave="mutuo.saldo" rota={ROTA} />
+          </div>
+          <button onClick={() => void carregar()} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-500 hover:bg-stone-100">
+            <RefreshCw className="h-3.5 w-3.5" /> Atualizar
+          </button>
+        </div>
+        <p className="mt-2 text-2xl font-semibold text-stone-900">{brl(totalAberto)}</p>
+        <p className="text-xs text-stone-500">Total em aberto dos empréstimos ativos que você enxerga.</p>
+      </section>
+
+      {/* Abas */}
+      <div className="mb-4 flex gap-1 border-b border-stone-200">
+        {([["emprestimos", "Empréstimos"], ["converter", "Converter históricos"]] as const).map(([k, t]) => (
+          <button
+            key={k}
+            onClick={() => setAba(k)}
+            className={
+              "px-3 py-2 text-sm font-medium " +
+              (aba === k ? "border-b-2 border-amber-700 text-stone-900" : "text-stone-500 hover:text-stone-800")
+            }
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {msg && (
+        <div className={"mb-4 rounded-lg px-3 py-2 text-sm " + (msg.tipo === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700")}>
+          {msg.texto}
+        </div>
+      )}
+
+      {aba === "emprestimos" && (
+        <AbaEmprestimos
+          empresas={empresasComGrupo}
+          itens={itens}
+          carregando={carregando}
+          novoAberto={novoAberto}
+          setNovoAberto={setNovoAberto}
+          onFeito={(m) => { setMsg(m); void carregar(); }}
+        />
+      )}
+
+      {aba === "converter" && (
+        <AbaConverter empresas={empresasComGrupo} onFeito={(m) => { setMsg(m); void carregar(); }} />
+      )}
+
+      <RodapeMutuo />
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Aba 1 — lista + novo empréstimo + devolução + IOF
+// ─────────────────────────────────────────────────────────────────────────────
+function AbaEmprestimos({
+  empresas, itens, carregando, novoAberto, setNovoAberto, onFeito,
+}: {
+  empresas: Empresa[]; itens: ItemSaldo[]; carregando: boolean;
+  novoAberto: boolean; setNovoAberto: (v: boolean) => void;
+  onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void;
+}) {
+  return (
+    <div>
+      <div className="mb-4">
+        {!novoAberto ? (
+          <button
+            onClick={() => setNovoAberto(true)}
+            data-testid="mutuo-novo"
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
+          >
+            <Plus className="h-4 w-4" /> Novo empréstimo entre empresas
+          </button>
+        ) : (
+          <FormNovo empresas={empresas} onCancelar={() => setNovoAberto(false)} onFeito={(m) => { setNovoAberto(false); onFeito(m); }} />
+        )}
+      </div>
+
+      {carregando ? (
+        <p className="text-sm text-stone-500">Carregando…</p>
+      ) : itens.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-stone-300 p-8 text-center">
+          <HandCoins className="mx-auto h-8 w-8 text-stone-400" />
+          <p className="mt-2 text-sm text-stone-600">Nenhum empréstimo entre empresas registrado ainda.</p>
+          <p className="text-xs text-stone-400">Use o botão acima para registrar o primeiro.</p>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {itens.map((m) => <LinhaMutuo key={m.id} m={m} onFeito={onFeito} />)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  if (status === "aguardando_confirmacao")
+    return <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"><Clock className="h-3 w-3" /> aguardando confirmação da outra empresa</span>;
+  if (status === "quitado")
+    return <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600"><CheckCircle2 className="h-3 w-3" /> quitado</span>;
+  if (status === "cancelado")
+    return <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500">cancelado</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800"><CheckCircle2 className="h-3 w-3" /> ativo</span>;
+}
+
+function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | "erro"; texto: string }) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [confirmarDev, setConfirmarDev] = useState(false);
+  const [iofAberto, setIofAberto] = useState(false);
+  const [iofValor, setIofValor] = useState("");
+
+  const devolver = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_mutuo_devolver", { p_mutuo_id: m.id, p_data: new Date().toISOString().slice(0, 10), p_ciencia: { user_agent: navigator.userAgent } });
+    setBusy(false); setConfirmarDev(false);
+    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) });
+    else onFeito({ tipo: "ok", texto: data.quitado ? "Empréstimo quitado nos dois lados." : "Devolução registrada." });
+  };
+
+  const confirmarIof = async () => {
+    const v = Number(iofValor.replace(",", "."));
+    if (!v || v <= 0) { onFeito({ tipo: "erro", texto: "Informe o valor do IOF confirmado pelo contador." }); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_mutuo_iof_confirmar", { p_mutuo_id: m.id, p_valor_iof: v, p_vencimento: null, p_observacao: null });
+    setBusy(false); setIofAberto(false); setIofValor("");
+    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) });
+    else onFeito({ tipo: "ok", texto: "IOF confirmado: virou um título a pagar em quem emprestou." });
+  };
+
+  return (
+    <li className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={m.status} />
+            {m.sem_juros ? (
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">sem juros</span>
+            ) : (
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">juros {m.juros_percent_mes}% a.m.</span>
+            )}
+          </div>
+          <p className="mt-2 text-sm text-stone-800">
+            <span className="text-stone-500">Quem emprestou:</span> <strong>{m.nome_mutuante}</strong>
+            <span className="mx-1 text-stone-400">→</span>
+            <span className="text-stone-500">Quem recebeu:</span> <strong>{m.nome_mutuaria}</strong>
+          </p>
+          <p className="text-xs text-stone-500">
+            Contrato em {new Date(m.data_contrato + "T00:00:00").toLocaleDateString("pt-BR")} · valor {brl(m.valor)} · em aberto {brl(m.saldo_aberto)}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {!m.tem_contrato && (
+              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800"><FileWarning className="h-3 w-3" /> Contrato a anexar</span>
+            )}
+            {m.iof_a_confirmar && (
+              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800"><ShieldAlert className="h-3 w-3" /> IOF a confirmar com o contador</span>
+            )}
+          </div>
+        </div>
+
+        {m.status === "ativo" && (
+          <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+            {!confirmarDev ? (
+              <button onClick={() => setConfirmarDev(true)} className="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50">
+                Registrar devolução
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <button disabled={busy} onClick={() => void devolver()} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                  Confirmar devolução total
+                </button>
+                <button onClick={() => setConfirmarDev(false)} className="rounded-lg px-2 py-1.5 text-xs text-stone-500 hover:bg-stone-100">Cancelar</button>
+              </div>
+            )}
+            {m.iof_a_confirmar && (!iofAberto ? (
+              <button onClick={() => setIofAberto(true)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50">
+                Confirmar IOF
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input value={iofValor} onChange={(e) => setIofValor(e.target.value)} inputMode="decimal" placeholder="Valor do IOF" className="w-28 rounded-lg border border-stone-300 px-2 py-1.5 text-xs" />
+                <button disabled={busy} onClick={() => void confirmarIof()} className="rounded-lg bg-amber-700 px-2 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50">OK</button>
+                <button onClick={() => { setIofAberto(false); setIofValor(""); }} className="rounded-lg px-2 py-1.5 text-xs text-stone-500 hover:bg-stone-100">×</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function FormNovo({ empresas, onCancelar, onFeito }: { empresas: Empresa[]; onCancelar: () => void; onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void }) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const [emprestou, setEmprestou] = useState("");
+  const [recebeu, setRecebeu] = useState("");
+  const [valor, setValor] = useState("");
+  const [dataContrato, setDataContrato] = useState(hoje);
+  const [vencimento, setVencimento] = useState("");
+  const [semJuros, setSemJuros] = useState(true);
+  const [juros, setJuros] = useState("");
+  const [finalidade, setFinalidade] = useState("");
+  const [cienciaAberta, setCienciaAberta] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const valorNum = Number((valor || "").replace(/\./g, "").replace(",", "."));
+  // mesmas opções nos dois selects, mas o grupo precisa bater
+  const grupoEmprestou = empresas.find((e) => e.id === emprestou)?.group_id;
+  const opcoesRecebeu = empresas.filter((e) => e.id !== emprestou && (!grupoEmprestou || e.group_id === grupoEmprestou));
+
+  const podeAbrir = emprestou && recebeu && emprestou !== recebeu && valorNum > 0;
+
+  const registrar = async (ciencia: CienciaMutuo) => {
+    setBusy(true);
+    const parcelas = vencimento ? [{ vencimento, valor: valorNum, tipo: "principal" }] : [];
+    const { data, error } = await supabase.rpc("fn_mutuo_registrar", {
+      p_input: {
+        empresa_mutuante_id: emprestou,
+        empresa_mutuaria_id: recebeu,
+        valor: valorNum,
+        data_contrato: dataContrato,
+        vencimento: vencimento || null,
+        parcelas,
+        sem_juros: semJuros,
+        juros_percent_mes: semJuros ? 0 : Number((juros || "0").replace(",", ".")),
+        finalidade: finalidade || null,
+        ciencia,
+      },
+    });
+    setBusy(false); setCienciaAberta(false);
+    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) }); return; }
+    onFeito({
+      tipo: "ok",
+      texto: data.aguardando_confirmacao
+        ? "Empréstimo registrado. Como você não tem acesso às duas empresas, ficou aguardando confirmação da outra empresa."
+        : "Empréstimo registrado nos dois lados (a receber em quem emprestou, a pagar em quem recebeu).",
+    });
+  };
+
+  const campo = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-600 focus:ring-amber-600";
+  const rotulo = "mb-1 flex items-center gap-1 text-xs font-medium text-stone-600";
+
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+      <h3 className="mb-3 text-sm font-semibold text-stone-900">Novo empréstimo entre empresas</h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className={rotulo}>Quem empresta (sai o dinheiro) <AjudaCampo chave="mutuo.empresa_emprestou" rota={ROTA} /></label>
+          <select value={emprestou} onChange={(e) => setEmprestou(e.target.value)} className={campo} data-testid="mutuo-emprestou">
+            <option value="">Selecione a empresa…</option>
+            {empresas.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={rotulo}>Quem recebe (entra o dinheiro) <AjudaCampo chave="mutuo.empresa_recebeu" rota={ROTA} /></label>
+          <select value={recebeu} onChange={(e) => setRecebeu(e.target.value)} className={campo} data-testid="mutuo-recebeu" disabled={!emprestou}>
+            <option value="">Selecione a empresa…</option>
+            {opcoesRecebeu.map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={rotulo}>Valor <AjudaCampo chave="mutuo.valor" rota={ROTA} /></label>
+          <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" placeholder="0,00" className={campo} data-testid="mutuo-valor" />
+        </div>
+        <div>
+          <label className={rotulo}>Data do contrato <AjudaCampo chave="mutuo.data_contrato" rota={ROTA} /></label>
+          <input type="date" value={dataContrato} onChange={(e) => setDataContrato(e.target.value)} className={campo} />
+        </div>
+        <div>
+          <label className={rotulo}>Vencimento da devolução <AjudaCampo chave="mutuo.vencimento" rota={ROTA} /></label>
+          <input type="date" value={vencimento} onChange={(e) => setVencimento(e.target.value)} className={campo} />
+        </div>
+        <div>
+          <label className={rotulo}>Juros <AjudaCampo chave="mutuo.juros" rota={ROTA} /></label>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1 text-sm text-stone-700">
+              <input type="checkbox" checked={semJuros} onChange={(e) => setSemJuros(e.target.checked)} className="h-4 w-4 rounded border-stone-300 text-amber-700" data-testid="mutuo-sem-juros" />
+              sem juros
+            </label>
+            {!semJuros && (
+              <input value={juros} onChange={(e) => setJuros(e.target.value)} inputMode="decimal" placeholder="% ao mês" className="w-28 rounded-lg border border-stone-300 px-2 py-2 text-sm" />
+            )}
+          </div>
+        </div>
+        <div className="sm:col-span-2">
+          <label className={rotulo}>Finalidade <AjudaCampo chave="mutuo.finalidade" rota={ROTA} /></label>
+          <input value={finalidade} onChange={(e) => setFinalidade(e.target.value)} placeholder="Ex.: capital de giro" className={campo} />
+        </div>
+      </div>
+
+      <p className="mt-3 flex items-start gap-1 text-xs text-stone-500">
+        <FileWarning className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+        Depois de registrar, anexe o contrato e confirme o IOF com o contador — as duas pendências ficam marcadas no empréstimo.
+      </p>
+
+      <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button onClick={onCancelar} className="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">Cancelar</button>
+        <button
+          disabled={!podeAbrir || busy}
+          onClick={() => setCienciaAberta(true)}
+          data-testid="mutuo-registrar"
+          className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white enabled:hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Registrar empréstimo
+        </button>
+      </div>
+
+      <CardCienciaMutuo aberto={cienciaAberta} valor={valorNum} onCancelar={() => setCienciaAberta(false)} onConfirmar={(c) => void registrar(c)} />
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Aba 2 — converter histórico lançado como receita/despesa em mútuo
+// ─────────────────────────────────────────────────────────────────────────────
+type TituloHist = { id: string; tabela: "erp_receber" | "erp_pagar"; descricao: string; valor: number; data_vencimento: string; company_id: string };
+
+function AbaConverter({ empresas, onFeito }: { empresas: Empresa[]; onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void }) {
+  const { companyIds } = useCompanyIds();
+  const [busca, setBusca] = useState("");
+  const [resultados, setResultados] = useState<TituloHist[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  const [sel, setSel] = useState<TituloHist | null>(null);
+  const [contraparte, setContraparte] = useState("");
+  const [cienciaAberta, setCienciaAberta] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const buscar = async () => {
+    if (!companyIds.length || busca.trim().length < 2) return;
+    setBuscando(true);
+    const termo = `%${busca.trim()}%`;
+    const [{ data: rec }, { data: pag }] = await Promise.all([
+      supabase.from("erp_receber").select("id, descricao, valor, data_vencimento, company_id").in("company_id", companyIds).is("mutuo_id", null).ilike("descricao", termo).limit(15),
+      supabase.from("erp_pagar").select("id, descricao, valor, data_vencimento, company_id").in("company_id", companyIds).is("mutuo_id", null).ilike("descricao", termo).limit(15),
+    ]);
+    const r: TituloHist[] = [
+      ...((rec || []) as any[]).map((x) => ({ ...x, tabela: "erp_receber" as const })),
+      ...((pag || []) as any[]).map((x) => ({ ...x, tabela: "erp_pagar" as const })),
+    ];
+    setResultados(r);
+    setBuscando(false);
+  };
+
+  const converter = async (ciencia: CienciaMutuo) => {
+    if (!sel || !contraparte) return;
+    setBusy(true);
+    const papel = sel.tabela === "erp_receber" ? "mutuante" : "mutuaria"; // a receber = quem emprestou; a pagar = quem recebeu
+    const { data, error } = await supabase.rpc("fn_mutuo_converter", {
+      p_input: {
+        titulo_tabela: sel.tabela,
+        titulo_id: sel.id,
+        papel_do_titulo: papel,
+        empresa_contraparte_id: contraparte,
+        ciencia,
+      },
+    });
+    setBusy(false); setCienciaAberta(false);
+    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) }); return; }
+    setSel(null); setContraparte(""); setResultados([]); setBusca("");
+    onFeito({ tipo: "ok", texto: "Convertido em empréstimo entre empresas. Saiu de receita/despesa e entrou no bloco de empréstimos." });
+  };
+
+  const campo = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-amber-600 focus:ring-amber-600";
+
+  return (
+    <div>
+      <p className="mb-3 text-sm text-stone-600">
+        Movimentações entre empresas do grupo que foram lançadas como receita ou despesa podem ser corrigidas aqui:
+        procure o lançamento, escolha a outra empresa e converta em empréstimo.
+      </p>
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <label className="mb-1 flex items-center gap-1 text-xs font-medium text-stone-600">Buscar lançamento <AjudaCampo chave="mutuo.converter" rota={ROTA} /></label>
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void buscar()} placeholder="Parte da descrição…" className={campo} data-testid="mutuo-busca-hist" />
+        </div>
+        <button onClick={() => void buscar()} disabled={buscando} className="mt-5 h-[38px] rounded-lg bg-stone-800 px-4 text-sm font-medium text-white hover:bg-stone-900 disabled:opacity-50">Buscar</button>
+      </div>
+
+      <ul className="mt-4 space-y-2">
+        {resultados.map((t) => (
+          <li key={t.tabela + t.id} className={"rounded-lg border p-3 text-sm " + (sel?.id === t.id ? "border-amber-400 bg-amber-50" : "border-stone-200 bg-white")}>
+            <button onClick={() => setSel(t)} className="flex w-full items-center justify-between gap-2 text-left">
+              <span className="min-w-0">
+                <span className={"mr-2 rounded px-1.5 py-0.5 text-xs " + (t.tabela === "erp_receber" ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800")}>
+                  {t.tabela === "erp_receber" ? "entrada (a receber)" : "saída (a pagar)"}
+                </span>
+                <span className="text-stone-800">{t.descricao}</span>
+              </span>
+              <span className="shrink-0 font-medium text-stone-700">{brl(t.valor)}</span>
+            </button>
+
+            {sel?.id === t.id && (
+              <div className="mt-3 border-t border-amber-200 pt-3">
+                <p className="mb-2 text-xs text-stone-600">
+                  {t.tabela === "erp_receber"
+                    ? "Este lançamento é de quem emprestou (a receber). Escolha a empresa do grupo que recebeu o dinheiro:"
+                    : "Este lançamento é de quem recebeu (a pagar). Escolha a empresa do grupo que emprestou o dinheiro:"}
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select value={contraparte} onChange={(e) => setContraparte(e.target.value)} className={campo} data-testid="mutuo-contraparte">
+                    <option value="">Selecione a outra empresa…</option>
+                    {empresas.filter((e) => e.id !== t.company_id).map((e) => <option key={e.id} value={e.id}>{nomeEmpresa(e)}</option>)}
+                  </select>
+                  <button
+                    disabled={!contraparte || busy}
+                    onClick={() => setCienciaAberta(true)}
+                    data-testid="mutuo-converter"
+                    className="shrink-0 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white enabled:hover:bg-amber-800 disabled:opacity-50"
+                  >
+                    Converter em empréstimo
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+        {!buscando && busca.trim().length >= 2 && resultados.length === 0 && (
+          <li className="rounded-lg border border-dashed border-stone-300 p-4 text-center text-sm text-stone-500">Nenhum lançamento encontrado com essa descrição.</li>
+        )}
+      </ul>
+
+      <CardCienciaMutuo aberto={cienciaAberta} valor={sel?.valor} onCancelar={() => setCienciaAberta(false)} onConfirmar={(c) => void converter(c)} />
+    </div>
+  );
+}
