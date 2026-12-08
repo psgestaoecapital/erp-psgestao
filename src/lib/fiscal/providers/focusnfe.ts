@@ -3,7 +3,9 @@ import { resolverOpcaoSimplesNacional } from '../types'
 import { dataBrasil, isoBrasilia, dhEmiNfseNacional } from '../dataBrasil'
 import { resolverCstClassifIbsCbs } from '../retencoesFederaisNfse'   // Troian · classificação IBS/CBS nunca sem CST
 import { camposValorLiquidoFocus } from '../rtcValorLiquido'   // RD-107 · NT 2026.008 (valor líquido)
+import { camposIndOpFocus } from '../rtcIndOp'   // RD-107 · NT 2025.002 v1.60 B25d cIndOp + retirada (só NF-e 55)
 import { campoAtividadeSimplesFocus } from '../rtcAtividadeSimples'   // RD-107 · NT 2026.005 (cAtivSN)
+import { campoTpRegimeIbsCbsFocus } from '../rtcTpRegimeIbsCbs'   // RD-107 · NT 2026.005 (tpRegimeIBSCBS)
 import { camposAntecipacaoFocus } from '../rtcAntecipacao'   // RD-107 · grupo VD (NT 2025.002 v1.60)
 import type {
   FiscalProvider,
@@ -663,6 +665,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
       // RD-107 · NT 2025.002 v1.60 grupo VD: chaves das notas de antecipação (raiz: único lugar que o provedor aceita hoje).
       ...camposAntecipacaoFocus({ modelo: 55, chaves: req.chavesAntecipacao }),
       cnpj_destinatario: req.destinatario.cnpj,
@@ -684,6 +688,8 @@ export class FocusNFeProvider implements FiscalProvider {
       // DANFE imprime, e onde vai o "valor aproximado dos tributos" da Lei 12.741 (composto no route,
       // gated por consumidor final). Campo único de até 5000 — o route já concatenou eventuais observações.
       ...(req.observacoes ? { informacoes_adicionais_contribuinte: sanitizeTextoFiscal(req.observacoes).slice(0, 5000) } : {}),
+      // RD-107 · cIndOp (B25d) + local de retirada (F01): só quando o usuário escolheu 010104/010105 na emissão.
+      ...camposIndOpFocus(req.operacaoFornecimento, 55),
       // #5684 · totais IBS/CBS (raiz do payload; só quando a nota traz IBS/CBS por item)
       // Coerente com o item (NT da Reforma): se NENHUM item carrega valores (todos de CST não-tributado, ex.:
       // entrada de veículo com CST 410), os totais de IBS/CBS também NÃO vão — senão a raiz alega valores que
@@ -831,6 +837,8 @@ export class FocusNFeProvider implements FiscalProvider {
       cnpj_emitente: req.emitente.cnpj,
       nome_emitente: req.emitente.razaoSocial,
       inscricao_estadual_emitente: req.emitente.inscricaoEstadual,
+      // RD-107 · NT 2026.005 · tpRegimeIBSCBS (C21a). Só sai quando a empresa declarou uma situação da NT.
+      ...campoTpRegimeIbsCbsFocus(req.regimeApuracaoIbsCbs),
       // consumidor final: CPF opcional, sem endereço/IE
       cpf_destinatario: req.destinatario.cpf,
       nome_destinatario: req.destinatario.cpf ? req.destinatario.razaoSocial : undefined,
