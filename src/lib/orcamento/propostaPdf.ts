@@ -296,7 +296,9 @@ export async function gerarPropostaPdf(args: {
   if (docEmp.length) { txt(docEmp.join("  ·  "), M, y, 9, font, CINZA); y -= 12; }
   for (const l of linhasEndereco(empresa || {})) { txt(l, M, y, 9, font, CINZA); y -= 12; }
   const contatoEmp = [limpo(empresa?.telefone), limpo(empresa?.email), limpo(empresa?.site)].filter(Boolean);
-  if (contatoEmp.length) { txt(contatoEmp.join("  ·  "), M, y, 9, font, CINZA); y -= 12; }
+  // Sempre mostrar a linha de contato da prestadora: quando não há telefone/e-mail cadastrado, cai em "a combinar"
+  // (mesma convenção do prazo de execução), para o contato nunca sumir em silêncio da proposta.
+  txt(contatoEmp.length ? contatoEmp.join("  ·  ") : "Contato a combinar", M, y, 9, font, CINZA); y -= 12;
   y -= 8;
 
   // ── Duas colunas: CLIENTE (esq.) · GESTÃO DA OBRA + LOCAL DA OBRA (dir.) ───────────────────────
