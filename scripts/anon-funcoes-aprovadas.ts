@@ -18,6 +18,8 @@ export const ANON_APROVADAS: readonly string[] = [
   // formulário público de captação de lead (/p/lead/[token], RD-42 / req e4923987) — token ATIVO conferido no corpo,
   // company_id derivado só do token, origem/etapa travadas e limite por token/hora; não devolve dado ao anônimo.
   'fn_pm_lead_form_submeter',
+  // painel do cliente por link (/p/painel/[token]) — token conferido no corpo, só o painel do token (req 10bb6cf1)
+  'fn_pm_painel_por_token',
   // telemetria sem sessão — limite de 20/min por IP ou usuário
   'fn_registrar_evento_auth', 'fn_registrar_travamento',
   // agente ATAK (token do agente conferido no corpo)
