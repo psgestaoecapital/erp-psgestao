@@ -3,6 +3,10 @@ import React, { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
+import { CampoMoeda } from "@/components/comum/CampoMoeda";
+import { CampoPercent } from "@/lib/ui/CampoPercent";
+import { moedaParaNumero, numeroParaMoeda } from "@/lib/moeda-mascara";
+import { CancelarPedidoModal } from "@/components/comum/CancelarPedidoModal";
 import OrcamentoItensEditor, { type EditorItem } from "@/components/comum/OrcamentoItensEditor";
 import { LockKeyholeOpen } from "lucide-react";
 
@@ -37,6 +41,7 @@ const STATUS_CFG:Record<string,{cor:string;icon:string;label:string}> = {
   faturado:    {cor:GO,icon:"📄", label:"Faturado"},
   concluido:   {cor:G, icon:"🎯", label:"Concluído"},
   cancelado:   {cor:R, icon:"❌", label:"Cancelado"},
+  cancelado_parcial: {cor:R, icon:"", label:"Cancelado parcial"},
 };
 
 const CONDS = ['À vista','7 dias','14 dias','21 dias','30 dias','30/60 dias','30/60/90 dias','45 dias','60 dias','90 dias'];
@@ -57,6 +62,9 @@ export default function PedidosPage(){
   const [showDetalhes,setShowDetalhes]=useState<Pedido|null>(null);
   const [itensDetalhe,setItensDetalhe]=useState<any[]>([]);
   const [showGerarTitulos,setShowGerarTitulos]=useState<Pedido|null>(null);
+  // SPEC "Cancelar pedido + nota juntos" — cancela a NFS-e autorizada (provedor) + o pedido juntos.
+  const [cancelarPed,setCancelarPed]=useState<Pedido|null>(null);
+  const [cancelarNfse,setCancelarNfse]=useState<{autorizada:boolean;notaId:string|null;notaNumero:string|null}>({autorizada:false,notaId:null,notaNumero:null});
   // FEAT-ONDA-4-ORCAMENTO-PEDIDO-UX-v1 · editor de itens do pedido
   const [editarItens,setEditarItens]=useState<Pedido|null>(null);
   const [itensEdicao,setItensEdicao]=useState<EditorItem[]>([]);
@@ -106,7 +114,27 @@ export default function PedidosPage(){
     setTimeout(()=>setMsg(""),3000);
   };
 
+  // Abre o fluxo próprio de cancelamento (NFS-e + pedido): busca a última NFS-e do pedido p/ saber se há
+  // nota autorizada a cancelar antes. O cancelamento NÃO passa pelo "Atualizar status" (evita caminho que
+  // não cancela a nota nem as parcelas).
+  const abrirCancelar=async(ped:Pedido)=>{
+    const{data}=await supabase
+      .from("erp_nfse_emitidas")
+      .select("id,numero,status")
+      .eq("pedido_id",ped.id)
+      .order("criado_em",{ascending:false})
+      .limit(1)
+      .maybeSingle();
+    const nota=data as {id:string;numero:string|null;status:string}|null;
+    const autorizada=nota?.status==='autorizada';
+    setCancelarNfse({autorizada:!!autorizada,notaId:autorizada?(nota?.id??null):null,notaNumero:nota?.numero??null});
+    setCancelarPed(ped);
+    setShowDetalhes(null);
+  };
+
   const mudarStatus=async(ped:Pedido,novoStatus:string)=>{
+    // Cancelamento só pelo fluxo próprio (abrirCancelar) — nunca um UPDATE cru de status.
+    if(novoStatus==='cancelado'||novoStatus==='cancelado_parcial'){ void abrirCancelar(ped); return; }
     const update:any={status:novoStatus};
     if(novoStatus==='entregue')update.data_entrega=new Date().toISOString().slice(0,10);
     if(novoStatus==='faturado')update.data_faturamento=new Date().toISOString().slice(0,10);
@@ -122,12 +150,13 @@ export default function PedidosPage(){
     setItensDetalhe(data||[]);
   };
 
-  // SPEC Vender e Faturar: o pedido 'aberto' (e demais status pré-faturamento) edita direto.
+  // SPEC Vender e Faturar (#8085): o pedido 'aberto' (e demais status pré-faturamento) edita direto.
   // 'faturado' OU NF emitida exigem LIBERAÇÃO explícita (fn_pedido_liberar_edicao grava
   // edicao_liberada + por/em/motivo) por causa do impacto fiscal/financeiro — depois de liberado,
-  // edita como os demais. Cancelado nunca edita. O backend (fn_pedido_editar_itens) é a defesa real.
-  const pedidoPrecisaLiberacao=(p:Pedido)=>p.status!=='cancelado' && (p.nf_emitida || p.status==='faturado');
-  const pedidoEditavel=(p:Pedido)=>p.status!=='cancelado' && (!pedidoPrecisaLiberacao(p) || !!p.edicao_liberada);
+  // edita como os demais. O backend (fn_pedido_editar_itens) é a defesa real.
+  // #8147: pedido 'cancelado' nem 'cancelado_parcial' nunca edita.
+  const pedidoPrecisaLiberacao=(p:Pedido)=>p.status!=='cancelado' && p.status!=='cancelado_parcial' && (p.nf_emitida || p.status==='faturado');
+  const pedidoEditavel=(p:Pedido)=>p.status!=='cancelado' && p.status!=='cancelado_parcial' && (!pedidoPrecisaLiberacao(p) || !!p.edicao_liberada);
 
   const abrirEditarItens=async(p:Pedido)=>{
     const{data}=await supabase.from("erp_pedidos_itens").select("*").eq("pedido_id",p.id).order("ordem");
@@ -244,10 +273,10 @@ export default function PedidosPage(){
     return r;
   },[pedidos,filtroStatus,busca]);
 
-  const kpiTotal=pedidos.filter(p=>!['cancelado','concluido'].includes(p.status)).length;
+  const kpiTotal=pedidos.filter(p=>!['cancelado','cancelado_parcial','concluido'].includes(p.status)).length;
   const kpiProducao=pedidos.filter(p=>['producao','separacao'].includes(p.status)).length;
   const kpiEntrega=pedidos.filter(p=>['despachado','entregue'].includes(p.status)).length;
-  const kpiValorAberto=pedidos.filter(p=>!['cancelado','concluido'].includes(p.status)).reduce((s,p)=>s+Number(p.total||0),0);
+  const kpiValorAberto=pedidos.filter(p=>!['cancelado','cancelado_parcial','concluido'].includes(p.status)).reduce((s,p)=>s+Number(p.total||0),0);
   const kpiFaturado30d=pedidos.filter(p=>{if(!p.data_faturamento)return false;const d=new Date(p.data_faturamento);return(Date.now()-d.getTime())<30*24*60*60*1000;}).reduce((s,p)=>s+Number(p.total||0),0);
 
   const inp:React.CSSProperties={background:BG3,border:`1px solid ${BD}`,color:TX,borderRadius:6,padding:"8px 10px",fontSize:12,outline:"none",width:"100%"};
@@ -427,11 +456,23 @@ export default function PedidosPage(){
             <div className="no-print" style={{background:BG3,borderRadius:10,padding:14,marginBottom:12}}>
               <div style={{display:"flex",alignItems:"center",fontSize:11,fontWeight:600,color:GO,marginBottom:10}}>🔄 Atualizar Status<AjudaCampo chave="pedidos.acao_status" /></div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {Object.entries(STATUS_CFG).filter(([k])=>k!==showDetalhes.status).map(([k,cfg])=>(
+                {Object.entries(STATUS_CFG).filter(([k])=>k!==showDetalhes.status&&k!=='cancelado'&&k!=='cancelado_parcial').map(([k,cfg])=>(
                   <button key={k} onClick={()=>{mudarStatus(showDetalhes,k);setShowDetalhes(null);}} style={{padding:"6px 12px",borderRadius:6,fontSize:10,background:cfg.cor+"12",color:cfg.cor,border:`1px solid ${cfg.cor}30`,cursor:"pointer",fontWeight:600}}>{cfg.icon} {cfg.label}</button>
                 ))}
               </div>
             </div>
+
+            {/* SPEC "Cancelar pedido + nota juntos" (RD-98): ação própria, fora do "Atualizar status", pois
+                cancela a NFS-e autorizada vinculada (no provedor) e as parcelas previstas junto ao pedido. */}
+            {showDetalhes.status!=='cancelado'&&showDetalhes.status!=='cancelado_parcial'&&(
+              <div className="no-print" style={{display:"flex",alignItems:"center",gap:6,marginBottom:12}}>
+                <button data-testid="pedido-cancelar-abrir" onClick={()=>{void abrirCancelar(showDetalhes);}}
+                  style={{flex:1,padding:"10px 12px",borderRadius:10,background:R+"12",color:R,border:`1px solid ${R}40`,cursor:"pointer",fontSize:12,fontWeight:600}}>
+                  Cancelar pedido e nota
+                </button>
+                <AjudaCampo chave="pedidos.acao_cancelar_pedido_nota" rota="/dashboard/commerce/otc" alinhar="fim" />
+              </div>
+            )}
 
             {!showDetalhes.titulos_gerados&&(
               <div style={{display:"flex",alignItems:"center",gap:6}}>
@@ -480,6 +521,18 @@ export default function PedidosPage(){
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal: Cancelar pedido + nota (fluxo próprio, compartilhado com o Vender e Faturar) */}
+      {cancelarPed&&(
+        <CancelarPedidoModal
+          pedido={{id:cancelarPed.id,numero:cancelarPed.numero,cliente_nome:cancelarPed.cliente_nome,total:cancelarPed.total,company_id:cancelarPed.company_id}}
+          nfseAutorizada={cancelarNfse.autorizada}
+          notaId={cancelarNfse.notaId}
+          notaNumero={cancelarNfse.notaNumero}
+          onClose={()=>setCancelarPed(null)}
+          onDone={async()=>{setCancelarPed(null);await loadPedidos();}}
+        />
       )}
 
       {/* SPEC Vender e Faturar: Modal Liberar edição de pedido faturado/com NF */}
