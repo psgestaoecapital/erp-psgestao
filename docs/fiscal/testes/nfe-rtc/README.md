@@ -1,0 +1,90 @@
+# Casos de teste esperados — saída NF-e/NFC-e no RTC (por CRT × CST IBS/CBS)
+
+Norma: NT 2025.002 v1.60 RTC · pacote **PL_010i v1.02** · NT 2026.005 v1.01 (Simples) · NT 2026.008
+(valor líquido) · RD-107 · trilha `RADAR-8640f2dce6`.
+Code: **aud8claudeps** (catálogo/regras/testes). A geração do XML no emissor é **núcleo**
+(`code-desenvolvedor-3`, PR D). Estes arquivos são a **referência que o gate da PR C** usa para conferir
+o XML real gerado a partir da DEMO GE (`xmllint` contra o PL_010i + conferência dos grupos RTC).
+
+> **RD-107 (não induzir a erro).** O que está abaixo vem **só** do schema `PL_010i v1.02` (estrutura, tipos,
+> ocorrências — citável, no repo) e do catálogo nacional já na main (`fiscal_nfe_simples_rtc` /
+> `fiscal_nfe_simples_rtc_regra`, NT 2026.005 v1.01). **Tudo que depende do texto da NT 2025.002 v1.60**
+> (PDF ainda não anexado) — em especial o `cClassTrib` exato por CST, as alíquotas e quando cada `choice`
+> de `gIBSCBS`/`gTribSN` é obrigatório — está marcado **`A CONFIRMAR`** e **não** é cravado em valor. Nenhum
+> valor legal foi inventado.
+
+## Fonte da estrutura (schema PL_010i v1.02)
+
+`det/imposto/IBSCBS` é do tipo **`TTribNFe`** (`docs/fiscal/xsd/nfe/PL_010i_v1.02/NFe/DFeTiposBasicos_v1.00.xsd`):
+
+```
+IBSCBS (TTribNFe)
+├─ CST          (TCST, \d{3})            — Código Situação Tributária do IBS/CBS
+├─ cClassTrib   (TcClassTrib)            — Classificação tributária (define quais subgrupos vêm)
+├─ indDoacao    (0-1)                    — doação/amostra grátis
+├─ choice (0-1):
+│   ├─ gIBSCBS       (TCIBS_NFe)         — operação tributada normal
+│   ├─ gIBSCBSMono   (TMonofasia)        — CST 620 (monofásico)
+│   ├─ gTransfCred   (TTransfCred)       — CST 800
+│   └─ gAjusteCompet (TAjusteCompet)     — CST 811
+├─ gTribSN      (TTribSN, 0-1)           — composição IBS/CBS do Simples Nacional
+│   ├─ gIBSSN { pIBSSN, vIBSSN }
+│   └─ gCBSSN { pCBSSN, vCBSSN }
+├─ gEstornoCred (0-1)
+└─ choice (0-1): gCredPresOper | gCredPresIBSZFM
+```
+
+`det/prod` (NT 2026.008, `leiauteNFe_v4.00.xsd`) traz o par opcional **`vUnComLiq` + `vProdLiq`** (valor
+líquido sem tributos) numa `sequence` 0-1, logo após `vProd`; `vProdLiqTot` no total.
+
+`emit/tpRegimeIBSCBS` (0-1, enum 1..4) — **domínio confirmado** no catálogo `fiscal_nfe_simples_rtc`
+(NT 2026.005 v1.01):
+
+| tpRegimeIBSCBS | Significado (NT 2026.005 v1.01) |
+|---|---|
+| 1 | Contribuinte do Simples Nacional (CRT=1 ou 2) **optante** pelo Regime Regular do IBS/CBS |
+| 2 | Optante pendente do Simples (CRT=1) e **não** optante do regime regular do IBS/CBS |
+| 3 | Optante pendente do Simples, excesso de sublimite (CRT=2), não optante do regime regular |
+| 4 | Optante pendente do Simples (migra para CRT=1 ou 2) e optante do regime regular do IBS/CBS |
+
+## Matriz CRT × CST (o que a saída deve conter)
+
+- **CRT 1 — Simples Nacional.** O item traz `tpRegimeIBSCBS` no `emit` e o grupo **`gTribSN`**
+  (`gIBSSN`+`gCBSSN`) no item; os totais trazem `IBSCBSTot/gTribSN` com `vIBSSN`/`vCBSSN` = soma dos itens
+  (rejeições W59h-10/20, W59i-10, W59j-10 — catálogo `fiscal_nfe_simples_rtc_regra`).
+- **CRT 3 — Regime Normal.** Sem `gTribSN` e sem `tpRegimeIBSCBS`; o item usa o grupo regular **`gIBSCBS`**
+  (`TCIBS_NFe`) conforme o CST/`cClassTrib`.
+- **CRT 4 — MEI.** **A CONFIRMAR**: o `tpRegimeIBSCBS` publicado cita CRT=1/2; o tratamento do MEI (CRT=4)
+  depende do texto da NT 2025.002 v1.60. Esqueleto montado sem `gTribSN` até confirmar.
+
+| CST | Situação (semântica exata = **A CONFIRMAR** na NT v1.60) | CRT 1 (Simples) | CRT 3 (Normal) | CRT 4 (MEI) |
+|---|---|---|---|---|
+| **000** | Tributação integral | `gTribSN` + totais `gTribSN` | `gIBSCBS` com `gIBSUF/gIBSMun/gCBS` | A CONFIRMAR |
+| **400** | Não incidência / imune (A CONFIRMAR) | `gTribSN` a confirmar | `gIBSCBS` pode ser omitido (choice 0-1) | A CONFIRMAR |
+| **410** | Isenção / desoneração (A CONFIRMAR) | A CONFIRMAR | A CONFIRMAR (gIBSCBS/sem valor) | A CONFIRMAR |
+| **550** | Suspensão / diferimento (A CONFIRMAR) | A CONFIRMAR | A CONFIRMAR | A CONFIRMAR |
+
+> O `cClassTrib` que acompanha cada CST, as alíquotas `pIBS*/pCBS*` e a obrigatoriedade de cada `choice` só
+> são cravados quando o PDF da NT 2025.002 v1.60 entrar no repo. Até lá, os fragmentos de CST 400/410/550
+> são **esqueletos estruturais** (tags válidas no schema, valores `A CONFIRMAR`), não casos fechados.
+
+## Arquivos de referência (`esperado/`)
+
+Cada `.xml` é o grupo `det` esperado (fragmento, não a NF-e inteira) para o gate casar contra o XML real:
+
+- `crt1-cst000-simples.xml` — Simples, CST 000, item com `gTribSN` + `vProdLiq`.
+- `crt3-cst000-normal.xml`  — Regime Normal, CST 000, item com `gIBSCBS` + `vProdLiq`.
+- `crt4-cst000-mei.xml`     — MEI, CST 000, esqueleto (sem `gTribSN` até a NT v1.60; marcado A CONFIRMAR).
+- `total-ibscbs-simples.xml`— totais `IBSCBSTot/gTribSN` do Simples (soma dos itens).
+
+Os valores numéricos são **ilustrativos** (aritmética coerente entre item e total, para o gate conferir a
+soma), nunca alíquota legal. Alíquota real/`cClassTrib` = A CONFIRMAR na NT v1.60.
+
+## Como o gate da PR C usa
+
+1. Gera 3 XMLs reais da DEMO GE (`b0700000-…`): Simples (CRT 1), Normal (CRT 3), e um com valor líquido.
+2. Valida com `xmllint --schema` contra `docs/fiscal/xsd/nfe/PL_010i_v1.02/NFe/leiauteNFe_v4.00.xsd`.
+3. Confere que, por CRT, os grupos presentes batem com esta matriz (presença de `gTribSN` só em Simples;
+   `tpRegimeIBSCBS` ∈ {1,2,3,4}; `vProdLiq` ≤ `vProd`; soma dos `vIBSSN`/`vCBSSN` = total).
+4. O que estiver `A CONFIRMAR` aqui **não** é exigido pelo gate (não reprova por falta do que a norma ainda
+   não definiu).

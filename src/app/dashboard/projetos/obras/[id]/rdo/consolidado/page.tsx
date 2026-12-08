@@ -77,6 +77,22 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
   const dias = filtrados.length
   const praticaveis = filtrados.filter((r) => r.praticavel).length
   const homemDia = filtrados.reduce((a, r) => a + (r.efetivo ?? 0), 0)
+  // Resumo por serviço (OS) do período: para o relatório ao cliente ver, de relance, quais serviços tiveram diário
+  // no período e o esforço de cada um (dias com registro, homem-dia e quantidade executada). Só leitura, agrega os
+  // diários já filtrados — serve o req do blueprint 55677f26 ("lista os serviços/envolvidos do período"). Sem escrita.
+  const numBR = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 })
+  const resumoPorOs = useMemo(() => {
+    const m = new Map<string, { osId: string; dias: number; homemDia: number; qtd: number }>()
+    for (const r of filtrados) {
+      const cur = m.get(r.os_id) ?? { osId: r.os_id, dias: 0, homemDia: 0, qtd: 0 }
+      cur.dias += 1
+      cur.homemDia += r.efetivo ?? 0
+      cur.qtd += r.quantidade_executada ?? 0
+      m.set(r.os_id, cur)
+    }
+    const numeroDe = (osId: string) => osMap.get(osId)?.numero ?? ''
+    return [...m.values()].sort((a, b) => numeroDe(a.osId).localeCompare(numeroDe(b.osId), 'pt-BR', { numeric: true }))
+  }, [filtrados, osMap])
 
   // presets de período, ancorados no último diário da obra
   const preset = (qtd: number | null) => {
@@ -163,6 +179,37 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
             <div data-testid="rdo-cons-kpi-homem-dia">
               <div style={rotuloKpi}>Homem-dia (efetivo) <AjudaCampo chave="projetos.obra_rdo.consolidado_homem_dia" rota={ROTA} /></div>
               <div style={{ fontSize: 22, color: ESP, fontWeight: 700 }}>{homemDia}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Resumo por serviço (OS) do período: esforço por serviço, para o relatório ao cliente. Entra na impressão. */}
+        {obra && !erro && !loading && resumoPorOs.length > 0 && (
+          <div data-testid="rdo-cons-resumo-os" style={{ ...card, marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, color: MUT, fontWeight: 700, marginBottom: 10 }}>
+              Resumo por serviço (OS) <AjudaCampo chave="projetos.obra_rdo.consolidado_resumo_os" rota={ROTA} />
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', color: MUT }}>
+                    <th style={{ fontWeight: 700, padding: '0 8px 8px 0' }}>Serviço (OS)</th>
+                    <th style={{ fontWeight: 700, padding: '0 8px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Dias com registro</th>
+                    <th style={{ fontWeight: 700, padding: '0 8px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Homem-dia</th>
+                    <th style={{ fontWeight: 700, padding: '0 0 8px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Qtd. executada</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resumoPorOs.map((s) => (
+                    <tr key={s.osId} data-testid={`rdo-cons-resumo-os-${s.osId}`} style={{ borderTop: `1px solid ${LINE}` }}>
+                      <td style={{ padding: '8px 8px 8px 0', color: ESP }}>{rotuloOs(s.osId)}</td>
+                      <td style={{ padding: '8px', textAlign: 'right', color: ESP, fontWeight: 600 }}>{s.dias}</td>
+                      <td style={{ padding: '8px', textAlign: 'right', color: ESP, fontWeight: 600 }}>{s.homemDia}</td>
+                      <td style={{ padding: '8px 0 8px 8px', textAlign: 'right', color: ESP, fontWeight: 600 }}>{numBR(s.qtd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
