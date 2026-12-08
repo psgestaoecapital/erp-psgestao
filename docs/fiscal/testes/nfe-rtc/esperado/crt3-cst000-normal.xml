@@ -28,6 +28,7 @@
           <pIBSMun>2.0000</pIBSMun><!-- A CONFIRMAR -->
           <vIBSMun>2.00</vIBSMun>
         </gIBSMun>
+        <vIBS>12.00</vIBS><!-- obrigatório em TCIBS_NFe após gIBSMun; vIBS = vIBSUF + vIBSMun -->
         <gCBS>
           <pCBS>8.8000</pCBS><!-- A CONFIRMAR -->
           <vCBS>8.80</vCBS>
