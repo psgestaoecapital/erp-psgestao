@@ -1,5 +1,5 @@
 // Main verde = deploy-migrations + gates (push na main) + @pos verdes no MESMO commit (Eng. Chefe 08/12).
-// Espelho puro de public.fn_dev_main_teste_set (migration 20261210180045): o gate check-main-verde-tres-partes.ts prova
+// Espelho puro de public.fn_dev_main_teste_set (migration *_conserto_main_gates_painel.sql): o gate check-main-verde-tres-partes.ts prova
 // esta regra e confere que a função do banco tem as mesmas cláusulas. A tela lê a parte vermelha pelo prefixo do motivo.
 
 export type ParteMain = 'deploy' | 'gates' | 'pos'

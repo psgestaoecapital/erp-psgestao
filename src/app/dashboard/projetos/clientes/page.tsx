@@ -544,7 +544,7 @@ export default function ClientesPage() {
             <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Nova obra para {nomeOf(novaObraAlvo.c)}</div>
             <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 12 }}>Dê um nome à obra. Ela nasce com o endereço {novaObraAlvo.op ? 'da venda' : 'do cliente'} e com a numeração padrão (OBR-AAAA-NNNN).</div>
             <label style={{ display: 'block', marginBottom: 16 }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Nome da obra * <AjudaCampo chave="projetos.clientes.nova_obra_nome" rota="/dashboard/projetos/clientes" /></span>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Nome da obra *<AjudaCampo chave="projetos.clientes.nova_obra_nome" /></span>
               <input autoFocus value={novaObraNome} onChange={(e) => setNovaObraNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && novaObraNome.trim()) void novaObra() }} data-testid="hub-cliente-nova-obra-nome" style={{ width: '100%', padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#FFF', boxSizing: 'border-box' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

@@ -1,7 +1,7 @@
 // Gate (Eng. Chefe 08/12) · painel "Main verde" que mentia: a main só é VERDE com deploy-migrations + gates (push na
 // main) + @pos verdes no MESMO commit. Prova a regra pura (src/lib/dev/mainVerde.ts), confere que a função do banco
 // (fn_dev_main_teste_set) tem as mesmas cláusulas e que os três workflows informam a sua parte. Sem rede.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { combinarMain, informarParte, parteDoMotivo, rotuloParte, type EstadoMain, type Partes } from '../../src/lib/dev/mainVerde'
 import { alertasTv, type Topo } from '../../src/lib/dev/centralTv'
 
@@ -52,7 +52,9 @@ const faixa = readFileSync('src/components/dev/tv/FaixaMain.tsx', 'utf8')
 ok(/rotuloParte\(parteDoMotivo\(atual\.spec_falha\)\)/.test(faixa) && /data-testid="tv-main-parte"/.test(faixa), 'cartão "Main no tempo" mostra a parte vermelha')
 
 // ── banco: mesma regra em fn_dev_main_teste_set (sem tabela nova) ───────────────────────────────────────────────────
-const mig = readFileSync('supabase/migrations/20261210180045_conserto_main_gates_painel.sql', 'utf8')
+// acha a migration pelo nome (sem a versão): a fila pode renumerar o arquivo sem precisar mexer neste gate
+const migArq = readdirSync('supabase/migrations').find((f) => /^\d{14}_conserto_main_gates_painel\.sql$/.test(f))
+const mig = migArq ? readFileSync(`supabase/migrations/${migArq}`, 'utf8') : ''
 ok(!/CREATE TABLE/i.test(mig) && /ALTER TABLE public\.erp_dev_main_teste ADD COLUMN IF NOT EXISTS partes jsonb/.test(mig), 'banco: sem tabela nova (só a coluna partes na mesma linha)')
 ok(/p_parte text DEFAULT 'pos', p_estado text DEFAULT NULL/.test(mig) && /v_parte NOT IN \('deploy', 'gates', 'pos'\)/.test(mig), 'banco: p_parte deploy|gates|pos, padrão pos (chamada antiga segue valendo)')
 ok(/v_x->>'estado' IN \('failure', 'skipped'\)/.test(mig) && /IF v_estado = 'cancelled' THEN RETURN/.test(mig), 'banco: failure/skipped = vermelho; cancelado não muda')
