@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase'
 import ProdutoAutocomplete, { type ProdutoSelecionado } from '@/components/comum/ProdutoAutocomplete'
 import ServicoAutocomplete, { type ServicoSelecionado } from '@/components/comum/ServicoAutocomplete'
 import { CampoDecimal } from '@/components/comum/CampoDecimal'
+import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { TIPOS_ITEM_SPED } from '@/lib/produtos/fiscalMassa'
 
 export type EditorItem = {
@@ -31,6 +32,10 @@ export type EditorItem = {
   quantidade: number
   preco_unitario: number
   preco_custo?: number | null
+  desconto_percentual?: number | null
+  desconto_valor?: number | null
+  /** item sem cadastro (descrição livre, sem produto_id/servico_id) */
+  avulso?: boolean | null
   subtotal: number
 }
 
@@ -38,6 +43,12 @@ interface Props {
   companyId: string
   itens: EditorItem[]
   onChange: (itens: EditorItem[]) => void
+  /** mostra as colunas de desconto (%/R$) e aplica no subtotal. Default: false (ex.: OTC não usa). */
+  comDesconto?: boolean
+  /** habilita o botão "+ Avulso" (item com descrição livre, sem cadastro). Default: false. */
+  comAvulso?: boolean
+  /** rota da ajuda ("?") dos campos — passada pela tela que reusa o editor (RD-95). */
+  rotaAjuda?: string
 }
 
 const C = {
@@ -74,8 +85,16 @@ function novoServico(ordem: number): EditorItem {
   return { ordem, tipo_item: 'servico', unidade: 'SV', quantidade: 1, preco_unitario: 0, subtotal: 0 }
 }
 
+function novoAvulso(ordem: number): EditorItem {
+  return { ordem, tipo_item: 'produto', avulso: true, unidade: 'UN', quantidade: 1, preco_unitario: 0, desconto_percentual: 0, desconto_valor: 0, subtotal: 0, produto_nome: '' }
+}
+
 function recalc(it: EditorItem): EditorItem {
-  const subtotal = Math.max((Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0), 0)
+  // desconto ausente = 0 (itens de telas que não usam desconto, como OTC, ficam inalterados)
+  const bruto = (Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0)
+  const descPct = bruto * (Number(it.desconto_percentual) || 0) / 100
+  const descVal = Number(it.desconto_valor) || 0
+  const subtotal = Math.max(bruto - descPct - descVal, 0)
   return { ...it, subtotal }
 }
 
@@ -88,7 +107,7 @@ function spedRotulo(codigo: string | null | undefined): string {
   return op ? `${op.codigo} - ${op.rotulo}` : `${c} - (código SPED não catalogado)`
 }
 
-export default function OrcamentoItensEditor({ companyId, itens, onChange }: Props) {
+export default function OrcamentoItensEditor({ companyId, itens, onChange, comDesconto = false, comAvulso = false, rotaAjuda }: Props) {
   const tid = useId()
 
   // Bloco D · AVISO (não bloqueio, decisão do CEO): mostra quantas unidades do produto estão
@@ -147,6 +166,7 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
   function selecionarProduto(idx: number, p: ProdutoSelecionado) {
     atualizar(idx, {
       tipo_item: 'produto',
+      avulso: false,
       produto_id: p.id,
       produto_codigo: p.codigo,
       produto_nome: p.nome,
@@ -165,6 +185,7 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
   function selecionarServico(idx: number, s: ServicoSelecionado) {
     atualizar(idx, {
       tipo_item: 'servico',
+      avulso: false,
       servico_id: s.id,
       servico_codigo: s.codigo,
       servico_descricao: s.descricao_resumida,
@@ -185,6 +206,10 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
 
   function addServico() {
     onChange([...itens, novoServico(itens.length + 1)])
+  }
+
+  function addAvulso() {
+    onChange([...itens, novoAvulso(itens.length + 1)])
   }
 
   function remover(idx: number) {
@@ -223,6 +248,23 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
         >
           + Serviço
         </button>
+        {comAvulso && (
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={addAvulso}
+              data-testid="orc-add-avulso"
+              style={{
+                padding: '6px 12px', fontSize: 11, fontWeight: 600,
+                border: `1px solid ${C.amber}`, borderRadius: 6,
+                background: C.amberBg, color: C.amber, cursor: 'pointer',
+              }}
+            >
+              + Avulso
+            </button>
+            {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_tipo" rota={rotaAjuda} />}
+          </span>
+        )}
       </div>
 
       {itens.length === 0 ? (
@@ -245,11 +287,12 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{
-                  fontSize: 9, fontWeight: 700, color: it.tipo_item === 'servico' ? C.purple : C.goldD,
+                  fontSize: 9, fontWeight: 700,
+                  color: it.avulso ? C.amber : it.tipo_item === 'servico' ? C.purple : C.goldD,
                   padding: '2px 6px', borderRadius: 4,
-                  background: it.tipo_item === 'servico' ? C.purpleBg : C.goldBg,
+                  background: it.avulso ? C.amberBg : it.tipo_item === 'servico' ? C.purpleBg : C.goldBg,
                 }}>
-                  {it.tipo_item === 'servico' ? 'SRV' : 'PRD'} #{it.ordem}
+                  {it.avulso ? 'AVU' : it.tipo_item === 'servico' ? 'SRV' : 'PRD'} #{it.ordem}
                 </span>
                 <div style={{ flex: 1 }} />
                 <button
@@ -263,7 +306,21 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                 </button>
               </div>
 
-              {it.tipo_item === 'produto' ? (
+              {it.avulso ? (
+                <label style={{ display: 'block' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                    Descrição (item avulso)
+                    {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_busca" rota={rotaAjuda} />}
+                  </span>
+                  <input
+                    value={it.produto_nome ?? ''}
+                    onChange={(e) => atualizar(i, { produto_nome: e.target.value })}
+                    placeholder="Ex.: Taxa de deslocamento, item sem cadastro…"
+                    style={inp}
+                    data-testid={`orc-avulso-desc-${i}`}
+                  />
+                </label>
+              ) : it.tipo_item === 'produto' ? (
                 <ProdutoAutocomplete
                   companyId={companyId}
                   selecionado={it.produto_id ? {
@@ -301,7 +358,7 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                   ⚠️ {Number(reservas[it.produto_id]).toLocaleString('pt-BR')} unidade(s) deste produto comprometida(s) em OS pronta/entregue não faturada — confira o disponível antes de vender.
                 </div>
               )}
-              {it.tipo_item === 'servico' && (
+              {!it.avulso && it.tipo_item === 'servico' && (
                 <ServicoAutocomplete
                   companyId={companyId}
                   selecionado={it.servico_id ? {
@@ -316,9 +373,16 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                 />
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr 1.2fr', gap: 6 }}>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: comDesconto ? '1fr 1fr 1.2fr 1fr 1.1fr 1.2fr' : '1fr 1fr 1.2fr 1.2fr',
+                gap: 6,
+              }}>
                 <label>
-                  <span style={{ display: 'block', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>Qtd</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                    Qtd
+                    {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_qtd" rota={rotaAjuda} />}
+                  </span>
                   <CampoDecimal
                     step="0.001"
                     value={it.quantidade}
@@ -328,7 +392,10 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                   />
                 </label>
                 <label>
-                  <span style={{ display: 'block', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>Un</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                    Un
+                    {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_unidade" rota={rotaAjuda} />}
+                  </span>
                   <input
                     value={it.unidade}
                     onChange={(e) => atualizar(i, { unidade: e.target.value })}
@@ -336,7 +403,10 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                   />
                 </label>
                 <label>
-                  <span style={{ display: 'block', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>Preço un. (R$)</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                    Preço un. (R$)
+                    {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_preco" rota={rotaAjuda} />}
+                  </span>
                   <CampoDecimal
                     step="0.01"
                     value={it.preco_unitario}
@@ -345,8 +415,38 @@ export default function OrcamentoItensEditor({ companyId, itens, onChange }: Pro
                     testId={`orc-preco-${i}`}
                   />
                 </label>
+                {comDesconto && (
+                  <>
+                    <label>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                        Desc. %
+                        {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_desconto" rota={rotaAjuda} />}
+                      </span>
+                      <CampoDecimal
+                        step="0.01"
+                        value={it.desconto_percentual ?? 0}
+                        onChange={(n) => atualizar(i, { desconto_percentual: n ?? 0 })}
+                        style={{ ...inp, textAlign: 'right' }}
+                        testId={`orc-desc-pct-${i}`}
+                      />
+                    </label>
+                    <label>
+                      <span style={{ display: 'block', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>Desc. R$</span>
+                      <CampoDecimal
+                        step="0.01"
+                        value={it.desconto_valor ?? 0}
+                        onChange={(n) => atualizar(i, { desconto_valor: n ?? 0 })}
+                        style={{ ...inp, textAlign: 'right' }}
+                        testId={`orc-desc-val-${i}`}
+                      />
+                    </label>
+                  </>
+                )}
                 <label>
-                  <span style={{ display: 'block', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>Subtotal</span>
+                  <span style={{ display: 'flex', alignItems: 'center', fontSize: 10, color: C.espressoM, marginBottom: 2 }}>
+                    Subtotal
+                    {rotaAjuda && <AjudaCampo chave="pedidos.editar_item_subtotal" rota={rotaAjuda} />}
+                  </span>
                   <div style={{
                     padding: '8px 10px', fontSize: 12, fontWeight: 600,
                     border: `1px solid ${C.border}`, borderRadius: 6,
