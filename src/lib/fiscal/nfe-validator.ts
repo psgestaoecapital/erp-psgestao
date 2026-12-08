@@ -4,6 +4,12 @@ import { camposFaltandoNoItem, mensagemProdutoSemTributacao } from '@/lib/produt
 
 const NCM_REGEX = /^\d{8}$/
 const CFOP_REGEX = /^\d{4}$/
+// 27 UFs nacionais. Fora desta lista (ex.: "EX") o destinatário é do exterior e não tem código de município
+// do IBGE — a guarda de município abaixo não se aplica a ele.
+const UFS_BR = new Set([
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB',
+  'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
+])
 
 export function validateNFeRequest(req: NFeRequest): void {
   const erros: string[] = []
@@ -39,6 +45,19 @@ export function validateNFeRequest(req: NFeRequest): void {
     if (!req.destinatario.endereco.cep) erros.push('CEP destinatario obrigatorio')
     if (!req.destinatario.endereco.uf) erros.push('UF destinatario obrigatorio')
     if (!req.destinatario.endereco.cidade) erros.push('Cidade destinatario obrigatoria')
+    // Guarda municipio IBGE (dossie NF-e SC/PR · 08/12): a SEFAZ valida o destinatario pelo CODIGO do
+    // municipio (cMun, 7 digitos do IBGE), nao pelo nome. O builder resolve o codigo pelo nome oficial
+    // (enderecoComMunicipioOficial · fn_municipio_por_nome_uf); quando o nome do cadastro nao casa com a
+    // tabela do IBGE (abreviacao, acento, erro de digitacao) o codigo fica vazio e a nota e rejeitada
+    // ("municipio do destinatario invalido"). Barra ANTES de enviar — mesmo chokepoint da guarda 232.
+    // So vale para UF nacional: no exterior (UF fora das 27) nao ha cMun do IBGE.
+    const ufDest = String(req.destinatario.endereco.uf ?? '').trim().toUpperCase()
+    const cMunDest = String(req.destinatario.endereco.codigoMunicipio ?? '').replace(/\D/g, '')
+    if (req.destinatario.endereco.cidade && UFS_BR.has(ufDest) && cMunDest.length !== 7) {
+      erros.push(`Nao reconheci o municipio "${req.destinatario.endereco.cidade}/${ufDest}" do destinatario na tabela oficial do IBGE · `
+        + 'confira o nome da cidade e a UF no cadastro do cliente · a SEFAZ valida pelo codigo do municipio '
+        + '(nao pelo nome) e rejeita quando nao bate (municipio do destinatario invalido)')
+    }
   }
   if (!req.itens || req.itens.length === 0) {
     erros.push('NFe precisa de pelo menos 1 item')
