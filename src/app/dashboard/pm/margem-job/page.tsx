@@ -45,7 +45,9 @@ type CustoFonte = {
 // composição do custo MEDIDO por job (fn_pm_job_margem.jobs): horas apontadas + terceiros de evento + terceiros
 // vinculados (#6590). A mídia (PI/Z3) ainda não entra — mostra o selo "dado não disponível". Detalhe de leitura:
 // abre a composição de onde vem o custo real do job, sem mexer no cálculo da coluna Custo.
-type JobFonte = { horas: number; custo_horas: number; terceiros_evento: number; terceiros_vinculados: number; custo_total: number }
+// custo_horas_estimado (#8068): parcela do custo das horas que NÃO veio do custo/hora gravado no apontamento,
+// e sim da tarifa da equipe (fallback). Sem esse recorte, hora medida sem custo/hora próprio inflava a margem.
+type JobFonte = { horas: number; custo_horas: number; custo_horas_estimado: number; custo_horas_tem_estimativa: boolean; terceiros_evento: number; terceiros_vinculados: number; custo_total: number }
 // #6703: título a pagar do mês sem vínculo a job (candidato a "vincular ao job" no drawer). A P&M só LÊ o título da GE.
 type NaoVincItem = { pagar_id: string; descricao: string | null; fornecedor_nome: string | null; numero_documento: string | null; valor: number; data_vencimento: string | null; status: string | null }
 // erro cru da rpc fn_pm_job_custo_vincular → linguagem do usuário (RD-95 'f'). rateio_excede_titulo é tratado à parte (traz valores).
@@ -150,6 +152,8 @@ export default function MargemJobPage() {
     for (const r of (jmd?.jobs ?? [])) {
       mapa[r.job_id] = {
         horas: Number(r.horas) || 0, custo_horas: Number(r.custo_horas) || 0,
+        custo_horas_estimado: Number(r.custo_horas_estimado) || 0,
+        custo_horas_tem_estimativa: !!r.custo_horas_tem_estimativa,
         terceiros_evento: Number(r.terceiros_evento) || 0, terceiros_vinculados: Number(r.terceiros_vinculados) || 0,
         custo_total: Number(r.custo_total) || 0,
       }
@@ -681,7 +685,11 @@ export default function MargemJobPage() {
                       <Td colSpan={6} style={{ padding: '10px 16px' }}>
                         <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: TEXTM, fontWeight: 700, marginBottom: 6 }}>Composição do custo medido</div>
                         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 'var(--ps-space-2)' }}>
-                          <FonteCusto rotulo="Horas apontadas" valor={cf.custo_horas} detalhe={`${cf.horas.toLocaleString('pt-BR')} h`} />
+                          <FonteCusto rotulo="Horas apontadas" valor={cf.custo_horas} detalhe={`${cf.horas.toLocaleString('pt-BR')} h`}
+                            ajudaChave={cf.custo_horas_tem_estimativa ? 'pm.margem.custo_horas_estimado' : undefined}
+                            nota={cf.custo_horas_tem_estimativa
+                              ? <span data-testid={`margem-custo-horas-estimado-${l.j.id}`}>◍ inclui {brl(cf.custo_horas_estimado)} estimado pela tarifa da equipe (horas sem custo/hora no apontamento)</span>
+                              : undefined} />
                           <FonteCusto rotulo="Terceiros de evento" valor={cf.terceiros_evento} />
                           <FonteCusto rotulo="Terceiros vinculados" valor={cf.terceiros_vinculados} />
                           <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
@@ -770,12 +778,13 @@ export default function MargemJobPage() {
 function Th({ children, chave }: { children?: ReactNode; chave?: string }) { return <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 'var(--ps-fs-xs)', fontWeight: 700, textTransform: 'uppercase', color: TEXTM }}>{chave ? <span className="inline-flex items-center">{children}<AjudaCampo chave={chave} /></span> : children}</th> }
 function Td({ children, style, colSpan }: { children?: ReactNode; style?: CSSProperties; colSpan?: number }) { return <td colSpan={colSpan} style={{ padding: '8px 12px', color: 'var(--ps-texto)', ...style }}>{children}</td> }
 // cartão de uma fonte de custo na composição (só leitura): rótulo + valor em R$ + detalhe opcional (ex.: horas)
-function FonteCusto({ rotulo, valor, detalhe }: { rotulo: string; valor: number; detalhe?: string }) {
+function FonteCusto({ rotulo, valor, detalhe, nota, ajudaChave }: { rotulo: string; valor: number; detalhe?: string; nota?: ReactNode; ajudaChave?: string }) {
   return (
     <div style={{ border: '1px solid var(--ps-borda)', borderRadius: 'var(--ps-raio-campo)', padding: '8px 10px', background: 'var(--ps-superficie)' }}>
-      <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{rotulo}</div>
+      <div className="inline-flex items-center" style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)' }}>{rotulo}{ajudaChave && <AjudaCampo chave={ajudaChave} />}</div>
       <div style={{ fontSize: 'var(--ps-fs-sm)', fontWeight: 700, color: 'var(--ps-texto)', marginTop: 2 }}>{(valor ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
       {detalhe && <div style={{ fontSize: 'var(--ps-fs-xs)', color: 'var(--ps-texto-suave)', marginTop: 2 }}>{detalhe}</div>}
+      {nota && <div style={{ fontSize: 'var(--ps-fs-xs)', color: AMBAR, fontWeight: 700, marginTop: 2 }}>{nota}</div>}
     </div>
   )
 }
