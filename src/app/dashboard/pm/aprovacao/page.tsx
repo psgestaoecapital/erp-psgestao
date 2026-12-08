@@ -9,6 +9,7 @@ import { erroAmigavel, codigoAmigavel } from '@/lib/erroAmigavel'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import AjudaCampo from '@/components/ajuda/AjudaCampo'
 import ProofingPeca from '@/components/pm/ProofingPeca'
+import { conferirPecaContraBriefing, type BriefingPeca } from '@/lib/pm/conferePeca'
 import { StatusBadgePm } from '@/components/pm/StatusBadgePm'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio } from '@/components/comum/EstadosTela'
@@ -25,9 +26,27 @@ const VERDE = 'var(--ps-verde)'
 const VERMELHO = 'var(--ps-vermelho)'
 const AMARELO = 'var(--ps-amarelo)'
 const brl = (v: number | null | undefined) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+// Data "YYYY-MM-DD" → DD/MM/YYYY sem escorregar de dia por fuso (ancora meia-noite local).
+const fmtData = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('pt-BR') : '')
+// Dias até o prazo a partir de HOJE (ancora as duas datas à meia-noite local, mesma técnica do fmtData): negativo =
+// atrasado, 0 = hoje. Sem lib de data.
+const diasAtePrazo = (prazo: string) => {
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  return Math.round((new Date(`${prazo}T00:00:00`).getTime() - hoje.getTime()) / 86400000)
+}
+// Situação do prazo de aprovação (fatia d · vencimento): transforma a data-limite num rótulo falado + cor de token,
+// para o gestor ver num relance quem venceu/vence e cobrar o cliente a tempo (nada de cron, nada de envio automático).
+const situacaoPrazo = (prazo: string): { rotulo: string; cor: string; forte: boolean } => {
+  const n = diasAtePrazo(prazo)
+  if (n < 0) return { rotulo: `atrasado há ${Math.abs(n)} ${Math.abs(n) === 1 ? 'dia' : 'dias'}`, cor: VERMELHO, forte: true }
+  if (n === 0) return { rotulo: 'vence hoje', cor: VERMELHO, forte: true }
+  if (n === 1) return { rotulo: 'vence amanhã', cor: DESTAQUE, forte: true }
+  if (n <= 3) return { rotulo: `vence em ${n} dias (até ${fmtData(prazo)})`, cor: DESTAQUE, forte: false }
+  return { rotulo: `aprovar até ${fmtData(prazo)}`, cor: TEXTO, forte: false }
+}
 const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila de aprovação)
 
-type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; briefing_id: string | null; descricao: string | null }
+type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
@@ -90,6 +109,71 @@ export default function AprovacaoPage() {
   // (RD-42): sem a credencial da IA do cliente, a revisão automática fica desligada e a tela mostra o caminho de
   // conectar — nunca um botão que não funciona. iaJob guarda o job cujo painel está aberto.
   const [iaJob, setIaJob] = useState<Job | null>(null)
+  // Conferência DETERMINÍSTICA do texto da peça (tela 131 · req 6ba6fc1f, fatia 2): roda já, SEM credencial de IA e
+  // SEM custo (RD-42), contra o kit da marca do cliente (termos proibidos/obrigatórios, dado pessoal) via a rota
+  // /api/pm/conferir-texto. Devolve a LISTA do que corrigir, sem bloquear — é o coração do requisito e independe de a
+  // IA de visão/ortografia estar conectada. confTexto: null (ainda não conferiu) ou a lista de apontamentos.
+  const [confTexto, setConfTexto] = useState<{ tipo: string; mensagem: string }[] | null>(null)
+  const [conferindo, setConferindo] = useState(false)
+  const [avisoConf, setAvisoConf] = useState<string | null>(null)
+  // Aviso da ORTOGRAFIA (fatia 2b): a revisão de escrita usa IA (custo, RD-42/RD-57) e pode estar pausada/desativada
+  // pelo teto de custo da empresa — nesse caso a conferência determinística segue valendo e este aviso explica por quê.
+  const [avisoOrto, setAvisoOrto] = useState<string | null>(null)
+  // Aviso do BRIEFING (fatia 3): estado honesto quando o job não tem briefing para conferir contra (CEO 01/12 — todo
+  // aviso diz POR QUE): a conferência contra o briefing fica de fora, só a do kit da marca vale.
+  const [avisoBrief, setAvisoBrief] = useState<string | null>(null)
+  // Abre o painel limpando o resultado anterior, para não mostrar a conferência de outra peça.
+  const abrirIa = (j: Job) => { setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setIaJob(j) }
+  const fecharIa = () => { setIaJob(null); setConfTexto(null); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null) }
+  // Confere o texto da peça (descrição/legenda do job) contra o kit da marca do cliente. Estados honestos: sem cliente
+  // ou sem texto, diz exatamente o que falta (regra do CEO 01/12: todo aviso diz POR QUE não deu).
+  const conferirTextoDaPeca = async () => {
+    const j = iaJob
+    if (!j || conferindo) return
+    const texto = (j.descricao ?? '').trim()
+    if (!empresa || !j.cliente_id) { setConfTexto(null); setAvisoConf('Defina o cliente do job para conferir contra o kit da marca dele.'); return }
+    if (!texto) { setConfTexto(null); setAvisoConf('Este job ainda não tem texto/legenda para conferir — adicione a descrição da peça.'); return }
+    setConferindo(true); setAvisoConf(null); setAvisoOrto(null); setAvisoBrief(null); setConfTexto(null)
+    try {
+      const { data: sess } = await supabase.auth.getSession()
+      const token = sess.session?.access_token
+      if (!token) { setAvisoConf('Sessão expirada — entre de novo para conferir a peça.'); return }
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+      // Determinístico (sem custo) + ortografia (IA, fatia 2b) + briefing (fatia 3, sem custo) em paralelo. A ortografia
+      // pode estar pausada/desativada pelo teto de custo — não bloqueia: a lista determinística segue valendo e o aviso
+      // explica por quê (CEO 01/12). O briefing é lido direto da tabela (RLS por empresa, RD-45) — sem RPC nova.
+      const briefProm = j.briefing_id
+        ? supabase.from('agency_briefings').select('titulo, objetivo, publico_alvo, descricao').eq('id', j.briefing_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null } as { data: BriefingPeca | null; error: unknown })
+      const [detRes, ortRes, briefRes] = await Promise.all([
+        fetch('/api/pm/conferir-texto', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, clienteId: j.cliente_id, texto }) }),
+        fetch('/api/pm/conferir-texto/ortografia', { method: 'POST', headers, body: JSON.stringify({ companyId: empresa, texto }) }),
+        briefProm,
+      ])
+      const d = await detRes.json().catch(() => ({ ok: false }))
+      if (!d?.ok) { setAvisoConf(d?.erro || 'Não consegui conferir a peça agora. Tente de novo.'); return }
+      const lista = [...((d.apontamentos ?? []) as { tipo: string; mensagem: string }[])]
+      const o = await ortRes.json().catch(() => ({ ok: false }))
+      if (o?.ok) lista.push(...((o.apontamentos ?? []) as { tipo: string; mensagem: string }[]))
+      else if (o?.aviso) setAvisoOrto(o.aviso)
+      // Fatia 3: conferir a peça contra o briefing do job (determinístico, sem custo). Entra na MESMA lista do que
+      // corrigir. Estado honesto quando o job não tem briefing: a conferência contra o briefing fica de fora.
+      const brief = (briefRes?.data ?? null) as BriefingPeca | null
+      if (!j.briefing_id || !brief) {
+        setAvisoBrief('Este job não tem briefing — a conferência da peça contra o briefing fica de fora; vale só a do kit da marca.')
+      } else {
+        lista.push(...conferirPecaContraBriefing(texto, brief))
+      }
+      setConfTexto(lista)
+    } catch {
+      setAvisoConf('Não consegui conferir a peça agora. Tente de novo.')
+    } finally {
+      setConferindo(false)
+    }
+  }
+  // Rótulo curto do tipo de apontamento, na língua do usuário.
+  const rotuloApontamento = (t: string) => t === 'termo_proibido' ? 'termo' : t === 'termo_obrigatorio' ? 'falta' : t === 'dado_pessoal' ? 'dado pessoal' : t === 'preco' ? 'preço' : t === 'condicao' ? 'condição' : t === 'ortografia' ? 'escrita'
+    : t === 'briefing_termo' ? 'briefing' : t === 'briefing_publico' ? 'público' : t === 'briefing_cta' ? 'ação' : t === 'briefing_prazo' ? 'período' : t === 'briefing_preco' ? 'preço do briefing' : t
   // F12 (auditoria P&M 02/12): no celular a linha tinha 6 botões e estourava a tela. As duas ações principais
   // (Link do cliente, Aprovar) ficam sempre à vista; as demais (Lembrar, Revisar peça, Revisão por IA, Reprovar)
   // entram atrás de "Mais" só no celular — no desktop (sm+) seguem todas visíveis como antes. maisAberto = ids abertos.
@@ -113,7 +197,7 @@ export default function AprovacaoPage() {
     // sempre aparece. RD-45: a RLS por empresa segue valendo nas duas consultas.
     const j = await supabase.from('agency_jobs')
       // RD-98 p4: não lista job com exclusão rastreável (excluido_em) — só os efetivamente em aprovação.
-      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, briefing_id, descricao')
+      .select('id, titulo, numero, valor_job, cliente_id, data_prazo, aprovacao_prazo, briefing_id, descricao')
       .eq('company_id', empresa).eq('status', 'em_aprovacao').is('excluido_em', null).order('data_prazo')
     const jobsData = (j.data ?? []) as Job[]
     const ids = Array.from(new Set(jobsData.map((x) => x.cliente_id).filter((v): v is string => !!v)))
@@ -173,10 +257,12 @@ export default function AprovacaoPage() {
   async function obterLink(j: Job): Promise<string | null> {
     if (links[j.id]) return links[j.id]
     const { data, error } = await supabase.rpc('fn_pm_job_gerar_link_aprovacao', { p_job_id: j.id })
-    const r = data as { ok?: boolean; token?: string; erro?: string } | null
+    const r = data as { ok?: boolean; token?: string; prazo?: string | null; erro?: string } | null
     if (error || !r?.ok || !r.token) return null
     const url = `${window.location.origin}/p/aprovacao/${r.token}`
     setLinks((m) => ({ ...m, [j.id]: url }))
+    // Prazo de aprovação definido no envio (fatia a): mostra na hora, sem recarregar a fila.
+    if (r.prazo) setJobs((js) => js.map((x) => (x.id === j.id ? { ...x, aprovacao_prazo: r.prazo ?? x.aprovacao_prazo } : x)))
     return url
   }
   async function gerarLink(j: Job) {
@@ -264,9 +350,13 @@ export default function AprovacaoPage() {
   }
 
   const termo = busca.trim().toLowerCase()
-  const filtrados = termo
+  const filtradosBase = termo
     ? jobs.filter((j) => `${j.titulo ?? ''} ${j.numero ?? ''} ${nomeCli(j.cliente_id)}`.toLowerCase().includes(termo))
     : jobs
+  // Vencimento primeiro (fatia d): quem já tem prazo sobe, ordenado do mais urgente (atrasado/vence antes) ao mais
+  // folgado; jobs sem prazo ficam no fim. Ordenação estável — não reordena entre iguais. Não muda a consulta ao banco.
+  const chavePrazo = (j: Job) => (j.aprovacao_prazo ? diasAtePrazo(j.aprovacao_prazo) : Number.POSITIVE_INFINITY)
+  const filtrados = [...filtradosBase].sort((a, b) => chavePrazo(a) - chavePrazo(b))
   const visiveis = filtrados.slice(0, mostrar)
   const restantes = filtrados.length - visiveis.length
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
@@ -347,8 +437,17 @@ export default function AprovacaoPage() {
                                 consulta), que no vocabulário único aparece como "Aguardando aprovação". */}
                             <StatusBadgePm status="em_aprovacao" testId={`aprovacao-status-${j.id}`} />
                           </div>
+                          {/* fatia d · vencimento visível: entrega formatada + situação do prazo de aprovação (aprovacao_prazo).
+                              req 2100bc4f (da main): lembrete no vencimento do prazo de ENTREGA (data_prazo). Os dois sinais
+                              coexistem — selos distintos (data-testid aprovacao-prazo vs aprovacao-prazo-alerta). */}
                           <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · prazo ${j.data_prazo}` : ''}</span>
+                            <span>{nomeCli(j.cliente_id)} · {brl(Number(j.valor_job ?? 0))}{j.data_prazo ? ` · entrega ${fmtData(j.data_prazo)}` : ''}</span>
+                            {/* req fatia d · situação falada do prazo de aprovação (atrasado/vence hoje/amanhã), cor de token */}
+                            {j.aprovacao_prazo && (() => { const s = situacaoPrazo(j.aprovacao_prazo); return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: s.cor, fontWeight: s.forte ? 700 : 600 }} data-testid={`aprovacao-prazo-${j.id}`}>
+                                · {s.rotulo}<AjudaCampo chave="pm.aprovacao.prazo_aprovacao" rota={ROTA} />
+                              </span>
+                            ) })()}
                             {/* req 2100bc4f · lembrete no vencimento: aviso no sistema quando o prazo da aprovação venceu ou vence hoje */}
                             {prazoAlerta(j.data_prazo) && (
                               <span data-ajuda="pm.aprovacao.prazo" data-testid={`aprovacao-prazo-alerta-${j.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, color: prazoAlerta(j.data_prazo) === 'vencido' ? VERMELHO : AMARELO }}>
@@ -418,7 +517,7 @@ export default function AprovacaoPage() {
                             <button onClick={() => setProofing(j)} style={btnLembrar} data-testid={`aprovacao-proofing-${j.id}`}><MessageSquarePlus size={15} strokeWidth={2} aria-hidden /> Revisar peça</button>
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
-                            <button onClick={() => setIaJob(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
+                            <button onClick={() => abrirIa(j)} style={btnLembrar} data-testid={`aprovacao-ia-${j.id}`}><Sparkles size={15} strokeWidth={2} aria-hidden /> Revisão por IA</button>
                             <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center' }}>
@@ -505,7 +604,7 @@ export default function AprovacaoPage() {
         />
       )}
       {iaJob && (
-        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={() => setIaJob(null)}>
+        <div role="dialog" aria-modal="true" aria-label="Revisão por IA" style={overlay} onClick={fecharIa}>
           <div style={modal} onClick={(e) => e.stopPropagation()} data-testid="aprovacao-ia-painel">
             <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 'var(--ps-fs-lg)', fontWeight: 700, margin: 0, color: TEXTO }}>
               <Sparkles size={18} strokeWidth={1.75} aria-hidden /> Revisão por IA
@@ -523,6 +622,48 @@ export default function AprovacaoPage() {
                 </li>
               ))}
             </ul>
+            {/* Conferência do texto (tela 131 · req 6ba6fc1f, fatia 2+2b): o determinístico roda já, sem custo e sem a
+                credencial do cliente — termos proibidos/obrigatórios da marca, preço/condição e dado pessoal — e a
+                ortografia (IA, custo gated por aiGuardedCall) roda em paralelo quando ligada. Devolve a lista do que
+                corrigir. Só a revisão por IMAGEM (logo/cores por visão) continua no caminho de conectar a IA do cliente. */}
+            <div style={{ marginTop: 'var(--ps-space-4)', paddingTop: 'var(--ps-space-3)', borderTop: `1px solid ${BORDA}` }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={() => void conferirTextoDaPeca()} disabled={conferindo} style={{ ...btnLink, opacity: conferindo ? 0.6 : 1, cursor: conferindo ? 'wait' : 'pointer' }} data-testid="aprovacao-conferir-texto">
+                  <SpellCheck size={15} strokeWidth={2} aria-hidden /> {conferindo ? 'Conferindo…' : 'Conferir o texto agora'}
+                </button>
+                <AjudaCampo chave="pm.aprovacao.ia_revisao" rota={ROTA} />
+                <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>kit da marca e briefing sem custo; ortografia usa a IA (se ligada)</span>
+              </div>
+              {avisoConf && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-sm)', color: AMARELO, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={15} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoConf}</span>
+                </p>
+              )}
+              {avisoOrto && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }}>
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>Ortografia (IA): {avisoOrto}</span>
+                </p>
+              )}
+              {avisoBrief && (
+                <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 'var(--ps-fs-xs)', color: TEXTM, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-sem-briefing">
+                  <AlertTriangle size={13} strokeWidth={2} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> <span>{avisoBrief}</span>
+                </p>
+              )}
+              {confTexto && (confTexto.length === 0 ? (
+                <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-sm)', color: VERDE, margin: 'var(--ps-space-2) 0 0' }} data-testid="aprovacao-conferir-ok">
+                  <CheckCircle2 size={15} strokeWidth={2} aria-hidden /> Nada a corrigir no texto contra o kit da marca{avisoBrief ? '' : ' e o briefing'}.
+                </p>
+              ) : (
+                <ul style={{ margin: 'var(--ps-space-2) 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 'var(--ps-space-2)' }} data-testid="aprovacao-conferir-lista">
+                  {confTexto.map((a, i) => (
+                    <li key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 'var(--ps-fs-sm)', color: TEXTO }}>
+                      <AlertTriangle size={14} strokeWidth={2} aria-hidden style={{ color: AMARELO, flexShrink: 0, marginTop: 3 }} />
+                      <span><strong style={{ textTransform: 'uppercase', fontSize: 'var(--ps-fs-xs)', color: TEXTM, letterSpacing: 0.4 }}>{rotuloApontamento(a.tipo)}</strong> · {a.mensagem}</span>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </div>
             {iaConectado ? (
               <p style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, margin: 'var(--ps-space-3) 0 0' }}>
                 IA de revisão conectada{iaConta ? <> (<strong>{iaConta}</strong>)</> : null}. A revisão automática desta peça entra em etapa própria.
@@ -535,7 +676,7 @@ export default function AprovacaoPage() {
               </p>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--ps-space-2)', marginTop: 'var(--ps-space-4)', flexWrap: 'wrap' }}>
-              <button onClick={() => setIaJob(null)} style={btnLimpar}>Fechar</button>
+              <button onClick={fecharIa} style={btnLimpar}>Fechar</button>
               {!iaConectado && (
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <Link href="/dashboard/pm/integracoes" style={btnLink} data-testid="aprovacao-ia-conectar">

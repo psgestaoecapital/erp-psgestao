@@ -68,6 +68,7 @@ export default function ObrasPage() {
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
   const [aba, setAba] = useState<'principais' | 'outras'>('principais')
+  const [vista, setVista] = useState<'quadro' | 'calendario'>('quadro')
   const [busca, setBusca] = useState('')
   const [filtroStatus, setFiltroStatus] = useState('')
   const [filtroExecucao, setFiltroExecucao] = useState('')  // '' = todas · 'propria' · 'terceiros'
@@ -229,6 +230,14 @@ export default function ObrasPage() {
               </select>
               <AjudaCampo chave="projetos.obras.filtro_execucao" />
             </div>
+            {/* §317 req 82bb43cd — troca Quadro × Calendário consolidado da carteira de obras */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Tab ativo={vista === 'quadro'} onClick={() => setVista('quadro')}>Quadro</Tab>
+              <Tab ativo={vista === 'calendario'} onClick={() => setVista('calendario')}>Calendário</Tab>
+              <AjudaCampo chave="projetos.obras.vista" />
+            </div>
+            {vista === 'quadro' ? (
+            <>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <Tab ativo={aba === 'principais'} onClick={() => setAba('principais')}>Em andamento · Concluídas</Tab>
               {(grupos.pausada.length + grupos.cancelada.length > 0) && (
@@ -249,6 +258,10 @@ export default function ObrasPage() {
                 </>
               )}
             </div>
+            </>
+            ) : (
+              <CalendarioConsolidado obras={visiveis} />
+            )}
           </>
         )}
       </div>
@@ -257,6 +270,98 @@ export default function ObrasPage() {
       {obraExcluir && <ExcluirObraModal obra={obraExcluir} onClose={() => setObraExcluir(null)} onDone={() => { setMsg(`Obra ${obraExcluir.numero} excluída (registro guardado na auditoria).`); void carregar() }} />}
       {obraFiscal && <FiscalObraModal obra={obraFiscal} onClose={() => setObraFiscal(null)} onSaved={() => void carregar()} />}
       {obraLigar && <LigarOrcamentoModal obra={obraLigar} onClose={() => setObraLigar(null)} onLigado={(numero) => { setMsg(`Obra ${obraLigar.numero} ligada à proposta ${numero} — valor e escopo puxados.`); void carregar() }} />}
+    </div>
+  )
+}
+
+// §317 req 82bb43cd — Calendário consolidado: a carteira de obras na linha do tempo (mês a mês).
+// Read-only, front-only: usa as datas já carregadas de cada obra (início → término previsto, ou conclusão).
+function CalendarioConsolidado({ obras }: { obras: Obra[] }) {
+  const ms = (d: string) => new Date(d + 'T00:00:00').getTime()
+  const fmtData = (d: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR') : '—')
+  const fim = (o: Obra) => o.data_conclusao || o.data_prevista_fim
+  const comData = useMemo(() => obras.filter((o) => o.data_inicio && fim(o)), [obras])
+  const semData = useMemo(() => obras.filter((o) => !o.data_inicio || !fim(o)), [obras])
+  const ordenadas = useMemo(() => [...comData].sort((a, b) => ms(a.data_inicio as string) - ms(b.data_inicio as string)), [comData])
+
+  const span = useMemo(() => {
+    if (comData.length === 0) return null
+    let min = Infinity, max = -Infinity
+    for (const o of comData) {
+      const a = ms(o.data_inicio as string), b = ms(fim(o) as string)
+      if (a < min) min = a
+      if (b > max) max = b
+    }
+    const dIni = new Date(min), dFim = new Date(max)
+    const ini = new Date(dIni.getFullYear(), dIni.getMonth(), 1).getTime()
+    const f = new Date(dFim.getFullYear(), dFim.getMonth() + 1, 1).getTime()
+    const total = f - ini
+    const meses: { label: string; leftPct: number; widthPct: number }[] = []
+    let cur = new Date(ini)
+    while (cur.getTime() < f) {
+      const mIni = cur.getTime()
+      const prox = new Date(cur.getFullYear(), cur.getMonth() + 1, 1).getTime()
+      meses.push({ label: cur.toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }), leftPct: ((mIni - ini) / total) * 100, widthPct: ((prox - mIni) / total) * 100 })
+      cur = new Date(prox)
+    }
+    const hoje = Date.now()
+    const hojePct = hoje >= ini && hoje <= f ? ((hoje - ini) / total) * 100 : null
+    return { ini, total, meses, hojePct }
+  }, [comData])
+
+  if (!span) {
+    return (
+      <div style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 24, textAlign: 'center', color: MUT, fontSize: 13 }}>
+        Nenhuma obra com data de início e término previsto para montar o calendário. Informe as datas na obra (Editar) para vê-la aqui.
+      </div>
+    )
+  }
+  const LW = 210
+  return (
+    <div data-testid="obras-calendario" style={{ background: '#FFF', border: `0.5px solid ${LINE}`, borderRadius: 12, padding: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginBottom: 10 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: ESP }}>Calendário consolidado — {ordenadas.length} obra{ordenadas.length > 1 ? 's' : ''} no período</span>
+        <AjudaCampo chave="projetos.obras.calendario" />
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <div style={{ minWidth: 640 }}>
+          <div style={{ display: 'flex', marginBottom: 6 }}>
+            <div style={{ width: LW, flex: `0 0 ${LW}px` }} />
+            <div style={{ position: 'relative', flex: 1, height: 18, borderBottom: `0.5px solid ${LINE}` }}>
+              {span.meses.map((m, i) => (
+                <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, width: `${m.widthPct}%`, textAlign: 'center', fontSize: 10.5, color: MUT, textTransform: 'capitalize', borderLeft: i ? `0.5px solid ${LINE}` : 'none' }}>{m.label}</div>
+              ))}
+            </div>
+          </div>
+          {ordenadas.map((o) => {
+            const a = ms(o.data_inicio as string), b = ms(fim(o) as string)
+            const leftPct = ((a - span.ini) / span.total) * 100
+            const widthPct = Math.max(((b - a) / span.total) * 100, 1.2)
+            const st = ST[o.status] ?? { label: o.status, cor: MUT }
+            const pct = Math.min(Math.max(Number(o.pct_conclusao) || 0, 0), 100)
+            return (
+              <div key={o.id} style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+                <div style={{ width: LW, flex: `0 0 ${LW}px`, paddingRight: 8, overflow: 'hidden' }}>
+                  <Link href={`/dashboard/projetos/obras/${o.id}/cronograma`} style={{ fontSize: 12, fontWeight: 600, color: ESP, textDecoration: 'none', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={o.nome}>{o.nome}</Link>
+                  <span style={{ fontSize: 10.5, color: MUT }}>{o.numero} · {st.label} · {pct}%</span>
+                </div>
+                <div style={{ position: 'relative', flex: 1, height: 22 }}>
+                  {span.meses.map((m, i) => (i ? <div key={i} style={{ position: 'absolute', left: `${m.leftPct}%`, top: 0, bottom: 0, borderLeft: `0.5px solid ${LINE}` }} /> : null))}
+                  <div style={{ position: 'absolute', left: `${leftPct}%`, width: `${widthPct}%`, top: 3, height: 16, background: '#F3EEE6', borderRadius: 4, border: `0.5px solid ${st.cor}`, overflow: 'hidden' }} title={`${fmtData(o.data_inicio)} → ${fmtData(fim(o))}`}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: st.cor, opacity: 0.85 }} />
+                  </div>
+                  {span.hojePct != null && <div style={{ position: 'absolute', left: `${span.hojePct}%`, top: -2, bottom: -2, borderLeft: `1.5px dashed ${GOLD}` }} title="Hoje" />}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      {semData.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 10, borderTop: `0.5px solid ${LINE}`, fontSize: 12, color: MUT }}>
+          Sem datas no calendário: {semData.map((o) => o.numero).join(', ')} — informe início e término previsto na obra.
+        </div>
+      )}
     </div>
   )
 }
@@ -469,6 +574,8 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
   const [addAberto, setAddAberto] = useState(false)
   const [form, setForm] = useState({ descricao: '', unidade: 'un', quantidade: '', preco_unit: '' })
   const [busy, setBusy] = useState(false)
+  // RD-106: confirmação de remoção sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<EscItem | null>(null)
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null)
@@ -500,13 +607,15 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
     await carregar(); onChanged()
   }
 
-  async function excluir(it: EscItem) {
-    if (typeof window !== 'undefined' && !window.confirm(`Remover "${it.descricao}" do escopo?`)) return
+  async function excluir() {
+    const it = confirmar
+    if (!it) return
     setBusy(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_item_excluir', { p_item_id: it.id, p_motivo: 'removido pela tela de obras' })
     setBusy(false)
     const j = data as { ok?: boolean; erro?: string; mensagem?: string } | null
     if (error || !j?.ok) { setErro(j?.mensagem ?? (error ? erroAmigavel(error) : (j?.erro ?? 'Falha ao remover o item.'))); return }
+    setConfirmar(null)
     await carregar(); onChanged()
   }
 
@@ -575,7 +684,7 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
                         <td style={tdR}>{it.quantidade_a_medir}</td>
                         <td style={{ ...tdR, fontWeight: 600, color: ESP }}>{fmtR(it.valor_contratado)}</td>
                         <td style={{ ...td, textAlign: 'center' }}>
-                          <button onClick={() => void excluir(it)} disabled={busy || it.quantidade_medida > 0}
+                          <button onClick={() => setConfirmar(it)} disabled={busy || it.quantidade_medida > 0}
                             title={it.quantidade_medida > 0 ? 'Item já medido — não pode ser removido' : 'Remover do escopo'}
                             style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: `1px solid ${LINE}`, background: '#fff', color: it.quantidade_medida > 0 ? MUT : VERM, cursor: (busy || it.quantidade_medida > 0) ? 'not-allowed' : 'pointer', opacity: it.quantidade_medida > 0 ? 0.5 : 1 }}>excluir</button>
                         </td>
@@ -585,6 +694,29 @@ function EscopoModal({ obra, onClose, onChanged }: { obra: Obra; onClose: () => 
                 </table>
               </div>
             )}
+          {confirmar && (
+            <div
+              onClick={() => { if (!busy) setConfirmar(null) }}
+              style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+              data-testid="escopo-excluir-modal"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                role="dialog"
+                aria-modal="true"
+                style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 420, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+              >
+                <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Remover do escopo?</div>
+                <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+                  &ldquo;{confirmar.descricao}&rdquo; sai do escopo contratado desta obra. A remoção fica registrada na trilha de auditoria.
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button type="button" onClick={() => setConfirmar(null)} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="escopo-excluir-voltar">Voltar</button>
+                  <button type="button" onClick={() => void excluir()} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: VERM, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="escopo-excluir-confirmar">{busy ? 'Removendo…' : 'Remover item'}</button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -30,6 +30,8 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
   // edição inline (id → nome em edição)
   const [editId, setEditId] = useState<string | null>(null)
   const [editNome, setEditNome] = useState('')
+  // RD-106: confirmação de exclusão sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<Item | null>(null)
 
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); return }
@@ -74,15 +76,15 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
     await carregar()
   }
 
-  const excluir = async (it: Item) => {
-    const temFilhos = itens.some((x) => x.parent_id === it.id)
-    const aviso = temFilhos ? `Excluir "${it.nome}" remove também o que está dentro dele. Continuar?` : `Excluir "${it.nome}"?`
-    if (!window.confirm(aviso)) return
+  const excluir = async () => {
+    const it = confirmar
+    if (!it) return
     setBusy(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_estrutura_excluir', { p_id: it.id, p_motivo: null })
     setBusy(false)
     const j = data as { ok: boolean; erro?: string } | null
     if (error || !j || !j.ok) { setErro(erroAmigavel(error, j?.erro ?? 'Não foi possível excluir.')); return }
+    setConfirmar(null)
     await carregar()
   }
 
@@ -101,7 +103,7 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
           <span style={{ flex: 1, fontSize: 14, color: ESP }}>{it.nome}</span>
           <button data-testid="estrutura-editar" onClick={() => { setEditId(it.id); setEditNome(it.nome) }}
             style={{ border: 'none', background: 'transparent', color: GOLD, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Editar</button>
-          <button data-testid="estrutura-excluir" disabled={busy} onClick={() => void excluir(it)}
+          <button data-testid="estrutura-excluir" disabled={busy} onClick={() => setConfirmar(it)}
             style={{ border: 'none', background: 'transparent', color: VERM, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Excluir</button>
           <AjudaCampo chave="projetos.obra_estrutura.excluir" rota={ROTA} />
         </>
@@ -180,6 +182,34 @@ export default function EstruturaObraPage({ params }: { params: Promise<{ id: st
           </div>
         )}
       </div>
+
+      {confirmar && (
+        <div
+          onClick={() => { if (!busy) setConfirmar(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="estrutura-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir &ldquo;{confirmar.nome}&rdquo;?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              {itens.some((x) => x.parent_id === confirmar.id)
+                ? 'Este item tem blocos/pavimentos/unidades dentro dele — todos saem da estrutura junto. A exclusão fica registrada na trilha de auditoria e pode ser revertida.'
+                : 'O item sai da estrutura desta obra. A exclusão fica registrada na trilha de auditoria e pode ser revertida.'}
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmar(null)} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: 'transparent', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="estrutura-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: VERM, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="estrutura-excluir-confirmar">{busy ? 'Excluindo…' : 'Excluir'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
