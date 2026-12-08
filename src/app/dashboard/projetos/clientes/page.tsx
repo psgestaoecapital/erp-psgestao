@@ -105,6 +105,10 @@ export default function ClientesPage() {
   const [form, setForm] = useState<Partial<Cliente> | null>(null) // null=fechado; sem id=criar; com id=editar
   const [salvando, setSalvando] = useState(false)
   const [sel2, setSel2] = useState<Cliente | null>(null) // cliente aberto (detalhe + obras)
+  // RD-106: confirmação/entrada sempre em modal do padrão PS (nunca window.confirm/prompt do navegador).
+  const [excluirCli, setExcluirCli] = useState<Cliente | null>(null)
+  const [novaObraAlvo, setNovaObraAlvo] = useState<{ c: Cliente; op?: Oportunidade } | null>(null)
+  const [novaObraNome, setNovaObraNome] = useState('')
   const [obras, setObras] = useState<Obra[]>([])
   const [obrasLoad, setObrasLoad] = useState(false)
 
@@ -232,12 +236,14 @@ export default function ClientesPage() {
     setTimeout(() => setOk(null), 4000)
   }
 
-  async function excluir(c: Cliente) {
-    if (!window.confirm(`Excluir o cliente "${nomeOf(c)}"?\n\nEle sai da lista de clientes de obra (arquivado). Obras e histórico são preservados.`)) return
+  async function excluir() {
+    const c = excluirCli
+    if (!c) return
     // RD-98 p4: exclusão rastreável via RPC (soft-delete ativo=false + excluido_em/excluido_por + audit_log_global),
     // em vez do update direto que não registrava quem/quando. A listagem segue filtrando ativo=true.
     const { data, error } = await supabase.rpc('fn_cliente_arquivar', { p_id: c.id })
     if (error || !(data as { ok?: boolean } | null)?.ok) { setErro(erroAmigavel(error, 'Não foi possível excluir o cliente. Tente de novo.')); return }
+    setExcluirCli(null)
     setOk(`EXCLUIU (arquivou) ${nomeOf(c)}`)
     if (sel2?.id === c.id) setSel2(null)
     await carregar()
@@ -272,10 +278,13 @@ export default function ClientesPage() {
   }
 
   // Sem oportunidade: obra avulsa do cliente. Com a oportunidade ganha: a obra nasce com o título e o endereço da venda.
-  async function novaObra(c: Cliente, op?: Oportunidade) {
-    const nome = window.prompt(`Nome da obra para ${nomeOf(c)}:`, op?.titulo || `Obra ${nomeOf(c)}`)
-    if (!nome || !nome.trim()) return
+  async function novaObra() {
+    if (!novaObraAlvo) return
+    const { c, op } = novaObraAlvo
+    const nome = novaObraNome.trim()
+    if (!nome) return
     if (!empresaUnica) return
+    setNovaObraAlvo(null); setNovaObraNome('')
     // Mesma RPC da tela Nova obra (numeração OBR-AAAA-NNNN, guarda de empresa). Endereço: o da venda; sem venda, o do cliente.
     const { data: obraId, error: eCria } = await supabase.rpc('fn_hub_criar_obra_rapida', {
       p_company_id: empresaUnica, p_cliente_id: c.id, p_cliente_nome: nomeOf(c), p_nome: nome.trim(),
@@ -407,7 +416,7 @@ export default function ClientesPage() {
               <div style={{ display: 'flex', gap: 14, alignItems: 'center', borderTop: `0.5px solid ${LINE}`, padding: '7px 14px', fontSize: 12 }}>
                 <button onClick={(e) => { e.stopPropagation(); setCepMsg(null); setDocMsg(null); setForm({ ...c, tipo_pessoa: tipo, cpf_cnpj: c.cpf_cnpj || c.cnpj_cpf || '' }) }} data-testid="hub-cliente-editar" style={{ background: 'none', border: 'none', color: GOLD_D, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Editar</button>
                 <AjudaCampo chave="projetos.clientes.acao.editar" />
-                <button onClick={(e) => { e.stopPropagation(); void excluir(c) }} data-testid="hub-cliente-excluir" style={{ background: 'none', border: 'none', color: RED, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Excluir</button>
+                <button onClick={(e) => { e.stopPropagation(); setExcluirCli(c) }} data-testid="hub-cliente-excluir" style={{ background: 'none', border: 'none', color: RED, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Excluir</button>
                 <AjudaCampo chave="projetos.clientes.acao.excluir" />
                 <span style={{ marginLeft: 'auto', color: MUT, fontSize: 11 }}>{sel2?.id === c.id ? 'detalhes abertos' : 'toque no cliente para ver obras e propostas'}</span>
               </div>
@@ -417,11 +426,11 @@ export default function ClientesPage() {
                   {/* Editar/Excluir ficam no rodapé sempre visível do card (acima); aqui, no detalhe, só as ações de CRIAR
                       (obra, oportunidade, proposta) — o elo da jornada a partir do cliente. */}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-                    <button onClick={() => novaObra(c)} style={btnGold}>+ Nova obra</button>
+                    <button onClick={() => { setNovaObraAlvo({ c }); setNovaObraNome(`Obra ${nomeOf(c)}`) }} style={btnGold}>+ Nova obra</button>
                     <AjudaCampo chave="projetos.clientes.acao.nova_obra" />
                     <Link href={linkNovaOportunidade(c.id)} data-testid="hub-cliente-nova-oportunidade" style={{ ...btnOutline, textDecoration: 'none' }}>Nova oportunidade</Link>
                     <AjudaCampo chave="projetos.clientes.acao.oportunidade" />
-                    <Link href={`/dashboard/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
+                    <Link href={`/dashboard/projetos/orcamentos?cliente=${c.id}`} data-testid="hub-cliente-nova-proposta" style={{ ...btnOutline, textDecoration: 'none' }}>Nova proposta</Link>
                     <AjudaCampo chave="projetos.clientes.acao.proposta" />
                   </div>
                   {(c.logradouro || c.bairro || c.cep) && (
@@ -429,7 +438,7 @@ export default function ClientesPage() {
                       Endereço: {[c.logradouro, c.numero].filter(Boolean).join(', ')}{c.bairro ? ` · ${c.bairro}` : ''}{c.cep ? ` · CEP ${c.cep}` : ''}
                     </div>
                   )}
-                  <BlocoComercial ops={ops.filter((o) => o.cliente_id === c.id)} props={props.filter((x) => x.cliente_id === c.id)} abrirObra={semObra > 0 ? (op) => novaObra(c, op) : undefined} comObra={opsComObra} />
+                  <BlocoComercial ops={ops.filter((o) => o.cliente_id === c.id)} props={props.filter((x) => x.cliente_id === c.id)} abrirObra={semObra > 0 ? (op) => { setNovaObraAlvo({ c, op }); setNovaObraNome(op.titulo || `Obra ${nomeOf(c)}`) } : undefined} comObra={opsComObra} />
                   <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>Obras deste cliente <AjudaCampo chave="projetos.clientes.obras" /></div>
                   {obrasLoad ? (
                     <div style={{ fontSize: 12, color: MUT }}>Carregando obras…</div>
@@ -515,6 +524,36 @@ export default function ClientesPage() {
           </div>
         </div>
       )}
+
+      {excluirCli && (
+        <div onClick={() => setExcluirCli(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="hub-cliente-excluir-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#FFF', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir o cliente &ldquo;{nomeOf(excluirCli)}&rdquo;?</div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>Ele sai da lista de clientes de obra (arquivado). Obras e histórico são preservados, e a exclusão fica registrada na trilha de auditoria.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setExcluirCli(null)} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="hub-cliente-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: RED, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="hub-cliente-excluir-confirmar">Excluir cliente</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {novaObraAlvo && (
+        <div onClick={() => setNovaObraAlvo(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="hub-cliente-nova-obra-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#FFF', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Nova obra para {nomeOf(novaObraAlvo.c)}</div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 12 }}>Dê um nome à obra. Ela nasce com o endereço {novaObraAlvo.op ? 'da venda' : 'do cliente'} e com a numeração padrão (OBR-AAAA-NNNN).</div>
+            <label style={{ display: 'block', marginBottom: 16 }}>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Nome da obra *</span>
+              <input autoFocus value={novaObraNome} onChange={(e) => setNovaObraNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && novaObraNome.trim()) void novaObra() }} data-testid="hub-cliente-nova-obra-nome" style={{ width: '100%', padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 14, color: ESP, background: '#FFF', boxSizing: 'border-box' }} />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setNovaObraAlvo(null)} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#FFF', color: MUT, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="hub-cliente-nova-obra-voltar">Voltar</button>
+              <button type="button" onClick={() => void novaObra()} disabled={!novaObraNome.trim()} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: GOLD, color: '#FFF', fontSize: 13, fontWeight: 700, cursor: novaObraNome.trim() ? 'pointer' : 'not-allowed', opacity: novaObraNome.trim() ? 1 : 0.5 }} data-testid="hub-cliente-nova-obra-criar">Criar obra</button>
+            </div>
+          </div>
+        </div>
+      )}
     </Casca>
   )
 }
@@ -554,7 +593,7 @@ function BlocoComercial({ ops, props, abrirObra, comObra }: { ops: Oportunidade[
         {props.length === 0 ? <div style={{ fontSize: 12, color: MUT, fontStyle: 'italic' }}>Nenhuma proposta ainda. Use “Nova proposta”.</div> : (
           <div style={{ display: 'grid', gap: 6 }}>
             {props.map((x) => (
-              <Link key={x.id} href={`/dashboard/orcamentos?id=${x.id}`} style={linha}>
+              <Link key={x.id} href={`/dashboard/projetos/orcamentos?id=${x.id}`} style={linha}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: ESP }}>{x.numero ? `Proposta ${x.numero}` : 'Proposta sem número'}</span>
                 <span style={{ fontSize: 11, color: MUT }}>{x.status || 'rascunho'} · {brl(x.total)} · abrir ›</span>
               </Link>
