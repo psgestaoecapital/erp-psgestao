@@ -15,12 +15,13 @@ import QuadroFunil from '@/components/crm/QuadroFunil'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { CampoMoeda } from '@/components/comum/CampoMoeda'
 import { FaixaKpi } from '@/components/comum/FaixaKpi'
-import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin } from 'lucide-react'
+import { ListChecks, Settings, Check, Clock, Timer, Receipt, Trash2, FileText, Pencil, X, ArrowRight, Calendar, CalendarDays, Play, MessageCircle, MapPin, Link2 } from 'lucide-react'
 import { moedaParaNumero, numeroParaMoeda } from '@/lib/moeda-mascara'
 import { cnpjValido, soDigitosCnpj } from '@/lib/documentos/cnpj'
 import { consultarCNPJ } from '@/lib/cadastros/buscarCNPJ'
 import PessoaForm from '@/components/cadastros/PessoaForm'
 import { TarefasLeadModal, MinhasTarefasModal, IconeTarefa, SELECT_TAREFA, tipoTarefa, quando, atrasada, whatsappHref, type Tarefa } from '@/components/pm/TarefasLead'
+import FormularioPublicoLeadModal from '@/components/pm/FormularioPublicoLeadModal'
 
 // RD-106 (CEO 28/11): paleta do chrome vinda do Padrão de Tela PS no banco (tokens --ps-*, publicados pelo
 // ThemeApplier a partir de fn_ui_padrao_vigente). Fundo branco é o padrão; semáforo (verde/vermelho) é FIXO.
@@ -177,6 +178,7 @@ export default function LeadsPage() {
   const [motivoExcl, setMotivoExcl] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
   const [origemCfgOpen, setOrigemCfgOpen] = useState(false)
+  const [formPublicoOpen, setFormPublicoOpen] = useState(false)
   const [origens, setOrigens] = useState<Origem[]>([])
   // PM-1 · semáforo unificado (fn_crm_leads_tempo): lead_id → 'verde'|'amarelo'|'vermelho'
   const [semaforoMap, setSemaforoMap] = useState<Record<string, string>>({})
@@ -531,6 +533,7 @@ export default function LeadsPage() {
             </button>
             <button onClick={() => setCfgOpen(true)} style={btnGhost} data-testid="funil-config" title="Configurar etapas do funil"><Settings size={15} aria-hidden /> Configurar funil</button>
             <button onClick={() => setOrigemCfgOpen(true)} style={btnGhost} data-testid="origem-config" title="Configurar origens do lead"><Settings size={15} aria-hidden /> Origens</button>
+            <button onClick={() => setFormPublicoOpen(true)} style={btnGhost} data-testid="form-publico-abrir" title="Link público para captar leads sem login"><Link2 size={15} aria-hidden /> Formulário público</button>
             <button onClick={() => { setForm(FORM0); setCliTermo(''); setCliSug([]); setNovo(true) }} style={btnPri} data-testid="lead-novo">+ Novo lead</button>
           </div>
         </header>
@@ -916,6 +919,8 @@ export default function LeadsPage() {
           <span style={{ fontSize: 'var(--ps-fs-xs, 12px)', color: TEXTM }}>Fica registrado na auditoria (quem, quando e por quê).</span>
         </label>
       </Modal>
+      <FormularioPublicoLeadModal open={formPublicoOpen} onClose={() => setFormPublicoOpen(false)} companyId={empresa} />
+
       {toast && <div style={toastStyle}>{toast}</div>}
     </div>
   )
