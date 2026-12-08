@@ -57,8 +57,9 @@ const mig = readFileSync('supabase/migrations/20261027010020_fiscal_nfe_avulsa_c
 ok(/ENABLE ROW LEVEL SECURITY/.test(mig) && /REVOKE ALL ON public\.erp_fiscal_cfop_saida FROM anon, public/.test(mig), 'catálogo com RLS e sem acesso anônimo')
 for (const cod of ['5915', '5916', '5908', '5912', '5949', '5910']) ok(mig.includes(`('${cod}'`), `catálogo traz o CFOP ${cod}`)
 const tela = readFileSync('src/app/dashboard/fiscal/nfe/remessa/RemessaClient.tsx', 'utf8')
-// chaves acrescentadas depois (ex.: "Consultar agora", #3861); acha pelo sufixo, a fila pode renumerar a versão
-const migAjuda = readdirSync('supabase/migrations').filter((f) => f.endsWith('_ajuda_nfe_avulsa_consultar.sql'))
+// chaves acrescentadas depois (ex.: "Consultar agora", #3861; painel de rejeições, 20261210200045); acha pelo nome
+// (_ajuda_nfe_*), a fila pode renumerar a versão
+const migAjuda = readdirSync('supabase/migrations').filter((f) => /^\d{14}_ajuda_nfe_[a-z0-9_]+\.sql$/.test(f))
   .map((f) => readFileSync('supabase/migrations/' + f, 'utf8')).join('\n')
 for (const c of new Set([...tela.matchAll(/<AjudaCampo chave="([^"]+)"/g), ...lista.matchAll(/<AjudaCampo chave="(fiscal\.nfe\.[^"]+)"/g)].map((m) => m[1]))) {
   ok(mig.includes(`'${c}'`) || migAjuda.includes(`'${c}'`), `"?" cadastrado: ${c}`)
