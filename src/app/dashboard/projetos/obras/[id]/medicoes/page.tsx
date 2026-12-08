@@ -38,6 +38,9 @@ const brl = (n: number | null | undefined) =>
   (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtData = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+// Dias corridos desde uma data (para "há quantos dias a medição está parada" — requisito ead5da04).
+const diasDesde = (iso: string | null): number =>
+  iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)) : 0
 
 const STATUS_LABEL: Record<string, { l: string; cor: string }> = {
   rascunho: { l: 'Rascunho', cor: MUT },
@@ -173,6 +176,20 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     return m
   }, [medicoes])
 
+  // Resumo das medições (painel) — só leitura, dos dados já carregados. Requisito blueprint ead5da04.
+  // Aprovado = o que já pode virar faturamento; Rascunho = o que está parado esperando aprovação;
+  // A receber = títulos na GE já gerados pelas medições aprovadas (ponte com o financeiro).
+  const resumo = useMemo(() => {
+    let nAprov = 0, vAprov = 0, nRasc = 0, vRasc = 0
+    for (const m of medicoes) {
+      if (m.status === 'aprovada') { nAprov += 1; vAprov += Number(m.valor_total) || 0 }
+      else if (m.status === 'rascunho') { nRasc += 1; vRasc += Number(m.valor_total) || 0 }
+    }
+    let nReceber = 0, vReceber = 0
+    for (const id of Object.keys(recebiveis)) { nReceber += 1; vReceber += recebiveis[id]?.valor || 0 }
+    return { nAprov, vAprov, nRasc, vRasc, nReceber, vReceber }
+  }, [medicoes, recebiveis])
+
   const previaValor = useMemo(() => {
     let total = 0
     for (const it of itens) {
@@ -306,6 +323,31 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Obra não encontrada ou sem acesso.</div>
         ) : (
           <>
+            {/* Resumo das medições (painel, só leitura) — requisito ead5da04. Sempre o total da OBRA,
+                independente do filtro da lista. Degrada para nada quando ainda não há medição. */}
+            {medicoes.length > 0 && (
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 16 }}
+                data-testid="med-resumo"
+              >
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aprovadas <AjudaCampo chave="projetos.medicao.resumo_aprovado" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} medição{resumo.nAprov === 1 ? '' : 'ões'} aprovada{resumo.nAprov === 1 ? '' : 's'}</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aguardando aprovação <AjudaCampo chave="projetos.medicao.resumo_rascunho" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: resumo.nRasc > 0 ? GOLD : MUT, marginTop: 6 }}>{brl(resumo.vRasc)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nRasc} em rascunho</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Conta a receber gerada <AjudaCampo chave="projetos.medicao.resumo_receber" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: ESP, marginTop: 6 }}>{brl(resumo.vReceber)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nReceber} título{resumo.nReceber === 1 ? '' : 's'} na Gestão Empresarial</div>
+                </div>
+              </div>
+            )}
+
             {/* Barra de ações + filtro */}
             <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               <button onClick={() => novaMedicao()} style={btn(GOLD, ESP)} data-testid="med-nova">
@@ -422,6 +464,12 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                       <span style={{ fontSize: 12, fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px' }}>{st.l}</span>
                       <span style={{ fontSize: 12, color: MUT }}>Competência {fmtData(med.competencia)}</span>
                       <span style={{ fontSize: 12, color: MUT }}>{med.tipo === 'percentual' ? 'Por %' : 'Por quantidade'}</span>
+                      {med.status === 'rascunho' && med.criado_em && (
+                        <span style={{ fontSize: 12, color: GOLD, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`med-dias-${med.numero}`}>
+                          Aguardando há {diasDesde(med.criado_em)} dia{diasDesde(med.criado_em) === 1 ? '' : 's'}
+                          <AjudaCampo chave="projetos.medicao.dias_parada" rota={ROTA} />
+                        </span>
+                      )}
                       <span style={{ flex: 1 }} />
                       <strong style={{ color: ESP, fontSize: 15 }}>{brl(med.valor_total)}</strong>
                     </div>

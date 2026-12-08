@@ -10,6 +10,7 @@ import { parseNumBR } from '@/lib/num'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { VisitasObra } from '@/components/hub/VisitasObra'
 
 const ROTA = '/dashboard/projetos/obras/[id]/rdo'
 // RD-95: os campos do formulário de RDO reusam as chaves de ajuda da tela de OS (projetos.os_obra.rdo_*),
@@ -63,6 +64,8 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
   const [novasFotos, setNovasFotos] = useState<File[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [excluindo, setExcluindo] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador)
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Rdo | null>(null)
 
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); return }
@@ -165,14 +168,15 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
     fechar(); void carregar()
   }
 
-  const excluir = async (r: Rdo) => {
-    if (excluindo) return
-    if (!window.confirm(`Excluir o diário de ${dataBR(r.data)} (${rotuloOs(osMap.get(r.os_id))})? A exclusão fica registrada (quem e quando).`)) return
+  const confirmarExclusao = async () => {
+    const r = confirmarExcluir
+    if (!r || excluindo) return
     setExcluindo(r.id); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_rdo_excluir', { p_rdo_id: r.id })
     setExcluindo(null)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || (j && j.ok === false)) { setErro(erroAmigavel(error, j?.erro ?? 'Não foi possível excluir o diário.')); return }
+    setConfirmarExcluir(null)
     void carregar()
   }
 
@@ -187,9 +191,14 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       <div style={{ maxWidth: 820, margin: '0 auto' }}>
         <Link href="/dashboard/projetos/obras?area=hub" style={{ color: GOLD, fontSize: 13 }}>← Obras</Link>
         <h1 style={{ fontSize: 24, margin: '8px 0 4px', fontWeight: 700 }}>Diário de Obra (RDO)</h1>
-        <p style={{ fontSize: 14, color: MUT, margin: '0 0 16px', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: MUT, margin: '0 0 10px', lineHeight: 1.5 }}>
           O Livro de Ordem da obra: um diário por dia e por OS — clima, equipe, o que foi feito, ocorrências e fotos.
         </p>
+        {/* §321 req 676771d5: relatório consolidado do diário por período, pronto para imprimir/PDF ao cliente. */}
+        <Link href={`/dashboard/projetos/obras/${id}/rdo/consolidado`} data-testid="obra-rdo-consolidado-link"
+          style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: GOLD, fontWeight: 600, textDecoration: 'none' }}>
+          Relatório consolidado por período →
+        </Link>
 
         {/* §321 cabeçalho do diário (Livro de Ordem): organização, obra, cliente, endereço e responsável. */}
         {obra && (
@@ -358,7 +367,7 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                           {editavel && <span style={rot}><button type="button" onClick={() => abrirEdicao(r)} style={btn('#fff', ESP)} data-testid="obra-rdo-editar">Editar</button><AjudaCampo chave="projetos.obra_rdo.editar" rota={ROTA} /></span>}
                           <span style={rot}>
-                            <button type="button" onClick={() => excluir(r)} disabled={excluindo === r.id} style={btn('#fff', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
+                            <button type="button" onClick={() => setConfirmarExcluir(r)} disabled={excluindo === r.id} style={btn('#fff', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
                             <AjudaCampo chave="projetos.obra_rdo.excluir" rota={ROTA} />
                           </span>
                         </div>
@@ -366,9 +375,38 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                     )
                   })}
                 </div>}
+
+            {/* §321: visitas técnicas da obra (card no diário). Banco já na main. */}
+            <VisitasObra obraId={id} companyId={obra.company_id} />
           </>
         )}
       </div>
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => { if (!excluindo) setConfirmarExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="obra-rdo-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o diário de {dataBR(confirmarExcluir.data)}?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              Diário da {rotuloOs(osMap.get(confirmarExcluir.os_id))}. O diário sai da lista e <b style={{ color: ESP }}>não dá para desfazer</b>. A exclusão fica registrada na trilha de auditoria (quem e quando).
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindo} style={btn('#fff', MUT)} data-testid="obra-rdo-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusao()} disabled={!!excluindo} style={btn(VERM, '#fff')} data-testid="obra-rdo-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir diário'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -5,7 +5,7 @@
 // (fn_funil_etapa_*, fn_agency_config_*). Comissão é read-only (não há cadastro de régua — decisão CEO 28/08).
 
 import { useCallback, useEffect, useState } from 'react'
-import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route } from 'lucide-react'
+import { Gauge, Workflow, List, FileText, Banknote, Timer, X, Route, Tags } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
@@ -19,12 +19,13 @@ const ESP = 'var(--ps-estrutura)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps
 const VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 const brl = (n: number) => `R$ ${Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
 
-type Aba = 'alertas' | 'funil' | 'listas' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
+type Aba = 'alertas' | 'funil' | 'listas' | 'tipos' | 'proposta' | 'comissao' | 'medicao' | 'roteamento'
 // RD-106: ícones do kit (lucide, traço fino) no lugar dos emoji das abas.
 const ABAS: { id: Aba; label: string; icone: React.ReactNode }[] = [
   { id: 'alertas', label: 'Alertas e prazos', icone: <Gauge size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'funil', label: 'Funil', icone: <Workflow size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'listas', label: 'Listas', icone: <List size={15} strokeWidth={1.75} aria-hidden /> },
+  { id: 'tipos', label: 'Tipos de item', icone: <Tags size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'proposta', label: 'Proposta', icone: <FileText size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'comissao', label: 'Comissões', icone: <Banknote size={15} strokeWidth={1.75} aria-hidden /> },
   { id: 'medicao', label: 'Medição por etapa', icone: <Timer size={15} strokeWidth={1.75} aria-hidden /> },
@@ -53,6 +54,7 @@ export default function PMConfiguracoesPage() {
       {aba === 'alertas' && <AbaAlertas empresa={empresa} />}
       {aba === 'funil' && <AbaFunil empresa={empresa} />}
       {aba === 'listas' && <AbaListas empresa={empresa} />}
+      {aba === 'tipos' && <AbaTiposItem empresa={empresa} />}
       {aba === 'proposta' && <AbaProposta empresa={empresa} />}
       {aba === 'comissao' && <AbaComissao empresa={empresa} />}
       {aba === 'medicao' && <AbaMedicao empresa={empresa} />}
@@ -262,6 +264,76 @@ function AbaListas({ empresa }: { empresa: string | null }) {
           <AjudaCampo chave="pm.config.listas_nova" />
         </label>
         <button type="button" disabled={busy || !novoRot.trim()} onClick={() => void adicionar()} style={btnPrim(busy || !novoRot.trim())}>Adicionar</button>
+      </div>
+      <Msg m={msg} />
+    </Card>
+  )
+}
+
+// ── Tipos de item (tela 10 · req 3fb74697): catálogo de tipos de trabalho/entrega da agência ─────
+// CRUD por fn_agency_job_tipo_listar / fn_agency_job_tipo_salvar (RPCs guardadas por empresa). O tipo
+// classifica cada job; mais adiante liga-se ao modelo de etapas (tela 5). Desativar preserva o histórico.
+type JobTipo = { id: string; codigo: string; nome: string; ordem: number; ativo: boolean }
+function AbaTiposItem({ empresa }: { empresa: string | null }) {
+  const [rows, setRows] = useState<JobTipo[]>([])
+  const [novoNome, setNovoNome] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [carregou, setCarregou] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const carregar = useCallback(async () => {
+    if (!empresa) { setRows([]); setCarregou(true); return }
+    const { data, error } = await supabase.rpc('fn_agency_job_tipo_listar', { p_company_id: empresa, p_so_ativos: false })
+    if (error) { setMsg(erroAmigavel(error, 'Não foi possível carregar os tipos de item. Tente de novo.')); setCarregou(true); return }
+    const j = data as { tipos?: JobTipo[] } | null
+    setRows(((j?.tipos ?? []) as JobTipo[]).slice().sort((a, b) => (a.ordem - b.ordem) || a.nome.localeCompare(b.nome)))
+    setCarregou(true)
+  }, [empresa])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void carregar() }, [carregar])
+
+  async function salvar(payload: Record<string, unknown>) {
+    if (!empresa || busy) return
+    setBusy(true); setMsg('')
+    const { data, error } = await supabase.rpc('fn_agency_job_tipo_salvar', { p_company_id: empresa, p_payload: payload })
+    setBusy(false)
+    const j = data as { ok?: boolean } | null
+    if (error || !j?.ok) { setMsg(erroAmigavel(error, 'Não foi possível salvar o tipo de item. Tente de novo.')); return }
+    await carregar()
+  }
+  async function adicionar() {
+    const nome = novoNome.trim()
+    if (!nome) { setMsg('Informe o nome do tipo de item.'); return }
+    await salvar({ nome, ordem: (rows.at(-1)?.ordem ?? 0) + 1, ativo: true })
+    setNovoNome('')
+  }
+  const patch = (id: string, p: Partial<JobTipo>) => setRows((arr) => arr.map((x) => (x.id === id ? { ...x, ...p } : x)))
+
+  return (
+    <Card>
+      <div style={{ fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700, marginBottom: 4 }}>Tipos de item</div>
+      <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, marginBottom: 12 }}>Os tipos de trabalho que a agência produz (ex.: post de social media, peça de design, vídeo). Cada job pode ser classificado por um tipo. Para não perder o histórico, <strong>desative</strong> em vez de apagar o que não usa mais.</div>
+      {rows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, padding: '0 10px', marginBottom: 2, alignItems: 'center' }}>
+          <span style={lblS}>Nome do tipo<AjudaCampo chave="pm.config.job_tipo_nome" /></span>
+          <span style={lblS}>Ativo<AjudaCampo chave="pm.config.job_tipo_ativo" /></span>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map((o) => (
+          <div key={o.id} data-ajuda="pm.config.job_tipo_nome pm.config.job_tipo_ativo" style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'center', border: `1px solid ${LINE}`, borderRadius: 8, padding: '7px 10px' }}>
+            <input value={o.nome} onChange={(e) => patch(o.id, { nome: e.target.value })} onBlur={() => { if (o.nome.trim()) void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: o.ativo }) }} style={inp} aria-label="Nome do tipo de item" />
+            <button type="button" disabled={busy} onClick={() => void salvar({ id: o.id, nome: o.nome, ordem: o.ordem, ativo: !o.ativo })} title={o.ativo ? 'Clique para desativar' : 'Clique para ativar'} style={{ fontSize: 'var(--ps-fs-xs)', fontWeight: 700, padding: '5px 10px', borderRadius: 6, cursor: busy ? 'default' : 'pointer', border: `1px solid ${o.ativo ? VERDE : LINE}`, background: o.ativo ? 'color-mix(in srgb, var(--ps-verde) 16%, var(--ps-superficie))' : 'var(--ps-fundo)', color: o.ativo ? VERDE : MUT }}>{o.ativo ? 'ativo' : 'inativo'}</button>
+          </div>
+        ))}
+        {carregou && rows.length === 0 && <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>Nenhum tipo de item ainda. Cadastre o primeiro abaixo (ex.: Post de social media).</div>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
+        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="Novo tipo (ex.: Reels)…" style={inp} onKeyDown={(e) => { if (e.key === 'Enter') void adicionar() }} aria-label="Novo tipo de item" />
+          <AjudaCampo chave="pm.config.job_tipo_nova" />
+        </label>
+        <button type="button" disabled={busy || !novoNome.trim() || !empresa} onClick={() => void adicionar()} style={btnPrim(busy || !novoNome.trim() || !empresa)}>Adicionar</button>
       </div>
       <Msg m={msg} />
     </Card>
