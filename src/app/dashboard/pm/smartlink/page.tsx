@@ -241,7 +241,7 @@ export default function SmartLinkPage() {
                     {p.descricao ? <div style={{ marginTop: 4, fontSize: 'var(--ps-fs-sm, 14px)', color: 'var(--ps-texto-suave)' }}>{p.descricao}</div> : null}
                     <div style={{ marginTop: 'var(--ps-space-2, 8px)', display: 'flex', flexWrap: 'wrap', gap: 'var(--ps-space-2, 8px)', alignItems: 'center' }}>
                       <span style={chipStyle}><Link2 size={14} /> {p.itens.length} {p.itens.length === 1 ? 'botão' : 'botões'}</span>
-                      <span style={chipStyle}><MousePointerClick size={14} /> {totalCliques} {totalCliques === 1 ? 'clique' : 'cliques'}</span>
+                      <span style={chipStyle}><MousePointerClick size={14} /> {totalCliques} {totalCliques === 1 ? 'clique' : 'cliques'} <AjudaCampo chave="pm.smartlink.cliques" /></span>
                       <span style={{ ...chipStyle, cursor: 'default' }}>
                         /p/bio/{p.slug}
                         <AjudaCampo chave="pm.smartlink.endereco_publico" />
@@ -289,7 +289,7 @@ export default function SmartLinkPage() {
                               <div style={{ marginTop: 2, fontSize: 'var(--ps-fs-xs, 12px)', color: 'var(--ps-texto-suave)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.url}</div>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)' }}>
-                              <span style={chipStyle}><MousePointerClick size={14} /> {it.cliques}</span>
+                              <span style={chipStyle}><MousePointerClick size={14} /> {it.cliques} <AjudaCampo chave="pm.smartlink.cliques" /></span>
                               <button aria-label="Editar botão" onClick={() => abrirEditarItem(p, it)} style={{ ...chipStyle, cursor: 'pointer' }}><Pencil size={14} /></button>
                               <button aria-label="Excluir botão" onClick={() => setExcluirItem(it)} style={{ ...chipStyle, cursor: 'pointer', color: 'var(--ps-vermelho)' }}><Trash2 size={14} /></button>
                             </div>
