@@ -167,9 +167,9 @@ export function CustoView() {
         {d && d.opcionais.length ? (
           <div style={{ flex: '2 1 320px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: FS.xs, color: SUAVE, marginBottom: 4 }}>Opcionais escolhidos<Aj k="mm.custo.opcionais" /></div>
-            <div data-ajuda="mm.custo.opcionais" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {d.opcionais.map((o) => (
-                <label key={o.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: FS.sm, color: TXT, border: `1px solid ${LINHA}`, borderRadius: 999, padding: '6px 12px', cursor: 'pointer' }}>
+                <label key={o.id} data-ajuda="mm.custo.opcionais" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: FS.sm, color: TXT, border: `1px solid ${LINHA}`, borderRadius: 999, padding: '6px 12px', cursor: 'pointer' }}>
                   <input type="checkbox" checked={opcSel.includes(o.id)} onChange={(e) => setOpcSel((v) => (e.target.checked ? [...v, o.id] : v.filter((x) => x !== o.id)))} />
                   {o.nome}
                 </label>
