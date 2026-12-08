@@ -106,6 +106,9 @@ BEGIN
   LIMIT 1;
   v_etapa := COALESCE(v_etapa, 'novo');
 
+  -- ci-sem-guarda: fn_pm_lead_form_submeter — formulário público (RD-42): o anônimo não tem empresa; o company_id
+  -- vem SEMPRE do token ATIVO (v_comp, derivado de agency_lead_form_token acima), nunca de parâmetro do cliente.
+  -- Não há guarda por get_user_company_ids/fn__guarda_empresa porque não há sessão; a empresa é a dona do token.
   INSERT INTO public.agency_leads
     (company_id, nome, empresa, origem, canal_contato, etapa, etapa_desde,
      contato_email, contato_telefone, observacoes, criado_por)
@@ -123,5 +126,8 @@ BEGIN
 END;
 $function$;
 
+-- ci-allow-anon: formulário público de captação de lead (RD-42 / req e4923987)
+-- A função é chamável por anon de propósito: é o endpoint do formulário público de lead. Exige token ATIVO no corpo,
+-- deriva o company_id só do token, trava origem/etapa e limita por token/hora; aprovada em scripts/anon-funcoes-aprovadas.ts.
 REVOKE ALL ON FUNCTION public.fn_pm_lead_form_submeter(text, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_pm_lead_form_submeter(text, text, text, text, text, text) TO anon, authenticated;

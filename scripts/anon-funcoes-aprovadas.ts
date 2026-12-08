@@ -15,6 +15,9 @@ export const ANON_APROVADAS: readonly string[] = [
   'fn_portal_cliente_obter',
   // aprovação do job pelo cliente por link (/p/aprovacao/[token]) — token conferido no corpo, só o job do token
   'fn_pm_job_aprovacao_por_token', 'fn_pm_job_aprovar_publico', 'fn_pm_job_solicitar_ajustes_publico',
+  // formulário público de captação de lead (/p/lead/[token], RD-42 / req e4923987) — token ATIVO conferido no corpo,
+  // company_id derivado só do token, origem/etapa travadas e limite por token/hora; não devolve dado ao anônimo.
+  'fn_pm_lead_form_submeter',
   // telemetria sem sessão — limite de 20/min por IP ou usuário
   'fn_registrar_evento_auth', 'fn_registrar_travamento',
   // agente ATAK (token do agente conferido no corpo)
