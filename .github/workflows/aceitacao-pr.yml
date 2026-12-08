@@ -54,8 +54,10 @@ jobs:
           # Pool de bancos de teste (CEO 10/10): nº de vagas = nº de bancos provisionados (var ACEITACAO_VAGAS, padrão 1 =
           # serial, como hoje). URL1/URL2 só servem para CONFIRMAR que a vaga tem banco antes de sharding nela.
           VAGAS: ${{ vars.ACEITACAO_VAGAS || '1' }}
-          URL1: ${{ secrets.TEST_SUPABASE_URL_1 }}
-          URL2: ${{ secrets.TEST_SUPABASE_URL_2 }}
+          # CEO 08/12: bancos de teste desligados — os segredos TEST_* só são lidos com BANCO_TESTES_ATIVO=true.
+          URL1: ${{ vars.BANCO_TESTES_ATIVO == 'true' && secrets.TEST_SUPABASE_URL_1 || '' }}
+          URL2: ${{ vars.BANCO_TESTES_ATIVO == 'true' && secrets.TEST_SUPABASE_URL_2 || '' }}
+          BANCO_TESTES_ATIVO: ${{ vars.BANCO_TESTES_ATIVO }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           # Reserva de vaga no banco (CEO 18/10): a triagem reserva a vaga chamando fn_esteira_reservar_vaga via REST RPC
           # (função guarda só a tabela de orquestração da esteira — sem dado de cliente). Produção, chave de serviço da
@@ -65,6 +67,12 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           rodar=true
+          # Bancos de teste DESLIGADOS (CEO 08/12): sem banco de testes a aceitação de PR não roda (ela NUNCA roda contra a
+          # produção). A prova passa a ser na DEMO de produção, pós-merge (@pos), com reauditoria do Eng. Chefe.
+          if [ "${BANCO_TESTES_ATIVO:-}" != true ]; then
+            echo "::notice::Banco de testes desativado (CEO 08/12) — religar: variável BANCO_TESTES_ATIVO=true + reprovisionar projetos/segredos"
+            echo "rodar=false" >> "$GITHUB_OUTPUT"; echo "vaga=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty' 2>/dev/null || true)
           if [ -z "$pr" ]; then
             rodar=false
@@ -121,6 +129,7 @@ jobs:
     needs: triagem
     # só preview com sucesso (ignora Production e estados pending/failure); triagem pode dispensar (diff só .md/workflow)
     if: >-
+      vars.BANCO_TESTES_ATIVO == 'true' &&
       needs.triagem.outputs.rodar == 'true' &&
       github.event.deployment_status.state == 'success' &&
       !contains(github.event.deployment.environment, 'Production') &&
@@ -140,7 +149,8 @@ jobs:
       # Pool de bancos (CEO 10/10): no banco de testes, UM grupo POR VAGA (aceitacao-testes-<vaga>) → vagas diferentes
       # rodam EM PARALELO (um banco cada), e dentro de uma vaga segue serial (sem colisão de seed). Com ACEITACAO_VAGAS=1
       # a vaga é sempre 0 → um grupo só → serial, idêntico a antes. Em produção, o grupo único demo-e2e é preservado.
-      group: ${{ vars.ACEITACAO_BANCO == 'testes' && (needs.triagem.outputs.vaga == '0' && 'aceitacao-testes' || format('aceitacao-testes-{0}', needs.triagem.outputs.vaga)) || 'demo-e2e' }}
+      # CEO 08/12: com o banco de testes desligado (BANCO_TESTES_ATIVO != true), cai no grupo único demo-e2e.
+      group: ${{ vars.ACEITACAO_BANCO == 'testes' && vars.BANCO_TESTES_ATIVO == 'true' && (needs.triagem.outputs.vaga == '0' && 'aceitacao-testes' || format('aceitacao-testes-{0}', needs.triagem.outputs.vaga)) || 'demo-e2e' }}
       cancel-in-progress: false
       queue: max
     # 40 min (CEO 06/10, regra e): a espera na fila demo-e2e é FORA do runner e não conta; preso além disso o

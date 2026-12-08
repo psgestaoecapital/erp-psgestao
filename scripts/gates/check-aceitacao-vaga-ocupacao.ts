@@ -25,7 +25,7 @@ ok(/scripts\/merge\/aceitacao-sortear-vaga\.sh/.test(pr), 'aceitacao-pr: a triag
 ok(/ACEITACAO_VAGA_ESCOLHIDA=\$v/.test(pr), 'aceitacao-pr: emite o marcador estável ACEITACAO_VAGA_ESCOLHIDA (lido pelo sorteio)')
 ok(!/v=\$\(\( \(\$\{\{ github\.run_number \}\} \+ \$\{\{ github\.run_attempt \}\}\) % vagas \)\)/.test(pr),
   'aceitacao-pr: o sorteio às cegas inline foi removido (agora é o script)')
-ok(/group: \$\{\{ vars\.ACEITACAO_BANCO == 'testes' && \(needs\.triagem\.outputs\.vaga == '0' && 'aceitacao-testes'/.test(pr),
+ok(/group: \$\{\{ vars\.ACEITACAO_BANCO == 'testes' && (?:vars\.BANCO_TESTES_ATIVO == 'true' && )?\(needs\.triagem\.outputs\.vaga == '0' && 'aceitacao-testes'/.test(pr),
   'aceitacao-pr: grupo de concorrência por vaga preservado (o check obrigatório "aceitacao" NÃO foi renomeado)')
 
 const mn = readFileSync(MAIN, 'utf8')
