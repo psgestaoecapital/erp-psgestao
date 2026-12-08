@@ -3,6 +3,7 @@
      fiscal_nfe_simples_rtc_regra). Valores batem com crt1-cst000-simples.xml (1 item). -->
 <total>
   <IBSCBSTot>
+    <vBCIBSCBS>100.00</vBCIBSCBS><!-- obrigatório em TIBSCBSMonoTot; base ILUSTRATIVA, A CONFIRMAR na NT v1.60 -->
     <gTribSN>
       <vIBSSN>4.95</vIBSSN>
       <vCBSSN>2.39</vCBSSN>
