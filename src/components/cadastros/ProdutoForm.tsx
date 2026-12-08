@@ -69,7 +69,8 @@ interface Props {
   // `produto` é null; o save segue o caminho de insert (POST), nunca de update (PATCH).
   clonarDe?: Produto | null
   onClose: () => void
-  onSalvo: (cadastrarOutro?: boolean) => void
+  // novoId: id do produto salvo — usado pelo "Salvar no catálogo" do orçamento p/ ligar a linha ao cadastro.
+  onSalvo: (cadastrarOutro?: boolean, novoId?: string) => void
   // Botão "Clonar" na ficha (modo edição): devolve o produto aberto pra a página reabrir em modo clone.
   onClonar?: (produto: Produto) => void
 }
@@ -260,7 +261,7 @@ export default function ProdutoForm({ companyId, produto, clonarDe = null, onClo
           throw new Error(`O produto foi cadastrado, mas o saldo inicial não foi lançado (${eAj?.message ?? aj?.erro ?? 'erro'}). Feche e lance o saldo pela tela de Estoque.`)
         }
       }
-      onSalvo(cadastrarOutro)
+      onSalvo(cadastrarOutro, json.id as string | undefined)
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro')
     } finally {

@@ -1859,6 +1859,7 @@ function DrawerPedido({ ped, orcamentos, onClose, onFaturado }: { ped: Pedido; o
         aliquotaIss={nfseSeed?.aliquotaIss}
         valorServicos={nfseSeed?.valorServicos}
         servicoId={nfseSeed?.servicoId}
+        avulso={!!nfseSeed && !nfseSeed.servicoId}
         medicao={medicaoSel ?? undefined}
         onFechar={() => { setNfseModalAberto(false); setMedicaoSel(null) }}
         onEmitida={async (providerReference?: string) => {

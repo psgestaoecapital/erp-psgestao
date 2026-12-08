@@ -12,6 +12,7 @@
 // Auth: sessão + escopo de empresa; gravar/aplicar exigem gestor/RH (guarda nas funções).
 // LGPD: salário é sensível → RLS company-scoped; dados bancários nunca são gravados.
 import { NextRequest, NextResponse } from 'next/server'
+import { gunzipSync } from 'node:zlib'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import * as XLSX from 'xlsx'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
@@ -76,7 +77,21 @@ export async function POST(req: NextRequest) {
     // ERRADO — XLSX.read confia, pula pro offset errado e devolve a planilha VAZIA SEM
     // lançar exceção. repararWorkbookDominio conserta o ponteiro (JS puro). Fluxo: lê
     // normal → se vier vazio, REPARA e relê → só então erra. Mensagens DISTINTAS por código.
-    const buf = new Uint8Array(await file.arrayBuffer())
+    // LIMITE DA VERCEL: o corpo da função é limitado (~4,5 MB) e o Recibo real passa disso.
+    // O navegador comprime o arquivo com gzip (ver CargaAno) e marca encoding='gzip'; aqui
+    // inflamos antes de ler. O .xls do Domínio é OLE não comprimido e encolhe ~90%. Arquivo
+    // sem a marca segue direto (compatível com clientes antigos).
+    let buf = new Uint8Array(await file.arrayBuffer())
+    if (String(form.get('encoding') || '').toLowerCase() === 'gzip') {
+      try {
+        buf = new Uint8Array(gunzipSync(buf))
+      } catch (e) {
+        return NextResponse.json({
+          ok: false, codigo: 'abertura',
+          erro: `Não consegui descompactar o arquivo enviado. Tente de novo; se persistir, salve em .xlsx menor. Detalhe: ${(e as Error).message}`,
+        }, { status: 422 })
+      }
+    }
     let rows: unknown[][] = []
     let via: 'normal' | 'reparado' = 'normal'
     try {
@@ -113,11 +128,30 @@ type Existente = {
   linhas: number; com_encargos: number; com_recibo: number; estimadas: number
   recibo_secoes: string[]; soma_vencimentos: number; soma_remuneracao_real: number
 }
+// P0 corte de 1.000 linhas (CEO 07/12): o PostgREST devolve no máximo 1.000 linhas por pedido. As linhas do MÊS vêm
+// em páginas ordenadas (uma empresa grande passa de 1.000 pessoas) e os meses no banco vêm agregados pela RPC
+// fn_folha_competencias_resumo (1 linha por competência) — antes, .limit(20000) sem ordem cortava em 1.000 e a
+// prévia acusava "Mês faltando" de um mês que estava gravado.
+type LinhaMes = { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }
+const PAGINA = 1000
+async function linhasDoMes(companyId: string, competencia: string): Promise<LinhaMes[]> {
+  const out: LinhaMes[] = []
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await supabaseAdmin.from('folha_competencia')
+      .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
+      .eq('company_id', companyId).eq('competencia', competencia).order('matricula', { ascending: true }).range(de, de + PAGINA - 1)
+    if (error) throw new Error(`não consegui ler a folha já gravada de ${competencia}: ${error.message}`)
+    out.push(...((data ?? []) as LinhaMes[]))
+    if (!data || data.length < PAGINA) return out
+  }
+}
+async function mesesNoBanco(companyId: string): Promise<string[]> {
+  const { data, error } = await supabaseAdmin.rpc('fn_folha_competencias_resumo', { p_company_id: companyId })
+  if (error) throw new Error(`não consegui ler os meses já gravados: ${error.message}`)
+  return ((data ?? []) as { competencia: string }[]).map((x) => x.competencia).sort()
+}
 async function existenteNoMes(companyId: string, competencia: string): Promise<{ existente: Existente; meses_no_banco: string[] }> {
-  const { data } = await supabaseAdmin.from('folha_competencia')
-    .select('total_geral, remuneracao, custo_estimado, total_vencimentos, recibo_secoes')
-    .eq('company_id', companyId).eq('competencia', competencia)
-  const rs = (data ?? []) as { total_geral: number; remuneracao: number; custo_estimado: boolean | null; total_vencimentos: number | null; recibo_secoes: Record<string, unknown> | null }[]
+  const rs = await linhasDoMes(companyId, competencia)
   const secoes = new Set<string>()
   const e: Existente = { linhas: rs.length, com_encargos: 0, com_recibo: 0, estimadas: 0, recibo_secoes: [], soma_vencimentos: 0, soma_remuneracao_real: 0 }
   for (const r of rs) {
@@ -130,9 +164,8 @@ async function existenteNoMes(companyId: string, competencia: string): Promise<{
   e.recibo_secoes = [...secoes]
   e.soma_vencimentos = Math.round(e.soma_vencimentos * 100) / 100
   e.soma_remuneracao_real = Math.round(e.soma_remuneracao_real * 100) / 100
-  // meses já gravados (para o alerta de mês faltando); só a coluna de data, sem dado pessoal.
-  const { data: ms } = await supabaseAdmin.from('folha_competencia').select('competencia').eq('company_id', companyId).limit(20000)
-  const meses_no_banco = [...new Set(((ms ?? []) as { competencia: string }[]).map((x) => x.competencia))].sort()
+  // meses já gravados (para o alerta de mês faltando): distinct competencia, agregado no banco.
+  const meses_no_banco = await mesesNoBanco(companyId)
   return { existente: e, meses_no_banco }
 }
 

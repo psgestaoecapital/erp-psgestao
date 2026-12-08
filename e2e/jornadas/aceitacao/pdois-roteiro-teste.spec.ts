@@ -49,8 +49,10 @@ test.describe('Roteiro da Pdois: lead com WhatsApp → tarefa → Minhas tarefas
 
     await page.getByTestId('lead-novo').click()
     await page.getByTestId('lead-cliente-busca').fill(EMPRESA)
-    await page.getByLabel('Contato (nome)', { exact: true }).fill('Maria Teste')
-    await page.getByLabel('Telefone', { exact: true }).fill('(45) 99999-0000')
+    // RD-95 (#7739): o "?" (AjudaCampo) agora fica DENTRO do <label>, e o nome acessível do span role=button
+    // ("Ajuda deste campo") entra no nome acessível do campo → getByLabel exato não casa mais. Casa o começo do rótulo.
+    await page.getByLabel(/^Contato \(nome\)/).fill('Maria Teste')
+    await page.getByLabel(/^Telefone/).fill('(45) 99999-0000')
     await page.getByLabel('Origem do Lead').selectOption('whatsapp')
     await page.getByTestId('lead-salvar').click()
 

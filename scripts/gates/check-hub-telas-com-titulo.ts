@@ -9,7 +9,8 @@ const PASTA = 'src/app/dashboard/projetos'
 // - InstalarApp (tela de instalação do app)
 // - AgendaComercialView (Agenda comercial; renderiza <h1>Agenda</h1>, reusada do P&M)
 // - MaoObraTela (Mão de obra / Pessoas e custo; renderiza <h1> próprio — #6168, RD-26)
-const COMPONENTE_COM_TITULO = /<(InstalarApp|AgendaComercialView|MaoObraTela)\b/
+// - PaginaPremium (casco padrão RD-106; renderiza <h1>{titulo}</h1> e `titulo` é prop obrigatória)
+const COMPONENTE_COM_TITULO = /<(InstalarApp|AgendaComercialView|MaoObraTela|PaginaPremium)\b/
 
 function paginas(d: string): string[] {
   return readdirSync(d).flatMap((n) => {
@@ -29,6 +30,7 @@ const autoteste =
   temTitulo('return <main><h1>Obras</h1></main>') &&
   temTitulo("return <InstalarApp titulo='x' />") &&
   temTitulo('return <AgendaComercialView eyebrow="Hub · Agenda comercial" />') &&
+  temTitulo('return <PaginaPremium titulo="Quantitativo" subtitulo="x" />') &&
   temTitulo("import { redirect } from 'next/navigation'\nexport default function P() { redirect('/x') }") &&
   !temTitulo('return <main><h2>Sem título</h2></main>') &&
   !temTitulo("redirect('/x'); return <main>tela</main>")
