@@ -124,6 +124,11 @@ const fmtCep = (v?: string | null) => {
   return c.length === 8 ? c.replace(/^(\d{5})(\d{3})$/, "$1-$2") : v || "";
 };
 const limpo = (v?: string | null) => (v || "").trim();
+/** Remove marcador técnico interno (ex.: "seed-eap315:") do começo da observação do item: é identificador de
+ *  semente/EAP, nunca deve vazar para a proposta do cliente. Preserva o texto humano que vem depois do ":". */
+export function limparObservacaoItem(obs?: string | null): string {
+  return (obs || "").replace(/^\s*seed-[a-z0-9_-]+:\s*/i, "").trim();
+}
 /** Monta "logradouro, nº — bairro · cidade/UF · CEP" a partir das partes; cai no campo `endereco` livre se faltar. */
 function linhasEndereco(p: {
   logradouro?: string | null; numero?: string | null; bairro?: string | null;
@@ -401,7 +406,8 @@ export async function gerarPropostaPdf(args: {
     const extras: string[] = [];
     if (it.produto_codigo) extras.push(S(`Cód. ${it.produto_codigo}`));
     const linhasCod = extras.length ? quebrarPorLargura(extras.join(" "), font, 7, col.descW) : [];
-    const linhasObs = (it.observacoes || "").trim() ? quebrarPorLargura(S(it.observacoes || ""), ital, 7.5, col.descW) : [];
+    const obsLimpa = limparObservacaoItem(it.observacoes);
+    const linhasObs = obsLimpa ? quebrarPorLargura(S(obsLimpa), ital, 7.5, col.descW) : [];
     const linhasUn = quebrarPorLargura(S(it.unidade || ""), font, SZ, col.preR - 64 - col.un - 4);
     const temDesc = num(it.desconto_percentual) > 0;
     const hDesc = linhasNome.length * LH + linhasCod.length * 9 + linhasObs.length * 10;
