@@ -1,6 +1,6 @@
 'use client'
 
-// Indústria › Metal-mecânica · TELA 214 — Importar.
+// Indústria › Metal-mecânica · Importar (apoio à ficha 202 e ao estoque).
 // 1) Planilha (xlsx/csv) de materiais → ficha do modelo/opcional: lida no navegador, colunas mapeadas (com palpite pelo
 //    título), prévia linha a linha no banco (fn_mm_importar_materiais com p_simular) e gravação só das linhas sem erro.
 // 2) XML de NF-e de compra: reaproveita a entrada de XML que já existe (Documentos recebidos), que vincula os itens e dá

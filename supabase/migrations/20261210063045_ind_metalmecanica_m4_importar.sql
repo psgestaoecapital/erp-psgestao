@@ -1,4 +1,4 @@
--- Indústria › Metal-mecânica · M4 · Importar (tela 214).
+-- Indústria › Metal-mecânica · M4 · Importar (apoio às telas 201/202: ficha e estoque).
 -- Code: code-desenvolvedor-3. Depende de: M3 20261210062045, M2 20261210061045, M1 20261210060045.
 --
 -- Planilha (xlsx/csv) de materiais → ficha do modelo/opcional, com mapeamento de colunas e prévia na tela:
@@ -126,7 +126,7 @@ INSERT INTO public.system_screens
   (id, rota, area, titulo, descricao_funcional, modulo, estado_real, prioridade_monitoramento, rpcs_chamadas, auditavel_robo, motivo_nao_auditavel)
 VALUES
   ('mm_importar', '/dashboard/industrial/metalmecanica/importar', 'industria', 'Metal-mecânica · Importar',
-   'Tela 214: planilha (xlsx/csv) de materiais para a ficha do modelo ou opcional, com mapeamento de colunas, prévia linha a linha, criação dos itens que faltam no estoque e gravação na ficha (com trilha); XML de NF-e de compra pela entrada de XML existente (Documentos recebidos), que cria/vincula itens e atualiza o custo médio; atalhos para a importação da folha e das pessoas (custo/hora dos cargos).',
+   'Planilha (xlsx/csv) de materiais para a ficha do modelo ou opcional, com mapeamento de colunas, prévia linha a linha, criação dos itens que faltam no estoque e gravação na ficha (com trilha); XML de NF-e de compra pela entrada de XML existente (Documentos recebidos), que cria/vincula itens e atualiza o custo médio; atalhos para a importação da folha e das pessoas (custo/hora dos cargos).',
    'metalmecanica', 'pronto', 'alta', ARRAY['fn_mm_modelos','fn_mm_importar_materiais','fn_nfe_recebida_upload_xml']::text[], true, NULL)
 ON CONFLICT (id) DO UPDATE SET rota = EXCLUDED.rota, titulo = EXCLUDED.titulo, descricao_funcional = EXCLUDED.descricao_funcional,
   modulo = EXCLUDED.modulo, estado_real = EXCLUDED.estado_real, rpcs_chamadas = EXCLUDED.rpcs_chamadas, atualizado_em = now();
