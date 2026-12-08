@@ -1,5 +1,5 @@
 -- Indústria › Metal-mecânica · M3 · Custo e preço (tela 213).
--- Code: code-desenvolvedor-3. Depende de: 20261210171045_ind_metalmecanica_m2_ficha (M2) e 20261210170045 (M1).
+-- Code: code-desenvolvedor-3. Depende de: 20261210131845_ind_metalmecanica_m2_ficha (M2) e 20261210090045 (M1).
 --
 -- Cascata por conjunto (decisões do CEO 07/12):
 --   materiais  = Σ quantidade × (1 + perda) × custo médio do estoque (sem custo médio: último custo, marcado "estimado")
