@@ -1,0 +1,27 @@
+<!-- Referência (fragmento det) — CRT 1 Simples Nacional, CST 400 (não incidência / imune). PL_010i v1.02.
+     ESQUELETO ESTRUTURAL: CST 400 não tem operação tributada; no Simples não há composição IBS/CBS a
+     recolher, então o grupo `gTribSN` (minOccurs=0 em TTribNFe) é OMITIDO — o grupo válido mínimo é
+     CST + cClassTrib. O `choice` gIBSCBS/... também não se aplica ao Simples (CRT 1 usa gTribSN, não
+     gIBSCBS). cClassTrib = A CONFIRMAR: a tabela cClassTrib está no Anexo III da NT 2025.002 v1.60, mas
+     o Anexo III é publicado na aba "Documentos" > "Diversos" do Portal Nacional da NF-e (NÃO vem no PDF
+     da NT) — placeholder \d{6}, não é valor legal. emit/tpRegimeIBSCBS acompanha a nota no grupo emit. -->
+<det nItem="1">
+  <prod>
+    <cProd>DEMO-S400</cProd>
+    <xProd>Produto DEMO (Simples, não incidência)</xProd>
+    <NCM>00000000</NCM>
+    <CFOP>5102</CFOP>
+    <uCom>UN</uCom>
+    <qCom>1.0000</qCom>
+    <vUnCom>100.0000000000</vUnCom>
+    <vProd>100.00</vProd>
+  </prod>
+  <imposto>
+    <IBSCBS>
+      <CST>400</CST>
+      <cClassTrib>400000</cClassTrib><!-- A CONFIRMAR: cClassTrib por CST só no Anexo III (Portal/Diversos) -->
+      <!-- gTribSN OMITIDO (minOccurs=0): não incidência/imune no Simples não compõe IBS/CBS a recolher.
+           Semântica exata (se 400 no Simples ainda exige gTribSN com valor 0) = A CONFIRMAR na NT v1.60. -->
+    </IBSCBS>
+  </imposto>
+</det>
