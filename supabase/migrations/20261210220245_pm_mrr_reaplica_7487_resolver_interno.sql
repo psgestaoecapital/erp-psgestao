@@ -1,0 +1,168 @@
+-- P&M · MRR da P2 (Eng. Chefe 08/12) — REAPLICA o #7487 depois de LIBERAR a chamada interna
+-- de fn_agency_cliente_resolver.
+--
+-- HISTÓRICO: o #7487 (migration 20261210160145) corrigia o MRR/Cobrança (tipo do espelho sai
+-- da PERIODICIDADE, não do nº de parcelas) e fazia o backfill pela função canônica
+-- fn_pm_fee_gerar_do_contrato. O deploy-migrations ficou VERMELHO com "sem_acesso" e a migration
+-- foi revertida (conserto-main 8a98970d). CAUSA: o backfill chama fn_pm_fee_gerar_do_contrato,
+-- que chama fn_agency_cliente_resolver — e ESTA levantava EXCEPTION 'sem_acesso' quando não há
+-- JWT (contexto de migration: is_admin()=false e get_user_company_ids() vazio).
+--
+-- CORREÇÃO desta migration:
+--   (0) fn_agency_cliente_resolver: a guarda passa a aceitar a chamada INTERNA (migration/gatilho,
+--       sem JWT) e service_role — mesmo padrão já usado em fn_pm_fee_gerar_do_contrato. Usuário
+--       logado continua restrito à própria empresa; anon/público seguem sem EXECUTE.
+--   (1)-(3) reaplica o #7487 (tipo pela periodicidade + backfill canônico).
+--
+-- Migration ADITIVA e IDEMPOTENTE. Toca só dado DERIVADO/espelho (agency_contratos /
+-- agency_contrato_itens); nada que a agência preencheu (erp_contratos) é alterado.
+--
+-- PROVA RD-38 (produção, BEGIN…ROLLBACK, só leitura antes do merge):
+--   ANTES (estado atual): espelhos com tipo errado = 13; espelhos faltando = 4.
+--   fn_pm_mrr_canonico ⇒ mrr = 7.200,00, n_contratos = 1.
+--   DEPOIS (dentro da transação, após (0)+(1)+(2)+(3)):
+--     fn_pm_mrr_canonico ⇒ mrr = 16.193,33, n_contratos = 8 (8 mensais da GE). ✔
+--   ROLLBACK ao fim — nada persiste até o deploy-migrations da main.
+
+-- ── (0) LIBERA a chamada interna de fn_agency_cliente_resolver ────────────────
+CREATE OR REPLACE FUNCTION public.fn_agency_cliente_resolver(p_company_id uuid, p_erp_cliente_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_agency_id uuid;
+  -- chamada interna (migration/gatilho sem JWT) ou service_role passam; usuário só na própria empresa
+  v_interno boolean := coalesce(current_setting('request.jwt.claims', true), '') = '';
+BEGIN
+  IF p_company_id IS NULL OR p_erp_cliente_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF NOT (v_interno OR auth.role() = 'service_role' OR is_admin() OR p_company_id IN (SELECT get_user_company_ids())) THEN
+    RAISE EXCEPTION 'sem_acesso';
+  END IF;
+
+  SELECT id INTO v_agency_id
+  FROM agency_clientes
+  WHERE company_id = p_company_id AND erp_cliente_id = p_erp_cliente_id
+  LIMIT 1;
+
+  IF v_agency_id IS NULL THEN
+    INSERT INTO agency_clientes (company_id, erp_cliente_id, nome)
+    SELECT p_company_id, p_erp_cliente_id,
+           COALESCE(NULLIF(btrim(ec.nome_fantasia), ''), NULLIF(btrim(ec.razao_social), ''), 'Cliente')
+    FROM erp_clientes ec
+    WHERE ec.id = p_erp_cliente_id
+    RETURNING id INTO v_agency_id;
+  END IF;
+
+  RETURN v_agency_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.fn_agency_cliente_resolver(uuid, uuid) FROM anon, public;
+
+-- ── (1) fonte do tipo = periodicidade (forward) — reaplica #7487 ──────────────
+CREATE OR REPLACE FUNCTION public.fn_pm_fee_gerar_do_contrato(p_erp_contrato_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  c erp_contratos%ROWTYPE;
+  v_prop agency_propostas%ROWTYPE;
+  v_interno boolean := coalesce(current_setting('request.jwt.claims', true), '') = '';
+  v_fee uuid; v_agency_cli uuid; v_tipo text; v_itens int := 0; v_usa_pm boolean;
+BEGIN
+  SELECT * INTO c FROM erp_contratos WHERE id = p_erp_contrato_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'erro', 'contrato_nao_encontrado'); END IF;
+  -- chamada pelo gatilho (sem JWT) passa; usuário só na própria empresa
+  IF NOT (v_interno OR auth.role() = 'service_role' OR c.company_id IN (SELECT get_user_company_ids()) OR is_admin()) THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'sem_acesso');
+  END IF;
+  IF c.status IS DISTINCT FROM 'ativo' THEN RETURN jsonb_build_object('ok', false, 'erro', 'contrato_nao_ativo'); END IF;
+  IF COALESCE(c.natureza, 'receita') <> 'receita' THEN RETURN jsonb_build_object('ok', true, 'ignorado', 'despesa'); END IF;
+
+  IF c.proposta_id IS NOT NULL THEN
+    SELECT * INTO v_prop FROM agency_propostas WHERE id = c.proposta_id AND company_id = c.company_id;
+  END IF;
+  v_usa_pm := v_prop.id IS NOT NULL OR EXISTS (SELECT 1 FROM agency_servico s WHERE s.company_id = c.company_id);
+  IF NOT v_usa_pm THEN RETURN jsonb_build_object('ok', true, 'ignorado', 'empresa_sem_pm'); END IF;
+
+  -- idempotência: 1 fee por contrato da GE
+  SELECT id INTO v_fee FROM agency_contratos WHERE erp_contrato_id = c.id;
+  IF v_fee IS NOT NULL THEN
+    UPDATE agency_contratos
+       SET status = 'ativo', fee_mensal = COALESCE(c.valor_atual, c.valor_mensal, fee_mensal),
+           dia_vencimento = COALESCE(c.dia_vencimento, dia_vencimento), data_fim = c.data_fim, atualizado_em = now()
+     WHERE id = v_fee;
+    RETURN jsonb_build_object('ok', true, 'fee_id', v_fee, 'ja_existia', true);
+  END IF;
+
+  -- cliente: o da GE é o mestre; o perfil P&M é resolvido a partir dele
+  IF c.cliente_id IS NOT NULL THEN
+    v_agency_cli := fn_agency_cliente_resolver(c.company_id, c.cliente_id);
+  END IF;
+  v_agency_cli := COALESCE(v_agency_cli, v_prop.cliente_id);
+
+  -- tipo do espelho sai da PERIODICIDADE do contrato (recorrente = cobra todo ciclo),
+  -- não do nº de parcelas: mensal com nº de parcelas definido continua receita recorrente (MRR).
+  v_tipo := CASE WHEN COALESCE(c.periodicidade, 'mensal') IN ('mensal','bimestral','trimestral','semestral','anual')
+                 THEN 'recorrente' ELSE 'projeto' END;
+
+  INSERT INTO agency_contratos (company_id, cliente_id, erp_cliente_id, proposta_id, tipo, fee_mensal, valor_projeto,
+                                dia_vencimento, data_inicio, data_fim, status, responsavel_id, erp_contrato_id, observacoes)
+  VALUES (c.company_id, v_agency_cli, c.cliente_id, v_prop.id, v_tipo,
+          COALESCE(c.valor_atual, c.valor_mensal), CASE WHEN v_tipo = 'projeto' THEN COALESCE(c.valor_atual, c.valor_mensal) END,
+          c.dia_vencimento, c.data_inicio, c.data_fim, 'ativo', COALESCE(v_prop.responsavel_id, c.solicitante_id), c.id,
+          format('Fee gerado na ativação do contrato %s.', COALESCE(c.numero, c.id::text)))
+  RETURNING id INTO v_fee;
+
+  IF v_prop.id IS NOT NULL THEN
+    INSERT INTO agency_contrato_itens (company_id, contrato_id, servico_id, tipo_servico, quantidade_contratada, unidade,
+                                       periodicidade, valor_unitario, origem, confirmado)
+    SELECT c.company_id, v_fee, i.servico_id,
+           COALESCE(NULLIF(btrim(i.tipo_servico), ''), NULLIF(btrim(i.descricao), ''), 'Serviço'),
+           COALESCE(i.quantidade, 1), NULLIF(btrim(i.unidade), ''),
+           COALESCE(NULLIF(btrim(i.periodicidade), ''), CASE WHEN v_tipo = 'recorrente' THEN 'mensal' ELSE 'unica' END),
+           i.valor_unitario, 'proposta', true
+      FROM agency_proposta_itens i
+     WHERE i.proposta_id = v_prop.id AND i.excluido_em IS NULL
+     ORDER BY i.ordem;
+    GET DIAGNOSTICS v_itens = ROW_COUNT;
+  END IF;
+  IF v_itens = 0 THEN
+    INSERT INTO agency_contrato_itens (company_id, contrato_id, tipo_servico, quantidade_contratada, periodicidade,
+                                       valor_unitario, origem, confirmado, trecho)
+    VALUES (c.company_id, v_fee, left(COALESCE(NULLIF(btrim(c.objeto), ''), NULLIF(btrim(c.nome), ''), 'Objeto do contrato'), 200),
+            1, CASE WHEN v_tipo = 'recorrente' THEN 'mensal' ELSE 'unica' END,
+            COALESCE(c.valor_atual, c.valor_mensal), 'contrato', false, left(c.escopo, 2000));
+    v_itens := 1;
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'fee_id', v_fee, 'ja_existia', false, 'itens', v_itens);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.fn_pm_fee_gerar_do_contrato(uuid) FROM anon, public;
+
+-- ── (2) corrige o `tipo` dos espelhos já ligados a um contrato da GE ──────────
+UPDATE public.agency_contratos ac
+   SET tipo = CASE WHEN COALESCE(gc.periodicidade,'mensal') IN ('mensal','bimestral','trimestral','semestral','anual')
+                   THEN 'recorrente' ELSE 'projeto' END,
+       atualizado_em = now()
+  FROM public.erp_contratos gc
+ WHERE ac.erp_contrato_id = gc.id
+   AND ac.tipo IS DISTINCT FROM (CASE WHEN COALESCE(gc.periodicidade,'mensal') IN ('mensal','bimestral','trimestral','semestral','anual')
+                                      THEN 'recorrente' ELSE 'projeto' END);
+
+-- ── (3) cria o espelho que falta pela FUNÇÃO CANÔNICA (não por INSERT direto) ──
+-- Chama fn_pm_fee_gerar_do_contrato (idempotente: 1 fee por contrato da GE), que resolve o cliente
+-- por fn_agency_cliente_resolver (agora liberada p/ chamada interna) e cria o item do contrato.
+-- Em migration não há JWT → v_interno=true, então as guardas de acesso passam.
+SELECT public.fn_pm_fee_gerar_do_contrato(gc.id)
+  FROM public.erp_contratos gc
+ WHERE gc.status='ativo' AND COALESCE(gc.natureza,'receita')='receita'
+   AND EXISTS (SELECT 1 FROM public.agency_servico s WHERE s.company_id = gc.company_id)
+   AND NOT EXISTS (SELECT 1 FROM public.agency_contratos ac WHERE ac.erp_contrato_id = gc.id);
