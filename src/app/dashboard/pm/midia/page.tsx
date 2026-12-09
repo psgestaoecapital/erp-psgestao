@@ -118,6 +118,10 @@ export default function MidiaPiPage() {
   const [excluindo, setExcluindo] = useState(false)
   // req c8ae0127 · assistente de mídia em linguagem simples (aberto por padrão no PI novo)
   const [assistente, setAssistente] = useState(true)
+  // req c8ae0127 + 2a8b05d7 · os campos técnicos do PI ficam recolhidos numa seção "Detalhes técnicos":
+  // no PI novo o assistente já cobre o básico, então começa FECHADA (evita a duplicação veículo/praça/
+  // formato/período/valor logo abaixo do assistente); ao editar um PI existente começa ABERTA.
+  const [detalhesTecnicos, setDetalhesTecnicos] = useState(false)
 
   async function carregar() {
     if (!companyId) { setLoading(false); return }
@@ -142,9 +146,10 @@ export default function MidiaPiPage() {
   }
 
   function abrirNovo() {
-    setForm(formVazio); setErroForm(null); setFormAberto(true); void carregarOpcoes()
+    setForm(formVazio); setErroForm(null); setAssistente(true); setDetalhesTecnicos(false); setFormAberto(true); void carregarOpcoes()
   }
   function abrirEdicao(p: Pi) {
+    setDetalhesTecnicos(true)
     setForm({
       id: p.id, veiculo: p.veiculo, praca: p.praca ?? '', formato: p.formato ?? '',
       periodo_inicio: p.periodo_inicio?.slice(0, 10) ?? '', periodo_fim: p.periodo_fim?.slice(0, 10) ?? '',
@@ -159,9 +164,10 @@ export default function MidiaPiPage() {
 
   async function salvar() {
     if (!companyId) return
-    if (!form.veiculo.trim()) { setErroForm('Informe o veículo.'); return }
+    // Se algum campo técnico reprovar na validação, abra a seção "Detalhes técnicos" para o usuário ver o campo.
+    if (!form.veiculo.trim()) { setDetalhesTecnicos(true); setErroForm('Informe o veículo.'); return }
     if (form.periodo_inicio && form.periodo_fim && form.periodo_fim < form.periodo_inicio) {
-      setErroForm('O fim da veiculação não pode ser antes do início.'); return
+      setDetalhesTecnicos(true); setErroForm('O fim da veiculação não pode ser antes do início.'); return
     }
     setSalvando(true); setErroForm(null)
     const payload = {
@@ -334,6 +340,23 @@ export default function MidiaPiPage() {
           </div>
         ) : null}
 
+        {/* req c8ae0127 + 2a8b05d7 · "Detalhes técnicos" recolhível: no PI novo o assistente acima cobre o
+            básico, então esta seção começa fechada (abre com um toque); ao editar um PI existente já abre
+            aberta. Isso tira a duplicação dos campos veículo/praça/formato/período/valor logo abaixo do
+            assistente (tela 102 · mídia simplificada, req 2a8b05d7). */}
+        <button
+          type="button"
+          onClick={() => setDetalhesTecnicos((v) => !v)}
+          aria-expanded={detalhesTecnicos}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', background: 'none', border: 'none', borderTop: `1px solid ${BORDA}`, padding: 'var(--ps-space-3, 12px) 0 var(--ps-space-2, 8px)', cursor: 'pointer', color: TEXTO, fontSize: 'var(--ps-fs-sm, 14px)', fontWeight: 700 }}
+        >
+          {detalhesTecnicos ? <ChevronUp size={16} strokeWidth={2} aria-hidden /> : <ChevronDown size={16} strokeWidth={2} aria-hidden />}
+          Detalhes técnicos
+          <AjudaCampo chave="pm.midia.pi.detalhes_tecnicos" />
+        </button>
+
+        {detalhesTecnicos ? (
+        <>
         <CampoPI rotulo="Veículo" chave="pm.midia.pi.veiculo" obrigatorio>
           <input style={inp} value={form.veiculo} onChange={(e) => setForm({ ...form, veiculo: e.target.value })} placeholder="Ex.: Portal G1, Rádio local, TV…" />
         </CampoPI>
@@ -396,6 +419,8 @@ export default function MidiaPiPage() {
         <CampoPI rotulo="Observações" chave="pm.midia.pi.observacao">
           <textarea style={{ ...inp, height: 'auto', minHeight: 72, padding: '8px 10px' }} value={form.observacao} onChange={(e) => setForm({ ...form, observacao: e.target.value })} placeholder="Condições da negociação, bônus, lembretes…" />
         </CampoPI>
+        </>
+        ) : null}
       </FormularioLateral>
 
       <Modal

@@ -28,7 +28,9 @@ ok(lerPreco('') === null && lerPreco('abc') === null && lerPreco('0') === null &
 const itens = readFileSync('src/app/dashboard/compras/documentos-recebidos/_components/ItensNfeRecebida.tsx', 'utf8')
 ok(/<PrecoVendaEntradaNota[\s\S]{0,300}custoProdutoDaNota\(extras\[it\.item_id\]\?\.custo_unitario_real, it\.valor_unitario, fatorSalvo\[it\.produto_id\]\)/.test(itens),
   'ItensNfeRecebida passa custo real/valor unitário ÷ fator do produto')
-ok(/it\.produto_id && it\.entra_estoque !== false && \(\s*<PrecoVendaEntradaNota/.test(itens), 'só aparece para item vinculado que movimenta estoque')
+// tela 437 (#8254) trocou o guarda cru `it.entra_estoque !== false` pelo guarda ciente do CFOP `movDe(it)`
+// (= movimentaEstoqueDe(entra_estoque, cfop_entrada)); mesmo intento, decisão de estoque mais correta.
+ok(/it\.produto_id && movDe\(it\) && \(\s*<PrecoVendaEntradaNota/.test(itens), 'só aparece para item vinculado que movimenta estoque')
 
 // 5) o componente lê o markup pela regra da Precificação e grava pela função com guarda + histórico; tem o "?"
 const comp = readFileSync('src/components/precificacao/PrecoVendaEntradaNota.tsx', 'utf8')
