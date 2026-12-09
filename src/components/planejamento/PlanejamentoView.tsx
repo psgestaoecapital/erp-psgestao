@@ -12,8 +12,9 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Target, CheckCircle2, Circle, Clock, Compass, LineChart, ListChecks,
-  Map as MapIcon, Sparkles, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
+  Map as MapIcon, Users, CalendarDays, FileText, Presentation, X, Plus, Trash2,
   Lock, RefreshCw, TrendingUp, TrendingDown, Minus, ArrowUpRight, ExternalLink, BarChart3,
+  BookOpen, ArrowRight, Save, ClipboardList,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
@@ -21,6 +22,7 @@ import { PaginaPremium } from '@/components/comum/PaginaPremium'
 import { EstadoVazio, ErroAmigavel, Esqueleto } from '@/components/comum/EstadosTela'
 import { ConteudoEmBreve } from '@/components/comum/EmBreveTela'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { ROTEIRO, ENCONTROS, roteiroDa, proximaEtapa, type RoteiroEtapa } from '@/lib/planejamento/metodo'
 
 // A ajuda "?" foi semeada (migration da fundação) na rota compartilhada; aponte sempre para ela, monte onde montar.
 const AJUDA_ROTA = '/dashboard/_compartilhado/planejamento'
@@ -171,6 +173,7 @@ export default function PlanejamentoView() {
   const [diagCarregando, setDiagCarregando] = useState(false)
   const [grafico, setGrafico] = useState<Bloco | null>(null)
   const [fofaDraft, setFofaDraft] = useState<{ quadrante: Quadrante; texto: string; evidencia: unknown } | null>(null)
+  const [metodoEtapa, setMetodoEtapa] = useState<number | null>(null)
 
   const carregar = useCallback(async () => {
     if (!empresa) { setCarregando(false); return }
@@ -247,6 +250,11 @@ export default function PlanejamentoView() {
     setFofaDraft(null)
   }
 
+  // Grava as anotações da reunião na etapa (fn_pe_etapa_anotar → pe_etapa.observacao). rpc() recarrega o ciclo.
+  async function anotarEtapa(etapa: number, texto: string) {
+    await rpc('fn_pe_etapa_anotar', { p_ciclo_id: cicloId, p_etapa: etapa, p_texto: texto }, 'Anotações da reunião salvas.')
+  }
+
   async function criarCiclo() {
     if (!empresa) return
     setSalvando(true); setErro(null)
@@ -284,6 +292,7 @@ export default function PlanejamentoView() {
       <div style={{ fontSize: 'var(--ps-fs-sm, 14px)', ...suave }}>
         <b style={{ color: 'var(--ps-texto, #2A1E16)' }}>{c.nome}</b> · {c.status} · v{c.versao}
       </div>
+      <button style={botaoSec} onClick={() => setMetodoEtapa(etapaAtiva)}><BookOpen size={16} />Como fazer esta etapa</button>
       <button style={botaoSec} onClick={() => setReuniao(true)}><Presentation size={16} />Apresentar (modo reunião)</button>
       <button style={botaoSec} onClick={cadernoPdf}><FileText size={16} />Caderno do planejamento</button>
     </div>
@@ -293,6 +302,8 @@ export default function PlanejamentoView() {
     <PaginaPremium titulo="Planejamento estratégico" subtitulo="Onde estamos · Aonde queremos chegar · Como vamos chegar" ajudaChave="pe.ciclo.nome" acaoPrincipal={cabecalho}>
       {erro && <div role="alert" style={{ ...cartao, borderColor: 'var(--ps-semaforo-vermelho, #C0392B)', marginBottom: 12 }}>{erro}</div>}
       {msg && <div style={{ ...cartao, borderColor: 'var(--ps-semaforo-verde, #2E7D32)', marginBottom: 12, ...suave }}>{msg}</div>}
+
+      <ProximoPasso />
 
       {/* Stepper das 12 etapas */}
       <nav aria-label="Etapas do planejamento" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 'var(--ps-space-4, 20px)' }}>
@@ -306,7 +317,7 @@ export default function PlanejamentoView() {
                 border: `1px solid ${ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-borda, #ECE7E1)'}`,
                 background: ativo ? 'var(--ps-destaque, #C8941A)' : 'var(--ps-superficie, #fff)',
                 color: ativo ? '#fff' : j.pronta ? 'var(--ps-texto, #2A1E16)' : 'var(--ps-texto-suave, #6B5D50)' }}>
-              <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · em breve</span>}
+              <Icone size={14} />{j.n}. {j.titulo}{!j.pronta && <span style={{ fontSize: 'var(--ps-fs-xs, 13px)', opacity: 0.8 }}> · roteiro</span>}
             </button>
           )
         })}
@@ -327,6 +338,8 @@ export default function PlanejamentoView() {
       )}
 
       {grafico && <GraficoBloco b={grafico} aoFechar={() => setGrafico(null)} />}
+
+      <DrawerMetodo />
 
       {fofaDraft && (
         <div role="dialog" aria-label="Virar ponto da FOFA" style={{ position: 'fixed', inset: 0, background: 'rgba(42,30,22,.45)', zIndex: 60, display: 'grid', placeItems: 'center', padding: 16 }}>
@@ -400,17 +413,7 @@ export default function PlanejamentoView() {
       case 3: return <EtapaMapa />
       case 4: return <EtapaMetas />
       case 11: return <EtapaPlanoAcao />
-      default: {
-        const j = JORNADA.find((x) => x.n === n)!
-        return (
-          <ConteudoEmBreve
-            icone={Sparkles}
-            resumo={`A etapa "${j.titulo}" entra na Fase ${j.fase} do planejamento, depois dos primeiros encontros.`}
-            previsao={`Fase ${j.fase}`}
-            vaiExistir={textoFuturo(n)}
-          />
-        )
-      }
+      default: return <RoteiroPainel n={n} />
     }
   }
 
@@ -795,6 +798,110 @@ export default function PlanejamentoView() {
           vaiExistir={['Por objetivo, "Nova iniciativa" 5W2H ligada automaticamente ao objetivo e ao indicador', 'A lista das ações do objetivo, com status e atraso']}
           hoje={[{ rotulo: 'Abrir o plano de ação', descricao: 'Registrar iniciativas e ações 5W2H agora', href: '/dashboard/_compartilhado/plano-acao' }]}
         />
+      </div>
+    )
+  }
+
+  // Card "Próximo passo": a primeira etapa ainda não concluída, com atalho para o roteiro e para a etapa.
+  function ProximoPasso() {
+    const concluidas = (dados!.etapas ?? []).filter((e) => e.status === 'concluida').map((e) => e.etapa)
+    const prox = proximaEtapa(concluidas)
+    return (
+      <div style={{ ...cartao, marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', borderColor: 'var(--ps-destaque, #C8941A)' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <ArrowRight size={18} style={{ color: 'var(--ps-destaque, #C8941A)', marginTop: 2 }} />
+          <div>
+            <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', textTransform: 'uppercase', letterSpacing: .3 }}>Próximo passo</div>
+            <div style={{ fontWeight: 600, color: 'var(--ps-texto, #2A1E16)' }}>{prox.n}. {prox.titulo}</div>
+            <div style={suave}>{prox.paraQueServe}</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button style={botaoSec} onClick={() => setMetodoEtapa(prox.n)}><BookOpen size={15} />Como fazer</button>
+          <button style={botaoPrim} onClick={() => setEtapaAtiva(prox.n)}>Ir para a etapa</button>
+        </div>
+      </div>
+    )
+  }
+
+  // Corpo do roteiro (reaproveitado no painel da etapa e no drawer "Como fazer esta etapa").
+  function RoteiroCorpo({ r, compacto }: { r: RoteiroEtapa; compacto: boolean }) {
+    const enc = ENCONTROS.find((e) => e.etapas.includes(r.n))
+    const Linha = ({ rotulo, children }: { rotulo: string; children: ReactNode }) => (
+      <div>
+        <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: .3 }}>{rotulo}</div>
+        <div style={{ color: 'var(--ps-texto, #2A1E16)', fontSize: 'var(--ps-fs-sm, 14px)' }}>{children}</div>
+      </div>
+    )
+    return (
+      <div style={{ display: 'grid', gap: 12 }}>
+        {!compacto && <h2 style={titSecao}><BookOpen size={18} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Como fazer: {r.titulo}</h2>}
+        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: compacto ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+          <Linha rotulo="Para que serve">{r.paraQueServe}</Linha>
+          <Linha rotulo="Quem participa">{r.quemParticipa}</Linha>
+          <Linha rotulo="Tempo">{r.tempo}</Linha>
+          {enc && <Linha rotulo="Encontro">{enc.codigo} · {enc.titulo}</Linha>}
+        </div>
+        <Linha rotulo="O que o sistema traz"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.oQueOSistemaTraz.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="Passo a passo"><ol style={{ margin: '2px 0', paddingLeft: 18, display: 'grid', gap: 2 }}>{r.passoAPasso.map((t, i) => <li key={i}>{t}</li>)}</ol></Linha>
+        <Linha rotulo="Perguntas para o grupo"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.perguntas.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="O que sai daqui"><ul style={{ margin: '2px 0', paddingLeft: 18 }}>{r.oQueSai.map((t, i) => <li key={i}>{t}</li>)}</ul></Linha>
+        <Linha rotulo="Pronto para avançar quando">{r.prontoQuando}</Linha>
+        <Linha rotulo="Exemplo por ramo"><ul style={{ margin: '2px 0', paddingLeft: 18, display: 'grid', gap: 2 }}>{r.exemplos.map((e, i) => <li key={i}><b>{e.ramo}:</b> {e.texto}</li>)}</ul></Linha>
+        {r.metodo && <div style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', borderTop: '1px solid var(--ps-borda, #ECE7E1)', paddingTop: 6 }}>Base do método: {r.metodo}</div>}
+      </div>
+    )
+  }
+
+  // Drawer lateral "Como fazer esta etapa" — abre em qualquer etapa, sem sair da tela.
+  function DrawerMetodo() {
+    if (metodoEtapa === null) return null
+    const r = roteiroDa(metodoEtapa)
+    return (
+      <div role="dialog" aria-label="Como fazer esta etapa" onClick={() => setMetodoEtapa(null)}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(42,30,22,.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
+        <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(460px, 100%)', height: '100%', background: 'var(--ps-superficie, #fff)', overflow: 'auto', padding: 'var(--ps-space-4, 20px)', boxShadow: '-8px 0 24px rgba(0,0,0,.12)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ fontWeight: 700, color: 'var(--ps-texto, #2A1E16)' }}>Roteiro da etapa</div>
+            <button style={{ ...botaoSec, border: 'none' }} onClick={() => setMetodoEtapa(null)}><X size={16} /></button>
+          </div>
+          {r ? <RoteiroCorpo r={r} compacto /> : <div style={suave}>Roteiro em preparação para esta etapa.</div>}
+        </div>
+      </div>
+    )
+  }
+
+  // Painel das etapas cujo editor rico ainda não chegou: roteiro completo + anotações da reunião.
+  function RoteiroPainel({ n }: { n: number }) {
+    const r = roteiroDa(n)
+    const futuro = textoFuturo(n)
+    return (
+      <div style={{ display: 'grid', gap: 'var(--ps-space-4, 20px)' }}>
+        {r && <RoteiroCorpo r={r} compacto={false} />}
+        <EditorAnotacoes etapa={n} />
+        <div style={{ ...cartao, padding: 'var(--ps-space-3, 16px)', background: 'var(--ps-fundo, #fff)' }}>
+          <div style={{ ...suave, fontWeight: 600, marginBottom: 4 }}>Quando o editor desta etapa chegar</div>
+          <ul style={{ margin: 0, paddingLeft: 18, ...suave }}>{futuro.map((t, i) => <li key={i}>{t}</li>)}</ul>
+          <p style={{ ...suave, fontSize: 'var(--ps-fs-xs, 13px)', margin: '6px 0 0' }}>Até lá, conduza pelo roteiro acima e registre o combinado nas anotações — nada se perde.</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Anotações da reunião desta etapa (fn_pe_etapa_anotar). Salvas no ciclo e levadas ao caderno.
+  function EditorAnotacoes({ etapa }: { etapa: number }) {
+    const atual = dados!.etapas.find((e) => e.etapa === etapa)?.observacao ?? ''
+    const [txt, setTxt] = useState(atual)
+    useEffect(() => { setTxt(atual) }, [atual])
+    return (
+      <div>
+        <h3 style={{ ...titSecao, fontSize: 'var(--ps-fs-md, 16px)' }}><ClipboardList size={16} style={{ verticalAlign: 'text-bottom', marginRight: 6 }} />Anotações da reunião</h3>
+        <p style={suave}>O que o grupo combinou nesta etapa. Fica salvo no ciclo e entra no caderno do planejamento.</p>
+        <Campo chave="pe.etapa.anotacao" rotulo="Anotações desta etapa">
+          <textarea style={{ ...inputBase, minHeight: 120 }} value={txt} onChange={(e) => setTxt(e.target.value)} disabled={!podeEditar}
+            placeholder="Ex.: decidimos focar em reduzir a devolução; responsável: qualidade; revisar no próximo encontro." />
+        </Campo>
+        {podeEditar && <div style={{ marginTop: 8 }}><button style={botaoPrim} onClick={() => void anotarEtapa(etapa, txt)} disabled={salvando}><Save size={15} />Salvar anotações</button></div>}
       </div>
     )
   }
