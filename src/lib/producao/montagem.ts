@@ -73,3 +73,49 @@ export const lerNum = (s: string): number | null => {
   const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
   return Number.isFinite(n) ? n : null
 }
+
+// ── M3 · Custo e preço ────────────────────────────────────────────────────────────────────────────────────────
+export type PrecoCfg = {
+  indireto_hora: number; modo_preco: 'margem' | 'markup'; margem_alvo_pct: number; markup_pct: number; ipi_pct: number; icms_pct: number
+  pis_cofins_pct: number; ibs_cbs_pct: number; comissao_pct: number; frete_valor: number; aliquotas_confirmadas: boolean
+  aliquotas_obs: string | null; atualizado_em: string | null; origem: 'empresa' | 'padrao'
+}
+export type PrecoCalc = {
+  preco: number; custo: number; frete: number; impostos_rs: number; comissao_rs: number; margem_rs: number; margem_pct: number | null
+  modo?: string; preco_com_ipi?: number; ipi_rs?: number; erro?: string
+}
+export type CustoBloco = { materiais: number; terceiros: number; mo: number; indiretos: number; horas: number; kg: number }
+export type CustoItem = {
+  id: string; conjunto_id: string | null; tipo_item: 'material' | 'terceiro'; codigo: string | null; nome: string; unidade: string | null
+  quantidade: number; perda_pct: number; produto_id: string | null; acao_opcional: string | null; memoria: string | null
+  custo_unit: number | null; estimado: boolean; sem_custo: boolean; kg: number; total: number; custo_revisao: number | null; subiu_pct: number | null
+}
+export type CustoPasso = {
+  id: string; conjunto_id: string | null; nome: string; tipo: string; pessoas: number; tempo_min: number | null; a_medir: boolean
+  setor: string | null; cargo: string | null; horas: number; custo_hora: number | null; fonte: string; estimado: boolean; mo: number; indiretos: number
+}
+export type CustoOpcional = CustoBloco & {
+  id: string; codigo: string | null; nome: string; selecionado: boolean; item_trocado: number; custo: number
+  preco: PrecoCalc | null; preco_praticado: number | null; praticado: PrecoCalc | null
+}
+export type CustoPreco = {
+  ok: boolean; competencia: string
+  ficha: { id: string; codigo: string | null; nome: string; revisao: number; preco_praticado: number | null; dado_exemplo: boolean; plant_id: string | null }
+  revisao: { versao: number; em: string } | null
+  config: PrecoCfg
+  conjuntos: (CustoBloco & { id: string | null; nome: string; ordem: number; total: number })[]
+  modelo: CustoBloco & { custo: number }
+  totais: CustoBloco & { custo: number; utilidades: number; opcionais: number }
+  preco: PrecoCalc | null
+  praticado: PrecoCalc | null
+  opcionais: CustoOpcional[]
+  top_materiais: CustoItem[]
+  horas_setor: { setor: string; horas: number; mo: number }[]
+  itens: CustoItem[]
+  passos: CustoPasso[]
+  alertas: {
+    subiu: { codigo: string; nome: string; antes: number; agora: number; pct: number }[]
+    a_medir: number; mo_estimada: number; mo_sem_custo: number; material_estimado: number; material_sem_custo: number
+    aliquotas_confirmadas: boolean; config_padrao: boolean
+  }
+}
