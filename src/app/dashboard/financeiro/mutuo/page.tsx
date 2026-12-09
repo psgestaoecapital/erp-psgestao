@@ -35,7 +35,9 @@ type ItemSaldo = {
   nome_mutuante: string; nome_mutuaria: string;
 };
 
-function erroAmigavel(cod?: string): string {
+function erroAmigavel(cod?: string, mensagem?: string): string {
+  // Quando a RPC devolve uma mensagem pronta (ex.: acesso aos dois lados), mostramos ela.
+  if (mensagem && mensagem.trim()) return mensagem;
   switch (cod) {
     case "sem_usuario": return "Sessão expirada. Entre novamente.";
     case "empresas_obrigatorias": return "Escolha as duas empresas.";
@@ -44,6 +46,7 @@ function erroAmigavel(cod?: string): string {
     case "empresa_sem_grupo": return "Uma das empresas não está em nenhum grupo.";
     case "empresas_de_grupos_diferentes": return "As empresas precisam ser do mesmo grupo.";
     case "sem_acesso": return "Você não tem acesso a nenhuma das duas empresas.";
+    case "sem_acesso_dois_lados": return "Para registrar o empréstimo, você precisa ter acesso às duas empresas (quem empresta e quem recebe). Peça a quem administra a outra empresa para registrar, ou para liberar seu acesso.";
     case "ciencia_obrigatoria": return "É preciso marcar a ciência do aviso legal.";
     case "ciencia_invalida": return "O aviso legal mudou. Recarregue a página e tente de novo.";
     case "titulo_incompativel_com_papel": return "Este título está no lado trocado. Registre um novo empréstimo em vez de converter.";
@@ -226,7 +229,7 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
     setBusy(true);
     const { data, error } = await supabase.rpc("fn_mutuo_devolver", { p_mutuo_id: m.id, p_data: new Date().toISOString().slice(0, 10), p_ciencia: { user_agent: navigator.userAgent } });
     setBusy(false); setConfirmarDev(false);
-    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) });
+    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) });
     else onFeito({ tipo: "ok", texto: data.quitado ? "Empréstimo quitado nos dois lados." : "Devolução registrada." });
   };
 
@@ -236,7 +239,7 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
     setBusy(true);
     const { data, error } = await supabase.rpc("fn_mutuo_iof_confirmar", { p_mutuo_id: m.id, p_valor_iof: v, p_vencimento: null, p_observacao: null });
     setBusy(false); setIofAberto(false); setIofValor("");
-    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) });
+    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) });
     else onFeito({ tipo: "ok", texto: "IOF confirmado: virou um título a pagar em quem emprestou." });
   };
 
@@ -340,7 +343,7 @@ function FormNovo({ empresas, onCancelar, onFeito }: { empresas: Empresa[]; onCa
       },
     });
     setBusy(false); setCienciaAberta(false);
-    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) }); return; }
+    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) }); return; }
     onFeito({
       tipo: "ok",
       texto: data.aguardando_confirmacao
@@ -465,7 +468,7 @@ function AbaConverter({ empresas, onFeito }: { empresas: Empresa[]; onFeito: (m:
       },
     });
     setBusy(false); setCienciaAberta(false);
-    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro) }); return; }
+    if (error || !data?.ok) { onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) }); return; }
     setSel(null); setContraparte(""); setResultados([]); setBusca("");
     onFeito({ tipo: "ok", texto: "Convertido em empréstimo entre empresas. Saiu de receita/despesa e entrou no bloco de empréstimos." });
   };
