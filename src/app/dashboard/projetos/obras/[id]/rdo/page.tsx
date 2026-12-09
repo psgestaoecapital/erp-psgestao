@@ -10,6 +10,7 @@ import { parseNumBR } from '@/lib/num'
 import { ehUuid, erroAmigavel } from '@/lib/erroAmigavel'
 import { comPrazo, MSG_CARREGAMENTO_FALHOU } from '@/lib/comPrazo'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
+import { VisitasObra } from '@/components/hub/VisitasObra'
 
 const ROTA = '/dashboard/projetos/obras/[id]/rdo'
 // RD-95: os campos do formulário de RDO reusam as chaves de ajuda da tela de OS (projetos.os_obra.rdo_*),
@@ -46,6 +47,11 @@ type Rdo = {
   id: string; os_id: string; data: string; clima: Clima; praticavel: boolean; efetivo: number
   atividades: string | null; ocorrencias: string | null; quantidade_executada: number | null; fotos: string[]; criado_em: string
 }
+// §321 req 887660bf+10616e79: legenda da foto (descrição revisada ou sugestão da IA) e quando foi capturada,
+// de projetos_obra_rdo_foto (banco da #8212). Mesma fonte que o relatório consolidado, para o diário mostrar
+// a mesma legenda. Chave do mapa: rdo_id|caminho.
+type FotoMeta = { rdo_id: string; caminho: string; descricao: string | null; descricao_ia: string | null; descricao_ia_revisada: boolean; capturada_em: string | null }
+const dataHoraBR = (ts: string | null) => (ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 const VAZIO = { os_id: '', data: '', clima: 'sol' as Clima, praticavel: true, efetivo: '', quantidade: '', atividades: '', ocorrencias: '', fotos: [] as string[] }
 
 export default function RdoObraPage({ params }: { params: Promise<{ id: string }> }) {
@@ -54,6 +60,7 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
   const [organizacao, setOrganizacao] = useState<string | null>(null)
   const [oss, setOss] = useState<Os[]>([])
   const [rdos, setRdos] = useState<Rdo[]>([])
+  const [fotoMeta, setFotoMeta] = useState<Map<string, FotoMeta>>(new Map())
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [filtroOs, setFiltroOs] = useState('')
@@ -63,6 +70,8 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
   const [novasFotos, setNovasFotos] = useState<File[]>([])
   const [ocupado, setOcupado] = useState(false)
   const [excluindo, setExcluindo] = useState<string | null>(null)
+  // RD-106: confirmação de exclusão em modal do padrão PS (nunca window.confirm do navegador)
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Rdo | null>(null)
 
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); return }
@@ -92,6 +101,15 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       setOrganizacao(e?.nome_fantasia || e?.razao_social || null)
       setOss(((os.data ?? []) as Os[]))
       setRdos(((rd.data ?? []) as Rdo[]))
+      // §321 req 887660bf+10616e79: legenda das fotos do diário (mesma fonte que o relatório consolidado).
+      // Chave rdo_id|caminho. Falha/sem acesso → mapa vazio e fotos sem legenda (nunca derruba a tela).
+      const fm = new Map<string, FotoMeta>()
+      const { data: fdata } = await supabase
+        .from('projetos_obra_rdo_foto')
+        .select('rdo_id,caminho,descricao,descricao_ia,descricao_ia_revisada,capturada_em')
+        .eq('obra_id', id).is('excluido_em', null)
+      for (const m of ((fdata ?? []) as FotoMeta[])) fm.set(`${m.rdo_id}|${m.caminho}`, m)
+      setFotoMeta(fm)
       carregou = true
       setLoading(false)
     } catch { setLoading(false); if (!carregou) setErro(MSG_CARREGAMENTO_FALHOU) }
@@ -164,14 +182,15 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
     fechar(); void carregar()
   }
 
-  const excluir = async (r: Rdo) => {
-    if (excluindo) return
-    if (!window.confirm(`Excluir o diário de ${dataBR(r.data)} (${rotuloOs(osMap.get(r.os_id))})? A exclusão fica registrada (quem e quando).`)) return
+  const confirmarExclusao = async () => {
+    const r = confirmarExcluir
+    if (!r || excluindo) return
     setExcluindo(r.id); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_rdo_excluir', { p_rdo_id: r.id })
     setExcluindo(null)
     const j = data as { ok?: boolean; erro?: string } | null
     if (error || (j && j.ok === false)) { setErro(erroAmigavel(error, j?.erro ?? 'Não foi possível excluir o diário.')); return }
+    setConfirmarExcluir(null)
     void carregar()
   }
 
@@ -186,9 +205,14 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       <div style={{ maxWidth: 820, margin: '0 auto' }}>
         <Link href="/dashboard/projetos/obras?area=hub" style={{ color: GOLD, fontSize: 13 }}>← Obras</Link>
         <h1 style={{ fontSize: 24, margin: '8px 0 4px', fontWeight: 700 }}>Diário de Obra (RDO)</h1>
-        <p style={{ fontSize: 14, color: MUT, margin: '0 0 16px', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: MUT, margin: '0 0 10px', lineHeight: 1.5 }}>
           O Livro de Ordem da obra: um diário por dia e por OS — clima, equipe, o que foi feito, ocorrências e fotos.
         </p>
+        {/* §321 req 676771d5: relatório consolidado do diário por período, pronto para imprimir/PDF ao cliente. */}
+        <Link href={`/dashboard/projetos/obras/${id}/rdo/consolidado`} data-testid="obra-rdo-consolidado-link"
+          style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: GOLD, fontWeight: 600, textDecoration: 'none' }}>
+          Relatório consolidado por período →
+        </Link>
 
         {/* §321 cabeçalho do diário (Livro de Ordem): organização, obra, cliente, endereço e responsável. */}
         {obra && (
@@ -340,14 +364,31 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                         {r.atividades && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Feito: </span>{r.atividades}</p>}
                         {r.ocorrencias && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Ocorrências: </span>{r.ocorrencias}</p>}
                         {r.fotos.length > 0 && (
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '6px 0' }}>
-                            {r.fotos.map((p) => <button key={p} type="button" onClick={() => verFoto(p)} style={{ ...btn('#fff', ESP), fontSize: 12 }}>Ver foto</button>)}
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '6px 0', alignItems: 'flex-start' }} data-testid={`obra-rdo-fotos-${r.id}`}>
+                            {r.fotos.map((p, i) => {
+                              // §321 req 887660bf+10616e79: a mesma legenda que o relatório consolidado mostra.
+                              const meta = fotoMeta.get(`${r.id}|${p}`)
+                              const legenda = meta?.descricao || meta?.descricao_ia || null
+                              const sugestao = !meta?.descricao && !!meta?.descricao_ia && !meta?.descricao_ia_revisada
+                              return (
+                                <div key={p} style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 220 }}>
+                                  <button type="button" onClick={() => verFoto(p)} style={{ ...btn('#fff', ESP), fontSize: 12 }} data-testid={`obra-rdo-foto-${r.id}-${i}`}>Ver foto {i + 1}</button>
+                                  {(legenda || meta?.capturada_em) && (
+                                    <div data-testid={`obra-rdo-foto-legenda-${r.id}-${i}`} style={{ fontSize: 12, color: MUT, lineHeight: 1.35 }}>
+                                      {legenda && <span style={{ color: ESP }}>{legenda}</span>}
+                                      {sugestao && <span style={{ color: GOLD, fontWeight: 600 }}> (sugestão da IA · revisar)</span>}
+                                      {meta?.capturada_em && <span style={{ display: 'block' }}>Capturada em {dataHoraBR(meta.capturada_em)}</span>}
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
                           </div>
                         )}
                         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                           {editavel && <span style={rot}><button type="button" onClick={() => abrirEdicao(r)} style={btn('#fff', ESP)} data-testid="obra-rdo-editar">Editar</button><AjudaCampo chave="projetos.obra_rdo.editar" rota={ROTA} /></span>}
                           <span style={rot}>
-                            <button type="button" onClick={() => excluir(r)} disabled={excluindo === r.id} style={btn('#fff', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
+                            <button type="button" onClick={() => setConfirmarExcluir(r)} disabled={excluindo === r.id} style={btn('#fff', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
                             <AjudaCampo chave="projetos.obra_rdo.excluir" rota={ROTA} />
                           </span>
                         </div>
@@ -355,9 +396,38 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                     )
                   })}
                 </div>}
+
+            {/* §321: visitas técnicas da obra (card no diário). Banco já na main. */}
+            <VisitasObra obraId={id} companyId={obra.company_id} />
           </>
         )}
       </div>
+
+      {confirmarExcluir && (
+        <div
+          onClick={() => { if (!excluindo) setConfirmarExcluir(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="obra-rdo-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o diário de {dataBR(confirmarExcluir.data)}?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              Diário da {rotuloOs(osMap.get(confirmarExcluir.os_id))}. O diário sai da lista e <b style={{ color: ESP }}>não dá para desfazer</b>. A exclusão fica registrada na trilha de auditoria (quem e quando).
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindo} style={btn('#fff', MUT)} data-testid="obra-rdo-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusao()} disabled={!!excluindo} style={btn(VERM, '#fff')} data-testid="obra-rdo-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir diário'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

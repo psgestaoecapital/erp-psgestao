@@ -160,7 +160,7 @@ export default function SimuladorPage() {
       setErro(traduzErro(j?.erro, "Não foi possível gerar o orçamento. Tente novamente."));
       return;
     }
-    router.push("/dashboard/orcamentos");
+    router.push("/dashboard/projetos/orcamentos");
   };
 
   const salvarSimulacao = async () => {

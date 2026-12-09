@@ -153,6 +153,9 @@ export async function rodarAgente(opts: {
   empresaNome: string
   empresaCnpj: string
   dicionario: string
+  // Contexto EXTRA opcional da vertical (ex.: P&M quando a empresa for agência). Quando ausente,
+  // o prompt é idêntico ao de antes (nenhuma vertical afetada). Não cacheado: muda por empresa/tempo.
+  contextoExtra?: string
   pergunta: string
   historico: Mensagem[]
   executarTool: ExecutarTool
@@ -172,6 +175,8 @@ export async function rodarAgente(opts: {
 
   const system: SystemBlock[] = [
     { type: 'text', text: SYSTEM_BASE(opts.empresaNome, opts.empresaCnpj) },
+    // contexto da vertical (quando houver) — vem antes do dicionário e NÃO é cacheado (muda por empresa/tempo).
+    ...(opts.contextoExtra ? [{ type: 'text' as const, text: opts.contextoExtra }] : []),
     // dicionário de dados cacheado (prompt caching) — muda pouco
     { type: 'text', text: 'DICIONÁRIO DE DADOS:\n' + opts.dicionario, cache_control: { type: 'ephemeral' } },
   ]

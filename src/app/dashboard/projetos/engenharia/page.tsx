@@ -75,6 +75,10 @@ export default function EngenhariaPage() {
   const [msg, setMsg] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(true)
+  // RD-106: confirmação/entrada sempre em modal do padrão PS (nunca window.confirm/prompt do navegador).
+  const [excluirAmb, setExcluirAmb] = useState<Ambiente | null>(null)
+  const [confirmTakeoff, setConfirmTakeoff] = useState(false)
+  const [motivoTakeoff, setMotivoTakeoff] = useState('')
 
   // Catálogo (dropdowns) + orçamentos de destino + take-offs existentes p/ retomar.
   const recarregarPlantas = useCallback(async () => {
@@ -193,15 +197,16 @@ export default function EngenhariaPage() {
   }
 
   // Passo 2 · excluir ambiente (RD-98 p4: soft-delete rastreável via RPC guardada + audit_log).
-  const excluirAmbiente = async (a: Ambiente) => {
-    if (!companyId || !planta) return
-    if (!window.confirm(`Excluir o ambiente "${a.nome}"? Ele sai do cálculo do orçamento. A exclusão fica registrada e é reversível.`)) return
+  const excluirAmbiente = async () => {
+    const a = excluirAmb
+    if (!companyId || !planta || !a) return
     setBusy(true); setErro(null); setMsg(null)
     try {
       const { data, error } = await supabase.rpc('fn_takeoff_ambiente_excluir', { p_company_id: companyId, p_id: a.id })
       if (error) throw error
       const j = data as { ok?: boolean; erro?: string } | null
       if (!j?.ok) { setErro(j?.erro === 'nao_encontrado' ? 'Ambiente não encontrado (talvez já excluído).' : (j?.erro ?? 'Falha ao excluir ambiente.')); return }
+      setExcluirAmb(null)
       await recarregarAmbientes(planta.id)
       setMsg(`Ambiente "${a.nome}" excluído.`)
     } catch (e) { setErro(falhaTela(e, 'Não foi possível excluir o ambiente. Tente de novo.')) } finally { setBusy(false) }
@@ -210,8 +215,7 @@ export default function EngenhariaPage() {
   // Passo 1 · excluir take-off (soft-delete rastreável com motivo — fn_takeoff_planta_excluir já existente).
   const excluirTakeoff = async () => {
     if (!companyId || !planta) return
-    const motivo = window.prompt(`Excluir o take-off "${planta.nome}"? Informe o motivo (fica registrado):`)?.trim()
-    if (!motivo) return
+    const motivo = motivoTakeoff.trim()
     if (motivo.length < 3) { setErro('Informe um motivo com ao menos 3 caracteres.'); return }
     setBusy(true); setErro(null); setMsg(null)
     try {
@@ -219,6 +223,7 @@ export default function EngenhariaPage() {
       if (error) throw error
       const j = data as { ok?: boolean } | null
       if (!j?.ok) { setErro('Falha ao excluir o take-off.'); return }
+      setConfirmTakeoff(false); setMotivoTakeoff('')
       setPlanta(null); setAmbientes([]); setItensGerados([]); setBom([])
       await recarregarPlantas()
       setMsg('Take-off excluído.')
@@ -381,7 +386,7 @@ export default function EngenhariaPage() {
                 <Plus size={13} /> Ambiente
               </button>
               <span className="inline-flex items-center">
-                <button onClick={excluirTakeoff} disabled={busy} data-testid="engenharia-excluir-takeoff" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border" style={{ borderColor: '#C59', color: '#A63A5A', background: 'transparent', opacity: busy ? 0.6 : 1 }}>
+                <button onClick={() => { setConfirmTakeoff(true); setMotivoTakeoff('') }} disabled={busy} data-testid="engenharia-excluir-takeoff" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border" style={{ borderColor: '#C59', color: '#A63A5A', background: 'transparent', opacity: busy ? 0.6 : 1 }}>
                   <Trash2 size={13} /> Excluir take-off
                 </button>
                 <AjudaCampo chave="projetos.engenharia.excluir_takeoff" rota="/dashboard/projetos/engenharia" />
@@ -421,7 +426,7 @@ export default function EngenhariaPage() {
                       </td>
                       <td className="p-2 text-center"><input type="checkbox" checked={a.confirmado} onChange={(e) => atualizarAmb(a, { confirmado: e.target.checked })} /></td>
                       <td className="p-2 text-center">
-                        <button onClick={() => excluirAmbiente(a)} disabled={busy} data-testid={`engenharia-excluir-amb-${a.id}`} title={`Excluir ${a.nome}`} aria-label={`Excluir ambiente ${a.nome}`} className="inline-flex items-center justify-center p-1.5 rounded-lg" style={{ color: '#A63A5A', opacity: busy ? 0.5 : 1 }}>
+                        <button onClick={() => setExcluirAmb(a)} disabled={busy} data-testid={`engenharia-excluir-amb-${a.id}`} title={`Excluir ${a.nome}`} aria-label={`Excluir ambiente ${a.nome}`} className="inline-flex items-center justify-center p-1.5 rounded-lg" style={{ color: '#A63A5A', opacity: busy ? 0.5 : 1 }}>
                           <Trash2 size={14} />
                         </button>
                       </td>
@@ -520,6 +525,36 @@ export default function EngenhariaPage() {
       )}
 
       {addAberto && <AmbienteModal onFechar={() => setAddAberto(false)} onSalvar={adicionarAmbiente} busy={busy} />}
+
+      {excluirAmb && (
+        <div onClick={() => { if (!busy) setExcluirAmb(null) }} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="engenharia-excluir-amb-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir o ambiente &ldquo;{excluirAmb.nome}&rdquo;?</div>
+            <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 16 }}>Ele sai do cálculo do orçamento. A exclusão fica registrada (rastreável) e é reversível.</div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setExcluirAmb(null)} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="engenharia-excluir-amb-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluirAmbiente()} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: '#A63A5A', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="engenharia-excluir-amb-confirmar">{busy ? 'Excluindo…' : 'Excluir ambiente'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmTakeoff && planta && (
+        <div onClick={() => { if (!busy) { setConfirmTakeoff(false); setMotivoTakeoff('') } }} style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="engenharia-excluir-takeoff-modal">
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>Excluir o take-off &ldquo;{planta.nome}&rdquo;?</div>
+            <div style={{ fontSize: 13.5, color: ESP60, lineHeight: 1.5, marginBottom: 12 }}>O take-off e os ambientes dele saem do orçamento. A exclusão fica registrada (soft-delete rastreável) com o motivo.</div>
+            <label style={{ display: 'block', marginBottom: 16 }}>
+              <span style={{ display: 'block', fontSize: 11, color: ESP60, fontWeight: 700, marginBottom: 4 }}>Motivo da exclusão * (mín. 3 caracteres)<AjudaCampo chave="projetos.engenharia.excluir_takeoff_motivo" rota="/dashboard/projetos/engenharia" /></span>
+              <textarea autoFocus value={motivoTakeoff} onChange={(e) => setMotivoTakeoff(e.target.value)} placeholder="Ex.: planta substituída, cadastrada por engano…" data-testid="engenharia-excluir-takeoff-motivo" style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }} />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => { setConfirmTakeoff(false); setMotivoTakeoff('') }} disabled={busy} style={{ padding: '9px 14px', borderRadius: 8, border: `1px solid ${LINE}`, background: '#fff', color: ESP60, fontSize: 13, fontWeight: 700, cursor: 'pointer' }} data-testid="engenharia-excluir-takeoff-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluirTakeoff()} disabled={busy || motivoTakeoff.trim().length < 3} style={{ padding: '9px 14px', borderRadius: 8, border: 'none', background: '#A63A5A', color: '#fff', fontSize: 13, fontWeight: 700, cursor: (busy || motivoTakeoff.trim().length < 3) ? 'not-allowed' : 'pointer', opacity: (busy || motivoTakeoff.trim().length < 3) ? 0.5 : 1 }} data-testid="engenharia-excluir-takeoff-confirmar">{busy ? 'Excluindo…' : 'Excluir take-off'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

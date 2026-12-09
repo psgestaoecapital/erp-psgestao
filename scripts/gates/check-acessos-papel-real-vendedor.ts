@@ -43,11 +43,11 @@ ok(/rpc\("fn_acessos_salvar_pessoa"/.test(acessos), 'acessos: áreas, plantas, h
 const niveis = acessos.match(/const PAPEIS(?:_AGENCIA)?: [\s\S]*?\n\];/g)?.join('\n') ?? ''
 ok(niveis.length > 0 && !/role: "(adm|admin|acesso_total|ps_admin)"/.test(niveis), 'níveis oferecidos nunca incluem admin (sem escalação)')
 ok(!/"(adm|admin|acesso_total)"/.test(seletor), 'sugestão de nível nunca devolve admin')
-ok(!/\.from\(/.test(seletor), 'seletor não lê tabela direto')
+ok(!/(?<!Array)\.from\(/.test(seletor), 'seletor não lê tabela direto')
 
 // B — Vendedores
 ok(/rpc\('fn_com_vendedor_acesso_listar'/.test(vend) && /rpc\('fn_com_vendedor_acesso_salvar'/.test(vend), 'vendedores: lista e grava só pelas RPCs com guarda de empresa')
-ok(!/\.from\(/.test(vend), 'vendedores: nenhuma escrita/leitura direta em tabela')
+ok(!/(?<!Array)\.from\(/.test(vend), 'vendedores: nenhuma escrita/leitura direta em tabela')
 ok(/data-testid="novo-usuario"/.test(vend) && /data-testid="novo-codigo"/.test(vend), 'vendedores: cadastro escolhe usuário + código')
 ok(/rotuloSuperior\(m\.superior\)/.test(vend) && /com\.vendedores\.col_superior/.test(vend), 'vendedores: mostra o superior de cada código')
 

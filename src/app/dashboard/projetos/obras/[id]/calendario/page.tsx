@@ -42,6 +42,8 @@ export default function CalendarioObraPage({ params }: { params: Promise<{ id: s
   const [erro, setErro] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<Rascunho | null>(null)
+  // RD-106: confirmação de exclusão sempre em modal do padrão PS (nunca window.confirm do navegador).
+  const [confirmar, setConfirmar] = useState<Item | null>(null)
 
   const carregar = useCallback(async () => {
     if (!ehUuid(id)) { setLoading(false); setErro('Obra não encontrada. Abra pela lista de obras.'); return }
@@ -76,13 +78,15 @@ export default function CalendarioObraPage({ params }: { params: Promise<{ id: s
     id: it.id, data: it.data.slice(0, 10), tipo: it.tipo, descricao: it.descricao ?? '',
   })
 
-  const excluir = async (it: Item) => {
-    if (!window.confirm(`Excluir o dia ${fmtData(it.data)} (${TIPO_LABEL[it.tipo] ?? it.tipo})?`)) return
+  const excluir = async () => {
+    const it = confirmar
+    if (!it) return
     setBusy(true); setErro(null)
     const { data, error } = await supabase.rpc('fn_obra_calendario_excluir', { p_id: it.id })
     setBusy(false)
     const j = data as { ok: boolean; erro?: string } | null
     if (error || !j || !j.ok) { setErro(erroAmigavel(error, j?.erro ?? 'Não foi possível excluir.')); return }
+    setConfirmar(null)
     await carregar()
   }
 
@@ -154,7 +158,7 @@ export default function CalendarioObraPage({ params }: { params: Promise<{ id: s
                             <AjudaCampo chave="projetos.obra_calendario.editar" rota={ROTA} />
                           </span>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                            <button data-testid="calendario-excluir" disabled={busy} onClick={() => void excluir(it)} style={{ border: 'none', background: 'transparent', color: VERM, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Excluir</button>
+                            <button data-testid="calendario-excluir" disabled={busy} onClick={() => setConfirmar(it)} style={{ border: 'none', background: 'transparent', color: VERM, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Excluir</button>
                             <AjudaCampo chave="projetos.obra_calendario.excluir" rota={ROTA} />
                           </span>
                         </div>
@@ -167,6 +171,32 @@ export default function CalendarioObraPage({ params }: { params: Promise<{ id: s
           )
         )}
       </div>
+
+      {confirmar && (
+        <div
+          onClick={() => { if (!busy) setConfirmar(null) }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="calendario-excluir-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Excluir o dia {fmtData(confirmar.data)}?
+            </div>
+            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+              {TIPO_LABEL[confirmar.tipo] ?? confirmar.tipo}{confirmar.descricao ? ` · ${confirmar.descricao}` : ''}. O dia sai do calendário desta obra. A exclusão fica registrada na trilha de auditoria.
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmar(null)} disabled={busy} style={{ ...btn, background: 'transparent', color: MUT }} data-testid="calendario-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void excluir()} disabled={busy} style={{ ...btn, background: VERM }} data-testid="calendario-excluir-confirmar">{busy ? 'Excluindo…' : 'Excluir dia'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

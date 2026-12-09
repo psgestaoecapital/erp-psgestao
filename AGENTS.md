@@ -169,6 +169,13 @@ quebrou em 31/08–01/09/2026 (10 órfãos de SIC-F1/DEMO-F1/NF-e/estoque).
 
 ## Aceitação que depende de migration → tag `@pos-migration` (CEO 26/09)
 
+**Bancos de teste DESLIGADOS (CEO 08/12):** projetos e segredos excluídos; prova na DEMO de produção pós-merge + reauditoria do
+Eng. Chefe; religar = `BANCO_TESTES_ATIVO=true` + reprovisionar projetos/segredos. No código, nada foi apagado: os jobs de
+`montar-banco-testes`, `esteira-reset-3h`, `aceitacao-main` e `reconciliar-vaga` só rodam com a variável `BANCO_TESTES_ATIVO=true`
+(desligada, um job `banco-desligado` dá o aviso de como religar); o `montar-banco-testes` ficou só com disparo manual; a
+aceitação de PR é dispensada com aviso (nunca roda contra a produção). Gate: `scripts/gates/check-banco-testes-desligado.ts`.
+O texto abaixo descreve o banco de testes quando religado.
+
 Banco de testes (CEO 06/10 17:38): o `montar-banco-testes` copia da produção só os DADOS das tabelas globais da
 whitelist `scripts/banco-testes/catalogos.txt` (sem coluna de dono, sem dado pessoal) antes do `fn_demo_reset`.
 Tabela nova de referência global que as specs precisem → acrescente na whitelist (o script recusa se tiver dono).
@@ -489,6 +496,10 @@ em toda vertical (Hub, P&M, Gestão Empresarial…), em toda rodada — não dep
   na DEMO; problema que o cliente relatou e a tela ainda tem = gap.
 - **Saída:** 1 linha em `erp_contexto_projeto` (categoria `descoberta`) por jornada (onde trava, quantos toques, o que
   falta) + 1 tarefa por tela ao dev, consolidada nas existentes; atualize `blueprint_tela_cobertura` do que verificar.
+- **Reauditoria de cobertura NÃO abre PR (CEO 05/12/2026):** grave a cobertura por
+  `SELECT fn_blueprint_cobertura_registrar('[{"requisito_id":"...","status":"atendido|parcial|ausente|quebrado|nao_avaliavel","evidencia":"...rota/consulta/PR (≥20 car.)...","foto_url":"..."}]'::jsonb);`
+  (append-only, idempotente: ignora item idêntico ao último registro do mesmo requisito; devolve `{inseridos, ignorados, erros}`).
+  **Requisito NOVO ou mudança de ESTRUTURA continua por migration + PR.** Isso tirou ~1/3 da fila (PRs que eram só cobertura).
 - **Divisão (CEO 07/11, substitui a de 06/11):** três papéis, nenhum se sobrepõe.
   - `auditor_pdca_1` = **JORNADAS ponta a ponta** do Hub de Projetos + P&M.
   - `auditor_pdca_2` = **JORNADAS ponta a ponta** da Gestão Empresarial (GE: primeiros passos, pagar/receber, banco,
@@ -578,3 +589,31 @@ O CEO removeu o teto em 30/10: os Codes abrem PR nova **sem limite** de prontas 
 segue existindo e devolve `pode` = true sempre, com `prontas` só **informativo** (contagem igual à do painel "PRs prontas esperando").
 Continua valendo o bom senso: priorize **destravar** o que já está pronto (aceitação vermelha, "AJUSTES ANTES DO MERGE" do revisor,
 rascunho autorizado → Ready, conflito com a main, ordem das migrations) antes de empilhar PR nova. Gate: `scripts/gates/check-esteira-limite-prontas.ts`.
+
+# RD-107 — Cumprimento legal primeiro e rastreável (CEO 05/12, INEGOCIÁVEL — vale para TODOS os Codes, Claudes e verticais)
+Registro: `erp_contexto_projeto` 2965e4a6. Tela: `/dashboard/conformidade-legal`.
+1. **PRIORIDADE ABSOLUTA:** todo item de legislação/norma (radar legislativo, NT, decreto, resolução, eSocial, NR, LGPD, fiscal,
+   trabalhista, setorial) entra no **TOPO** da fila de desenvolvimento de cada Code e no TOPO da fila de revisão e de publicação.
+   Acima de feature, de blueprint e de cliente sem prazo legal. Só perde para **main vermelha**.
+2. **NUNCA INDUZIR O CLIENTE A ERRO:** o ERP não pode calcular, emitir, sugerir ou exibir algo que leve o cliente a descumprir a
+   lei. Valor legal não confirmado aparece marcado **"a confirmar"** e não é aplicado. Regra legal é **parâmetro com base legal
+   citada**, nunca número cravado no código.
+3. **AUDITAR E REAUDITAR:** depois de publicado, o Eng. Chefe audita na DEMO (tela × banco × texto da norma) e reaudita na
+   vigência e a cada mudança da norma. Só vira **"cumprido"** com prova gravada (consulta, resultado, print, PR).
+4. **RASTREABILIDADE TOTAL** (prova para fiscalização/órgãos competentes): cada item tem trilha completa no banco e na tela
+   "Cumprimento legal": divulgação (órgão, nº, data, link oficial) → análise (o que muda, verticais e módulos afetados, prazo) →
+   tarefa (Code, data) → desenvolvimento (PRs) → revisão (MERGE AUTORIZADO, patch-id) → implantação (data em produção) →
+   auditoria e reauditorias (provas) → situação. **Nada é apagado; só se acrescenta evento.**
+   **REGRA CONTÍNUA (todos os Codes):** ao abrir uma PR que atende uma norma, registre na hora o evento de trilha —
+   `SELECT fn_conformidade_evento_registrar(<id da norma>, 'desenvolvimento', '<o que a PR faz>', '<seu-identificador>', <nº da PR>);`
+   (e `'implantacao'` quando a PR publicar, se o gatilho de merge não cobrir). Sem o evento `desenvolvimento`+PR a norma fica
+   presa em "divulgada" e o gatilho de implantação nunca dispara — foi assim que 15 normas publicadas ficaram com a trilha
+   desligada (auditoria do Eng. Chefe, 06/12). O par **vigência** (quando a norma passa a valer) × **prazo_erp** (quando o ERP
+   precisa estar pronto para o cliente não errar) é obrigatório e distinto: nunca use a data de vigência como prazo_erp por
+   padrão — leia o texto da norma ("adaptar até", "obrigatoriedade", "prazo") e, na dúvida entre duas datas, mantenha as duas
+   (a faixa de leis críticas e o modo TV usam **prazo_erp**).
+5. **RADAR DIÁRIO:** a varredura diária grava TODO o histórico (inclusive "nada novo") e abre o item na trilha no mesmo dia.
+6. **VALE PARA TODAS AS VERTICAIS** (GE, Hub/construção, P&M, Indústria, Revenda, Oficina, EHS, saúde, agro, RH/folha).
+
+**ORDEM DA FILA (todos os Codes):** acrescente **`a0) item de legislação (tag radar/RD-107) vem ANTES de P0 de feature`** — ou
+seja, legislação é o primeiro item de toda fila, antes mesmo dos P0 de funcionalidade; só a main vermelha vem antes.

@@ -13,10 +13,10 @@ const ok = (cond: boolean, msg: string) => { if (!cond) { falhas++; console.erro
 const sh = readFileSync(SCRIPT_FILA, 'utf8')
 ok(/FILA_FRENTE=\$\{FILA_FRENTE:-'[0-9 ]+'\}/.test(sh),
   'FILA_FRENTE é uma lista fixa no código (com default sobreponível por env)')
-ok(/_frente=''; for f in \$FILA_FRENTE; do grep -qw "\$f" <<< "\$fila" && _frente="\$_frente \$f"; done/.test(sh),
+ok(/_frente=''; for f in \$FILA_FRENTE; do grep -qw "\$f" <<< "\$fila"[\s\S]*?_frente="\$_frente \$f"; done/.test(sh),
   'calcula _frente só com as PRs da lista que estão de fato na fila')
-ok(/fila=\$\(echo \$_frente \$_hub \$_prioridade \$_prio \$_resto\)/.test(sh),
-  'ordem da fila: frente → hub → prioridade → FILA_PRIORIDADE → resto')
+ok(/fila=\$\(echo \$_rd107 \$_frente \$_hub \$_prioridade \$_prio \$_resto\)/.test(sh),
+  'ordem da fila: RD-107 → frente → hub → prioridade → FILA_PRIORIDADE → resto')
 // SEM bypass: as travas de via/criticidade continuam presas a n_hub, nunca à lista FILA_FRENTE.
 ok(!/_frente=''[\s\S]{0,400}?(via=revisada|via=rapida|n_critica=1|n_hub=1)/.test(sh),
   'FILA_FRENTE NÃO mexe em via/criticidade (só reordena)')
