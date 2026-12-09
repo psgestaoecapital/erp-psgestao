@@ -769,6 +769,18 @@ export default function PropostasPage() {
           ]}
         />
 
+        {/* tela 101 · req 0a84bf80 — a proposta não mistura produção e faturamento: aqui é o orçamento
+            de produção da P&M; o que vira dinheiro (contrato, faturamento, comissão e repasse) dispara
+            evento para a GE na aprovação. Só texto — nenhuma regra nova, nenhum movimento de dinheiro. */}
+        <div style={{ margin: '0 0 12px', border: `1px solid ${BORDA}`, borderLeft: `3px solid ${DOURADO}`, borderRadius: 10, background: GOLD_PANEL, padding: '8px 12px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--ps-fs-xs)', fontWeight: 700, color: ESPRESSO }}>
+            A proposta é o orçamento de produção<AjudaCampo chave="pm.propostas.fronteira_ge" />
+          </div>
+          <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, marginTop: 2 }}>
+            Monte aqui o <strong>orçamento dos jobs</strong> (produção da P&M). Na <strong>aprovação</strong>, o que vira dinheiro segue para a GE: <strong>contrato, faturamento, comissão e repasse</strong> ficam lá.
+          </div>
+        </div>
+
         {loading ? <div style={{ padding: 40, textAlign: 'center', color: TEXTM }}>Carregando…</div>
           : propostas.length === 0 ? (
             <div style={{ padding: 40, textAlign: 'center', color: TEXTM, background: 'var(--ps-superficie)', border: `1px dashed ${BORDA}`, borderRadius: 12 }}>
