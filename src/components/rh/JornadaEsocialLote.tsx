@@ -109,6 +109,7 @@ export function JornadaEsocialLote({
   const faltam = painel?.faltam ?? 0
   const pode = painel?.pode_editar === true
   const fonteUrl = painel?.catalogo.find((c) => c.fonte_url)?.fonte_url ?? null
+  const vencidos = (painel?.catalogo ?? []).filter((c) => !c.valido && c.vigencia_fim).map((c) => c.codigo)
   const descricaoDe = (cod: string | null) => painel?.catalogo.find((c) => c.codigo === cod)?.descricao ?? ''
 
   function alternar(id: string) {
@@ -353,7 +354,7 @@ export function JornadaEsocialLote({
           </div>
 
           <div style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, lineHeight: 1.5 }}>
-            Tipos e prazo pelo catálogo do eSocial cadastrado no sistema{prazo ? ` (códigos 3 a 6 aceitos só até ${fmtData(prazo)})` : ''}.
+            Tipos e prazo pelo catálogo do eSocial cadastrado no sistema{prazo && vencidos.length > 0 ? ` (código${vencidos.length > 1 ? 's' : ''} ${vencidos.join(', ')} aceito${vencidos.length > 1 ? 's' : ''} só até ${fmtData(prazo)})` : ''}.
             {fonteUrl && <> <a href={fonteUrl} target="_blank" rel="noreferrer" style={{ color: GOLD, fontWeight: 600 }}>Ver a norma</a>.</>}
             {' '}A sugestão lê as folgas semana a semana nas batidas; confira antes de aceitar.
           </div>
