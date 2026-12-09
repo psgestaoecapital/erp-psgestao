@@ -102,6 +102,7 @@ END;
 $function$;
 
 -- 3a) Transição rascunho → enviada (SÓ servidor, antes de chamar o emissor) ------------------------------------------
+-- ci-sem-guarda: fn_fiscal_inutilizacao_marcar_enviada — só service_role; a rota /api/fiscal/nfe/inutilizar confere usuário, papel de gerência e a empresa do registro antes de chamar
 CREATE OR REPLACE FUNCTION public.fn_fiscal_inutilizacao_marcar_enviada(p_id uuid, p_usuario uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -132,7 +133,7 @@ BEGIN
   END IF;
 
   UPDATE erp_fiscal_inutilizacao
-     SET status = 'enviada', enviado_em = now(), enviado_por = p_usuario, atualizado_em = now()
+     SET status = 'enviada', enviado_em = now(), enviado_por = COALESCE(auth.uid(), p_usuario), atualizado_em = now()
    WHERE id = p_id;
 
   INSERT INTO public.audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo)
@@ -146,6 +147,7 @@ END;
 $function$;
 
 -- 3b) Retorno do emissor: enviada → inutilizada (com protocolo) | rejeitada | enviada + conferir no emissor ---------
+-- ci-sem-guarda: fn_fiscal_inutilizacao_registrar_retorno — só service_role; a rota /api/fiscal/nfe/inutilizar confere usuário, papel de gerência e a empresa do registro antes de chamar
 CREATE OR REPLACE FUNCTION public.fn_fiscal_inutilizacao_registrar_retorno(
   p_id            uuid,
   p_status        text,
