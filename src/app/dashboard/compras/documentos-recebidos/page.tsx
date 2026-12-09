@@ -3,13 +3,13 @@
 // nfe-recebidas · Documentos Recebidos (Compras)
 // Mostra NFes recebidas (modelo 55) destinadas ao CNPJ da empresa.
 // "Buscar agora" chama a edge nfe-distribuicao (Focus DF-e).
-// "Lancar em Contas a Pagar (F2)" chama a edge nfe-recebida-processar
-// (manifesta ciencia, baixa XML completo, popula itens + duplicatas,
-// gera contas a pagar).
+// #8254 (ajuste) · o financeiro (Contas a Pagar) NÃO é mais lançado pela lista:
+// só pela conclusão da nota ("Concluir nota", dentro de "Itens"). Não há mais
+// botão de lançar solto no card nem "Processar pendentes" em lote no cabeçalho.
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Inbox, Loader2, RefreshCw, Search, FileText, AlertCircle, PowerOff, Power, Zap, ChevronDown, ChevronUp, RotateCcw, Eye, Check, Ban } from 'lucide-react'
+import { Inbox, Loader2, RefreshCw, Search, FileText, AlertCircle, PowerOff, Power, ChevronDown, ChevronUp, RotateCcw, Eye, Check, Ban } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { ItensNfeRecebida } from './_components/ItensNfeRecebida'
@@ -121,10 +121,6 @@ export default function DocumentosRecebidosPage() {
   // Onda 2.2 · sincronizacao automatica
   const [ultimoCiclo, setUltimoCiclo] = useState<string | null>(null)
   const [autoCiencia, setAutoCiencia] = useState<boolean>(true)
-  // F2 · estado por card pra "Lancar em Contas a Pagar"
-  const [processando, setProcessando] = useState<Record<string, boolean>>({})
-  const [processandoTodos, setProcessandoTodos] = useState(false)
-  const [progresso, setProgresso] = useState<{ feitas: number; total: number } | null>(null)
   // Onda 3 · expansao por card pra ver/vincular itens
   const [expandido, setExpandido] = useState<Record<string, boolean>>({})
   // #11a · manifestacao individual (ciencia/confirmar/recusar) por card
@@ -345,96 +341,9 @@ export default function DocumentosRecebidosPage() {
     }
   }
 
-  async function lancarPagar(nfeId: string): Promise<{ ok: boolean; msg: string }> {
-    if (!empresaUnica) return { ok: false, msg: 'sem empresa' }
-    // Onda 3.2 · wrapper RPC: gera pagar + da entrada no estoque (itens
-    // elegiveis pelo CFOP + produto vinculado).
-    const { data, error } = await supabase.rpc('fn_nfe_recebida_lancar', {
-      p_nfe_recebida_id: nfeId,
-    })
-    if (error) return { ok: false, msg: 'Não foi possível lançar esta nota em Contas a Pagar agora. Tente novamente em instantes.' }
-    const r = data as {
-      ok: boolean
-      erro?: string
-      pagar?: {
-        ok: boolean
-        pagar_criadas?: number
-        ja_lancado?: boolean
-        fornecedor_id?: string | null
-        valor_total?: number | null
-      }
-      estoque?: {
-        ok: boolean
-        itens_movidos?: number
-        pendentes_vinculo?: number
-        valor_entrada?: number
-      }
-    } | null
-    if (!r?.ok) return { ok: false, msg: 'Não foi possível lançar esta nota em Contas a Pagar. Verifique o fornecedor e os itens e tente de novo.' }
-
-    const linha = lista.find((l) => l.id === nfeId)
-    const forn = linha?.fornecedor ?? 'fornecedor'
-    const criadas = r.pagar?.pagar_criadas ?? 0
-    const jaLancado = r.pagar?.ja_lancado === true
-    const mov = r.estoque?.itens_movidos ?? 0
-    const pend = r.estoque?.pendentes_vinculo ?? 0
-
-    const partes: string[] = []
-    if (jaLancado) {
-      partes.push(`Já tinha sido lançada antes — ${forn}`)
-    } else {
-      partes.push(`✅ CRIOU ${criadas} conta(s) a pagar de ${forn}`)
-    }
-    if (mov > 0) partes.push(`${mov} item(ns) deram entrada no estoque`)
-    if (pend > 0) partes.push(`${pend} pendente(s) de vínculo`)
-    return { ok: true, msg: partes.join(' · ') }
-  }
-
-  async function lancarUma(nfeId: string) {
-    setProcessando((p) => ({ ...p, [nfeId]: true }))
-    setErro(null)
-    setToast(null)
-    const r = await lancarPagar(nfeId)
-    setProcessando((p) => ({ ...p, [nfeId]: false }))
-    if (r.ok) {
-      setToast(r.msg)
-      await carregar(true)
-      setTimeout(() => setToast(null), 4000)
-    } else {
-      setErro(r.msg)
-    }
-  }
-
-  async function lancarPendentes() {
-    const pendentes = lista.filter((l) => l.status === 'resumo' && !l.lancado_pagar)
-    if (pendentes.length === 0) {
-      setToast('Nenhum resumo pendente — todas já estão lançadas.')
-      setTimeout(() => setToast(null), 3000)
-      return
-    }
-    if (!confirm(`Processar ${pendentes.length} nota(s) pendente(s)? (throttle 2s/nota — respeitando limite SEFAZ)`)) return
-    setProcessandoTodos(true)
-    setErro(null)
-    setToast(null)
-    setProgresso({ feitas: 0, total: pendentes.length })
-    let ok = 0
-    let falha = 0
-    for (let idx = 0; idx < pendentes.length; idx++) {
-      const nfe = pendentes[idx]
-      setProcessando((p) => ({ ...p, [nfe.id]: true }))
-      const r = await lancarPagar(nfe.id)
-      setProcessando((p) => ({ ...p, [nfe.id]: false }))
-      if (r.ok) ok++; else falha++
-      setProgresso({ feitas: idx + 1, total: pendentes.length })
-      // Throttle 2s entre chamadas Focus (limite recomendado SEFAZ)
-      if (idx < pendentes.length - 1) await new Promise((r) => setTimeout(r, 2000))
-    }
-    setProcessandoTodos(false)
-    setProgresso(null)
-    await carregar()
-    setToast(`Processado: ${ok} ok · ${falha} falha(s) · pendentes voltarão sozinhas quando o XML chegar.`)
-    setTimeout(() => setToast(null), 6000)
-  }
+  // #8254 (ajuste) · o lançamento em Contas a Pagar saiu da lista: financeiro só pela
+  // conclusão da nota (botão "Concluir nota" dentro de "Itens"). A RPC fn_nfe_recebida_lancar
+  // continua existindo e é o Concluir que a usa — aqui não há mais caminho de lançar sem concluir.
 
   // #11a · manifestação individual (evento oficial no SEFAZ via Focus, edge nfe-manifestar).
   // tipo = nome do evento Focus; o status só muda se o Focus aceitar (RD-58).
@@ -602,21 +511,6 @@ export default function DocumentosRecebidosPage() {
               {buscando ? 'Buscando…' : 'Buscar agora'}
             </button>
             <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_buscar_agora" />
-            {habilitado === true && lista.some((l) => l.status === 'resumo' && !l.lancado_pagar) && (
-              <button
-                type="button"
-                onClick={() => void lancarPendentes()}
-                disabled={processandoTodos}
-                title="Manifesta e lança em pagar todas as notas em resumo"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#3D2314] text-[#FAF7F2] text-[13px] font-medium hover:bg-[#5A3520] disabled:opacity-50 min-h-[44px]"
-              >
-                {processandoTodos ? <Loader2 className="animate-spin" size={15} /> : <Zap size={15} />}
-                {processandoTodos
-                  ? `Processando ${progresso?.feitas ?? 0}/${progresso?.total ?? 0}…`
-                  : 'Processar pendentes'}
-              </button>
-            )}
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_processar_pendentes" />
           </div>
         </header>
 
@@ -632,35 +526,44 @@ export default function DocumentosRecebidosPage() {
               </button>
             ))}
           </div>
-          <div className="px-4 py-3 border-b border-[#3D2314]/10 flex items-center gap-2 flex-wrap">
-            <Search size={15} className="text-[#3D2314]/50" />
-            <input
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por número, fornecedor, CNPJ ou chave..." data-testid="nfe-busca"
-              className="flex-1 text-[13px] outline-none bg-transparent text-[#3D2314] min-w-[200px]"
-            />
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.busca" />
-            <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} aria-label="Emitidas desde"
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]" />
-            <span className="text-[12px] text-[#3D2314]/55">até</span>
-            <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} aria-label="Emitidas até"
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]" />
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.periodo" />
-            <select
-              value={filtroStatus}
-              onChange={(e) => setFiltroStatus(e.target.value)}
-              className="text-[12px] bg-white border border-[#3D2314]/15 rounded-md px-2 py-1.5 text-[#3D2314]"
-            >
-              <option value="todos">Todos os status</option>
-              <option value="resumo">Resumo</option>
-              <option value="aguardando_xml">Aguardando SEFAZ</option>
-              <option value="completa">Pronta</option>
-              <option value="lancada">Lançada</option>
-              <option value="ignorada">Ignorada</option>
-            </select>
-            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.filtro_status" />
+          {/* #8254 (ajuste) · barra de filtros compacta: busca (não estica) + período + status na mesma linha,
+              mesma altura (h-9), enxuta e premium; empilha no celular (flex-wrap + busca full-width no mobile). */}
+          <div className="px-4 py-2.5 border-b border-[#3D2314]/10 flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[#3D2314]/15 bg-white w-full sm:w-auto sm:flex-1 sm:max-w-[300px]">
+              <Search size={14} className="text-[#3D2314]/45 flex-shrink-0" />
+              <input
+                type="text"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por número, fornecedor, CNPJ ou chave..." data-testid="nfe-busca"
+                className="flex-1 min-w-0 text-[13px] outline-none bg-transparent text-[#3D2314]"
+              />
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.busca" />
+            </div>
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-[#3D2314]/15 bg-white">
+              <input type="date" value={dataIni} onChange={(e) => setDataIni(e.target.value)} aria-label="Emitidas desde"
+                className="text-[12px] bg-transparent text-[#3D2314] outline-none" />
+              <span className="text-[11px] text-[#3D2314]/45">até</span>
+              <input type="date" value={dataFim} onChange={(e) => setDataFim(e.target.value)} aria-label="Emitidas até"
+                className="text-[12px] bg-transparent text-[#3D2314] outline-none" />
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.periodo" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={filtroStatus}
+                onChange={(e) => setFiltroStatus(e.target.value)}
+                aria-label="Filtrar por status"
+                className="h-9 text-[12px] bg-white border border-[#3D2314]/15 rounded-lg px-2.5 text-[#3D2314] outline-none cursor-pointer"
+              >
+                <option value="todos">Todos os status</option>
+                <option value="resumo">Resumo</option>
+                <option value="aguardando_xml">Aguardando SEFAZ</option>
+                <option value="completa">Pronta</option>
+                <option value="lancada">Lançada</option>
+                <option value="ignorada">Ignorada</option>
+              </select>
+              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.filtro_status" />
+            </div>
           </div>
 
           {erro && (
@@ -844,25 +747,7 @@ export default function DocumentosRecebidosPage() {
                               <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar(true)} />
                             )}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => void lancarUma(n.id)}
-                              disabled={!!processando[n.id] || processandoTodos}
-                              title={
-                                n.status === 'completa'
-                                  ? 'Gera contas a pagar + dá entrada no estoque dos itens elegíveis (CFOP + produto vinculado).'
-                                  : 'Gera contas a pagar pela total (sem itens vinculados ainda).'
-                              }
-                              className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-md bg-[#3D2314] text-[#FAF7F2] font-medium hover:bg-[#5A3520] disabled:opacity-50"
-                            >
-                              {processando[n.id] ? <Loader2 className="animate-spin" size={11} /> : <Zap size={11} />}
-                              {processando[n.id] ? 'Lançando…' : 'Lançar em Contas a Pagar'}
-                            </button>
-                            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_lancar_pagar" />
-                          </span>
-                        )}
+                        ) : null}
                         {/* NFE-F0 · E2 · ver o XML e a DANFE (conferência) */}
                         <button
                           type="button"
@@ -922,8 +807,8 @@ export default function DocumentosRecebidosPage() {
         </div>
 
         <p className="text-[11px] text-[#3D2314]/55 mt-4">
-          F1: traz só o cabeçalho/resumo da nota. F2 vai puxar o XML completo após manifestação e
-          permitir lançar como Contas a Pagar.
+          F1: traz só o cabeçalho/resumo da nota. F2 puxa o XML completo após a manifestação.
+          O financeiro (Contas a Pagar) e o estoque são lançados ao concluir a nota — abra "Itens" e use "Concluir nota".
         </p>
       </div>
     </div>
