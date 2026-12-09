@@ -142,18 +142,42 @@ gravar_redisparo() {
   printf 'merges=%s\n' "${merges:-0}" > "$FILA_REDISPARO_ARQ" 2> /dev/null || true
 }
 TMPF=$(mktemp -d); trap 'gravar_redisparo; flush_estado; rm -rf "$TMPF"' EXIT
+# Comentários da PR (um corpo JSON por linha), baixados 1× por rodada em $TMPF/c-N. CONSERTO (09/12, #7593 recusada com
+# MERGE AUTORIZADO válido logo após a #8302): (1) leitura que FALHA não vira cache — o `> arquivo` direto criava o
+# arquivo vazio/parcial mesmo com o `api` falhando, e a rodada inteira via "nenhum comentário" (= sem autorização);
+# agora baixa em .tmp e só move no sucesso (como o api_rodada); falhou → devolve 1 e a próxima chamada tenta de novo.
+# (2) Nada de `comentarios | grep -q`: com `set -o pipefail`, o grep -q sai no 1º acerto, o produtor leva SIGPIPE (141)
+# e o pipeline inteiro "falha" — o acerto vira ERRO. Quem só pergunta "tem tal texto?" usa comentarios_tem (lê o arquivo).
+comentarios_baixar() {
+  [ -f "$TMPF/c-$1" ] && return 0
+  if api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1.tmp"; then
+    mv "$TMPF/c-$1.tmp" "$TMPF/c-$1"
+  else
+    rm -f "$TMPF/c-$1.tmp"; return 1
+  fi
+}
 comentarios() {
-  [ -f "$TMPF/c-$1" ] || api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body | @json' > "$TMPF/c-$1"
+  comentarios_baixar "$1" || return 0   # ilegível: lista vazia SEM cache (status 0, como antes — chamadores sob set -e)
   cat "$TMPF/c-$1"
+}
+# "a PR tem um comentário contendo este texto literal?" — sem pipe (imune ao SIGPIPE do grep -q sob pipefail).
+comentarios_tem() {
+  comentarios_baixar "$1" || return 1
+  grep -qF -- "$2" "$TMPF/c-$1"
+}
+# marca escondida recém-postada: anota no cache da rodada SÓ se a lista já foi baixada (nunca cria um cache parcial)
+comentarios_anotar() {
+  [ -f "$TMPF/c-$1" ] || return 0
+  printf '%s\n' "\"$2\"" >> "$TMPF/c-$1"
 }
 # comenta só se a marca escondida <!-- fila:CHAVE --> ainda não está na PR (a fila roda a cada evento: sem spam)
 comentar_uma_vez() {
   local n=$1 chave=$2 texto=$3
-  if comentarios "$n" | grep -qF "<!-- fila:$chave -->"; then return 0; fi
+  if comentarios_tem "$n" "<!-- fila:$chave -->"; then return 0; fi
   comentar "$n" "$texto
 <!-- fila:$chave -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:$chave -->\"" >> "$TMPF/c-$n"
+  comentarios_anotar "$n" "<!-- fila:$chave -->"
 }
 # vermelho de verdade: comenta o motivo uma vez por commit + motivo e tira a label (se houver). Sem a label a PR
 # continua candidata (a etiqueta é opcional): volta a ser avaliada sozinha no próximo commit.
@@ -235,11 +259,11 @@ escalar_pos_novo() {
   pr=$(api "repos/$REPO/commits/$hsha/pulls" --jq '.[0].number' 2>/dev/null || true)
   { [ -n "$pr" ] && [ "$pr" != null ]; } || { log "@pos falha NOVA ($(tr '\n' ' ' <<< "$novos"), run $run) sem PR no head $hsha — Eng. Chefe, reverter manualmente"; return; }
   # uma vez por run: a marca escondida controla comentário E acionamento (não reenvia tarefa a cada rodada)
-  comentarios "$pr" | grep -qF "<!-- fila:pos-novo-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:pos-novo-$run -->" && return 0
   comentar "$pr" "🔴 **Fila de merge — Eng. Chefe:** o \`@pos-migration\` da main está VERMELHO com **falha NOVA** fora da linha-de-base do run #496 (janela temporária CEO 15/10): \`$(tr '\n' ' ' <<< "$novos")\` (run $run). Como esta PR entrou por último, a **proposta é revertê-la**. Enquanto não resolver, as PRs COM migration ficam seguras (as SEM migration seguem). O Code autor foi acionado automaticamente.
 <!-- fila:pos-novo-$run -->"
   [ "$COMENTOU" = 1 ] || return 0   # comentário falhou (rate limit): não registra nem aciona; tenta tudo de novo na próxima rodada
-  printf '%s\n' "\"<!-- fila:pos-novo-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:pos-novo-$run -->"
   acionar_autor_pos "$pr" "$novos" "$run"
 }
 
@@ -257,7 +281,7 @@ bissecar_lote() {
   [ -n "$hsha" ] || { log "bisseção: não li o head do @pos $run — guardião bissecta à mão"; return 0; }
   pr=$(api "repos/$REPO/commits/$hsha/pulls" --jq '.[0].number // empty' 2> /dev/null || true)
   alvo=${pr:-}
-  if [ -n "$alvo" ] && comentarios "$alvo" | grep -qF "<!-- fila:bissecao-$run -->"; then return 0; fi
+  if [ -n "$alvo" ] && comentarios_tem "$alvo" "<!-- fila:bissecao-$run -->"; then return 0; fi
   base=$(api "repos/$REPO/actions/workflows/aceitacao-pos-migration.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2> /dev/null || true)
   if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null && git cat-file -e "$hsha^{commit}" 2> /dev/null; then
     while IFS=$'\t' read -r h s; do
@@ -282,11 +306,11 @@ bissecar_lote() {
   log "bisseção (@pos $run): $linha"
   # sem PR para marcar (head sem PR), só registra no log: sem marca persistente, não reenvia tarefa a cada rodada
   [ -n "$alvo" ] || return 0
-  comentarios "$alvo" | grep -qF "<!-- fila:bissecao-$run -->" && return 0
+  comentarios_tem "$alvo" "<!-- fila:bissecao-$run -->" && return 0
   comentar "$alvo" "$texto
 <!-- fila:bissecao-$run -->"
   [ "$COMENTOU" = 1 ] || return 0   # comentário falhou (rate limit): tenta tudo de novo na próxima rodada
-  printf '%s\n' "\"<!-- fila:bissecao-$run -->\"" >> "$TMPF/c-$alvo"
+  comentarios_anotar "$alvo" "<!-- fila:bissecao-$run -->"
   [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ] || return 0
   curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/fn_agente_mensagem_enviar" \
     -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H 'Content-Type: application/json' \
@@ -493,11 +517,11 @@ baseline_main_specs() {
 # Comenta UMA vez por run na PR $1 as falhas herdadas da main. $2 = specs herdados, $3 = run da aceitação da PR.
 comentar_herdadas_main() {
   local pr=$1 specs=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:baseline-main-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:baseline-main-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha, mas **todas** as falhas já ocorrem na última aceitação da \`main\` (ambiente de teste / vaga suja — regra permanente CEO 21/10; some sozinha quando a main volta a passar): \`$(tr '\n' ' ' <<< "$specs")\`. Não bloqueia a publicação. Falha que a main não tem, ou spec desta PR, continua bloqueando.
 <!-- fila:baseline-main-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:baseline-main-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:baseline-main-$run -->"
 }
 
 # [CELULAR] INFORMATIVO (CEO 17/10 19:30Z, msg 7dd43fa6; REGRA TEMPORÁRIA): aceitação vermelha da PR só com falhas no projeto
@@ -555,11 +579,11 @@ celular_main_falhando() {
 # Comenta UMA vez por run na PR $1 as falhas do celular tratadas como informativas. $2 = specs, $3 = run da aceitação da PR.
 comentar_celular_info() {
   local pr=$1 specs=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:celular-info-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:celular-info-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha **só no projeto [celular]** — falhas informativas (regra temporária 17/10, vale até $CELULAR_INFO_FIM ou até a aceitação da \`main\` passar no [celular]): \`$(tr '\n' ' ' <<< "$specs")\`. Não bloqueia a publicação. Falha no projeto computador, ou em spec desta PR, continua bloqueando.
 <!-- fila:celular-info-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:celular-info-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:celular-info-$run -->"
 }
 
 # FALHA COMUM = AMBIENTE (CEO 18/10, presente; REGRA TEMPORÁRIA): as aceitações de PR nas vagas 0/2 falham em ~28 specs de
@@ -632,13 +656,13 @@ falha_comum_contagem() {
 # Comenta UMA vez por run na PR $1 as falhas tratadas como AMBIENTE. $2 = linhas "spec (também em #prs)", $3 = run da aceitação.
 comentar_falha_comum() {
   local pr=$1 lista=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:falha-comum-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:falha-comum-$run -->" && return 0
   comentar "$pr" "Fila de merge: a aceitação desta PR está vermelha, mas **todas** as falhas são de **ambiente** — cada uma falhou também em **≥2 outras PRs** nas últimas 6 h (regra temporária CEO 18/10, vale até $FALHA_COMUM_FIM):
 $(printf '%s' "$lista" | sed '/^$/d; s/^/- /')
 Não bloqueia a publicação. Falha só desta PR, spec da própria PR, ou que não apareça em ≥2 outras PRs, continua bloqueando. (Registro de plantão no log da fila.)
 <!-- fila:falha-comum-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:falha-comum-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:falha-comum-$run -->"
 }
 
 # REGIME DE CONSTRUÇÃO (CEO 19/10) — REDE DE SEGURANÇA: antes de dispensar a suíte de uma PR elegível, a fila confere se a
@@ -666,13 +690,13 @@ regime_main_ok() {
 # Comenta UMA vez por run as falhas tratadas como informativas pelo regime. $2 = specs (um por linha), $3 = run da aceitação.
 comentar_regime() {
   local pr=$1 lista=$2 run=$3
-  comentarios "$pr" | grep -qF "<!-- fila:regime-$run -->" && return 0
+  comentarios_tem "$pr" "<!-- fila:regime-$run -->" && return 0
   comentar "$pr" "Fila de merge: **regime de construção** (CEO 19/10, revisão semanal, vale até $REGIME_FIM). Esta PR é elegível (sem migration e sem núcleo) e a última aceitacao-main (vaga 1) está verde, então a **suíte completa é informativa** — não bloqueia. Falhas observadas:
 $(printf '%s' "$lista" | sed '/^$/d; s/^/- /')
 Continuam obrigatórios: gates, guarda de funções, réguas, compilação, preview e, se sensível, o MERGE AUTORIZADO do revisor. **Spec da própria PR continua bloqueando.**
 <!-- fila:regime-$run -->"
   [ "$COMENTOU" = 1 ] || return 0
-  printf '%s\n' "\"<!-- fila:regime-$run -->\"" >> "$TMPF/c-$pr"
+  comentarios_anotar "$pr" "<!-- fila:regime-$run -->"
 }
 
 # Verificação de checks do commit de cabeça. $2 = rapida | revisada. Ecoa: ok | esperar:<motivo> | vermelho:<motivo>
@@ -908,6 +932,16 @@ tem_ok_socio() {
   autorizacao_socio "$n" "$pid" "$pid_cru"
 }
 
+# Saída cedo da revisada (FRENTE B): há ALGUM comentário cuja 1ª linha é MERGE AUTORIZADO #N do revisor ou FORA DA LISTA?
+# Ecoa sim | nao | erro (comentários ilegíveis). O jq lê a lista INTEIRA (-s) e responde true/false: sem grep -q no pipe.
+sinal_autorizacao() {
+  local n=$1 r
+  comentarios_baixar "$n" || { echo erro; return 0; }
+  r=$(jq -rs --arg n "$n" 'any(.[]; type == "string"
+        and (split("\n")[0] | test("^(MERGE AUTORIZADO #" + $n + " — gilberto-revisor|FORA DA LISTA DE REVISÃO)")))' \
+      "$TMPF/c-$n" 2> /dev/null) || { echo erro; return 0; }
+  case "$r" in true) echo sim;; false) echo nao;; *) echo erro;; esac
+}
 # FRENTE B (ajuste da #8302): patch-id da autorização do REVISOR que vale hoje — as MESMAS regras do autorizacao() abaixo
 # (1ª linha "MERGE AUTORIZADO #N — gilberto-revisor · patch-id …" ou "FORA DA LISTA DE REVISÃO" mais recente). A autorização
 # em cache fica PRESA a este patch-id: se o comentário que vale mudar, a classificação é recalculada.
@@ -975,7 +1009,7 @@ reacendidos=0
 reacender_ci_parado() {
   local n=$1 sha=$2 criado idade_s tent ok=0 agora
   # 1× por SHA, PERSISTENTE entre rodadas: a marca vive na PR (não em $TMPF, que é recriado a cada rodada → evita loop de close/reopen)
-  if comentarios "$n" | grep -qF "<!-- fila:reacende-$sha -->"; then
+  if comentarios_tem "$n" "<!-- fila:reacende-$sha -->"; then
     log "#$n: build-pr não disparou, mas já reacendi este commit (${sha:0:7}) — espera o CI do reopen"; return 1
   fi
   [ "$reacendidos" -lt "$REACENDE_MAX" ] || { log "#$n: build-pr não disparou, mas já reacendi $reacendidos nesta rodada (teto $REACENDE_MAX) — próxima rodada"; return 1; }
@@ -1326,9 +1360,12 @@ for n in $fila; do
   # que a autorização daria lá embaixo — sem baixar arquivos, SQL nem rodar classificadores. hub segue a via expressa.
   if jq -e --arg l "$SENSIVEL" '.labels | map(.name) | index($l)' <<< "$pj" > /dev/null 2>&1 \
      && ! jq -e '.labels | map(.name) | (index("hub") != null or index("ceo-aprovado") != null)' <<< "$pj" > /dev/null 2>&1 \
-     && ! comentarios "$n" | jq -r 'split("\n")[0]' 2> /dev/null | grep -qE "^(MERGE AUTORIZADO #$n — gilberto-revisor|FORA DA LISTA DE REVISÃO)" \
-     && ! tem_aprovacao_socio_banco "$n"; then
-    tirar_da_fila "$n" "PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual" "$sha"; continue
+     && sinal_aut=$(sinal_autorizacao "$n") && [ "$sinal_aut" != sim ]; then
+    # comentários ilegíveis nesta rodada: NÃO conclui "sem autorização" (era o falso aviso da #7593) — tenta na próxima
+    if [ "$sinal_aut" = erro ]; then log "#$n: comentários ilegíveis nesta rodada (API): fica para a próxima, sem aviso"; continue; fi
+    if ! tem_aprovacao_socio_banco "$n"; then
+      tirar_da_fila "$n" "PR sensível ($SENSIVEL) sem a autorização do revisor nem OK de sócio para o conteúdo atual" "$sha"; continue
+    fi
   fi
 
   com_migration=0; so_docs=0; n_critica=0; autoriz_cache=''   # autoriz_cache (A, CEO 25/11): autorização calculada uma vez, reusada na via revisada (c)
