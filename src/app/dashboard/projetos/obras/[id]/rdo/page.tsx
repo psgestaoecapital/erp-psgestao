@@ -18,7 +18,8 @@ const ROTA = '/dashboard/projetos/obras/[id]/rdo'
 // usa a rota desta tela (ROTA). Sem rota explícita o AjudaCampo cairia no usePathname() (UUID), que não casa.
 const ROTA_OS = '/dashboard/projetos/obras/os'
 
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = '#E7DED3', MUT = 'rgba(61,35,20,0.55)', VERDE = '#16A34A', VERM = '#B91C1C'
+// RD-106: cores sempre pelos tokens do padrão de tela (--ps-*), nunca hex cravado na tela.
+const ESP = 'var(--ps-texto)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)', VERDE = 'var(--ps-verde)', VERM = 'var(--ps-vermelho)'
 
 type Clima = 'sol' | 'nublado' | 'chuva' | 'chuva_forte'
 const CLIMAS: [Clima, string][] = [['sol', 'Sol'], ['nublado', 'Nublado'], ['chuva', 'Chuva'], ['chuva_forte', 'Chuva forte']]
@@ -285,35 +286,35 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
     void carregar()
   }
 
-  const inp: React.CSSProperties = { padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 10, background: '#fff', fontSize: 15, width: '100%', boxSizing: 'border-box', color: ESP }
-  const lab: React.CSSProperties = { display: 'grid', gap: 6, fontSize: 13, color: MUT, fontWeight: 600 }
+  const inp: React.CSSProperties = { padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 10, background: 'var(--ps-superficie)', fontSize: 'var(--ps-fs-base)', width: '100%', boxSizing: 'border-box', color: ESP }
+  const lab: React.CSSProperties = { display: 'grid', gap: 6, fontSize: 'var(--ps-fs-sm)', color: MUT, fontWeight: 600 }
   const rot: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 4 }
-  const btn = (fundo: string, cor: string): React.CSSProperties => ({ padding: '9px 14px', minHeight: 40, background: fundo, color: cor, border: fundo === '#fff' ? `1px solid ${LINE}` : 0, borderRadius: 10, fontWeight: 600, fontSize: 14, cursor: 'pointer' })
-  const card: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 12, background: '#fff', padding: 14 }
+  const btn = (fundo: string, cor: string): React.CSSProperties => ({ padding: '9px 14px', minHeight: 40, background: fundo, color: cor, border: fundo === 'var(--ps-superficie)' ? `1px solid ${LINE}` : 0, borderRadius: 10, fontWeight: 600, fontSize: 'var(--ps-fs-sm)', cursor: 'pointer' })
+  const card: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 12, background: 'var(--ps-superficie)', padding: 14 }
   const blocoBox: React.CSSProperties = { gridColumn: '1 / -1', display: 'grid', gap: 8, border: `1px solid ${LINE}`, borderRadius: 10, background: BG, padding: 12 }
-  const tituloBloco: React.CSSProperties = { fontSize: 13, color: ESP, fontWeight: 700 }
+  const tituloBloco: React.CSSProperties = { fontSize: 'var(--ps-fs-sm)', color: ESP, fontWeight: 700 }
   const linhaBloco: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }
-  const btnRemover: React.CSSProperties = { ...btn('#fff', VERM), padding: '8px 12px', fontSize: 13 }
-  const btnAdd: React.CSSProperties = { ...btn('#fff', ESP), justifySelf: 'start', fontSize: 13 }
+  const btnRemover: React.CSSProperties = { ...btn('var(--ps-superficie)', VERM), padding: '8px 12px', fontSize: 'var(--ps-fs-sm)' }
+  const btnAdd: React.CSSProperties = { ...btn('var(--ps-superficie)', ESP), justifySelf: 'start', fontSize: 'var(--ps-fs-sm)' }
 
   return (
     <div style={{ background: BG, minHeight: '100vh', padding: 16, color: ESP }} data-rota={ROTA}>
       <div style={{ maxWidth: 820, margin: '0 auto' }}>
-        <Link href="/dashboard/projetos/obras?area=hub" style={{ color: GOLD, fontSize: 13 }}>← Obras</Link>
-        <h1 style={{ fontSize: 24, margin: '8px 0 4px', fontWeight: 700 }}>Diário de Obra (RDO)</h1>
-        <p style={{ fontSize: 14, color: MUT, margin: '0 0 10px', lineHeight: 1.5 }}>
+        <Link href="/dashboard/projetos/obras?area=hub" style={{ color: GOLD, fontSize: 'var(--ps-fs-sm)' }}>← Obras</Link>
+        <h1 style={{ fontSize: 'var(--ps-fs-lg)', margin: '8px 0 4px', fontWeight: 700 }}>Diário de Obra (RDO)</h1>
+        <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, margin: '0 0 10px', lineHeight: 1.5 }}>
           O Livro de Ordem da obra: um diário por dia e por OS — clima, equipe, o que foi feito, ocorrências e fotos.
         </p>
         {/* §321 req 676771d5: relatório consolidado do diário por período, pronto para imprimir/PDF ao cliente. */}
         <Link href={`/dashboard/projetos/obras/${id}/rdo/consolidado`} data-testid="obra-rdo-consolidado-link"
-          style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: GOLD, fontWeight: 600, textDecoration: 'none' }}>
+          style={{ display: 'inline-block', marginBottom: 16, fontSize: 'var(--ps-fs-sm)', color: GOLD, fontWeight: 600, textDecoration: 'none' }}>
           Relatório consolidado por período →
         </Link>
 
         {/* §321 cabeçalho do diário (Livro de Ordem): organização, obra, cliente, endereço e responsável. */}
         {obra && (
           <div data-testid="obra-rdo-cabecalho" data-ajuda="projetos.obra_rdo.cabecalho"
-            style={{ border: `1px solid ${LINE}`, borderRadius: 12, background: '#fff', padding: 14, marginBottom: 16, display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+            style={{ border: `1px solid ${LINE}`, borderRadius: 12, background: 'var(--ps-superficie)', padding: 14, marginBottom: 16, display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
             {([
               ['Organização', organizacao, 'obra-rdo-cab-org'],
               ['Obra', `${obra.numero ?? ''}${obra.nome ? ` · ${obra.nome}` : ''}`, 'obra-rdo-cab-obra'],
@@ -322,11 +323,11 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
               ['Responsável', obra.responsavel_nome, 'obra-rdo-cab-resp'],
             ] as [string, string | null, string][]).map(([r, v, t]) => (
               <div key={t} data-testid={t}>
-                <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{r}</div>
-                <div style={{ fontSize: 14, color: v ? ESP : MUT, fontWeight: v ? 600 : 400 }}>{v || 'Não informado'}</div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>{r}</div>
+                <div style={{ fontSize: 'var(--ps-fs-sm)', color: v ? ESP : MUT, fontWeight: v ? 600 : 400 }}>{v || 'Não informado'}</div>
               </div>
             ))}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: MUT, gridColumn: '1 / -1' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--ps-fs-xs)', color: MUT, gridColumn: '1 / -1' }}>
               <AjudaCampo chave="projetos.obra_rdo.cabecalho" rota={ROTA} />
               Os dados vêm da ficha da obra.{' '}
               <Link href={`/dashboard/projetos/obras/${id}/ficha`} data-testid="obra-rdo-cab-ficha" style={{ color: GOLD, fontWeight: 600 }}>Completar na ficha</Link>
@@ -341,10 +342,10 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
           <>
             {/* Cabeçalho legal do Livro de Ordem (CONFEA 1.094/2017): identificação completa da obra. */}
             <div style={{ ...card, marginBottom: 14, display: 'grid', gap: 6 }} data-testid="obra-rdo-cabecalho-legal">
-              <div style={{ fontSize: 15, fontWeight: 700 }}>
+              <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700 }}>
                 Obra {obra.numero ?? '—'}{obra.nome ? ` · ${obra.nome}` : ''}
               </div>
-              <div style={{ display: 'grid', gap: 4, fontSize: 13, color: MUT }}>
+              <div style={{ display: 'grid', gap: 4, fontSize: 'var(--ps-fs-sm)', color: MUT }}>
                 {obra.cliente_nome && <span><b style={{ color: ESP }}>Contratante:</b> {obra.cliente_nome}</span>}
                 {enderecoObra(obra) && <span><b style={{ color: ESP }}>Endereço da obra:</b> {enderecoObra(obra)}</span>}
                 {obra.responsavel_nome && <span><b style={{ color: ESP }}>Responsável técnico:</b> {obra.responsavel_nome}</span>}
@@ -377,18 +378,18 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                 </select>
               </label>
               {filtrando && (
-                <button type="button" onClick={limparBusca} style={btn('#fff', ESP)} data-testid="obra-rdo-limpar-busca">Limpar</button>
+                <button type="button" onClick={limparBusca} style={btn('var(--ps-superficie)', ESP)} data-testid="obra-rdo-limpar-busca">Limpar</button>
               )}
               <span style={rot}>
                 <button type="button" onClick={() => (editando === 'novo' ? fechar() : abrirNovo())} disabled={osLancaveis.length === 0}
-                  style={btn(ESP, '#fff')} data-testid="obra-rdo-novo">
+                  style={btn(ESP, 'var(--ps-superficie)')} data-testid="obra-rdo-novo">
                   {editando === 'novo' ? 'Fechar' : '+ Novo diário'}
                 </button>
                 <AjudaCampo chave="projetos.obra_rdo.novo" rota={ROTA} />
               </span>
             </div>
             {osLancaveis.length === 0 && (
-              <p style={{ fontSize: 13, color: MUT, margin: '0 0 14px' }}>
+              <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, margin: '0 0 14px' }}>
                 Não há OS aberta ou em execução nesta obra — o diário é lançado em uma OS ativa.
               </p>
             )}
@@ -495,22 +496,22 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                 </label>
                 {fr.fotos.length > 0 && (
                   <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {fr.fotos.map((p) => <button key={p} type="button" onClick={() => verFoto(p)} style={{ ...btn('#fff', ESP), fontSize: 12 }}>Ver foto</button>)}
+                    {fr.fotos.map((p) => <button key={p} type="button" onClick={() => verFoto(p)} style={{ ...btn('var(--ps-superficie)', ESP), fontSize: 'var(--ps-fs-xs)' }}>Ver foto</button>)}
                   </div>
                 )}
                 <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <button type="submit" disabled={ocupado || !fr.os_id} style={btn(ESP, '#fff')} data-testid="obra-rdo-salvar">{ocupado ? 'Salvando…' : editando === 'novo' ? 'Salvar diário' : 'Atualizar diário'}</button>
+                  <button type="submit" disabled={ocupado || !fr.os_id} style={btn(ESP, 'var(--ps-superficie)')} data-testid="obra-rdo-salvar">{ocupado ? 'Salvando…' : editando === 'novo' ? 'Salvar diário' : 'Atualizar diário'}</button>
                   <AjudaCampo chave="projetos.os_obra.rdo_salvar" rota={ROTA_OS} />
-                  <button type="button" onClick={fechar} style={btn('#fff', ESP)}>Cancelar</button>
+                  <button type="button" onClick={fechar} style={btn('var(--ps-superficie)', ESP)}>Cancelar</button>
                 </div>
               </form>
             )}
 
-            <h2 style={{ fontSize: 15, fontWeight: 700, margin: '4px 0 10px', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <h2 style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, margin: '4px 0 10px', display: 'flex', alignItems: 'center', gap: 4 }}>
               Histórico de diários <AjudaCampo chave="projetos.obra_rdo.historico" rota={ROTA} /> <span style={{ color: MUT, fontWeight: 400 }}>({lista.length})</span>
             </h2>
             {lista.length === 0
-              ? <p style={{ color: MUT, fontSize: 14 }}>{filtrando ? 'Nenhum diário encontrado para a busca. Ajuste a palavra-chave, o dia ou a OS — ou toque em Limpar.' : 'Nenhum diário lançado ainda.'}</p>
+              ? <p style={{ color: MUT, fontSize: 'var(--ps-fs-sm)' }}>{filtrando ? 'Nenhum diário encontrado para a busca. Ajuste a palavra-chave, o dia ou a OS — ou toque em Limpar.' : 'Nenhum diário lançado ainda.'}</p>
               : <div style={{ display: 'grid', gap: 10 }}>
                   {lista.map((r) => {
                     const o = osMap.get(r.os_id)
@@ -520,27 +521,27 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                     return (
                       <div key={r.id} style={card} data-testid="obra-rdo-item">
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                          <strong style={{ fontSize: 15 }}>{dataBR(r.data)}</strong>
-                          <span style={{ fontSize: 12, color: MUT }}>{rotuloOs(o)}</span>
+                          <strong style={{ fontSize: 'var(--ps-fs-base)' }}>{dataBR(r.data)}</strong>
+                          <span style={{ fontSize: 'var(--ps-fs-xs)', color: MUT }}>{rotuloOs(o)}</span>
                         </div>
                         {regData && (
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: MUT, marginTop: 2 }} data-testid="obra-rdo-registrado">
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--ps-fs-xs)', color: MUT, marginTop: 2 }} data-testid="obra-rdo-registrado">
                             <span style={rot}>Registrado em {dataBR(regData)} <AjudaCampo chave="projetos.obra_rdo.registrado_em" rota={ROTA} /></span>
                             {retroativo && (
-                              <span style={{ background: '#FDF0D5', color: '#92610A', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '1px 8px', fontWeight: 600 }}>Registro retroativo</span>
+                              <span style={{ background: 'color-mix(in srgb, var(--ps-destaque) 15%, var(--ps-superficie))', color: 'var(--ps-destaque)', border: `1px solid ${GOLD}`, borderRadius: 999, padding: '1px 8px', fontWeight: 600 }}>Registro retroativo</span>
                             )}
                           </div>
                         )}
-                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13, color: MUT, margin: '6px 0' }}>
+                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 'var(--ps-fs-sm)', color: MUT, margin: '6px 0' }}>
                           <span>Clima: <b style={{ color: ESP }}>{rotuloClima(r.clima)}</b></span>
                           <span>Efetivo: <b style={{ color: ESP }}>{r.efetivo}</b></span>
                           <span style={{ color: r.praticavel ? VERDE : VERM }}>{r.praticavel ? 'Deu para trabalhar' : 'Dia não praticável'}</span>
                           {r.quantidade_executada != null && <span>Executado: <b style={{ color: ESP }}>{String(r.quantidade_executada).replace('.', ',')}</b></span>}
                         </div>
-                        {r.atividades && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Feito: </span>{r.atividades}</p>}
-                        {r.ocorrencias && <p style={{ margin: '4px 0', fontSize: 14 }}><span style={{ color: MUT }}>Ocorrências: </span>{r.ocorrencias}</p>}
+                        {r.atividades && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Feito: </span>{r.atividades}</p>}
+                        {r.ocorrencias && <p style={{ margin: '4px 0', fontSize: 'var(--ps-fs-sm)' }}><span style={{ color: MUT }}>Ocorrências: </span>{r.ocorrencias}</p>}
                         {totalItens(r.blocos) > 0 && (
-                          <div style={{ display: 'grid', gap: 4, margin: '6px 0', fontSize: 14 }} data-testid="obra-rdo-blocos">
+                          <div style={{ display: 'grid', gap: 4, margin: '6px 0', fontSize: 'var(--ps-fs-sm)' }} data-testid="obra-rdo-blocos">
                             {r.blocos.equipamentos.length > 0 && (
                               <p style={{ margin: 0 }}><span style={{ color: MUT }}>Equipamentos: </span>
                                 {r.blocos.equipamentos.map((e) => (e.quantidade ? `${e.nome} (${e.quantidade})` : e.nome)).join(' · ')}</p>
@@ -564,9 +565,9 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                               const sugestao = !meta?.descricao && !!meta?.descricao_ia && !meta?.descricao_ia_revisada
                               return (
                                 <div key={p} style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 220 }}>
-                                  <button type="button" onClick={() => verFoto(p)} style={{ ...btn('#fff', ESP), fontSize: 12 }} data-testid={`obra-rdo-foto-${r.id}-${i}`}>Ver foto {i + 1}</button>
+                                  <button type="button" onClick={() => verFoto(p)} style={{ ...btn('var(--ps-superficie)', ESP), fontSize: 'var(--ps-fs-xs)' }} data-testid={`obra-rdo-foto-${r.id}-${i}`}>Ver foto {i + 1}</button>
                                   {(legenda || meta?.capturada_em) && (
-                                    <div data-testid={`obra-rdo-foto-legenda-${r.id}-${i}`} style={{ fontSize: 12, color: MUT, lineHeight: 1.35 }}>
+                                    <div data-testid={`obra-rdo-foto-legenda-${r.id}-${i}`} style={{ fontSize: 'var(--ps-fs-xs)', color: MUT, lineHeight: 1.35 }}>
                                       {legenda && <span style={{ color: ESP }}>{legenda}</span>}
                                       {sugestao && <span style={{ color: GOLD, fontWeight: 600 }}> (sugestão da IA · revisar)</span>}
                                       {meta?.capturada_em && <span style={{ display: 'block' }}>Capturada em {dataHoraBR(meta.capturada_em)}</span>}
@@ -578,14 +579,14 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
                           </div>
                         )}
                         {foiAlterado(r) && (
-                          <p style={{ margin: '6px 0 0', fontSize: 12, color: MUT }} data-testid="obra-rdo-alterado">
+                          <p style={{ margin: '6px 0 0', fontSize: 'var(--ps-fs-xs)', color: MUT }} data-testid="obra-rdo-alterado">
                             Alterado em {dataHoraBR(r.atualizado_em)}{r.atualizado_por_nome ? ` por ${r.atualizado_por_nome}` : ''} · lançado em {dataHoraBR(r.criado_em)}
                           </p>
                         )}
                         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                          {editavel && <span style={rot}><button type="button" onClick={() => abrirEdicao(r)} style={btn('#fff', ESP)} data-testid="obra-rdo-editar">Editar</button><AjudaCampo chave="projetos.obra_rdo.editar" rota={ROTA} /></span>}
+                          {editavel && <span style={rot}><button type="button" onClick={() => abrirEdicao(r)} style={btn('var(--ps-superficie)', ESP)} data-testid="obra-rdo-editar">Editar</button><AjudaCampo chave="projetos.obra_rdo.editar" rota={ROTA} /></span>}
                           <span style={rot}>
-                            <button type="button" onClick={() => setConfirmarExcluir(r)} disabled={excluindo === r.id} style={btn('#fff', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
+                            <button type="button" onClick={() => setConfirmarExcluir(r)} disabled={excluindo === r.id} style={btn('var(--ps-superficie)', VERM)} data-testid="obra-rdo-excluir">{excluindo === r.id ? 'Excluindo…' : 'Excluir'}</button>
                             <AjudaCampo chave="projetos.obra_rdo.excluir" rota={ROTA} />
                           </span>
                         </div>
@@ -603,24 +604,24 @@ export default function RdoObraPage({ params }: { params: Promise<{ id: string }
       {confirmarExcluir && (
         <div
           onClick={() => { if (!excluindo) setConfirmarExcluir(null) }}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
           data-testid="obra-rdo-excluir-modal"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+            style={{ background: 'var(--ps-superficie)', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: 'var(--ps-sombra)' }}
           >
-            <div style={{ fontSize: 17, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+            <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 700, color: ESP, marginBottom: 8 }}>
               Excluir o diário de {dataBR(confirmarExcluir.data)}?
             </div>
-            <div style={{ fontSize: 14, color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
+            <div style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, lineHeight: 1.5, marginBottom: 16 }}>
               Diário da {rotuloOs(osMap.get(confirmarExcluir.os_id))}. O diário sai da lista e <b style={{ color: ESP }}>não dá para desfazer</b>. A exclusão fica registrada na trilha de auditoria (quem e quando).
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindo} style={btn('#fff', MUT)} data-testid="obra-rdo-excluir-voltar">Voltar</button>
-              <button type="button" onClick={() => void confirmarExclusao()} disabled={!!excluindo} style={btn(VERM, '#fff')} data-testid="obra-rdo-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir diário'}</button>
+              <button type="button" onClick={() => setConfirmarExcluir(null)} disabled={!!excluindo} style={btn('var(--ps-superficie)', MUT)} data-testid="obra-rdo-excluir-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarExclusao()} disabled={!!excluindo} style={btn(VERM, 'var(--ps-superficie)')} data-testid="obra-rdo-excluir-confirmar">{excluindo ? 'Excluindo…' : 'Excluir diário'}</button>
             </div>
           </div>
         </div>
