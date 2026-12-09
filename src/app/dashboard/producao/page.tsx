@@ -767,6 +767,13 @@ function ProducaoPageInner() {
 
           {/* BRIEFING — por último, área grande */}
           <div style={{ marginTop: 12 }}>
+            {/* chamado #14617: job já salvo e sem briefing (veio do sistema anterior sem a coluna) — diz o porquê e o que fazer */}
+            {editId && !form.briefing_id && !String(form.descricao ?? '').trim() && (
+              <div data-testid="job-aviso-sem-briefing" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: AVISO_BG, border: `1px solid ${AVISO_BORDA}`, borderRadius: 10, padding: '8px 11px', color: YELLOW, fontSize: 'var(--ps-fs-xs, 12px)', marginBottom: 8 }}>
+                <AlertTriangle size={16} strokeWidth={1.75} aria-hidden style={{ color: 'var(--ps-amarelo)', flexShrink: 0, marginTop: 1 }} />
+                <span style={{ flex: 1 }}><b>O briefing não veio do sistema anterior</b> — preencha aqui ou <a href="/dashboard/pm/importar-sistema-anterior" style={{ color: YELLOW, fontWeight: 600, textDecoration: 'underline' }}>reimporte a planilha</a> em “Completar jobs já importados”.</span>
+              </div>
+            )}
             <BriefingEditor value={(form.descricao as string) ?? ''} onChange={(v) => setForm({ ...form, descricao: v })} ajuda="pm.job.briefing" testid="job-briefing" linhas={8}
               placeholder="Descreva o job para quem vai executar: contexto, entregáveis e formatos, prazos e o que evitar…" />
           </div>
