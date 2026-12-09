@@ -18,8 +18,9 @@ import { useCompanyIds } from "@/lib/useCompanyIds";
 import { AjudaCampo } from "@/components/ajuda/AjudaCampo";
 import { CardCienciaMutuo, type CienciaMutuo } from "@/components/financeiro/CardCienciaMutuo";
 import { RodapeMutuo } from "@/components/financeiro/RodapeMutuo";
+import { HistoricoMutuoGrupo, type GrupoMutuo } from "@/components/financeiro/HistoricoMutuoGrupo";
 import {
-  ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning,
+  ArrowLeftRight, Banknote, HandCoins, Plus, RefreshCw, ShieldAlert, CheckCircle2, Clock, FileWarning, History, Undo2,
 } from "lucide-react";
 
 const ROTA = "/dashboard/financeiro/mutuo";
@@ -33,6 +34,8 @@ type ItemSaldo = {
   valor: number; status: string; data_contrato: string; sem_juros: boolean; juros_percent_mes: number;
   iof_a_confirmar: boolean; tem_contrato: boolean; saldo_aberto: number;
   nome_mutuante: string; nome_mutuaria: string;
+  // Mútuo V2: histórico reclassificado (origem) e desfeito
+  origem?: "registrado" | "convertido" | "reclassificado"; desfeito_em?: string | null; liberacoes?: number;
 };
 
 function erroAmigavel(cod?: string, mensagem?: string): string {
@@ -64,7 +67,7 @@ export default function Page() {
 }
 
 function MutuoScreen() {
-  const { companies } = useCompanyIds();
+  const { companies, groups } = useCompanyIds();
   const params = useSearchParams();
   const [aba, setAba] = useState<"emprestimos" | "converter">("emprestimos");
   const [itens, setItens] = useState<ItemSaldo[]>([]);
@@ -76,6 +79,18 @@ function MutuoScreen() {
     () => (companies as Empresa[]).filter((c) => c.group_id),
     [companies]
   );
+
+  // Grupos com 2+ empresas que o usuário enxerga (empréstimo entre empresas só existe dentro do grupo)
+  const grupos = useMemo<GrupoMutuo[]>(() => {
+    const cont = new Map<string, Empresa[]>();
+    for (const c of empresasComGrupo) cont.set(c.group_id as string, [...(cont.get(c.group_id as string) || []), c]);
+    return [...cont.entries()]
+      .filter(([, cs]) => cs.length >= 2)
+      .map(([id, cs]) => ({
+        id,
+        nome: ((groups as { id: string; nome?: string }[]) || []).find((g) => g.id === id)?.nome || cs.map((c) => nomeEmpresa(c)).join(" + "),
+      }));
+  }, [empresasComGrupo, groups]);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -149,6 +164,7 @@ function MutuoScreen() {
       {aba === "emprestimos" && (
         <AbaEmprestimos
           empresas={empresasComGrupo}
+          grupos={grupos}
           itens={itens}
           carregando={carregando}
           novoAberto={novoAberto}
@@ -170,23 +186,44 @@ function MutuoScreen() {
 // Aba 1 — lista + novo empréstimo + devolução + IOF
 // ─────────────────────────────────────────────────────────────────────────────
 function AbaEmprestimos({
-  empresas, itens, carregando, novoAberto, setNovoAberto, onFeito,
+  empresas, grupos, itens, carregando, novoAberto, setNovoAberto, onFeito,
 }: {
-  empresas: Empresa[]; itens: ItemSaldo[]; carregando: boolean;
+  empresas: Empresa[]; grupos: GrupoMutuo[]; itens: ItemSaldo[]; carregando: boolean;
   novoAberto: boolean; setNovoAberto: (v: boolean) => void;
   onFeito: (m: { tipo: "ok" | "erro"; texto: string }) => void;
 }) {
+  const [historicoAberto, setHistoricoAberto] = useState(false);
   return (
     <div>
       <div className="mb-4">
-        {!novoAberto ? (
-          <button
-            onClick={() => setNovoAberto(true)}
-            data-testid="mutuo-novo"
-            className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
-          >
-            <Plus className="h-4 w-4" /> Novo empréstimo entre empresas
-          </button>
+        {historicoAberto ? (
+          <HistoricoMutuoGrupo
+            grupos={grupos}
+            onFechar={() => setHistoricoAberto(false)}
+            onFeito={onFeito}
+            onNovo={() => { setHistoricoAberto(false); setNovoAberto(true); }}
+          />
+        ) : !novoAberto ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <button
+              onClick={() => setNovoAberto(true)}
+              data-testid="mutuo-novo"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
+            >
+              <Plus className="h-4 w-4" /> Novo empréstimo entre empresas
+            </button>
+            <span className="inline-flex items-center gap-1">
+              <button
+                onClick={() => setHistoricoAberto(true)}
+                data-testid="mutuo-trazer-historico"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: "var(--ps-destaque)", color: "var(--ps-estrutura)", background: "var(--ps-superficie)" }}
+              >
+                <History className="h-4 w-4" /> Trazer histórico entre as empresas
+              </button>
+              <AjudaCampo chave="mutuo.historico" rota={ROTA} />
+            </span>
+          </div>
         ) : (
           <FormNovo empresas={empresas} onCancelar={() => setNovoAberto(false)} onFeito={(m) => { setNovoAberto(false); onFeito(m); }} />
         )}
@@ -198,7 +235,7 @@ function AbaEmprestimos({
         <div className="rounded-xl border border-dashed border-stone-300 p-8 text-center">
           <HandCoins className="mx-auto h-8 w-8 text-stone-400" />
           <p className="mt-2 text-sm text-stone-600">Nenhum empréstimo entre empresas registrado ainda.</p>
-          <p className="text-xs text-stone-400">Use o botão acima para registrar o primeiro.</p>
+          <p className="text-xs text-stone-400">Registre um novo ou traga o histórico de PIX/transferências que já aconteceram entre as empresas.</p>
         </div>
       ) : (
         <ul className="space-y-3">
@@ -209,7 +246,9 @@ function AbaEmprestimos({
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
+function StatusBadge({ status, desfeito }: { status: string; desfeito?: boolean }) {
+  if (desfeito)
+    return <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium" style={{ background: "var(--ps-fundo)", color: "var(--ps-texto-suave)" }}><Undo2 className="h-3 w-3" /> desfeito (lançamentos voltaram ao original)</span>;
   if (status === "aguardando_confirmacao")
     return <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"><Clock className="h-3 w-3" /> aguardando confirmação da outra empresa</span>;
   if (status === "quitado")
@@ -224,6 +263,16 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
   const [confirmarDev, setConfirmarDev] = useState(false);
   const [iofAberto, setIofAberto] = useState(false);
   const [iofValor, setIofValor] = useState("");
+  const [desfazerAberto, setDesfazerAberto] = useState(false);
+  const [motivoDesfazer, setMotivoDesfazer] = useState("");
+
+  const desfazer = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.rpc("fn_mutuo_reclassificacao_desfazer", { p_mutuo_id: m.id, p_motivo: motivoDesfazer || null });
+    setBusy(false); setDesfazerAberto(false); setMotivoDesfazer("");
+    if (error || !data?.ok) onFeito({ tipo: "erro", texto: erroAmigavel(data?.erro, data?.mensagem) });
+    else onFeito({ tipo: "ok", texto: data.ja_desfeito ? "Este empréstimo já estava desfeito." : `Desfeito: ${data.liberacoes_devolvidas} liberação(ões) voltaram à categoria original e a pendência de devolução foi EXCLUÍDA. O empréstimo fica no histórico como desfeito.` });
+  };
 
   const devolver = async () => {
     setBusy(true);
@@ -248,7 +297,12 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={m.status} />
+            <StatusBadge status={m.status} desfeito={!!m.desfeito_em} />
+            {m.origem === "reclassificado" && (
+              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs" style={{ background: "var(--ps-fundo)", color: "var(--ps-estrutura)" }}>
+                <History className="h-3 w-3" /> veio do histórico · {m.liberacoes ?? 0} liberação(ões)
+              </span>
+            )}
             {m.sem_juros ? (
               <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">sem juros</span>
             ) : (
@@ -287,6 +341,27 @@ function LinhaMutuo({ m, onFeito }: { m: ItemSaldo; onFeito: (x: { tipo: "ok" | 
                 <button onClick={() => setConfirmarDev(false)} className="rounded-lg px-2 py-1.5 text-xs text-stone-500 hover:bg-stone-100">Cancelar</button>
               </div>
             )}
+            {m.origem === "reclassificado" && (!desfazerAberto ? (
+              <span className="inline-flex items-center gap-1">
+                <button onClick={() => setDesfazerAberto(true)} data-testid="mutuo-desfazer" className="flex-1 rounded-lg border px-3 py-1.5 text-xs font-medium" style={{ borderColor: "var(--ps-borda)", color: "var(--ps-texto)" }}>
+                  Desfazer
+                </button>
+                <AjudaCampo chave="mutuo.historico.desfazer" rota={ROTA} />
+              </span>
+            ) : (
+              <div className="flex flex-col gap-1" data-ajuda="mutuo.historico.desfazer">
+                <label className="flex items-center gap-1 text-xs" style={{ color: "var(--ps-texto-suave)" }}>
+                  Motivo (opcional) <AjudaCampo chave="mutuo.historico.desfazer" rota={ROTA} />
+                  <input value={motivoDesfazer} onChange={(e) => setMotivoDesfazer(e.target.value)} placeholder="Ex.: par marcado por engano" className="w-40 rounded-lg border px-2 py-1 text-xs" style={{ borderColor: "var(--ps-borda)" }} />
+                </label>
+                <div className="flex items-center gap-1">
+                  <button disabled={busy} onClick={() => void desfazer()} data-testid="mutuo-desfazer-confirmar" className="rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50" style={{ background: "var(--ps-estrutura)", color: "var(--ps-superficie)" }}>
+                    Confirmar desfazer
+                  </button>
+                  <button onClick={() => { setDesfazerAberto(false); setMotivoDesfazer(""); }} className="rounded-lg px-2 py-1.5 text-xs" style={{ color: "var(--ps-texto-suave)" }}>Cancelar</button>
+                </div>
+              </div>
+            ))}
             {m.iof_a_confirmar && (!iofAberto ? (
               <button onClick={() => setIofAberto(true)} className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50">
                 Confirmar IOF

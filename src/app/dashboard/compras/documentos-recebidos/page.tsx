@@ -465,15 +465,19 @@ export default function DocumentosRecebidosPage() {
   return (
     <div className="min-h-screen bg-[#FAF7F2]">
       <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8">
-        <header className="mb-6 flex items-start justify-between flex-wrap gap-3">
-          <div>
+        {/* AJUSTE tela 437 · cabeçalho premium: título + subtítulo à esquerda, "Buscar agora" (ação principal)
+            no canto superior direito; os demais botões descem p/ a linha de ações logo abaixo. */}
+        <header className="mb-4 flex items-start justify-between flex-wrap gap-4">
+          <div className="min-w-0">
             <div className="text-[11px] text-[#3D2314]/60 tracking-[1px] uppercase font-medium mb-1">
               Compras · Documentos Recebidos
             </div>
             <h1 className="text-[24px] sm:text-[28px] font-medium text-[#3D2314] leading-tight flex items-center gap-2">
               <Inbox size={22} className="text-[#C8941A]" /> Documentos Recebidos (NFe)
             </h1>
-            <p className="text-[13px] text-[#3D2314]/70 mt-1.5 max-w-2xl">
+            {/* PART 1 · subtítulo reenquadrado: largura equilibrada + line-height confortável +
+                text-wrap:pretty p/ não deixar palavra órfã na quebra. */}
+            <p className="text-[13px] text-[#3D2314]/70 mt-1.5 max-w-lg leading-relaxed [text-wrap:pretty]">
               Notas emitidas contra o CNPJ desta empresa · puxa direto da Distribuição DF-e.
               Os itens e duplicatas chegam quando a manifestação for feita (F2).
             </p>
@@ -503,7 +507,26 @@ export default function DocumentosRecebidosPage() {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          {/* PART 2 · "Buscar agora" é a AÇÃO PRINCIPAL — fica no canto superior direito do cabeçalho,
+              alinhado ao título e em destaque (shadow leve). */}
+          <span className="inline-flex items-center gap-1 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => void buscarAgora()}
+              disabled={buscando || habilitado === false}
+              title={habilitado === false ? 'Habilite o recebimento DF-e primeiro' : undefined}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C8941A] text-white text-[13px] font-medium hover:bg-[#A87810] disabled:opacity-50 min-h-[44px] shadow-sm"
+            >
+              {buscando ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
+              {buscando ? 'Buscando…' : 'Buscar agora'}
+            </button>
+            <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_buscar_agora" />
+          </span>
+        </header>
+
+        {/* AJUSTE tela 437 · linha de AÇÕES à direita, logo abaixo do cabeçalho (o "Buscar agora" subiu p/ o topo).
+            PART 3 · o buscador de nota por chave permanece AQUI, na linha das ações, à direita. */}
+        <div className="mb-6 flex items-center justify-end gap-2 flex-wrap">
             {habilitado === false && (
               <span className="inline-flex items-center gap-1">
                 <button
@@ -543,28 +566,41 @@ export default function DocumentosRecebidosPage() {
               </Link>
               <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_mutirao" />
             </span>
-            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ) */}
-            <span className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void sincronizarManifestacao()}
-                title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
-              >
-                <RefreshCw size={14} /> Sincronizar manifestação
-              </button>
-              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
-            </span>
+            {/* NFE-F3 · §1 · sincronizar manifestação (só leitura, nada à SEFAZ).
+                AJUSTE tela 437 · só aparece quando a ciência é MANUAL (auto_ciencia=false). Com ciência
+                automática o "Buscar agora" (Distribuição DF-e) já dá ciência sozinho, então o botão é
+                redundante e fica escondido. Render condicional (não visibility) p/ os demais reflow sem buraco. */}
+            {!autoCiencia && (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void sincronizarManifestacao()}
+                  title="Lê o resumo DF-e e atualiza o status de manifestação. Não envia nada à SEFAZ (o outro sistema faz a manifestação)."
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#3D2314]/15 text-[12px] font-medium text-[#3D2314]/70 hover:bg-[#3D2314]/5 min-h-[44px]"
+                >
+                  <RefreshCw size={14} /> Sincronizar manifestação
+                </button>
+                <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_sincronizar" />
+              </span>
+            )}
+            {/* PART 4 (AJUSTE tela 437) · cada upload com o SEU "?": o envio de 1 XML leva o acao_upload_xml;
+                o "em lote" já traz o próprio balão interno (xml_lote), então aqui NÃO repetimos — era isso que
+                deixava DOIS "?" colados depois de "Subir XMLs em lote". */}
             {/* nfe-recebida-upload-xml · sobe o XML do fornecedor sem esperar a SEFAZ (cria a nota se preciso) */}
             <span className="inline-flex items-center gap-1">
               <UploadXmlRecebidaButton companyId={empresaUnica} onDone={() => void carregar()} />
-              {/* GF4 · vários XMLs (ou .zip) de uma vez, pela mesma função do envio de um arquivo */}
-              <UploadXmlLoteRecebidas companyId={empresaUnica} onDone={() => void carregar()} />
               <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_upload_xml" />
             </span>
-            {/* PART B · buscar a nota pela CHAVE DE ACESSO (44 dígitos) — pílula compacta, mesma altura das ações. */}
+            {/* GF4 · vários XMLs (ou .zip) de uma vez, pela mesma função do envio de um arquivo (já traz o próprio "?") */}
             <span className="inline-flex items-center gap-1">
-              <div className="inline-flex items-center gap-1.5 h-[44px] px-2.5 rounded-lg border border-[#3D2314]/15 bg-white">
+              <UploadXmlLoteRecebidas companyId={empresaUnica} onDone={() => void carregar()} />
+            </span>
+            {/* PART B · buscar a nota pela CHAVE DE ACESSO (44 dígitos) — bloco coeso "buscar por chave":
+                ícone-lupa de abertura + campo + divisor sutil + ação "Buscar nota", na mesma altura (44px) das
+                demais ações do topo. Lê como um grupo único, não encaixado à força (AJUSTE tela 437). */}
+            <span className="inline-flex items-center gap-1">
+              <div className="inline-flex items-center gap-1.5 h-[44px] pl-2.5 pr-1.5 rounded-lg border border-[#3D2314]/15 bg-white">
+                <Search size={14} className="text-[#3D2314]/40 flex-shrink-0" />
                 <input
                   type="text"
                   inputMode="numeric"
@@ -574,37 +610,24 @@ export default function DocumentosRecebidosPage() {
                   placeholder="Chave de acesso (44 dígitos)"
                   aria-label="Buscar nota pela chave de acesso"
                   data-testid="nfe-buscar-chave"
-                  className="w-[210px] max-w-[46vw] text-[12px] outline-none bg-transparent text-[#3D2314] tabular-nums"
+                  className="w-[200px] max-w-[46vw] text-[12px] outline-none bg-transparent text-[#3D2314] tabular-nums"
                 />
+                <span className="w-px h-5 bg-[#3D2314]/10 flex-shrink-0" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => void puxarPorChave()}
                   disabled={puxandoChave || chaveBusca.replace(/\D/g, '').length !== 44}
                   title="Registra a nota por esta chave e dá ciência na SEFAZ para destravar o XML (itens/duplicatas)."
                   data-testid="nfe-buscar-chave-acao"
-                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A77A12] hover:text-[#8A5A00] disabled:opacity-40"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A77A12] hover:text-[#8A5A00] disabled:opacity-40 whitespace-nowrap"
                 >
-                  {puxandoChave ? <Loader2 className="animate-spin" size={13} /> : <Search size={13} />}
-                  {puxandoChave ? 'Puxando…' : 'Puxar nota'}
+                  {puxandoChave && <Loader2 className="animate-spin" size={13} />}
+                  {puxandoChave ? 'Buscando…' : 'Buscar nota'}
                 </button>
                 <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.buscar_por_chave" />
               </div>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void buscarAgora()}
-                disabled={buscando || habilitado === false}
-                title={habilitado === false ? 'Habilite o recebimento DF-e primeiro' : undefined}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C8941A] text-white text-[13px] font-medium hover:bg-[#A87810] disabled:opacity-50 min-h-[44px]"
-              >
-                {buscando ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
-                {buscando ? 'Buscando…' : 'Buscar agora'}
-              </button>
-              <AjudaCampo rota={AJUDA_ROTA} chave="compras.docs_recebidos.acao_buscar_agora" />
-            </span>
           </div>
-        </header>
 
         <div className="bg-white border border-[#3D2314]/10 rounded-xl overflow-hidden">
           {/* #1692 · abas: concluída sai da fila de trabalho e fica só em "Concluídas" */}
@@ -645,7 +668,10 @@ export default function DocumentosRecebidosPage() {
                 value={filtroStatus}
                 onChange={(e) => setFiltroStatus(e.target.value)}
                 aria-label="Filtrar por status"
-                className="h-9 text-[12px] bg-white border border-[#3D2314]/15 rounded-lg px-2.5 text-[#3D2314] outline-none cursor-pointer"
+                /* AJUSTE tela 437 · o texto ("Todos os status") saía aparado: faltava espaço p/ a seta nativa
+                   (px-2.5 dos dois lados) e line-height. pl-2.5 pr-8 + leading-normal + min-w cabem o rótulo
+                   inteiro, na mesma altura (h-9) dos demais filtros. */
+                className="h-9 text-[12px] leading-normal bg-white border border-[#3D2314]/15 rounded-lg pl-2.5 pr-8 min-w-[150px] text-[#3D2314] outline-none cursor-pointer"
               >
                 <option value="todos">Todos os status</option>
                 <option value="resumo">Resumo</option>
