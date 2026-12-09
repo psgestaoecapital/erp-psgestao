@@ -176,19 +176,27 @@ export function ItensNfeRecebida({ nfeId, companyId, onChange, onConcluida }: Pr
     if (error) { setErro(error.message); return }
     const r = data as SugerirResp | null
     if (!r?.ok) { setErro(r?.erro ?? 'Erro ao sugerir'); setItens([]); return }
-    setItens(r.itens ?? [])
     // colunas do item (F0 cfop/categoria · F1 custo real · F2 recebido/motivo/fator/gera_financeiro)
+    // AJUSTE #8254 · a DECISÃO salva de "movimenta/não movimenta" é a coluna entra_estoque do item, não um cálculo
+    // do CFOP. A fn_nfe_item_depara_sugerir devolve entra_estoque calculado do CFOP de venda e IGNORA o override
+    // salvo: por isso itens já marcados "não movimenta" voltavam como "movimenta" (contador "0 de N", botão
+    // "Marcar N restantes" vivo), e cada recarga reescrevia o valor certo — o botão parecia morto. A coluna vence.
     const { data: ex } = await supabase.from('erp_nfe_recebidas_itens')
-      .select('id, cfop_entrada, categoria_codigo, custo_unitario_real, quantidade_recebida, divergencia_motivo, gera_financeiro, unidade').eq('nfe_recebida_id', nfeId)
+      .select('id, entra_estoque, cfop_entrada, categoria_codigo, custo_unitario_real, quantidade_recebida, divergencia_motivo, gera_financeiro, unidade').eq('nfe_recebida_id', nfeId)
     const m: Record<string, ItemExtra> = {}
-    for (const row of (ex ?? []) as (ItemExtra & { id: string })[]) {
+    const entraSalvo: Record<string, boolean | null> = {}
+    for (const row of (ex ?? []) as (ItemExtra & { id: string; entra_estoque: boolean | null })[]) {
       m[row.id] = { cfop_entrada: row.cfop_entrada, categoria_codigo: row.categoria_codigo, custo_unitario_real: row.custo_unitario_real, quantidade_recebida: row.quantidade_recebida, divergencia_motivo: row.divergencia_motivo, gera_financeiro: row.gera_financeiro ?? true, unidade: row.unidade }
+      entraSalvo[row.id] = row.entra_estoque
     }
+    // a coluna salva do item vence o entra_estoque calculado do CFOP pela RPC (item sem linha → mantém o da RPC)
+    const itensBase = (r.itens ?? []).map((it) => (it.item_id in entraSalvo ? { ...it, entra_estoque: entraSalvo[it.item_id] } : it))
+    setItens(itensBase)
     setExtras(m)
     // #1692 · resolvidos já abrem recolhidos (destino do CFOP de entrada entra na conta — tela 437)
     if (!jaCarregou.current) {
       jaCarregou.current = true
-      setRecolhido(Object.fromEntries((r.itens ?? []).filter((x) => itemResolvido(x, m[x.item_id]?.cfop_entrada)).map((x) => [x.item_id, true])))
+      setRecolhido(Object.fromEntries(itensBase.filter((x) => itemResolvido(x, m[x.item_id]?.cfop_entrada)).map((x) => [x.item_id, true])))
     }
     // NFE-F2 · nota (fornecedor p/ fator, valor p/ parcelas) + parcelas do XML
     const { data: n } = await supabase.from('erp_nfe_recebidas').select('emitente_cnpj, valor_total, lancado_pagar, estoque_status, transportadora, frete_modalidade, peso_bruto, data_emissao').eq('id', nfeId).maybeSingle()
