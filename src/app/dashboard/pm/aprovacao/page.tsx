@@ -49,6 +49,9 @@ const PAGINA = 30 // jobs renderizados por vez (paginação client-side da fila 
 type Job = { id: string; titulo: string; numero: string | null; valor_job: number | null; cliente_id: string | null; data_prazo: string | null; aprovacao_prazo: string | null; briefing_id: string | null; descricao: string | null }
 // req 2100bc4f · tela 123: cada rodada da aprovação (link enviado, ajustes pedidos, aprovação) do audit log
 type Rodada = { acao: string; por: string; texto: string; em: string }
+// req e975cb2f + c3e03273 · lembrete automático (backend #8253 · fn_pm_aprovacao_lembrete_gerar): um job na janela do
+// prazo de aprovação, com o aviso interno já gerado (notificado) e o texto pronto para o WhatsApp.
+type LembreteAuto = { job_id: string; titulo: string | null; cliente_nome: string | null; prazo: string; responsavel_nome: string | null; notificado: boolean; texto_whatsapp: string | null }
 // Conferência de prontidão antes do cliente (tela 131 · req 6ba6fc1f, fatia 1): confere só o cadastro do
 // job (não a arte) a partir de dados já carregados — sem RPC nova e sem dado novo de cliente.
 type ItemConferencia = { rotulo: string; ok: boolean }
@@ -93,6 +96,12 @@ export default function AprovacaoPage() {
   // Lembrete do cliente (PRIORIDADE 04/06 · fatia c): por job, abre um texto pronto (com o link de aprovação) para
   // copiar no WhatsApp ou abrir no e-mail. SEM cron e SEM envio automático — só monta e o gestor manda quando quiser.
   const [lembretes, setLembretes] = useState<Record<string, boolean>>({})
+  // req e975cb2f + c3e03273 (fatia front · backend #8253): lembrete AUTOMÁTICO 1 dia útil antes do aprovacao_prazo.
+  // Ao abrir a tela, fn_pm_aprovacao_lembrete_gerar gera (idempotente) o aviso interno ao responsável e devolve a lista
+  // dos que estão na janela, com o texto pronto para o WhatsApp. Painel só de leitura/cópia — o envio ao cliente segue
+  // pelo canal que a agência conectar (tela 111, RD-42); sem canal, a tela diz isso e o gestor copia e envia à mão.
+  const [lembretesAuto, setLembretesAuto] = useState<LembreteAuto[]>([])
+  const [canalMsgConectado, setCanalMsgConectado] = useState(false)
   // req 2100bc4f · tela 123: histórico das RODADAS de aprovação do cliente (várias rodadas de ajuste até aprovar),
   // lido de fn_pm_job_aprovacao_historico. Por job: undefined (fechado), 'carregando' ou a lista de rodadas.
   const [hist, setHist] = useState<Record<string, Rodada[] | 'carregando'>>({})
@@ -212,7 +221,18 @@ export default function AprovacaoPage() {
       const linhas = (wi.data ?? []) as Array<{ provedor: string; conta_ref: string | null; status: string }>
       const ia = linhas.find((c) => c.provedor === 'ia_revisao' && c.status !== 'pausado')
       setIaConectado(!!ia); setIaConta(ia?.conta_ref ?? null)
-    } catch { setIaConectado(false); setIaConta(null) }
+      // Canal de mensagem direto ao cliente (tela 111, RD-42): hoje só por canal conectado da agência. Enquanto não há
+      // provedor de mensageria, o estado honesto é "sem canal" e o lembrete é copiado/enviado à mão.
+      setCanalMsgConectado(linhas.some((c) => (c.provedor === 'whatsapp' || c.provedor === 'mensageria') && c.status !== 'pausado'))
+    } catch { setIaConectado(false); setIaConta(null); setCanalMsgConectado(false) }
+    // Lembrete automático 1 dia útil antes do prazo (backend #8253): gera (idempotente) o aviso interno e devolve os da
+    // janela. Leitura/escrita guardada pela RPC SECURITY DEFINER (valida empresa e usuário). Defensivo: se a função
+    // ainda não estiver na main, o catch deixa o painel vazio e o resto da tela segue intacto (RD-42).
+    try {
+      const lg = await supabase.rpc('fn_pm_aprovacao_lembrete_gerar', { p_company_id: empresa })
+      const lr = lg.data as { ok?: boolean; lembretes?: LembreteAuto[] } | null
+      setLembretesAuto(lr?.ok ? ((lr.lembretes ?? []) as LembreteAuto[]) : [])
+    } catch { setLembretesAuto([]) }
     // OK interno (fatia 2b): lê as marcas de #7766 numa consulta SEPARADA e defensiva. Se as colunas ainda não
     // existem na main (PR do banco não publicada), o erro cai no catch e a etapa fica desligada — o resto da fila
     // carrega normalmente (RD-42: sem botão que depende de um recurso que não está no ar).
@@ -389,6 +409,41 @@ export default function AprovacaoPage() {
                   . Cobre a aprovação do cliente a tempo.
                 </span>
                 <AjudaCampo chave="pm.aprovacao.prazo" rota={ROTA} />
+              </div>
+            )}
+            {/* req e975cb2f + c3e03273 · lembrete AUTOMÁTICO 1 dia útil antes do prazo (backend #8253): o aviso interno ao
+                responsável já foi gerado; aqui o gestor vê quem está na janela e copia o texto pronto para o WhatsApp.
+                Envio ao cliente só por canal conectado (RD-42); sem canal, a tela diz isso e o gestor envia à mão. */}
+            {lembretesAuto.length > 0 && (
+              <div data-testid="aprovacao-lembretes-auto" style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-cartao)', background: SUPERF, padding: '12px 14px', marginBottom: 'var(--ps-space-3)', display: 'grid', gap: 'var(--ps-space-2)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <BellRing size={16} strokeWidth={2} aria-hidden style={{ color: DESTAQUE, flexShrink: 0 }} />
+                  <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 700 }}>Lembretes de aprovação ({lembretesAuto.length})</span>
+                  <AjudaCampo chave="pm.aprovacao.lembrete" rota={ROTA} />
+                </div>
+                <div style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {canalMsgConectado
+                    ? <><Plug size={13} strokeWidth={2} aria-hidden /> Canal conectado — você também pode enviar pelo canal da agência.</>
+                    : <><Plug size={13} strokeWidth={2} aria-hidden /> Sem canal conectado para envio automático. Copie o texto e envie pelo seu WhatsApp. <Link href="/dashboard/pm/integracoes" style={{ color: DESTAQUE, textDecoration: 'underline' }}>Conectar um canal</Link></>}
+                </div>
+                {lembretesAuto.map((l) => { const s = situacaoPrazo(l.prazo); return (
+                  <div key={l.job_id} data-testid={`aprovacao-lembrete-auto-${l.job_id}`} style={{ border: `1px solid ${BORDA}`, borderRadius: 'var(--ps-raio-campo)', background: 'var(--ps-fundo)', padding: '10px 12px', display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 'var(--ps-fs-sm)', color: TEXTO, fontWeight: 600 }}>{l.titulo || 'Job sem título'}</span>
+                      {l.cliente_nome && <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>· {l.cliente_nome}</span>}
+                      <span style={{ fontSize: 'var(--ps-fs-xs)', color: s.cor, fontWeight: s.forte ? 700 : 500 }}>{s.rotulo}</span>
+                      {l.notificado
+                        ? <span style={{ fontSize: 'var(--ps-fs-xs)', color: VERDE, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={13} strokeWidth={2} aria-hidden /> Responsável avisado{l.responsavel_nome ? `: ${l.responsavel_nome}` : ''}</span>
+                        : <span style={{ fontSize: 'var(--ps-fs-xs)', color: TEXTM }}>Sem responsável para avisar</span>}
+                    </div>
+                    {l.texto_whatsapp && (
+                      <div style={{ display: 'flex', gap: 'var(--ps-space-2)', flexWrap: 'wrap' }}>
+                        <button onClick={() => void copiarLembrete(l.texto_whatsapp || '')} style={btnLink} data-testid={`aprovacao-lembrete-auto-copiar-${l.job_id}`}><Copy size={15} strokeWidth={2} aria-hidden /> Copiar texto do WhatsApp</button>
+                        <a href={`https://wa.me/?text=${encodeURIComponent(l.texto_whatsapp)}`} target="_blank" rel="noreferrer" style={btnLink} data-testid={`aprovacao-lembrete-auto-whatsapp-${l.job_id}`}><MessageCircle size={15} strokeWidth={2} aria-hidden /> Abrir no WhatsApp</a>
+                      </div>
+                    )}
+                  </div>
+                )})}
               </div>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ps-space-3)', marginBottom: 'var(--ps-space-3)', flexWrap: 'wrap' }}>
