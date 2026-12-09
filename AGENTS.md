@@ -313,6 +313,16 @@ Depois do merge: veredito `@pos-migration`, Gold nas telas tocadas e prova leve 
   rodada segue para as próximas (PRs sem migration publicam em lote na mesma rodada, até `LOTE_MAX`; migration = 1 por
   rodada). Só a PR com migration que espera a **main** (deploy ou `@pos-migration` da anterior) segura as outras com
   migration; esperar os próprios checks não segura ninguém (07/10). Gate: `scripts/gates/check-fila-sem-bloqueio.ts` (roda os cenários contra um `gh` simulado).
+  **Só a cabeça ganha commit (conserto-esteira, Eng. Chefe 09/12):** todo commit que a fila cria num ramo de PR
+  (update-branch OU renumeração de migration) dispara a CI inteira da PR. Numa rodada (09/12 17:04Z) a fila renumerou 22
+  PRs e atualizou 6 → 112 runs de CI de uma vez, fila e deploy QUEUED esperando runner. Agora: update-branch e renumeração
+  gastam a MESMA vaga (`ATUALIZA_NA_VEZ`, padrão **2**, nunca acima do `LOTE_MAX`); PR da cabeça com checks rodando (nas
+  duas vias) ocupa vaga; `mergeable=null` (GitHub ainda calculando) é relido antes de atualizar; PR com migration que ainda
+  vai esperar a main (deploy/@pos) não é atualizada até a main liberar. Nos workflows de PR: `concurrency` por PR com
+  `cancel-in-progress` (exceto os que escrevem estado: fila-merge, registrar-entrega, aceitacao-etiqueta);
+  `check_fn_guards` só com migration e `check_menu` só com `src/app` (filtro `paths`); `check_migrations` (exigido pelo
+  NOME no ruleset) nunca some — um passo lê o diff e sai verde em segundos ("nada a checar"), dúvida → roda inteiro.
+  Gates: `check-fila-cabeca-sem-rajada.ts`, `check-esteira-ci-por-pr.ts`.
   Precisa do segredo `FILA_MERGE_TOKEN` (PAT): merge com o `GITHUB_TOKEN` não dispara o `deploy-migrations`.
   Com a fila, o Code não roda `gh pr merge` à mão para PR que está nela.
   **Esteira contínua (CEO 22/10, com o CEO presente):** a aceitação e2e **NÃO é mais porteiro do merge** — ela é **sempre

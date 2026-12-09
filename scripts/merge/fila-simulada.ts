@@ -30,7 +30,8 @@ export type PrSimulada = {
   aceitacaoSemLog?: boolean    // log do job da aceitação ilegível/ausente (a lista completa vem do LOG, P3 18/10) → fila bloqueia
   sqlMigration?: string        // SQL da migration da PR (lote de migrations independentes, CEO 16/10); padrão: select 1;
   autorCode?: string           // Code autor em erp_dev_entrega (para o acionamento automático do @pos, Parte 2)
-  mergeavel?: boolean          // pulls/<n>.mergeable (CEO 22/10, vazão): atrás-mas-limpa (true) mergeia sem update; false/null = update-first
+  mergeavel?: boolean | null   // pulls/<n>.mergeable (CEO 22/10, vazão): atrás-mas-limpa (true) mergeia sem update; false = conflito; null = o GitHub ainda calculando (conserto-esteira 09/12: a fila relê antes de atualizar)
+  checksExtras?: { name: string; status: string; conclusion: string | null; details_url: string }[]   // check-runs a mais no head (ex.: run cancelado pela concurrency ao lado do que completou)
   okSocio?: 'atual' | 'antigo' // OK de sócio no banco (fn_pr_aprovacao_valida): 'atual' casa com o patch-id atual; 'antigo' é de versão vencida (CEO 30/11)
   titulo?: string              // título da PR (RD-107/RADAR na frente da fila, CEO 05/12/07/12); padrão: `PR N`
   corpo?: string               // corpo/body da PR (a detecção RD-107/RADAR olha título + corpo); padrão: ''
@@ -50,7 +51,8 @@ export function comFilaSimulada<T>(fn: (rodar: (prs: PrSimulada[], mainOcupada?:
     writeFileSync(join(o, 'a'), 'a\n'); git(o, 'add', '.'); git(o, 'commit', '-qm', 'base')
     const sha: Record<number, string> = {}
     const pid: Record<number, string> = {}   // patch-id do conteúdo de cada PR (igual ao que a fila calcula: diff do merge-base)
-    for (const n of [1, 2, 3, 4]) {
+    // conserto-esteira (09/12): até 12 PRs simuladas — o cenário da rajada de 17:04Z precisa de várias PRs na mesma rodada
+    for (const n of Array.from({ length: 12 }, (_, i) => i + 1)) {
       git(o, 'checkout', '-q', '-b', `pr${n}`, 'main'); writeFileSync(join(o, `f${n}`), `${n}\n`)
       git(o, 'add', '.'); git(o, 'commit', '-qm', `pr${n}`); sha[n] = git(o, 'rev-parse', 'HEAD')
       git(o, 'update-ref', `refs/pull/${n}/head`, 'HEAD')
@@ -99,16 +101,16 @@ esac
       // sleep 2+4 s em cada leitura e os gates da fila com FILA_ACEITACAO_BLOQUEIA=1 estouravam os 180 s (23/10).
       put(`${R}/actions/workflows/aceitacao-main.yml/runs?branch=main&status=completed&per_page=10`, { workflow_runs: [] })
       put(`${R}/pulls?state=open&base=main&per_page=100`, prs.map((p, i) => ({
-        number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:0${i}:00Z`, base: { ref: 'main' },
+        number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, created_at: `2026-10-07T09:${String(i).padStart(2, '0')}:00Z`, base: { ref: 'main' },
         head: { ref: `pr${p.n}`, sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: (p.labels ?? ['fila-merge']).map((name) => ({ name })) })))
       prs.forEach((p, i) => {
         const labels = p.labels ?? ['fila-merge']
         put(`${R}/issues/${p.n}/events?per_page=100`, labels.includes('fila-merge')
-          ? [{ event: 'labeled', label: { name: 'fila-merge' }, created_at: `2026-10-07T10:0${i}:00Z` }] : [])
+          ? [{ event: 'labeled', label: { name: 'fila-merge' }, created_at: `2026-10-07T10:${String(i).padStart(2, '0')}:00Z` }] : [])
         const coments = [...(p.comentarios ?? [])]
         if (p.autorizada) coments.push(`MERGE AUTORIZADO #${p.n} — gilberto-revisor · patch-id ${pid[p.n]}`)
         put(`${R}/issues/${p.n}/comments`, coments.map((body) => ({ body })))
-        put(`${R}/pulls/${p.n}`, { number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, mergeable: p.mergeavel ?? true, base: { ref: 'main' },
+        put(`${R}/pulls/${p.n}`, { number: p.n, title: p.titulo ?? `PR ${p.n}`, body: p.corpo ?? '', draft: !!p.draft, mergeable: p.mergeavel === undefined ? true : p.mergeavel, base: { ref: 'main' },
           head: { sha: sha[p.n], repo: { full_name: 'o/r' } }, labels: labels.map((name) => ({ name })) })
         const arq = p.migration ? `${(p.migrationBaixa ? 20261001000000 : 20261009000000) + p.n}_m.sql` : ''
         const files: unknown[] = [{ status: p.migrationCorrige ? 'modified' : 'added', filename: p.migration ? `supabase/migrations/${arq}` : `src/${p.n}.ts` }]
@@ -151,7 +153,7 @@ esac
         put(`${R}/commits/${sha[p.n]}/check-runs?per_page=100`, { check_runs: [
           { name: 'check_menu', status: p.checksRodando ? 'in_progress' : 'completed', conclusion: p.checksRodando ? null : 'success', details_url: '' },
           { name: 'aceitacao', status: accCompleta ? 'completed' : 'in_progress', conclusion: accCompleta ? acc : null, details_url: accUrl },
-          { name: 'gates', status: 'completed', conclusion: 'success', details_url: '' }] })
+          { name: 'gates', status: 'completed', conclusion: 'success', details_url: '' }, ...(p.checksExtras ?? [])] })
         put(`${R}/commits/${sha[p.n]}/status`, { statuses: [{ context: 'Vercel', state: 'success', description: 'Deployment has completed' }] })
       })
       put('rate_limit', { resources: { core: { remaining: cota } } })
@@ -176,7 +178,8 @@ esac
       }
       // Padrão: agora DEPOIS da janela da via revisada (reaberta CEO 22/10 até 2026-10-23T20:00:00Z) e sem publicações na
       // última hora, para os gates existentes verem o comportamento normal. Os testes da janela/ritmo passam FILA_AGORA_EPOCH / FILA_PUB_HORA em envExtra.
-      const envPadrao = { FILA_AGORA_EPOCH: String(Math.floor(Date.UTC(2026, 9, 25) / 1000)), FILA_PUB_HORA: '0' }
+      // MERGEAVEL_ESPERA_S=0: o mergeable lido do fixture é fixo; a fila relê sem dormir (conserto-esteira 09/12)
+      const envPadrao = { FILA_AGORA_EPOCH: String(Math.floor(Date.UTC(2026, 9, 25) / 1000)), FILA_PUB_HORA: '0', MERGEAVEL_ESPERA_S: '0' }
       const r = spawnSync('bash', [SCRIPT_FILA], { cwd: w, encoding: 'utf8',
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FX: fx, GH_TOKEN: 'x', REPO: 'o/r', GITHUB_STEP_SUMMARY: '', ...envPadrao, ...envExtra } })
       const log = `${r.stdout}${r.stderr}`
@@ -197,3 +200,9 @@ export const updates = (e: string[]) => e.filter((l) => /update-branch/.test(l))
 export const comentariosEm = (e: string[], n: number) => e.filter((l) => l.startsWith(`POST repos/o/r/issues/${n}/comments`))
 // Parte 2 (CEO 16/10): acionamentos automáticos de Code via fn_agente_mensagem_enviar (linhas do curl simulado).
 export const acionamentos = (c: string[]) => c.filter((l) => /rpc\/fn_agente_mensagem_enviar/.test(l))
+
+// conserto-esteira (09/12): todo COMMIT que a fila cria num ramo de PR dispara a CI inteira daquela PR — update-branch
+// (merge da main no ramo) ou renumeração de migration (PATCH na ref do ramo). Uma entrada por commit, com o nº da PR.
+export const commitsEmPr = (e: string[]) => e
+  .filter((l) => /pulls\/\d+\/update-branch/.test(l) || /^PATCH repos\/o\/r\/git\/refs\/heads\/pr\d+ /.test(l))
+  .map((l) => Number(l.match(/pulls\/(\d+)\/update-branch/)?.[1] ?? l.match(/refs\/heads\/pr(\d+) /)?.[1]))

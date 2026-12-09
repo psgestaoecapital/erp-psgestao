@@ -724,7 +724,11 @@ estado_checks() {
   if [ "$via" = rapida ] || aceitacao_dispensada || [ "$acc_quar" = 1 ]; then linhas=$(awk -F'\t' -v re="$ACEITACAO_INFORMATIVA" '$1 !~ re' <<< "$linhas"); fi
   pend=$(awk -F'\t' '$2 != "completed" {print $1}' <<< "$linhas" | sort -u | paste -sd, -)
   verm=$(awk -F'\t' '$3 ~ /^(failure|timed_out|action_required|startup_failure|stale)$/ {print $1}' <<< "$linhas" | sort -u | paste -sd, -)
-  canc=$(awk -F'\t' '$3 == "cancelled" {print $4}' <<< "$linhas" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | sort -u)
+  # conserto-esteira (09/12): com `concurrency: cancel-in-progress` por PR nos workflows de PR, dois eventos no MESMO SHA
+  # (ex.: synchronize + reopened do reacende) deixam um run "cancelled" ao lado do que completou. Cancelado só conta se o
+  # check NÃO tem outro run no mesmo SHA (verde/vermelho/rodando já decidem acima) — senão a fila re-rodaria à toa.
+  canc=$(awk -F'\t' '$3 == "cancelled" {c[$1] = c[$1] "\n" $4; next} {outro[$1] = 1} END {for (k in c) if (!(k in outro)) print c[k]}' <<< "$linhas" \
+           | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | sort -u)
   [ -z "$verm" ] || { echo "vermelho:check vermelho: $verm"; return; }
   [ -z "$pend" ] || { echo "esperar:checks rodando: $pend"; return; }
   if [ -n "$canc" ]; then
@@ -1027,8 +1031,28 @@ deploy_travado=0; critica_na_main=0
 # Teto de PRs "da vez" em PREPARO ao mesmo tempo (CEO 09/10): atualizar com a main dispara preview/aceitação (~3 min/PR).
 # Sem teto, a fila atualizava TODA PR verde atrás da main a cada push → dezenas de builds por publicação. Agora prepara só
 # as próximas N da ordem; as demais esperam a vez (sem build) até uma da frente mergear.
-ATUALIZA_NA_VEZ=${ATUALIZA_NA_VEZ:-6}
+# CONSERTO-ESTEIRA (Eng. Chefe 09/12, item 3620b90e — "esteira demorando para publicar"): a rodada das 17:04Z de 09/12
+# gerou 28 commits novos em PRs (22 RENUMERAÇÕES de migration + 6 update-branch com mergeable=null) = 112 runs de CI de
+# uma vez; fila e deploy ficaram QUEUED esperando runner. Agora TODO commit que a fila cria num ramo de PR (update-branch
+# OU renumeração) gasta a MESMA vaga, o teto padrão cai para 2 (as próximas 1–2 a publicar) e nunca passa do teto do lote
+# da rodada (LOTE_MAX, abaixo). "Em preparo" = PR da cabeça (autorizada ou via rápida) com checks RODANDO, nas duas vias.
+ATUALIZA_NA_VEZ=${ATUALIZA_NA_VEZ:-2}
 em_preparo=0
+# mergeable=null quer dizer "o GitHub ainda está calculando" (a 1ª leitura depois de a main andar dispara o cálculo), NÃO
+# conflito. Tratar null como "precisa atualizar" era o que fazia o update-branch em massa. A fila relê algumas vezes antes
+# de decidir; só atualiza se continuar desconhecido (e dentro do teto) ou se for conflito (o update-branch então falha e a
+# PR sai da rodada com o motivo, sem gerar CI).
+MERGEAVEL_TENTATIVAS=${MERGEAVEL_TENTATIVAS:-3}
+MERGEAVEL_ESPERA_S=${MERGEAVEL_ESPERA_S:-3}
+mergeavel_de() {
+  local n=$1 t=1 v
+  while :; do
+    v=$(api "repos/$REPO/pulls/$n" --jq '.mergeable' 2> /dev/null || true)
+    case "$v" in true|false) echo "$v"; return;; esac
+    [ "$t" -ge "$MERGEAVEL_TENTATIVAS" ] && { echo "${v:-null}"; return; }
+    sleep "$MERGEAVEL_ESPERA_S"; t=$((t + 1))
+  done
+}
 # LOTE (CEO 09/10): PR SEM migration publica em lote na mesma rodada (corta runs/builds de publicação). PR COM migration
 # é UMA por rodada e encerra a rodada. merges = quantas já saíram no lote; LOTE_MAX = teto por rodada (teto de risco).
 LOTE_MAX=${LOTE_MAX:-10}
@@ -1041,6 +1065,8 @@ pub_hora=${FILA_PUB_HORA:-$(api "search/issues?q=repo:$REPO+is:pr+is:merged+base
 disp_hora=$((RITMO_MAX_HORA - pub_hora))
 if [ "$disp_hora" -le 0 ]; then log "ritmo: $pub_hora publicação(ões) na última hora (teto $RITMO_MAX_HORA/h): rodada adiada"; exit 0; fi
 [ "$LOTE_MAX" -gt "$disp_hora" ] && LOTE_MAX=$disp_hora
+# conserto-esteira (09/12): nunca prepara (update-branch/renumeração) mais PRs do que a rodada pode publicar.
+[ "$ATUALIZA_NA_VEZ" -gt "$LOTE_MAX" ] && ATUALIZA_NA_VEZ=$LOTE_MAX
 merges=0
 # LOTE DE MIGRATIONS INDEPENDENTES (CEO 16/10): numa rodada publica até LOTE_MIG_MAX PRs COM migration, desde que
 # INDEPENDENTES entre si (scripts/merge/migrations-independentes.ts; qualquer dúvida → 1 por rodada, como antes).
@@ -1285,7 +1311,11 @@ for n in $fila; do
       # ITEM 2 (CEO 02/12): CI que NÃO disparou (push de sessão não gera `pull_request`) → reacende com close+reopen
       # (guardas: 1×/SHA persistente, idade >= 20 min, teto/rodada, reabre com retry). so_docs não chega aqui.
       if [ "${c#esperar:}" = 'compilação (build-pr) ainda não rodou' ]; then reacender_ci_parado "$n" "$sha" || true; fi
-      { [ "$via" = rapida ] && [ "${c#esperar:}" != 'gates ainda não rodaram' ]; } && em_preparo=$((em_preparo + 1)); log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
+      # conserto-esteira (09/12): "em preparo" = PR da CABEÇA com checks RODANDO, nas DUAS vias (a revisada só chega aqui
+      # já autorizada; a aceitação, informativa, já saiu do cálculo). Enquanto as da cabeça compilam, a fila não cria commit
+      # novo em mais ninguém — é isso que segura a rajada de CI. "Ainda não rodou" (CI que nem disparou) não ocupa vaga.
+      case "${c#esperar:}" in 'checks rodando:'*) em_preparo=$((em_preparo + 1));; esac
+      log "#$n aguardando: ${c#esperar:} — segue para a próxima"; continue;;
   esac
 
   # atrás da main → atualiza (merge da main no ramo, sem reescrever histórico), MAS só as próximas ATUALIZA_NA_VEZ da
@@ -1298,10 +1328,21 @@ for n in $fila; do
   # caminho seguro de sempre (update-first, teto ATUALIZA_NA_VEZ). Conflito real cai na recusa do merge mais abaixo.
   atras=$(api "repos/$REPO/compare/$MAIN0...$sha" --jq '.behind_by')
   if [ "$atras" -gt 0 ]; then
-    mergeavel=$(api "repos/$REPO/pulls/$n" --jq '.mergeable' 2> /dev/null)
+    mergeavel=$(mergeavel_de "$n")
     if [ "$mergeavel" = true ]; then
       log "#$n está $atras atrás da main mas mergeable=true: segue para o merge 3-way sem atualizar antes (vazão — CEO 22/10)"
     else
+      # conserto-esteira (09/12): PR com migration que ainda vai ESPERAR a main (deploy rodando/vermelho ou @pos da crítica
+      # anterior) não é atualizada agora — o commit novo só geraria CI que vai envelhecer de novo durante a espera (o @pos
+      # leva 20–38 min). Ela é atualizada quando a main liberar. Mesma regra de estado da main do bloco (b) abaixo.
+      if [ "$com_migration" = 1 ] && [ "$corrige_deploy" = 0 ] && [ "$lote_mig_n" = 0 ]; then
+        m_pre=$(estado_main "$([ "$n_critica" = 1 ] && echo revisada || echo rapida)")
+        if [ "$m_pre" != livre ]; then
+          log "#$n (com migration) está $atras atrás da main, mas a main não liberou (${m_pre#esperar:}): NÃO atualiza agora — atualiza quando a main liberar"
+          case "$m_pre" in *deploy-migrations*) deploy_travado=1 ;; *) critica_na_main=1 ;; esac
+          continue
+        fi
+      fi
       if [ "$em_preparo" -ge "$ATUALIZA_NA_VEZ" ]; then
         log "#$n está $atras atrás da main (mergeable=$mergeavel), mas já há $em_preparo PR(s) da vez em preparo (teto $ATUALIZA_NA_VEZ): espera a vez — sem build agora"; continue
       fi
@@ -1355,7 +1396,12 @@ for n in $fila; do
       # no ramo dela (versão nova = timestamp do momento, mantendo os 2 últimos dígitos = faixa do agente). O commit roda
       # os checks de novo; a PR revisada MANTÉM a autorização: só o nome muda, o patch-id ESTÁVEL do conteúdo não (Eng. Chefe 02/11).
       # Usa o PISO EFETIVO (acima também do que esta rodada já reservou) e reserva o último piso para a próxima PR da rodada.
-      if renumerar_migrations "$n" "$pj" "$piso_efetivo" "$baixas" "$via"; then piso_reservado_rodada=$RENUM_PISO_FINAL; continue; fi
+      # conserto-esteira (09/12): a renumeração é um COMMIT no ramo (roda toda a CI de novo) — gasta a MESMA vaga do
+      # update-branch. Sem isto, a rodada das 17:04Z de 09/12 renumerou 22 PRs seguidas (nenhuma publicou nessa rodada).
+      if [ "$em_preparo" -ge "$ATUALIZA_NA_VEZ" ]; then
+        log "#$n: migration precisa renumerar, mas já há $em_preparo PR(s) da vez em preparo (teto $ATUALIZA_NA_VEZ): espera a vez — sem commit agora"; continue
+      fi
+      if renumerar_migrations "$n" "$pj" "$piso_efetivo" "$baixas" "$via"; then piso_reservado_rodada=$RENUM_PISO_FINAL; em_preparo=$((em_preparo + 1)); continue; fi
       tirar_da_fila "$n" "migration com versão NÃO maior que a última da main ($ult_main): $(tr '\n' ' ' <<< "$baixas") — não consegui renumerar sozinha; renumere para uma versão acima e atualize com a main (o db push recusa versão abaixo da última aplicada)" "$sha"; continue
     fi
   fi
