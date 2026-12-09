@@ -45,6 +45,8 @@ type Rdo = {
   id: string; os_id: string; data: string; clima: string; praticavel: boolean; efetivo: number | null
   atividades: string | null; ocorrencias: string | null; quantidade_executada: number | null; fotos: string[]
 }
+// Metadados por foto (reqs 887660bf "legenda" + 10616e79 "IA sugere a descrição"), de projetos_obra_rdo_foto (#8212).
+type FotoMeta = { rdo_id: string; caminho: string; descricao: string | null; descricao_ia: string | null; descricao_ia_revisada: boolean; capturada_em: string | null }
 
 export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -52,6 +54,7 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
   const [organizacao, setOrganizacao] = useState<string | null>(null)
   const [oss, setOss] = useState<Os[]>([])
   const [rdos, setRdos] = useState<Rdo[]>([])
+  const [fotoMeta, setFotoMeta] = useState<Map<string, FotoMeta>>(new Map())
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
   const [de, setDe] = useState('')
@@ -93,6 +96,15 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
       setOss((os.data ?? []) as Os[])
       const lista = ((rd.data ?? []) as Rdo[]).map((r) => ({ ...r, fotos: Array.isArray(r.fotos) ? r.fotos : [] }))
       setRdos(lista)
+      // Legenda das fotos (reqs 887660bf + 10616e79): metadados por foto (projetos_obra_rdo_foto, banco da #8212).
+      // Chave rdo_id|caminho. Falha/sem acesso → mapa vazio e galeria sem legenda (nunca derruba a tela).
+      const fm = new Map<string, FotoMeta>()
+      const { data: fdata } = await supabase
+        .from('projetos_obra_rdo_foto')
+        .select('rdo_id,caminho,descricao,descricao_ia,descricao_ia_revisada,capturada_em')
+        .eq('obra_id', id).is('excluido_em', null)
+      for (const m of ((fdata ?? []) as FotoMeta[])) fm.set(`${m.rdo_id}|${m.caminho}`, m)
+      setFotoMeta(fm)
       // Período inicial = todo o intervalo que tem diário (o usuário estreita depois).
       if (lista.length) { setDe(lista[0].data); setAte(lista[lista.length - 1].data) }
       setLoading(false)
@@ -332,13 +344,27 @@ export default function RdoConsolidadoPage({ params }: { params: Promise<{ id: s
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: MUT, fontWeight: 700 }}>
                       Fotos ({r.fotos.length}) <AjudaCampo chave="projetos.os_obra.rdo_fotos" rota={ROTA_OS} />
                     </div>
-                    <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-                      {r.fotos.map((p, i) => (
-                        <button key={p} type="button" onClick={() => void verFoto(p)} data-testid={`rdo-cons-dia-foto-${r.id}-${i}`}
-                          style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                          Ver foto {i + 1}
-                        </button>
-                      ))}
+                    <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6, alignItems: 'flex-start' }}>
+                      {r.fotos.map((p, i) => {
+                        const meta = fotoMeta.get(`${r.id}|${p}`)
+                        const legenda = meta?.descricao || meta?.descricao_ia || null
+                        const sugestao = !meta?.descricao && !!meta?.descricao_ia && !meta?.descricao_ia_revisada
+                        return (
+                          <div key={p} style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 220 }}>
+                            <button type="button" onClick={() => void verFoto(p)} data-testid={`rdo-cons-dia-foto-${r.id}-${i}`}
+                              style={{ padding: '6px 12px', borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: ESP, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                              Ver foto {i + 1}
+                            </button>
+                            {(legenda || meta?.capturada_em) && (
+                              <div data-testid={`rdo-cons-dia-foto-legenda-${r.id}-${i}`} style={{ fontSize: 12, color: MUT, lineHeight: 1.35 }}>
+                                {legenda && <span style={{ color: ESP }}>{legenda}</span>}
+                                {sugestao && <span style={{ color: GOLD, fontWeight: 600 }}> (sugestão da IA · revisar)</span>}
+                                {meta?.capturada_em && <span style={{ display: 'block' }}>Capturada em {dataHoraBR(meta.capturada_em)}</span>}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 )}
