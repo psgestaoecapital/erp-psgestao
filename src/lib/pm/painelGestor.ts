@@ -1,6 +1,7 @@
 // P&M · Painel do gestor (PM-T 5, blueprint 00.5-B): cobertura de apontamento, jobs sem horas e alerta de 80% do estimado.
 // Regras puras, sem rede. Não usa custo: só horas (custo é restrito a quem tem direito, #2031).
 import { concluido, hojeISO, legado, type JobPainel } from './painel'
+import { statusCanonicoPm } from '../pmStatus'
 
 export const LIMITE_ALERTA = 0.8
 export interface HoraDia { user_id: string | null; data: string; horas: number | null }
@@ -49,9 +50,13 @@ export function cobertura(pessoas: Pessoa[], horas: HoraDia[], de: string, ate: 
   )
 }
 
-/** Jobs em andamento (não concluídos, fora do legado) sem nenhuma hora realizada. */
+// "Em andamento" = o trabalho já começou. Job 'novo'/'rascunho' (Não iniciada) sem horas é o esperado,
+// não um alerta — contá-lo inflava a lista (uso real Pdois 04/12: 520 "sem horas" eram quase todos Novo).
+// 'cancelado'/'desconhecido' também ficam de fora. Sobram em_andamento, aguardando_aprovacao, aprovado, recusado.
+const NAO_INICIADO = new Set(['rascunho', 'novo', 'cancelado', 'desconhecido'])
+/** Jobs em andamento (iniciados, não concluídos, fora do legado) sem nenhuma hora realizada. */
 export function jobsSemHoras(jobs: JobPainel[], hoje = hojeISO()): JobPainel[] {
-  return jobs.filter((j) => aberto(j, hoje) && num(j.horas_realizadas) <= 0)
+  return jobs.filter((j) => aberto(j, hoje) && !NAO_INICIADO.has(statusCanonicoPm(j.status)) && num(j.horas_realizadas) <= 0)
 }
 
 export interface AlertaEstimado { job: JobPainel; pct: number; estourou: boolean }

@@ -21,6 +21,7 @@ import AjustarValoresModal from '@/components/conciliacao/AjustarValoresModal'
 import TransferenciaContaModal from '@/components/conciliacao/TransferenciaContaModal'
 import PickerTituloExistenteModal from '@/components/conciliacao/PickerTituloExistenteModal'
 import PagamentosDoTitulo from '@/components/conciliacao/PagamentosDoTitulo'
+import RevisaoDuplicados from '@/components/conciliacao/RevisaoDuplicados'
 import { valorReferencia, type BaixaTitulo, type TituloReceber } from '@/lib/conciliacao/baixasTitulo'
 import { extrairContaOFX, contaOFXConfere, mensagemContaErrada, movimentosJaNoGrupo, type ContaOFX, type MovimentoExistente } from '@/lib/conciliacao/ofxContaConfere'
 // #71 · Editar abre a MESMA tela da inclusão (NovaDespesaForm/NovaReceitaForm em modo edição)
@@ -148,7 +149,7 @@ function fmt(n: number | null | undefined): string {
 function formatarValorMovimento(valor: number | null | undefined, natureza: string | null | undefined): { texto: string; cor: string } {
   const ehDebito = natureza === 'debito'
   const sinal = ehDebito ? '−' : '+'
-  const cor = ehDebito ? '#A32D2D' : '#3B6D11'
+  const cor = ehDebito ? 'var(--ps-vermelho,#A32D2D)' : '#3B6D11'
   return { texto: `${sinal} R$ ${fmt(Math.abs(Number(valor) || 0))}`, cor }
 }
 
@@ -616,6 +617,23 @@ export default function InboxPage() {
       const avisoGrupo = await avisoMovimentosNoGrupo(movimentos)
       if (avisoGrupo && !window.confirm(avisoGrupo)) return
       const hash = `${text.length}-${movimentos[0]?.id_externo ?? ''}-${movimentos[movimentos.length - 1]?.id_externo ?? ''}`
+      // Prévia (fix extrato sobreposto): confere período repetido e conta antes de gravar. Se o período
+      // deste arquivo cruza um lote já importado da mesma conta, mostra o resumo e pede confirmação.
+      const { data: prev } = await supabase.rpc('fn_conciliacao_previa_lote', {
+        p_company_id: empresaUnica,
+        p_movimentos: movimentos,
+        p_conta_bancaria_id: contaImportId,
+        p_cartao_id: null,
+        p_arquivo_hash: hash,
+      })
+      const pv = (prev ?? {}) as { sobrepoe_periodo?: boolean; periodo_inicio?: string; periodo_fim?: string; lote_sobreposto_em?: string; novos?: number; ja_existiam?: number; possiveis_duplicados?: number; agendados?: number }
+      if (pv.sobrepoe_periodo) {
+        const ddmm = (s?: string) => (s ? s.split('-').reverse().slice(0, 2).join('/') : '—')
+        const msg = `Este extrato repete o período ${ddmm(pv.periodo_inicio)}–${ddmm(pv.periodo_fim)}` +
+          (pv.lote_sobreposto_em ? `, já importado em ${ddmm(pv.lote_sobreposto_em)}` : '') + '.\n' +
+          `${pv.novos ?? 0} novos · ${pv.ja_existiam ?? 0} já existiam · ${pv.possiveis_duplicados ?? 0} parecem repetidos · ${pv.agendados ?? 0} agendados.\n\nImportar mesmo assim?`
+        if (!window.confirm(msg)) { setImportando(false); return }
+      }
       // Saldo Bancário: extrai o saldo de fechamento (LEDGERBAL) do OFX e deixa o backend gravá-lo
       // na MESMA transação do lote (ponto único de escrita, RD-65). Sem LEDGERBAL → segue sem saldo.
       // #3952: a data do saldo é o FIM do dia a que ele se refere (nunca antes do último movimento do arquivo).
@@ -801,6 +819,41 @@ export default function InboxPage() {
     })
   }
 
+  // Trava ao conciliar (fix extrato sobreposto, item d): aplicar_match devolve status_resultado
+  // 'duplicidade' quando já existe outro conciliado igual (conta+data+valor+natureza). Pede o motivo
+  // e, se informado, reenvia com p_motivo (fica no histórico). Retorno: { cancelado?, erro? }.
+  async function conciliarComTravaDuplicidade(
+    movimentoId: string, lancTabela: string, lancId: string, operadorId: string,
+  ): Promise<{ cancelado?: boolean; erro?: string }> {
+    type MatchRow = { status_resultado?: string; mensagem?: string }
+    const chamar = (motivo?: string) =>
+      supabase.rpc('fn_conciliacao_aplicar_match', {
+        p_movimento_id: movimentoId,
+        p_lancamento_tabela: lancTabela,
+        p_lancamento_id: lancId,
+        p_operador_id: operadorId,
+        p_origem: 'manual',
+        ...(motivo ? { p_motivo: motivo } : {}),
+      })
+    let { data, error } = await chamar()
+    let row: MatchRow | null = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    if (!error && row?.status_resultado === 'duplicidade') {
+      const motivo = window.prompt(
+        (row.mensagem ?? 'Possível duplicidade com um lançamento já conciliado.') +
+          '\n\nSe NÃO for cópia, escreva o motivo para conciliar assim mesmo (fica no histórico):',
+        '',
+      )
+      if (!motivo || !motivo.trim()) return { cancelado: true }
+      ;({ data, error } = await chamar(motivo.trim()))
+      row = Array.isArray(data) ? (data[0] as MatchRow) : (data as MatchRow | null)
+    }
+    if (error) return { erro: erroAmigavel(error) }
+    if (row?.status_resultado === 'erro' || row?.status_resultado === 'duplicidade') {
+      return { erro: row.mensagem ?? 'Não foi possível aplicar o match.' }
+    }
+    return {}
+  }
+
   async function aplicarMatch(it: Item) {
     if (!it.sugestao_lancamento_tabela || !it.sugestao_lancamento_id) return
     const { data: userResp } = await supabase.auth.getUser()
@@ -828,20 +881,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, it.movimento_id]))
-        const { data, error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: it.movimento_id,
-          p_lancamento_tabela: lancTabela,
-          p_lancamento_id: lancId,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) setErro(erroAmigavel(error))
-        else {
-          // aplicar_match sinaliza recusa por LINHA (status_resultado='erro'), não por exceção — ex.: a
-          // trava anti-duplicação "Este título já foi conciliado" (FIX B) ou match de baixa confiança.
-          const row = Array.isArray(data) ? data[0] : (data as { status_resultado?: string; mensagem?: string } | null)
-          if (row?.status_resultado === 'erro') setErro(row.mensagem ?? 'Não foi possível aplicar o match.')
+        const r = await conciliarComTravaDuplicidade(it.movimento_id, lancTabela, lancId, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(it.movimento_id); setAplicandoIds(nsc)
+          return
         }
+        if (r.erro) setErro(r.erro)
         await carregar()
         const ns = new Set(aplicandoIds); ns.delete(it.movimento_id); setAplicandoIds(ns)
       },
@@ -910,14 +956,13 @@ export default function InboxPage() {
       descricao: it.descricao ?? undefined,
       aplicar: async () => {
         setAplicandoIds(new Set([...aplicandoIds, movId]))
-        const { error } = await supabase.rpc('fn_conciliacao_aplicar_match', {
-          p_movimento_id: movId,
-          p_lancamento_tabela: sug.lancamento_tabela,
-          p_lancamento_id: sug.lancamento_id,
-          p_operador_id: operadorId,
-          p_origem: 'manual',
-        })
-        if (error) { setErro(erroAmigavel(error)) }
+        const r = await conciliarComTravaDuplicidade(movId, sug.lancamento_tabela, sug.lancamento_id, operadorId)
+        if (r.cancelado) {
+          await carregar()
+          const nsc = new Set(aplicandoIds); nsc.delete(movId); setAplicandoIds(nsc)
+          return
+        }
+        if (r.erro) { setErro(r.erro) }
         else {
           // limpa cache e fecha expand
           const novo = { ...sugestoesPorMov }; delete novo[movId]; setSugestoesPorMov(novo)
@@ -998,6 +1043,21 @@ export default function InboxPage() {
     }
   }
 
+  // Item 6 (Jordana): o desvincular NÃO apaga a baixa feita à mão (fn_conciliacao_desvincular só limpa o vínculo e
+  // o flag conciliado do título). Quando sobra uma baixa manual ativa (fora do extrato), o pagamento continua lançado
+  // — avisa onde desfazer, SEM mudar o comportamento.
+  async function avisarSePagamentoManualMantido(tabela: string | null, lancamentoId: string | null) {
+    if (!tabela || !lancamentoId) return
+    const tb = tabela === 'erp_pagar' ? 'erp_pagar_baixa' : tabela === 'erp_receber' ? 'erp_receber_baixa' : null
+    if (!tb) return
+    const fk = tabela === 'erp_pagar' ? 'pagar_id' : 'receber_id'
+    const { count } = await supabase.from(tb).select('id', { count: 'exact', head: true })
+      .eq(fk, lancamentoId).is('deleted_at', null).is('movimento_banco_id', null)
+    if ((count ?? 0) > 0) {
+      setAvisoOk('O pagamento registrado à mão foi mantido. Para desfazer, estorne pelo Histórico de pagamentos do título.')
+    }
+  }
+
   async function desvincularConciliado(c: Conciliado) {
     // #3963: a caixa de erro fica no topo da página, longe do botão — a recusa também abre um aviso na hora.
     const falhou = (msg: string) => { setErro(msg); alert(msg) }
@@ -1031,6 +1091,7 @@ export default function InboxPage() {
     if (r.sucesso === false) { falhou('Não desvinculou: ' + (r.erro ?? 'erro desconhecido')); return }
     await carregarConciliados()
     await carregar()
+    await avisarSePagamentoManualMantido(c.lancamento_tabela, c.lancamento_id)
   }
 
   // #6731: desvincular UM título de uma fatura agrupada, sem desfazer os demais.
@@ -1057,6 +1118,7 @@ export default function InboxPage() {
     await carregarConciliados()
     await carregar()
     if (r.aviso) setErro(r.aviso) // aviso não-bloqueante: título com ajuste — confira o valor manualmente
+    await avisarSePagamentoManualMantido(it.tabela, it.lancamento_id)
   }
 
   if (!empresaUnica) {
@@ -1104,7 +1166,7 @@ export default function InboxPage() {
     : conciliadosLote
 
   return (
-    <div style={{ background: '#FAF7F2', minHeight: '100vh', padding: '24px 16px' }}>
+    <div style={{ background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', padding: '24px 16px' }}>
       <div style={{ maxWidth: 1000, margin: '0 auto' }}>
         <button onClick={() => router.push('/dashboard/financeiro/conciliacao')} style={backLink}>
           ← Conciliação
@@ -1163,8 +1225,8 @@ export default function InboxPage() {
               <button
                 onClick={() => trocarTipo('bancario')}
                 style={{
-                  background: tipoExtrato === 'bancario' ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2',
-                  color: tipoExtrato === 'bancario' ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)',
+                  background: tipoExtrato === 'bancario' ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: tipoExtrato === 'bancario' ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
                   border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
@@ -1172,8 +1234,8 @@ export default function InboxPage() {
               <button
                 onClick={() => trocarTipo('cartao_despesa')}
                 style={{
-                  background: tipoExtrato === 'cartao_despesa' ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2',
-                  color: tipoExtrato === 'cartao_despesa' ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)',
+                  background: tipoExtrato === 'cartao_despesa' ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: tipoExtrato === 'cartao_despesa' ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
                   border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
@@ -1197,7 +1259,7 @@ export default function InboxPage() {
             </label>
 
             {loteSel && (
-              <div style={{ background: '#FAF7F2', border: '0.5px solid #E7DED3', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+              <div style={{ background: 'var(--ps-fundo,#FAF7F2)', border: '0.5px solid #E7DED3', borderRadius: 10, padding: 12, marginBottom: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span>Extrato {loteSel.nome ?? '—'}
                   {loteSel.periodo_inicio && <> · {fmtDate(loteSel.periodo_inicio)} a {fmtDate(loteSel.periodo_fim)}</>}</span>
@@ -1345,6 +1407,14 @@ export default function InboxPage() {
         </div>
 
         {/* Camada1/Fatia1: contadores por natureza (item 4) — filtram a aba Pendentes */}
+        {aba === 'pendentes' && empresaUnica && (
+          <RevisaoDuplicados
+            companyId={empresaUnica}
+            loteId={loteSelId}
+            onChange={() => { void carregar(); void carregarConciliados() }}
+          />
+        )}
+
         {aba === 'pendentes' && (
           <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
             {([
@@ -1356,8 +1426,8 @@ export default function InboxPage() {
                 key={n}
                 onClick={() => setFiltroNatExtrato(n)}
                 style={{
-                  background: filtroNatExtrato === n ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2',
-                  color: filtroNatExtrato === n ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)',
+                  background: filtroNatExtrato === n ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                  color: filtroNatExtrato === n ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
                   border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                   fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 }}
@@ -1369,7 +1439,7 @@ export default function InboxPage() {
 
         {/* Painel: Importar OFX */}
         {showImport && (
-          <div style={{ border: '1px solid #E3D9CC', borderRadius: 8, padding: 16, marginBottom: 16, background: '#FAF7F2' }}>
+          <div style={{ border: '1px solid #E3D9CC', borderRadius: 8, padding: 16, marginBottom: 16, background: 'var(--ps-fundo,#FAF7F2)' }}>
             <div style={{ fontWeight: 600, marginBottom: 8, color: 'var(--ps-estrutura,#3D2314)' }}>Importar extrato bancário (.ofx)</div>
             <div data-ajuda="financeiro.conciliacao.import_conta" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ps-estrutura,#3D2314)' }}>
@@ -1418,7 +1488,7 @@ export default function InboxPage() {
         )}
 
         {erro && (
-          <div style={{ background: '#FCEBEB', color: '#A32D2D', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 12 }}>
+          <div style={{ background: '#FCEBEB', color: 'var(--ps-vermelho,#A32D2D)', padding: '10px 14px', borderRadius: 6, marginBottom: 16, fontSize: 12 }}>
             {erro}
           </div>
         )}
@@ -1590,7 +1660,7 @@ export default function InboxPage() {
                               return (
                                 <div key={`${sug.lancamento_tabela}:${sug.lancamento_id}`} style={{
                                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                                  gap: 10, padding: '8px 10px', background: '#FAF7F2', borderRadius: 6, marginBottom: 6, flexWrap: 'wrap',
+                                  gap: 10, padding: '8px 10px', background: 'var(--ps-fundo,#FAF7F2)', borderRadius: 6, marginBottom: 6, flexWrap: 'wrap',
                                 }}>
                                   <div style={{ flex: 1, minWidth: 200 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
@@ -1768,8 +1838,8 @@ export default function InboxPage() {
                   key={n}
                   onClick={() => setFiltroNat(n)}
                   style={{
-                    background: filtroNat === n ? 'var(--ps-estrutura,#3D2314)' : '#FAF7F2',
-                    color: filtroNat === n ? '#FAF7F2' : 'var(--ps-estrutura,#3D2314)',
+                    background: filtroNat === n ? 'var(--ps-estrutura,#3D2314)' : 'var(--ps-fundo,#FAF7F2)',
+                    color: filtroNat === n ? 'var(--ps-fundo,#FAF7F2)' : 'var(--ps-estrutura,#3D2314)',
                     border: '0.5px solid color-mix(in srgb, var(--ps-estrutura,#3D2314) 20%, transparent)', padding: '6px 14px', borderRadius: 20,
                     fontSize: 12, fontWeight: 600, cursor: 'pointer',
                   }}
@@ -1821,7 +1891,7 @@ export default function InboxPage() {
                             <span style={{
                               display: 'inline-block',
                               background: ehReceber ? '#EAF3DE' : '#FCEBEB',
-                              color: ehReceber ? '#3B6D11' : '#A32D2D',
+                              color: ehReceber ? '#3B6D11' : 'var(--ps-vermelho,#A32D2D)',
                               padding: '1px 8px', borderRadius: 8, fontSize: 10, fontWeight: 700,
                             }}>{ehReceber ? 'A receber' : 'A pagar'}</span>
                             {p.data_vencimento && <span>venc {fmtDate(p.data_vencimento)}</span>}
@@ -1987,7 +2057,7 @@ function secondaryBtn(disabled: boolean): React.CSSProperties {
 }
 
 const tabActive: React.CSSProperties = {
-  background: 'var(--ps-estrutura,#3D2314)', color: '#FAF7F2', border: 'none',
+  background: 'var(--ps-estrutura,#3D2314)', color: 'var(--ps-fundo,#FAF7F2)', border: 'none',
   padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer',
 }
 
@@ -2002,7 +2072,7 @@ const backLink: React.CSSProperties = {
 }
 
 const infoBox: React.CSSProperties = {
-  padding: 40, background: '#FAF7F2', minHeight: '100vh', color: 'var(--ps-estrutura,#3D2314)', textAlign: 'center',
+  padding: 40, background: 'var(--ps-fundo,#FAF7F2)', minHeight: '100vh', color: 'var(--ps-estrutura,#3D2314)', textAlign: 'center',
 }
 
 const emptyBox: React.CSSProperties = {
@@ -2102,7 +2172,7 @@ function LoteRemessaCard({ mov, onConciliado }: { mov: Item; onConciliado: () =>
           )
         })}
       </div>
-      {erroL && <div style={{ fontSize: 11.5, color: '#A32D2D', marginTop: 4 }}>{erroL}</div>}
+      {erroL && <div style={{ fontSize: 11.5, color: 'var(--ps-vermelho,#A32D2D)', marginTop: 4 }}>{erroL}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
         <button onClick={() => void conciliar()} disabled={fase === 'busy' || !bate}
           style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: bate ? '#0D9488' : 'rgba(13,148,136,0.4)', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: bate ? 'pointer' : 'not-allowed' }}>
@@ -2191,7 +2261,7 @@ function LoteLiquidacaoCard({ mov, onConciliado }: { mov: Item; onConciliado: ()
           )
         })}
       </div>
-      {erroL && <div style={{ fontSize: 11.5, color: '#A32D2D', marginTop: 4 }}>{erroL}</div>}
+      {erroL && <div style={{ fontSize: 11.5, color: 'var(--ps-vermelho,#A32D2D)', marginTop: 4 }}>{erroL}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
         <button onClick={() => void conciliar()} disabled={fase === 'busy' || !bate}
           style={{ fontSize: 12, fontWeight: 700, color: '#fff', background: bate ? '#0D9488' : 'rgba(13,148,136,0.4)', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: bate ? 'pointer' : 'not-allowed' }}>

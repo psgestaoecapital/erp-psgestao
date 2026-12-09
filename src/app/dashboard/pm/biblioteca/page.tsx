@@ -5,7 +5,7 @@
 // com o cliente e o job de origem e o link de nuvem como fonte. Busca por texto e marcação por IA vêm na fatia 09.
 // RD-106: casco PaginaPremium + kit (TabelaPremium, EstadoVazio, Esqueleto) + tokens --ps-*. RD-95: "?" nos campos.
 import { useEffect, useMemo, useState } from 'react'
-import { Images, ExternalLink } from 'lucide-react'
+import { Images, ExternalLink, CheckCircle2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useCompanyIds } from '@/lib/useCompanyIds'
 import { PaginaPremium } from '@/components/comum/PaginaPremium'
@@ -235,6 +235,25 @@ export default function BibliotecaPage() {
             busca.trim()
               ? 'Tente outras palavras ou limpe a busca. A busca olha peça, cliente, job e descrição.'
               : 'Quando um job tiver uma peça aprovada marcada como final, ela aparece aqui — com todas as versões — para reaproveitar.'
+          }
+          /* req 4968ba7f · estado vazio diz o que fazer E tem o botão para fazer: o acervo é alimentado
+             pelas peças aprovadas, então o próximo passo é a Aprovação de peças (só quando não é busca). */
+          acao={
+            !busca.trim() ? (
+              <a
+                href="/dashboard/pm/aprovacao"
+                data-testid="biblioteca-vazio-ir-aprovacao"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 'var(--ps-space-2, 8px)',
+                  padding: 'var(--ps-space-2, 8px) var(--ps-space-4, 16px)',
+                  borderRadius: 'var(--ps-raio-botao, 8px)', textDecoration: 'none',
+                  background: 'var(--ps-destaque)', color: 'var(--ps-destaque-contraste)',
+                  fontSize: 'var(--ps-fs-sm)', fontWeight: 600,
+                }}
+              >
+                <CheckCircle2 size={16} strokeWidth={2} aria-hidden /> Ir para Aprovação de peças
+              </a>
+            ) : undefined
           }
         />
       ) : (

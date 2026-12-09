@@ -85,11 +85,32 @@ export async function lerContrato(companyId: string, documentoId: string, anexos
   return { ok: false, mensagem: 'A leitura não terminou. Clique em "Ler de novo"; o arquivo ficou guardado.' }
 }
 
+/** uma falta de dado da permuta: {codigo, campo (onde preencher), rotulo (texto do aviso)} */
+export type Pendencia = { codigo: string; campo: string; rotulo: string }
+
 export async function aplicarLeitura(documentoId: string, payload: PayloadAplicar) {
   const { data, error } = await supabase.rpc('fn_permuta_aplicar_leitura', { p_documento_id: documentoId, p_payload: payload })
   if (error) return { ok: false as const, mensagem: 'Não foi possível gravar com o seu acesso. Confira a empresa selecionada e tente de novo.' }
-  const r = data as Resp<{ permuta_id: string; financeiro_pendente: number; criados: Record<string, number> }>
-  return r.ok ? { ok: true as const, permutaId: r.permuta_id as string, financeiroPendente: Number(r.financeiro_pendente ?? 0), criados: r.criados as Record<string, number> } : { ok: false as const, mensagem: msgErro(r), problemas: (r.problemas as unknown[]) ?? [] }
+  const r = data as Resp<{ permuta_id: string; financeiro_pendente: number; criados: Record<string, number>; situacao?: string; pendencias?: Pendencia[] }>
+  return r.ok
+    ? { ok: true as const, permutaId: r.permuta_id as string, financeiroPendente: Number(r.financeiro_pendente ?? 0), criados: r.criados as Record<string, number>, situacao: (r.situacao as string) ?? 'completa', pendencias: (r.pendencias as Pendencia[]) ?? [] }
+    : { ok: false as const, mensagem: msgErro(r), problemas: (r.problemas as unknown[]) ?? [] }
+}
+
+/** completar depois: preenche as FALTAS da permuta (número, datas, valor, índice). Guarda por empresa no banco. */
+export async function preencherPendencia(permutaId: string, campos: Record<string, string | number | null>) {
+  const { data, error } = await supabase.rpc('fn_permuta_pendencia_preencher', { p_permuta_id: permutaId, p_campos: campos })
+  if (error) return { ok: false as const, mensagem: 'Não foi possível salvar com o seu acesso. Atualize a ficha e tente de novo.' }
+  const r = data as Resp<{ situacao: string; pendencias: Pendencia[] }>
+  return r.ok ? { ok: true as const, situacao: r.situacao as string, pendencias: (r.pendencias as Pendencia[]) ?? [] } : { ok: false as const, mensagem: msgErro(r) }
+}
+
+/** define a data de uma parcela que estava "aguardando data" → o título nasce normalmente. */
+export async function definirVencimentoParcela(parcelaId: string, vencimento: string, valor?: number | null) {
+  const { data, error } = await supabase.rpc('fn_permuta_parcela_definir_vencimento', { p_id: parcelaId, p_vencimento: vencimento, p_valor: valor ?? null })
+  if (error) return { ok: false as const, mensagem: 'Não foi possível salvar a data com o seu acesso. Atualize a ficha e tente de novo.' }
+  const r = data as Resp
+  return r.ok ? { ok: true as const } : { ok: false as const, mensagem: msgErro(r) }
 }
 
 export async function aplicarAditivo(documentoId: string, permutaId: string, linhas: LinhaDiff[], leitura: PermutaLeituraV1) {

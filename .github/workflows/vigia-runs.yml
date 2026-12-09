@@ -38,7 +38,8 @@ jobs:
       # rodar no MEIO da aceitação e apagar companies/plano_contas → specs vermelhos).
       LIMITE_MONTAR_MIN: '25'
       # workflows de e2e da demo (os que entram na fila demo-e2e) e a montagem do banco de testes
-      VIGIADOS: aceitacao-pr.yml aceitacao-pos-migration.yml aceitacao-main.yml jornadas-revenda.yml juiz-revenda.yml montar-banco-testes.yml
+      # CEO 08/12: montar-banco-testes.yml e aceitacao-main.yml saíram (bancos de teste desligados; religáveis).
+      VIGIADOS: aceitacao-pr.yml aceitacao-pos-migration.yml jornadas-revenda.yml juiz-revenda.yml
       # zumbi (Eng. Chefe 08/10): run de aceitação EM ANDAMENTO há mais de 90 min (idade do run, não do job) é cancelado
       LIMITE_RUN_MIN: '90'
       ACEITACOES: aceitacao-pr.yml aceitacao-pos-migration.yml aceitacao-main.yml

@@ -3,7 +3,7 @@
 // que repete as validações no banco). Divergência que o PRÓPRIO contrato tem → confirmar + justificativa.
 import { useMemo, useState, type CSSProperties } from 'react'
 import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
-import { INDICES, TIPOS_OBRIGACAO, TIPOS_PARCELA, PAPEIS_PARTE, brl, validarPayload, temBloqueio, type PayloadAplicar, type PermutaLeituraV1 } from '@/lib/permutas/leituraContrato'
+import { INDICES, TIPOS_OBRIGACAO, TIPOS_PARCELA, PAPEIS_PARTE, brl, validarPayload, temBloqueio, pendencias, erros, type PayloadAplicar, type PermutaLeituraV1 } from '@/lib/permutas/leituraContrato'
 import { T, cartao, rotulo, btnPrimario, btnSecundario, campo, selo, tom } from './tokens'
 import { ROTA } from './PainelContrato'
 import { Texto, Numero, Escolha, Marca, Grade, Recorrencia } from './Campos'
@@ -40,6 +40,9 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
   const [erro, setErro] = useState<string | null>(null)
   const problemas = useMemo(() => validarPayload(p), [p])
   const bloqueia = temBloqueio(problemas)
+  const pend = useMemo(() => pendencias(problemas), [problemas])     // FALTA de dado: não trava, grava "Incompleta"
+  const outros = useMemo(() => erros(problemas), [problemas])        // ERRO (bloqueio) + atenção
+  const soPendencia = !bloqueia && pend.length > 0                   // só falta: botão vira "Salvar e completar depois"
   const pode = !gravando && (!bloqueia || (confirmar && justificativa.trim().length >= 10))
   const baixa = (c: { confianca: string; valor: unknown }) => c.valor != null && c.confianca === 'baixa'
 
@@ -154,7 +157,19 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
 
       <Bloco titulo="Validações" chave="ge.permutas.leitor.validacoes">
         {problemas.length === 0 && <div style={{ ...selo(T.verde), whiteSpace: 'normal' }}>Tudo confere: as contas fecham e as datas fazem sentido.</div>}
-        {problemas.map((x, i) => (
+        {pend.length > 0 && (
+          <div style={{ padding: `${T.s2} ${T.s3}`, marginBottom: T.s2, borderRadius: T.raioCampo, background: tom(T.amarelo, 12) }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <span style={selo(T.amarelo)}>Faltam {pend.length} informaç{pend.length === 1 ? 'ão' : 'ões'}</span>
+              <AjudaCampo chave="ge.permutas.leitor.pendencias" rota={ROTA} />
+            </span>
+            <div style={{ fontSize: T.sm, color: T.texto, marginTop: T.s1 }}>Você pode salvar assim e completar depois — isto não impede de gravar.</div>
+            <ul style={{ margin: `${T.s1} 0 0`, paddingLeft: T.s3, fontSize: T.sm, color: T.texto }}>
+              {pend.map((x, i) => <li key={i}>{x.porque} <span style={{ color: T.suave }}>{x.o_que_fazer}</span></li>)}
+            </ul>
+          </div>
+        )}
+        {outros.map((x, i) => (
           <div key={i} style={{ padding: `${T.s2} ${T.s3}`, marginBottom: T.s2, borderRadius: T.raioCampo, background: tom(x.severidade === 'bloqueio' ? T.vermelho : T.amarelo, 12) }}>
             <span style={selo(x.severidade === 'bloqueio' ? T.vermelho : T.amarelo)}>{x.severidade === 'bloqueio' ? 'Precisa resolver' : 'Atenção'}</span>
             <div style={{ fontSize: T.sm, color: T.texto, marginTop: T.s1 }}><strong>Por quê:</strong> {x.porque}</div>
@@ -179,8 +194,8 @@ export function PreviaAplicar({ documentoId, leitura, payloadInicial, onVoltar, 
         <button type="button" onClick={onVoltar} style={btnSecundario}>Voltar ao resumo</button>
         <span style={{ flex: 1 }} />
         <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-          <button type="button" disabled={!pode} onClick={gravar} style={{ ...btnPrimario, opacity: pode ? 1 : 0.5, cursor: pode ? 'pointer' : 'not-allowed' }}>{gravando ? 'Gravando…' : 'Confirmar e criar a permuta'}</button>
-          <AjudaCampo chave="ge.permutas.leitor.confirmar" rota={ROTA} />
+          <button type="button" disabled={!pode} onClick={gravar} style={{ ...btnPrimario, opacity: pode ? 1 : 0.5, cursor: pode ? 'pointer' : 'not-allowed' }}>{gravando ? 'Gravando…' : soPendencia ? 'Salvar e completar depois' : 'Confirmar e criar a permuta'}</button>
+          <AjudaCampo chave={soPendencia ? 'ge.permutas.leitor.salvar_incompleto' : 'ge.permutas.leitor.confirmar'} rota={ROTA} />
         </span>
       </div>
     </div>

@@ -12,6 +12,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import AjudaWidget from '@/components/ajuda/AjudaWidget'
 import ChatWidget from '@/components/chat/ChatWidget'
 import ThemeApplier from '@/components/theme/ThemeApplier'
+import BarraProgressoRota from '@/components/comum/BarraProgressoRota'
 
 // P0 · Camada 2 (16bc8561): AuthProvider lê a sessão UMA vez (getSession) e expõe useUsuario()
 // para todas as telas — fim do getUser() por tela disputando a trava de sessão do mobile.
@@ -21,6 +22,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <SelectedCompanyProvider>
       {/* Tema por usuário (CEO 10/10): aplica a cor de destaque + claro/escuro da preferência do usuário */}
       <ThemeApplier />
+      {/* UP-A2b (CEO 07/12): barra fina de progresso no topo em toda troca de rota (via usePathname, sem lib paga). */}
+      <BarraProgressoRota />
       {/* Deep-link ?company=<id> troca a empresa ativa para a empresa do link (CEO 25/11). */}
       <Suspense fallback={null}><SyncEmpresaUrl /></Suspense>
       <Suspense fallback={null}><AreaRedirectGuard /></Suspense>

@@ -17,9 +17,11 @@ import { AjudaCampo } from '@/components/ajuda/AjudaCampo'
 import { erroAmigavel } from '@/lib/erroAmigavel'
 import { parseNumBR } from '@/lib/num'
 import { MedicaoEtapas } from '@/components/hub/MedicaoEtapas'
+import { MedicaoPainelFluxo } from '@/components/hub/MedicaoPainelFluxo'
 
 const ROTA = '/dashboard/projetos/obras/[id]/medicoes'
-const ESP = '#3D2314', BG = '#FAF7F2', GOLD = '#C8941A', LINE = 'rgba(61,35,20,0.18)', MUT = 'rgba(61,35,20,0.55)', VERM = '#A32D2D', VERDE = '#2E7D32'
+// RD-106: cores sempre pelos tokens do padrão de tela (--ps-*), nunca hex cravado na tela.
+const ESP = 'var(--ps-texto)', BG = 'var(--ps-fundo)', GOLD = 'var(--ps-destaque)', LINE = 'var(--ps-borda)', MUT = 'var(--ps-texto-suave)', VERM = 'var(--ps-vermelho)', VERDE = 'var(--ps-verde)'
 
 // A camada de dados pode chegar à produção depois desta tela; enquanto não chegar, PostgREST
 // responde "relation does not exist". RD-98: degrada para aviso de "recurso sendo liberado".
@@ -38,6 +40,9 @@ const brl = (n: number | null | undefined) =>
   (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtData = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+// Dias corridos desde uma data (para "há quantos dias a medição está parada" — requisito ead5da04).
+const diasDesde = (iso: string | null): number =>
+  iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)) : 0
 
 const STATUS_LABEL: Record<string, { l: string; cor: string }> = {
   rascunho: { l: 'Rascunho', cor: MUT },
@@ -76,6 +81,14 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
   const [recebiveis, setRecebiveis] = useState<Record<string, { valor: number; status: string }>>({})
   // Medição cujo título a receber está sendo gerado manualmente (desabilita o botão enquanto roda).
   const [gerandoId, setGerandoId] = useState<string | null>(null)
+  // Confirmação em modal do padrão PS (RD-106: nunca window.confirm/prompt do navegador). Aprovar, excluir
+  // (com motivo) e gerar conta a receber passam por este modal; aoConfirmar recebe o motivo quando pedeMotivo.
+  const [confirmacao, setConfirmacao] = useState<{
+    titulo: string; mensagem: string; rotuloConfirmar: string; destrutivo?: boolean; pedeMotivo?: boolean
+    aoConfirmar: (motivo: string | null) => void | Promise<void>
+  } | null>(null)
+  const [motivoConfirm, setMotivoConfirm] = useState('')
+  const [confirmando, setConfirmando] = useState(false)
 
   // Formulário de nova medição / edição de rascunho (RD-98 p2). editId != null → editando.
   const [abrirForm, setAbrirForm] = useState(false)
@@ -173,6 +186,20 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     return m
   }, [medicoes])
 
+  // Resumo das medições (painel) — só leitura, dos dados já carregados. Requisito blueprint ead5da04.
+  // Aprovado = o que já pode virar faturamento; Rascunho = o que está parado esperando aprovação;
+  // A receber = títulos na GE já gerados pelas medições aprovadas (ponte com o financeiro).
+  const resumo = useMemo(() => {
+    let nAprov = 0, vAprov = 0, nRasc = 0, vRasc = 0
+    for (const m of medicoes) {
+      if (m.status === 'aprovada') { nAprov += 1; vAprov += Number(m.valor_total) || 0 }
+      else if (m.status === 'rascunho') { nRasc += 1; vRasc += Number(m.valor_total) || 0 }
+    }
+    let nReceber = 0, vReceber = 0
+    for (const id of Object.keys(recebiveis)) { nReceber += 1; vReceber += recebiveis[id]?.valor || 0 }
+    return { nAprov, vAprov, nRasc, vRasc, nReceber, vReceber }
+  }, [medicoes, recebiveis])
+
   const previaValor = useMemo(() => {
     let total = 0
     for (const it of itens) {
@@ -215,38 +242,65 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     await carregar()
   }
 
-  async function aprovar(med: Medicao) {
-    if (!confirm(`Aprovar a medição nº ${med.numero} (${brl(med.valor_total)})? Ela trava o acumulado no contratado e soma a quantidade medida do escopo.`)) return
-    setErro(null)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_aprovar', { p_medicao_id: med.id })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível aprovar a medição.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível aprovar a medição.'); return }
-    await carregar()
+  function aprovar(med: Medicao) {
+    setConfirmacao({
+      titulo: `Aprovar medição nº ${med.numero}`,
+      mensagem: `Aprovar a medição nº ${med.numero} (${brl(med.valor_total)})? Ela trava o acumulado no contratado e soma a quantidade medida do escopo.`,
+      rotuloConfirmar: 'Aprovar medição',
+      aoConfirmar: async () => {
+        setErro(null)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_aprovar', { p_medicao_id: med.id })
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível aprovar a medição.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível aprovar a medição.'); return }
+        await carregar()
+      },
+    })
   }
 
-  async function excluir(med: Medicao) {
-    const motivo = prompt(`Excluir a medição nº ${med.numero}? Fica registrado quem excluiu e o motivo (a medição não some do histórico). Motivo:`)
-    if (motivo === null) return
-    setErro(null)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_excluir', { p_medicao_id: med.id, p_motivo: motivo || null })
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível excluir a medição.'); return }
-    await carregar()
+  function excluir(med: Medicao) {
+    setConfirmacao({
+      titulo: `Excluir medição nº ${med.numero}`,
+      mensagem: 'Fica registrado quem excluiu e o motivo (a medição não some do histórico). Informe o motivo da exclusão:',
+      rotuloConfirmar: 'Excluir medição',
+      destrutivo: true,
+      pedeMotivo: true,
+      aoConfirmar: async (motivo) => {
+        setErro(null)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_excluir', { p_medicao_id: med.id, p_motivo: motivo || null })
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível excluir a medição.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível excluir a medição.'); return }
+        await carregar()
+      },
+    })
   }
 
   // Gera (uma vez, sem duplicar) o título a receber de uma medição APROVADA que ainda não tem.
   // Cobre medições aprovadas antes do elo automático (#4397). Escrita no núcleo via RPC guardada.
-  async function gerarReceber(med: Medicao) {
-    if (!confirm(`Gerar a conta a receber da medição nº ${med.numero} (${brl(med.valor_total)})? O cliente passa a ter o título no financeiro. Fazer de novo não duplica.`)) return
-    setErro(null); setGerandoId(med.id)
-    const { data, error } = await supabase.rpc('fn_obra_medicao_gerar_receber_manual', { p_medicao_id: med.id })
-    setGerandoId(null)
-    if (error) { setErro(erroAmigavel(error, 'Não foi possível gerar a conta a receber.')); return }
-    const r = (data ?? {}) as { ok?: boolean; erro?: string }
-    if (r.ok === false) { setErro(r.erro ?? 'Não foi possível gerar a conta a receber.'); return }
-    await carregar()
+  function gerarReceber(med: Medicao) {
+    setConfirmacao({
+      titulo: `Gerar conta a receber — medição nº ${med.numero}`,
+      mensagem: `Gerar a conta a receber da medição nº ${med.numero} (${brl(med.valor_total)})? O cliente passa a ter o título no financeiro. Fazer de novo não duplica.`,
+      rotuloConfirmar: 'Gerar conta a receber',
+      aoConfirmar: async () => {
+        setErro(null); setGerandoId(med.id)
+        const { data, error } = await supabase.rpc('fn_obra_medicao_gerar_receber_manual', { p_medicao_id: med.id })
+        setGerandoId(null)
+        if (error) { setErro(erroAmigavel(error, 'Não foi possível gerar a conta a receber.')); return }
+        const r = (data ?? {}) as { ok?: boolean; erro?: string }
+        if (r.ok === false) { setErro(r.erro ?? 'Não foi possível gerar a conta a receber.'); return }
+        await carregar()
+      },
+    })
+  }
+
+  // Executa a ação confirmada no modal e fecha. Erros aparecem no aviso da própria tela (critério e).
+  async function confirmarAcao() {
+    if (!confirmacao) return
+    setConfirmando(true)
+    try { await confirmacao.aoConfirmar(confirmacao.pedeMotivo ? (motivoConfirm.trim() || null) : null) }
+    finally { setConfirmando(false); setConfirmacao(null); setMotivoConfirm('') }
   }
 
   // Abre o editor de retenção (só rascunho), pré-preenchido com os percentuais atuais.
@@ -278,10 +332,10 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
     await carregar()
   }
 
-  const card: React.CSSProperties = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
+  const card: React.CSSProperties = { background: 'var(--ps-superficie)', border: `1px solid ${LINE}`, borderRadius: 14, padding: 18 }
   const lbl: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: ESP, display: 'flex', alignItems: 'center', gap: 4 }
   const inp: React.CSSProperties = { border: `1px solid ${LINE}`, borderRadius: 8, padding: '8px 10px', fontSize: 13, color: ESP, background: BG, width: '100%' }
-  const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
+  const btn = (bg: string, fg = 'var(--ps-superficie)'): React.CSSProperties => ({ background: bg, color: fg, border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
 
   return (
     <div style={{ minHeight: '100vh', background: BG, padding: '20px 16px 80px' }}>
@@ -306,6 +360,35 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           <div style={{ ...card, marginTop: 16, color: MUT, fontSize: 13 }}>Obra não encontrada ou sem acesso.</div>
         ) : (
           <>
+            {/* Resumo das medições (painel, só leitura) — requisito ead5da04. Sempre o total da OBRA,
+                independente do filtro da lista. Degrada para nada quando ainda não há medição. */}
+            {medicoes.length > 0 && (
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 16 }}
+                data-testid="med-resumo"
+              >
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aprovadas <AjudaCampo chave="projetos.medicao.resumo_aprovado" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: VERDE, marginTop: 6 }}>{brl(resumo.vAprov)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nAprov} {resumo.nAprov === 1 ? 'medição aprovada' : 'medições aprovadas'}</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Aguardando aprovação <AjudaCampo chave="projetos.medicao.resumo_rascunho" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: resumo.nRasc > 0 ? GOLD : MUT, marginTop: 6 }}>{brl(resumo.vRasc)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nRasc} em rascunho</div>
+                </div>
+                <div style={{ ...card, padding: 14 }}>
+                  <div style={lbl}>Conta a receber gerada <AjudaCampo chave="projetos.medicao.resumo_receber" rota={ROTA} /></div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: ESP, marginTop: 6 }}>{brl(resumo.vReceber)}</div>
+                  <div style={{ fontSize: 12, color: MUT, marginTop: 2 }}>{resumo.nReceber} título{resumo.nReceber === 1 ? '' : 's'} na Gestão Empresarial</div>
+                </div>
+              </div>
+            )}
+
+            {/* Painel de fluxo: em que etapa cada medição está, há quantos dias, com quem, previsto por
+                semana e devolvidas com motivo (requisito ead5da04 — complementa o resumo por status). */}
+            <MedicaoPainelFluxo obraId={id} />
+
             {/* Barra de ações + filtro */}
             <div style={{ display: 'flex', gap: 10, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               <button onClick={() => novaMedicao()} style={btn(GOLD, ESP)} data-testid="med-nova">
@@ -422,6 +505,12 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
                       <span style={{ fontSize: 12, fontWeight: 700, color: st.cor, border: `1px solid ${st.cor}`, borderRadius: 999, padding: '2px 10px' }}>{st.l}</span>
                       <span style={{ fontSize: 12, color: MUT }}>Competência {fmtData(med.competencia)}</span>
                       <span style={{ fontSize: 12, color: MUT }}>{med.tipo === 'percentual' ? 'Por %' : 'Por quantidade'}</span>
+                      {med.status === 'rascunho' && med.criado_em && (
+                        <span style={{ fontSize: 12, color: GOLD, display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid={`med-dias-${med.numero}`}>
+                          Aguardando há {diasDesde(med.criado_em)} dia{diasDesde(med.criado_em) === 1 ? '' : 's'}
+                          <AjudaCampo chave="projetos.medicao.dias_parada" rota={ROTA} />
+                        </span>
+                      )}
                       <span style={{ flex: 1 }} />
                       <strong style={{ color: ESP, fontSize: 15 }}>{brl(med.valor_total)}</strong>
                     </div>
@@ -550,6 +639,39 @@ export default function MedicoesObraPage({ params }: { params: Promise<{ id: str
           </>
         )}
       </div>
+
+      {/* Confirmação no padrão PS (RD-106) — substitui window.confirm/prompt. */}
+      {confirmacao && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => { if (!confirmando) { setConfirmacao(null); setMotivoConfirm('') } }}
+          style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, var(--ps-estrutura) 45%, transparent)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-ajuda="projetos.medicao.confirmar"
+            style={{ ...card, width: '100%', maxWidth: 460, boxShadow: 'var(--ps-sombra)' }}
+          >
+            <div style={{ fontSize: 'var(--ps-fs-base)', fontWeight: 800, color: ESP }}>{confirmacao.titulo}</div>
+            <p style={{ fontSize: 'var(--ps-fs-sm)', color: MUT, marginTop: 8 }}>{confirmacao.mensagem}</p>
+            {confirmacao.pedeMotivo && (
+              <textarea
+                value={motivoConfirm}
+                onChange={(e) => setMotivoConfirm(e.target.value)}
+                rows={3}
+                placeholder="Motivo da exclusão"
+                data-testid="med-motivo-exclusao"
+                style={{ ...inp, marginTop: 10, resize: 'vertical' }}
+              />
+            )}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16, flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => { setConfirmacao(null); setMotivoConfirm('') }} disabled={confirmando} style={btn(BG, ESP)} data-testid="med-confirma-voltar">Voltar</button>
+              <button type="button" onClick={() => void confirmarAcao()} disabled={confirmando} style={btn(confirmacao.destrutivo ? VERM : GOLD, confirmacao.destrutivo ? 'var(--ps-superficie)' : ESP)} data-testid="med-confirma-ok">{confirmando ? 'Processando…' : confirmacao.rotuloConfirmar}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

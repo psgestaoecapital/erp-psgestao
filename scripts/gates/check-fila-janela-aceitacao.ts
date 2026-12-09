@@ -27,7 +27,10 @@ ok(/RITMO_MAX_HORA=\$\{RITMO_MAX_HORA:-30\}/.test(sh) && /rodada adiada/.test(sh
 ok(/pub_hora=\$\{FILA_PUB_HORA:-/.test(sh) && /\|\| echo 0\)\}/.test(sh),
   'ritmo: conta merges da última hora (fail-open: erro de API = 0)')
 // prioridade
-ok(/FILA_PRIORIDADE=\$\{FILA_PRIORIDADE:-'2100'\}/.test(sh) && /_hub=''; for hn in \$fila; do jq -e[\s\S]*?index\("hub"\)/.test(sh),
+// CEO 03/12 (FRIOESTE PRIMEIRO) inseriu um skip de _frente (grep -qw ... && continue) entre `do` e o jq do hub; o
+// ordenamento por label 'hub' via jq index("hub") continua, só deixou de ser a 1ª instrução do laço. Tolerar o que vier
+// entre `do` e `jq -e` mantém a intenção (hub na frente) sem ficar stale a cada reordenação aprovada da fila.
+ok(/FILA_PRIORIDADE=\$\{FILA_PRIORIDADE:-'2100'\}/.test(sh) && /_hub=''; for hn in \$fila; do [\s\S]*?jq -e[\s\S]*?index\("hub"\)/.test(sh),
   'prioridade: label hub na frente de tudo; FILA_PRIORIDADE fixa = FC/FCR (#2100)')
 // o que NUNCA deixa de bloquear (dentro ou fora da janela): compilação (build-pr no Actions, CEO 10/11 — antes era o
 // preview da Vercel), guardas focados, autorização. A suíte 'gates' é INFORMATIVA (CEO 22/10): sai do bloqueio nas duas vias.

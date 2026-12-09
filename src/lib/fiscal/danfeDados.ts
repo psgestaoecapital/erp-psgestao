@@ -32,12 +32,28 @@ export function itensDanfe(itens: NFeProdutoItem[]): DanfeItem[] {
     aliqIcms: num(it.icms?.aliquota),
     aliqIpi: num(it.ipi?.aliquota),
     chassi: it.veiculo?.chassi ?? null,
+    // NT 2026.010 v1.00 (item 4) · classificação tributária IBS/CBS do item, impressa abaixo da descrição.
+    // Só existe quando o item traz o grupo ibsCbs (#5684); ausente = DANFE sai como antes.
+    cClassTrib: it.ibsCbs?.cClassTrib ?? null,
   }))
 }
 
 function linhaEndereco(e?: Partial<EnderecoFiscal> | null): string {
   if (!e) return ''
   return [e.logradouro, e.numero, e.complemento].filter(Boolean).join(', ')
+}
+
+/**
+ * Total do IBS/CBS (NT 2026.010 v1.00) para o bloco do DANFE. Usa os totais declarados na nota quando existem;
+ * senão, soma o grupo ibsCbs de cada item (#5684). Nenhum item com ibsCbs → undefined → o bloco não aparece.
+ * IS/monofásico ficam de fora até haver campo no XML (a confirmar no PDF oficial).
+ */
+function ibsCbsDoTotal(itens: NFeProdutoItem[], declarado?: NFeRequest['ibsCbsTotais']): DanfeDados['totais']['ibsCbs'] {
+  if (declarado) return { base: declarado.baseCalculo, cbs: declarado.cbsValor, ibsUf: declarado.ibsUfValor, ibsMun: declarado.ibsMunValor, ibs: declarado.ibsValor }
+  const comIbs = (itens ?? []).filter((i) => i.ibsCbs)
+  if (comIbs.length === 0) return undefined
+  const s = (f: (x: NonNullable<NFeProdutoItem['ibsCbs']>) => number | undefined | null) => comIbs.reduce((a, i) => a + (Number(f(i.ibsCbs!)) || 0), 0)
+  return { base: s((x) => x.baseCalculo), cbs: s((x) => x.cbsValor), ibsUf: s((x) => x.ibsUfValor), ibsMun: s((x) => x.ibsMunValor), ibs: s((x) => x.ibsValorTotal) }
 }
 
 /** Totais a partir dos itens (soma do que cada item traz) + os totais declarados na nota. */
@@ -70,7 +86,8 @@ export function danfeDeNFeRequest(req: NFeRequest, emitente: Partial<Emitente> |
     },
     numero: null,
     serie: req.serie,
-    tipoOperacao: 1,
+    // #11234 · espelho: o indicador 0-ENTRADA/1-SAÍDA segue o tpNF da nota montada (req.tipoOperacao); ausente = saída.
+    tipoOperacao: req.tipoOperacao ?? 1,
     naturezaOperacao: req.naturezaOperacao,
     dataEmissaoISO: iso,
     dataSaidaISO: iso,
@@ -81,7 +98,7 @@ export function danfeDeNFeRequest(req: NFeRequest, emitente: Partial<Emitente> |
       ie: d.inscricaoEstadual ?? null,
       endereco: linhaEndereco(e), bairro: e?.bairro ?? null, cep: e?.cep ?? null, municipio: e?.cidade ?? null, uf: e?.uf ?? null,
     },
-    totais: { ...t, valorNota: t.valorProdutos + t.frete + t.seguro + t.outrasDespesas - t.desconto + t.valorIpi },
+    totais: { ...t, valorNota: t.valorProdutos + t.frete + t.seguro + t.outrasDespesas - t.desconto + t.valorIpi, ibsCbs: ibsCbsDoTotal(req.itens, req.ibsCbsTotais) },
     // #5722 · transportador/veículo/volumes no DANFE quando a nota os traz (sem isso, só a modalidade, como antes).
     transporte: (() => {
       const tp = req.transporte
@@ -115,6 +132,90 @@ export type NotaEmitidaRow = {
   payload_enviado: Record<string, unknown> | null
 }
 
+/** Linha de erp_nfe_recebidas (colunas usadas pelo DANFE da nota RECEBIDA do fornecedor). */
+export type NotaRecebidaRow = {
+  numero: string | null; serie: string | null; chave_acesso: string | null; modelo: string | null
+  natureza_operacao: string | null; data_emissao: string | null; status: string | null
+  emitente_cnpj: string | null; emitente_razao: string | null; emitente_ie: string | null; emitente_uf: string | null
+  valor_total: number | null; valor_produtos: number | null; valor_frete: number | null; valor_seguro: number | null
+  valor_outras: number | null; valor_desconto: number | null; valor_bc_icms: number | null; valor_icms: number | null
+  valor_bc_st: number | null; valor_st: number | null; valor_ipi: number | null; valor_pis: number | null; valor_cofins: number | null
+  observacoes: string | null
+}
+
+/** Linha de erp_nfe_recebidas_itens (colunas usadas pelo DANFE). */
+export type NotaRecebidaItemRow = {
+  codigo_produto: string | null; descricao: string | null; ncm: string | null; cfop: string | null
+  unidade: string | null; quantidade: number | null; valor_unitario: number | null; valor_total: number | null
+}
+
+/**
+ * DANFE da nota RECEBIDA do fornecedor — reusa o MESMO gerador (gerarDanfePdf) do DANFE emitido.
+ * Fonte dos dados: o que já foi parseado do XML para o banco (cabeçalho + itens + totais de erp_nfe_recebidas*),
+ * que é o XML em forma estruturada. O EMITENTE do DANFE é o FORNECEDOR (emitente_* da nota); o DESTINATÁRIO é a
+ * MINHA empresa (carregada com carregarEmitenteDanfe e passada em `destinatario`). O endereço do fornecedor e o
+ * protocolo de autorização, que não têm coluna, chegam em `extra` (extraídos best-effort do xml_raw na rota); sem
+ * eles o DANFE ainda sai (endereço parcial; sem protocolo → marca d'água de conferência). Puro (sem rede/banco).
+ */
+export function danfeDeNotaRecebida(
+  n: NotaRecebidaRow,
+  itens: NotaRecebidaItemRow[],
+  destinatario: (Partial<Emitente> & { nome?: string; documento?: string | null }) | null,
+  extra: { emitenteEndereco?: Partial<Emitente> | null; protocolo?: string | null; protocoloDataISO?: string | null } = {},
+): DanfeDados {
+  const emissao = n.data_emissao ? isoBrasilia(new Date(n.data_emissao)).slice(0, 16) : null
+  const end = extra.emitenteEndereco ?? null
+  const dest = destinatario ?? null
+  const valorProdutos = n.valor_produtos ?? (itens ?? []).reduce((a, i) => a + (Number(i.valor_total) || 0), 0)
+  return {
+    emitente: {
+      razaoSocial: n.emitente_razao ?? '',
+      cnpj: n.emitente_cnpj ?? null,
+      ie: n.emitente_ie ?? null,
+      ieSt: null,
+      endereco: end?.endereco ?? null, bairro: end?.bairro ?? null, cep: end?.cep ?? null,
+      municipio: end?.municipio ?? null, uf: end?.uf ?? n.emitente_uf ?? null, fone: end?.fone ?? null, logo: null,
+    },
+    numero: n.numero, serie: n.serie,
+    // Nota de compra: o fornecedor emitiu uma SAÍDA (tpNF=1). O indicador do DANFE é a visão do EMITENTE.
+    tipoOperacao: 1,
+    chave: n.chave_acesso, protocolo: extra.protocolo ?? null,
+    protocoloDataISO: extra.protocoloDataISO ?? null,
+    naturezaOperacao: n.natureza_operacao ?? '',
+    dataEmissaoISO: emissao, dataSaidaISO: emissao, horaSaida: emissao ? emissao.slice(11, 16) : null,
+    destinatario: {
+      nome: dest?.nome ?? dest?.razaoSocial ?? '',
+      documento: dest?.documento ?? dest?.cnpj ?? null,
+      ie: dest?.ie ?? null,
+      endereco: dest?.endereco ?? null, bairro: dest?.bairro ?? null, cep: dest?.cep ?? null,
+      municipio: dest?.municipio ?? null, uf: dest?.uf ?? null,
+    },
+    totais: {
+      baseIcms: n.valor_bc_icms ?? null, valorIcms: n.valor_icms ?? null,
+      baseSt: n.valor_bc_st ?? null, valorSt: n.valor_st ?? null,
+      valorPis: n.valor_pis ?? null, valorCofins: n.valor_cofins ?? null, valorIpi: n.valor_ipi ?? null,
+      valorProdutos, frete: n.valor_frete ?? 0, seguro: n.valor_seguro ?? 0,
+      desconto: n.valor_desconto ?? 0, outrasDespesas: n.valor_outras ?? 0,
+      valorNota: n.valor_total ?? undefined,
+    },
+    transporte: { modalidade: 9 },
+    itens: (itens ?? []).map((it) => ({
+      codigo: it.codigo_produto ?? null,
+      descricao: it.descricao ?? '',
+      ncm: it.ncm ?? null,
+      origem: null, cst: null,
+      cfop: it.cfop ?? null,
+      un: it.unidade ?? null,
+      quantidade: num(it.quantidade),
+      valorUnitario: num(it.valor_unitario),
+      valorTotal: Number(it.valor_total) || 0,
+      baseIcms: null, valorIcms: null, valorIpi: null, aliqIcms: null, aliqIpi: null,
+    })),
+    informacoesComplementares: n.observacoes ?? '',
+    simples: undefined,
+  }
+}
+
 /** DANFE da nota AUTORIZADA: o que ficou gravado na emissão (itens, valores, chave, protocolo). */
 export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente> | null, opt: { simples?: boolean } = {}): DanfeDados {
   const itens = Array.isArray(n.itens) ? n.itens : []
@@ -123,6 +224,10 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
   const p = n.payload_enviado ?? {}
   const info = typeof p.informacoes_adicionais_contribuinte === 'string' ? p.informacoes_adicionais_contribuinte : ''
   const modFrete = num(p.modalidade_frete)
+  // #11234 · indicador 0-ENTRADA/1-SAÍDA (tpNF): lê o REAL gravado na emissão (payload_enviado.tipo_documento, mapeado
+  // de req.tipoOperacao em providers/focusnfe). NUNCA hardcode: devolução/compra/troca/consignação-entrada são tpNF=0.
+  // Só o 0 explícito é entrada; ausente ou qualquer outro valor = saída (1), o padrão histórico das notas de venda.
+  const tpNF: 0 | 1 = Number(p.tipo_documento) === 0 ? 0 : 1
   const emissao = n.data_emissao ? isoBrasilia(new Date(n.data_emissao)).slice(0, 16) : null
   const valorProdutos = n.valor_produtos ?? t.valorProdutos
   return {
@@ -132,7 +237,7 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
       endereco: emitente?.endereco ?? null, bairro: emitente?.bairro ?? null, cep: emitente?.cep ?? null,
       municipio: emitente?.municipio ?? null, uf: emitente?.uf ?? null, fone: emitente?.fone ?? null, logo: emitente?.logo ?? null,
     },
-    numero: n.numero, serie: n.serie, tipoOperacao: 1,
+    numero: n.numero, serie: n.serie, tipoOperacao: tpNF,
     chave: n.chave, protocolo: n.protocolo,
     protocoloDataISO: null,
     naturezaOperacao: n.natureza_operacao ?? '',
@@ -147,6 +252,7 @@ export function danfeDeNotaEmitida(n: NotaEmitidaRow, emitente: Partial<Emitente
       baseIcms: t.baseIcms, valorIcms: n.valor_icms ?? t.valorIcms, valorPis: n.valor_pis ?? t.valorPis, valorCofins: n.valor_cofins ?? t.valorCofins,
       valorIpi: n.valor_ipi ?? t.valorIpi, valorProdutos, frete: n.valor_frete ?? 0, desconto: n.valor_desconto ?? 0,
       valorNota: n.valor_total ?? undefined,
+      ibsCbs: ibsCbsDoTotal(itens),
     },
     // #5722 · transportador/veículo/volumes lidos do que foi enviado (payload_enviado), nomes oficiais da Focus.
     transporte: (() => {

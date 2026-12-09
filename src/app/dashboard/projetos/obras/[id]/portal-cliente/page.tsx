@@ -66,6 +66,9 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
   const [fotos, setFotos] = useState<FotoDia[]>([])
   const [medicoes, setMedicoes] = useState<MedicaoPrev[]>([])
   const [previaCarregando, setPreviaCarregando] = useState(true)
+  // RD-106: revogação de acesso em modal do padrão PS (nunca window.prompt do navegador).
+  const [confirmar, setConfirmar] = useState<Acesso | null>(null)
+  const [motivoRevogar, setMotivoRevogar] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro('')
@@ -127,21 +130,21 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
     }
   }, [email, id, carregar])
 
-  const revogar = useCallback(async (a: Acesso) => {
-    const motivo = typeof window !== 'undefined'
-      ? window.prompt(`Revogar o acesso de ${a.nome} a esta obra?\nMotivo (opcional):`, '')
-      : ''
-    if (motivo === null) return // cancelou
+  const revogar = useCallback(async () => {
+    const a = confirmar
+    if (!a) return
+    const motivo = motivoRevogar.trim()
     setErro(''); setAviso('')
     try {
       const { error } = await supabase.rpc('fn_obra_cliente_acesso_revogar', { p_acesso_id: a.id, p_motivo: motivo || null })
       if (error) throw error
+      setConfirmar(null); setMotivoRevogar('')
       setAviso(`Acesso de ${a.nome} revogado.`)
       await carregar()
     } catch (e) {
       setErro(erroAmigavel(e, 'Não foi possível revogar o acesso.'))
     }
-  }, [carregar])
+  }, [carregar, confirmar, motivoRevogar])
 
   const ativos = useMemo(() => acessos.filter((a) => a.ativo), [acessos])
   const revogados = useMemo(() => acessos.filter((a) => !a.ativo), [acessos])
@@ -179,7 +182,7 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
         {a.ativo ? 'Com acesso' : 'Revogado'}
       </span>
       {a.ativo && (
-        <button onClick={() => void revogar(a)} style={{ ...btn('transparent', VERM), border: `1px solid ${VERM}`, padding: '8px 14px' }} data-testid={`revogar-${a.email}`}>
+        <button onClick={() => { setConfirmar(a); setMotivoRevogar('') }} style={{ ...btn('transparent', VERM), border: `1px solid ${VERM}`, padding: '8px 14px' }} data-testid={`revogar-${a.email}`}>
           Revogar
         </button>
       )}
@@ -368,6 +371,43 @@ export default function PortalClienteObraPage({ params }: { params: Promise<{ id
           </>
         )}
       </div>
+
+      {confirmar && (
+        <div
+          onClick={() => setConfirmar(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(61,35,20,0.45)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          data-testid="revogar-modal"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ background: '#fff', borderRadius: 14, width: '100%', maxWidth: 440, padding: 20, border: `1px solid ${LINE}`, boxShadow: '0 20px 60px rgba(61,35,20,0.28)' }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: ESP, marginBottom: 8 }}>
+              Revogar o acesso de {confirmar.nome}?
+            </div>
+            <div style={{ fontSize: 13.5, color: MUT, lineHeight: 1.5, marginBottom: 12 }}>
+              O cliente deixa de ver esta obra no portal. Você pode convidá-lo de novo depois.
+            </div>
+            <label style={{ display: 'block', marginBottom: 16 }}>
+              <span style={{ display: 'block', fontSize: 11, color: MUT, fontWeight: 700, marginBottom: 4 }}>Motivo (opcional)<AjudaCampo chave="obra.portal.revogar_motivo" rota={ROTA} /></span>
+              <textarea
+                autoFocus
+                value={motivoRevogar}
+                onChange={(e) => setMotivoRevogar(e.target.value)}
+                placeholder="Ex.: obra entregue, contato trocado…"
+                data-testid="revogar-motivo"
+                style={{ width: '100%', minHeight: 60, padding: '10px 12px', border: `1px solid ${LINE}`, borderRadius: 8, fontSize: 13, color: ESP, background: '#fff', boxSizing: 'border-box', resize: 'vertical' }}
+              />
+            </label>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" onClick={() => setConfirmar(null)} style={{ ...btn('transparent', MUT), border: `1px solid ${LINE}`, padding: '8px 14px' }} data-testid="revogar-voltar">Voltar</button>
+              <button type="button" onClick={() => void revogar()} style={{ ...btn(VERM), padding: '8px 14px' }} data-testid="revogar-confirmar">Revogar acesso</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
