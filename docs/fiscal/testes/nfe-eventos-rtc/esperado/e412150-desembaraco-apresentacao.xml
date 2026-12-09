@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NT 2026.011 v1.00 · Evento 412150 "Apresentação para Desembaraço Fiscal em área incentivada".
+     Fragmento detEvento de referência montado SÓ a partir do XSD oficial (estrutura citável):
+     docs/fiscal/xsd/nfe/PL_010i_v1.02/Evento/e412150_v1.00.xsd (root detEvento).
+     descEvento e tpAutor são ENUM FIXO no schema (tpAutor=5=Fisco). xObs é opcional e foi omitido.
+     verAplic é valor ilustrativo; nenhum valor legal cravado. RD-107. -->
+<detEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">
+  <descEvento>Apresentação para Desembaraço Fiscal em área incentivada</descEvento>
+  <cOrgaoAutor>35</cOrgaoAutor>
+  <tpAutor>5</tpAutor>
+  <verAplic>ERP-PS-1.0</verAplic>
+</detEvento>
