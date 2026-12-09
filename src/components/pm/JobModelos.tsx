@@ -21,6 +21,8 @@ export function JobModelos({ empresa, onAplicar, versao = 0 }: { empresa: string
   const [padrao, setPadrao] = useState<Modelo[] | null>(null);
   const [daEmpresa, setDaEmpresa] = useState<Modelo[]>([]);
   const [erro, setErro] = useState<string | null>(null);
+  // revisão #8286: excluir pede confirmação na própria tela (sem diálogo do navegador)
+  const [confirmarExcluir, setConfirmarExcluir] = useState<Modelo | null>(null);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("fn_pm_job_modelos_listar", { p_company_id: empresa });
@@ -34,6 +36,7 @@ export function JobModelos({ empresa, onAplicar, versao = 0 }: { empresa: string
   async function excluir(m: Modelo) {
     const { data, error } = await supabase.rpc("fn_pm_job_modelo_excluir", { p_modelo_id: m.id });
     const r = data as { ok?: boolean; mensagem?: string } | null;
+    setConfirmarExcluir(null);
     if (error || !r?.ok) { setErro(r?.mensagem || erroAmigavel(error, "Não foi possível excluir o modelo.")); return; }
     void carregar();
   }
@@ -60,12 +63,23 @@ export function JobModelos({ empresa, onAplicar, versao = 0 }: { empresa: string
               {daEmpresa.map((m) => (
                 <span key={m.id} className="inline-flex items-center">
                   <button type="button" className={chip} onClick={() => onAplicar(m.conteudo ?? {}, m.nome)} data-testid="job-modelo-empresa">{m.nome}</button>
-                  <button type="button" className="ml-1 text-[color:var(--ps-texto-suave)] hover:text-[color:var(--ps-vermelho)]" aria-label={`excluir o modelo ${m.nome}`} title="Excluir este modelo da empresa" onClick={() => void excluir(m)} data-testid="job-modelo-excluir"><Trash2 size={13} /></button>
+                  <button type="button" className="ml-1 text-[color:var(--ps-texto-suave)] hover:text-[color:var(--ps-vermelho)]" aria-label={`excluir o modelo ${m.nome}`} title="Excluir este modelo da empresa" onClick={() => setConfirmarExcluir(m)} data-testid="job-modelo-excluir"><Trash2 size={13} /></button>
                 </span>
               ))}
               {!daEmpresa.length && <span className="text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto-suave)]">Nenhum ainda — preencha um job e use “Salvar como modelo da empresa”.</span>}
             </div>
           </div>
+        </div>
+      )}
+      {confirmarExcluir && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-vermelho)_35%,transparent)] bg-[color-mix(in_srgb,var(--ps-vermelho)_8%,var(--ps-superficie))] px-3 py-2 text-[length:var(--ps-fs-sm)]" data-testid="job-modelo-excluir-confirmar">
+          <span className="flex-1">Excluir o modelo <b>“{confirmarExcluir.nome}”</b> da sua empresa? Os jobs já criados com ele não mudam.</span>
+          <span className="inline-flex items-center">
+            <button type="button" onClick={() => void excluir(confirmarExcluir)} data-testid="job-modelo-excluir-sim"
+              className="rounded-md bg-[var(--ps-vermelho)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)]">Sim, excluir</button>
+            <AjudaCampo chave="pm.job.modelo_excluir" />
+          </span>
+          <button type="button" onClick={() => setConfirmarExcluir(null)} className="text-[length:var(--ps-fs-sm)] underline" data-testid="job-modelo-excluir-nao">Cancelar</button>
         </div>
       )}
       {erro && <div className="mt-2 text-[length:var(--ps-fs-xs)] text-[color:var(--ps-vermelho)]" data-testid="job-modelos-erro">{erro}</div>}
@@ -79,11 +93,19 @@ export function SalvarModeloJob({ empresa, conteudo, onSalvo }: { empresa: strin
   const [nome, setNome] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // revisão #8286: nome igual ao de um modelo da empresa → confirma antes de substituir o conteúdo dele
+  const [substituir, setSubstituir] = useState<string | null>(null);
   const vazio = !conteudo.tipo && !(conteudo.descricao ?? "").trim();
 
-  async function salvar() {
+  async function salvar(confirmado = false) {
     if (salvando || nome.trim().length < 2) return;
     setSalvando(true); setErro(null);
+    if (!confirmado) {
+      const { data: lista } = await supabase.rpc("fn_pm_job_modelos_listar", { p_company_id: empresa });
+      const igual = ((lista as { empresa?: Modelo[] } | null)?.empresa ?? []).find((m) => m.nome.trim().toLowerCase() === nome.trim().toLowerCase());
+      if (igual) { setSalvando(false); setSubstituir(igual.nome); return; }
+    }
+    setSubstituir(null);
     const { data, error } = await supabase.rpc("fn_pm_job_modelo_salvar", { p_company_id: empresa, p_nome: nome.trim(), p_conteudo: conteudo });
     setSalvando(false);
     const r = data as { ok?: boolean; mensagem?: string; acao?: string } | null;
@@ -110,9 +132,20 @@ export function SalvarModeloJob({ empresa, conteudo, onSalvo }: { empresa: strin
           className="rounded-md border border-[color:var(--ps-borda)] bg-[var(--ps-superficie)] px-2 py-1.5 text-[length:var(--ps-fs-sm)] text-[color:var(--ps-texto)]" />
         <AjudaCampo chave="pm.job.modelo_salvar" />
       </label>
-      <button type="button" disabled={salvando || nome.trim().length < 2} onClick={() => void salvar()} data-testid="job-modelo-salvar-ok"
+      <button type="button" disabled={salvando || nome.trim().length < 2 || !!substituir} onClick={() => void salvar()} data-testid="job-modelo-salvar-ok"
         className="rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)] disabled:opacity-40">{salvando ? "Salvando…" : "Salvar modelo"}</button>
-      <button type="button" onClick={() => { setAberto(false); setErro(null); }} className="text-[length:var(--ps-fs-sm)] underline">Cancelar</button>
+      <button type="button" onClick={() => { setAberto(false); setErro(null); setSubstituir(null); }} className="text-[length:var(--ps-fs-sm)] underline">Cancelar</button>
+      {substituir && (
+        <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--ps-amarelo)_45%,transparent)] bg-[color-mix(in_srgb,var(--ps-amarelo)_12%,var(--ps-superficie))] px-3 py-2 text-[length:var(--ps-fs-sm)]" data-testid="job-modelo-substituir-confirmar">
+          <span className="flex-1">Já existe o modelo <b>“{substituir}”</b> na sua empresa. Substituir o conteúdo dele por este job?</span>
+          <span className="inline-flex items-center">
+            <button type="button" disabled={salvando} onClick={() => void salvar(true)} data-testid="job-modelo-substituir-sim"
+              className="rounded-md bg-[var(--ps-estrutura)] px-3 py-1.5 text-[length:var(--ps-fs-sm)] font-medium text-[color:var(--ps-superficie)] disabled:opacity-40">Substituir</button>
+            <AjudaCampo chave="pm.job.modelo_substituir" />
+          </span>
+          <button type="button" onClick={() => setSubstituir(null)} className="text-[length:var(--ps-fs-sm)] underline" data-testid="job-modelo-substituir-nao">Mudar o nome</button>
+        </div>
+      )}
       {erro && <span className="w-full text-[length:var(--ps-fs-xs)] text-[color:var(--ps-vermelho)]" data-testid="job-modelo-salvar-erro">{erro}</span>}
     </div>
   );

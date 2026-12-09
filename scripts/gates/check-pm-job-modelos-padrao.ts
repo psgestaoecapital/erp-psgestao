@@ -32,5 +32,20 @@ ok(/\{!editId && sel && <JobModelos /.test(prod), 'Modelos salvos no topo do Nov
 ok(/String\(f\.descricao \?\? ''\)\.trim\(\) \? f\.descricao : \(c\.descricao \?\? ''\)/.test(prod), 'aplicar modelo nunca apaga o briefing já escrito')
 ok(/<SalvarModeloJob /.test(prod), 'Salvar como modelo da empresa no formulário do job')
 
+// revisão #8286 (follow-up): o seed não reativa modelo padrão desativado; excluir e substituir pedem confirmação
+{
+  const nomeF = readdirSync('supabase/migrations').find((f) => f.endsWith('_pm_job_modelos_seed_sem_reativar.sql'))
+  ok(!!nomeF, 'existe a migration *_pm_job_modelos_seed_sem_reativar.sql')
+  const migF = readFileSync(`supabase/migrations/${nomeF}`, 'utf8').split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
+  const doUpdate = migF.slice(migF.indexOf('ON CONFLICT (tipo, nome) DO UPDATE'), migF.indexOf(';', migF.indexOf('ON CONFLICT (tipo, nome) DO UPDATE')))
+  ok(doUpdate.length > 0 && !/\bativo\b/.test(doUpdate.replace(/--.*$/gm, '')), 'seed ON CONFLICT DO UPDATE sem mexer em ativo (não reativa modelo desligado)')
+  for (const n of ['Externa — captação de foto e vídeo', 'Edição de vídeo', 'Edição de fotos', 'Post de rede social'])
+    ok(migF.includes(`('job', '${n}',`), `follow-up mantém o modelo padrão: ${n}`)
+  const c2 = readFileSync('src/components/pm/JobModelos.tsx', 'utf8')
+  ok(/onClick=\{\(\) => setConfirmarExcluir\(m\)\}/.test(c2) && /data-testid="job-modelo-excluir-sim"/.test(c2) && /chave="pm\.job\.modelo_excluir"/.test(c2), 'excluir modelo pede confirmação na tela')
+  ok(/setSubstituir\(igual\.nome\)/.test(c2) && /onClick=\{\(\) => void salvar\(true\)\}/.test(c2) && /chave="pm\.job\.modelo_substituir"/.test(c2), 'salvar com nome repetido pede confirmação antes de substituir')
+  ok(!/window\.confirm|confirm\(/.test(c2), 'sem diálogo do navegador (RD-106)')
+}
+
 if (falhas) { console.error(`\ncheck-pm-job-modelos-padrao: ${falhas} falha(s)`); process.exit(1) }
 console.log('\nModelos de job (padrão + empresa): ok')
