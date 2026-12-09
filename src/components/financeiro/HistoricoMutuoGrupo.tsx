@@ -23,8 +23,12 @@ const dataBR = (d?: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDat
 type Lado = {
   id: string; company_id: string; empresa_nome: string; descricao: string | null; contraparte_nome: string | null;
   valor: number; data: string; categoria: string | null; categoria_nome: string | null; conciliado: boolean;
+  tem_baixa?: boolean; // no regime de caixa só entra o que tem baixa registrada
 };
-type Par = { valor: number; diferenca_dias: number; mutuante_id: string; mutuaria_id: string; pagar: Lado; receber: Lado; motivo: string };
+type Par = {
+  valor: number; diferenca_dias: number; mutuante_id: string; mutuaria_id: string; pagar: Lado; receber: Lado; motivo: string;
+  bloqueado?: boolean; bloqueio?: string | null; // RD-107: empresa com integração/lançamentos importados → não dá para trazer aqui
+};
 type SemPar = {
   tabela: string; id: string; company_id: string; empresa_nome: string; papel: "saida" | "entrada";
   contraparte_nome: string; descricao: string | null; valor: number; data: string; motivo: string;
@@ -56,6 +60,7 @@ export function HistoricoMutuoGrupo({
   const [erro, setErro] = useState<string | null>(null);
   const [pares, setPares] = useState<Par[]>([]);
   const [semPar, setSemPar] = useState<SemPar[]>([]);
+  const [confira, setConfira] = useState<SemPar[]>([]);
   const [buscou, setBuscou] = useState(false);
   const [sentido, setSentido] = useState("");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
@@ -73,14 +78,16 @@ export function HistoricoMutuoGrupo({
     const { data, error } = await supabase.rpc("fn_mutuo_reclassificar_sugerir", { p_group_id: gid });
     setCarregando(false); setBuscou(true);
     if (error || !data?.ok) {
-      setPares([]); setSemPar([]);
+      setPares([]); setSemPar([]); setConfira([]);
       setErro(data?.mensagem || "Não foi possível buscar o histórico agora. Tente de novo em instantes.");
       return;
     }
     const ps = (data.pares || []) as Par[];
     setPares(ps);
     setSemPar((data.sem_par || []) as SemPar[]);
-    setMarcados(new Set(ps.map((p) => p.pagar.id)));
+    setConfira((data.confira || []) as SemPar[]);
+    // par bloqueado (empresa com integração) nunca vem marcado e não pode ser marcado
+    setMarcados(new Set(ps.filter((p) => !p.bloqueado).map((p) => p.pagar.id)));
     setSentido(ps.length ? `${ps[0].mutuante_id}>${ps[0].mutuaria_id}` : "");
   }, []);
 
@@ -100,6 +107,10 @@ export function HistoricoMutuoGrupo({
   const paresSentido = useMemo(() => pares.filter((p) => `${p.mutuante_id}>${p.mutuaria_id}` === sentido), [pares, sentido]);
   const escolhidos = useMemo(() => paresSentido.filter((p) => marcados.has(p.pagar.id)), [paresSentido, marcados]);
   const total = useMemo(() => escolhidos.reduce((s, p) => s + Number(p.valor), 0), [escolhidos]);
+  // regime de caixa: só o que tem baixa registrada muda o caixa da DRE
+  const caixaSaida = useMemo(() => escolhidos.filter((p) => p.pagar.tem_baixa).reduce((s, p) => s + Number(p.valor), 0), [escolhidos]);
+  const caixaEntrada = useMemo(() => escolhidos.filter((p) => p.receber.tem_baixa).reduce((s, p) => s + Number(p.valor), 0), [escolhidos]);
+  const semBaixa = useMemo(() => escolhidos.reduce((n, p) => n + (p.pagar.tem_baixa ? 0 : 1) + (p.receber.tem_baixa ? 0 : 1), 0), [escolhidos]);
   const catsSaida = useMemo(() => [...new Set(escolhidos.map((p) => p.pagar.categoria_nome || p.pagar.categoria || "sem categoria"))], [escolhidos]);
   const catsEntrada = useMemo(() => [...new Set(escolhidos.map((p) => p.receber.categoria_nome || p.receber.categoria || "sem categoria"))], [escolhidos]);
 
@@ -212,11 +223,18 @@ export function HistoricoMutuoGrupo({
           </div>
           <ul className="space-y-2" data-ajuda="mutuo.historico.par" data-testid="mutuo-historico-pares">
             {paresSentido.map((p) => {
-              const on = marcados.has(p.pagar.id);
+              const on = marcados.has(p.pagar.id) && !p.bloqueado;
               return (
-                <li key={p.pagar.id} className="rounded-lg border p-3" style={{ borderColor: on ? cor.destaque : cor.borda, background: on ? cor.fundo : cor.superficie }}>
-                  <label className="flex cursor-pointer items-start gap-3" data-ajuda="mutuo.historico.par">
-                    <input type="checkbox" checked={on} onChange={() => alternar(p.pagar.id)} className="mt-1 h-4 w-4" aria-label={`Trazer o par de ${brl(p.valor)}`} />
+                <li key={p.pagar.id} className="rounded-lg border p-3" style={{ borderColor: on ? cor.destaque : cor.borda, background: on ? cor.fundo : cor.superficie, opacity: p.bloqueado ? 0.85 : 1 }}>
+                  {p.bloqueado && (
+                    <p className="mb-2 flex items-start gap-1 rounded-md border-l-4 px-2 py-1 text-xs" style={{ borderColor: cor.alerta, color: cor.texto, background: cor.superficie }} data-testid="mutuo-historico-bloqueio">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: cor.alerta }} />
+                      <span>{p.bloqueio}</span>
+                      <AjudaCampo chave="mutuo.historico.integracao" rota={ROTA} />
+                    </p>
+                  )}
+                  <label className={"flex items-start gap-3 " + (p.bloqueado ? "cursor-not-allowed" : "cursor-pointer")} data-ajuda="mutuo.historico.par">
+                    <input type="checkbox" checked={on} disabled={!!p.bloqueado} onChange={() => alternar(p.pagar.id)} className="mt-1 h-4 w-4" aria-label={`Trazer o par de ${brl(p.valor)}`} />
                     <span className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                       <span className="min-w-0">
                         <span className="block text-[11px] uppercase tracking-wide" style={{ color: cor.suave }}>Saiu de {p.pagar.empresa_nome}</span>
@@ -242,7 +260,7 @@ export function HistoricoMutuoGrupo({
       {!carregando && semPar.length > 0 && (
         <div className="mt-4 rounded-lg border-l-4 p-3" style={{ borderColor: cor.alerta, background: cor.fundo }} data-testid="mutuo-historico-sem-par">
           <p className="flex items-center gap-1 text-sm font-semibold" style={{ color: cor.texto }}>
-            <AlertTriangle className="h-4 w-4" style={{ color: cor.alerta }} /> Sem par ({semPar.length}) — confira antes; estes NÃO serão alterados
+            <AlertTriangle className="h-4 w-4" style={{ color: cor.alerta }} /> Trazem o CNPJ ou o nome da outra empresa, mas estão sem par ({semPar.length}) — NÃO serão alterados
             <AjudaCampo chave="mutuo.historico.sem_par" rota={ROTA} />
           </p>
           <ul className="mt-2 space-y-2">
@@ -250,6 +268,23 @@ export function HistoricoMutuoGrupo({
               <li key={s.tabela + s.id} className="text-xs" style={{ color: cor.texto }}>
                 <strong>{s.papel === "saida" ? "Saída" : "Entrada"} de {brl(s.valor)}</strong> em {s.empresa_nome} · {dataBR(s.data)} · {s.descricao || "—"}
                 <span className="block" style={{ color: cor.suave }}>{s.motivo}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!carregando && confira.length > 0 && (
+        <div className="mt-4 rounded-lg border p-3" style={{ borderColor: cor.borda, background: cor.superficie }} data-testid="mutuo-historico-confira">
+          <p className="flex items-center gap-1 text-sm font-semibold" style={{ color: cor.texto }}>
+            Pode ter relação — confira ({confira.length})
+            <AjudaCampo chave="mutuo.historico.confira" rota={ROTA} />
+          </p>
+          <p className="text-xs" style={{ color: cor.suave }}>Aparece só parte do nome de outra empresa do grupo (sem CNPJ nem nome completo). Pode ser só um sobrenome igual. Nada aqui é alterado.</p>
+          <ul className="mt-2 space-y-2">
+            {confira.map((s) => (
+              <li key={s.tabela + s.id} className="text-xs" style={{ color: cor.texto }}>
+                <strong>{s.papel === "saida" ? "Saída" : "Entrada"} de {brl(s.valor)}</strong> em {s.empresa_nome} · {dataBR(s.data)} · {s.descricao || "—"}
               </li>
             ))}
           </ul>
@@ -305,8 +340,9 @@ export function HistoricoMutuoGrupo({
               <p className="mt-1 text-xs" style={{ color: cor.suave }}>Marque pelo menos um par para ver o efeito.</p>
             ) : (
               <ul className="mt-1 space-y-1 text-xs" style={{ color: cor.texto }}>
-                <li>• <strong>{escolhidos[0].pagar.empresa_nome}</strong> (emprestou): sai {brl(total)} de despesas ({catsSaida.join(", ")}).</li>
-                <li>• <strong>{escolhidos[0].receber.empresa_nome}</strong> (recebeu): sai {brl(total)} de receitas ({catsEntrada.join(", ")}).</li>
+                <li>• <strong>Competência:</strong> <strong>{escolhidos[0].pagar.empresa_nome}</strong> (emprestou) — sai {brl(total)} de despesas ({catsSaida.join(", ")}); <strong>{escolhidos[0].receber.empresa_nome}</strong> (recebeu) — sai {brl(total)} de receitas ({catsEntrada.join(", ")}).</li>
+                <li>• <strong>Caixa:</strong> sai {brl(caixaSaida)} de despesas em quem emprestou e {brl(caixaEntrada)} de receitas em quem recebeu — no caixa só entra o que tem baixa registrada.
+                  {semBaixa > 0 && <> {semBaixa} título(s) estão pagos sem registro de baixa: eles mudam só a competência.</>}</li>
                 <li>• Os dois lados vão para o bloco <strong>Empréstimos entre empresas do grupo</strong>, fora do resultado operacional; no consolidado do grupo eles se anulam.</li>
                 <li>• Fica {modo === "guarda_chuva" ? "1 empréstimo" : `${escolhidos.length} empréstimos`} a devolver de {brl(total)}: a receber em quem emprestou e a pagar em quem recebeu. Saldo bancário e conciliação <strong>não mudam</strong>.</li>
               </ul>

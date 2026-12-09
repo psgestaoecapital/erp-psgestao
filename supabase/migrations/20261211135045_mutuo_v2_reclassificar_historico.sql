@@ -14,9 +14,12 @@
 --   B) erp_mutuo_liberacao — as liberações do mútuo reclassificado (cada uma = 1 par saída × entrada)
 --   C) erp_mutuo_reclassificacao_log — antes/depois da categoria de cada título (append-only, base do desfazer)
 --   D) fn__mutuo_reclass_dre (interno) — recalcula a DRE gerencial dos meses afetados nas duas empresas
---   E) fn_mutuo_reclassificar_sugerir(p_group_id) — sugere os pares (empresa contraparte + valor + data ±2 dias)
+--   E0/E1) helpers: "cita a outra empresa" (CNPJ ou nome completo), nome de pessoa física e RD-107 (empresa
+--          com DRE pela integração/lançamentos importados ou que envia a troca a outro sistema)
+--   E) fn_mutuo_reclassificar_sugerir(p_group_id) — pares (cita + valor + data ±2 dias), "sem par" e "confira"
 --   F) fn_mutuo_reclassificar(p_input) — reclassifica 1..N pares (guarda-chuva ou por par)
 --   G) fn_mutuo_reclassificacao_desfazer(p_mutuo_id, p_motivo) — desfaz com trilha (não apaga)
+--   G2) fn_mutuo_registrar / fn_mutuo_converter (V1) — e-mail da ciência só de auth.users (revisão)
 --   H) fn_mutuo_saldo — passa a devolver origem/desfeito/liberações e zera o "em aberto" do desfeito
 --   I) Ajuda "?" (RD-95) dos campos novos da tela
 --
@@ -153,22 +156,87 @@ REVOKE ALL ON FUNCTION public.fn__mutuo_reclass_dre(uuid[]) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.fn__mutuo_reclass_dre(uuid[]) TO service_role;
 
 -- ----------------------------------------------------------------------------
+-- E0) Helpers puros (SQL STABLE, sem SET → o planejador os incorpora na consulta; não varrem tabela).
+--     Uma fonte só para "cita a outra empresa" (sugerir E reclassificar usam os mesmos).
+-- ----------------------------------------------------------------------------
+-- texto normalizado com espaços nas pontas: ' PIX DEBITO PARA EMPRESA X '
+CREATE OR REPLACE FUNCTION public.fn__mutuo_txt(p text)
+RETURNS text LANGUAGE sql STABLE AS $h1$
+  SELECT ' '||btrim(regexp_replace(upper(public.unaccent(COALESCE(p,''))), '[^A-Z0-9]+', ' ', 'g'))||' '
+$h1$;
+-- nome de empresa sem LTDA/ME/EPP/EIRELI/SA… (a "razão social completa" que conta como citação)
+CREATE OR REPLACE FUNCTION public.fn__mutuo_chave(p text)
+RETURNS text LANGUAGE sql STABLE AS $h2$
+  SELECT btrim(regexp_replace(regexp_replace(regexp_replace(upper(public.unaccent(COALESCE(p,''))), '[^A-Z0-9]+', ' ', 'g'),
+         '\m(LTDA|ME|EPP|EIRELI|SA|S A|SS|S S|SLU)\M', ' ', 'g'), '\s+', ' ', 'g'))
+$h2$;
+-- CITA a empresa = o CNPJ (14 dígitos) OU a razão social / nome fantasia COMPLETOS aparecem no texto
+CREATE OR REPLACE FUNCTION public.fn__mutuo_cita_forte(p_texto text, p_cnpj text, p_razao text, p_fantasia text)
+RETURNS boolean LANGUAGE sql STABLE AS $h3$
+  SELECT (length(regexp_replace(COALESCE(p_cnpj,''), '\D', '', 'g')) = 14
+          AND regexp_replace(COALESCE(p_texto,''), '\D', '', 'g') LIKE '%'||regexp_replace(p_cnpj, '\D', '', 'g')||'%')
+      OR (length(public.fn__mutuo_chave(p_razao)) >= 6
+          AND public.fn__mutuo_txt(p_texto) LIKE '% '||public.fn__mutuo_chave(p_razao)||' %')
+      OR (length(public.fn__mutuo_chave(p_fantasia)) >= 6
+          AND public.fn__mutuo_txt(p_texto) LIKE '% '||public.fn__mutuo_chave(p_fantasia)||' %')
+$h3$;
+-- nome de PESSOA FÍSICA: tem CPF (11 dígitos) ou não tem nenhum sinal de empresa (sufixo LTDA/ME/… ou ramo)
+CREATE OR REPLACE FUNCTION public.fn__mutuo_nome_pf(p_nome text)
+RETURNS boolean LANGUAGE sql STABLE AS $h4$
+  SELECT COALESCE(p_nome,'') ~ '(^|[^0-9])[0-9]{3}\.?[0-9]{3}\.?[0-9]{3}-?[0-9]{2}([^0-9]|$)'
+      OR NOT (public.fn__mutuo_txt(p_nome) ~ ' (LTDA|ME|EPP|EIRELI|EIRELLI|SA|S A|SS|SLU|MEI|CIA|COMPANHIA|COOPERATIVA|COOP|BANCO|AGENCIA|COMERCIO|COMERCIAL|INDUSTRIA|INDUSTRIAL|SERVICOS|CONSTRUTORA|CONSTRUCOES|LOJA|OFICINA|PRODUTORA|TRANSPORTES|TRANSPORTADORA|HOLDING|CONSULTORIA|DISTRIBUIDORA|AGROPECUARIA|IMOBILIARIA|ASSOCIACAO|POSTO|MERCADO|SUPERMERCADO|FARMACIA|CLINICA|ESCRITORIO|INSTITUTO|PARTICIPACOES|INVESTIMENTOS|EMPREENDIMENTOS|ADMINISTRADORA|TECNOLOGIA|SOLUCOES|ENGENHARIA|PUBLICIDADE|PROPAGANDA|CONTABILIDADE|ASSESSORIA|SEGUROS|SEGURADORA) ')
+$h4$;
+REVOKE ALL ON FUNCTION public.fn__mutuo_txt(text), public.fn__mutuo_chave(text),
+  public.fn__mutuo_cita_forte(text,text,text,text), public.fn__mutuo_nome_pf(text) FROM anon, PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn__mutuo_txt(text), public.fn__mutuo_chave(text),
+  public.fn__mutuo_cita_forte(text,text,text,text), public.fn__mutuo_nome_pf(text) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- E1) RD-107: empresa cuja DRE NÃO reconhece o mútuo ou que envia a troca para outro sistema.
+--     Devolve o PORQUÊ (texto para a tela) ou NULL. Mesmas condições que decidem o ramo em
+--     fn_psgc_recalcular_dre_mes (fonte de dados da integração ativa; lançamentos importados) e o
+--     envio em fn_trg_outbox_pagar_receber (config do provedor ativa e não read_only/paused).
+--     Interna (INVOKER, sem GRANT a authenticated): só as RPCs abaixo a chamam.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn__mutuo_bloqueio_empresa(p_company_id uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public' AS $h5$
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM company_data_sources cds JOIN data_sources ds ON ds.id = cds.data_source_id
+                  WHERE cds.company_id = p_company_id AND cds.ativo AND ds.slug ILIKE '%omie%')   -- identificador técnico (não visível)
+      OR EXISTS (SELECT 1 FROM erp_provider_config pc
+                  WHERE pc.company_id = p_company_id AND pc.provider = 'omie' AND pc.ativo           -- identificador técnico (não visível)
+                    AND pc.sync_mode IS NOT NULL AND pc.sync_mode NOT IN ('read_only','paused'))
+    THEN 'A empresa '||(SELECT COALESCE(nome_fantasia, razao_social, 'empresa') FROM companies WHERE id = p_company_id)
+         ||' lança despesas pela integração com o sistema anterior: o resultado (DRE) dela não reconhece o empréstimo e a troca seria enviada ao outro sistema. Faça a reclassificação lá ou desligue a integração antes.'
+    WHEN EXISTS (SELECT 1 FROM erp_lancamentos l WHERE l.company_id = p_company_id)
+    THEN 'O resultado (DRE) da empresa '||(SELECT COALESCE(nome_fantasia, razao_social, 'empresa') FROM companies WHERE id = p_company_id)
+         ||' é montado pelos lançamentos importados, que não reconhecem o empréstimo. Fale com o BPO antes de reclassificar.'
+  END
+$h5$;
+REVOKE ALL ON FUNCTION public.fn__mutuo_bloqueio_empresa(uuid) FROM anon, PUBLIC;
+REVOKE ALL ON FUNCTION public.fn__mutuo_bloqueio_empresa(uuid) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.fn__mutuo_bloqueio_empresa(uuid) TO service_role;
+
+-- ----------------------------------------------------------------------------
 -- E) SUGERIR pares: títulos PAGOS entre CNPJs do grupo ainda não reclassificados.
---    Um título "cita" outra empresa do grupo quando o CNPJ dela, o nome (razão social/fantasia sem
---    LTDA/ME/EPP…) ou a 1ª palavra própria do nome aparece no fornecedor/cliente, na descrição, na
---    observação ou na descrição do extrato conciliado. Par sugerido = saída paga (a pagar) numa empresa
---    × entrada paga (a receber) noutra, mesmo valor, datas até 2 dias de diferença, e pelo menos um dos
---    dois lados citando a outra empresa. Cada título entra em um par só (o de data mais próxima).
---    Títulos que citam outra empresa e ficaram sem par voltam em "sem_par" com o motivo.
---    Só enxerga empresas a que o usuário tem acesso (ou admin). Janela: últimos 24 meses.
+--    Três níveis de relação com outra empresa do grupo (texto = fornecedor/cliente + descrição +
+--    observação + descrição do extrato conciliado):
+--      · CITA      = CNPJ ou razão social/fantasia COMPLETOS (fn__mutuo_cita_forte);
+--      · CONFIRA   = só a 1ª palavra própria do nome aparece (pode ser sobrenome de sócio) → lista à parte,
+--                    motivo neutro, sem afirmar citação;
+--      · DESCARTADO= a palavra só aparece no nome de quem recebeu/pagou e esse nome é de PESSOA FÍSICA
+--                    (CPF ou sem sinal de empresa), no cadastro ou no extrato → não aparece (só conta).
+--    Par sugerido = saída paga × entrada paga noutra empresa, mesmo valor, datas até 2 dias, e pelo menos
+--    um lado que CITA a outra. 1 título = 1 par (data mais próxima). RD-107: par de empresa com DRE pela
+--    integração/lançamentos vem marcado com o porquê (bloqueado). Janela: últimos 24 meses.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_mutuo_reclassificar_sugerir(p_group_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fs$
 DECLARE
   v_uid uuid := auth.uid();
   v_admin boolean := is_admin();
-  v_empresas jsonb; v_cand jsonb; v_cit jsonb;
-  v_pares jsonb := '[]'::jsonb; v_sem jsonb := '[]'::jsonb;
+  v_empresas jsonb; v_cand jsonb; v_cit jsonb; v_conf jsonb; v_desc int;
+  v_pares jsonb := '[]'::jsonb; v_sem jsonb := '[]'::jsonb; v_confira jsonb := '[]'::jsonb;
   v_usados uuid[] := '{}'::uuid[];
   v_e jsonb; v_id uuid;
   v_stop text[] := ARRAY['DEMO','MODELO','EMPRESA','GRUPO','COMERCIO','COMERCIAL','INDUSTRIA','INDUSTRIAL','AGENCIA',
@@ -178,7 +246,7 @@ DECLARE
     'INSTITUTO','PARTICIPACOES','INVESTIMENTOS','EMPREENDIMENTOS','ADMINISTRADORA','TECNOLOGIA','SOLUCOES',
     'NOVA','NOVO','BRASIL','PRODUTOS','ALIMENTOS','MATERIAIS','EQUIPAMENTOS','ENGENHARIA','GESTAO','CAPITAL'];
 BEGIN
-  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario','mensagem','Sessão expirada. Entre novamente.'); END IF;
   IF p_group_id IS NULL THEN
     RETURN jsonb_build_object('ok',false,'erro','grupo_obrigatorio',
       'mensagem','Escolha o grupo de empresas para buscar o histórico entre elas.');
@@ -189,24 +257,20 @@ BEGIN
   END IF;
 
   WITH emp AS (
-    SELECT c.id,
+    SELECT c.id, c.cnpj, c.razao_social, c.nome_fantasia,
            COALESCE(c.nome_fantasia, c.razao_social, 'empresa') AS nome,
            (v_admin OR c.id IN (SELECT get_user_company_ids())) AS acesso,
-           regexp_replace(COALESCE(c.cnpj,''), '\D', '', 'g') AS k_cnpj,
-           btrim(regexp_replace(regexp_replace(regexp_replace(upper(unaccent(COALESCE(c.razao_social,''))), '[^A-Z0-9]+', ' ', 'g'),
-                 '\m(LTDA|ME|EPP|EIRELI|SA|S A|SS|S S|SLU)\M', ' ', 'g'), '\s+', ' ', 'g')) AS k_razao,
-           btrim(regexp_replace(regexp_replace(regexp_replace(upper(unaccent(COALESCE(c.nome_fantasia,''))), '[^A-Z0-9]+', ' ', 'g'),
-                 '\m(LTDA|ME|EPP|EIRELI|SA|S A|SS|S S|SLU)\M', ' ', 'g'), '\s+', ' ', 'g')) AS k_fantasia
+           split_part(fn__mutuo_chave(c.razao_social), ' ', 1) AS w_razao,
+           split_part(fn__mutuo_chave(c.nome_fantasia), ' ', 1) AS w_fantasia,
+           fn__mutuo_bloqueio_empresa(c.id) AS bloqueio
     FROM companies c WHERE c.group_id = p_group_id
-  ), emp_k AS (
-    SELECT e.*, split_part(e.k_razao, ' ', 1) AS w_razao, split_part(e.k_fantasia, ' ', 1) AS w_fantasia FROM emp e
   ), tit AS (
     SELECT 'erp_pagar'::text AS tabela, p.id, p.company_id, p.valor, p.descricao, p.categoria,
-           COALESCE(p.fornecedor_nome,'') AS contraparte_nome, COALESCE(p.conciliado,false) AS conciliado,
-           COALESCE(bx.d, p.data_pagamento, p.data_vencimento) AS data,
-           COALESCE(p.fornecedor_nome,'')||' '||COALESCE(p.descricao,'')||' '||COALESCE(p.observacoes,'')||' '||COALESCE(ex.d,'') AS texto
+           COALESCE(p.fornecedor_nome,'') AS nome, COALESCE(p.descricao,'')||' '||COALESCE(p.observacoes,'') AS descr,
+           COALESCE(ex.d,'') AS ext, COALESCE(p.conciliado,false) AS conciliado, (bx.d IS NOT NULL) AS tem_baixa,
+           COALESCE(bx.d, p.data_pagamento, p.data_vencimento) AS data
     FROM erp_pagar p
-    JOIN emp_k e ON e.id = p.company_id AND e.acesso
+    JOIN emp e ON e.id = p.company_id AND e.acesso
     LEFT JOIN LATERAL (SELECT max(b.data) AS d FROM erp_pagar_baixa b WHERE b.pagar_id = p.id AND b.deleted_at IS NULL) bx ON true
     LEFT JOIN LATERAL (SELECT string_agg(cm.descricao, ' ') AS d FROM conciliacao_movimento cm
                         WHERE cm.lancamento_tabela = 'erp_pagar' AND cm.lancamento_id = p.id) ex ON true
@@ -214,11 +278,11 @@ BEGIN
       AND COALESCE(p.data_pagamento, p.data_vencimento) >= CURRENT_DATE - 730
     UNION ALL
     SELECT 'erp_receber', r.id, r.company_id, r.valor, r.descricao, r.categoria,
-           COALESCE(r.cliente_nome,''), COALESCE(r.conciliado,false),
-           COALESCE(bx.d, r.data_pagamento, r.data_vencimento),
-           COALESCE(r.cliente_nome,'')||' '||COALESCE(r.descricao,'')||' '||COALESCE(r.observacoes,'')||' '||COALESCE(ex.d,'')
+           COALESCE(r.cliente_nome,''), COALESCE(r.descricao,'')||' '||COALESCE(r.observacoes,''),
+           COALESCE(ex.d,''), COALESCE(r.conciliado,false), (bx.d IS NOT NULL),
+           COALESCE(bx.d, r.data_pagamento, r.data_vencimento)
     FROM erp_receber r
-    JOIN emp_k e ON e.id = r.company_id AND e.acesso
+    JOIN emp e ON e.id = r.company_id AND e.acesso
     LEFT JOIN LATERAL (SELECT max(b.data) AS d FROM erp_receber_baixa b WHERE b.receber_id = r.id AND b.deleted_at IS NULL) bx ON true
     LEFT JOIN LATERAL (SELECT string_agg(cm.descricao, ' ') AS d FROM conciliacao_movimento cm
                         WHERE cm.lancamento_tabela = 'erp_receber' AND cm.lancamento_id = r.id) ex ON true
@@ -226,61 +290,81 @@ BEGIN
       AND COALESCE(r.data_pagamento, r.data_vencimento) >= CURRENT_DATE - 730
   ), tn AS (
     SELECT t.*,
-           ' '||btrim(regexp_replace(upper(unaccent(t.texto)), '[^A-Z0-9]+', ' ', 'g'))||' ' AS n,
-           regexp_replace(t.texto, '\D', '', 'g') AS dg,
+           fn__mutuo_txt(t.nome||' '||t.descr||' '||t.ext) AS n_all,
+           fn__mutuo_txt(t.nome) AS n_nome, fn__mutuo_txt(t.descr) AS n_descr, fn__mutuo_txt(t.ext) AS n_ext,
+           fn__mutuo_nome_pf(t.nome) AS nome_pf, fn__mutuo_nome_pf(t.ext) AS ext_pf,
            (SELECT e.nome FROM emp e WHERE e.id = t.company_id) AS empresa_nome,
            (SELECT pc.descricao FROM erp_plano_contas pc WHERE pc.company_id = t.company_id AND pc.codigo = t.categoria LIMIT 1) AS categoria_nome
     FROM tit t
-  ), cita AS (
-    SELECT DISTINCT tn.id, o.id AS outra
-    FROM tn JOIN emp_k o ON o.id <> tn.company_id
-    WHERE (length(o.k_cnpj) = 14 AND tn.dg LIKE '%'||o.k_cnpj||'%')
-       OR (length(o.k_razao)    >= 6 AND tn.n LIKE '% '||o.k_razao||' %')
-       OR (length(o.k_fantasia) >= 6 AND tn.n LIKE '% '||o.k_fantasia||' %')
-       OR (length(o.w_razao)    >= 4 AND NOT (o.w_razao    = ANY (v_stop)) AND tn.n LIKE '% '||o.w_razao||' %')
-       OR (length(o.w_fantasia) >= 4 AND NOT (o.w_fantasia = ANY (v_stop)) AND tn.n LIKE '% '||o.w_fantasia||' %')
+  ), rel AS (
+    -- relação de cada título com cada OUTRA empresa do grupo
+    SELECT tn.id, o.id AS outra,
+           fn__mutuo_cita_forte(tn.nome||' '||tn.descr||' '||tn.ext, o.cnpj, o.razao_social, o.nome_fantasia) AS forte,
+           EXISTS (SELECT 1 FROM unnest(ARRAY[o.w_razao, o.w_fantasia]) x
+                    WHERE length(x) >= 4 AND NOT (x = ANY (v_stop)) AND tn.n_all LIKE '% '||x||' %') AS tem_palavra,
+           -- a palavra só vale como indício fora de nome de pessoa física (no cadastro ou no extrato)
+           EXISTS (SELECT 1 FROM unnest(ARRAY[o.w_razao, o.w_fantasia]) x
+                    WHERE length(x) >= 4 AND NOT (x = ANY (v_stop))
+                      AND (tn.n_descr LIKE '% '||x||' %'
+                        OR (tn.n_nome LIKE '% '||x||' %' AND NOT tn.nome_pf)
+                        OR (tn.n_ext  LIKE '% '||x||' %' AND NOT tn.ext_pf))) AS indicio
+    FROM tn JOIN emp o ON o.id <> tn.company_id
   ), cand AS (
     SELECT p.id AS pagar_id, r.id AS receber_id, abs(r.data - p.data) AS dif, p.data AS data_saida,
            jsonb_build_object(
              'valor', p.valor, 'diferenca_dias', abs(r.data - p.data),
              'mutuante_id', p.company_id, 'mutuaria_id', r.company_id,
              'pagar', jsonb_build_object('id',p.id,'company_id',p.company_id,'empresa_nome',p.empresa_nome,'descricao',p.descricao,
-                        'contraparte_nome',p.contraparte_nome,'valor',p.valor,'data',p.data,'categoria',p.categoria,
-                        'categoria_nome',p.categoria_nome,'conciliado',p.conciliado),
+                        'contraparte_nome',p.nome,'valor',p.valor,'data',p.data,'categoria',p.categoria,
+                        'categoria_nome',p.categoria_nome,'conciliado',p.conciliado,'tem_baixa',p.tem_baixa),
              'receber', jsonb_build_object('id',r.id,'company_id',r.company_id,'empresa_nome',r.empresa_nome,'descricao',r.descricao,
-                        'contraparte_nome',r.contraparte_nome,'valor',r.valor,'data',r.data,'categoria',r.categoria,
-                        'categoria_nome',r.categoria_nome,'conciliado',r.conciliado),
-             'cita_os_dois', (EXISTS (SELECT 1 FROM cita c WHERE c.id = p.id AND c.outra = r.company_id)
-                          AND EXISTS (SELECT 1 FROM cita c WHERE c.id = r.id AND c.outra = p.company_id))
+                        'contraparte_nome',r.nome,'valor',r.valor,'data',r.data,'categoria',r.categoria,
+                        'categoria_nome',r.categoria_nome,'conciliado',r.conciliado,'tem_baixa',r.tem_baixa),
+             'cita_os_dois', (EXISTS (SELECT 1 FROM rel x WHERE x.id = p.id AND x.outra = r.company_id AND x.forte)
+                          AND EXISTS (SELECT 1 FROM rel x WHERE x.id = r.id AND x.outra = p.company_id AND x.forte)),
+             'bloqueio', COALESCE((SELECT e.bloqueio FROM emp e WHERE e.id = p.company_id), (SELECT e.bloqueio FROM emp e WHERE e.id = r.company_id))
            ) AS obj
     FROM tn p
     JOIN tn r ON r.tabela = 'erp_receber' AND r.company_id <> p.company_id AND r.valor = p.valor AND abs(r.data - p.data) <= 2
     WHERE p.tabela = 'erp_pagar'
-      AND (EXISTS (SELECT 1 FROM cita c WHERE c.id = p.id AND c.outra = r.company_id)
-        OR EXISTS (SELECT 1 FROM cita c WHERE c.id = r.id AND c.outra = p.company_id))
-  ), cit AS (
-    SELECT DISTINCT ON (tn.id) tn.*, c.outra, o.nome AS outra_nome, o.acesso AS outra_acesso
-    FROM tn JOIN cita c ON c.id = tn.id JOIN emp_k o ON o.id = c.outra
-    ORDER BY tn.id, o.acesso DESC, c.outra
+      AND (EXISTS (SELECT 1 FROM rel x WHERE x.id = p.id AND x.outra = r.company_id AND x.forte)
+        OR EXISTS (SELECT 1 FROM rel x WHERE x.id = r.id AND x.outra = p.company_id AND x.forte))
+  ), cls AS (
+    -- classificação por título: CITA (alguma outra empresa) > CONFIRA (só indício) > DESCARTADO (palavra só em nome de PF)
+    SELECT DISTINCT ON (tn.id) tn.*, x.outra, o.nome AS outra_nome, o.acesso AS outra_acesso,
+           CASE WHEN x.forte THEN 'cita' WHEN x.indicio THEN 'confira' WHEN x.tem_palavra THEN 'descartado' END AS nivel
+    FROM tn JOIN rel x ON x.id = tn.id JOIN emp o ON o.id = x.outra
+    WHERE x.forte OR x.tem_palavra
+    ORDER BY tn.id, x.forte DESC, x.indicio DESC, o.acesso DESC, x.outra
   )
   SELECT
-    (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'nome',e.nome,'acesso',e.acesso) ORDER BY e.nome),'[]'::jsonb) FROM emp e),
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'nome',e.nome,'acesso',e.acesso,'bloqueio',e.bloqueio) ORDER BY e.nome),'[]'::jsonb) FROM emp e),
     (SELECT COALESCE(jsonb_agg(cand.obj ORDER BY cand.dif, cand.data_saida, (cand.obj->>'cita_os_dois')::boolean DESC, cand.pagar_id),'[]'::jsonb) FROM cand),
     (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-        'tabela',cit.tabela,'id',cit.id,'company_id',cit.company_id,'empresa_nome',cit.empresa_nome,
-        'papel', CASE WHEN cit.tabela='erp_pagar' THEN 'saida' ELSE 'entrada' END,
-        'contraparte_id',cit.outra,'contraparte_nome',cit.outra_nome,'contraparte_acesso',cit.outra_acesso,
-        'descricao',cit.descricao,'valor',cit.valor,'data',cit.data,'categoria',cit.categoria,'categoria_nome',cit.categoria_nome)
-        ORDER BY cit.data),'[]'::jsonb) FROM cit)
-  INTO v_empresas, v_cand, v_cit;
+        'tabela',c.tabela,'id',c.id,'company_id',c.company_id,'empresa_nome',c.empresa_nome,
+        'papel', CASE WHEN c.tabela='erp_pagar' THEN 'saida' ELSE 'entrada' END,
+        'contraparte_id',c.outra,'contraparte_nome',c.outra_nome,'contraparte_acesso',c.outra_acesso,
+        'descricao',c.descricao,'valor',c.valor,'data',c.data,'categoria',c.categoria,'categoria_nome',c.categoria_nome)
+        ORDER BY c.data),'[]'::jsonb) FROM cls c WHERE c.nivel = 'cita'),
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'tabela',c.tabela,'id',c.id,'company_id',c.company_id,'empresa_nome',c.empresa_nome,
+        'papel', CASE WHEN c.tabela='erp_pagar' THEN 'saida' ELSE 'entrada' END,
+        'contraparte_id',c.outra,'contraparte_nome',c.outra_nome,'contraparte_acesso',c.outra_acesso,
+        'descricao',c.descricao,'valor',c.valor,'data',c.data,'categoria',c.categoria,'categoria_nome',c.categoria_nome,
+        'motivo', 'Parte do nome de '||c.outra_nome||' aparece neste lançamento, mas sem o CNPJ nem o nome completo da empresa. Pode ter relação com ela — confira. Este lançamento não é alterado.')
+        ORDER BY c.data),'[]'::jsonb) FROM cls c WHERE c.nivel = 'confira'),
+    (SELECT count(*) FROM cls c WHERE c.nivel = 'descartado')
+  INTO v_empresas, v_cand, v_cit, v_conf, v_desc;
 
   -- 1 título = 1 par: o candidato de data mais próxima vence (empate: o mais antigo; depois o que cita dos dois lados)
   FOR v_e IN SELECT x FROM jsonb_array_elements(v_cand) AS x LOOP
     IF (v_e->'pagar'->>'id')::uuid = ANY (v_usados) OR (v_e->'receber'->>'id')::uuid = ANY (v_usados) THEN CONTINUE; END IF;
     v_usados := v_usados || (v_e->'pagar'->>'id')::uuid || (v_e->'receber'->>'id')::uuid;
-    v_pares := v_pares || jsonb_build_array(v_e || jsonb_build_object('motivo',
-      'Mesmo valor, datas com '||(v_e->>'diferenca_dias')||' dia(s) de diferença e '||
-      CASE WHEN (v_e->>'cita_os_dois')::boolean THEN 'os dois lançamentos citam a outra empresa.' ELSE 'um dos lançamentos cita a outra empresa.' END));
+    v_pares := v_pares || jsonb_build_array(v_e || jsonb_build_object(
+      'bloqueado', (v_e->>'bloqueio') IS NOT NULL,
+      'motivo', 'Mesmo valor, datas com '||(v_e->>'diferenca_dias')||' dia(s) de diferença e '||
+        CASE WHEN (v_e->>'cita_os_dois')::boolean THEN 'os dois lançamentos trazem o CNPJ ou o nome completo da outra empresa.'
+             ELSE 'um dos lançamentos traz o CNPJ ou o nome completo da outra empresa.' END));
   END LOOP;
 
   FOR v_e IN SELECT x FROM jsonb_array_elements(v_cit) AS x LOOP
@@ -288,19 +372,27 @@ BEGIN
     IF v_id = ANY (v_usados) THEN CONTINUE; END IF;
     v_sem := v_sem || jsonb_build_array(v_e || jsonb_build_object('motivo',
       CASE WHEN NOT (v_e->>'contraparte_acesso')::boolean
-           THEN 'Cita '||(v_e->>'contraparte_nome')||', mas você não tem acesso a essa empresa — não dá para conferir a contrapartida. Peça o acesso ou que quem tem acesso às duas faça a reclassificação.'
+           THEN 'Traz o CNPJ ou o nome de '||(v_e->>'contraparte_nome')||', mas você não tem acesso a essa empresa — não dá para conferir a contrapartida. Peça o acesso ou que quem tem acesso às duas faça a reclassificação.'
            WHEN v_e->>'papel' = 'saida'
-           THEN 'Não achamos em '||(v_e->>'contraparte_nome')||' uma ENTRADA paga de mesmo valor com até 2 dias de diferença. Confira se a entrada foi lançada (e paga) na outra empresa, ou se é um pagamento de verdade (não empréstimo).'
-           ELSE 'Não achamos em '||(v_e->>'contraparte_nome')||' uma SAÍDA paga de mesmo valor com até 2 dias de diferença. Confira se a saída foi lançada (e paga) na outra empresa, ou se é uma receita de verdade (não empréstimo).'
+           THEN 'Traz o CNPJ ou o nome de '||(v_e->>'contraparte_nome')||', mas não achamos lá uma ENTRADA paga de mesmo valor com até 2 dias de diferença. Confira se a entrada foi lançada (e paga) na outra empresa, ou se é um pagamento de verdade (não empréstimo).'
+           ELSE 'Traz o CNPJ ou o nome de '||(v_e->>'contraparte_nome')||', mas não achamos lá uma SAÍDA paga de mesmo valor com até 2 dias de diferença. Confira se a saída foi lançada (e paga) na outra empresa, ou se é uma receita de verdade (não empréstimo).'
       END));
   END LOOP;
 
+  FOR v_e IN SELECT x FROM jsonb_array_elements(v_conf) AS x LOOP
+    IF (v_e->>'id')::uuid = ANY (v_usados) THEN CONTINUE; END IF;
+    v_confira := v_confira || jsonb_build_array(v_e);
+  END LOOP;
+
   RETURN jsonb_build_object('ok',true,'group_id',p_group_id,'empresas',v_empresas,
-    'pares',v_pares,'sem_par',v_sem,
+    'pares',v_pares,'sem_par',v_sem,'confira',v_confira,
     'totais', jsonb_build_object(
       'pares', jsonb_array_length(v_pares),
       'valor_pares', COALESCE((SELECT SUM((x->>'valor')::numeric) FROM jsonb_array_elements(v_pares) x),0),
-      'sem_par', jsonb_array_length(v_sem)));
+      'pares_bloqueados', (SELECT count(*) FROM jsonb_array_elements(v_pares) x WHERE (x->>'bloqueado')::boolean),
+      'sem_par', jsonb_array_length(v_sem),
+      'confira', jsonb_array_length(v_confira),
+      'descartados_pessoa_fisica', v_desc));
 END; $fs$;
 REVOKE ALL ON FUNCTION public.fn_mutuo_reclassificar_sugerir(uuid) FROM anon, PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_mutuo_reclassificar_sugerir(uuid) TO authenticated, service_role;
@@ -316,6 +408,10 @@ GRANT EXECUTE ON FUNCTION public.fn_mutuo_reclassificar_sugerir(uuid) TO authent
 --    que recebeu) no mesmo formato de fn_mutuo_registrar; grava a ciência; "contrato a anexar" e "IOF a
 --    confirmar" ficam abertos; recalcula a DRE gerencial dos meses afetados nas duas empresas.
 --    NÃO cria movimento de caixa e NÃO mexe na conciliação.
+--    Validação no SERVIDOR (não confia na tela): mesmo valor, datas até 2 dias, pelo menos um lado com o CNPJ ou
+--    o nome completo da outra empresa (fn__mutuo_cita_forte), e RD-107 (empresa com DRE pela integração/lançamentos
+--    importados ou que envia a troca a outro sistema → recusa com o porquê, nada gravado).
+--    Ciência: o e-mail gravado vem de auth.users pelo auth.uid(), nunca do cliente.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.fn_mutuo_reclassificar(p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $fr$
@@ -343,7 +439,7 @@ DECLARE
   v_total numeric; v_dc date; v_venc date; v_nlib int;
   v_mutuo_id uuid; v_par_id uuid; v_rec_id uuid; v_pag_id uuid;
   v_mutuos uuid[] := '{}'::uuid[]; v_saida jsonb := '[]'::jsonb;
-  v_dre jsonb;
+  v_dre jsonb; v_bloq text; v_dif int;
 BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario','mensagem','Sessão expirada. Entre novamente.'); END IF;
   IF v_modo NOT IN ('guarda_chuva','por_par') THEN
@@ -361,6 +457,10 @@ BEGIN
     RETURN jsonb_build_object('ok',false,'erro','juros_obrigatorio',
       'mensagem','Diga se o empréstimo tem juros: marque "sem juros" ou informe o % ao mês. Sem juros precisa ser uma escolha explícita (Código Civil, art. 591).');
   END IF;
+  IF v_sem_juros AND COALESCE(v_juros,0) > 0 THEN
+    RETURN jsonb_build_object('ok',false,'erro','juros_conflitante',
+      'mensagem','Foi marcado "sem juros" e também informado '||translate(rtrim(rtrim(to_char(v_juros,'FM990.0000'),'0'),'.'),'.',',')||'% ao mês. Escolha um só: sem juros, ou com juros e o percentual. Nada foi alterado.');
+  END IF;
   IF v_sem_juros THEN v_juros := 0; END IF;
   -- Ciência legal OBRIGATÓRIA: versão vigente e hash conferem (mesma regra de fn_mutuo_registrar).
   IF v_versao IS NULL OR v_hash IS NULL THEN
@@ -377,11 +477,15 @@ BEGIN
 
     SELECT p.id, p.company_id, p.valor, p.status, p.deleted_at, p.mutuo_id, p.categoria,
            COALESCE((SELECT max(b.data) FROM erp_pagar_baixa b WHERE b.pagar_id = p.id AND b.deleted_at IS NULL), p.data_pagamento, p.data_vencimento) AS data,
-           c.group_id
+           c.group_id, c.cnpj, c.razao_social, c.nome_fantasia,
+           COALESCE(p.fornecedor_nome,'')||' '||COALESCE(p.descricao,'')||' '||COALESCE(p.observacoes,'')||' '||
+           COALESCE((SELECT string_agg(cm.descricao,' ') FROM conciliacao_movimento cm WHERE cm.lancamento_tabela='erp_pagar' AND cm.lancamento_id=p.id),'') AS texto
       INTO v_p FROM erp_pagar p JOIN companies c ON c.id = p.company_id WHERE p.id = v_pid FOR UPDATE OF p;
     SELECT r.id, r.company_id, r.valor, r.status, r.deleted_at, r.mutuo_id, r.categoria,
            COALESCE((SELECT max(b.data) FROM erp_receber_baixa b WHERE b.receber_id = r.id AND b.deleted_at IS NULL), r.data_pagamento, r.data_vencimento) AS data,
-           c.group_id
+           c.group_id, c.cnpj, c.razao_social, c.nome_fantasia,
+           COALESCE(r.cliente_nome,'')||' '||COALESCE(r.descricao,'')||' '||COALESCE(r.observacoes,'')||' '||
+           COALESCE((SELECT string_agg(cm.descricao,' ') FROM conciliacao_movimento cm WHERE cm.lancamento_tabela='erp_receber' AND cm.lancamento_id=r.id),'') AS texto
       INTO v_r FROM erp_receber r JOIN companies c ON c.id = r.company_id WHERE r.id = v_rid FOR UPDATE OF r;
 
     IF v_p.id IS NULL OR v_r.id IS NULL THEN
@@ -392,6 +496,11 @@ BEGIN
     -- acesso às DUAS empresas (ou admin): sem isso, nada é gravado — erro geral, não "sem par".
     IF NOT (v_admin OR ((v_p.company_id IN (SELECT get_user_company_ids())) AND (v_r.company_id IN (SELECT get_user_company_ids())))) THEN
       RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dois_lados','mensagem',v_msg_acesso);
+    END IF;
+    -- RD-107: a DRE de uma das empresas não reconhece o mútuo (ou a troca iria para outro sistema) → recusa, nada gravado
+    v_bloq := COALESCE(fn__mutuo_bloqueio_empresa(v_p.company_id), fn__mutuo_bloqueio_empresa(v_r.company_id));
+    IF v_bloq IS NOT NULL THEN
+      RETURN jsonb_build_object('ok',false,'erro','empresa_com_integracao','mensagem',v_bloq||' Nada foi alterado.');
     END IF;
 
     IF v_pid = ANY (v_vistos) OR v_rid = ANY (v_vistos) THEN
@@ -422,6 +531,18 @@ BEGIN
     IF v_p.valor IS DISTINCT FROM v_r.valor THEN
       v_sem := v_sem || jsonb_build_array(jsonb_build_object('pagar_id',v_pid,'receber_id',v_rid,'motivo_codigo','valores_diferentes',
         'motivo','Saída de R$ '||translate(to_char(v_p.valor,'FM999,999,990.00'),',.','.,')||' e entrada de R$ '||translate(to_char(v_r.valor,'FM999,999,990.00'),',.','.,')||' não batem. O par precisa ter o mesmo valor.'));
+      CONTINUE;
+    END IF;
+    v_dif := abs(v_r.data - v_p.data);
+    IF v_dif > 2 THEN
+      v_sem := v_sem || jsonb_build_array(jsonb_build_object('pagar_id',v_pid,'receber_id',v_rid,'motivo_codigo','fora_da_janela',
+        'motivo','A saída ('||to_char(v_p.data,'DD/MM/YYYY')||') e a entrada ('||to_char(v_r.data,'DD/MM/YYYY')||') estão a '||v_dif||' dias uma da outra. Para ser o mesmo PIX/transferência, a diferença máxima é de 2 dias. Confira se não são lançamentos diferentes.'));
+      CONTINUE;
+    END IF;
+    IF NOT (fn__mutuo_cita_forte(v_p.texto, v_r.cnpj, v_r.razao_social, v_r.nome_fantasia)
+         OR fn__mutuo_cita_forte(v_r.texto, v_p.cnpj, v_p.razao_social, v_p.nome_fantasia)) THEN
+      v_sem := v_sem || jsonb_build_array(jsonb_build_object('pagar_id',v_pid,'receber_id',v_rid,'motivo_codigo','sem_citacao',
+        'motivo','Nenhum dos dois lançamentos traz o CNPJ ou o nome completo da outra empresa (nem no extrato). Sem isso o sistema não confirma que é dinheiro entre as empresas do grupo. Complete a descrição de um dos lançamentos com o nome da outra empresa e tente de novo.'));
       CONTINUE;
     END IF;
     IF v_p.mutuo_id IS NOT NULL OR v_r.mutuo_id IS NOT NULL
@@ -465,6 +586,8 @@ BEGIN
   END IF;
   v_nlotes := jsonb_array_length(v_lotes);
 
+  -- Toda a gravação num bloco: qualquer recusa no meio (ex.: título idêntico) desfaz TUDO o que este bloco gravou.
+  BEGIN
   FOR v_lote IN SELECT x FROM jsonb_array_elements(v_lotes) AS x LOOP
     v_k := v_k + 1;
     SELECT SUM((x->>'valor')::numeric), MIN((x->>'data')::date), count(*) INTO v_total, v_dc, v_nlib FROM jsonb_array_elements(v_lote) x;
@@ -534,7 +657,7 @@ BEGIN
     INSERT INTO erp_mutuo_ciencia (mutuo_id, empresa_mutuante_id, empresa_mutuaria_id, valor,
         usuario_id, usuario_email, ip, user_agent, texto_legal_versao, texto_legal_hash, opcao)
     VALUES (v_mutuo_id, v_mutuante, v_mutuaria, v_total, v_uid,
-        COALESCE(p_input->'ciencia'->>'usuario_email', v_email),
+        v_email,                       -- sempre de auth.users pelo auth.uid(); nunca do cliente
         p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent',
         v_versao, v_hash, COALESCE(p_input->'ciencia'->>'opcao','ciente_e_prosseguir'));
 
@@ -553,6 +676,12 @@ BEGIN
     v_saida := v_saida || jsonb_build_array(jsonb_build_object('mutuo_id',v_mutuo_id,'valor',v_total,'liberacoes',v_nlib,
       'data_contrato',v_dc,'vencimento',v_venc,'receber_id',v_rec_id,'pagar_id',v_pag_id));
   END LOOP;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN jsonb_build_object('ok',false,'erro','pendencia_duplicada',
+      'mensagem', CASE WHEN SQLERRM ILIKE '%título idêntico%'
+        THEN 'Já existe nesta empresa uma pendência de devolução igual (mesma descrição, valor e vencimento) — provavelmente um empréstimo com a mesma data e o mesmo valor já foi trazido. Confira a lista de empréstimos; se for outro contrato, escolha outro vencimento ou outra data de contrato. Nada foi alterado.'
+        ELSE 'Um destes lançamentos acabou de ser ligado a outro empréstimo (talvez por outra pessoa ao mesmo tempo). Atualize a lista e tente de novo. Nada foi alterado.' END);
+  END;
 
   v_dre := fn__mutuo_reclass_dre(v_mutuos);
 
@@ -660,6 +789,255 @@ REVOKE ALL ON FUNCTION public.fn_mutuo_reclassificacao_desfazer(uuid, text) FROM
 GRANT EXECUTE ON FUNCTION public.fn_mutuo_reclassificacao_desfazer(uuid, text) TO authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
+-- G2) Correção do V1 (#8201) apontada na revisão: o e-mail da CIÊNCIA vinha do cliente
+--     (p_input.ciencia.usuario_email) quando enviado — prova forjável. Corpo VIVO idêntico ao arquivo do
+--     #8201 (md5 do prosrc conferido em produção em 11/12); a ÚNICA mudança é a linha do e-mail, que passa a
+--     vir sempre de auth.users pelo auth.uid(). Mesma assinatura, SECURITY DEFINER, search_path e grants.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.fn_mutuo_registrar(p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f1$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_mutuante uuid := (p_input->>'empresa_mutuante_id')::uuid;
+  v_mutuaria uuid := (p_input->>'empresa_mutuaria_id')::uuid;
+  v_valor numeric := (p_input->>'valor')::numeric;
+  v_data_contrato date := COALESCE((p_input->>'data_contrato')::date, CURRENT_DATE);
+  v_juros numeric := COALESCE((p_input->>'juros_percent_mes')::numeric, 0);
+  v_sem_juros boolean := COALESCE((p_input->>'sem_juros')::boolean, false);
+  v_grp_mut uuid; v_grp_mur uuid;
+  v_acesso_mut boolean; v_acesso_mur boolean;
+  v_status text;
+  v_versao int := (p_input->'ciencia'->>'texto_legal_versao')::int;
+  v_hash text := p_input->'ciencia'->>'texto_legal_hash';
+  v_mutuo_id uuid;
+  v_cat_rec text; v_cat_pag text;
+  v_nome_mut text; v_nome_mur text;
+  v_parcelas jsonb := COALESCE(p_input->'parcelas', '[]'::jsonb);
+  v_total int; v_i int := 0;
+  v_par jsonb; v_pvenc date; v_pval numeric; v_ptipo text;
+  v_par_id uuid; v_rec_id uuid; v_pag_id uuid;
+  v_first_rec uuid; v_first_pag uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF v_mutuante IS NULL OR v_mutuaria IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','empresas_obrigatorias'); END IF;
+  IF v_mutuante = v_mutuaria THEN RETURN jsonb_build_object('ok',false,'erro','empresas_iguais'); END IF;
+  IF v_valor IS NULL OR v_valor <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
+
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_mut, v_nome_mut FROM companies WHERE id=v_mutuante;
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_mur, v_nome_mur FROM companies WHERE id=v_mutuaria;
+  IF v_grp_mut IS NULL OR v_grp_mur IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','empresa_sem_grupo'); END IF;
+  IF v_grp_mut <> v_grp_mur THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
+
+  v_acesso_mut := (v_mutuante IN (SELECT get_user_company_ids())) OR is_admin();
+  v_acesso_mur := (v_mutuaria IN (SELECT get_user_company_ids())) OR is_admin();
+  -- Ajuste revisor (2): exige acesso aos DOIS lados (ou admin). Sem isso, registrar criaria o
+  -- 'a pagar' numa empresa SEM acesso (gravação cross-tenant). O status 'aguardando_confirmacao'
+  -- segue no CHECK, mas sem uso: com acesso aos dois lados o mútuo nasce sempre 'ativo'.
+  IF NOT (v_acesso_mut AND v_acesso_mur) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dois_lados',
+      'mensagem','Para registrar o empréstimo, você precisa ter acesso às duas empresas (quem empresta e quem recebe), porque o sistema lança o ''a receber'' numa e o ''a pagar'' na outra. Peça a quem administra a outra empresa para registrar, ou para liberar seu acesso.');
+  END IF;
+  v_status := 'ativo';
+
+  -- Ciência legal OBRIGATÓRIA: versão vigente e hash conferem (prova do texto exibido).
+  IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM erp_mutuo_texto_legal WHERE versao=v_versao AND hash=v_hash AND vigente) THEN
+    RETURN jsonb_build_object('ok',false,'erro','ciencia_invalida');
+  END IF;
+
+  -- Parcelas informadas; se vazio, uma parcela principal com o total (venc. em +30d por padrão).
+  IF jsonb_array_length(v_parcelas) = 0 THEN
+    v_parcelas := jsonb_build_array(jsonb_build_object(
+      'vencimento', COALESCE(p_input->>'vencimento', (v_data_contrato + 30)::text),
+      'valor', v_valor, 'tipo','principal'));
+  END IF;
+  v_total := jsonb_array_length(v_parcelas);
+
+  v_cat_rec := fn_mutuo_categoria(v_mutuante,'receber');
+  v_cat_pag := fn_mutuo_categoria(v_mutuaria,'pagar');
+
+  INSERT INTO erp_mutuo (group_id, empresa_mutuante_id, empresa_mutuaria_id, valor, data_contrato,
+      juros_percent_mes, sem_juros, finalidade, contrato_anexo_path, contrato_anexo_nome,
+      status, texto_legal_versao, iof_a_confirmar, criado_por)
+  VALUES (v_grp_mut, v_mutuante, v_mutuaria, v_valor, v_data_contrato,
+      v_juros, v_sem_juros, NULLIF(p_input->>'finalidade',''), NULLIF(p_input->>'contrato_anexo_path',''),
+      NULLIF(p_input->>'contrato_anexo_nome',''), v_status, v_versao, true, v_uid)
+  RETURNING id INTO v_mutuo_id;
+
+  FOR v_par IN SELECT * FROM jsonb_array_elements(v_parcelas) LOOP
+    v_i := v_i + 1;
+    v_pvenc := COALESCE((v_par->>'vencimento')::date, v_data_contrato + 30);
+    v_pval  := COALESCE((v_par->>'valor')::numeric, 0);
+    v_ptipo := COALESCE(v_par->>'tipo','principal');
+    IF v_pval <= 0 THEN CONTINUE; END IF;
+
+    INSERT INTO erp_mutuo_parcela (mutuo_id, numero, vencimento, valor, tipo)
+    VALUES (v_mutuo_id, v_i, v_pvenc, v_pval, v_ptipo) RETURNING id INTO v_par_id;
+
+    -- título A RECEBER no mutuante (quem emprestou recebe de volta)
+    INSERT INTO erp_receber (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuante,
+        'Empréstimo ao grupo (mútuo) — '||v_nome_mur||' • '||v_i||'/'||v_total,
+        v_cat_rec, v_pval, v_data_contrato, v_data_contrato, v_pvenc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_rec_id;
+
+    -- título A PAGAR na mutuária (quem pegou devolve)
+    INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuaria,
+        'Empréstimo do grupo (mútuo) — '||v_nome_mut||' • '||v_i||'/'||v_total,
+        v_cat_pag, v_pval, v_data_contrato, v_data_contrato, v_pvenc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_pag_id;
+
+    UPDATE erp_mutuo_parcela SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_par_id;
+    IF v_first_rec IS NULL THEN v_first_rec := v_rec_id; v_first_pag := v_pag_id; END IF;
+  END LOOP;
+
+  UPDATE erp_mutuo SET receber_id=v_first_rec, pagar_id=v_first_pag WHERE id=v_mutuo_id;
+
+  -- ciência (append-only) + auditoria global
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO erp_mutuo_ciencia (mutuo_id, empresa_mutuante_id, empresa_mutuaria_id, valor,
+      usuario_id, usuario_email, ip, user_agent, texto_legal_versao, texto_legal_hash, opcao)
+  VALUES (v_mutuo_id, v_mutuante, v_mutuaria, v_valor, v_uid,
+      v_email,                       -- V2: sempre de auth.users pelo auth.uid(); nunca do cliente
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent',
+      v_versao, v_hash, COALESCE(p_input->'ciencia'->>'opcao','ciente_e_prosseguir'));
+
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo, ip, user_agent)
+  VALUES (v_mutuante, v_uid, v_email, 'erp_mutuo', v_mutuo_id::text, 'registrar',
+      jsonb_build_object('mutuante',v_mutuante,'mutuaria',v_mutuaria,'valor',v_valor,
+        'status',v_status,'parcelas',v_total,'texto_legal_versao',v_versao,'sem_juros',v_sem_juros,'juros_percent_mes',v_juros),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent');
+
+  -- DRE imediata (bloco MUT) nos dois lados; não falha o registro se a recalc falhar.
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuante, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuaria, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'mutuo_id',v_mutuo_id,'status',v_status,
+    'aguardando_confirmacao', v_status='aguardando_confirmacao',
+    'receber_id',v_first_rec,'pagar_id',v_first_pag,'parcelas',v_total);
+END; $f1$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_registrar(jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_registrar(jsonb) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.fn_mutuo_converter(p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f3$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_tab text := p_input->>'titulo_tabela';           -- 'erp_receber' | 'erp_pagar'
+  v_tit uuid := (p_input->>'titulo_id')::uuid;
+  v_papel text := p_input->>'papel_do_titulo';       -- 'mutuante' | 'mutuaria'
+  v_contra uuid := (p_input->>'empresa_contraparte_id')::uuid;
+  v_juros numeric := COALESCE((p_input->>'juros_percent_mes')::numeric, 0);
+  v_sem_juros boolean := COALESCE((p_input->>'sem_juros')::boolean, false);
+  v_versao int := (p_input->'ciencia'->>'texto_legal_versao')::int;
+  v_hash text := p_input->'ciencia'->>'texto_legal_hash';
+  v_lado_company uuid; v_valor numeric; v_venc date; v_emis date;
+  v_mutuante uuid; v_mutuaria uuid;
+  v_grp_a uuid; v_grp_b uuid;
+  v_nome_mut text; v_nome_mur text;
+  v_data_contrato date; v_cat_rec text; v_cat_pag text;
+  v_mutuo_id uuid; v_par_id uuid; v_rec_id uuid; v_pag_id uuid;
+BEGIN
+  IF v_uid IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','sem_usuario'); END IF;
+  IF v_tab NOT IN ('erp_receber','erp_pagar') THEN RETURN jsonb_build_object('ok',false,'erro','titulo_tabela_invalida'); END IF;
+  IF v_tit IS NULL OR v_contra IS NULL OR v_papel IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','parametros_obrigatorios'); END IF;
+  -- papel precisa bater com a tabela (senão o sinal no consolidado ficaria errado)
+  IF (v_papel='mutuante' AND v_tab<>'erp_receber') OR (v_papel='mutuaria' AND v_tab<>'erp_pagar') THEN
+    RETURN jsonb_build_object('ok',false,'erro','titulo_incompativel_com_papel',
+      'mensagem','Este título não combina com o papel escolhido. Um título "a receber" é do lado que empresta; um "a pagar", do lado que pega emprestado. Se o histórico estiver no lado trocado, registre um novo mútuo em vez de converter.');
+  END IF;
+
+  IF v_tab='erp_receber' THEN
+    SELECT company_id, valor, data_vencimento, COALESCE(data_emissao,CURRENT_DATE) INTO v_lado_company, v_valor, v_venc, v_emis
+      FROM erp_receber WHERE id=v_tit AND deleted_at IS NULL;
+  ELSE
+    SELECT company_id, valor, data_vencimento, COALESCE(data_emissao,CURRENT_DATE) INTO v_lado_company, v_valor, v_venc, v_emis
+      FROM erp_pagar WHERE id=v_tit AND deleted_at IS NULL;
+  END IF;
+  IF v_lado_company IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','titulo_nao_encontrado'); END IF;
+  IF v_valor IS NULL OR v_valor <= 0 THEN RETURN jsonb_build_object('ok',false,'erro','valor_invalido'); END IF;
+
+  IF v_papel='mutuante' THEN v_mutuante := v_lado_company; v_mutuaria := v_contra;
+  ELSE v_mutuaria := v_lado_company; v_mutuante := v_contra; END IF;
+  IF v_mutuante = v_mutuaria THEN RETURN jsonb_build_object('ok',false,'erro','empresas_iguais'); END IF;
+
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_a, v_nome_mut FROM companies WHERE id=v_mutuante;
+  SELECT group_id, COALESCE(nome_fantasia,razao_social,'empresa') INTO v_grp_b, v_nome_mur FROM companies WHERE id=v_mutuaria;
+  IF v_grp_a IS NULL OR v_grp_b IS NULL OR v_grp_a <> v_grp_b THEN RETURN jsonb_build_object('ok',false,'erro','empresas_de_grupos_diferentes'); END IF;
+
+  -- Ajuste revisor (2): converter cria a contrapartida na OUTRA empresa → exige acesso aos dois (ou admin).
+  IF NOT ( ((v_mutuante IN (SELECT get_user_company_ids())) AND (v_mutuaria IN (SELECT get_user_company_ids()))) OR is_admin() ) THEN
+    RETURN jsonb_build_object('ok',false,'erro','sem_acesso_dois_lados',
+      'mensagem','Para registrar o empréstimo, você precisa ter acesso às duas empresas (quem empresta e quem recebe), porque o sistema lança o ''a receber'' numa e o ''a pagar'' na outra. Peça a quem administra a outra empresa para registrar, ou para liberar seu acesso.'); END IF;
+
+  IF v_versao IS NULL OR v_hash IS NULL THEN RETURN jsonb_build_object('ok',false,'erro','ciencia_obrigatoria'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM erp_mutuo_texto_legal WHERE versao=v_versao AND hash=v_hash AND vigente) THEN
+    RETURN jsonb_build_object('ok',false,'erro','ciencia_invalida'); END IF;
+
+  v_data_contrato := COALESCE((p_input->>'data_contrato')::date, v_emis);
+  v_cat_rec := fn_mutuo_categoria(v_mutuante,'receber');
+  v_cat_pag := fn_mutuo_categoria(v_mutuaria,'pagar');
+
+  INSERT INTO erp_mutuo (group_id, empresa_mutuante_id, empresa_mutuaria_id, valor, data_contrato,
+      juros_percent_mes, sem_juros, finalidade, status, texto_legal_versao, iof_a_confirmar, criado_por, observacoes)
+  VALUES (v_grp_a, v_mutuante, v_mutuaria, v_valor, v_data_contrato, v_juros, v_sem_juros,
+      NULLIF(p_input->>'finalidade',''), 'ativo', v_versao, true, v_uid,
+      'Convertido de histórico lançado como receita/despesa ('||v_tab||' '||v_tit||').')
+  RETURNING id INTO v_mutuo_id;
+
+  INSERT INTO erp_mutuo_parcela (mutuo_id, numero, vencimento, valor, tipo)
+  VALUES (v_mutuo_id, 1, v_venc, v_valor, 'principal') RETURNING id INTO v_par_id;
+
+  IF v_papel='mutuante' THEN
+    -- reaproveita o "a receber" existente (liga ao mútuo) e cria o "a pagar" na mutuária
+    UPDATE erp_receber SET mutuo_id=v_mutuo_id, mutuo_parcela_id=v_par_id WHERE id=v_tit;
+    v_rec_id := v_tit;
+    INSERT INTO erp_pagar (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuaria, 'Empréstimo do grupo (mútuo) — '||v_nome_mut||' • 1/1', v_cat_pag, v_valor,
+        v_data_contrato, v_data_contrato, v_venc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_pag_id;
+  ELSE
+    -- reaproveita o "a pagar" existente e cria o "a receber" no mutuante
+    UPDATE erp_pagar SET mutuo_id=v_mutuo_id, mutuo_parcela_id=v_par_id WHERE id=v_tit;
+    v_pag_id := v_tit;
+    INSERT INTO erp_receber (company_id, descricao, categoria, valor, data_emissao, data_competencia,
+        data_vencimento, status, mutuo_id, mutuo_parcela_id)
+    VALUES (v_mutuante, 'Empréstimo ao grupo (mútuo) — '||v_nome_mur||' • 1/1', v_cat_rec, v_valor,
+        v_data_contrato, v_data_contrato, v_venc, 'aberto', v_mutuo_id, v_par_id)
+    RETURNING id INTO v_rec_id;
+  END IF;
+
+  UPDATE erp_mutuo_parcela SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_par_id;
+  UPDATE erp_mutuo SET receber_id=v_rec_id, pagar_id=v_pag_id WHERE id=v_mutuo_id;
+
+  SELECT email INTO v_email FROM auth.users WHERE id=v_uid;
+  INSERT INTO erp_mutuo_ciencia (mutuo_id, empresa_mutuante_id, empresa_mutuaria_id, valor,
+      usuario_id, usuario_email, ip, user_agent, texto_legal_versao, texto_legal_hash, opcao)
+  VALUES (v_mutuo_id, v_mutuante, v_mutuaria, v_valor, v_uid,
+      v_email,                       -- V2: sempre de auth.users pelo auth.uid(); nunca do cliente
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent',
+      v_versao, v_hash, COALESCE(p_input->'ciencia'->>'opcao','ciente_e_prosseguir'));
+
+  INSERT INTO audit_log_global (company_id, user_id, user_email, tabela, registro_id, acao, valor_novo, ip, user_agent)
+  VALUES (v_lado_company, v_uid, v_email, 'erp_mutuo', v_mutuo_id::text, 'converter',
+      jsonb_build_object('de_tabela',v_tab,'de_titulo',v_tit,'mutuante',v_mutuante,'mutuaria',v_mutuaria,'valor',v_valor),
+      p_input->'ciencia'->>'ip', p_input->'ciencia'->>'user_agent');
+
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuante, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+  BEGIN PERFORM fn_psgc_recalcular_dre_mes(v_mutuaria, EXTRACT(YEAR FROM v_data_contrato)::int, EXTRACT(MONTH FROM v_data_contrato)::int); EXCEPTION WHEN OTHERS THEN NULL; END;
+
+  RETURN jsonb_build_object('ok',true,'mutuo_id',v_mutuo_id,'receber_id',v_rec_id,'pagar_id',v_pag_id);
+END; $f3$;
+REVOKE ALL ON FUNCTION public.fn_mutuo_converter(jsonb) FROM anon, public;
+GRANT EXECUTE ON FUNCTION public.fn_mutuo_converter(jsonb) TO authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
 -- H) fn_mutuo_saldo (leitura) — corpo vivo (pg_get_functiondef 11/12) + origem, desfeito_em,
 --    nº de liberações; o "em aberto" de mútuo cancelado/desfeito é 0 (as pendências foram excluídas).
 -- ----------------------------------------------------------------------------
@@ -713,14 +1091,24 @@ FROM (VALUES
   'Procurar num grupo em que você só tem acesso a uma empresa — os pares não aparecem.',11),
  ('mutuo.historico.par','Histórico entre as empresas','Par sugerido (saída × entrada)',
   'Confira cada par: à esquerda a saída de quem emprestou, à direita a entrada de quem recebeu. Desmarque o que não for empréstimo.',
-  'Cada par marcado vira uma liberação do empréstimo. O sistema sugere pelo valor igual, data com até 2 dias de diferença e o nome/CNPJ da outra empresa no lançamento ou no extrato.',
+  'Cada par marcado vira uma liberação do empréstimo. O sistema sugere pelo valor igual, data com até 2 dias de diferença e o CNPJ ou o nome completo da outra empresa em pelo menos um dos lançamentos (cadastro, descrição ou extrato). O sistema confere tudo de novo ao confirmar.',
   'Saída 06/08 R$ 20.000 × entrada 06/08 R$ 20.000',
   'Marcar um par que é pagamento de serviço entre as empresas — isso é despesa de verdade, não empréstimo.',12),
- ('mutuo.historico.sem_par','Histórico entre as empresas','Sem par',
-  'Nada a preencher: são lançamentos que citam a outra empresa, mas sem a contrapartida de mesmo valor e data na outra.',
+ ('mutuo.historico.sem_par','Histórico entre as empresas','Traz o nome da outra empresa, sem par',
+  'Nada a preencher: são lançamentos que trazem o CNPJ ou o nome completo da outra empresa, mas sem a contrapartida de mesmo valor (e data até 2 dias) na outra.',
   'Mostra o que precisa ser conferido antes: falta lançar o outro lado, o valor está diferente, ou não é empréstimo.',
-  'Saída de R$ 5.000 sem entrada na outra empresa.',
+  'Saída de R$ 5.000 com o nome da outra empresa, sem entrada lá.',
   'Achar que o sistema vai trazer esse lançamento — sem par ele NÃO é alterado.',13),
+ ('mutuo.historico.confira','Histórico entre as empresas','Pode ter relação — confira',
+  'Nada a preencher: são lançamentos em que aparece só PARTE do nome de outra empresa do grupo (sem CNPJ nem nome completo). Pode ser a empresa — ou só um sobrenome igual.',
+  'Ajuda a achar o que pode ser dinheiro entre as empresas, sem afirmar que é. Pagamentos a pessoa física com o mesmo sobrenome ficam de fora.',
+  'Saída "emprestimo" com só a primeira palavra do nome da outra empresa na descrição.',
+  'Tratar esta lista como certeza — ela é só um aviso; nada aqui é alterado.',13),
+ ('mutuo.historico.integracao','Histórico entre as empresas','Empresa com integração',
+  'Nada a preencher: aparece quando uma das empresas monta o resultado pela integração com o sistema anterior (ou por lançamentos importados), ou envia as alterações para lá.',
+  'Nesses casos o resultado não reconheceria o empréstimo e a troca de categoria seria enviada ao outro sistema; por isso o par não pode ser trazido aqui.',
+  'Empresa que ainda lança as despesas pelo sistema anterior.',
+  'Tentar trazer mesmo assim — o sistema recusa e explica; faça a reclassificação no outro sistema ou desligue a integração antes.',13),
  ('mutuo.historico.modo','Histórico entre as empresas','Como registrar',
   'Escolha "um empréstimo com todas as liberações" (contrato guarda-chuva) ou "um empréstimo para cada par".',
   'Define quantos contratos (e pendências de devolução) o sistema cria.',
@@ -742,8 +1130,8 @@ FROM (VALUES
   'sem juros',
   'Não marcar nada achando que é zero — o sistema pede a escolha.',17),
  ('mutuo.historico.previa_dre','Histórico entre as empresas','Efeito no resultado (DRE)',
-  'Nada a preencher: mostra quanto sai de despesa (em quem emprestou) e de receita (em quem recebeu) e vai para o bloco de empréstimos.',
-  'Deixa claro, antes de confirmar, que o resultado das duas empresas muda — o caixa não muda.',
+  'Nada a preencher: mostra, nos dois regimes, quanto sai de despesa (em quem emprestou) e de receita (em quem recebeu) e vai para o bloco de empréstimos.',
+  'Deixa claro, antes de confirmar, que o resultado das duas empresas muda — o caixa não muda. No regime de caixa só entra o que tem baixa registrada; título pago sem registro de baixa muda só a competência.',
   'Sai R$ 141.200 de despesas e R$ 141.200 de receitas; entram no bloco "Empréstimos entre empresas do grupo".',
   'Achar que o saldo bancário vai mudar — não muda.',18),
  ('mutuo.historico.desfazer','Histórico entre as empresas','Desfazer',
